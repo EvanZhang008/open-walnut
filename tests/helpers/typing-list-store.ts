@@ -94,6 +94,9 @@ export interface TypingStore {
    *  `installTypingWatch` put there tell the watch of it, then the box takes it. `init`: the
    *  event's own fields. */
   realKey: (init?: Record<string, unknown>) => void
+  /** The pointer going down on `target` (the page's body when none is given), coming up or taken
+   *  away, the same way: through the listeners the watch put on the document. */
+  realPointer: (type: 'pointerdown' | 'pointerup' | 'pointercancel', target?: unknown) => void
   /** Every listener put on the document since the store was loaded, and whether it captures. */
   docListeners: () => Array<{ type: string; capture: boolean }>
   doc: Document
@@ -181,6 +184,7 @@ export async function loadTypingStore(m: TypingStoreMocks, opts: { burnMs?: numb
       try { for (const l of onDoc) if (l.type === 'keydown') l.fn(e) } finally { win.event = undefined }
       box.dispatchEvent(new win.Event('keydown', { bubbles: true }))
     },
+    realPointer: (type, target = doc.body) => { for (const l of onDoc) if (l.type === type) l.fn({ type, isTrusted: true, target }) },
     docListeners: () => onDoc.map(({ type, capture }) => ({ type, capture })),
     doc,
     boxText: () => doc.getElementById('box')!.getAttribute('data-text') ?? '',

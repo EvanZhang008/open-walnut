@@ -18,8 +18,8 @@
  *    shortcut the page took for itself, a press of the pointer outside the box that has the caret,
  *    that box losing the caret, the page hidden. Leaving ends it after the frame that follows (a
  *    key typed before then goes on), so what waited is not drawn in the frame of the press that
- *    left; a press of the pointer leaves once the press is over, so the row under the pointer is
- *    still the one he pressed when its click is handled;
+ *    left; a press of the pointer leaves once the press is over, however long it is held, so the
+ *    row under the pointer is still the one he pressed when its click or its drop is handled;
  *  - `bound`: the burst is TYPING_HOLD_MAX_MS old. What waited shows once, after the frame of the
  *    key that reached it, and the burst goes on from there. So a list is never older than the
  *    bound while someone types without a pause, at the price of one draw between two keys.
@@ -43,10 +43,24 @@ export const TYPING_QUIET_MS = 1_000;
  * ends waits for it: a slow key by construction, so the bound is long. Its price: while he types
  * without ever stopping for TYPING_QUIET_MS, a row of the list can be this old. In the model
  * (vitest, a stand-in page whose bodies are busy waits, no browser:
- * tests/web/typing-burst-key-times.test.ts) the draw at the bound made one key of the burst slow
- * with a key every 80 ms and none with a key every 110 ms. Pinned by tests/web/typing-now.test.ts.
+ * tests/web/typing-burst-key-times.test.ts) a burst that passes the bound draws what waited once,
+ * between two keys; how many keys that makes slow is in that file's header, run by run. Pinned by
+ * tests/web/typing-now.test.ts.
  */
 export const TYPING_HOLD_MAX_MS = 30_000;
+/**
+ * The longest a press of the pointer that is still down keeps the burst going. Only for a press
+ * whose end the page never hears (a menu of the system's that took the pointer, a release the
+ * engine did not report): while the pointer is down nothing that waited may be drawn, because the
+ * row under it would change in the middle of a drag or a long press (review r2 R2-1: with the
+ * quiet gap as this limit, a press held for more than a second let the rows go under the pointer,
+ * and a long press on a ring could open again a task its agent had just completed). Ten times the
+ * quiet gap: longer than a drag or a long press takes, and short for the one case it is for, where
+ * the list would otherwise stay as it was until his next press or key. A real press held longer
+ * than this gets what waited drawn under it, as every press did before the list was held at all.
+ * Pinned by tests/web/typing-now.test.ts.
+ */
+export const PRESS_HELD_MAX_MS = 10_000;
 
 const LEAVES_TEXT = new Set(['Escape', 'Tab']);
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn', 'AltGraph', 'OS']);
@@ -64,8 +78,8 @@ let burstBegan = 0;
 let leaving = false;
 /** The bound was reached: told after the next frame. */
 let boundDue = false;
-/** When a press of the pointer outside the text began (null: none is down). The burst outlives it
- *  by the quiet gap at most, should its end never be heard. */
+/** When a press of the pointer outside the text began (null: none is down). The burst lasts as
+ *  long as the press, PRESS_HELD_MAX_MS at most should its end never be heard. */
 let pressedAt: number | null = null;
 let quietTimer: ReturnType<typeof setTimeout> | undefined;
 let installed = false;
@@ -106,11 +120,13 @@ function end(): void {
   tell('paused');
 }
 
-/** The quiet look: the burst ends once no key came for TYPING_QUIET_MS, else it looks again then. */
+/** The quiet look: the burst ends once no key came for TYPING_QUIET_MS and no press is down
+ *  (PRESS_HELD_MAX_MS for one whose end was never heard), else it looks again then. */
 function look(): void {
   quietTimer = undefined;
   if (burstSince === null) return;
-  const left = Math.max(lastKeyAt, pressedAt ?? 0) + TYPING_QUIET_MS - now();
+  const quiet = lastKeyAt + TYPING_QUIET_MS;
+  const left = (pressedAt === null ? quiet : Math.max(quiet, pressedAt + PRESS_HELD_MAX_MS)) - now();
   if (left > 0) quietTimer = setTimeout(look, left);
   else end();
 }
@@ -162,7 +178,10 @@ export function pressed(): void {
 export function pressOver(): void {
   if (pressedAt === null) return;
   pressedAt = null;
-  afterPaintOrSoon(endIfLeft);
+  if (leaving) { afterPaintOrSoon(endIfLeft); return; }
+  // A key came during the press, so he types on: the quiet gap counts from that key, not from the press.
+  clearTimeout(quietTimer);
+  quietTimer = setTimeout(look, Math.max(0, lastKeyAt + TYPING_QUIET_MS - now()));
 }
 
 type Key = Pick<KeyboardEvent, 'isTrusted' | 'key' | 'target' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing' | 'keyCode'>;
@@ -171,6 +190,14 @@ type Key = Pick<KeyboardEvent, 'isTrusted' | 'key' | 'target' | 'shiftKey' | 'al
 function manyLines(el: EventTarget | null): boolean {
   const box = el as HTMLElement | null;
   return box?.tagName === 'TEXTAREA' || box?.isContentEditable === true;
+}
+
+/** An editor with a keymap of its own (TipTap's ProseMirror, CodeMirror): it takes a plain Enter
+ *  for itself and prevents the default, and that Enter is a new line of the text all the same
+ *  (review r2 R2-4: read as a key the page took, every new line of a note let go of what waited). */
+function ownKeymap(el: EventTarget | null): boolean {
+  const box = el as Element | null;
+  return typeof box?.closest === 'function' && box.closest('.ProseMirror, .cm-editor') !== null;
 }
 
 /** A key pressed by the person in a box that takes text. */
@@ -183,8 +210,9 @@ function inTextBox(e: Pick<KeyboardEvent, 'isTrusted' | 'target'>): boolean {
 /**
  * What a keydown is to the typing: a typed key, one that leaves the text, neither (null), or
  * `asked`: a key the page may take for itself, known only once its handlers ran (`askedKind`).
- * Those are a plain Enter in a box of several lines (a note takes it as a new line, a chat box
- * sends) and any key with Ctrl or Cmd held (Cmd+V is text, Cmd+N is the page's).
+ * Those are a plain Enter in a box of several lines (a plain note takes it as a new line, a chat
+ * box sends) and any key with Ctrl or Cmd held (Cmd+V is text, Cmd+N is the page's). A plain Enter
+ * in an editor with its own keymap is typed: the editor's taking it says nothing (ownKeymap).
  */
 export function keyKind(e: Key): 'typed' | 'left' | 'asked' | null {
   if (e.isTrusted !== true || MODIFIERS.has(e.key)) return null;
@@ -192,7 +220,7 @@ export function keyKind(e: Key): 'typed' | 'left' | 'asked' | null {
   // An input method's own keys (its Enter picks a candidate) are text.
   if (e.isComposing || e.keyCode === 229) return 'typed';
   if (e.ctrlKey || e.metaKey) return 'asked';
-  if (e.key === 'Enter') return e.shiftKey || e.altKey ? 'typed' : manyLines(e.target) ? 'asked' : 'left';
+  if (e.key === 'Enter') return e.shiftKey || e.altKey || ownKeymap(e.target) ? 'typed' : manyLines(e.target) ? 'asked' : 'left';
   return LEAVES_TEXT.has(e.key) ? 'left' : 'typed';
 }
 

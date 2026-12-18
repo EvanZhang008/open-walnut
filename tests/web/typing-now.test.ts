@@ -8,7 +8,7 @@ import { parseHTML } from 'linkedom'
 
 vi.mock('@/utils/log', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }))
 
-import { TYPING_HOLD_MAX_MS, TYPING_QUIET_MS, askedKind, keyKind, leftText, onTyping, pressOver, pressed, resetTypingForTests, typed, typingBeganAt, typingNow, type TypingNews } from '../../web/src/utils/typing-now'
+import { PRESS_HELD_MAX_MS, TYPING_HOLD_MAX_MS, TYPING_QUIET_MS, askedKind, keyKind, leftText, onTyping, pressOver, pressed, resetTypingForTests, typed, typingBeganAt, typingNow, type TypingNews } from '../../web/src/utils/typing-now'
 
 const FRAME_MS = 16
 /** Between two keys of a burst that never pauses. */
@@ -16,10 +16,10 @@ const STEP_MS = TYPING_QUIET_MS / 2
 let doc: Document
 
 beforeAll(() => {
-  const dom = parseHTML('<html><body><textarea id="box"></textarea><input id="line"><input id="tick" type="checkbox"><select id="pick"></select><div id="rich" contenteditable="true"></div><button id="go"></button></body></html>')
+  const dom = parseHTML('<html><body><textarea id="box"></textarea><input id="line"><input id="tick" type="checkbox"><select id="pick"></select><div id="rich" contenteditable="true"></div><div id="note" class="tiptap ProseMirror" contenteditable="true"><p id="note-line"></p></div><div class="cm-editor"><div id="code" class="cm-content" contenteditable="true"></div></div><button id="go"></button></body></html>')
   doc = dom.document as unknown as Document
   // linkedom has no isContentEditable: the page's engines do.
-  Object.defineProperty(doc.getElementById('rich'), 'isContentEditable', { value: true })
+  for (const id of ['rich', 'note', 'code']) Object.defineProperty(doc.getElementById(id), 'isContentEditable', { value: true })
 })
 
 let news: TypingNews[]
@@ -67,6 +67,19 @@ describe('which keys are typing', () => {
     expect(askedKind({ defaultPrevented: false }), 'it reached the box: a new line, a paste').toBe('typed')
     expect(askedKind({ defaultPrevented: true }), 'the page took it: a send, a shortcut').toBe('left')
   })
+
+  // Review r2 R2-4: the note editor (TipTap, on ProseMirror) and the source editor (CodeMirror) run
+  // Enter through a keymap of their own and prevent its default (prosemirror-view's keydown handler,
+  // @codemirror/view's runHandlers), so asked like a plain box's Enter it read as a key the page
+  // took: every new line of a note let go of what waited. Their boxes carry these classes.
+  it('a plain Enter in an editor with a keymap of its own is typed, whatever the editor did with its default', () => {
+    expect(keyKind(key('note', { key: 'Enter' })), 'the note editor').toBe('typed')
+    expect(keyKind(key('code', { key: 'Enter' })), 'the source editor').toBe('typed')
+    // Other keys there are as in any box.
+    expect(keyKind(key('note', { key: 'Escape' }))).toBe('left')
+    expect(keyKind(key('note', { key: 'b', metaKey: true })), 'a shortcut is still asked').toBe('asked')
+    expect(keyKind(key('rich', { key: 'Enter' })), 'a bare box of several lines is still asked').toBe('asked')
+  })
 })
 
 /**
@@ -79,6 +92,8 @@ describe('which keys are typing', () => {
 describe('the two decisions', () => {
   it('a burst ends after 1 s without a key', () => { expect(TYPING_QUIET_MS).toBe(1_000) })
   it('a burst holds for 30 s at the longest', () => { expect(TYPING_HOLD_MAX_MS).toBe(30_000) })
+  // A third, for a press whose end the page never hears (review r2 R2-1; the reason is at the constant).
+  it('a press that never ends keeps a burst for 10 s at the longest', () => { expect(PRESS_HELD_MAX_MS).toBe(10_000) })
 })
 
 describe('when typing ends', () => {
@@ -159,24 +174,45 @@ describe('when typing ends', () => {
     expect(typingNow()).toBe(false)
   })
 
-  it('a press whose end is never heard ends the burst within the quiet gap', async () => {
+  // Review r2 R2-1: the quiet gap was also the longest a press kept the burst, so a row held down
+  // for more than a second (a drag, a long press) had what waited drawn under the pointer.
+  it('a press held longer than the quiet gap keeps the burst until it is over', async () => {
     typed()
     await wait(TYPING_QUIET_MS - 100)
     pressed()
-    await wait(TYPING_QUIET_MS - 1)
-    expect(typingNow(), 'the press holds it past the last key\'s quiet gap').toBe(true)
+    await wait(TYPING_QUIET_MS * 1.5)
+    expect(typingNow(), 'still down, a second and a half on').toBe(true)
+    expect(news).toEqual(['typing'])
+    pressOver()
+    expect(typingNow(), 'the frame of the release').toBe(true)
+    await wait(FRAME_MS + 1)
+    expect(typingNow()).toBe(false)
+    expect(news).toEqual(['typing', 'paused'])
+  })
+
+  it('a press whose end is never heard ends the burst at its own limit, not before', async () => {
+    typed()
+    await wait(TYPING_QUIET_MS - 100)
+    pressed()
+    await wait(PRESS_HELD_MAX_MS - 1)
+    expect(typingNow(), 'the press holds it up to the limit').toBe(true)
     await wait(2)
-    expect(typingNow(), 'but never longer than the gap from the press').toBe(false)
+    expect(typingNow(), 'and no longer').toBe(false)
     expect(news.at(-1)).toBe('paused')
   })
 
-  it('a key typed while the pointer is down goes on typing after it comes up', async () => {
+  it('a key typed while the pointer is down goes on typing after it comes up, for the quiet gap from that key', async () => {
     typed()
     pressed()
+    await wait(300)
     typed()
     pressOver()
     await wait(FRAME_MS * 3)
     expect(typingNow()).toBe(true)
+    await wait(TYPING_QUIET_MS - FRAME_MS * 3 - 1)
+    expect(typingNow(), 'just short of a second after the key').toBe(true)
+    await wait(2)
+    expect(typingNow(), 'the gap from the key, not the limit of the press').toBe(false)
   })
 
   it('leaving while not typing tells nothing', async () => {

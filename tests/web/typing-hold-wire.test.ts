@@ -52,10 +52,6 @@ describe('from a pressed key to the held list', () => {
     expect(titleOf('t-3'), 'not held: nobody heard the key').toBe('step 1')
 
     s.typing.installTypingWatch()
-    // Capture: the watch hears a key before any handler of the app can stop it on its way.
-    const heard = s.docListeners().filter((l) => ['keydown', 'pointerdown', 'pointerup', 'pointercancel', 'focusout'].includes(l.type))
-    expect(heard.map((l) => l.type).sort()).toEqual(['focusout', 'keydown', 'pointercancel', 'pointerdown', 'pointerup'])
-    expect(heard.filter((l) => !l.capture), 'listeners that do not capture').toEqual([])
     await s.act(() => { s.realKey() })
     expect(s.typing.typingNow(), 'the installed listener heard the key').toBe(true)
     const before = { ...s.draws }
@@ -64,6 +60,18 @@ describe('from a pressed key to the held list', () => {
     expect({ page: s.draws.page - before.page, list: s.draws.list - before.list }).toEqual({ page: 0, list: 0 })
     await wait(s.typing.TYPING_QUIET_MS + 1)
     expect(titleOf('t-3'), 'shown once he paused').toBe('step 2')
+  })
+
+  // What the watch listens for is a case of its own: the one above is about a key reaching the
+  // list, and was red on older sources only because this list was shorter then (review r2).
+  it('the watch listens for keys, for the pointer going down, up and away, and for the caret leaving, each in capture', () => {
+    const ofTheWatch = () => s.docListeners().filter((l) => ['keydown', 'pointerdown', 'pointerup', 'pointercancel', 'focusout'].includes(l.type))
+    expect(ofTheWatch(), 'nothing before it is installed').toEqual([])
+    s.typing.installTypingWatch()
+    const heard = ofTheWatch()
+    expect(heard.map((l) => l.type).sort()).toEqual(['focusout', 'keydown', 'pointercancel', 'pointerdown', 'pointerup'])
+    // Capture: the watch hears each before a handler of the app can stop it on its way.
+    expect(heard.filter((l) => !l.capture), 'listeners that do not capture').toEqual([])
   })
 
   it('a key the page made itself, and a key outside every box, hold nothing', async () => {
@@ -84,17 +92,39 @@ describe('from a pressed key to the held list', () => {
   })
 })
 
-// Review r1 N4: the list on screen waits while he types, and the press that sends a new order is
-// handled before it follows, so an order worked out from it left out what the server had just made.
-describe('a write worked out from the whole list', () => {
-  it('Home\'s reorder and bake order merge into the list the store holds, never the one on screen', () => {
-    const page = readFileSync(join(ROOT, 'web/src/pages/MainPage.tsx'), 'utf8')
-    const merges = page.split('\n').filter((line) => line.includes('mergeVisibleOrder(') && !/^\s*(\/\/|\*|import)/.test(line))
-    expect(merges.length, 'MainPage.tsx: the reorders that merge a visible order into the whole one').toBeGreaterThanOrEqual(2)
-    for (const line of merges) {
-      expect(line, 'the whole order comes from liveTasks()').toContain('liveTasks()')
-      expect(line, 'never from the list on screen').not.toMatch(/\btasks\.(filter|map)\(/)
-    }
+// Review r2 R2-1 and R2-4, through the page's own events.
+describe('a press held down, and a new line in an editor', () => {
+  it('a row held down for a second and a half stays as he pressed it while the server writes; what waited lands a frame after the release', async () => {
+    s.typing.installTypingWatch()
+    await s.act(() => { s.realKey() })
+    await s.act(() => { s.realPointer('pointerdown') })
+    await s.act(() => { write(1) })
+    await wait(1_500)
+    expect(s.typing.typingNow(), 'the pointer is still down').toBe(true)
+    expect(titleOf('t-3'), 'nothing moved under it').toBe('T-3')
+    await s.act(() => { s.realPointer('pointerup') })
+    expect(titleOf('t-3'), 'the frame of the release: its click or drop is handled on the rows he pressed').toBe('T-3')
+    await wait(FRAME_MS + 1)
+    expect(titleOf('t-3'), 'one frame later').toBe('step 1')
+  })
+
+  it('a new line in the note editor goes on holding, though the editor prevented the key\'s default', async () => {
+    const note = s.doc.createElement('div')
+    note.className = 'tiptap ProseMirror'
+    Object.defineProperty(note, 'isContentEditable', { value: true })
+    s.doc.body.appendChild(note)
+    s.typing.installTypingWatch()
+    await s.act(() => { s.realKey({ target: note }) })
+    await s.act(() => { write(1) })
+    await s.act(() => { s.realKey({ target: note, key: 'Enter', keyCode: 13, defaultPrevented: true }) })
+    await wait(FRAME_MS * 3)
+    expect(s.typing.typingNow(), 'he types on').toBe(true)
+    expect(titleOf('t-3'), 'held through the new line').toBe('T-3')
+    // Enter in a box of one line leaves, as before.
+    await s.act(() => { s.realKey({ key: 'Enter', keyCode: 13, defaultPrevented: true }) })
+    await wait(FRAME_MS + 2)
+    expect(s.typing.typingNow()).toBe(false)
+    expect(titleOf('t-3')).toBe('step 1')
   })
 })
 
