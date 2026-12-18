@@ -173,7 +173,7 @@ describe('the cards use the rule', () => {
     const src = read('web/src/components/org/OrgThreads.tsx')
     expect(src).toMatch(/<CardDecisionBoxes [^\n]*\{\.\.\.\(names \? \{ head: true \} : \{\}\)\}/)
     expect(src).toContain('!sameWords(headLatest.text, headLine) && !sameWords(headLatest.text, t.title)')
-    expect(src).toContain('<CardHeadName t={t} drawn={headDrawn} desc={desc} />')
+    expect(src).toContain('<CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} />')
     expect(src).toContain('headTldrOf(t, { drawn: headDrawn, desc })')
     const dec = read('web/src/components/org/thread-card-decision.tsx')
     expect(dec).toContain('const repeats = (q: string | null | undefined): boolean => !!head && questionSaysTitle(q, t.title);')
