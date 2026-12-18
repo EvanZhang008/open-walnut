@@ -25,6 +25,7 @@ import { addTask, completeTask, updateTaskRaw } from '../../../src/core/task-man
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { fileThreadMessage, setThreadAnswers } from '../../../src/core/org/threads-store.js'
 import { OWN_READBACK_MARK } from '../../../src/core/sessions/own-readback.js'
+import { sessionHooksVersion } from '../../../src/providers/session-settings-hooks.js'
 import { OWN_READBACK_LINE } from '../../../src/core/sessions/session-context.js'
 import { executeOp } from '../../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
@@ -116,6 +117,15 @@ describe('own readback', () => {
     expect(main).toContain('- the overview line')
     expect(main).not.toContain('never water the roses at noon')
     expect(ctxOf(await op('agent_memory_read', { hook: 'compact', part: 'his_words' }, vp.sid))).toContain('after this compaction')
+    // A session spawned with an older set of hooks (this one recorded none) may have no command for the words: its
+    // main readback names them first, and the read that shows them; one spawned with today's set is not told twice.
+    const pointer = 'Walnut moved 2 kept lines of your MEMORY.md'
+    const behind = ctxOf(await op('agent_memory_read', { hook: 'compact' }, vp.sid))
+    expect(behind).toContain(pointer)
+    expect(behind).toContain('agent_memory_read {"file":"from-the-user.md"}')
+    expect(behind.indexOf(pointer)).toBeLessThan(behind.indexOf('- the overview line'))
+    await updateSessionRecord(vp.sid, { appliedHooksVersion: sessionHooksVersion() } as never)
+    expect(ctxOf(await op('agent_memory_read', { hook: 'compact' }, vp.sid))).not.toContain(pointer)
     // A node with none moved gets nothing from the part.
     const other = await seedNode('No moved words VP', 'lead', OWN_READBACK_LINE)
     await changeNodeMemory(other.id, () => ({ text: '- only an overview', at: new Date().toISOString() }))

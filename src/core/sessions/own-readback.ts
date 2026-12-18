@@ -38,9 +38,12 @@ export function ownReadbackHooked(record: { appliedAppendSystemPrompt?: string }
 const isNode = (task: Pick<Task, 'org_role'>): boolean => task.org_role === 'main' || task.org_role === 'lead';
 
 /** The block for a task's session; '' when it keeps nothing yet (the hook then injects nothing). */
-export async function ownReadbackText(task: Task, hook: OwnReadbackHook, now = Date.now()): Promise<string> {
+export async function ownReadbackText(task: Task, hook: OwnReadbackHook, now = Date.now(), opts: { wordsPointer?: boolean } = {}): Promise<string> {
   if (task.phase === 'COMPLETE' || !ownReadbackEnabled()) return '';
   const parts: string[] = [];
+  // A session whose hook has no command for the user's moved words is told, first, where they are and to read them.
+  const pointer = opts.wordsPointer ? await movedWordsPointer(task) : '';
+  if (pointer) parts.push(pointer);
   const memory = agentMemoryAfterCompaction(task, await readNodeMemory(task.id).catch(() => undefined));
   if (memory) parts.push(screenDocumentForPrompt(memory, 'agent MEMORY.md'));
   const { listAgentSkills, agentSkillsIndex } = await import('./agent-skills.js');
@@ -65,6 +68,14 @@ export async function ownReadbackText(task: Task, hook: OwnReadbackHook, now = D
     : 'Walnut reads back what you keep across conversations, after this compaction:';
   const text = [head, ...parts].join('\n\n');
   return fitOwn(text, threadsOnNow());
+}
+
+/** One line naming the moved lines of FROM_THE_USER_FILE and the read that shows them; '' when there are none. */
+async function movedWordsPointer(task: Task): Promise<string> {
+  const { readMemoryFile } = await import('./memory-folder.js');
+  const file = await readMemoryFile(task.id, FROM_THE_USER_FILE).catch(() => null);
+  const n = file && !file.shared ? file.text.split('\n').filter((l) => /^\s*[-*|]\s/.test(l)).length : 0;
+  return n ? `Walnut moved ${n} kept line${n === 1 ? '' : 's'} of your MEMORY.md, the user's own words among them, to ${FROM_THE_USER_FILE} for room: they are his rules. Read them now: agent_memory_read {"file":"${FROM_THE_USER_FILE}"}.` : '';
 }
 
 /**

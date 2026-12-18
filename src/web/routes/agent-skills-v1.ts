@@ -131,7 +131,11 @@ agentSkillsV1Router.get('/me/own-readback', route(async (req, res) => {
   const { ownReadbackText, ownWordsReadbackText } = await import('../../core/sessions/own-readback.js')
   // part=his_words: the user's words moved out of MEMORY.md, in a hook of their own (own-readback-hook.ts).
   const words = req.query.part === 'his_words'
-  const text = await (words ? ownWordsReadbackText(task, hook) : ownReadbackText(task, hook)).catch(() => '')
-  if (text) log.session.info('own readback stated', { sessionId: sid, taskId: task.id, hook, ...(words ? { part: 'his_words' } : {}), chars: text.length })
+  // A session whose CLI runs an older set of hooks may have no command for the words (2026-12-17: a VP's session of
+  // days compacted six times and read none of its 11 KB of them): its readback says where they are, until a respawn.
+  const { hooksBehind } = await import('../../core/sessions/prompt-refresh-respawn.js')
+  const wordsPointer = !words && caller?.kind === 'session' && hooksBehind(caller.record)
+  const text = await (words ? ownWordsReadbackText(task, hook) : ownReadbackText(task, hook, Date.now(), { wordsPointer })).catch(() => '')
+  if (text) log.session.info('own readback stated', { sessionId: sid, taskId: task.id, hook, ...(words ? { part: 'his_words' } : {}), ...(wordsPointer ? { words_pointer: true } : {}), chars: text.length })
   res.json({ task_id: task.id, hook, ...(words ? { part: 'his_words' } : {}), text })
 }))
