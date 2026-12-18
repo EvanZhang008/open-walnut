@@ -80,6 +80,12 @@ const WERE = [
   `.session-panel-split.is-changed-open .session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :nth-child(2)${NOT}`,
 ]
 const ARE = WERE.map((s) => s.replace(':nth-child(2)', ':not(:first-child)'))
+/**
+ * The ones the sheets still hold. The second, the same rule under an open split, has since been
+ * said as a variable on the body (css-whole-subtree-names-ratchet.test.ts): it is in no sheet in
+ * either writing.
+ */
+const KEPT = [ARE[0]!]
 
 /**
  * What is left of the shape, sheet by sheet: how many times, and why it stays. The list only
@@ -150,9 +156,9 @@ describe('no positional selector stands in a styled compound with no key', () =>
   it('flags the two rules that were, and not what they are written as', () => {
     expect(WERE.filter((selector) => !positionalWithoutKey(selector))).toEqual([])
     expect(ARE.filter((selector) => positionalWithoutKey(selector))).toEqual([])
-    // As they are, each is in the sheets: the rules were rewritten, not dropped.
+    // As it is, the one that is kept is in the sheets: it was rewritten, not dropped.
     const have = new Set(written.map((s) => tight(s.selector)))
-    expect(ARE.filter((selector) => !have.has(tight(selector)))).toEqual([])
+    expect(KEPT.filter((selector) => !have.has(tight(selector)))).toEqual([])
     expect(WERE.filter((selector) => have.has(tight(selector)))).toEqual([])
   })
 
@@ -182,8 +188,8 @@ describe('no positional selector stands in a styled compound with no key', () =>
     }))).flat()
     expect(minified.length).toBeGreaterThan(10_000)
     expect(found(minified).fresh, HOW).toEqual([])
-    // The minifier keeps the rewritten rules as they are written: it does not turn them back into an `:nth-` form.
+    // The minifier keeps the rewritten rule as it is written: it does not turn it back into an `:nth-` form.
     const small = new Set(minified.map((s) => tight(s.selector)))
-    expect(ARE.filter((selector) => !small.has(tight(selector)))).toEqual([])
+    expect(KEPT.filter((selector) => !small.has(tight(selector)))).toEqual([])
   })
 })
