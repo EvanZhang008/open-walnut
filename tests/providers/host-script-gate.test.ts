@@ -473,6 +473,32 @@ describe('whatever fails or comes before the wrapper is told to go: no wrapper i
     await vi.waitFor(() => expect(tempsOf(stateDir, id)).toEqual([]), { timeout: 20_000, interval: 20 })
   }, 60_000)
 
+  it('a rollback stopped its wrapper, and the write of its pid came back before this process manager read how the wrapper ended: its folder is still not put in its place', async () => {
+    const stateDir = path.join(root, 'rollback-gone')
+    const id = 'hs-gate-rollback-02'
+    const counter = path.join(root, 'rollback-gone.runs')
+    const write = hold('rename', pidWrite(stateDir, id), 'held')
+    // How a wrapper ended is read from its exit file, and only then is its run known as over: held, so the record goes on in between.
+    const endRead = hold('readFile', (a) => a[0] === path.join(dirOf(stateDir, id), 'exit'), 'held')
+    const { core: c, wrappers, signals } = gateCore(stateDir)
+    const result = c.script(scriptReq(id, counter))
+    await write.asked
+    expect(c.endForRollback()).toBe(1)
+    await ended(wrappers[0]!)
+    await endRead.asked
+    write.open()
+    // The record went as far as it goes by now: a whole other script ran. 2026-12-18: the folder
+    // of a wrapper that was gone was put in its place here, and the id answered "not started" from then on.
+    await otherScriptRan(c, 'rollback-gone')
+    expect(fs.existsSync(dirOf(stateDir, id))).toBe(false)
+    endRead.open()
+    expect(await result).toEqual(notStarted(ROLLBACK_NOTE))
+    expect(signals).toEqual([[wrappers[0]!.pid, 'SIGTERM']])
+    expect(fs.existsSync(counter)).toBe(false)
+    expect(fs.existsSync(dirOf(stateDir, id))).toBe(false)
+    await vi.waitFor(() => expect(tempsOf(stateDir, id)).toEqual([]), { timeout: 20_000, interval: 20 })
+  }, 60_000)
+
   it('telling it to go throws (its folder is in place by then): answered as not started, and kept so', async () => {
     const stateDir = path.join(root, 'tell-throws')
     const id = 'hs-gate-throws-01'
@@ -623,7 +649,7 @@ describe('a detached host_exec run starts only once its pid is on record', () =>
     const id = 'hx-gate-entry-hangs-01'
     const counter = path.join(root, 'run-entry-hangs.runs')
     hold('rename', entryWrite(stateDir, id), 'hangs')
-    // A wait no run of this file's size sits out: a start that still waited for both would be refused there.
+    // The entry has 300 ms to come back in: past that the start says which record it lacks (the next cases hold that it did not wait for it).
     const { core: c, warned } = gateCore(stateDir, { extra: { recordWaitMs: 300 } })
     await c.run(runReq(id, counter))
     expect(await c.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, exitCode: 4, output: 'out\n' })
@@ -638,7 +664,8 @@ describe('a detached host_exec run starts only once its pid is on record', () =>
     const id = 'hx-gate-line-held-01'
     const counter = path.join(root, 'run-line-held.runs')
     const line = hold('appendFile', spawnedLine(stateDir, id), 'held')
-    const { core: c } = gateCore(stateDir)
+    // Ten minutes for a record to come in: a start that waited for both (2026-12-18) would sit them out here, and this case with it.
+    const { core: c, warned } = gateCore(stateDir, { extra: { recordWaitMs: 10 * 60_000 } })
     const started = c.run(runReq(id, counter))
     await line.asked
     await vi.waitFor(() => expect(fs.existsSync(counter)).toBe(true), { timeout: 30_000, interval: 20 })
@@ -648,6 +675,28 @@ describe('a detached host_exec run starts only once its pid is on record', () =>
     expect(await started).toMatchObject({ jobId: id, detached: true })
     expect(await c.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, exitCode: 4 })
     expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
+    // Both records came in the end: nothing to warn of.
+    expect(warned.filter((w) => /starts with one of its two records missing/.test(w.message))).toEqual([])
+  }, 60_000)
+
+  it('its registry entry is held: its `spawned` line is enough, and the command runs while the entry is still held', async () => {
+    const stateDir = path.join(root, 'run-entry-held')
+    const id = 'hx-gate-entry-held-01'
+    const counter = path.join(root, 'run-entry-held.runs')
+    const entry = hold('rename', entryWrite(stateDir, id), 'held')
+    // Ten minutes, as above: nothing here waits for the entry.
+    const { core: c, warned } = gateCore(stateDir, { extra: { recordWaitMs: 10 * 60_000 } })
+    const started = c.run(runReq(id, counter))
+    await entry.asked
+    await vi.waitFor(() => expect(fs.existsSync(counter)).toBe(true), { timeout: 30_000, interval: 20 })
+    expect(auditOf(stateDir).filter((l) => l.jobId === id && l.event === 'spawned')).toHaveLength(1)
+    expect(fs.existsSync(path.join(stateDir, 'detached', `host-exec-${id}.run`))).toBe(false)
+    entry.open()
+    expect(await started).toMatchObject({ jobId: id, detached: true })
+    expect(await c.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, exitCode: 4 })
+    expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
+    // Both records came in the end: nothing to warn of.
+    expect(warned.filter((w) => /starts with one of its two records missing/.test(w.message))).toEqual([])
   }, 60_000)
 
   it('told on its registry entry alone (its `spawned` line never written, its start line in the audit): the next process manager still finds it, reads it running, and its stop reaches it', async () => {
@@ -999,6 +1048,13 @@ describe('ratchet: every wrapper is behind the gate, and is told to go in one pl
     ])
   })
 
+  it('an adoption asks, right before it follows a run, that the run has no end by now', () => {
+    // A look's list can be older than another look's adoption of a run and that run's end (one never told ends at once, and is no job from then on).
+    const adopt = bodyOf(text('providers/host-exec-adopt.ts'), 'async function adopt(')
+    inOrder(adopt, ['d.starting.set(o.jobId, held)', 'if (!(await d.recall.open(o.jobId, o.start.startedAt).catch(() => true))) return', 'd.jobs.set(o.jobId, job)'])
+    expect(uses(/\brecall\.open\(/)).toEqual({ 'providers/host-exec-adopt.ts': 1 })
+  })
+
   it('a wrapper is started in two places in all of src, each on a pipe its starter holds', () => {
     // Its builder, and its two callers: a new one is a new start to hold to this.
     expect(uses(/\bwrapperArgv\(/)).toEqual({ 'providers/detached-run.ts': 1, 'providers/host-exec-core.ts': 1, 'providers/host-script-detached.ts': 1 })
@@ -1032,19 +1088,21 @@ describe('ratchet: every wrapper is behind the gate, and is told to go in one pl
     ])
     const body = bodyOf(scripts, 'async function release(')
     inOrder(body, [
-      'run.recording = record(run, made)',
+      'run.recording = record(run, made, gone)',
       'const failed = await writtenWithin(run.recording.then(',
       "if (failed === 'late') { run.gaveUp = true; throw new Error(",
       'if (failed) throw failed',
-      'if (over()) return',
+      'if (gone()) return',
       'if (run.signalled) throw new Error(whyNotTold(run))',
       "gate.end('go\\n')",
       'delete run.held',
     ])
     const caught = body.slice(body.indexOf('} catch (err) {'))
     // A wrapper that is over (by the run's account or the child's own) is neither told nor signalled: its pid is no longer the run's.
-    expect(body).toContain("const over = (): boolean => run.ended || typeof child.exitCode === 'number' || typeof child.signalCode === 'string'")
-    inOrder(caught, ['if (over()) return', 'run.notStarted = why', 'gate?.destroy()', "deps.killGroup(run.pid, 'SIGKILL')"])
+    expect(body).toContain("const gone = (): boolean => run.ended || typeof child.exitCode === 'number' || typeof child.signalCode === 'string'")
+    inOrder(caught, ['if (gone()) return', 'run.notStarted = why', 'gate?.destroy()', "deps.killGroup(run.pid, 'SIGKILL')"])
+    // And nothing more of it is put on record: each step of the record asks the same first.
+    expect(bodyOf(scripts, 'async function record(')).toContain("const over = () => { if (run.gaveUp || gone()) throw new Error('its start was given up') }")
     // The folder is made under a temp name and the wrapper started on it before any of that.
     inOrder(bodyOf(scripts, 'async function startNew('), ['const made = tempBeside(dir)', 'await fs.promises.mkdir(made, { mode: 0o700 })', 'child = deps.spawn(', 'void release(run, child, made)'])
     // A wrapper that ended while it was held, or at its gate, is answered as not started, whatever ended it.

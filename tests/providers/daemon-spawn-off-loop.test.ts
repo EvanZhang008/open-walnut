@@ -1216,8 +1216,11 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
             expect(asked).toBe(true)
           } finally { release() }
           expect(await running).toMatchObject({ jobId, running: true, detached: true, resumable: true })
-          // Its wrapper leads its group: ended at the test's end if it is still there.
-          const wrapperPid = linesOf(stateDir, jobId).find((l) => l.event === 'spawned')?.pid
+          // Its wrapper leads its group: ended at the test's end if it is still there. (Told on its
+          // registry entry while its `spawned` line was held, the run may be answered before that line is on disk.)
+          const spawnedPid = () => linesOf(stateDir, jobId).find((l) => l.event === 'spawned')?.pid
+          await eventually('its spawned line is in the audit', () => spawnedPid() !== undefined)
+          const wrapperPid = spawnedPid()
           expect(wrapperPid).toEqual(expect.any(Number))
           own(wrapperPid!, true)
           await eventually('its command runs', () => written(ran))

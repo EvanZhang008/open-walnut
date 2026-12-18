@@ -428,10 +428,10 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
    * one), meta.json with the pid in the folder
    * under its temp name, and the folder renamed into its place. The rename takes the id: with a
    * folder of the id there already it fails (`lost`). Rejects with why; stops before its next
-   * step once the start gave up waiting or the wrapper ended.
+   * step once the start gave up waiting or the wrapper ended (`gone`, release's).
    */
-  async function record(run: Run, made: string): Promise<void> {
-    const over = () => { if (run.gaveUp || run.ended) throw new Error('its start was given up') }
+  async function record(run: Run, made: string, gone: () => boolean): Promise<void> {
+    const over = () => { if (run.gaveUp || gone()) throw new Error('its start was given up') }
     // 2026-12-18: awaited with no bound, a spawn pool that did not answer gave up every start after RECORD_WAIT_MS.
     let lstart: string | null = null
     await writtenWithin(deps.processStart(run.pid!).then((named) => { lstart = named; return null }, () => null), deps.psWaitMs ?? PS_WAIT_MS)
@@ -461,21 +461,22 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
     // The wrapper went before it was told (its end is the run's): nothing to tell.
     gate?.on('error', () => {})
     // Its wrapper is over: by the run's account (follow) or, first, by the child's own (follow
-    // reads the exit file in between). Its end answers the ask, and its pid, reaped, is no longer
-    // this run's to signal. 2026-12-18: only `run.ended` was asked here, so a wrapper its deadline
-    // had just stopped was sent SIGKILL by its pid after it was gone.
-    const over = (): boolean => run.ended || typeof child.exitCode === 'number' || typeof child.signalCode === 'string'
+    // reads the exit file in between). Its end answers the ask, nothing more of the run is put on
+    // record, and its pid, reaped, is no longer this run's to signal. 2026-12-18: only `run.ended`
+    // was asked, so in between a wrapper its deadline had just stopped was sent SIGKILL by its
+    // pid, and the folder of one a rollback had just stopped was still put in its place.
+    const gone = (): boolean => run.ended || typeof child.exitCode === 'number' || typeof child.signalCode === 'string'
     let why: string
     try {
       if (run.pid === null) throw new Error('its wrapper did not start')
       if (!gate) throw new Error('its wrapper has no pipe to be told on')
-      run.recording = record(run, made)
+      run.recording = record(run, made, gone)
       const waitMs = deps.recordWaitMs ?? RECORD_WAIT_MS
       const failed = await writtenWithin(run.recording.then(() => null, (err: unknown) => (err instanceof Error ? err : new Error(String(err)))), waitMs)
       if (failed === 'late') { run.gaveUp = true; throw new Error(`it was not on record within ${waitMs} ms`) }
       if (failed) throw failed
       // Its wrapper ended meanwhile, never told: its end answers the ask (follow).
-      if (over()) return
+      if (gone()) return
       // A stop came meanwhile (its deadline, a rollback): its wrapper is on its way out, and is not told.
       if (run.signalled) throw new Error(whyNotTold(run))
       gate.end('go\n')
@@ -483,7 +484,7 @@ export function createDetachedScripts(deps: DetachedScriptDeps) {
       void list(run)
       return
     } catch (err) {
-      if (over()) return
+      if (gone()) return
       why = (err as Error)?.message ?? String(err)
     }
     run.notStarted = why

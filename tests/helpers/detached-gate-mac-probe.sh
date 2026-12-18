@@ -24,6 +24,10 @@
 #      the main thread or from a Worker's: the starter killed, a wrapper at its gate ends though
 #      later children of the starter still run.
 #
+# It ends in bounded time whatever the machine does: its waits share three minutes (past them
+# each fails at once, and the result says OUT OF TIME), a shell that cannot open a pipe
+# read-write is never asked to in this shell, and the bun part ends itself after a minute.
+#
 # MACHINE SAFETY: everything is in one folder of its own under the temp dir, removed at the end.
 # It signals only processes it started, each by its pid, and only while the process at that pid
 # still names this probe's folder on its command line (a pid is used again once its process is
@@ -60,8 +64,11 @@ no() { n=$((n + 1)); fail=$((fail + 1)); echo "FAIL $n $1"; }
 skp() { n=$((n + 1)); skip=$((skip + 1)); echo "SKIP $n $1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1 (got: $2; wanted: $3)"; fi; }
 
+# The waits of the whole probe share 180 s: past that, each fails at once (and the result says so).
+t0=$(date +%s); out_of_time=no
+spent() { [ "$out_of_time" = yes ] || { [ $(( $(date +%s) - t0 )) -ge 180 ] && out_of_time=yes; }; [ "$out_of_time" = yes ]; }
 # Waits (at most 10 s, a tenth at a time) until a file is there and not empty.
-until_there() { i=0; while [ ! -s "$1" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; [ -s "$1" ]; }
+until_there() { i=0; while [ ! -s "$1" ] && [ "$i" -lt 100 ] && ! spent; do sleep 0.1; i=$((i + 1)); done; [ -s "$1" ]; }
 said() { cat "$1" 2>/dev/null || echo none; }
 
 # Starts the wrapper's text under a shell ($1, words) in the folder $2 on the pipe $2/gate, as a
@@ -83,7 +90,7 @@ start_wrapper() {
   ) &
 }
 # Until a process is the shell that reads the wrapper's text (its stdin is open by then): its command line names the marker.
-until_wrapper() { i=0; while [ "$i" -lt 100 ]; do case "$(LC_ALL=C "$ps_prog" -ww -o command= -p "$1" 2>/dev/null)" in *" walnut-detached "*) return 0 ;; esac; sleep 0.1; i=$((i + 1)); done; return 1; }
+until_wrapper() { i=0; while [ "$i" -lt 100 ] && ! spent; do case "$(LC_ALL=C "$ps_prog" -ww -o command= -p "$1" 2>/dev/null)" in *" walnut-detached "*) return 0 ;; esac; sleep 0.1; i=$((i + 1)); done; return 1; }
 # The wrapper started on the pipe $2/gate (made by the caller, who holds or names its writer); the pipe's name goes once the wrapper has it open, as the process manager removes it.
 on_gate() { start_wrapper "$1" "$2" "${3:-}"; until_there "$2/pid"; until_wrapper "$(cat "$2/pid")"; rm -f "$2/gate"; }
 # What a case left: the wrapper's status, its command's status, what the command said, what the wrapper left beside its exit file, what it printed.
@@ -133,14 +140,18 @@ fi
 
 # 2. Opened for reading and writing with no reader, by this shell: it must not wait.
 (/bin/sh -c 'echo "$$" > "$3"; exec 9<> "$1"; echo opened > "$2"' opener "$d/mode/gate" "$d/mode/rw" "$d/mode/holder" > /dev/null 2>&1 &)
-if until_there "$d/mode/rw"; then ok "a named pipe opens read-write with no reader there, at once (/bin/sh)"; else no "a named pipe opened read-write with no reader did not open within 10 s (/bin/sh)"; fi
+rw=no
+if until_there "$d/mode/rw"; then rw=yes; ok "a named pipe opens read-write with no reader there, at once (/bin/sh)"; else no "a named pipe opened read-write with no reader did not open within 10 s (/bin/sh)"; fi
 end_own "$(cat "$d/mode/holder" 2>/dev/null)"
 
-# 3. The wrapper's text under each sh.
 find_prog() { for dir in /bin /usr/bin /usr/local/bin /opt/homebrew/bin; do [ -x "$dir/$1" ] && { echo "$dir/$1"; return 0; }; done; return 1; }
 zsh=$(find_prog zsh) || zsh=""
 bash=$(find_prog bash) || bash=""
 dash=$(find_prog dash) || dash=""
+
+# 3 and 4 open a pipe read-write in this shell: only where that comes back (2).
+on_pipes() {
+# 3. The wrapper's text under each sh.
 under "/bin/sh" "/bin/sh" "$d/sh"
 if [ -n "$bash" ]; then under "bash" "$bash" "$d/bash"; else skp "bash is not on this machine: the wrapper's text was not run under it"; fi
 if [ -n "$zsh" ]; then under "zsh as sh" "$zsh --emulate sh" "$d/zsh"; else skp "zsh is not on this machine: the wrapper's text was not run under it"; fi
@@ -176,6 +187,8 @@ for c in "$d/ps" "$d/ps with space 'quote\" and \$dollar"; do
   exec 9>&-
   until_there "$c/code"
 done
+}
+if [ "$rw" = yes ]; then on_pipes; else skp "not run, this shell would wait for ever on a pipe it opens read-write: the wrapper's text under each sh, zsh as the login shell, ps"; fi
 
 # 5. bun: the pipe as the process manager opens it, and who holds its writing end.
 bun=${BUN:-}
@@ -197,6 +210,8 @@ const COMMAND = ['/bin/sh', '-c', 'echo ran > "$1"; exit 7', 'seen']
 const say = (line) => process.stdout.write(`${line}\n`)
 const until = async (what, ms = 10_000) => { const by = Date.now() + ms; while (Date.now() < by) { if (await what()) return true; await new Promise((r) => setTimeout(r, 50)) } return false }
 const read = (file) => { try { return fs.readFileSync(file, 'utf8').trim() } catch { return null } }
+/** `p`, or a rejection once it took `ms`: an open that waits for ever on this machine is said, not waited for. */
+const within = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, reject) => { t = setTimeout(() => reject(new Error(`${what} did not come back within ${ms} ms`)), ms) })]).finally(() => clearTimeout(t)) }
 const commandOf = (pid) => { try { return execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch { return '' } }
 /** Still a process of this probe: its command line names this probe's folder. */
 const ours = (pid) => commandOf(pid).includes(dir)
@@ -205,8 +220,8 @@ async function openGate(at) {
   fs.mkdirSync(at, { recursive: true })
   const file = path.join(at, 'gate')
   execFileSync('mkfifo', ['-m', '600', file])
-  const writer = await fs.promises.open(file, fs.constants.O_RDWR)
-  const reader = await fs.promises.open(file, fs.constants.O_RDONLY)
+  const writer = await within(fs.promises.open(file, fs.constants.O_RDWR), 5_000, 'opening the pipe read-write')
+  const reader = await within(fs.promises.open(file, fs.constants.O_RDONLY), 5_000, 'opening the pipe read-only')
   fs.unlinkSync(file)
   return { writer, reader }
 }
@@ -276,6 +291,9 @@ if (role === 'starter') {
   setInterval(() => { if (Date.now() > by || !fs.existsSync(dir)) process.exit(0) }, 200)
 } else {
   const result = (ok, what) => say(`${ok ? 'PASS' : 'FAIL'} ${what}`)
+  const version = `BUN ${process.versions.bun ?? 'unknown'}`
+  // The whole of it has a minute: whatever does not come back is said, and this process ends.
+  setTimeout(() => { result(false, 'the bun part did not come to its end within 60 s'); say(version); process.exit(1) }, 60_000)
   const thread = starterThread()
   try {
     for (const [name, th] of [['the main thread', null], ['a Worker thread', thread]]) {
@@ -283,7 +301,8 @@ if (role === 'starter') {
       // Told to go.
       let at = path.join(dir, `told-${key}`)
       let gate
-      try { gate = await openGate(at); result(true, `bun opens a named pipe read-write, then read-only, with no reader there (${name})`) } catch (err) { result(false, `bun could not open a named pipe read-write and read-only: ${err.message}`); continue }
+      try { gate = await openGate(at); result(true, `bun opens a named pipe read-write, then read-only, with no reader there (${name})`) } catch (err) { result(false, `bun could not open a named pipe read-write and read-only (${name}): ${err.message}`); continue }
+      try {
       let w = await startWrapper(at, gate, th)
       await gate.writer.write('go\n', null, 'utf8')
       await gate.writer.close()
@@ -297,6 +316,7 @@ if (role === 'starter') {
       code = await Promise.race([w.code, new Promise((r) => setTimeout(() => r('still running after 10 s'), 10_000))])
       result(code === 125 && read(w.exit) === null && read(w.ran) === null && read(`${w.exit}.refused`) === String(w.pid), `a wrapper started from ${name}, its pipe's writing end closed with no word: nothing runs, it ends with 125 and leaves its own pid (wrapper ${code}, left ${read(`${w.exit}.refused`)}, pid ${w.pid})`)
       if (typeof code !== 'number' && ours(w.pid)) process.kill(w.pid, 'SIGKILL')
+      } catch (err) { result(false, `a wrapper started from ${name} on a pipe bun opened: ${err.message}`) }
     }
   } finally { thread.close() }
 
@@ -326,11 +346,21 @@ if (role === 'starter') {
     for (const pid of [pids.a, pids.b]) if (ours(pid)) { try { process.kill(pid, 'SIGKILL') } catch {} }
     await until(() => ![pids.c, pids.d, pids.a, pids.b].some(ours), 5_000)
   }
-  say(`BUN ${process.versions.bun ?? 'unknown'}`)
+  say(version)
+  process.exit(0)
 }
 PROBE
-  "$bun" "$d/bun/probe.mjs" probe "$d/bun" "$wrapper_file" > "$d/bun/out" 2> "$d/bun/err"
-  bun_code=$?
+  # Started by a watcher (no job of this shell) that writes its pid and, once it ended, its status.
+  (
+    "$bun" "$d/bun/probe.mjs" probe "$d/bun" "$wrapper_file" > "$d/bun/out" 2> "$d/bun/err" &
+    echo "$!" > "$d/bun/pid"
+    wait "$!"
+    echo "$?" > "$d/bun/code"
+  ) 2>/dev/null &
+  # It ends itself after a minute at most; should it not, it is ended here (its command line names this folder).
+  i=0; while [ ! -s "$d/bun/code" ] && [ "$i" -lt 900 ]; do sleep 0.1; i=$((i + 1)); done
+  if [ ! -s "$d/bun/code" ]; then end_own "$(cat "$d/bun/pid" 2>/dev/null)"; i=0; while [ ! -s "$d/bun/code" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; fi
+  bun_code=$(said "$d/bun/code")
   bun_version=unknown
   while IFS= read -r line; do
     case "$line" in
@@ -346,5 +376,5 @@ else
   skp "bun was not found: the starter killed while wrappers wait and later children go on"
 fi
 
-echo "RESULT pass=$pass fail=$fail skip=$skip ($(uname -s) $(uname -r) $(uname -m), bun $bun_version)$([ "$skip" -gt 0 ] && echo ' INCOMPLETE: see the SKIP lines')"
+echo "RESULT pass=$pass fail=$fail skip=$skip ($(uname -s) $(uname -r) $(uname -m), bun $bun_version, $(( $(date +%s) - t0 )) s)$([ "$skip" -gt 0 ] && echo ' INCOMPLETE: see the SKIP lines')$([ "$out_of_time" = yes ] && echo ' OUT OF TIME: its waits were cut short after 180 s, so a FAIL above may be this machine being slow')"
 [ "$fail" = 0 ]

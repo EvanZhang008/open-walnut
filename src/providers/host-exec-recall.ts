@@ -311,6 +311,20 @@ export function createRecall(d: RecallDeps) {
       return !r || (!r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined)
     },
     /**
+     * Whether the run the audit's tail names for `jobId` is still the one that started at
+     * `startedAt`, with no end line: what an adoption asks right before it follows a run. A look's
+     * list of orphans can be older than another look's adoption of one and that run's end (a run
+     * that never started ends the moment it is adopted, and is no job from then on). A run the
+     * tail does not name is the registry's to tell.
+     * 2026-12-18: such a run was adopted a second time from the older list, and read as running
+     * right after it had been answered as never started.
+     */
+    async open(jobId: string, startedAt: unknown): Promise<boolean> {
+      await take()
+      const r = runs.get(jobId)
+      return !r || (!r.end && r.start.startedAt === startedAt)
+    },
+    /**
      * Why the run `jobId` never started, when the audit's tail says so (an end line that says only
      * that; a wrapper that ended at its gate), else null. With a `taskId`, only of that task's run:
      * another task's is no job to it, as every run is (the core's `own`).

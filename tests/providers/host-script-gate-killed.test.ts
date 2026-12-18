@@ -264,8 +264,10 @@ describe('a detached host_exec run whose process manager is killed before it tol
 
       const b = await processManager(stateDir)
       // Not "ended with its process manager", not "killed": it never started, and may be run again.
-      await expect(b.ask('read', { jobId: id, taskId: TASK, wait: 20_000 })).rejects.toMatchObject(neverStarted(id))
-      await expect(b.ask('read', { jobId: id, taskId: TASK })).rejects.toMatchObject(neverStarted(id))
+      // Asked twice with nothing in between: once it is answered so, no later answer says it runs.
+      const answer = (wait?: number) => b.ask<View>('read', { jobId: id, taskId: TASK, ...(wait ? { wait } : {}) }).then((v) => ({ running: v.running, signal: v.signal }), (err: Error & { code?: string }) => ({ code: err.code, message: err.message }))
+      const answers = [await answer(20_000), await answer()]
+      expect(answers, `the audit's lines of it: ${linesOf(stateDir, id).map((l) => l.event).join(' ')}`).toEqual([neverStarted(id), neverStarted(id)])
       expect(fs.existsSync(counter)).toBe(false)
       expect(b.wrappers()).toEqual([])
       // One that was on record has that in the audit, as a start that failed does: an end line with only why.
@@ -275,6 +277,8 @@ describe('a detached host_exec run whose process manager is killed before it tol
         expect(end[0]).toMatchObject({ error: NEVER_TOLD })
         expect('ms' in end[0]!).toBe(false)
         expect(fs.existsSync(path.join(stateDir, 'detached', `host-exec-${id}.run`))).toBe(false)
+        // Adopted once: no look took it a second time after its end.
+        expect(linesOf(stateDir, id).filter((l) => l.event === 'adopted')).toHaveLength(1)
       }
 
       // Safe to run again, and it does: the same id, sent again as a caller whose answer was lost sends it.

@@ -148,6 +148,8 @@ export function createAdopter(d: AdoptDeps) {
     const held = new Promise<void>((resolve) => { settle = resolve })
     d.starting.set(o.jobId, held)
     try {
+      // Named by a look that may be older than this run's end (recall.open): then it is no orphan.
+      if (!(await d.recall.open(o.jobId, o.start.startedAt).catch(() => true))) return
       const base = await jobFromAudit(o.jobId, o.start, null, o.blocked, false, { stateDir: d.stateDir, taskDirRoot: d.taskDirRoot, defaultTimeoutMs: d.defaultTimeoutMs })
       if (!base?.detached) return
       const exitFile = base.detached.exitFile

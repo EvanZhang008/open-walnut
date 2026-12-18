@@ -18,7 +18,7 @@ import { spawn } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
 import { testMatcherStart } from '../helpers/wait-matcher.js'
 import { createHostExec, READ_BACK_FINISHED_MS, type HostExecDeps } from '../../src/providers/host-exec-core.js'
-import { exitFileOf } from '../../src/providers/detached-run.js'
+import { NEVER_TOLD, exitFileOf } from '../../src/providers/detached-run.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-recall-')))
 const stateDir = path.join(root, 'state')
@@ -240,3 +240,51 @@ describe('a job read back after a daemon swap', () => {
     expect((await after.read({ jobId: 'hx-recall-torn-01', taskId: TASK })).exitCode).toBe(7)
   })
 })
+
+describe('a detached run on record whose wrapper ended at its gate, read by the next daemon', () => {
+  /** The pid of a process of this test that ended and was reaped: nobody's now. */
+  const deadPid = (): Promise<number> => new Promise((resolve, reject) => {
+    const p = spawn('/bin/sh', ['-c', ':'], { stdio: 'ignore' })
+    p.once('error', reject)
+    p.once('exit', () => resolve(p.pid!))
+  })
+
+  it('every read answers that it never started, however the reads and the daemon\'s own looks overlap, and it is adopted and ended once', async () => {
+    // A state of its own: every daemon of this file is one process, and each would take the run for its own to adopt.
+    const state = path.join(root, 'state-never-told')
+    const audit = path.join(state, 'host-exec-audit.jsonl')
+    const dir = path.join(taskDirRoot, TASK, 'host-exec')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.mkdirSync(state, { recursive: true })
+    const id = 'hx-recall-never-told-01'
+    const logFile = path.join(dir, `${id}.log`)
+    fs.writeFileSync(logFile, '')
+    const [wrapper, starter] = [await deadPid(), await deadPid()]
+    const now = Date.now()
+    const at = new Date(now).toISOString()
+    // As its process manager, killed before the word, and its wrapper left it: a start line, its pid on record, and the wrapper's own word beside its exit file.
+    fs.writeFileSync(`${exitFileOf(logFile)}.refused`, `${wrapper}\n`)
+    fs.writeFileSync(audit, [
+      { at, event: 'start', jobId: id, task: TASK, host: 'x', taskId: TASK, startedAt: now, daemonPid: starter, cwd: root, command: 'make deploy', background: true, timeoutMs: 7_200_000, shell: 'bash', logFile, taskDir: path.join(taskDirRoot, TASK), detach: true, exitFile: exitFileOf(logFile) },
+      { at, event: 'spawned', jobId: id, pid: wrapper, daemonPid: starter },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+    const linesOf = (event: string) => fs.readFileSync(audit, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.jobId === id && l.event === event)
+
+    const after = daemon({ stateDir: state })
+    const read = (wait?: number) => after.read({ jobId: id, taskId: TASK, ...(wait ? { wait } : {}) }).then((v) => ({ running: v.running, signal: v.signal }), (err: Error & { code?: string }) => ({ code: err.code, message: err.message }))
+    const NEVER = { code: 'unknown_job', message: `no job ${id} on this host: it never started (${NEVER_TOLD}), so nothing ran and it may be run again` }
+    // At once, as the daemon's first looks at the audit and the registry are still under way; then one after another.
+    // 2026-12-18: a look whose list was older than the run's end adopted it again, and a read right after "never started" said it ran.
+    expect(await Promise.all(Array.from({ length: 8 }, () => read(5_000)))).toEqual(Array.from({ length: 8 }, () => NEVER))
+    for (let i = 0; i < 8; i++) expect(await read()).toEqual(NEVER)
+    expect(linesOf('adopted')).toHaveLength(1)
+    const end = linesOf('end')
+    expect(end).toHaveLength(1)
+    expect(end[0]).toMatchObject({ error: NEVER_TOLD })
+    expect('ms' in end[0]!).toBe(false)
+    // The id may run again, and does.
+    await after.run({ jobId: id, taskId: TASK, command: 'echo again', background: true })
+    expect(await ended(after, id)).toMatchObject({ running: false, exitCode: 0, output: 'again\n' })
+  })
+})
+
