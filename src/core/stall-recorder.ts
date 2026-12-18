@@ -85,7 +85,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { LOG_DIR } from '../constants.js';
 import { log } from '../logging/index.js';
-import { setProbeObserver, type ProbeObserver, type StallReport } from './event-loop-monitor.js';
+import { setProbeObserver, type ProbeObserver, type ShortHoldMark, type StallReport } from './event-loop-monitor.js';
 import { closedSectionsSince, describeOpenSections } from './event-loop-sections.js';
 import { memoryPressureSnapshot } from './memory-pressure.js';
 import { MACHINE_STALL_RECORD_MESSAGE, STALL_RECORD_MESSAGE, stallRecordMessageOf } from './stall-cause.js';
@@ -222,7 +222,8 @@ let windowSeq = 0;
 let writesThisHour: number[] = [];
 const stats = { rotations: 0, rotateMsMax: 0, rotateMsSum: 0, firstStartMs: 0, kept: 0, skippedRate: 0, errors: 0 };
 let holdSeq = 0;
-let recentHolds: Array<{ id: string; toMono: number; gapMs: number }> = [];
+/** The holds noted lately, for the stall lines of their span (observer.shortHolds); null `hold`: noted but filed in no window. */
+let recentHolds: Array<{ id: string; toMono: number; gapMs: number; hold: ShortHold | null }> = [];
 let statsTimer: ReturnType<typeof setInterval> | null = null;
 
 const monoMs = (): number => Number(process.hrtime.bigint()) / 1e6;
@@ -277,13 +278,16 @@ const observer: ProbeObserver = {
     for (const r of keepNow) if (!topSamples.has(r)) startTopSample(r, r.hold);
     onStalls(keepNow);
   },
-  shortHolds(sinceMono: number): Array<{ id: string; gapMs: number }> {
+  shortHolds(sinceMono: number): ShortHoldMark[] {
     // A hold that has just ended may not be noted yet: its timer and the caller's came due inside it.
     lookForGapNow();
-    return recentHolds.filter((h) => h.toMono >= sinceMono).map(({ id, gapMs }) => ({ id, gapMs }));
-  },
-  slicesCapped(): boolean {
-    return running && opts.slices && sliceCapFull(opts);
+    let full: boolean | undefined;
+    return recentHolds.filter((h) => h.toMono >= sinceMono).map(({ id, gapMs, hold }) => {
+      if (hold?.pastCap) return { id, gapMs, cap: 'past' as const };
+      // Not cut yet: the cap as it is now (asked once for the line).
+      if (hold && !hold.done && (full ??= running && opts.slices && sliceCapFull(opts))) return { id, gapMs, cap: 'full' as const };
+      return { id, gapMs };
+    });
   },
 };
 
@@ -551,7 +555,8 @@ function noteShortHold(gap: CheckpointGap): void {
     counts: gap.counts ?? null, load1: readLoad1(),
   };
   sliceStats.noted += 1;
-  recentHolds.push({ id: hold.id, toMono: hold.toMono, gapMs: Math.round(gapMs) });
+  const recent = { id: hold.id, toMono: hold.toMono, gapMs: Math.round(gapMs), hold: null as ShortHold | null };
+  recentHolds.push(recent);
   if (recentHolds.length > RECENT_HOLDS) recentHolds = recentHolds.slice(-RECENT_HOLDS);
   // The hold covered the timer's due time, and no rotation runs inside a hold: a window that
   // ended after the due time holds all of it, else the open one, else the one a rotation is ending.
@@ -562,6 +567,7 @@ function noteShortHold(gap: CheckpointGap): void {
   // window keeps is counted there: a gap that turns out to be none takes no hold's place.
   if (!win || win.short.length >= SHORT_GAPS_PER_WINDOW) { sliceStats.unfiled += 1; return; }
   win.short.push(hold);
+  recent.hold = hold;
   // A window that has ended is cut from now; an open one once its rotation has its profile.
   if (held) void cutShortHolds(held);
 }

@@ -55,7 +55,10 @@ export interface ShortHold {
   counts: GapCounts | null;
   /** The machine's one minute load when the gap was noted. */
   load1: number;
+  /** Judged and cut, whatever became of it (stall-recorder.ts cutShortHolds). */
   done?: boolean;
+  /** Cut past the hourly cap (pastTheCap): it keeps no flight record. */
+  pastCap?: boolean;
 }
 
 /** The profile window a gap is in, as the recorder hands it over: read lazily, once for all its gaps. */
@@ -147,16 +150,23 @@ let slicesThisHour: Array<{ at: number; bytes: number }> = [];
 /** When each record of a starved gap was written, this hour. */
 let starvedRecordsThisHour: number[] = [];
 
+/** The records of the last hour, the older ones dropped, and the bytes their slices took. */
+function hourOfSlices(now: number): number {
+  slicesThisHour = slicesThisHour.filter((s) => now - s.at < 3_600_000);
+  return slicesThisHour.reduce((n, s) => n + s.bytes, 0);
+}
+
 /**
  * The hourly cap of records is full now (by count or by bytes): a hold cut now keeps no flight
- * record, only the count in the cap line. The stall lines say so (`holdsCapped`), since a reader
- * could not tell such a hold from one whose record was never looked for.
+ * record, only the count in the cap line. sliceOne judges each hold by it; a stall line marks a
+ * hold not cut yet by it (stall-recorder.ts shortHolds, `cap: 'full'`).
  */
 export function sliceCapFull(opts: Pick<ShortHoldLimits, 'sliceMaxPerHour' | 'sliceMaxBytesPerHour'>, now = Date.now()): boolean {
-  let n = 0;
-  let bytes = 0;
-  for (const s of slicesThisHour) if (now - s.at < 3_600_000) { n += 1; bytes += s.bytes; }
-  return n >= opts.sliceMaxPerHour || bytes >= opts.sliceMaxBytesPerHour;
+  return capReached(opts, hourOfSlices(now));
+}
+
+function capReached(opts: Pick<ShortHoldLimits, 'sliceMaxPerHour' | 'sliceMaxBytesPerHour'>, bytesThisHour: number): boolean {
+  return slicesThisHour.length >= opts.sliceMaxPerHour || bytesThisHour >= opts.sliceMaxBytesPerHour;
 }
 
 /**
@@ -191,8 +201,10 @@ export function takeNotHeld(): { starved: NotHeldStats; unseen: NotHeldStats } |
 export function peekNotHeld(): { starved: NotHeldStats; unseen: NotHeldStats } {
   return { starved: { ...notHeld.starved }, unseen: { ...notHeld.unseen } };
 }
-/** The holds past the hourly cap since the last line that counted them. */
-const capped = { count: 0, longestGapMs: 0 };
+/** The holds past the hourly cap since the last line that counted them, and the ids of the first CAPPED_IDS_MAX. */
+const capped = { count: 0, longestGapMs: 0, ids: [] as string[] };
+/** The cap line names this many holds by id: a stall line written before a hold was cut can be matched to it. */
+const CAPPED_IDS_MAX = 30;
 let capTimer: ReturnType<typeof setTimeout> | null = null;
 
 const monoMs = (): number => Number(process.hrtime.bigint()) / 1e6;
@@ -209,6 +221,7 @@ export function resetShortHolds(): void {
   notHeld = { starved: noneNotHeld(), unseen: noneNotHeld() };
   capped.count = 0;
   capped.longestGapMs = 0;
+  capped.ids = [];
   Object.assign(sliceStats, SLICE_STATS_ZERO);
 }
 
@@ -291,9 +304,8 @@ export async function sliceOne(opts: ShortHoldLimits, h: ShortHold, win: HoldWin
   }
   if (full) { sliceStats.unfiled += 1; noteCutMs(t0); return true; }
   const now = Date.now();
-  slicesThisHour = slicesThisHour.filter((s) => now - s.at < 3_600_000);
-  const bytesThisHour = slicesThisHour.reduce((n, s) => n + s.bytes, 0);
-  if (slicesThisHour.length >= opts.sliceMaxPerHour || bytesThisHour >= opts.sliceMaxBytesPerHour) { noteCutMs(t0); pastTheCap(opts, h); return true; }
+  const bytesThisHour = hourOfSlices(now);
+  if (capReached(opts, bytesThisHour)) { noteCutMs(t0); pastTheCap(opts, h); return true; }
   let slice: ReturnType<typeof cutSlice> = null;
   let profileHold: ProfileHold | null = null;
   let body: string | null = null;
@@ -351,7 +363,9 @@ export async function sliceOne(opts: ShortHoldLimits, h: ShortHold, win: HoldWin
 /** A hold past the hourly cap is only counted: one line tells of all of them once the cap frees. */
 function pastTheCap(opts: ShortHoldLimits, h: ShortHold): void {
   sliceStats.capped += 1;
+  h.pastCap = true;
   capped.count += 1;
+  if (capped.ids.length < CAPPED_IDS_MAX) capped.ids.push(h.id);
   if (h.gapMs > capped.longestGapMs) capped.longestGapMs = h.gapMs;
   if (capTimer) return;
   const frees = (slicesThisHour[0]?.at ?? Date.now()) + 3_600_000 - Date.now();
@@ -365,9 +379,11 @@ export function tellCapped(opts: ShortHoldLimits): void {
   if (capped.count === 0) return;
   log.web.warn(SHORT_HOLDS_CAPPED_MESSAGE, {
     holds: capped.count, longestGapMs: Math.round(capped.longestGapMs), maxPerHour: opts.sliceMaxPerHour, maxBytesPerHour: opts.sliceMaxBytesPerHour,
+    holdIds: capped.ids,
   });
   capped.count = 0;
   capped.longestGapMs = 0;
+  capped.ids = [];
 }
 
 export function pruneSlices(opts: ShortHoldLimits): Promise<void> {

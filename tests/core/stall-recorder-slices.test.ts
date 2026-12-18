@@ -353,18 +353,39 @@ describe('the slices of short holds', () => {
     expect(capLines()).toEqual([])
     _tellCappedForTest()
     _tellCappedForTest()
-    expect(capLines()).toEqual([{ holds: 3, longestGapMs: 300, maxPerHour: 2, maxBytesPerHour: 2 * 1048576 }])
+    const past = _recorderObserverForTest().shortHolds!(-Infinity).filter((h) => h.cap === 'past').map((h) => h.id)
+    expect(past).toHaveLength(3)
+    expect(capLines()).toEqual([{ holds: 3, longestGapMs: 300, maxPerHour: 2, maxBytesPerHour: 2 * 1048576, holdIds: past }])
     expect(records()).toHaveLength(2)
   })
 
-  it('the probe observer says when the hourly slice cap is full, so a stall line can say its holds keep no record', async () => {
+  it('each hold on a stall line says what the cap made of it: the one that took the last slot has its record and no mark', async () => {
     await start({ sliceMaxPerHour: 2 })
     const observer = _recorderObserverForTest()
-    expect(observer.slicesCapped?.()).toBe(false)
-    for (let i = 0; i < 2; i++) _noteShortHoldForTest(gap(5 + i * 500, 260 + i * 10))
+    const holds = () => observer.shortHolds!(-Infinity)
+    for (let i = 0; i < 3; i++) _noteShortHoldForTest(gap(5 + i * 500, 260 + i * 10))
+    // Not cut yet, and the cap not full: nothing to say.
+    expect(holds().map((h) => h.cap ?? null)).toEqual([null, null, null])
     await _rotateNowForTest()
+    await vi.waitFor(() => expect(stats().capped).toBe(1), { timeout: 30_000, interval: 20 })
     await vi.waitFor(() => expect(records()).toHaveLength(2), { timeout: 30_000, interval: 20 })
-    expect(observer.slicesCapped?.()).toBe(true)
+    const [a, b, c] = holds()
+    expect(records().map((r) => r.holdId)).toEqual([a!.id, b!.id])
+    // The second took the last slot of the hour: it has its record, and the cap full now does not mark it.
+    expect([a, b]).toEqual([{ id: a!.id, gapMs: 260 }, { id: b!.id, gapMs: 270 }])
+    // The third came later in the same window, past the cap: no record, and its mark says so.
+    expect(c).toEqual({ id: c!.id, gapMs: 280, cap: 'past' })
+    // A hold noted now, in the open window, is not cut yet while the cap is full.
+    _noteShortHoldForTest(gap(2_000, 300))
+    expect(holds()[3]).toMatchObject({ gapMs: 300, cap: 'full' })
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(stats().capped).toBe(2), { timeout: 30_000, interval: 20 })
+    const d = holds()[3]!
+    expect(d.cap).toBe('past')
+    // The cap's own line names them: a stall line written before a hold was cut is matched by id.
+    _tellCappedForTest()
+    expect(capLines()).toEqual([{ holds: 2, longestGapMs: 300, maxPerHour: 2, maxBytesPerHour: 2 * 1048576, holdIds: [c!.id, d.id] }])
+    expect(records()).toHaveLength(2)
   })
 
   it('past the hourly cap a gap is still judged first: a stop is not counted with the capped holds, and its length is not their longest', async () => {
@@ -379,7 +400,9 @@ describe('the slices of short holds', () => {
     await vi.waitFor(() => expect(records()).toHaveLength(1), { timeout: 30_000, interval: 20 })
     expect(stats()).toMatchObject({ noted: 4, records: 1, capped: 1, unseen: 1, starved: 1 })
     _tellCappedForTest()
-    expect(capLines()).toEqual([{ holds: 1, longestGapMs: 280, maxPerHour: 1, maxBytesPerHour: 2 * 1048576 }])
+    const past = _recorderObserverForTest().shortHolds!(-Infinity).filter((h) => h.cap === 'past')
+    expect(past.map((h) => h.gapMs)).toEqual([280])
+    expect(capLines()).toEqual([{ holds: 1, longestGapMs: 280, maxPerHour: 1, maxBytesPerHour: 2 * 1048576, holdIds: [past[0]!.id] }])
   })
 
   it('past the hourly bytes a hold is only counted, and a slice over the file limit keeps its record without a file', async () => {

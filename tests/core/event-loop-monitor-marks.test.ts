@@ -6,8 +6,9 @@
  *    monitor's sleep cut-off (`skewMs`). A dark wake's catch-up and a sleep the cut-off missed read
  *    as stalls of the loop: a histogram stall can come right after a dark wake with little loop CPU
  *    in its window, and many stalls of a laptop's day come within a minute of a wake.
- *  - `holdsCapped`: the hourly slice cap was full when the line was written, so its holds keep no
- *    flight record, which is not the same as a hold the profile took no sample in.
+ *  - `cap` on a hold of the line: what the hourly slice cap made of it (the recorder says, by hold:
+ *    tests/core/stall-recorder-slices.test.ts), which is not the same as a hold the profile took no
+ *    sample in.
  *
  * The libuv histogram and the loop thread's CPU clock are stand-ins, the monitor and the sleep
  * ledger run on the same fake clocks.
@@ -95,6 +96,14 @@ describe('sleep marks', () => {
     expect(line.sleep).toEqual({ sleptMs: 60_000, wokeAgoS: 20 })
   })
 
+  it('a sleep longer than the lookback is given whole, not the part of it inside the lookback', () => {
+    sleep(8 * 3_600_000)
+    pass(30_000)
+    fake.maxNs = 400e6
+    pass(5_000)
+    expect(histogramLines()[0].sleep).toEqual({ sleptMs: 8 * 3_600_000, wokeAgoS: 34 })
+  })
+
   it('a full wake with no sleep before it marks the lines of the two minutes after it', () => {
     noteWakeWithoutSleep(wall)
     pass(30_000)
@@ -128,27 +137,14 @@ describe('sleep marks', () => {
 })
 
 describe('slice cap mark', () => {
-  it('a line whose holds will keep no flight record because the hourly slice cap is full says so', () => {
-    let capped = false
+  it('each hold on a line carries what the cap made of it, as the recorder gives it', () => {
     setProbeObserver({
       tick() {}, hold: () => undefined, reported() {},
-      shortHolds: () => [{ id: '4242-7', gapMs: 412 }],
-      slicesCapped: () => capped,
+      shortHolds: () => [{ id: '4242-6', gapMs: 300 }, { id: '4242-7', gapMs: 412, cap: 'past' }, { id: '4242-8', gapMs: 350, cap: 'full' }],
     })
     fake.maxNs = 400e6
     pass(5_000)
-    capped = true
-    fake.maxNs = 400e6
-    pass(5_000)
-    const [open, full] = histogramLines()
-    expect(open).not.toHaveProperty('holdsCapped')
-    expect(full).toMatchObject({ holds: [{ id: '4242-7', gapMs: 412 }], holdsCapped: true })
-  })
-
-  it('a line with no holds has no cap mark, the cap full or not', () => {
-    setProbeObserver({ tick() {}, hold: () => undefined, reported() {}, shortHolds: () => [], slicesCapped: () => true })
-    fake.maxNs = 400e6
-    pass(5_000)
+    expect(histogramLines()[0].holds).toEqual([{ id: '4242-6', gapMs: 300 }, { id: '4242-7', gapMs: 412, cap: 'past' }, { id: '4242-8', gapMs: 350, cap: 'full' }])
     expect(histogramLines()[0]).not.toHaveProperty('holdsCapped')
   })
 })
