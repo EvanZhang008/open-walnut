@@ -831,7 +831,7 @@ export const SOURCE_LINE_ASK = 'when it is what a task reported to you (or one w
 /**
  * A source line naming the thread's own replies, in a node's combined words (thread_compact). The hook no
  * longer asks for it: that op's causes and numbers are checked by the route against the replies
- * (user-text-ops.ts `factsChecked`, thread-compact-run.ts causesNoReplyGave). A node that still writes it
+ * (user-text-ops.ts `factsChecked`, thread-compact-causes.ts causesNoReplyGave). A node that still writes it
  * (2026-12-17: one asked for it stayed on his card) has it taken off the words he reads
  * (thread-compact-run.ts withoutThreadSourceLine). Only that form: a looser one took lines with facts off.
  */

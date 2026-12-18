@@ -1475,6 +1475,12 @@ describe('readback check: tools and Walnut ops', () => {
       // A done word with a write not read back is still held.
       expect(s.pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'It is pushed and merged.' })?.permissionDecision, op).toBe('deny')
     }
+    // Nor does a call of such an op settle a cause held on another op (review 2026-12-18).
+    const held = session()
+    const fuse = { text: 'The pump stopped because the fuse blew.' }
+    expect(held.pre('mcp__walnut__task_send', fuse)?.permissionDecision).toBe('deny')
+    expect(held.pre('mcp__walnut__thread_compact', { thread: 'th-0000000c0d01', keep: 'combined', text: 'The pump runs again.' })).toBeUndefined()
+    expect(held.pre('mcp__walnut__task_send', fuse)?.permissionDecision).toBe('deny')
     // Any other op: a cause is still held, and a line naming a thread's replies names no task it heard from.
     expect(session().pre('mcp__walnut__task_send', { text: 'The pump stopped because the fuse blew.\n\nSource: this thread\'s replies; not checked by me.' })?.permissionDecision).toBe('deny')
     for (const op of REPORT_OPS) {

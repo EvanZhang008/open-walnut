@@ -822,7 +822,8 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # last as for a number: a status notice in the middle of a turn undoes no read of it. A cause the report itself
   # gave is held too: passing it on as the cause needs one read of its evidence. Code is not prose.
   # (The cause is read only where it can hold: a hold of it is open, or nothing was read since that message.)
-  a = HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); c = PK && !PA && NA && !RN && !(HC[site] > 0); m = ""
+  # (An op whose causes the server checks, NC, neither holds a cause nor settles one held on another op.)
+  a = !NC && HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); c = PK && !PA && NA && !RN && !(HC[site] > 0); m = ""
   if (a || b || c) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = slc ? "" : causeof(prose) }
   # A cause this turn already told with nothing read stays on the turn (2026-12-11: asked once, the session wrote
   # one thread line and the cause stayed the person's answer). The reply: until a source was read since and the

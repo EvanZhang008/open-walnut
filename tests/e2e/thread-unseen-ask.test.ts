@@ -261,11 +261,11 @@ describe('a thread with three replies he has not read', () => {
     const p = await threeReplies('Heat the greenhouse (combined, a cause of its own)')
     await toldOnce(p)
     const guessed = await answer(p, { keep: 'combined', text: `${words} It was cold because the door was left open.\n\nSource: this thread's replies; not checked by me.` })
-    expect(guessed.skipped).toMatchObject([{ thread: p.thread, why: 'words', miss: { why: 'cause', facts: ['because the door was left open'] } }])
+    expect(guessed.skipped).toMatchObject([{ thread: p.thread, why: 'words', miss: { why: 'cause', facts: [expect.stringMatching(/^because the door was left open \(no reply says: .*open/)] } }])
     expect((await stored(p)).compact).toBeUndefined()
     // With no line and no "because" too (2026-12-18: the readback hook leaves this op's causes to the route).
     const unsaid = await answer(p, { keep: 'combined', text: `${words} The cause of the cold: the door was left open.` })
-    expect(unsaid.skipped).toMatchObject([{ thread: p.thread, why: 'words', miss: { why: 'cause', facts: ['cause of the cold: the door was left open'] } }])
+    expect(unsaid.skipped).toMatchObject([{ thread: p.thread, why: 'words', miss: { why: 'cause', facts: [expect.stringMatching(/^The cause of the cold: the door was left open \(no reply says: .*open/)] } }])
     expect(unsaid.outcome).toMatch(/gives a cause no reply on the thread gave .*; nothing was written/)
     expect((await stored(p)).compact).toBeUndefined()
   }, 480_000)

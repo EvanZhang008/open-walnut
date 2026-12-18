@@ -88,7 +88,7 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
     fields: ['text'], what: 'Your combined reply (thread_compact)', links: 'Combine them again with the links (thread_compact with text).',
     // 2026-12-17: the hook refused 3 of 4 combined answers for numbers the note itself quoted from the replies;
     // 2026-12-18: it held 10 of 80 for causes the replies gave, and once a date ("due to arrive").
-    factsChecked: 'its source is the thread\'s own replies: the route refuses a fact of the newest one left out, a number no reply gave (thread-compact-facts.ts compactWordsMiss) and a cause no reply gave (thread-compact-run.ts causesNoReplyGave)',
+    factsChecked: 'its source is the thread\'s own replies: the route refuses a fact of the newest one left out, a number no reply gave (thread-compact-facts.ts compactWordsMiss) and a cause no reply gave (thread-compact-causes.ts causesNoReplyGave)',
   },
   human_inbox_send: {
     fields: ['subject', 'markdown', 'html', 'text', 'actions.label', 'actions.description'],
