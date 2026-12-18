@@ -1821,6 +1821,26 @@ if (outputFormat === 'stream-json') {
       return;
     }
 
+    // 2a.-0.96. "snapshot-error-turn:<chars>": one turn that FAILS: an is_error result whose
+    //          text is <chars> characters long (default 1500), then idle, then STAYS ALIVE like
+    //          snapshot-clean-turn. Walnut's stamped turn-end write keeps the first 1000
+    //          characters of the text, its status commit the whole text
+    //          (tests/e2e/send-turn-session-writes.test.ts).
+    if (effectiveMessage.startsWith('snapshot-error-turn')) {
+      const chars = Number(effectiveMessage.split('\n')[0].split(':')[1]) || 1500;
+      const head = 'Mock turn failed: ';
+      const text = head + 'x'.repeat(Math.max(0, chars - head.length));
+      const sid = outputSessionId;
+      const emit = (line) => process.stdout.write(JSON.stringify(line) + '\n');
+      setTimeout(() => {
+        emit({ type: 'result', subtype: 'success', is_error: true, duration_ms: 40, num_turns: 1, result: text, session_id: sid, total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 20, output_tokens: 0 } });
+        emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
+        armSnapshotNextTurn();
+      }, Number(process.env.MOCK_SNAPSHOT_TURN_DELAY_MS ?? 300));
+      // Do NOT exit: stream-json FIFO mode stays alive between turns.
+      return;
+    }
+
     // 2a.-0.95. "snapshot-write-turn:<relpath>:<content>" — a turn that WRITES
     //          <relpath> (under the cwd) with <content> + newline through a Write
     //          tool call, then STAYS ALIVE like snapshot-clean-turn (multi-turn

@@ -1012,8 +1012,10 @@ function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
  * replay took the in-process + cross-process lock, starving /api/sessions/:id
  * readers (60s+ timeouts observed). Skipping identical updates entirely cuts
  * this to zero churn on the happy path.
+ * Exported for a writer that decides from a record it already holds whether a write of its own
+ * would change anything (claude-code-session.ts, the turn-end status commit).
  */
-function isNoOpUpdate(
+export function isNoOpUpdate(
   record: SessionRecord,
   updates: Partial<Omit<SessionRecord, 'claudeSessionId'>>,
   // The texts of the row the writer read (decodeSessionRow's `out`): a set of the text it holds is

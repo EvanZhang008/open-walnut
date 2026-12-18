@@ -378,16 +378,6 @@ function trackerLater<T>(work: (tracker: SessionTrackerPort) => T | PromiseLike<
   return keepStoreWork(sessionPort().records.loadTracker().then(work))
 }
 
-/** Does `record` hold every value of `patch` (plain values; absent and null are the same), as
- *  the tracker's no-op guard judges a write of it (session-tracker.ts isNoOpUpdate)? */
-function holdsValues(record: SessionRecord, patch: Partial<SessionRecord>): boolean {
-  return Object.entries(patch).every(([key, next]) => {
-    const curr = (record as unknown as Record<string, unknown>)[key]
-    if (next === curr || (next == null && curr == null)) return true
-    return (typeof next === 'object' || typeof curr === 'object') && JSON.stringify(next) === JSON.stringify(curr)
-  })
-}
-
 // ── JSONL types from `claude -p --output-format stream-json --verbose` ──
 
 /**
@@ -1696,7 +1686,7 @@ export class ClaudeCodeSession {
     const speed = this._speed.finish(Date.now(), final)
     this.emitTurnSpeed(true)
     const sid = this.claudeSessionId
-    if (sid) this.patchRecordLater(sid, { lastTurnSpeed: speed }).catch(() => {})
+    if (sid) this.patchRecordLater(sid, { lastTurnSpeed: speed })
     const tps = tokensPerSecond(speed)
     log.session.info('turn speed', {
       sessionId: sid, taskId: this.taskId, model: speed.model,
@@ -1729,25 +1719,30 @@ export class ClaudeCodeSession {
     if (v === undefined || v >= Number.MAX_SAFE_INTEGER) return
     if (v <= this._consumedOffset) return
     this._consumedOffset = v
-    if (this.claudeSessionId) this.patchRecordLater(this.claudeSessionId, { consumedOffset: v }).catch(() => {})
+    if (this.claudeSessionId) this.patchRecordLater(this.claudeSessionId, { consumedOffset: v })
   }
 
   /** Save `patch` on the record later (trackerLater), in one write with the other patches made
    *  in the same synchronous stretch (a turn's result saves its watermark, its cost watermark and
    *  its speed one after another): one write section instead of one each. A patch that names a
-   *  field the open one already holds starts its own write, so each value still lands once, in order. */
-  private patchRecordLater(sid: string, patch: Partial<SessionRecord>): Promise<SessionRecord> {
+   *  field the open one already holds starts its own write, so among these patches each value
+   *  still lands once, in order. A failed write is logged with the fields it lost. */
+  private patchRecordLater(sid: string, patch: Partial<SessionRecord>): void {
     const open = this._laterPatch
-    if (open?.open && open.sid === sid && !Object.keys(patch).some((k) => k in open.patch)) {
+    if (open && open.sid === sid && !Object.keys(patch).some((k) => k in open.patch)) {
       Object.assign(open.patch, patch)
-      return open.write
+      return
     }
-    const entry = { sid, patch: { ...patch }, open: true, write: undefined as unknown as Promise<SessionRecord> }
+    const entry = { sid, patch: { ...patch } }
     this._laterPatch = entry
     // Closed before the write runs: only this stretch's patches join it.
-    queueMicrotask(() => { entry.open = false })
-    entry.write = trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, entry.patch))
-    return entry.write
+    queueMicrotask(() => { if (this._laterPatch === entry) this._laterPatch = null })
+    trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, entry.patch)).catch((err) => {
+      log.session.warn('session record fields not saved', {
+        sessionId: sid, taskId: this.taskId, fields: Object.keys(entry.patch),
+        error: err instanceof Error ? err.message : String(err),
+      })
+    })
   }
   /** ── Idle-debt conservation (ported from the ACP adapter's idle accounting) ──
    *  The CLI emits one session_state_changed{idle} companion for every turn-over
@@ -1850,9 +1845,9 @@ export class ClaudeCodeSession {
   /** The runner's stamped turn-end write for turn `gen` (its SESSION_RESULT handler), handed over
    *  while the result is emitted: that turn's NEED_ACTION status commit waits for it and writes
    *  only when the row does not already hold its values (noteTurnVerdictWrite). */
-  private _turnVerdictWrite: { gen: number; write: Promise<unknown> } | null = null
-  /** Record fields saved off the stream in one synchronous stretch, written together (patchRecordLater). */
-  private _laterPatch: { sid: string; patch: Partial<SessionRecord>; open: boolean; write: Promise<SessionRecord> } | null = null
+  private _turnVerdictWrite: { gen: number; write: Promise<SessionRecord> } | null = null
+  /** Record fields saved off the stream in this synchronous stretch, written together (patchRecordLater). */
+  private _laterPatch: { sid: string; patch: Partial<SessionRecord> } | null = null
   /** Model ID from JSONL assistant messages (e.g. "claude-opus-4-6"). */
   private _model: string | undefined
   /** Full model string from system init (e.g. "global.anthropic.claude-opus-4-6-v1[1m]"). */
@@ -2926,7 +2921,7 @@ export class ClaudeCodeSession {
     // the in-memory watermark is what this instance bills from.
     if (delta > 0 && this.claudeSessionId && this.pid !== null) {
       const patch = { costWatermark: this._costWatermark.value, costWatermarkPid: this.pid }
-      this.patchRecordLater(this.claudeSessionId, patch).catch(() => {})
+      this.patchRecordLater(this.claudeSessionId, patch)
     }
     return delta
   }
@@ -11330,7 +11325,7 @@ export class ClaudeCodeSession {
 
   /** The runner's stamped write of turn `gen`'s end (the SESSION_RESULT handler), handed over
    *  during the result's emit; the turn's own status commit waits for it (afterTurnVerdict). */
-  noteTurnVerdictWrite(gen: number | undefined, write: Promise<unknown>): void {
+  noteTurnVerdictWrite(gen: number | undefined, write: Promise<SessionRecord>): void {
     if (gen === this._turnGen) this._turnVerdictWrite = { gen, write }
   }
 
@@ -11386,7 +11381,7 @@ export class ClaudeCodeSession {
     const commit = keepStoreWork(this._statusCommit.then(async () => {
       const {
         emitSessionStatusChanged,
-        getSessionByClaudeId,
+        isNoOpUpdate,
         updateSessionRecord,
         updateSessionRecordConditionally,
       } = await sessionPort().records.loadTracker()
@@ -11396,18 +11391,18 @@ export class ClaudeCodeSession {
         ...(updates.process_status === 'error' ? { pid: this.hasPipe ? this.pid ?? undefined : undefined } : {}),
       }
       // Runs after the result's synchronous emit, so the runner's write of this turn is handed
-      // over by now. Once it landed, a row that already holds every value here would make this
-      // write change nothing (its no-op guard): the event goes out on the row as stored. When the
-      // gate dropped the runner's write (session-snapshot-gate.ts enforce mode), the row still
-      // differs and this write lands as before.
+      // over by now (afterTurnVerdict). Before, this commit's write was queued right behind that
+      // one and saw the row it left; `ran` is that row (the unchanged row when the snapshot gate
+      // dropped the runner's write, session-snapshot-gate.ts enforce mode).
       const verdict = opts?.afterTurnVerdict && this._turnVerdictWrite?.gen === gen ? this._turnVerdictWrite.write : null
       if (verdict) this._turnVerdictWrite = null
-      const stored = verdict ? await verdict.then(() => getSessionByClaudeId(sessionId)).catch(() => null) : null
-      const decidedOn = opts?.decidedOn
-      // Judged inside the write: the end may land while this write waits for the lock. The judge
-      // reads only the row's own fields (judgeStub): no prompt text is read for it.
-      const record = stored && holdsValues(stored, patch) ? stored
-        : decidedOn && !isEndedStatus(patch.process_status)
+      const ran = verdict ? await verdict.catch(() => null) : null
+      let record: SessionRecord
+      if (!ran) {
+        const decidedOn = opts?.decidedOn
+        // Judged inside the write: the end may land while this write waits for the lock. The judge
+        // reads only the row's own fields (judgeStub): no prompt text is read for it.
+        const written = decidedOn && !isEndedStatus(patch.process_status)
           ? await updateSessionRecordConditionally(sessionId, (row) => {
             if (!endedSince(row, decidedOn)) return patch
             log.session.info('session status left as another writer ended it after the runner decided', {
@@ -11417,8 +11412,26 @@ export class ClaudeCodeSession {
             return rest
           }, () => true, { judgeStub: true })
           : await updateSessionRecord(sessionId, patch)
-      // As updateSessionRecord says it (the conditional write answers a missing row with null).
-      if (!record) throw new Error(`Session not found: ${sessionId}`)
+        // As updateSessionRecord says it (the conditional write answers a missing row with null).
+        if (!written) throw new Error(`Session not found: ${sessionId}`)
+        record = written
+      } else if (isNoOpUpdate(ran, patch)) {
+        // The write would change nothing on that row: the event goes out on it.
+        record = ran
+      } else {
+        // The write is needed, but now lands after any writer that came in while the runner's
+        // write waited for the lock, where before it went first. A field such a writer changed
+        // since `ran` (the next turn's running, a confirmed stop, a mode change) keeps its newer
+        // value; the rest is written. A row gone meanwhile (a renamed session) writes nothing.
+        // The event then goes out on `ran`, as it went out on that row before.
+        const later = await updateSessionRecordConditionally(sessionId, patch, (current) => {
+          for (const key of Object.keys(patch) as Array<keyof SessionRecord>) {
+            if (!isNoOpUpdate(current, { [key]: ran[key] } as Partial<SessionRecord>)) delete patch[key]
+          }
+          return Object.keys(patch).length > 0
+        }, { judgeStub: true })
+        record = later ?? ran
+      }
       // When the C2 gate strips our status, `record` still carries the
       // snapshot's previous verdict. Publishing it as 'session-runner' turned a
       // stale 'running' at turn end into a fresh turn-start edge, which wiped
@@ -14540,6 +14553,7 @@ export class SessionRunner {
             // The same turn's status commit waits for this write and skips its own when the row
             // then holds its values (ClaudeCodeSession.noteTurnVerdictWrite).
             if (result) cliSession?.noteTurnVerdictWrite(result.turnGen, verdict)
+            // Store work, as it was inside the trackerLater above before the write was split out.
             void keepStoreWork(verdict.then(rec => {
                 // The snapshot may reject a stale status write, so clear the link based only on the status that was finally saved.
                 if ((rec.process_status === 'stopped' || rec.process_status === 'error') && rec.taskId) {
