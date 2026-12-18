@@ -21,7 +21,10 @@
  *  5. in Closed, the rows that keep no words of their own (2026-12-18, QA: 44 of his cards there drew only
  *     their name): a merge's record and the pointer a move leaves, each of a thread he opened, draw the
  *     line of the thread they went into (`went`, src/core/org/thread-went-words.ts), folded and open.
- * The chat card is covered by tests/web/card-headline-guard.test.ts. Invented garden data.
+ *  6. threads a task opened whose first post starts with the title (a bold line, a heading, the title in capitals
+ *     with a mark), answered, pending and closed (2026-12-18, QA on his data): the title is one leaf on the card,
+ *     the head's, and the post's other words are drawn (thread-tldr.ts bodyWithoutTitle).
+ * The chat card is covered by tests/web/card-headline-guard.test.ts and tests/web/reply-body-title-guard.test.ts. Invented garden data.
  *
  * HEADLINE_SHOTS names where the stills go (<HEADLINE_LABEL>-latest.png at 1440 wide, -pane.png at the
  * side panel's width, each a card with its own latest); each is taken before the checks, so a build
@@ -49,9 +52,9 @@ const FLAGS = [
 ]
 const ON = Object.fromEntries(FLAGS.map((f) => [f, true]))
 // own, latest, below: task-opened, waiting on his decision; his*: threads he opened (his first message), with latest, with a summary, with neither.
-const T = { bare: 'th-00000000e10a', closed: 'th-00000000e109', own: 'th-00000000e101', latest: 'th-00000000e102', below: 'th-00000000e103', hisLatest: 'th-00000000e104', hisSummary: 'th-00000000e105', hisBare: 'th-00000000e106', hisStale: 'th-00000000e107', hisSame: 'th-00000000e108' }
+const T = { opened: 'th-00000000e10b', openedWait: 'th-00000000e10c', openedClosed: 'th-00000000e10d', bare: 'th-00000000e10a', closed: 'th-00000000e109', own: 'th-00000000e101', latest: 'th-00000000e102', below: 'th-00000000e103', hisLatest: 'th-00000000e104', hisSummary: 'th-00000000e105', hisBare: 'th-00000000e106', hisStale: 'th-00000000e107', hisSame: 'th-00000000e108' }
 /** The same threads on the task whose own Threads tab is checked. */
-const T2 = { bare: 'th-00000000e20a', closed: 'th-00000000e209', own: 'th-00000000e201', latest: 'th-00000000e202', below: 'th-00000000e203', hisLatest: 'th-00000000e204', hisSummary: 'th-00000000e205', hisBare: 'th-00000000e206', hisStale: 'th-00000000e207', hisSame: 'th-00000000e208' }
+const T2 = { opened: 'th-00000000e20b', openedWait: 'th-00000000e20c', openedClosed: 'th-00000000e20d', bare: 'th-00000000e20a', closed: 'th-00000000e209', own: 'th-00000000e201', latest: 'th-00000000e202', below: 'th-00000000e203', hisLatest: 'th-00000000e204', hisSummary: 'th-00000000e205', hisBare: 'th-00000000e206', hisStale: 'th-00000000e207', hisSame: 'th-00000000e208' }
 /** Closed rows with no words of their own: a merge's record (into hisSummary, on its node) and a move's pointer (to the shed task). */
 const R = { merged: 'th-00000000e111', moved: 'th-00000000e112' }
 const R2 = { merged: 'th-00000000e211', moved: 'th-00000000e212' }
@@ -70,6 +73,16 @@ const HIS = {
   // Closed after its answer: its card in the closed list (review amendment 05:10Z: closed copies draw the line too).
   closed: { title: `Did the garlic go in ${STAMP}?`, more: 'Before the frost, I hope.', reply: 'The garlic is in, two rows by the gate. It went in on Tuesday.' },
   same: { title: `Where should the compost bin go ${STAMP}?`, more: 'The old spot floods.', reply: 'Put it behind the shed, on the higher ground. It drains there.', latest: `Where should the compost bin go ${STAMP}?` },
+}
+/**
+ * Threads a task opened whose first post starts with the title (2026-12-18, QA on his data: three such cards, answered,
+ * pending and closed, drew the title in the head and again as the reply's first paragraph): a bold line, a heading, and
+ * the title reworded only in case and punctuation. `more` is the rest of the post, drawn under the head.
+ */
+const OPENED = {
+  answered: { title: `Mulch the rose beds ${STAMP}`, head: (t: string) => `**${t}**\n`, more: 'The bark came on Friday, four bags. Two went under the climbing roses.', answer: 'Five centimetres deep, and keep it off the stems.' },
+  pending: { title: `Stake the young apple trees ${STAMP}`, head: (t: string) => `## ${t}\n\n`, more: 'The wind loosened two of them last night. The stakes and ties are in the shed.' },
+  closed: { title: `Clear the leaves from the pond ${STAMP}`, head: (t: string) => `${t.toUpperCase()}!\n\n`, more: 'The net caught most of them, and the pump runs clean again.' },
 }
 const ASK = `Should we net the strawberry bed before the blackbirds find it ${STAMP}?`
 const OPENER = 'The strawberries on the south bed are turning red, and the blackbirds came twice this week to look at them. '.repeat(3)
@@ -126,7 +139,15 @@ test.beforeAll(async ({ request }) => {
       ...(h.reply ? { reply: h.reply, replyAt: at(min) } : {}), ...(h.latest ? { latest: h.latest, latest_at: at(min + (h.latestAgo ?? 0)) } : {}),
       messages: [{ id: `tm-${id.slice(3)}1`, at: at(min + 10), text: `${h.title} ${h.more}`, via: 'chat', ...(h.reply ? { answer: { at: at(min), text: h.reply, part: true } } : {}), req: 1, round: 'A', replies: h.reply ? [reply('A1', at(min), h.reply)] : [] }],
     })
+    const taskOpened = (id: string, o: { title: string; head: (t: string) => string; more: string; answer?: string }, min: number, extra: Record<string, unknown> = {}) => ({
+      id, title: o.title, titled: true, state: o.answer ? 'answered' : 'pending', createdAt: at(min + 10), updatedAt: at(min), tno: 1, by: 'agent',
+      opener: { text: `${o.head(o.title)}${o.more}`, at: at(min + 10), from: 'node', by: 'agent' },
+      messages: o.answer ? [{ id: `tm-${id.slice(3)}1`, at: at(min + 5), text: 'How deep should it go?', via: 'chat', answer: { at: at(min), text: o.answer, part: true }, req: 1, round: 'A', replies: [reply('A1', at(min), o.answer)] }] : [],
+      ...extra,
+    })
     writeLeadThreads(walnutHome, own, [
+      taskOpened(x.opened, OPENED.answered, 18), taskOpened(x.openedWait, OPENED.pending, 19),
+      taskOpened(x.openedClosed, OPENED.closed, 56, { closed: { how: 'acked', at: at(55), by: 'human' } }),
       shape(x.own, ASK, 20),
       shape(x.latest, `Net the raspberry canes too ${STAMP}?`, 25, { latest: LATEST, latest_at: at(25) }),
       // Its request is its opener's (no message of his): the decision box has no words, so its head says "<task> asks".
@@ -197,6 +218,23 @@ async function headlineOf(card: Locator, title: string, line?: string): Promise<
   const text = await card.evaluate((el) => { const c = el.cloneNode(true) as HTMLElement; c.querySelectorAll('.session-msg-user').forEach((n) => n.remove()); document.body.append(c); const t = c.innerText; c.remove(); return t })
   expect(text.split(title).length - 1, `the title is drawn once on the card:\n${text}`).toBe(1)
   await gapsAfterStatus(card)
+}
+
+/**
+ * A card a task opened whose first post starts with its title: the title is ONE leaf on the card (the head's), the
+ * post's own words under it still drawn (QA 12-18: a bare <p> in org-thread-reply said the title a second time).
+ * A leaf: the deepest element whose words, case and marks aside, are the title's.
+ */
+async function titleLeaves(card: Locator, title: string, more: string): Promise<void> {
+  await expect(card.getByText(more.split('. ')[0]!, { exact: false }).first(), 'the post under the head is drawn').toBeVisible()
+  const leaves = await card.evaluate((el, want) => {
+    const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
+    const w = words(want)
+    return [...el.querySelectorAll('*')]
+      .filter((n) => words(n.textContent ?? '') === w && ![...n.children].some((c) => words(c.textContent ?? '') === w))
+      .map((n) => `${n.tagName}${n.getAttribute('data-testid') ? `#${n.getAttribute('data-testid')}` : ''}`)
+  }, title)
+  expect(leaves, `the title is one leaf on the card: ${leaves.join(', ')}`).toEqual(['SPAN#org-thread-title'])
 }
 
 /** Each kind of box whose status word was measured with words after it, over the whole run (a decision box and a normal one, at least). */
@@ -273,11 +311,17 @@ async function foldByHim(root: Locator, id: string, title: string): Promise<void
 
 /** Each card's title, by its key in T and T2. */
 const TITLES: Record<keyof typeof T, string> = {
+  opened: OPENED.answered.title, openedWait: OPENED.pending.title, openedClosed: OPENED.closed.title,
   bare: BARE.title, closed: HIS.closed.title, own: ASK, latest: `Net the raspberry canes too ${STAMP}?`, below: `Net the blueberries before the thrushes come ${STAMP}?`,
   hisLatest: HIS.latest.title, hisSummary: HIS.summary.title, hisBare: HIS.bare.title, hisStale: HIS.stale.title, hisSame: HIS.same.title,
 }
 
 async function checkAll(root: Locator, x: typeof T): Promise<void> {
+  // Threads a task opened, their first post starting with the title: the title once, as one leaf (6).
+  for (const [id, o] of [[x.opened, OPENED.answered], [x.openedWait, OPENED.pending], [x.openedClosed, OPENED.closed]] as const) {
+    await headlineOf(cardIn(root, id), o.title)
+    await titleLeaves(cardIn(root, id), o.title, o.more)
+  }
   await headlineOf(cardIn(root, x.closed), HIS.closed.title)
   await headlineOf(cardIn(root, x.bare), BARE.title, 'Frost is forecast for tonight.')
   await headlineOf(cardIn(root, x.own), ASK)

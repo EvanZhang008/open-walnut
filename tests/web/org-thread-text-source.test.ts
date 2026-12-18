@@ -120,7 +120,7 @@ describe('guard: every text block of a card drawn as boxes (thread-card-boxes.ts
     // The decision box's words: the card's (its held ask's description, the node's summary), else the box's own writer.
     expect(desc.filter((a) => /source=\{source\}/.test(a))).toHaveLength(1)
     expect(src).toMatch(/const own = !parts\.description\?\.trim\(\);[\s\S]*const source = own \? sourceOfBox\(b, t\) : threadSummarySource\(t\);/)
-    expect(code('web/src/components/org/card-live-words.tsx')).toMatch(/<ThreadReplyDescription text=\{words\} source=\{threadAnswerSource\(/)
+    expect(code('web/src/components/org/card-live-words.tsx')).toMatch(/<ThreadReplyDescription text=\{words\} title=\{t\.title\} source=\{threadAnswerSource\(/)
     // The node's earlier update behind Earlier (a summary a newer one replaced): the card's summary, written by its node.
     expect(src).toMatch(/if \(b\.history\) return threadSummarySource\(t\);/)
     expect(elements('AgentText')).toHaveLength(0)

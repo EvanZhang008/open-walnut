@@ -23,6 +23,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { cardAnswerWordsOn } from '@open-walnut/user-status';
 import { clockTime, pointInTime } from '@/utils/time';
 import { THREAD_WORDS_SOURCE } from './thread-text-source';
+import { bodyWithoutTitle } from './thread-tldr';
 
 /** A clock time today, a day and time before: when an answer came, the way a chat shows it (every card part's one rule). */
 export function clock(at: string, now: number): string {
@@ -60,15 +61,17 @@ export function CardWords({ children, testId, className = '', data }: {
  * path or a picture in it is its writer's (`source`): this block opens and loads from that machine
  * itself and keeps the click, so nothing around it opens the same link a second time.
  */
-export function Answer({ text, about, at, by, known, now, testId = 'org-thread-answer', re, source }: {
+export function Answer({ text, title, about, at, by, known, now, testId = 'org-thread-answer', re, source }: {
   text: string; about?: string[]; at: string; by: string; known: boolean; now: number; testId?: string;
+  /** The title it is drawn under, which its words never say again (thread-tldr.ts bodyWithoutTitle): words that were only the title draw no body. */
+  title: string | null;
   /** His words it answers, one line, on a card (the conversation shows them in full instead). */
   re?: string;
   /** Who wrote these words (./thread-text-source.ts); unknownSource when Walnut did not record it. */
   source: AgentTextSource;
 }) {
   const listHidden = useExperimental('threads_list_hidden');
-  const body = useMemo(() => stripTurnMarker(stripQuestionTag(text), false, listHidden), [text, listHidden]);
+  const body = useMemo(() => bodyWithoutTitle(stripTurnMarker(stripQuestionTag(text), false, listHidden), title), [text, title, listHidden]);
   const ids = useMemo(() => rowAbout(about, text), [about, text]);
   // Its own opener: the session record is read on a click, never on mount; a lookup still in
   // flight is dropped when the source changes or the block unmounts (useAgentFileOpener).
@@ -85,9 +88,9 @@ export function Answer({ text, about, at, by, known, now, testId = 'org-thread-a
       {/* New to him: a dot before who wrote it, never a coloured guide line (2026-11-20). */}
       <div className="org-thread-answer-by" data-tone={known ? undefined : 'live'}>{!known && <span className="wn-dot" aria-hidden="true" />}{by} · {clock(at, now)}</div>
       {re && <div className="org-thread-re" data-testid="org-thread-re">{re}</div>}
-      <Fold className="org-thread-answer-body" testId="org-thread-answer-body">
+      {body.trim() && <Fold className="org-thread-answer-body" testId="org-thread-answer-body">
         <RichMarkdown text={body} shortLinks cwd={file.render.cwd} host={file.render.host} inlineImages={file.render.images} onClick={onClick} />
-      </Fold>
+      </Fold>}
       {ids.length > 0 && <MessageAbout ids={ids} />}
     </div>
   );

@@ -141,6 +141,55 @@ export function tldrSaid(tldr: string, title: string, drawn: readonly Drawn[] = 
   return drawn.some((d) => !!d && says(d, x));
 }
 
+/** A fenced code block's fence line. */
+const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+/** A heading line: a block of its own. */
+const HEADING = /^\s{0,3}#{1,6}(\s|$)/;
+/** A block that is no paragraph (a list, a quote, a table, HTML, an indented code line): never taken out. */
+const NOT_PROSE = /^(\s{0,3}([-*+]\s|\d+[.)]\s|>|\||<)|\s{4,}|\t)/;
+
+/**
+ * A reply's body as a card draws it under its title: each paragraph or heading that says the title
+ * (tldrSaid's whole-word title rule, the one the head's line keeps) left out, and so is the body's lone
+ * first line when it says it (a bold line over its words). The rest is the text as it was; a body that
+ * was only its title is ''. Code, lists and quotes stay whole, and a longer sentence that only names
+ * the title keeps it. 2026-12-18 (QA, three task-opened cards): the opener's first paragraph was the
+ * title, drawn a second time in the reply. Guard: tests/web/reply-body-title-guard.test.ts. Pure.
+ */
+export function bodyWithoutTitle(text: string, title: string | null | undefined): string {
+  if (!text) return '';
+  if (!title?.trim()) return text;
+  const lines = text.split('\n');
+  const out: string[] = [];
+  let changed = false;
+  let first = true;
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i]!;
+    if (!line.trim()) { out.push(line); i++; continue; }
+    if (FENCE.test(line)) {
+      const mark = FENCE.exec(line)![1]!;
+      let j = i + 1;
+      while (j < lines.length && !lines[j]!.trimStart().startsWith(mark)) j++;
+      out.push(...lines.slice(i, j + 1));
+      i = j + 1; first = false; continue;
+    }
+    if (HEADING.test(line)) {
+      if (tldrSaid(line, title)) changed = true; else out.push(line);
+      i++; first = false; continue;
+    }
+    let j = i + 1;
+    while (j < lines.length && lines[j]!.trim() && !HEADING.test(lines[j]!) && !FENCE.test(lines[j]!)) j++;
+    const block = lines.slice(i, j);
+    if (NOT_PROSE.test(line)) out.push(...block);
+    else if (tldrSaid(block.join('\n'), title)) changed = true;
+    else if (first && block.length > 1 && tldrSaid(line, title)) { out.push(...block.slice(1)); changed = true; }
+    else out.push(...block);
+    i = j; first = false;
+  }
+  // Blank lines left at its start or end go; a first line's own indent (code) stays.
+  return changed ? out.join('\n').replace(/^\s*\n/, '').trimEnd() : text;
+}
+
 /** A text's sentences as the line draws them: each line, then each sentence in it, its marks off; a code or a password masked first. */
 function lineSentences(s: string | null | undefined): string[] {
   const out: string[] = [];

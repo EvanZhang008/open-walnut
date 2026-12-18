@@ -152,7 +152,7 @@ describe('every card kind hands its head the words it draws', () => {
     expect(line.match(/ask: (decides \? null : )?askRow/g)?.length, 'the question row on the boxed and the plain branch').toBe(2)
   })
   it('the chat card: its words', () => {
-    expect(read('web/src/components/sessions/chat-thread-card.tsx')).toContain('<CardHeadName t={t} drawn={drawnOnChatCard({ words, description: !folded && !light ? description?.text : null })} desc={headDesc} />')
+    expect(read('web/src/components/sessions/chat-thread-card.tsx')).toContain('<CardHeadName t={t} drawn={drawnOnChatCard({ words: shown, description: !folded && !light ? description?.text : null })} desc={headDesc} />')
   })
   it('no CardHeadName anywhere without its card\'s drawn words, made by its kind\'s helper', () => {
     const dirs = ['web/src/components/org', 'web/src/components/sessions']

@@ -67,7 +67,7 @@ import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge } from '@/components/org/ConversationStatus';
-import { drawnOnChatCard } from '@/components/org/thread-tldr';
+import { bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
@@ -161,6 +161,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const light = !!t && lightPartOf(piece, words);
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
+  // Its words as drawn under the title, never saying the title again (thread-tldr.ts bodyWithoutTitle).
+  const shown = bodyWithoutTitle(words, title);
   const merged = at.id !== piece.thread && !at.gone;
   // A light card says its own part's state (lightBadgeOf); a full card the thread's.
   const fullBadge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
@@ -306,16 +308,16 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
         </span>
         {folded
           ? <LightRowTail words={UPDATED_WORDS} latest={latest} replyKey={null} fold={{ open: opened, onToggle: toggle }} />
-          : light && <LightRowTail words={words} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
+          : light && <LightRowTail words={shown} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
       {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
-      {t && <CardHeadName t={t} drawn={drawnOnChatCard({ words, description: !folded && !light ? description?.text : null })} desc={headDesc} />}
+      {t && <CardHeadName t={t} drawn={drawnOnChatCard({ words: shown, description: !folded && !light ? description?.text : null })} desc={headDesc} />}
       {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
       {t && !folded && !light && <ChatCardDescription t={t} row={seenCard.row} description={description} />}
       {folded ? opened && <>
         {/* Its old words, read only, greyed with the card; his words sent from it under them. */}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-fold-words">
-          {words && <RichMarkdown text={words} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
+          {shown && <RichMarkdown text={shown} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
         {reply.sent}
       </> : light ? <>{reply.sent}{reply.row}</> : <>
@@ -323,7 +325,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
         {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
         {convStatus && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord status={convStatus} /></div>}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
-          {words && <RichMarkdown text={words} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
+          {shown && <RichMarkdown text={shown} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
         {reply.sent}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}

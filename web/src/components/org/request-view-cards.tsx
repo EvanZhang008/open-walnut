@@ -24,6 +24,7 @@ import { FollowUpRefused } from './thread-follow-up-send';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
 import { branchOutRefusal } from '@/utils/server-sends';
 import { THREAD_WORDS_SOURCE } from './thread-text-source';
+import { bodyWithoutTitle } from './thread-tldr';
 import { useOpenerFrom } from './thread-opener-from';
 import { showInChat } from './thread-chat-jump';
 import { CHAT_ROW_GONE_TEXT } from './thread-card-boxes';
@@ -166,15 +167,17 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary, pin }: Ca
   const toggle = (to: 'reply' | 'branch') => setField((f) => (f === to ? null : to));
   return (
     <li className={`ask-card org-request-card org-request-frame${c.unread && !word ? ' is-unread' : ''}`} data-testid="org-request-card" data-key={cardKey(c)} {...cardData(c, word, stay.until)}>
-      <Answer text={newest.text} at={newest.at} by={label} known={!c.unread || !!word} now={now} testId="org-request-reply" source={sourceOf(newest)} />
+      <Answer text={newest.text} title={e.t.title} at={newest.at} by={label} known={!c.unread || !!word} now={now} testId="org-request-reply" source={sourceOf(newest)} />
       {folded.length > 0 && (
         <div className="org-request-earlier" data-testid={c.kind === 'compact' ? 'org-request-originals' : 'org-request-earlier'}>
           <DisclosureButton expanded={more} className="org-request-earlier-toggle" data-testid="org-request-earlier-toggle" onClick={() => setMore((v) => !v)}>
             {c.kind === 'compact' ? `All ${folded.length} replies` : `Earlier (${folded.length})`}
           </DisclosureButton>
-          {more && <ul className="org-request-earlier-list">{folded.map((r) => (
-            <li key={r.name} data-testid="org-request-earlier-item" data-name={r.name}><span className="org-request-name">{r.name}</span> <AgentText text={r.text} compact inline className="org-request-earlier-text" {...sourceOf(r)} /></li>
-          ))}</ul>}
+          {more && <ul className="org-request-earlier-list">{folded.map((r) => {
+            // Never its title again (thread-tldr.ts bodyWithoutTitle).
+            const said = bodyWithoutTitle(r.text, e.t.title);
+            return <li key={r.name} data-testid="org-request-earlier-item" data-name={r.name}><span className="org-request-name">{r.name}</span>{said.trim() && <> <AgentText text={said} compact inline className="org-request-earlier-text" {...sourceOf(r)} /></>}</li>;
+          })}</ul>}
         </div>
       )}
       <div className="ask-card-answer org-request-keys">

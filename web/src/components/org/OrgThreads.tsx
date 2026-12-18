@@ -79,7 +79,7 @@ import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { drawnOnNodeCard, headTldrOf, sameWords } from './thread-tldr';
+import { bodyWithoutTitle, drawnOnNodeCard, headTldrOf, sameWords } from './thread-tldr';
 import { cardDescriptionOf } from './thread-description';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { noteInTriage } from './thread-triage';
@@ -377,9 +377,11 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The "You asked" line above the card's words: the live entry never draws his message a second time.
   const youAsked = replyCard && hisFirst && !asked && !held && !known ? hisFirst : null;
   // The summary its body draws whole right under the head (the branches below): its TLDR there is not drawn again (CardHeadName `shown`).
+  // Its words never say its title again (thread-tldr.ts bodyWithoutTitle): the summary drawn below, as drawn.
+  const summaryShown = bodyWithoutTitle(card.summary.text, t.title);
   const bodyWhole = boxed || youAsked ? null
-    : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (drawn ? null : bodyDesc?.text ?? null)
-    : !asked && !held && !known && card.summary.by === 'node' ? card.summary.text : null;
+    : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (drawn ? null : bodyDesc ? bodyWithoutTitle(bodyDesc.text, t.title) : null)
+    : !asked && !held && !known && card.summary.by === 'node' ? summaryShown : null;
   const unread = card.unread;
   const standIn = card.summary.from && card.summary.from !== 'none' ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
@@ -494,17 +496,17 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       ) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}
-          <CardWords testId="org-thread-reply"><AgentText text={card.summary.text} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>
+          {summaryShown.trim() && <CardWords testId="org-thread-reply"><AgentText text={summaryShown} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>}
           {/* His message came after it: it says so until the node rewrites it (core/org/thread-view.ts summaryBehindHim). */}
           {card.summary.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
         </>)
         : (<>
           {/* No summary from the node yet: Walnut's own line, so the card never needs the conversation opened (2026-11-08).
               Its words being written stand in its place (below): never "has not answered yet" above them. */}
-          {!live && <CardWords testId="org-thread-reply" className="is-stand-in" data={{ 'data-by': 'walnut' }}>
+          {!live && (card.summary.from === 'none' || summaryShown.trim()) && <CardWords testId="org-thread-reply" className="is-stand-in" data={{ 'data-by': 'walnut' }}>
             {card.summary.from === 'none'
               ? <p>{name} has not answered yet</p>
-              : <AgentText text={card.summary.text} compact pictures shortLinks {...threadStandInSource(t, card.summary)} />}
+              : <AgentText text={summaryShown} compact pictures shortLinks {...threadStandInSource(t, card.summary)} />}
           </CardWords>}
           {standIn && !live && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{standIn}</span>}
         </>))}
@@ -523,8 +525,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {unread.map((x) => (
             <li key={x.messages[0]?.id ?? 'opener'} className="org-thread-exchange" data-testid="org-thread-exchange" data-n={x.n} data-known="false">
               {x.opener && t.opener
-                ? <Answer text={x.opener.text} at={x.opener.at} by={`${name} opened this \u00b7 ${from ?? ''}`} known={false} now={now} testId="org-thread-opener" source={threadOpenerSource(t.opener)} />
-                : <Answer text={x.answer!.text} about={x.answer!.about} at={x.answer!.at} by={name} known={false} now={now} re={quoteOf(x, t)} source={threadAnswerSource(x.answer!)} />}
+                ? <Answer text={x.opener.text} title={t.title} at={x.opener.at} by={`${name} opened this \u00b7 ${from ?? ''}`} known={false} now={now} testId="org-thread-opener" source={threadOpenerSource(t.opener)} />
+                : <Answer text={x.answer!.text} title={t.title} about={x.answer!.about} at={x.answer!.at} by={name} known={false} now={now} re={quoteOf(x, t)} source={threadAnswerSource(x.answer!)} />}
             </li>
           ))}
         </ol>

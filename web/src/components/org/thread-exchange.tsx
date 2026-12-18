@@ -41,7 +41,7 @@ export function Exchange({ x, t, name, state, now, shared, description }: { x: T
   if (x.opener && t.opener) {
     return (
       <li className="org-thread-exchange is-opener" data-testid="org-thread-exchange" data-n={0} data-known={x.known ? 'true' : 'false'}>
-        <Answer text={x.opener.text} at={x.opener.at} by={`${name} opened this · ${from}`} known={x.known} now={now} testId="org-thread-opener" source={threadOpenerSource(t.opener)} />
+        <Answer text={x.opener.text} title={t.title} at={x.opener.at} by={`${name} opened this · ${from}`} known={x.known} now={now} testId="org-thread-opener" source={threadOpenerSource(t.opener)} />
       </li>
     );
   }
@@ -55,7 +55,7 @@ export function Exchange({ x, t, name, state, now, shared, description }: { x: T
         // Only the same words: a reply that holds the description and more (its part for another thread) reads whole here.
         <AnswerIsDescription by={name} at={x.answer.at} now={now} />
       ) : x.answer ? (
-        <Answer text={x.answer.text} about={x.answer.about} at={x.answer.at} by={held ? `${name} \u00b7 while on it` : shared ? `${name} \u00b7 one reply to this and another thread` : name} known={x.known || held} now={now} source={threadAnswerSource(x.answer)} />
+        <Answer text={x.answer.text} title={t.title} about={x.answer.about} at={x.answer.at} by={held ? `${name} \u00b7 while on it` : shared ? `${name} \u00b7 one reply to this and another thread` : name} known={x.known || held} now={now} source={threadAnswerSource(x.answer)} />
       ) : (
         <EmptyState size="row" title={closed ? 'No answer' : `${name} has not answered yet`} testId="org-thread-unanswered" />
       )}

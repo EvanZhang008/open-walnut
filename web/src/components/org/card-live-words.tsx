@@ -23,7 +23,7 @@ type Source = Parameters<typeof ThreadReplyDescription>[0]['source'];
 
 /** A row's words: the stored text, or the live words where the row is the answer being written (`live`: card-live-thread.ts LiveMark). */
 export function RowWords({ t, text, source, live }: { t: OrgThread; text: string; source: Source; live?: boolean }) {
-  return live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} source={source} />;
+  return live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} title={t.title} source={source} />;
 }
 
 function StreamWords({ t }: { t: OrgThread }) {
@@ -32,7 +32,7 @@ function StreamWords({ t }: { t: OrgThread }) {
   const words = liveWordsOf(live?.words ?? '');
   return (
     <div className="org-thread-live" data-testid="org-thread-live" {...(live?.writing ? { 'data-writing': '' } : {})}>
-      <ThreadReplyDescription text={words} source={threadAnswerSource({ text: words, at: '', ...(sid ? { sid } : {}) })} />
+      <ThreadReplyDescription text={words} title={t.title} source={threadAnswerSource({ text: words, at: '', ...(sid ? { sid } : {}) })} />
     </div>
   );
 }

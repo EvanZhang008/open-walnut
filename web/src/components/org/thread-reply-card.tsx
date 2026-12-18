@@ -30,6 +30,7 @@ import { clockTime, dayDate, fullTime, lineStart, pointInTime } from '@/utils/ti
 import type { AgentTextSource } from '@/utils/agent-text-source';
 import { CardTextFolds, CardWords, hisWords } from './thread-card-text';
 import { earlierNote } from './thread-reply-card-model';
+import { bodyWithoutTitle } from './thread-tldr';
 import '@/styles/thread-reply-card.css';
 
 /** The grey line under the subject, inside the card's head. */
@@ -48,9 +49,15 @@ export function ThreadYouAsked({ ask, t, now, onOpen }: { ask: { id: string; at:
   );
 }
 
-/** The node's reply on the card, whole; above a chat (CardTextFolds) up to about 12 lines, the rest in the same box behind Show all. */
-export function ThreadReplyDescription({ text, source }: { text: string; source: AgentTextSource }) {
-  if (!useContext(CardTextFolds)) {
+/**
+ * The node's reply on the card, whole; above a chat (CardTextFolds) up to about 12 lines, the rest in the same box behind Show all.
+ * `title`: the card's title, which its words never say again (thread-tldr.ts bodyWithoutTitle); words that were only the title draw nothing.
+ */
+export function ThreadReplyDescription({ text: given, title, source }: { text: string; title: string | null; source: AgentTextSource }) {
+  const folds = useContext(CardTextFolds);
+  const text = bodyWithoutTitle(given, title);
+  if (given.trim() && !text.trim()) return null;
+  if (!folds) {
     return (
       <div className="org-thread-desc" data-testid="org-thread-desc">
         <CardWords testId="org-thread-reply" data={{ 'data-is': 'reply' }}><AgentText text={text} compact pictures shortLinks {...source} /></CardWords>

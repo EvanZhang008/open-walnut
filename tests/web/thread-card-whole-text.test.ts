@@ -87,7 +87,7 @@ describe('an open thread card shows its words whole', () => {
       if (!FOLD_USE.test(src)) continue
       // The two parts that keep a fold for the card above a chat: each reads CardTextFolds first.
       expect([`${ORG}/thread-card-text.tsx`, `${ORG}/thread-reply-card.tsx`], `${f} folds a card's words`).toContain(f)
-      expect(src, `${f}: its fold is gated by CardTextFolds`).toMatch(/if \(!useContext\(CardTextFolds\)\) (return|\{)/)
+      expect(src, `${f}: its fold is gated by CardTextFolds`).toMatch(/if \(!useContext\(CardTextFolds\)\) (return|\{)|const folds = useContext\(CardTextFolds\);[\s\S]*?if \(!folds\) (return|\{)/)
     }
     const providers = sources.filter((f) => /CardTextFolds\.Provider/.test(read(f)))
     expect(providers).toEqual([`${ORG}/TopThread.tsx`])
