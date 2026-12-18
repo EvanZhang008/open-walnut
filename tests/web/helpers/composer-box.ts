@@ -25,17 +25,39 @@ function reactProps(node: Element): Record<string, (...args: unknown[]) => unkno
 /**
  * linkedom's textarea has no selection. A dictation's landing places its caret in the task of its
  * write (web/src/utils/dictation-landing.ts, R1), so a test that lands words in the real composer
- * gives the document's textareas one: a caret kept for each box, at the end of its text until placed.
+ * gives the document's textareas one, kept for each box as an engine keeps it: at the end of the
+ * text until placed, at the end again after a script writes another text (so a landing that
+ * places no caret is seen: the caret is at the end of the box), and behind the text
+ * setRangeText puts in.
  */
 export function giveTextareasASelection(doc: Document): void {
   const proto = Object.getPrototypeOf(doc.createElement('textarea')) as Record<string, unknown>
   if (typeof proto.setSelectionRange === 'function') return
   const carets = new WeakMap<object, { from: number; to: number }>()
   const caretOf = (el: { value: string }) => carets.get(el) ?? { from: el.value.length, to: el.value.length }
+  const value = Object.getOwnPropertyDescriptor(proto, 'value')
+  if (value?.get && value.set) {
+    const { get, set } = value
+    Object.defineProperty(proto, 'value', {
+      configurable: true,
+      get,
+      set(this: object, next: string) { if (get.call(this) !== next) carets.delete(this); set.call(this, next) },
+    })
+  }
   Object.defineProperties(proto, {
     selectionStart: { configurable: true, get(this: { value: string }) { return caretOf(this).from } },
     selectionEnd: { configurable: true, get(this: { value: string }) { return caretOf(this).to } },
     setSelectionRange: { configurable: true, value(this: object, from: number, to: number) { carets.set(this, { from, to }) } },
+    setRangeText: {
+      configurable: true,
+      value(this: { value: string }, text: string, start: number, end: number, mode?: string) {
+        const was = caretOf(this)
+        this.value = this.value.slice(0, start) + text + this.value.slice(end)
+        const behind = start + text.length
+        const moved = (pos: number) => (pos >= end ? pos + text.length - (end - start) : Math.min(pos, behind))
+        carets.set(this, mode === 'end' ? { from: behind, to: behind } : mode === 'start' ? { from: start, to: start } : mode === 'select' ? { from: start, to: behind } : { from: moved(was.from), to: moved(was.to) })
+      },
+    },
   })
   if (typeof proto.focus !== 'function') Object.defineProperty(proto, 'focus', { configurable: true, value() {} })
 }

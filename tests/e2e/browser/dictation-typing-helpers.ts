@@ -16,8 +16,12 @@
  *
  * The review of the first fix found four more ways a landing went wrong for a person in the
  * box, and each has its scenario here: a draft that left the caret at the end of the box, a
- * landing that closed the popup of a command being typed, a prompt from the + menu that moved a
+ * landing that closed the popup of a command being typed, text the + menu put in that moved a
  * live draft's place twice, and a landing written into the text an input method was composing.
+ * The review of that found that a composition whose end is never heard held the words for good:
+ * one more scenario. (The ways the box's words leave it while words wait for an input method
+ * need a running turn and a send that waits for the mic: tests/web/composer-dictation.test.ts
+ * runs those in the real composer.)
  *
  * An input method: Chromium's can be driven for real (its debugging protocol), and that scenario
  * judges what the engine leaves in the box. Both engines also get the composition as the events
@@ -307,23 +311,28 @@ export function registerDictationTypingScenarios(): void {
     await expect(palette.locator('.command-palette-name').first(), 'the popup is still open').toBeVisible()
   })
 
-  test('the Schedule prompt from the + menu during a live draft: the take\'s words replace only the draft', async ({ page }) => {
+  test('a shortcut from the + menu put in in front of a live draft: the take\'s words replace only the draft', async ({ page }) => {
+    // The text the page puts in for the person (setRangeText, then an input event) moves the draft's
+    // place with it, once. The Schedule prompt is the entry that moved it twice (2026-12-18). This
+    // composer is a task's session, whose + menu shows that task's "Add a trigger" row in the
+    // Schedule row's place, so the scenario presses the menu's other entry of the same kind. The
+    // Schedule row itself is pressed in the real composer by tests/web/composer-dictation.test.ts.
     test.setTimeout(120_000)
     const { d, engine } = await openTyping(page)
     await page.keyboard.type('fix bug')
     await record(d)
     await draftIn(page, d, engine, `fix bug ${DRAFTED}`)
-    await d.panel.getByRole('button', { name: 'Add attachment', exact: true }).click()
-    await d.panel.locator('.chat-plus-menu-item[title^="Describe what to watch or run and when"]').click()
-    const prompt = 'Set up a trigger or cron job: '
-    const prompted = await until(d, 'the prompt is in front of the box', (box) => box.value === `${prompt}fix bug ${DRAFTED}`)
-    say('the Schedule prompt during a draft', 'the prompt is in', prompted)
+    await caretTo(d, 0)
+    await d.panel.locator('.chat-plus-btn').click()
+    await d.panel.getByRole('menuitem', { name: 'Mention a task or file', exact: true }).click()
+    const put = await until(d, 'the shortcut is in front of the box', (box) => box.value === `@fix bug ${DRAFTED}`)
+    say('a shortcut in front of a draft', 'the shortcut is in', put)
     // The stop hands the draft over as the take's words; the refined words replace them.
     await stop(d)
     engine.final.open()
     const end = await until(d, 'the refined words are in the box', (box) => box.value.includes(FULL))
-    say('the Schedule prompt during a draft', 'the refined words landed', end)
-    expect(end.value, 'the words are in once, where the draft was').toBe(`${prompt}fix bug ${FULL}`)
+    say('a shortcut in front of a draft', 'the refined words landed', end)
+    expect(end.value, 'the words are in once, where the draft was').toBe(`@fix bug ${FULL}`)
   })
 
   for (const order of ['the last input, then the end', 'the end, then the last input'] as const) {
@@ -365,6 +374,40 @@ export function registerDictationTypingScenarios(): void {
       expect(end.from, 'the caret is where the person is typing, behind the characters').toBe((BEFORE + CHARACTERS).length)
     })
   }
+
+  test('a composition whose end the page never hears: the next key lands the words that waited', async ({ page }) => {
+    // 2026-12-18 review: only a compositionend ended a composition for the composer, so one that
+    // was missed left every later draft dropped and every final words waiting until a send.
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type(BEFORE)
+    await record(d)
+    await stop(d)
+    // A composition starts, its letters go in, the characters are committed over them, and no
+    // compositionend follows (the last input event still says "composing", as Chromium's does).
+    await d.textarea.evaluate((el, { letters, characters }) => {
+      const box = el as HTMLTextAreaElement
+      box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      for (const letter of letters) {
+        box.setRangeText(letter, box.selectionStart, box.selectionEnd, 'end')
+        box.dispatchEvent(new InputEvent('input', { bubbles: true, data: letter, inputType: 'insertCompositionText', isComposing: true }))
+      }
+      const start = box.selectionStart - letters.length
+      box.setRangeText(characters, start, start + letters.length, 'end')
+      box.dispatchEvent(new InputEvent('input', { bubbles: true, data: characters, inputType: 'insertCompositionText', isComposing: true }))
+    }, { letters: PINYIN, characters: CHARACTERS })
+    engine.final.open()
+    await expect(d.mic).not.toHaveClass(/mic-recording|mic-transcribing/, { timeout: 20_000 })
+    const held = await read(d)
+    say('an end never heard', 'the words arrived, the composer still waits', held)
+    expect(held.value, 'nothing is written while the composer thinks one composes').toBe(BEFORE + CHARACTERS)
+    // An ordinary key: no input method is handling it.
+    await page.keyboard.type('x')
+    const landed = await until(d, 'the words are in the box', (box) => box.value.includes(FULL))
+    say('an end never heard', 'a key was typed and the words landed', landed)
+    expect(landed.value, 'the words are behind the word being typed').toBe(`${BEFORE}${CHARACTERS}x ${FULL}`)
+    expect(landed.from, 'the caret is in that word').toBe((BEFORE + CHARACTERS).length + 1)
+  })
 
   test('a take\'s words arrive while a real input method is composing (Chromium): the same', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'a real input method can be driven only in Chromium (its debugging protocol)')

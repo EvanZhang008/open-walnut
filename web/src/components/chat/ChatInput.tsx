@@ -52,7 +52,10 @@ import { withAttachmentText } from '@/components/common/composer-clip';
 import { isOfficeClipboardHtml } from '@/utils/html-to-markdown';
 import { useFocusRequest } from '@/utils/focus-when-shown';
 import { caretBackOnMount } from '@/utils/composer-caret-keep';
-import { arrive, boxReplaced, compositionEnded, compositionStarted, followEdit, landRefined, landWords, noDictation, type Arrival, type BoxWrite, type ComposerDictation } from '@/utils/dictation-landing';
+import {
+  arrive, boxReplaced, composingSaid, compositionEnded, compositionStarted, followEdit, landRefined, landWords, noDictation, takeSettled,
+  waitsForComposition, wordsLeave, type Arrival, type BoxWrite, type ComposerDictation, type Leaving,
+} from '@/utils/dictation-landing';
 import { caretOnEdgeLine, noteSentPrompt, recallPrompts, stepRecall, type RecallPos } from './prompt-recall';
 import { composerDrawing, type DrawingPlace } from './drawing-place';
 import { MenuCaret, ToggleSwitch } from '@/components/controls';
@@ -488,6 +491,31 @@ function followBox(dictationRef: { current: ComposerDictation }, shownTextRef: {
   shownTextRef.current = next;
 }
 
+/** What the composer keeps for the end of a composition: the number of the latest one to start, and this render's way to land what waited. */
+interface CompositionEnd { seq: number; land: () => void }
+
+/**
+ * A composition in the box is over (its end was heard, or the engine said so another way): what
+ * waited for it lands in a task of its own. The engine's last input event of the composition
+ * has been taken in by then (followBox), whichever of the two an engine sends first. Each
+ * composition has a number, so nothing lands if a new one began meanwhile.
+ */
+function landAfterComposition(end: { current: CompositionEnd }): void {
+  const seq = end.current.seq;
+  setTimeout(() => { if (end.current.seq === seq) end.current.land(); }, 0);
+}
+
+/**
+ * The whole box holds another text now (another draft, a message put back, an emptied box): no
+ * place of a dictation is in it and no input method composes in it. Words that still wait
+ * land in the next task (utils/dictation-landing.ts boxReplaced says why they are kept).
+ */
+function replaceBox(dictationRef: { current: ComposerDictation }, shownTextRef: { current: string }, next: string, end: { current: CompositionEnd }): void {
+  dictationRef.current = boxReplaced(dictationRef.current);
+  shownTextRef.current = next;
+  if (waitsForComposition(dictationRef.current)) landAfterComposition(end);
+}
+
 function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, onClearQueue, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
@@ -530,6 +558,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // kept so a late refinement can find them and check they are untouched; what the person typed
   // in the box during the take; and the words that wait for an input method to finish composing.
   const dictationRef = useRef<ComposerDictation>(noDictation());
+  // For the end of a composition (landAfterComposition).
+  const compositionEndRef = useRef<CompositionEnd>({ seq: 0, land: () => {} });
   // The text the box was last fitted to. A typed key only adds text, which can only make the
   // box taller: that reads its height once and writes nothing unless it grew, where a full fit
   // collapses it to auto and forces two layouts of the page per key (and ran twice per key,
@@ -575,7 +605,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     if (opts?.keepRefs === false) pickedFilesRef.current = new Set(fileRefsIn(split.body));
     valueRef.current = split.body;
     // The whole box replaced by another text: none of it is a dictation's any more.
-    if (opts?.keepRefs === false) { dictationRef.current = boxReplaced(dictationRef.current); shownTextRef.current = split.body; }
+    if (opts?.keepRefs === false) replaceBox(dictationRef, shownTextRef, split.body, compositionEndRef);
     else followBox(dictationRef, shownTextRef, split.body, null, !!micControlRef.current?.busy?.());
     const el = textareaRef.current;
     if (el && el.value !== split.body) el.value = split.body;
@@ -1225,8 +1255,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const resetInput = (keepDraft = false) => {
     setValue('');
     valueRef.current = '';
-    shownTextRef.current = '';
-    dictationRef.current = boxReplaced(dictationRef.current);
+    replaceBox(dictationRef, shownTextRef, '', compositionEndRef);
     if (textareaRef.current) textareaRef.current.value = '';
     tableRef.current = new Map();
     pickedFilesRef.current = new Set();
@@ -1393,9 +1422,21 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
 
   /** "Send in split" was pressed for the send on its way (handleSendInSplit). */
   const splitSendRef = useRef(false);
+  /**
+   * THE one way the box's words leave it (Send, Interrupt & send, Save for later): each asks here
+   * first, and goes only on true. Words that waited for an input method land first: they belong
+   * to this message. While one is still composing they cannot land, so the leaving waits for the
+   * end of the composition and goes then (landHeld).
+   */
+  const wordsLeaveBox = (how: Leaving): boolean => {
+    const left = wordsLeave(dictationRef.current, how);
+    dictationRef.current = left.d;
+    for (const arrival of left.due) landArrival(arrival);
+    return left.now;
+  };
+
   const sendNow = () => {
-    // Words that wait for an input method land first: they belong to this message.
-    landHeld();
+    if (!wordsLeaveBox('send')) return;
     const cur = liveText();
     // The message = the prose with each `@[label]` token swapped for its tag. A
     // reference with no words is a complete message ("look at this task").
@@ -1415,7 +1456,6 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // The send waited for the dictation (useSendAfterDictation), so the mic is
     // idle here and its words are in the message; the discard is a no-op belt.
     micControlRef.current?.discard();
-    dictationRef.current = boxReplaced(dictationRef.current);
 
     // Control commands: intercepted by UI, not sent as text to Claude. Only with
     // no reference in the text: a message carrying references is a message, and
@@ -1629,6 +1669,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    // A key no input method is handling says none composes, whether its end was heard or not (R4).
+    if (!e.nativeEvent.isComposing && e.keyCode !== 229) inputSaid(false);
     // Shift+Tab: caller-defined mode cycle (sessions: permission mode), except
     // while the "@" palette has source tabs, where it steps back one tab.
     if (e.key === 'Tab' && e.shiftKey) {
@@ -1993,29 +2035,38 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
 
   const writeDictation = (text: string, isDraft: boolean) => { takeArrival({ kind: isDraft ? 'draft' : 'final', words: text }); };
 
-  /** The words that waited for a composition land, in the order they came. */
+  /** The composition is over: the words that waited for it land, in the order they came, and a leaving that waited goes. */
   const landHeld = () => {
     const ended = compositionEnded(dictationRef.current);
     dictationRef.current = ended.d;
     for (const arrival of ended.due) landArrival(arrival);
+    // The take those words were of is over for the mic by now: its typed record was kept for this landing.
+    if (ended.due.length > 0 && !micControlRef.current?.busy?.()) dictationRef.current = takeSettled(dictationRef.current);
+    // Through its gate: a take begun meanwhile is waited for. A press already waiting there owns the send.
+    const gate = ended.leaving ? leaveGatesRef.current?.[ended.leaving] : null;
+    if (gate && !gate.waiting) gate.send();
   };
+  // Not for a box that is gone.
+  compositionEndRef.current.land = () => { if (textareaRef.current) landHeld(); };
 
-  // An input method composing in the box (pinyin: every key is inside a composition). Each start
-  // has a number, so words that waited land only if no new composition began meanwhile.
-  const compositionSeq = useRef(0);
+  // An input method composing in the box (pinyin: every key is inside a composition). The rule
+  // and its ways out are in utils/dictation-landing.ts (R4).
   const compositionStart = () => {
-    compositionSeq.current++;
+    compositionEndRef.current.seq++;
     dictationRef.current = compositionStarted(dictationRef.current);
   };
-  const compositionEnd = () => {
-    const seq = compositionSeq.current;
-    // In a task of its own: the engine's last input event of the composition has been taken in
-    // by then (followBox), whichever of the two an engine sends first.
-    window.setTimeout(() => { if (compositionSeq.current === seq && textareaRef.current) landHeld(); }, 0);
+  const compositionEnd = () => landAfterComposition(compositionEndRef);
+  /** What a key or an input event says of the input method: a compositionstart or a compositionend that was never heard is made up for here. */
+  const inputSaid = (composing: boolean | undefined) => {
+    const said = composingSaid(dictationRef.current, composing);
+    dictationRef.current = said.d;
+    if (said.over) landAfterComposition(compositionEndRef);
   };
+  /** The box lost the focus: no input method composes in it any more, heard or not. */
+  const boxLeft = () => { if (waitsForComposition(dictationRef.current)) landAfterComposition(compositionEndRef); };
 
-  /** The take is over, with words or without: nothing typed from here on is typed during it. */
-  const micSettled = () => { dictationRef.current = { ...dictationRef.current, typed: null }; };
+  /** The take is over, with words or without. */
+  const micSettled = () => { dictationRef.current = takeSettled(dictationRef.current); };
 
   /**
    * A draft was delivered as the result so the user could act on it immediately,
@@ -2186,6 +2237,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   };
 
   const interruptNow = () => {
+    if (!wordsLeaveBox('interrupt')) return;
     const cur = liveText();
     setSendMenuOpen(false);
     const text = composeRefs(cur, tableRef.current);
@@ -2197,6 +2249,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
 
   // Save for later: the words and pictures go aside, not to the session; a refused save puts them back.
   const saveNow = () => {
+    if (!wordsLeaveBox('save')) return;
     const cur = liveText();
     setSendMenuOpen(false);
     const text = composeRefs(cur, tableRef.current);
@@ -2208,8 +2261,10 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const sendGate = useSendAfterDictation([micControlRef], sendNow, draftKey);
   const interruptGate = useSendAfterDictation([micControlRef], interruptNow, draftKey);
   const saveGate = useSendAfterDictation([micControlRef], saveNow, draftKey);
-  const autoSendRef = useRef({ send: sendGate.send, interrupt: interruptGate.send });
-  autoSendRef.current = { send: sendGate.send, interrupt: interruptGate.send };
+  // This render's gates, for what goes later by itself: a send that waited for its uploads, a
+  // leaving that waited for a composition (landHeld).
+  const leaveGatesRef = useRef<Record<Leaving, { send: () => void; waiting: boolean }> | null>(null);
+  leaveGatesRef.current = { send: sendGate, interrupt: interruptGate, save: saveGate };
   useEffect(() => {
     if (!sendWhenReady || (attachments.pending > 0 && attachments.failed === 0)) return;
     if (attachments.failed > 0) { setSendWhenReady(false); return; }
@@ -2221,7 +2276,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     }
     const how = sendWhenReady;
     setSendWhenReady(false);
-    autoSendRef.current[how]();
+    leaveGatesRef.current?.[how].send();
   }, [sendWhenReady, attachments.pending, attachments.failed, autoSendTick]);
   // Another draft in the box: what was waiting to send was the previous one's.
   useEffect(() => { setSendWhenReady(false); splitSendRef.current = false; }, [draftKey]);
@@ -2404,12 +2459,16 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
             {...(inputTestId ? { 'data-testid': inputTestId } : {})}
             defaultValue={initialDraft.body}
             style={keptBox}
-            onChange={(e) => { followBox(dictationRef, shownTextRef, e.target.value, e.target.selectionStart ?? null, !!micControlRef.current?.busy?.()); handleChange(e.target.value); }}
+            onChange={(e) => {
+              followBox(dictationRef, shownTextRef, e.target.value, e.target.selectionStart ?? null, !!micControlRef.current?.busy?.());
+              inputSaid((e.nativeEvent as Partial<InputEvent> | undefined)?.isComposing);
+              handleChange(e.target.value);
+            }}
             onCompositionStart={compositionStart}
             onCompositionEnd={compositionEnd}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            onBlur={(e) => { caretLeft.current = e.currentTarget.value.length > 0; }}
+            onBlur={(e) => { caretLeft.current = e.currentTarget.value.length > 0; boxLeft(); }}
             // An empty box carries no hint text (SKILL.md rule 20); its name stays for a screen reader.
             {...(label || !(placeholder || focusedTaskTitle) ? { 'aria-label': label ?? 'Message' } : {})}
             placeholder={placeholder ?? (focusedTaskTitle ? `Ask about '${focusedTaskTitle}'...` : '')}

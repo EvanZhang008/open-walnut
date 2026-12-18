@@ -14,8 +14,9 @@
  *   setTextSelection) inside a callback handed to something that runs it later
  *   (requestAnimationFrame, a timer, a microtask, a promise).
  *
- * Two more readings of the composer are here, with their reasons: who assigns the dictation's
- * state (assignersOf) and who writes a box's text by script (valueWritersOf).
+ * Three more readings of the composer are here, with their reasons: who assigns the dictation's
+ * state (assignersOf), who writes a box's text by script (valueWritersOf), and who calls a
+ * function (callersOf: the ways the box's words leave it).
  *
  * What it cannot read:
  *   a caret placed by a function that is handed over by name (`requestAnimationFrame(place)`)
@@ -124,6 +125,23 @@ export function valueWritersOf(file: string, source: string): string[] {
   const visit = (n: ts.Node): void => {
     if (isAssignment(n) && ts.isPropertyAccessExpression(n.left) && n.left.name.text === 'value') found.add(insideOf(n))
     if (ts.isCallExpression(n) && calleeName(n) === 'setRangeText') found.add(insideOf(n))
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return [...found].sort()
+}
+
+/**
+ * The functions that call `name`. For the class "a way the box's words leave it that does not
+ * ask first" (2026-12-18: Interrupt & send and Save for later went without the words that
+ * waited for an input method): the callers of the function every such way ends in are a list,
+ * and each of them asks wordsLeaveBox before anything else.
+ */
+export function callersOf(file: string, source: string, name: string): string[] {
+  const sf = parse(file, source)
+  const found = new Set<string>()
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && calleeName(n) === name) found.add(insideOf(n))
     ts.forEachChild(n, visit)
   }
   visit(sf)

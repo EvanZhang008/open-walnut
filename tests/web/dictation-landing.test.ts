@@ -7,24 +7,33 @@
  * caret at the end of the box, a landing closed the "@" popup of someone typing, and a landing
  * wrote into the text an input method was composing.
  *
+ * The review of that found the holes of the new rule for an input method: two of the three ways
+ * the box's words leave it went without the words that waited, a send wrote under a composition,
+ * a compositionend that was never heard held the words for good, and a refined final was
+ * answered as taken and then dropped.
+ *
  * Here: a table for each rule, then whole sequences. The sequences run the SAME functions the
- * composer calls (followEdit, arrive, landWords, landRefined, compositionEnded): the model below
- * only adds what an engine does to a box (a key goes in at the caret, a value written by script
- * puts the caret at the end, a value written under an open composition leaves its letters in).
+ * composer calls (followEdit, arrive, landWords, landRefined, wordsLeave, composingSaid,
+ * compositionEnded, boxReplaced, takeSettled): the model below only adds what an engine does to
+ * a box (a key goes in at the caret, a value written by script puts the caret at the end, a
+ * value written under an open composition leaves its letters in).
  * A seeded run types words a key at a time while drafts, finals and refined finals land, with
- * clicks that move the caret, text the page puts in, and compositions. Then the source is read:
- * who places a caret late, who assigns the dictation's state, who writes the box by script.
+ * clicks that move the caret, text the page puts in, compositions (some whose end is never
+ * heard) and messages sent. Then the source is read: who places a caret late, who assigns the
+ * dictation's state, who writes the box by script, which ways the box's words leave it.
+ * The composer's own lines around these functions are run in tests/web/composer-dictation.test.ts.
  *
  * Non-ASCII test data is written as escapes: \u6211\u4eec\u4eca\u5929\u5f00\u4f1a is a Chinese
  * sentence of three two-character words ("we", "today", "meet"), \u4f60\u597d is "hello".
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  arrive, boxReplaced, canRefine, caretIsTheirs, compositionEnded, compositionStarted, editBetween, followEdit, landDictation,
-  landRefined, landWords, noDictation, noteTyped, spanAfterEdit, wordCuts, wordEnd, wordSegmenter, wordStart,
-  type Arrival, type BoxFocus, type BoxWrite, type ComposerDictation, type TypedInTake,
+  REACH, arrive, boxReplaced, canRefine, caretIsTheirs, composingSaid, compositionEnded, compositionStarted, editBetween, followEdit,
+  landDictation, landRefined, landWords, noDictation, noteTyped, spanAfterEdit, takeSettled, waitsForComposition, wordCuts, wordEnd,
+  wordSegmenter, wordStart, wordsLeave,
+  type Arrival, type BoxFocus, type BoxWrite, type ComposerDictation, type Leaving, type TypedInTake, type WordSegmenter,
 } from '../../web/src/utils/dictation-landing'
-import { assignersOf, bodyOf, dictationFiles, laterCarets, laterCaretsIn, sourceOf, valueWritersOf } from './dictation-caret-scan'
+import { assignersOf, bodyOf, callersOf, dictationFiles, laterCarets, laterCaretsIn, sourceOf, valueWritersOf } from './dictation-caret-scan'
 
 const WE_TODAY_MEET = '\u6211\u4eec\u4eca\u5929\u5f00\u4f1a'
 const HELLO = '\u4f60\u597d'
@@ -111,6 +120,42 @@ describe('a word: where it starts and ends', () => {
     expect(wordCuts(WE_TODAY_MEET, null)).toEqual([])
     expect([wordStart(WE_TODAY_MEET, 3, null), wordEnd(WE_TODAY_MEET, 3, null)]).toEqual([0, 6])
     expect([wordStart(`${HELLO} ${WORLD}`, 4, null), wordEnd(`${HELLO} ${WORLD}`, 4, null)]).toEqual([3, 5])
+  })
+
+  it('a word is looked for near the place only: a key in a long paragraph with no spaces costs no pass over all of it', () => {
+    // 10,000 characters of Chinese with no white space (the three words, again and again).
+    const paragraph = WE_TODAY_MEET.repeat(1667).slice(0, 10_000)
+    const handed: number[] = []
+    const real = wordSegmenter()!
+    const counting: WordSegmenter = { segment: (text) => { handed.push(text.length); return real.segment(text) } }
+    // 5000 is where the second of the three words starts; the places are those of the whole text.
+    expect([wordStart(paragraph, 5001, counting), wordEnd(paragraph, 5001, counting)]).toEqual([5000, 5002])
+    expect([wordStart(paragraph, 5002, counting), wordEnd(paragraph, 5002, counting)]).toEqual([5000, 5002])
+    expect([wordStart(paragraph, 10_000, counting), wordEnd(paragraph, 10_000, counting)]).toEqual([9998, 10_000])
+    expect(handed.length).toBeGreaterThan(0)
+    expect(Math.max(...handed), 'the longest text handed to the segmenter').toBeLessThanOrEqual(2 * REACH)
+    // And what the composer does with every key during a take (followEdit) hands the engine's
+    // own segmenter no more than that either.
+    const segmenter = (Intl as unknown as { Segmenter: { prototype: { segment: (text: string) => unknown } } }).Segmenter.prototype
+    const seen = vi.spyOn(segmenter, 'segment')
+    const d = followEdit(noDictation(), paragraph, `${paragraph.slice(0, 5001)}x${paragraph.slice(5001)}`, 5002, true)
+    const lengths = seen.mock.calls.map(([text]) => text.length)
+    seen.mockRestore()
+    expect(d.typed).toEqual({ from: 5000 })
+    expect(lengths.length).toBeGreaterThan(0)
+    expect(Math.max(...lengths), 'the longest text a key handed to the segmenter').toBeLessThanOrEqual(2 * REACH)
+  })
+
+  it('a run with no white space longer than the reach: its word starts and ends that far from the place', () => {
+    const run = 'a'.repeat(1000)
+    expect([wordStart(run, 500), wordEnd(run, 500)]).toEqual([500 - REACH, 500 + REACH])
+    // A word people type is never that long: within the reach nothing changes.
+    const text = `${'a'.repeat(REACH - 1)} go on`
+    expect([wordStart(text, REACH - 1), wordEnd(text, 4)]).toEqual([0, REACH - 1])
+    // The reach never ends between the two halves of one character.
+    const grins = GRIN.repeat(400)
+    const inside = (at: number) => /[\udc00-\udfff]/.test(grins[at] ?? '') && /[\ud800-\udbff]/.test(grins[at - 1] ?? '')
+    for (const pos of [400, 401]) expect([inside(wordStart(grins, pos, null)), inside(wordEnd(grins, pos, null))], `at ${pos}`).toEqual([false, false])
   })
 
   it('no word starts or ends inside a character of two code units', () => {
@@ -212,10 +257,13 @@ describe('the composer\'s state: what follows an edit, what waits for an input m
     expect(landRefined(d, box('P fix bug hello', 15), 'hello there', 'hello')?.write?.text).toBe('P fix bug hello there')
   })
 
-  it('a box replaced by another text keeps no place and no typed record, and still holds what waits', () => {
+  it('a box replaced by another text keeps no place, no typed record, no composition and no leaving, and still holds the words that wait', () => {
     const held: Arrival[] = [{ kind: 'final', words: 'why so' }]
-    const d = boxReplaced({ span: { start: 1, length: 2 }, last: { start: 0, text: 'x' }, typed: { from: 0 }, composing: true, held })
-    expect(d).toEqual({ span: null, last: null, typed: null, composing: true, held })
+    const d = boxReplaced({ span: { start: 1, length: 2 }, last: { start: 0, text: 'x' }, typed: { from: 0 }, composing: true, held, leaving: 'send' })
+    expect(d).toEqual({ span: null, last: null, typed: null, composing: false, held, leaving: null })
+    // Kept on purpose, and not for good: they still wait, so the composer lands them in its next task.
+    expect(waitsForComposition(d)).toBe(true)
+    expect(waitsForComposition(boxReplaced({ ...noDictation(), composing: true }))).toBe(false)
   })
 
   it('an edit while words wait for a composition counts as typed during the take', () => {
@@ -251,6 +299,87 @@ describe('the composer\'s state: what follows an edit, what waits for an input m
   it('words that arrive behind waiting ones wait, though the composition is over', () => {
     const d: ComposerDictation = { ...noDictation(), held: [{ kind: 'final', words: 'one' }] }
     expect(arrive(d, { kind: 'final', words: 'two' }, '').d.held).toEqual([{ kind: 'final', words: 'one' }, { kind: 'final', words: 'two' }])
+  })
+
+  it('composing: a refined final that arrives while another take\'s final words wait is not taken (they will be the box\'s last words)', () => {
+    // 2026-12-18 review: take A's words are in the box, take B's wait. A's refined words were
+    // held and answered as taken; B's landed first, and A's could not replace their own then.
+    const d = compositionStarted({ ...noDictation(), last: { start: 0, text: 'take a' }, held: [{ kind: 'final', words: 'take b' }] })
+    const refined = arrive(d, { kind: 'refine', words: 'take a, refined', provisional: 'take a' }, 'take a nihao')
+    expect([refined.now, refined.taken, refined.d.held]).toEqual([false, false, [{ kind: 'final', words: 'take b' }]])
+    // With no final words waiting it is held, as before.
+    expect(arrive({ ...d, held: [] }, { kind: 'refine', words: 'take a, refined', provisional: 'take a' }, 'take a nihao')).toMatchObject({ taken: true })
+  })
+
+  it('composing: words refined a second time while the first refined ones still wait take their place', () => {
+    const waiting: Arrival = { kind: 'refine', words: 'why is it so', provisional: 'why so' }
+    const d = compositionStarted({ ...noDictation(), last: { start: 0, text: 'why so' }, held: [waiting] })
+    const again = arrive(d, { kind: 'refine', words: 'why is it so?', provisional: 'why is it so' }, 'why so nihao')
+    expect([again.taken, again.d.held]).toEqual([true, [{ kind: 'refine', words: 'why is it so?', provisional: 'why so' }]])
+  })
+
+  it('the box\'s words leave it: at once with the words that waited, or after the composition', () => {
+    const held: Arrival[] = [{ kind: 'final', words: 'why so' }]
+    // No input method composing: the words that wait are due first, and they go.
+    expect(wordsLeave({ ...noDictation(), held }, 'interrupt')).toEqual({ d: noDictation(), now: true, due: held })
+    expect(wordsLeave(noDictation(), 'save')).toEqual({ d: noDictation(), now: true, due: [] })
+    // Composing with nothing waiting: they go as they are, as before this rule.
+    expect(wordsLeave(compositionStarted(noDictation()), 'send')).toMatchObject({ now: true, due: [] })
+    // Composing while words wait: nothing is due, nothing goes, and the leaving waits.
+    const composing = compositionStarted({ ...noDictation(), held })
+    const waits = wordsLeave(composing, 'send')
+    expect(waits).toEqual({ d: { ...composing, leaving: 'send' }, now: false, due: [] })
+    // The end of the composition hands it back with the words.
+    expect(compositionEnded(waits.d)).toEqual({ d: noDictation(), due: held, leaving: 'send' })
+    expect(compositionEnded(composing).leaving).toBeNull()
+  })
+
+  it('a leaving that waits never waits for good: every way it ends takes the waiting words along or leaves them in the box', () => {
+    const held: Arrival[] = [{ kind: 'final', words: 'why so' }]
+    const waits = wordsLeave(compositionStarted({ ...noDictation(), held }), 'send').d
+    expect(waits.leaving).toBe('send')
+    const rows: Array<[string, { due: Arrival[]; goes: boolean; left: Arrival[] }]> = [
+      // The composition is over, however the composer came to know: the words land, the leaving goes.
+      ['the composition ended', (() => { const e = compositionEnded(waits); return { due: e.due, goes: e.leaving === 'send', left: e.d.held } })()],
+      ['a key or an input event said "not composing"', (() => { const e = compositionEnded(composingSaid(waits, false).d); return { due: e.due, goes: composingSaid(waits, false).over && e.leaving === 'send', left: e.d.held } })()],
+      // Asked a second time while it waits: it goes at once, whichever way out is pressed, with the words.
+      ['the same way out pressed again', (() => { const l = wordsLeave(waits, 'send'); return { due: l.due, goes: l.now, left: l.d.held } })()],
+      ['another way out pressed', (() => { const l = wordsLeave(waits, 'interrupt'); return { due: l.due, goes: l.now, left: l.d.held } })()],
+    ]
+    for (const [name, end] of rows) expect(end, name).toEqual({ due: held, goes: true, left: [] })
+    // The box losing the focus: the composer asks waitsForComposition and ends the composition.
+    expect(waitsForComposition({ ...waits, composing: false })).toBe(true)
+    // The whole box replaced: the leaving is dropped with the words it was to take; the waiting words stay and land.
+    const replaced = boxReplaced(waits)
+    expect([replaced.leaving, replaced.held, waitsForComposition(replaced)]).toEqual([null, held, true])
+    // After any of them nothing waits any more, and the next way out goes at once.
+    expect(wordsLeave(compositionEnded(waits).d, 'send')).toMatchObject({ now: true, due: [] })
+    expect(wordsLeave(wordsLeave(waits, 'send').d, 'send')).toMatchObject({ now: true, due: [] })
+  })
+
+  it('a key or an input event says whether an input method composes: an end or a start that was never heard is made up for', () => {
+    const held: Arrival[] = [{ kind: 'final', words: 'why so' }]
+    const composing = compositionStarted({ ...noDictation(), held })
+    // It says nothing (an event the page made itself): nothing changes.
+    expect(composingSaid(composing, undefined)).toEqual({ d: composing, over: false })
+    // It says composing: nothing is over.
+    expect(composingSaid(composing, true)).toEqual({ d: composing, over: false })
+    // It says not composing while the composer still waits: the composition is over.
+    expect(composingSaid(composing, false)).toEqual({ d: composing, over: true })
+    expect(composingSaid({ ...noDictation(), held }, false).over).toBe(true)
+    expect(composingSaid({ ...noDictation(), leaving: 'send' }, false).over).toBe(true)
+    // Nothing waits: an ordinary key is no end of anything.
+    expect(composingSaid(noDictation(), false)).toEqual({ d: noDictation(), over: false })
+    // It says composing and the composer had not heard a start: it is composing now.
+    expect(composingSaid(noDictation(), true)).toEqual({ d: { ...noDictation(), composing: true }, over: false })
+  })
+
+  it('the take is over for the mic: its typed record ends, unless its words still wait for a composition', () => {
+    expect(takeSettled({ ...noDictation(), typed: { from: 3 } }).typed).toBeNull()
+    const waiting: ComposerDictation = { ...noDictation(), typed: { from: 3 }, composing: true, held: [{ kind: 'final', words: 'why so' }] }
+    expect(takeSettled(waiting)).toBe(waiting)
+    // Once they have landed (the final words end the record themselves; a refined final does not).
+    expect(takeSettled({ ...waiting, held: [] }).typed).toBeNull()
   })
 
   it('a draft writes a caret only into a box the person is in; the final words always do, and take the focus', () => {
@@ -292,12 +421,26 @@ describe('the composer\'s state: what follows an edit, what waits for an input m
 })
 
 /** What one faulty rule does, so that a run of the model can show it is able to see that fault. */
-interface Fault { followTwice?: boolean; landWhileComposing?: boolean; draftLeavesCaret?: boolean }
+interface Fault {
+  followTwice?: boolean
+  landWhileComposing?: boolean
+  draftLeavesCaret?: boolean
+  /** Nobody is ever counted as typing during a take: R2 and R3 never apply. */
+  typedNeverCounts?: boolean
+  /** A way out that asks nothing: the box's text goes as it is (Interrupt & send and Save for later before 2026-12-18). */
+  leaveAsItIs?: boolean
+  /** A way out that lands what waits whatever the input method does (Send before 2026-12-18). */
+  leaveLandsUnderComposition?: boolean
+  /** Only a compositionend that is heard ends a composition. */
+  onlyAHeardEndEnds?: boolean
+}
 
 /**
  * The composer, as far as dictation goes: the real functions, and an engine's box.
  * The few lines between them are the composer's own (landArrival, takeArrival, landHeld,
- * putDictation in ChatInput.tsx); the browser scenarios run those.
+ * wordsLeaveBox, inputSaid, putDictation in ChatInput.tsx); tests/web/composer-dictation.test.ts
+ * and the browser scenarios run those. What the composer does "in a task of its own" the model
+ * does at once: its events come one at a time.
  */
 class Composer {
   text = ''
@@ -307,6 +450,8 @@ class Composer {
   /** A take is recording or its words are on their way (the mic is busy). */
   busy = false
   d = noDictation()
+  /** The messages that left the box, in the order they went. */
+  sent: string[] = []
   /** The text after the box's last change (the composer's shownTextRef). */
   private shown = ''
   /** The letters an input method is composing, and where: [start, end). */
@@ -353,25 +498,50 @@ class Composer {
   }
 
   /** The mic is idle again (micSettled). */
-  settled(): void { this.busy = false; this.d = { ...this.d, typed: null } }
+  settled(): void { this.busy = false; this.d = takeSettled(this.d) }
 
-  private follow(caret: number | null): void {
-    this.d = followEdit(this.d, this.shown, this.text, caret, this.busy)
-    this.shown = this.text
+  /** The composition is over (landHeld): what waited lands, and a leaving that waited goes. */
+  private over(): void {
+    const ended = compositionEnded(this.d)
+    this.d = ended.d
+    for (const arrival of ended.due) this.land(arrival)
+    if (ended.due.length > 0 && !this.busy) this.d = takeSettled(this.d)
+    if (ended.leaving) this.leave(ended.leaving)
   }
 
-  /** The person's key: `letters` go in at the caret, over the selection. */
-  type(letters: string): void {
+  /** What a key or an input event says of the input method (inputSaid). */
+  private said(composing: boolean | undefined): void {
+    if (this.fault.onlyAHeardEndEnds) return
+    const said = composingSaid(this.d, composing)
+    this.d = said.d
+    if (said.over) this.over()
+  }
+
+  private follow(caret: number | null, composing?: boolean): void {
+    this.d = followEdit(this.d, this.shown, this.text, caret, this.busy)
+    if (this.fault.typedNeverCounts) this.d = { ...this.d, typed: null }
+    this.shown = this.text
+    this.said(composing)
+  }
+
+  /** The person's key: `letters` go in at the caret, over the selection. `composing`: what its events say of the input method. */
+  type(letters: string, composing = !!this.composing): void {
     this.text = this.text.slice(0, this.from) + letters + this.text.slice(this.to)
     this.from = this.to = this.from + letters.length
     if (this.composing) this.composing.end = this.from
-    this.follow(this.from)
+    this.follow(this.from, composing)
   }
 
   /** A click in the box. */
   click(pos: number): void { this.from = this.to = pos }
 
-  /** The page puts text in for the person (setRangeText, then an input event), the caret behind it. */
+  /** The box loses the focus (boxLeft). */
+  blur(): void {
+    this.focused = false
+    if (!this.fault.onlyAHeardEndEnds && waitsForComposition(this.d)) this.over()
+  }
+
+  /** The page puts text in for the person (setRangeText, then an input event of its own, which says nothing of an input method), the caret behind it. */
   pageInsert(at: number, text: string): void {
     const before = this.text
     this.text = this.text.slice(0, at) + text + this.text.slice(at)
@@ -386,16 +556,55 @@ class Composer {
     this.d = compositionStarted(this.d)
   }
 
-  /** It commits `characters` for its letters, and what waited lands (landHeld, a task later). */
-  composeEnd(characters: string): void {
+  /**
+   * It commits `characters` for its letters. `heard`: the composer hears the compositionend.
+   * `endFirst`: the engine sends the end before its last input event, which then says "not
+   * composing" (WebKit, Firefox); else that event says "composing" and the end follows (Chromium).
+   */
+  composeEnd(characters: string, heard = true, endFirst = false): void {
     const run = this.composing
     this.composing = null
     if (run) { this.from = run.start; this.to = run.end }
     // A composition a script write cut: the characters go in where the caret is now.
-    this.type(characters)
-    const ended = compositionEnded(this.d)
-    this.d = ended.d
-    for (const arrival of ended.due) this.land(arrival)
+    this.type(characters, !endFirst)
+    if (heard) this.over()
+  }
+
+  /**
+   * A way out goes by itself (sendNow, interruptNow, saveNow, from a send that waited for the
+   * mic or for its uploads): at any moment, also while an input method composes. Whether the
+   * words went.
+   */
+  leave(how: Leaving): boolean {
+    if (this.fault.leaveLandsUnderComposition) {
+      const ended = compositionEnded(this.d)
+      this.d = ended.d
+      for (const arrival of ended.due) this.land(arrival)
+    } else if (!this.fault.leaveAsItIs) {
+      const left = wordsLeave(this.d, how)
+      this.d = left.d
+      for (const arrival of left.due) this.land(arrival)
+      if (!left.now) return false
+    }
+    this.sent.push(this.text)
+    // resetInput: the box is emptied (replaceBox), and words that still wait land in the next task.
+    this.text = ''
+    this.from = this.to = 0
+    this.composing = null
+    this.shown = ''
+    this.d = boxReplaced(this.d)
+    if (waitsForComposition(this.d)) this.over()
+    return true
+  }
+
+  /**
+   * The person presses a way out: Enter, or a click on its button. No input method is composing
+   * then (it takes Enter for itself, and a click elsewhere ends it), and the key, or the box
+   * losing the focus, says so.
+   */
+  press(how: Leaving): boolean {
+    this.said(false)
+    return this.leave(how)
   }
 }
 
@@ -415,14 +624,18 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
   const count = (text: string, part: string) => text.split(part).length - 1
   const LETTERS = 'nihao'
 
-  interface Told { text: string; trace: string[]; words: string[]; takes: number; prompts: string[]; compositions: number }
+  /** `text`: every message that went and then the box, a line each. `strays`: takes that arrived before a message went and are not in it. */
+  interface Told { text: string; trace: string[]; words: string[]; takes: number; prompts: string[]; compositions: number; strays: string[] }
+  const WAYS_OUT: Leaving[] = ['send', 'interrupt', 'save']
 
   /**
    * One sequence: words typed a key at a time; takes whose drafts, final words and refined
    * words land between any two keys; between two words, a click to another place, a text the
-   * page puts in, or a composition (whose letters are typed a key at a time too).
-   * `midBox`: clicks, page texts and compositions are in. Without it the person only types at
-   * the caret they have, as the first version of this run did.
+   * page puts in, or a composition (whose letters are typed a key at a time too, and whose end
+   * the composer sometimes never hears); and the box's words leaving it: pressed by the person
+   * between two words, or going by itself in the middle of a composition.
+   * `midBox`: clicks, page texts, compositions and messages are in. Without it the person only
+   * types at the caret they have, as the first version of this run did.
    */
   function run(seed: number, fault: Fault, midBox: boolean): Told {
     const rand = seeded(seed)
@@ -436,6 +649,17 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     let drafts = -1
     let toRefine: string | null = null
     let compositions = 0
+    /** The takes whose final words arrived since the last message went: they belong to the next one. */
+    let arrived: number[] = []
+    let went = 0
+    const strays: string[] = []
+    const noteSent = (): void => {
+      for (; went < c.sent.length; went++) {
+        const message = c.sent[went]!
+        for (const n of arrived) if (!message.includes(`d${id(n)}a`) && !message.includes(`r${id(n)}a`)) strays.push(`take ${n} arrived before message ${went + 1} went, and is not in it`)
+        arrived = []
+      }
+    }
     let pending = ''
     /** A word is half typed: some of its letters are in the box, some are still to come. */
     let midWord = false
@@ -453,6 +677,7 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
         // The stop hands over the words as they stand; the refined ones come later, or never.
         drafts = -1
         c.arrival({ kind: 'final', words: finalOf(take) })
+        arrived.push(take)
         toRefine = pick(3) > 0 ? finalOf(take) : null
         if (toRefine === null) c.settled()
         trace.push('final')
@@ -481,11 +706,29 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     }
 
     for (let step = 0; step < 140; step++) {
+      noteSent()
       if (dictationStep()) continue
+      // The box's words leave it. A send waits for the mic, so never during a take; the person
+      // presses it between two words, and one that waited for the mic goes by itself during a
+      // composition, when the take's words wait there.
+      // Once in a composition: asked again while it waits, a leaving goes at once (the person's second press).
+      const waitedForTheMic = !!composingLeft && c.d.held.length > 0 && c.d.leaving === null
+      if (midBox && !c.busy && !pending && c.text.trim() && (waitedForTheMic ? pick(3) === 0 : !composingLeft && pick(14) === 0)) {
+        const how = WAYS_OUT[pick(3)]!
+        if (waitedForTheMic) c.leave(how); else c.press(how)
+        trace.push(waitedForTheMic ? `${how} by itself` : how)
+        continue
+      }
       if (composingLeft) {
         c.type(composingLeft[0]!)
         composingLeft = composingLeft.slice(1)
-        if (!composingLeft) { c.composeEnd(HELLO); c.type(' '); trace.push('composed') }
+        if (!composingLeft) {
+          // One end in six is never heard; the engines send the end before or behind the last input event.
+          const heard = pick(6) !== 0
+          c.composeEnd(HELLO, heard, pick(2) === 0)
+          c.type(' ')
+          trace.push(heard ? 'composed' : 'composed, its end not heard')
+        }
         continue
       }
       if (pending) { c.type(pending[0]!); pending = pending.slice(1); midWord = pending.length > 0; continue }
@@ -505,8 +748,12 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     // Everything still on its way arrives, and what is half typed is typed out.
     while (composingLeft) { c.type(composingLeft[0]!); composingLeft = composingLeft.slice(1); if (!composingLeft) { c.composeEnd(HELLO); c.type(' ') } }
     while (pending) { c.type(pending[0]!); pending = pending.slice(1) }
-    if (drafts >= 0) { c.arrival({ kind: 'final', words: finalOf(take) }); c.settled() }
-    return { text: c.text, trace, words, takes: take, prompts, compositions }
+    noteSent()
+    if (drafts >= 0) { c.arrival({ kind: 'final', words: finalOf(take) }); arrived.push(take); c.settled() }
+    // The person leaves the box: nothing waits for a composition after that.
+    c.blur()
+    noteSent()
+    return { text: [...c.sent, c.text].join('\n'), trace, words, takes: take, prompts, compositions, strays }
   }
 
   /** What is wrong with the box at the end of a sequence; empty: nothing. */
@@ -520,7 +767,7 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     for (const prompt of told.prompts) if (count(told.text, prompt) !== 1) bad.push(`the page's text ${prompt} is in the box ${count(told.text, prompt)} times`)
     if (told.text.includes(LETTERS[0]! + LETTERS[1]!)) bad.push('letters of a composition are left in the box')
     if (count(told.text, HELLO) !== told.compositions) bad.push(`${told.compositions} compositions, ${count(told.text, HELLO)} times their characters`)
-    return bad
+    return [...bad, ...told.strays]
   }
   const SEEDS = Array.from({ length: 400 }, (_, i) => 5000 + i)
   const failing = (fault: Fault, midBox: boolean) => SEEDS.filter((seed) => wrong(run(seed, fault, midBox)).length > 0)
@@ -532,7 +779,7 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     }
   })
 
-  it('400 seeds with clicks, texts the page puts in and compositions: the same, and no letter of a composition is left', () => {
+  it('400 seeds with clicks, texts the page puts in, compositions and messages sent: the same, no letter of a composition is left, and a take\'s words go with the message they arrived for', () => {
     for (const seed of SEEDS) {
       const told = run(seed, {}, true)
       expect(wrong(told), `seed ${seed}: ${told.trace.join(' | ')}\n${JSON.stringify(told.text)}`).toEqual([])
@@ -547,22 +794,38 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     }
   })
 
-  it('the run can see each fault it is there for: a place moved twice, a landing under a composition, a draft that leaves the caret', () => {
+  it('the run can see each fault it is there for', () => {
     const seen = {
       followTwice: failing({ followTwice: true }, true).length,
       landWhileComposing: failing({ landWhileComposing: true }, true).length,
       draftLeavesCaret: failing({ draftLeavesCaret: true }, true).length,
+      typedNeverCounts: failing({ typedNeverCounts: true }, true).length,
+      typedNeverCountsAtTheCaret: failing({ typedNeverCounts: true }, false).length,
+      leaveAsItIs: failing({ leaveAsItIs: true }, true).length,
+      leaveLandsUnderComposition: failing({ leaveLandsUnderComposition: true }, true).length,
+      onlyAHeardEndEnds: failing({ onlyAHeardEndEnds: true }, true).length,
     }
-    // Of 400 seeds, on the day this was written: a place moved twice broke 20 (it shows only when a
-    // later draft or refined final uses the place), a landing under a composition 306, a draft
-    // that leaves the caret at the end of the box 173.
+    // Of 400 seeds, on the day this was written: a place moved twice broke 27 (it shows only when
+    // a later draft or refined final uses the place), a landing under a composition 303, a draft
+    // that leaves the caret at the end of the box 166.
     expect(seen.followTwice, JSON.stringify(seen)).toBeGreaterThan(10)
     expect(seen.landWhileComposing, JSON.stringify(seen)).toBeGreaterThan(100)
     expect(seen.draftLeavesCaret, JSON.stringify(seen)).toBeGreaterThan(50)
-    // The run that only types at the caret it has holds no text of the page and no composition,
-    // so it cannot see those two: why it was not enough.
+    // Nobody counted as typing during a take (R2 and R3 gone): a word half typed is split by the
+    // words that land in it. It broke 355, and 374 of the run that only types at the caret.
+    expect(seen.typedNeverCounts, JSON.stringify(seen)).toBeGreaterThan(200)
+    expect(seen.typedNeverCountsAtTheCaret, JSON.stringify(seen)).toBeGreaterThan(200)
+    // A way out that asks nothing broke 234, one that lands under a composition 195; an end that
+    // is never heard shows only where one is lost, one in six: 32.
+    expect(seen.leaveAsItIs, JSON.stringify(seen)).toBeGreaterThan(100)
+    expect(seen.leaveLandsUnderComposition, JSON.stringify(seen)).toBeGreaterThan(100)
+    expect(seen.onlyAHeardEndEnds, JSON.stringify(seen)).toBeGreaterThan(15)
+    // The run that only types at the caret it has holds no text of the page, no composition and
+    // no message, so it cannot see those: why it was not enough.
     expect(failing({ followTwice: true }, false)).toEqual([])
     expect(failing({ landWhileComposing: true }, false)).toEqual([])
+    expect(failing({ leaveAsItIs: true }, false)).toEqual([])
+    expect(failing({ onlyAHeardEndEnds: true }, false)).toEqual([])
   })
 
   it('named: a space typed in the middle of the box, a draft, then a letter (the caret is behind the draft)', () => {
@@ -605,6 +868,143 @@ describe('whole sequences: words typed while drafts, finals and refined finals l
     c.type(WORLD)
     expect(c.text).toBe(`before ${HELLO}${WORLD} why is it so`)
   })
+
+  for (const how of ['send', 'interrupt', 'save'] as const) {
+    it(`named: "${how}" goes by itself while a take's words wait for pinyin: it goes at the end of the composition, with the characters and the words`, () => {
+      // 2026-12-18 review: Interrupt & send and Save for later went at once, with the letters and
+      // without the words, which then landed in the emptied box; Send wrote under the composition.
+      const c = new Composer()
+      c.type('before ')
+      c.busy = true
+      c.composeStart()
+      for (const letter of LETTERS.slice(0, 2)) c.type(letter)
+      c.arrival({ kind: 'final', words: 'why so' })
+      c.settled()
+      expect(c.leave(how), 'not while the input method composes').toBe(false)
+      expect([c.sent, c.text], 'nothing went, nothing was written under the composition').toEqual([[], 'before ni'])
+      c.composeEnd(HELLO)
+      expect(c.sent, 'the message, once').toEqual([`before ${HELLO} why so`])
+      expect(c.text, 'and nothing of it lands in the emptied box').toBe('')
+      expect(c.d).toEqual(noDictation())
+    })
+  }
+
+  it('named: a way out pressed again while it waits for a composition that does not end: it goes at once, with the words', () => {
+    const c = new Composer()
+    c.type('before ')
+    c.busy = true
+    c.composeStart()
+    c.type('n'); c.type('i')
+    c.arrival({ kind: 'final', words: 'why so' })
+    c.settled()
+    expect(c.leave('send')).toBe(false)
+    expect(c.leave('send'), 'the second time it does not wait').toBe(true)
+    expect([c.sent, c.text], 'the letters go as the person saw them, the words with them, and none is left').toEqual([['before ni why so'], ''])
+    expect(c.d).toEqual(noDictation())
+  })
+
+  it('named: a way out during a composition with no words waiting goes at once, as it always did', () => {
+    const c = new Composer()
+    c.type('before ')
+    c.composeStart()
+    c.type('n')
+    expect(c.leave('send')).toBe(true)
+    expect([c.sent, c.text]).toEqual([['before n'], ''])
+  })
+
+  it('named: the words wait though no input method composes any more, and a way out is pressed: they go with the message', () => {
+    const c = new Composer()
+    c.type('before ')
+    c.busy = true
+    c.composeStart()
+    c.type('n')
+    c.arrival({ kind: 'final', words: 'why so' })
+    c.settled()
+    // The end is never heard (Chromium's order: the last input event still says "composing").
+    c.composeEnd(HELLO, false)
+    expect([c.text, c.d.composing, c.d.held.length], 'the composer still waits').toEqual([`before ${HELLO}`, true, 1])
+    expect(c.press('interrupt')).toBe(true)
+    expect([c.sent, c.text]).toEqual([[`before ${HELLO} why so`], ''])
+  })
+
+  it('named: a compositionend that is never heard: the next key lands the words that waited, and so does leaving the box', () => {
+    const lost = (): Composer => {
+      const c = new Composer()
+      c.type('before ')
+      c.busy = true
+      c.composeStart()
+      c.type('n')
+      c.arrival({ kind: 'final', words: 'why so' })
+      c.settled()
+      c.composeEnd(HELLO, false)
+      return c
+    }
+    const typed = lost()
+    typed.type('x')
+    expect([typed.text, typed.from, typed.d.composing]).toEqual([`before ${HELLO}x why so`, 10, false])
+    // And the take after it has its live drafts again.
+    typed.busy = true
+    expect(typed.arrival({ kind: 'draft', words: 'next' })).toBe(true)
+    const left = lost()
+    left.blur()
+    expect([left.text, left.d.composing]).toEqual([`before ${HELLO} why so`, false])
+    // WebKit's order: the last input event comes behind the end and says "not composing" itself.
+    const c = new Composer()
+    c.type('before ')
+    c.busy = true
+    c.composeStart()
+    c.type('n')
+    c.arrival({ kind: 'final', words: 'why so' })
+    c.composeEnd(HELLO, false, true)
+    expect(c.text).toBe(`before ${HELLO} why so`)
+  })
+
+  it('named: an input method that goes on composing in a box that was replaced under it is composing again at its next letter', () => {
+    const c = new Composer()
+    c.composeStart()
+    c.type('n')
+    c.d = boxReplaced(c.d)
+    expect(c.d.composing).toBe(false)
+    c.type('i', true)
+    expect(c.d.composing).toBe(true)
+    expect(c.arrival({ kind: 'draft', words: 'why' }), 'a draft is dropped again').toBe(false)
+  })
+
+  it('named: take A\'s refined words arrive while take B\'s words wait: not taken, so the caller puts them in, and nothing is dropped unseen', () => {
+    const c = new Composer()
+    c.busy = true
+    c.arrival({ kind: 'final', words: 'take a' })
+    c.type(' ')
+    c.composeStart()
+    c.type('n')
+    c.arrival({ kind: 'final', words: 'take b' })
+    expect(c.arrival({ kind: 'refine', words: 'all of take a', provisional: 'take a' }), 'the caller is told it did not land').toBe(false)
+    // What a Retry does with that answer (useSpeechToText.ts): the complete words go in as words of their own.
+    expect(c.arrival({ kind: 'final', words: 'all of take a' })).toBe(true)
+    c.settled()
+    c.composeEnd(HELLO)
+    // Both are in the box, once each (where each lands is the landing's rule, read in the tables).
+    expect(['take b', 'all of take a'].map((words) => count(c.text, words)), JSON.stringify(c.text)).toEqual([1, 1])
+    expect(c.d.held).toEqual([])
+  })
+
+  it('named: the mic settles while the words wait for a composition that commits its own letters: the person is still in their word', () => {
+    // The commit leaves the text as it was, so no edit records the typing again: the record
+    // of the take has to be kept until its words have landed.
+    const c = new Composer()
+    c.busy = true
+    c.type('ab')
+    c.composeStart()
+    c.type('n'); c.type('i')
+    c.arrival({ kind: 'final', words: 'why so' })
+    c.settled()
+    expect(c.d.typed).toEqual({ from: 0 })
+    c.composeEnd('ni')
+    expect([c.text, c.from], 'the words are behind the word, the caret still in it').toEqual(['abni why so', 4])
+    expect(c.d.typed, 'and the record ends with the landing').toBeNull()
+    c.type('x')
+    expect(c.text).toBe('abnix why so')
+  })
 })
 
 describe('the source: no caret placed late, the dictation\'s state moved in one place, the box written in listed places', () => {
@@ -632,7 +1032,10 @@ describe('the source: no caret placed late, the dictation\'s state moved in one 
 
   it('the code that writes the words places no caret in a later frame, timer or promise (R1)', () => {
     const found = [
-      ...laterCarets(COMPOSER, ['putDictation', 'landArrival', 'takeArrival', 'landHeld', 'writeDictation', 'refineDictation', 'followBox', 'compositionEnd']),
+      ...laterCarets(COMPOSER, [
+        'putDictation', 'landArrival', 'takeArrival', 'landHeld', 'writeDictation', 'refineDictation', 'followBox', 'compositionEnd',
+        'landAfterComposition', 'replaceBox', 'wordsLeaveBox', 'inputSaid', 'boxLeft',
+      ]),
       ...laterCarets('web/src/hooks/useBoxDictation.ts'),
       ...laterCarets('web/src/hooks/useEditorDictation.ts'),
       ...laterCarets('web/src/utils/dictation-landing.ts'),
@@ -661,15 +1064,15 @@ describe('the source: no caret placed late, the dictation\'s state moved in one 
     // a composition or a reset makes of the state; none of them shifts a place by a length.
     expect(assignersOf(COMPOSER, sourceOf(COMPOSER), 'dictationRef')).toEqual([
       'ChatInputBody', // an effect of the component: the voice conversation's words are taken out again, its span ends
-      'applyText', // the whole box replaced: boxReplaced
       'compositionStart',
       'followBox',
+      'inputSaid', // a key or an input event says an input method composes
       'landArrival',
       'landHeld',
       'micSettled',
-      'resetInput',
-      'sendNow', // the box was sent: boxReplaced
+      'replaceBox', // the whole box replaced (applyText for another text, resetInput): boxReplaced
       'takeArrival',
+      'wordsLeaveBox', // the box's words leave it: what waited is due, or the leaving waits
     ])
     const sample = 'const insertPrompt = () => { const span = dictationRef.current.span; dictationRef.current = { ...dictationRef.current, span: { ...span, start: span.start + 30 } }; el.setRangeText(next, 0, 0); }'
     expect(assignersOf('sample.ts', sample, 'dictationRef')).toEqual(['insertPrompt'])
@@ -690,7 +1093,7 @@ describe('the source: no caret placed late, the dictation\'s state moved in one 
     for (const name of ['insertSchedulePrompt', 'insertShortcut']) {
       expect(bodyOf(COMPOSER, sourceOf(COMPOSER), name), name).toMatch(/dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/)
     }
-    expect(sourceOf(COMPOSER)).toMatch(/onChange=\{\(e\) => \{ followBox\(dictationRef, shownTextRef, e\.target\.value, e\.target\.selectionStart \?\? null, [^;]*\); handleChange\(e\.target\.value\); \}\}/)
+    expect(sourceOf(COMPOSER)).toMatch(/onChange=\{\(e\) => \{\s*followBox\(dictationRef, shownTextRef, e\.target\.value, e\.target\.selectionStart \?\? null, [^;]*\);\s*inputSaid\([^;]*isComposing\);\s*handleChange\(e\.target\.value\);\s*\}\}/)
   })
 
   it('a dictation writes the text and the caret before the text is taken in, so "@" and "/" read the person\'s caret', () => {
@@ -706,7 +1109,48 @@ describe('the source: no caret placed late, the dictation\'s state moved in one 
     const source = sourceOf(COMPOSER)
     expect(source).toMatch(/onCompositionStart=\{compositionStart\}/)
     expect(source).toMatch(/onCompositionEnd=\{compositionEnd\}/)
-    expect(bodyOf(COMPOSER, source, 'compositionEnd')).toMatch(/setTimeout\(/)
-    expect(bodyOf(COMPOSER, source, 'sendNow')).toMatch(/^\{\s*(\/\/[^\n]*\n\s*)*landHeld\(\);/)
+    expect(bodyOf(COMPOSER, source, 'compositionEnd')).toMatch(/^landAfterComposition\(/)
+    expect(bodyOf(COMPOSER, source, 'landAfterComposition')).toMatch(/setTimeout\(/)
+    // One place lands what waited, and it is reached only through that later task.
+    expect(callersOf(COMPOSER, source, 'compositionEnded')).toEqual(['landHeld'])
+    expect(callersOf(COMPOSER, source, 'landHeld')).toEqual(['ChatInputBody'])
+    expect(source).toMatch(/compositionEndRef\.current\.land = \(\) => \{ if \(textareaRef\.current\) landHeld\(\); \};/)
+  })
+
+  it('a composition is over in more ways than its end: a key, an input event, the box losing the focus, the box replaced', () => {
+    // 2026-12-18 review: only a compositionend that was heard ended it, so one that was missed
+    // left every later draft dropped and every final words waiting until a send.
+    const source = sourceOf(COMPOSER)
+    expect(callersOf(COMPOSER, source, 'landAfterComposition')).toEqual(['boxLeft', 'compositionEnd', 'inputSaid', 'replaceBox'])
+    expect(source).toMatch(/onBlur=\{\(e\) => \{[^}]*boxLeft\(\);\s*\}\}/)
+    expect(bodyOf(COMPOSER, source, 'handleKeyDown')).toMatch(/^\{\s*(\/\/[^\n]*\n\s*)*if \(!e\.nativeEvent\.isComposing && e\.keyCode !== 229\) inputSaid\(false\);/)
+    // The box replaced by another text: one function, reached from the two that replace it.
+    expect(callersOf(COMPOSER, source, 'boxReplaced')).toEqual(['replaceBox'])
+    expect(callersOf(COMPOSER, source, 'replaceBox')).toEqual(['applyText', 'resetInput'])
+  })
+
+  it('every way the box\'s words leave it asks first: the words that wait go with them, and nothing goes during a composition', () => {
+    // 2026-12-18 review: Send landed what waited; Interrupt & send and Save for later did not.
+    // The class: a function that hands the box's words on (dispatchSend) or empties the box
+    // (resetInput). A new one fails here until it asks wordsLeaveBox first, or is listed with
+    // why it need not.
+    const source = sourceOf(COMPOSER)
+    const WAYS_OUT: Record<string, string> = { sendNow: 'send', interruptNow: 'interrupt', saveNow: 'save' }
+    expect(callersOf(COMPOSER, source, 'dispatchSend')).toEqual(Object.keys(WAYS_OUT).sort())
+    for (const [name, how] of Object.entries(WAYS_OUT)) {
+      expect(bodyOf(COMPOSER, source, name), name).toMatch(new RegExp(`^\\{\\s*(//[^\\n]*\\n\\s*)*if \\(!wordsLeaveBox\\('${how}'\\)\\) return;`))
+    }
+    expect(callersOf(COMPOSER, source, 'wordsLeaveBox')).toEqual(Object.keys(WAYS_OUT).sort())
+    expect(callersOf(COMPOSER, source, 'wordsLeave')).toEqual(['wordsLeaveBox'])
+    // Each goes through a gate that waits for the mic, and a leaving that waited goes through its gate again.
+    for (const name of Object.keys(WAYS_OUT)) expect(source, name).toMatch(new RegExp(`useSendAfterDictation\\(\\[micControlRef\\], ${name}, draftKey\\)`))
+    expect(source).toMatch(/leaveGatesRef\.current = \{ send: sendGate, interrupt: interruptGate, save: saveGate \};/)
+    // The box emptied: by a way out (above), or by a command picked from the palette, which sends no words.
+    expect(callersOf(COMPOSER, source, 'resetInput')).toEqual([
+      'dispatchSend', // reached through the three ways out only
+      'handleSelectCommand', // a control or an app command picked from the popup: the box holds its "/name", no message
+      'sendNow', // a command the box runs itself, after it asked
+    ])
+    expect(callersOf('sample.ts', 'const go = () => { dispatchSend(a) }; function other() { return dispatchSend(b) }', 'dispatchSend')).toEqual(['go', 'other'])
   })
 })
