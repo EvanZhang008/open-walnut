@@ -148,6 +148,18 @@ let slicesThisHour: Array<{ at: number; bytes: number }> = [];
 let starvedRecordsThisHour: number[] = [];
 
 /**
+ * The hourly cap of records is full now (by count or by bytes): a hold cut now keeps no flight
+ * record, only the count in the cap line. The stall lines say so (`holdsCapped`), since a reader
+ * could not tell such a hold from one whose record was never looked for.
+ */
+export function sliceCapFull(opts: Pick<ShortHoldLimits, 'sliceMaxPerHour' | 'sliceMaxBytesPerHour'>, now = Date.now()): boolean {
+  let n = 0;
+  let bytes = 0;
+  for (const s of slicesThisHour) if (now - s.at < 3_600_000) { n += 1; bytes += s.bytes; }
+  return n >= opts.sliceMaxPerHour || bytes >= opts.sliceMaxBytesPerHour;
+}
+
+/**
  * The gaps judged no hold since the last hourly stats line, per kind: how many, and the largest
  * gap and counts among them. Most of them keep nothing else, so this is what says how close the
  * floors of judgeGap came to what they dropped.

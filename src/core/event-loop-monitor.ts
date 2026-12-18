@@ -27,7 +27,7 @@ import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 import { execFile } from '../lib/spawn-off-thread.js'
 import { log } from '../logging/index.js'
 import { observe } from './observability/metrics.js'
-import { noteSleepSinceLastLook } from '../lib/sleep-ledger.js'
+import { lastWokeAt, noteSleepSinceLastLook, sleptBetween } from '../lib/sleep-ledger.js'
 import { HISTOGRAM_STALL_MESSAGE, PROBE_LATE_MESSAGE, stallCauseOf, stallMetricOf } from './stall-cause.js'
 import { noteMachineStarvedHold, noteOwnHold } from './machine-starved-ledger.js'
 import { blockingCallsWithin, shortSqliteWithin } from './blocking-calls.js'
@@ -116,6 +116,8 @@ export interface ProbeObserver {
   reported(report: StallReport): void
   /** The short holds noted since `sinceMono`, by the id their slice and flight record carry. */
   shortHolds?(sinceMono: number): Array<{ id: string; gapMs: number }>
+  /** The hourly slice cap is full now: a hold noted now keeps no flight record. */
+  slicesCapped?(): boolean
 }
 let probeObserver: ProbeObserver | null = null
 export function setProbeObserver(next: ProbeObserver | null): void {
@@ -185,15 +187,42 @@ function ledgerWithin(spanMs: number): { blocking?: NonNullable<ReturnType<typeo
   } catch { return {} }
 }
 
+/** How far back a sleep or a wake marks a stall line (sleepMarks). */
+const SLEEP_MARK_LOOKBACK_MS = 120_000
+/** A window's wall clock this far past its monotonic one is marked, below SLEEP_GAP_MS too. */
+const SKEW_MARK_MS = 250
+
+/**
+ * `sleep`, on a stall line near a sleep, its milliseconds kept as they were: `sleptMs`, how long the
+ * machine slept in the line's span or the SLEEP_MARK_LOOKBACK_MS before it, and `wokeAgoS`, how long
+ * since it last woke when that is within them (lib/sleep-ledger.ts); `skewMs`, how far the span's
+ * wall clock ran past its monotonic one when that is under the SLEEP_GAP_MS that drops a span as
+ * sleep. A dark wake's catch-up of timers and polls, and a sleep too short to drop, read as stalls
+ * of the loop; the mark lets a reader of the logs set them apart.
+ */
+function sleepMarks(spanStartWall: number, wallNow: number, skewMs: number): { sleep?: Record<string, number> } {
+  const out: Record<string, number> = {}
+  try {
+    const slept = sleptBetween(spanStartWall - SLEEP_MARK_LOOKBACK_MS, wallNow)
+    if (slept > 0) out.sleptMs = Math.round(slept)
+    const woke = lastWokeAt()
+    if (woke !== undefined && woke <= wallNow && wallNow - woke <= SLEEP_MARK_LOOKBACK_MS) out.wokeAgoS = Math.round((wallNow - woke) / 1000)
+  } catch { /* diagnostics only */ }
+  if (skewMs >= SKEW_MARK_MS) out.skewMs = Math.round(skewMs)
+  return Object.keys(out).length > 0 ? { sleep: out } : {}
+}
+
 /**
  * `holds`: the short holds the flight recorder noted in the span a stall line is about, each by the
  * id of its slice and its flight record (`holdId`) and the gap it made between two of the
  * recorder's checkpoints. A stall line and what named its code are matched by that id.
  */
-function shortHoldsSince(sinceMono: number): { holds?: Array<{ id: string; gapMs: number }> } {
+function shortHoldsSince(sinceMono: number): { holds?: Array<{ id: string; gapMs: number }>; holdsCapped?: true } {
   try {
     const holds = probeObserver?.shortHolds?.(sinceMono)
-    return holds && holds.length > 0 ? { holds } : {}
+    if (!holds || holds.length === 0) return {}
+    // The hourly slice cap is full: these holds keep no flight record, unlike a hold the profile took no sample in (which keeps one).
+    return probeObserver?.slicesCapped?.() ? { holds, holdsCapped: true } : { holds }
   } catch { return {} }
 }
 
@@ -256,6 +285,7 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
         })(),
         ...windowEvidence(maxMs, windowStartWall),
         ...shortHoldsSince(windowStartMono),
+        ...sleepMarks(windowStartWall, wallNow, sleptMs),
       }
       // Giant "stalls" (minutes) are almost always sleep artifacts the
       // wall-vs-mono gap can't see on Apple Silicon (see wakeTimeChangedSince).
@@ -326,6 +356,7 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
           ...ledgerWithin(lateBy),
           ...(hold ? { hold } : {}),
           ...shortHoldsSince(prevProbeMono),
+          ...sleepMarks(wallNow - wallDelta, wallNow, sleptMs),
         }
         const report = (): void => {
           log.web.warn(PROBE_LATE_MESSAGE, payload)

@@ -357,6 +357,16 @@ describe('the slices of short holds', () => {
     expect(records()).toHaveLength(2)
   })
 
+  it('the probe observer says when the hourly slice cap is full, so a stall line can say its holds keep no record', async () => {
+    await start({ sliceMaxPerHour: 2 })
+    const observer = _recorderObserverForTest()
+    expect(observer.slicesCapped?.()).toBe(false)
+    for (let i = 0; i < 2; i++) _noteShortHoldForTest(gap(5 + i * 500, 260 + i * 10))
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(records()).toHaveLength(2), { timeout: 30_000, interval: 20 })
+    expect(observer.slicesCapped?.()).toBe(true)
+  })
+
   it('past the hourly cap a gap is still judged first: a stop is not counted with the capped holds, and its length is not their longest', async () => {
     await start({ sliceMaxPerHour: 1 })
     _noteShortHoldForTest(gap(5, 300))

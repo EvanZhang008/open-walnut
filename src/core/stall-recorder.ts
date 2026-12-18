@@ -100,7 +100,7 @@ import { refreshVmBaseline, resetSystemContext, sampleMemContext } from './stall
 import { pruneStallDir, writeWhole } from './stall-recorder-retention.js';
 import { connectInspectorDriver, stallViews, type CpuProfile, type ProfilerDriver } from './stall-recorder-profiler.js';
 import { indexProfile, indexSamples, SLICE_WINDOW_MAX_NODES, type ProfileIndex, type SampleIndex } from './stall-recorder-slice.js';
-import { peekNotHeld, pruneSlices, resetShortHolds, sliceOne, sliceStats, takeNotHeld, tellCapped, type HoldWindow, type ShortHold } from './stall-recorder-short.js';
+import { peekNotHeld, pruneSlices, resetShortHolds, sliceCapFull, sliceOne, sliceStats, takeNotHeld, tellCapped, type HoldWindow, type ShortHold } from './stall-recorder-short.js';
 import { onMemoryBurst, processMemoryMb } from './observability/memory-ledger.js';
 import { BURST_KEEP_EVERY_MS, BURST_PROFILE_MIN_MB, profileTopFrames } from './stall-recorder-burst.js';
 import { takeTopSample, wantsTopSample, type TopPending } from './stall-recorder-top.js';
@@ -281,6 +281,9 @@ const observer: ProbeObserver = {
     // A hold that has just ended may not be noted yet: its timer and the caller's came due inside it.
     lookForGapNow();
     return recentHolds.filter((h) => h.toMono >= sinceMono).map(({ id, gapMs }) => ({ id, gapMs }));
+  },
+  slicesCapped(): boolean {
+    return running && opts.slices && sliceCapFull(opts);
   },
 };
 
