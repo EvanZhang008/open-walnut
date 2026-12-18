@@ -8,6 +8,7 @@
  *   POST /__fixture/deliver?count=N&people=K&account=marina|ferry&kind=list   new unread mail, K from a person
  *        (&subject=S gives every one of them that subject, e.g. words naming a path or a letter;
  *        &from=NAME&address=A their sender, e.g. a long name for the text-fit scan)
+ *   GET  /__fixture/inbox-count                      how many mails each account's Inbox holds here (what a full cache holds)
  *   GET  /__fixture/mark-read-log                    every read-flag change asked for, in order
  *   GET  /__fixture/flags?account=<id>&message=<id>  the server's own \Seen for one message
  *   GET  /__fixture/header-fetch-log                 every late list-header fetch (messageId, peek)
@@ -116,6 +117,13 @@ export function handleGroupsFixture(req, res) {
           : null,
       });
       send(res, 200, { ok: true, delivered: made });
+      return true;
+    }
+    case 'GET /__fixture/inbox-count': {
+      // What a complete cache holds: every mail this server has in each account's Inbox right now.
+      const accounts = {};
+      for (const [accountId, rows] of groupsMessages()) accounts[accountId] = rows.filter((one) => one.mailboxId === 'INBOX').length;
+      send(res, 200, { total: Object.values(accounts).reduce((sum, n) => sum + n, 0), accounts });
       return true;
     }
     case 'GET /__fixture/mark-read-log':

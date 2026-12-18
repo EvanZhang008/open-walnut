@@ -31,6 +31,9 @@ export type LabelMode = 'ok' | 'down' | 'invalid' | 'partial' | 'slow'
  * Start a grouping fixture. `dense: true` is the 1,500-per-account set; `ruleModel` picks the faked
  * rule model (`down` when unset); `labelModel` the faked labeling model (`ok` when unset, groups-
  * labeler.mjs). Extra env rides along (for example `PW_MAIL_DIGEST_OFF`).
+ *
+ * It returns once the first sync is over (`waitSynced`), so no spec counts a group the sync is still
+ * filling. Every grouping spec starts its fixture here (tests/scripts/mail-grouping-fixture-ratchet.test.ts).
  */
 export async function startGroupsFixture(
   options: { dense?: boolean; ruleModel?: 'canned' | 'invalid' | 'down' | 'slow'; labelModel?: LabelMode; env?: Record<string, string> } = {},
@@ -43,7 +46,32 @@ export async function startGroupsFixture(
     PW_MAIL_LABEL_MODEL: options.labelModel ?? 'ok',
     ...(options.env ?? {}),
   })
+  // The caller never gets `server` when this throws, so its afterAll cannot stop it: stop it here.
+  await waitSynced(fixture).catch(async (error) => { await server.stop(); throw error })
   return { server, fixture }
+}
+
+/**
+ * Wait until the product's cache holds every Inbox mail the fixture serves.
+ *
+ * The first sync fills the cache over several pages after the server says ready, and the labeler's
+ * `ai.pending` reaches 0 before it ends: mail older than the labeler's window goes straight into
+ * its sender's group and never waits for the model. A group counted meanwhile grows under the spec.
+ * 2026-12-18, the dense fixture on a loaded runner: `waitLabeled` returned with 1,712 of 3,047 mails
+ * cached, the rest arriving for 12 s after; the Retry test read 124 unread in a group whose line
+ * had drawn 119, and the press marked the 119 inside its watermark, as it should.
+ */
+export async function waitSynced(fixture: MailFixture, timeoutMs = 120_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const [want, groups] = await Promise.all([
+      fixtureCall<{ total: number }>(fixture, 'inbox-count'),
+      api(fixture, `/groups?${scopeQuery(ALL_INBOXES)}`).then((one) => one.body).catch(() => null),
+    ])
+    if (groups && groups.cachedTotal === want.total) return
+    if (Date.now() > deadline) throw new Error(`the cache holds ${groups?.cachedTotal ?? 'no'} of the fixture's ${want.total} Inbox mails after ${timeoutMs} ms`)
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
 }
 
 const base = (fixture: MailFixture) => `http://localhost:${fixture.port}`

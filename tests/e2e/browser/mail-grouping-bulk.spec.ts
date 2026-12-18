@@ -36,8 +36,14 @@ async function biggestMarkable(scope: GroupsScope, minimum = 2): Promise<{ id: s
   return markable[0]
 }
 
-async function press(page: Page, id: string): Promise<void> {
-  const line = groupLine(page, id)
+/**
+ * Press `Mark N read` on a line that drew the count the test reads its numbers from: the press marks
+ * what the line drew (its watermark), so a test whose count came from another moment would judge the
+ * product against a group it never showed.
+ */
+async function press(page: Page, target: { id: string; unread: number }): Promise<void> {
+  const line = groupLine(page, target.id)
+  await expect(line).toHaveAttribute('data-unread', String(target.unread), { timeout: 20_000 })
   await expect(line.getByTestId('mail-group-mark')).toBeEnabled({ timeout: 20_000 })
   await pressGroupTool(line, 'mail-group-mark')
 }
@@ -83,7 +89,7 @@ test.describe('the ordinary fixture', () => {
       const row = document.querySelector(`[data-testid="mail-group-row"][data-group-id="${CSS.escape(id)}"]`)!
       new MutationObserver(() => { w.__texts.push(row.textContent ?? '') }).observe(row, { subtree: true, childList: true, characterData: true })
     }, target.id)
-    await press(page, target.id)
+    await press(page, target)
     const done = statusLine(page, new RegExp(`^Marked ${target.unread} read in ${target.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.`))
     await expect(done).toBeVisible({ timeout: 60_000 })
     await expect(done.getByTestId('mail-bulk-undo')).toBeVisible()
@@ -108,7 +114,7 @@ test.describe('the ordinary fixture', () => {
     const late = (await deliver(fixture, 1, { account: 'ferry' })).delivered[0]!
     await waitLabeled(fixture, FERRY_INBOX)
     await expect.poll(async () => (await unreadIds(pay.id, FERRY_INBOX)).includes(late.messageId), { timeout: 30_000 }).toBe(true)
-    await press(page, pay.id)
+    await press(page, pay)
     await expect(statusLine(page, /^Marked \d+ read in Pay & statements\./)).toBeVisible({ timeout: 60_000 })
     await page.unroute('**/api/plugins/mail/groups?**')
     expect((await flags(fixture, FERRY, late.messageId)).seen).toBe(false)
@@ -126,8 +132,7 @@ test.describe('the ordinary fixture', () => {
     // One of them is read BEFORE the job; it must stay read after the Undo.
     const early = before[0]!
     await api(fixture, `/messages/${encodeURIComponent(MARINA)}/${encodeURIComponent(early)}/read`, { body: { read: true } })
-    await expect(groupLine(page, target.id)).toHaveAttribute('data-unread', String(before.length - 1), { timeout: 20_000 })
-    await press(page, target.id)
+    await press(page, { id: target.id, unread: before.length - 1 })
     const done = statusLine(page, /^Marked \d+ read in /)
     await expect(done.getByTestId('mail-bulk-undo')).toBeVisible({ timeout: 60_000 })
     expect(await unreadIds(target.id, MARINA_INBOX)).toEqual([])
@@ -160,7 +165,7 @@ test.describe('the ordinary fixture', () => {
       await route.continue({ postData: JSON.stringify({ ...body, rulesRev: 'stale0000000' }) })
     })
     const target = await biggestMarkable(MARINA_INBOX, 1)
-    await press(page, target.id)
+    await press(page, target)
     await expect(statusLine(page, /^This group changed\. Check the new count and try again\./)).toBeVisible({ timeout: 20_000 })
     expect((await markReadLog(fixture)).calls).toBe(0)
     await page.unroute('**/api/plugins/mail/groups/read')
@@ -189,7 +194,7 @@ test.describe('the ordinary fixture', () => {
     await waitLabeled(fixture, FERRY_INBOX)
     await openGrouped(page, fixture, FERRY)
     const target = await biggestMarkable(FERRY_INBOX, 1)
-    await press(page, target.id)
+    await press(page, target)
     await folderRow(page, MARINA, 'INBOX').click()
     await expect(page.getByTestId('mail-grouped')).toBeVisible()
     await expect(statusLine(page, /^Marked /)).toHaveCount(0)
@@ -221,7 +226,7 @@ test.describe('the dense fixture', () => {
     const count = Math.min(24, target.unread - after)
     await resetLogs(fixture)
     await failMarkRead(fixture, after, count)
-    await press(page, target.id)
+    await press(page, target)
     const note = statusLine(page, new RegExp(`^Marked ${fmt(target.unread - count)} read\\. ${count} couldn't be changed:`))
     await expect(note).toBeVisible({ timeout: 180_000 })
     const retry = note.getByTestId('mail-bulk-retry')
@@ -247,7 +252,7 @@ test.describe('the dense fixture', () => {
     // The press's first 24 changes at 60 ms, every one after at 2 s: the job is still running when
     // Stop is clicked, however slowly the poll below sees it pass 20.
     await setFerryReadDelay(fixture, 60, { after: 24, ms: 2_000 })
-    await press(page, target.id)
+    await press(page, target)
     const line = groupLine(page, target.id)
     await expect(line.getByTestId('mail-bulk-progress')).toContainText('Marking', { timeout: 30_000 })
     await expect.poll(async () => (await markReadLog(fixture)).calls, { timeout: 30_000 }).toBeGreaterThan(20)
