@@ -25,7 +25,7 @@ describe('a session manager made for the own row', () => {
     const { RemoteSessionManager: Fresh } = await import('../../src/providers/remote-session-manager.js')
     const fresh = new Fresh('sid-own-row-2', 'cloud-box', { hostname: 'cloud-box.invalid' })
     await (fresh as unknown as { ensureConnected(): Promise<unknown> }).ensureConnected()
-    expect(link.mock.calls).toEqual([['cloud-box']])
+    expect(link.mock.calls).toEqual([['cloud-box', { waitOutSwap: false }]])
     vi.doUnmock('../../src/core/hosts/link.js')
   })
 

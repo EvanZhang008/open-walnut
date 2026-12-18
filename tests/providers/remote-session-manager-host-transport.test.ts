@@ -14,7 +14,7 @@ describe('a running session follows its host transport', () => {
     const connect = (mgr as unknown as { ensureConnected(): Promise<unknown> }).ensureConnected.bind(mgr)
     await expect(connect()).resolves.toBe(oldLink)
     await expect(connect()).resolves.toBe(joinedLink)
-    expect(state.link.mock.calls).toEqual([['devbox'], ['devbox']])
+    expect(state.link.mock.calls).toEqual([['devbox', { waitOutSwap: false }], ['devbox', { waitOutSwap: false }]])
   })
 
   it('does not fall back to the captured SSH target if the current link is unavailable', async () => {

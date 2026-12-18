@@ -40,6 +40,7 @@ import type { SshTarget } from '../../providers/session-io.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
 import type { Config } from '../types.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
+import { DRAIN_RESEND_MAX_MS } from '../../providers/daemon-drain-resend.js'
 import { foundHostWaits, type FoundFlags } from './found-hosts.js'
 import { DoorOnlyHostError, doorHostname, reachedOnlyThroughDoor } from './host-transports.js'
 import { isOwnHostRow } from './own-host-row.js'
@@ -151,8 +152,15 @@ async function remoteTarget(key: string): Promise<SshTarget | 'own'> {
  * The pooled daemon connection to `host`, dialled if it is not up. Rejects with a link failure when no
  * route answers, and with UnknownHostError, before any dial, for a host Walnut does not reach (dialRefusal);
  * a host reached only through its door rejects with DoorOnlyHostError (a `no-link` failure), before any dial.
+ *
+ * `waitOutSwap`: a session's start or attach (remote-session-manager.ts, acp-session.ts). While a
+ * swap of the host's Walnut server is under way it waits for the link to the new one
+ * (waitOutHostSwap, at most DRAIN_RESEND_MAX_MS; a start is asynchronous to its caller) before it
+ * is taken, as the session's commands wait in send: taken in the gap, the start failed at once.
+ * Every other caller keeps its own deadline and gets the gap's answer now; the pool keeps the link
+ * in its swap whoever asks (getDaemonConnectionOrThrow).
  */
-export async function link(host: string): Promise<DaemonConnection> {
+export async function link(host: string, o: { waitOutSwap?: boolean } = {}): Promise<DaemonConnection> {
   const key = isLocal(host) ? LOCAL_LINK : host
   const [dc, { isSelfHost }] = await Promise.all([
     import('../../providers/daemon-connection.js'), import('../../replica/self-host.js'),
@@ -165,6 +173,7 @@ export async function link(host: string): Promise<DaemonConnection> {
   const target = await remoteTarget(key)
   // The leader's own row: this machine's own daemon, the way `__local__` is reached. No ssh, no second pooled link.
   if (target === 'own') return dc.getDaemonConnection(LOCAL_LINK, { hostname: LOCAL_LINK })
+  if (o.waitOutSwap) await dc.waitOutHostSwap(key, DRAIN_RESEND_MAX_MS, target)
   return dc.getDaemonConnection(key, target)
 }
 

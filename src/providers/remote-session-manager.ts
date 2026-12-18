@@ -361,9 +361,9 @@ export class RemoteSessionManager implements SessionManager {
    * Establish connection to the daemon. Uses direct WebSocket for local daemon
    * or test mode, SSH tunnel for remote production hosts.
    */
-  private async ensureConnected(): Promise<DaemonConnection> {
+  private async ensureConnected(o: { waitOutSwap?: boolean } = {}): Promise<DaemonConnection> {
     if (this.followsLocalDaemon) return this.connectLocalDaemon()
-    return this.connectTransport()
+    return this.connectTransport(o)
   }
 
   /**
@@ -383,7 +383,8 @@ export class RemoteSessionManager implements SessionManager {
     })
   }
 
-  private async connectTransport(): Promise<DaemonConnection> {
+  /** `waitOutSwap`: a start or an attach, which waits for the link to a host's new Walnut server in a swap (core/hosts/link.ts). */
+  private async connectTransport(o: { waitOutSwap?: boolean } = {}): Promise<DaemonConnection> {
     if (this._directWsUrl) {
       // __local__ goes through the pool: ONE shared connection per wsUrl. A
       // private `new DaemonConnection` here leaked one never-destroyed instance
@@ -402,7 +403,7 @@ export class RemoteSessionManager implements SessionManager {
       // A running session survives its host adopting a network link: the alias's
       // current transport, not the SSH target captured at session construction.
       const { link } = await import('../core/hosts/link.js')
-      this.conn = await link(this.hostKey)
+      this.conn = await link(this.hostKey, { waitOutSwap: o.waitOutSwap === true })
     } else {
       throw new Error(`RemoteSessionManager: no directWsUrl and no sshTarget for host "${this.hostKey}"`)
     }
@@ -441,7 +442,8 @@ export class RemoteSessionManager implements SessionManager {
   async start(opts: TransportStartOptions): Promise<TransportStartResult> {
     // Pending until the sid is bound below: no await sits between this finally and that line.
     this._bindsPending++
-    try { await this.ensureConnected() } finally { this._bindsPending-- }
+    // A start in a swap of the host's Walnut server waits for the link to the new one.
+    try { await this.ensureConnected({ waitOutSwap: true }) } finally { this._bindsPending-- }
     // A process starting (a cold resume included) is activity: its first line
     // can take a while under load, and an empty clock would be read from the
     // transcript of the turn before.
@@ -631,7 +633,7 @@ export class RemoteSessionManager implements SessionManager {
     // A first start whose answer was lost may have spawned a CLI: a reconnect that
     // fails here, or a resend that never left, does not make it unsent.
     const unsentRetry = (err: unknown): unknown => firstMayHaveRun ? this.startOutcomeLost(err) : err
-    try { await this.ensureConnected() } catch (err) { throw unsentRetry(err) }
+    try { await this.ensureConnected({ waitOutSwap: true }) } catch (err) { throw unsentRetry(err) }
 
     // Re-subscribe event listener on the fresh connection
     this.rebindEventListener()
@@ -687,7 +689,7 @@ export class RemoteSessionManager implements SessionManager {
     this.closeCloudLink()
     if (this._sid !== opts.sessionId) this.knownPermissionRequests.clear()
     this._bindsPending++
-    try { await this.ensureConnected() } finally { this._bindsPending-- }
+    try { await this.ensureConnected({ waitOutSwap: true }) } finally { this._bindsPending-- }
 
     this._onOutput = opts.onOutput
     this._onExit = opts.onExit

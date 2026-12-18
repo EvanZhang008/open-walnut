@@ -969,9 +969,10 @@ export class AcpSession {
 
   // ── Connection ──
 
-  private async ensureConn(): Promise<DaemonConnection> {
+  /** `waitOutSwap`: the start, which waits for the link to a host's new Walnut server in a swap (core/hosts/link.ts). */
+  private async ensureConn(o: { waitOutSwap?: boolean } = {}): Promise<DaemonConnection> {
     if (this.conn?.connected) return this.conn
-    if (this.remote && !this.cfg.directWsUrl) return this.adoptConn(await (await import('../core/hosts/link.js')).link(this.host))
+    if (this.remote && !this.cfg.directWsUrl) return this.adoptConn(await (await import('../core/hosts/link.js')).link(this.host, { waitOutSwap: o.waitOutSwap === true }))
     if (this.cfg.directWsUrl) return this.adoptConn(await getDirectDaemonConnection('__local__', this.cfg.directWsUrl))
     // The daemon's address now, never one read before it started again (local-daemon-dial.ts).
     return this.adoptConn(await getLocalDaemonConnection())
@@ -1869,7 +1870,8 @@ export class AcpSession {
     // slowest thing walnut does (worker spawn + provider initialize + load).
     const [mcpServers, conn] = await Promise.all([
       this.resolveMcpServers(),
-      this.ensureConn(),
+      // A start in a swap of the host's Walnut server waits for the link to the new one.
+      this.ensureConn({ waitOutSwap: true }),
     ])
     stage('mountsMs')
     if ('hostAdapter' in artifacts && !needCapability(conn, 'acp-host-v1')) {

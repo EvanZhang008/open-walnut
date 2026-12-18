@@ -4082,8 +4082,23 @@ export class DaemonConnection {
    * away, or a swap this server started dropped the link and the new daemon has not answered yet.
    * Not the whole of a swap this server runs: its own steps there want a missing link's answer now.
    */
-  private get swapUnderway(): boolean {
+  get swapUnderway(): boolean {
     return Date.now() - this._drainSeenAt < DRAIN_SWAP_WINDOW_MS || this.handoverPending || daemonSwapExpected(`daemon:${this.hostKey}`)
+  }
+
+  /**
+   * Down in a swap of its host's Walnut server and redialling by itself (its reconnect waits on its
+   * timer or dials, or a dial straight to its URL runs): it comes back to the new server. A link
+   * with no redial of its own (one disconnect() left in the pool) is not, and is dialled afresh.
+   */
+  get comingBackFromSwap(): boolean {
+    return !this._connected && this.swapUnderway
+      && (this.reconnectTimer !== null || this._reconnectInFlight !== null || this._directDial !== null)
+  }
+
+  /** Dialled straight to its URL (no ssh target of its own): the pool never redials it by ssh. */
+  get dialledStraight(): boolean {
+    return this.sshTarget === null
   }
 
   /** One try of `send`. */
@@ -12676,6 +12691,15 @@ async function getDaemonConnectionOrThrow(hostKey: string, sshTarget: SshTarget)
     })
   }
 
+  // A link in a swap of the host's Walnut server (its old one refused as it went, a handover) comes
+  // back to the new one by its own redial. Nothing replaces it or dials beside it meanwhile, and its
+  // gap caches no failure: a cwd check that did both ran 0.3 s before the new link came up, and the
+  // session start after it read "failed 0s ago" (2026-12-18, copyless-away-restart-e2e). A caller
+  // that must not fail here waits for it (waitOutHostSwap, link()'s waitOutSwap).
+  if (existing?.comingBackFromSwap) {
+    throw new Error(`Connection to ${hostKey} is coming back: its Walnut server is being replaced`)
+  }
+
   // Check failure cache — avoid retrying a recently-failed host
   const cached = failureCache.get(hostKey)
   if (cached && Date.now() - cached.time < FAILURE_CACHE_TTL_MS) {
@@ -13168,6 +13192,9 @@ function handoverState(state: DaemonConnectState): DaemonConnectState {
 export function daemonConnectWouldWait(hostKey: string): 'connected' | 'fails-fast' | 'dialing' | 'cold' {
   const conn = connectionPool.get(hostKey)
   if (conn?.connected) return 'connected'
+  // A link dialled straight to its URL, coming back in a swap: the call refuses at once (an ssh
+  // link with the same target joins its reconnect, below).
+  if (conn?.comingBackFromSwap && conn.dialledStraight) return 'fails-fast'
   if (conn?.reconnectInFlight || connectingPromises.has(hostKey)) return 'dialing'
   if (conn?.reconnectPending) return getReconnectCause(hostKey)?.standing ? 'fails-fast' : 'cold'
   const cached = failureCache.get(hostKey)
@@ -13186,18 +13213,48 @@ export function daemonHandoverPending(hostKey: string): boolean {
 }
 
 /**
+ * Wait, at most `ms`, while `pending` holds for `hostKey`'s pooled link and it is not connected:
+ * true when the host is connected by then, false when nothing is pending, or not in time. A link
+ * that comes up wakes it at once (wakeHostLink); it looks again every 100 ms besides, as the pool
+ * may hold another instance by then.
+ */
+async function waitForLinkWhile(hostKey: string, ms: number, pending: (conn: DaemonConnection) => boolean): Promise<boolean> {
+  const deadline = Date.now() + ms
+  const up = () => connectionPool.get(hostKey)?.connected === true
+  for (;;) {
+    const conn = connectionPool.get(hostKey)
+    if (conn?.connected) return true
+    if (!conn || !pending(conn) || Date.now() >= deadline) return false
+    await waitHostLink(`daemon:${hostKey}`, Math.min(100, Math.max(1, deadline - Date.now())), up)
+  }
+}
+
+/**
  * Wait, at most `ms`, for a planned daemon swap on `hostKey` to end. True when
  * the host is connected by then (a read can run now); false when no swap is
  * under way, or it did not finish in time.
  */
-export async function waitDaemonHandover(hostKey: string, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms
-  for (;;) {
-    const conn = connectionPool.get(hostKey)
-    if (conn?.connected) return true
-    if (!conn?.handoverPending || Date.now() >= deadline) return false
-    await new Promise((r) => setTimeout(r, Math.min(100, Math.max(1, deadline - Date.now()))))
+export function waitDaemonHandover(hostKey: string, ms: number): Promise<boolean> {
+  return waitForLinkWhile(hostKey, ms, (conn) => conn.handoverPending)
+}
+
+/**
+ * Wait, at most `ms`, for `hostKey`'s link to come back while a swap of its Walnut server is under
+ * way (DaemonConnection.swapUnderway: the old one refused a command as it went, a handover this
+ * server started, an announced swap). True when connected by then; false at once when the link is
+ * up or no swap is under way. A session's start waits here before it takes its link
+ * (core/hosts/link.ts `waitOutSwap`), as its commands wait in send (daemon-drain-resend.ts): taken
+ * in the gap, it failed at once (2026-12-18, copyless-away-restart-e2e: a start 4 s after the switch
+ * to the service without a copy, 0.3 s before the link to the new service came up).
+ */
+export function waitOutHostSwap(hostKey: string, ms: number, sshTarget?: SshTarget): Promise<boolean> {
+  // An ssh link waiting out its backoff dials now (the new server may be up already); a link
+  // dialled straight to its URL has no redial of its own here.
+  const conn = connectionPool.get(hostKey)
+  if (sshTarget && conn?.comingBackFromSwap && conn.reconnectPending && conn.targetsSame(sshTarget)) {
+    void conn.reconnectNow().catch(() => {})
   }
+  return waitForLinkWhile(hostKey, ms, (c) => c.comingBackFromSwap)
 }
 
 /**
