@@ -241,8 +241,8 @@ describe('the backlog of a full guidance', () => {
 
   it('gives a full day\'s lessons room in the merge calls', () => {
     // The reported node judged 28 to 42 moments a day; a merge takes two calls.
-    expect(MERGE_CALLS_PER_DAY_MAX).toBeGreaterThanOrEqual(24)
-    expect(BACKFILL_CALLS_PER_DAY_MAX).toBeGreaterThanOrEqual(12)
+    expect(MERGE_CALLS_PER_DAY_MAX).toBeGreaterThanOrEqual(48)
+    expect(BACKFILL_CALLS_PER_DAY_MAX).toBeGreaterThanOrEqual(24)
     expect(BACKFILL_CARRIED_MAX).toBeGreaterThanOrEqual(300)
   })
 })

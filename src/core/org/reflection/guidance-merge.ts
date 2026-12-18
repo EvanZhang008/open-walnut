@@ -40,12 +40,13 @@ import { readOrgRules } from '../org-rules-store.js';
 import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepCheckKey, verdictOf, type StepCheck } from './step-gate.js';
 
 /**
- * Merge calls a node may spend a day (apart from the judge's budget), and the backfill's share of them. 24 and 12 since
+ * Merge calls a node may spend a day (apart from the judge's budget), and the backfill's share of them. 48 and 24 since
  * 2026-12-18 (12 and 6 before): a node with a full file judged 28 to 42 moments a day and 5 to 16 lessons a day waited,
- * while the day's calls merged one (a lead, 12-11 to 12-17). Two calls of the small model a merge.
+ * while the day's calls merged one (a lead, 12-11 to 12-17); 45 lessons waited when the fix went live, and at 6 a day
+ * the newest would have waited a week. Two calls of the small model a merge, about 3,000 tokens each.
  */
-export const MERGE_CALLS_PER_DAY_MAX = 24;
-export const BACKFILL_CALLS_PER_DAY_MAX = 12;
+export const MERGE_CALLS_PER_DAY_MAX = 48;
+export const BACKFILL_CALLS_PER_DAY_MAX = 24;
 /** Calls one merge takes from them: the rewrite and its meaning check (one given back when no check is needed). */
 export const MERGE_CALLS_EACH = 2;
 /**
