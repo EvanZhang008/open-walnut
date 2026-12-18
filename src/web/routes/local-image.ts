@@ -52,6 +52,7 @@ import {
   inOwnPictureStore,
   ownPictureOfSlot,
 } from '../../core/remote-image-mirror.js'
+import { pictureStoreRelinked } from '../../core/kept-pictures.js'
 import { HOST_RECONNECTING } from '../../core/hosts/remote-read-bound.js'
 import { planRequestedPicture, plannedPictureBytes, plannedPictureFor, plannedPictureInSlot, pictureUndecided, type PlannedPicture } from '../../core/planned-pictures.js'
 
@@ -211,6 +212,11 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
           buffer = await downloadToMirror(remoteHost, filePath, filePath)
         }
       }
+    }
+
+    // A picture of the own store whose link to the kept dir was taken (the system's temp cleanup): made again, read again.
+    if (!buffer && inOwnPictureStore(filePath) && await pictureStoreRelinked()) {
+      buffer = await fsp.readFile(filePath).catch(() => null)
     }
 
     if (!buffer) {

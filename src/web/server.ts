@@ -1995,6 +1995,17 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   const { initDirectories } = await import('../core/init.js')
   await initDirectories()
 
+  // The pictures a person sent outlive a reboot (src/lib/kept-image-dir.ts): their bytes are moved
+  // into the kept dir and IMAGES_DIR is made a link to it, awaited, before the server listens and
+  // before any route saves or serves a picture. A failure keeps the temp dir, as before.
+  try {
+    const kept = await import('../core/kept-pictures.js')
+    await kept.keepPictureStore()
+    kept.startKeptPicturesUpkeep()
+  } catch (err) {
+    log.web.warn('kept pictures failed to start; the temp dir holds them', { error: String(err) })
+  }
+
   // ── Where each message to a session got to, one line per step (src/core/sessions/delivery-ledger.ts).
   // Started, and awaited, once the data folder exists and before anything that moves a message: the ledger records from bus events,
   // so a step taken before it subscribes is never written. 2026-12-11: a deploy's first retry lap

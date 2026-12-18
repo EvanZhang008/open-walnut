@@ -80,8 +80,10 @@ export async function initDirectories(): Promise<void> {
   await ensureDir(COMMANDS_DIR);
   await ensureDir(GLOBAL_SKILLS_DIR);
   await ensureDir(SESSION_STREAMS_DIR);
-  await ensureDir(IMAGES_DIR);
-  await ensureDir(REMOTE_IMAGES_DIR);
+  // A link to the kept pictures whose target is gone makes mkdir fail (EEXIST): the server's start
+  // (keepPictureStore, core/kept-pictures.ts) makes the target again, so this never stops a boot.
+  await ensureDir(IMAGES_DIR).catch(() => {});
+  await ensureDir(REMOTE_IMAGES_DIR).catch(() => {});
   await migrateLegacyMemoryFile();
   ensureMemoryFile();
   await seedConfigDefaults();

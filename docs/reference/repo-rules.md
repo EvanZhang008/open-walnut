@@ -388,6 +388,14 @@ Use the structured logger (`log.info('subsystem', 'message', { sessionId, taskId
 `console.log` and never `console.debug` (invisible to the forwarder). IDs must be **full, never
 truncated**.
 
+### A picture a person sent outlives a reboot
+
+The pictures a person attaches are saved in `IMAGES_DIR` (`/tmp/open-walnut/images`, the path every
+message names), a link every server start makes to `$XDG_STATE_HOME/open-walnut/images`
+(`src/lib/kept-image-dir.ts`, `src/core/kept-pictures.ts`); only `remote/` and `mobile/` there are
+aged (7 days), never the files directly in it. A new writer of a person's picture saves through
+`saveImageToDisk`, never into a temp dir of its own. Ratchet: `tests/core/kept-pictures-guard.test.ts`.
+
 ### Logs and debugging
 
 Server and forwarded browser logs: `/tmp/open-walnut/open-walnut-<date>.log` (timestamps UTC,

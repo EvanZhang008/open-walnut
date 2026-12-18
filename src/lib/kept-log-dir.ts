@@ -3,8 +3,8 @@
  *
  * The LOG dir (lib/daemon-dir.ts) is /tmp/open-walnut, the server's scratch. Where /tmp is a
  * tmpfs (Amazon Linux 2023, many systemd hosts) a reboot empties it, and everywhere the system's
- * temp cleanup removes what nobody touched for days. That is wanted for pasted images and
- * sockets, and wrong for a log someone reads weeks later: 2026-12-10 10:50 UTC the cloud companion
+ * temp cleanup removes what nobody touched for days. That is wanted for sockets, live streams and
+ * caches, and wrong for a log someone reads weeks later: 2026-12-10 10:50 UTC the cloud companion
  * rebooted for a kernel update and every phone log it held was gone, so an older phone problem
  * could no longer be traced.
  *
@@ -17,6 +17,9 @@
  * An isolated server (tests, ephemeral and demo servers: WALNUT_DAEMON_DIR names a dir of its own)
  * keeps them in its LOG dir as before, so nothing it writes reaches the account's own logs. A
  * process with no absolute $HOME does the same.
+ *
+ * The pictures a person sends are kept the same way, in `.../open-walnut/images` beside this dir
+ * (lib/kept-image-dir.ts): emptying /tmp is no longer wanted for them.
  */
 import path from 'node:path'
 import type { LogDirLocalChoice } from './daemon-dir.js'

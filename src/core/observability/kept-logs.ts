@@ -90,10 +90,12 @@ const myUid = (): number | null => (typeof process.getuid === 'function' ? proce
 /**
  * Make `to`, move the files of `from` into it and leave `from` a link to `to`. Answers the folder
  * to write in: `to`, or `from` when `to` cannot be made (a log is better kept in the scratch dir
- * than lost; the upkeep tries again). Never throws. A `from` another account owns is left alone
+ * than lost; the upkeep tries again). A name `to` has already keeps the kept file, and the scratch
+ * one is left beside it under a name that says so (moveOne): nothing is removed unless its bytes
+ * are in the kept folder. Never throws. A `from` another account owns is left alone
  * (a root server on a machine whose /tmp/open-walnut is a user's).
  */
-export async function prepareKeptFolder(from: string, to: string): Promise<string> {
+export async function prepareKeptFolder(from: string, to: string, what: 'logs' | 'pictures' = 'logs'): Promise<string> {
   if (path.resolve(from) === path.resolve(to)) {
     await fsp.mkdir(to, { recursive: true }).catch(() => {})
     return to
@@ -101,7 +103,7 @@ export async function prepareKeptFolder(from: string, to: string): Promise<strin
   try {
     await fsp.mkdir(to, { recursive: true, mode: 0o700 })
   } catch (err) {
-    log.web.warn('kept logs: cannot make the kept folder, writing to the scratch dir', { to, from, error: String(err) })
+    log.web.warn(`kept ${what}: cannot make the kept folder, writing to the scratch dir`, { to, from, error: String(err) })
     await fsp.mkdir(from, { recursive: true, mode: 0o700 }).catch(() => {})
     return from
   }
@@ -111,10 +113,10 @@ export async function prepareKeptFolder(from: string, to: string): Promise<strin
     const uid = myUid()
     if (st && uid !== null && st.uid !== uid) return to
     const moved = await moveFolderFiles(from, to)
-    if (moved > 0) log.web.info('kept logs: moved the scratch dir\'s logs into the kept folder', { from, to, files: moved })
+    if (moved > 0) log.web.info(`kept ${what}: moved the scratch dir's files into the kept folder`, { from, to, files: moved })
     await linkOldPlace(from, to, 'dir')
   } catch (err) {
-    log.web.warn('kept logs: could not move the scratch dir\'s logs, the upkeep tries again', { from, to, error: String(err) })
+    log.web.warn(`kept ${what}: could not move the scratch dir's files, the upkeep tries again`, { from, to, error: String(err) })
   }
   return to
 }
@@ -200,16 +202,22 @@ export function besideName(name: string, mtimeMs: number, size: number): string 
 
 async function moveOne(src: string, to: string, name: string): Promise<void> {
   const st = await fsp.stat(src)
-  let target = path.join(to, name)
-  for (const candidate of [target, path.join(to, besideName(name, st.mtimeMs, st.size))]) {
-    target = candidate
-    const there = await fsp.lstat(candidate).catch(() => null)
+  const beside = besideName(name, st.mtimeMs, st.size)
+  const ext = path.extname(beside)
+  // The name itself, the beside name, then numbered ones: a name with other bytes is never taken over.
+  const names = [name, beside, ...Array.from({ length: 8 }, (_, i) => `${beside.slice(0, beside.length - ext.length)}.${i + 2}${ext}`)]
+  let target = ''
+  for (const candidate of names) {
+    target = path.join(to, candidate)
+    const there = await fsp.lstat(target).catch(() => null)
     if (!there) break
     // Moved by an earlier run that stopped before it removed the old file: the same file (a hard
-    // link), or its copy (same size and time). Only the removal is left.
-    if (sameFile(st, there)) { await fsp.unlink(src); return }
-    if (candidate !== path.join(to, name)) { await fsp.unlink(src); return } // its beside copy is there
+    // link), or its copy. Only the removal is left. Size and time are not enough for a file to be
+    // removed: the bytes must be the same, so a different file of that name is kept beside.
+    if (there.isFile() && (await sameBytes(src, st, target, there))) { await fsp.unlink(src); return }
+    target = ''
   }
+  if (!target) throw new Error(`no free name beside ${name} in ${to}`)
   try {
     // One file system: the same file, appended to by anyone who still holds the old path.
     await fsp.link(src, target)
@@ -376,7 +384,7 @@ export async function excludeFromTimeMachine(
     await run('tmutil', ['addexclusion', dir], { timeout: 15_000 })
     return true
   } catch (err) {
-    log.web.warn('kept logs: could not exclude the kept log dir from Time Machine', { dir, error: String(err) })
+    log.web.warn('kept logs: could not exclude a kept folder from Time Machine', { dir, error: String(err) })
     return false
   }
 }

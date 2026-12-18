@@ -1,8 +1,9 @@
 /**
  * Image storage and serving routes.
  *
- * Images are saved to ~/.open-walnut/images/{timestamp}-{hash}.{ext}
- * and served via GET /api/images/:filename.
+ * Images are saved to IMAGES_DIR (constants.ts) as {timestamp}-{hash}.{ext} and served via
+ * GET /api/images/:filename. IMAGES_DIR is the path a message names a picture by; its bytes are
+ * kept across a reboot in the kept dir it links to (src/lib/kept-image-dir.ts).
  *
  * This avoids storing large base64 blobs in chat-history.json.
  */
@@ -15,6 +16,7 @@ import { IMAGES_DIR, MOBILE_STAGED_IMAGES_DIR } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { MAX_BASE64_BYTES, compressForApi } from '../../utils/image-compress.js'
 import { imageContextBlock } from '../../lib/attachment-headers.js'
+import { pictureStoreRelinked } from '../../core/kept-pictures.js'
 
 export interface ImagePayload {
   data: string       // raw base64
@@ -540,11 +542,11 @@ imagesRouter.get('/:filename', async (req: Request, res: Response, next: NextFun
     const ext = path.extname(filename).slice(1).toLowerCase()
     const contentType = EXT_TO_MIME[ext] || 'application/octet-stream'
 
-    // Check file exists
-    try {
-      await fsp.access(filePath)
-    } catch (err) {
-      log.web.debug('image file not found', { filePath, error: err instanceof Error ? err.message : String(err) })
+    // Check file exists. The link to the kept dir may have been taken by the system's temp cleanup:
+    // it is made again once, and the file looked for again.
+    const there = () => fsp.access(filePath).then(() => true, () => false)
+    if (!(await there()) && !((await pictureStoreRelinked()) && (await there()))) {
+      log.web.debug('image file not found', { filePath })
       res.status(404).json({ error: 'Image not found' })
       return
     }

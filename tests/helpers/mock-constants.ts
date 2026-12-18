@@ -105,6 +105,8 @@ export function createMockConstants(prefix = 'walnut-test', overrides: Record<st
     SESSION_STREAMS_DIR: path.join(tmpBase, 'sessions', 'streams'),
     SESSION_QUEUE_FILE: path.join(tmpBase, 'session-message-queue.json'),
     IMAGES_DIR: path.join(tmpBase, 'images'),
+    // An isolated server keeps its pictures where it saves them (src/lib/kept-image-dir.ts).
+    KEPT_IMAGES_DIR: path.join(tmpBase, 'images'),
     REMOTE_IMAGES_DIR: path.join(tmpBase, 'images', 'remote'),
     MOBILE_STAGED_IMAGES_DIR: path.join(tmpBase, 'images', 'mobile'),
     PASTES_DIR: path.join(tmpBase, 'pastes'),

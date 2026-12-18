@@ -75,7 +75,7 @@ const NO_CONVERSATIONS: Record<string, string> = {
   'browser-replays.index': 'browser steps', 'vault-in-home.sessions': 'vault unlocks', 'state.vault.sessions': 'vault unlocks',
   'state.tasks': "task folders, the agents' own", 'state.console': 'a console address', 'state.clone-identity': 'clone marks',
   'daemon-dir': "the Walnut server's root; its streams are listed", 'daemon-dir.external-scan-verdicts': 'scan verdicts',
-  'log-dir': 'the log root; its streams are listed', 'log-dir.images': 'pasted images', 'home.session-host-launch': 'a launcher',
+  'log-dir': 'the log root; its streams are listed', 'log-dir.images': 'pasted images', 'state.images': 'pictures a person sent', 'home.session-host-launch': 'a launcher',
   'private-tasks': 'task approvals', 'subtask-notices': 'notices', 'source-task-claims': 'claims', 'credential-originals': 'masked words (another guard)',
   'focus-spaces': 'views', 'memory': 'agent memory, read through memory_read', 'memory-legacy': 'memory', 'artifacts': 'task notes',
   'agent-memory-legacy': 'task memory', 'agent-skills-legacy': 'skills', 'triggers': 'check scripts', 'stt-vocab-legacy': 'vocabulary',
