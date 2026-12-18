@@ -902,11 +902,14 @@ the safer side or says it does not know:
   (`tests/providers/host-script-gate-killed.test.ts`). No test runs on a Mac; there it was run by
   hand on 2026-12-18, and all 40 checks passed on Darwin 25.6.0 arm64 with bun 1.4.4 (/bin/sh, bash,
   zsh as sh and dash; bun's main thread and a Worker's).
-  Two limits are known and left as they are. A stop (a deadline, a rollback, a stop asked for) that
+  Three limits are known and left as they are. A stop (a deadline, a rollback, a stop asked for) that
   comes between a wrapper's exit and the daemon's read of its exit file still signals by the
-  wrapper's pid: a window one file read wide. And the `.refused` file of a host_exec run that never
+  wrapper's pid: a window one file read wide. The `.refused` file of a host_exec run that never
   started is not removed: it stays beside the run's log, so every daemon that follows the run reads
-  the same from it.
+  the same from it. And a run whose daemon died with neither record of its pid on disk is read by
+  the next daemon as ended with its daemon until its wrapper has written that file, which it does as
+  it reads the pipe's end; from then on it reads as never started (`jobFor` in
+  `host-exec-recall.ts`: with no pid there is no wrapper to wait for).
 - **Plugin scripts** (`host-script-detach-v1`): the server asks again with the same `scriptId` after a
   lost link and gets that run's result (`host-script-detached.ts`, `src/core/hosts/host-script.ts`).
   A run's files are never there half written (`writeWhole` in `detached-registry.ts`: a temp file, then

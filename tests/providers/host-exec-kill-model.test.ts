@@ -113,6 +113,9 @@ interface Pm {
   /** Its calls the disk is still making, and what waits for them once it is dead (its wrappers read their pipes' ends). */
   under: number
   whenOver?: () => void
+  /** Settled once it is dead and its wrappers read their pipes' ends: nothing of it is under way any more. */
+  left: Promise<void>
+  leaves: () => void
   wrappers: Wrapper[]
   core: ReturnType<typeof createHostExec>
 }
@@ -260,7 +263,7 @@ function kill(pm: Pm): void {
   // A wrapper reads its pipe's end once its process manager is no more, and a call the disk was
   // making for that one is made or not by then: a folder renamed into its place as its process
   // manager died is there when its wrapper says, beside its exit file, that it was never told.
-  const orphan = () => { for (const w of pm.wrappers) w.orphan() }
+  const orphan = () => { for (const w of pm.wrappers) w.orphan(); pm.leaves() }
   if (pm.under === 0) orphan()
   else pm.whenOver = orphan
   for (const letGo of pm.hung.splice(0)) letGo()
@@ -372,7 +375,9 @@ const execFile = ((cmd: string, args: string[], _opts: unknown, cb: (err: Error 
 function processManager(world: World, name: string, o: { dieAt?: Pm['dieAt']; fault?: Plan['fault']; stepped?: boolean } = {}): Pm {
   let die: () => void = () => {}
   const death = new Promise<void>((r) => { die = r })
-  const pm = { name, world, dead: false, death, die, dieAt: o.dieAt, fault: o.fault, hung: [], faultSeen: new Set<string>(), under: 0, wrappers: [] } as unknown as Pm
+  let leaves: () => void = () => {}
+  const left = new Promise<void>((r) => { leaves = r })
+  const pm = { name, world, dead: false, death, die, dieAt: o.dieAt, fault: o.fault, hung: [], faultSeen: new Set<string>(), under: 0, left, leaves, wrappers: [] } as unknown as Pm
   const live = (pid: number): Wrapper | undefined => { const w = world.wrappers.get(pid); return w && !w.over ? w : undefined }
   const noGroup = (pid: number): Error => Object.assign(new Error(`kill ESRCH: no process group ${pid} in the model`), { code: 'ESRCH' })
   pm.core = who.run(pm, () => createHostExec({
@@ -460,6 +465,13 @@ async function oneSeed(seed: number): Promise<void> {
     if (!a.dead) trace.push('the first is killed once its work is over')
     kill(a)
   }
+  // The next one comes after the first is gone for good: what the disk was still doing for it is
+  // done, and its wrappers read their pipes' ends (a process manager starts long after a wrapper
+  // has read that; the test on real processes waits for each wrapper to be gone the same way).
+  // 2026-12-18, seed 284: the second was asked while a write of the dead first was still under
+  // way, its wrapper had not said it was never told yet, and the run read as ended with its
+  // process manager.
+  await a.left
   trace.push('the first is gone')
   // 5. A seed of a window the model has dies in it: killed with its work over, its window was not tested.
   const window = windowOf(plan)
