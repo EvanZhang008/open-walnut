@@ -29,7 +29,7 @@ const cutComments = (text: string) => text.split('\n').map((l) => (l.includes('/
 /** The Swift tests that read sources as text, by how they find them. */
 const walksSources = (src: string) => /enumerator\(at|contentsOfDirectory\(at/.test(src)
 
-const TWINS = ['UITestLaunchRatchetTests.swift', 'LeaderUnreachableTests.swift', 'PreviewDockFloorGuardTests.swift']
+const TWINS = ['UITestLaunchRatchetTests.swift', 'LeaderUnreachableTests.swift', 'PreviewDockFloorGuardTests.swift', 'ChatSendOnceTests.swift']
 
 /** Swift source ratchets with no twin yet (2026-12-02). Only shrinks: a new one comes with its twin. */
 const WITHOUT_TWIN = [
@@ -59,6 +59,7 @@ const COVERED: Record<string, string[]> = {
     'testEveryAttachToTheAppUnderTestIsGatedOnTheSpringBoardOptIn', 'testTheOneSafariAttachOnlyWatchesSafari', 'testTheHelperStillPinsTheBlackhole'],
   'LeaderUnreachableTests.swift': ['testNoRefusalPathNamesALeaderCodeByHand'],
   'PreviewDockFloorGuardTests.swift': ['testOnlyAFloorWithAProbeReportsAHeightToTheDock', 'testEveryBarAtTheBottomOfAPageIsAFloorOrNeverUnderTheSeat'],
+  'ChatSendOnceTests.swift': ['testNoTestEndsATurnBeforeTheRecordedPOSTIsAnswered'],
 }
 
 describe('a twinned file has a twin for each of its tests that reads sources', () => {
@@ -220,5 +221,43 @@ describe('PreviewDockFloorGuardTests: every bar at the bottom of a page is a flo
       .toEqual(Object.fromEntries(Object.entries(bars).map(([f, b]) => [f, b.sites])))
     const unmarked = app.filter((s) => bars[s.f]?.floor && !floorMarks.some((m) => s.text.includes(m))).map((s) => s.f)
     expect(unmarked, `listed as a floor and marks none (${floorMarks.join(', ')})`).toEqual([])
+  })
+})
+
+describe('ChatSendOnceTests: no test ends a turn before the POST it saw recorded is answered', () => {
+  const swift = read('WalnutTests/ChatSendOnceTests.swift')
+  const at = swift.indexOf('func testNoTestEndsATurnBeforeTheRecordedPOSTIsAnswered')
+  const test = swift.slice(at)
+  /** Its pieces, joined as the Swift test joins them (built from parts so its own lines never match). */
+  const piece = (name: string) => {
+    const m = new RegExp(`${name} = "([^"]+)" \\+ "([^"]+)"`).exec(test)
+    return m ? m[1]! + m[2]! : undefined
+  }
+  const wait = piece('wait')
+  const recordedOnly = piece('recordedOnly')
+  const ended = piece('ended')
+  const answered = [...(/let answered = \[([^\]]+)\]/.exec(test)?.[1] ?? '').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.replace(/\\"/g, '"'))
+
+  it('reads the same pieces as the Swift test', () => {
+    expect(at).toBeGreaterThan(0)
+    expect({ wait, recordedOnly, ended }).toEqual({ wait: 'waitUntil(', recordedOnly: 'requests.count', ended: '.streaming = false' })
+    expect(answered).toContain('awaitQueueDrainForTesting()')
+  })
+
+  it('no WalnutTests test ends a turn after waiting only for a POST to be recorded', () => {
+    const offenders: string[] = []
+    for (const rel of swiftUnder('WalnutTests')) {
+      for (const body of read(rel).split('func test').slice(1)) {
+        let recorded = false
+        for (const line of body.split('\n')) {
+          const code = line.trim()
+          if (code.startsWith('//')) continue
+          if (code.includes(wait!) && code.includes(recordedOnly!)) recorded = true
+          else if (answered.some((a) => code.includes(a)) || code.includes(wait!)) recorded = false
+          else if (recorded && code.includes(ended!)) offenders.push(`${path.basename(rel)}: func test${body.slice(0, body.indexOf('('))}`)
+        }
+      }
+    }
+    expect(offenders, 'wait on the POST\'s answer (awaitQueueDrainForTesting) before ending the turn').toEqual([])
   })
 })
