@@ -100,8 +100,10 @@ export interface ThreadSweep {
 
 /** How long the jump waits for a card to be drawn (frames): a folded group opens and a card past the list's first ones draws a few frames later (cards-soon.tsx). */
 const WAIT_FRAMES = 240;
-/** Once WAIT_FRAMES are over, a focused card not yet on screen is looked at again when this much more or less of it shows in the window. */
-const MOVED_STEPS = [0, 0.25, 0.5, 0.75, 1];
+/** How long the jump that lands on a card holds it in place (thread-focus.ts SETTLE_MS), with a margin. */
+const JUMP_HOLD_MS = 1_500;
+/** What he does that can move the list himself: once one came, a card that leaves the view left it by his hand. */
+const HIS_MOVES = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
 
 const NO_WORDS: SweepWords = { key: null, said: null, open: null };
 const OFF: ThreadSweep = { on: false, node: undefined, words: NO_WORDS, older: 0, day: '', note: null, refused: null, back: () => {}, dismissRefused: () => {}, next: () => {}, nextDecision: () => {}, rootProps: {} };
@@ -149,9 +151,10 @@ const barFloorOf = (root: HTMLElement | null): number | undefined => (root ? lis
  * The frame that has the sweep's focus: the run that brought him to it, since when it is on screen
  * (`shown`: the first frame, from the second after the sweep landed on it, that found it on screen, Infinity until then; the clock
  * of its keys' settle time, on the timeline of when a key was pressed: utils/input-time.ts), whether its end
- * was in view once, and what watches it.
+ * was in view once, whether it is out of the view now (`away`: he scrolled it away after its keys came on;
+ * they are off until it is back), and what watches it.
  */
-interface Held { id: string; run: SweepRun; frame: HTMLElement; shown: number; endSeen: boolean; stop: () => void }
+interface Held { id: string; run: SweepRun; frame: HTMLElement; shown: number; endSeen: boolean; away: boolean; back: () => void; stop: () => void }
 
 export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   const { node, root, rows, groups, stays, listed, triage, shared, now, reveal, failureOf, subscribeFailures } = list;
@@ -200,7 +203,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     frame.focus({ preventScroll: true });
     if (frame.ownerDocument.activeElement !== frame) { unmarkSweepFrame(frame); return; }
     const shownWas = was && Number.isFinite(was.shown) ? was.shown : null;
-    const at: Held = { id, run, frame, shown: shownWas ?? Number.POSITIVE_INFINITY, endSeen: was?.endSeen ?? false, stop: () => {} };
+    const at: Held = { id, run, frame, shown: shownWas ?? Number.POSITIVE_INFINITY, endSeen: was?.endSeen ?? false, away: false, back: () => {}, stop: () => {} };
     // Its keys wait until the card is on screen with the sweep on it, then the settle time: a press
     // made before that was made for the card before, however late the page gets to it. On screen is
     // read at a frame, from the second after the landing on (sweepShownIn): the jump that brought him
@@ -213,6 +216,8 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // where frames come slowly the ring and the hint are on screen a good while before the keys are.
     let arm = 0;
     const armed = () => {
+      // Out of the view since: it says nothing until it is back (at.back starts this again).
+      if (at.away) { arm = 0; return; }
       const left = at.shown + SWEEP_SETTLE_MS - performance.now();
       if (left > 0) { arm = window.setTimeout(armed, left + 1); return; }
       arm = 0;
@@ -221,27 +226,60 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     saySweepKeys(frame, 'arming');
     let frames = 0;
     let nth = 0;
-    // Each frame while the jump may still bring the card (WAIT_FRAMES); after that only when the card
-    // moves in the window (the observer below), so a card he scrolled away from before it arrived costs
-    // no measure every frame for as long as it holds the focus.
-    let moved: IntersectionObserver | null = null;
+    // Each frame while the jump may still bring the card (WAIT_FRAMES); after that only when something
+    // moved (`moved` below), so a card he scrolled away from before it arrived costs no measure every
+    // frame for as long as it holds the focus.
     const drawn = (t: number) => {
       frames = 0;
       if (!frame.isConnected) return;
       if (!sweepShownIn(++nth, inViewNow(frame, barFloorOf(root.current)))) {
         if (nth < WAIT_FRAMES) frames = requestAnimationFrame(drawn);
-        else if (!moved && typeof IntersectionObserver !== 'undefined') {
-          moved = new IntersectionObserver((entries) => { if (!frames && entries.some((e) => e.isIntersecting)) frames = requestAnimationFrame(drawn); }, { threshold: MOVED_STEPS });
-          moved.observe(frame);
-        }
         return;
       }
-      moved?.disconnect();
       at.shown = t;
       armed();
     };
     if (shownWas !== null) armed();
     else frames = requestAnimationFrame(drawn);
+    // Back in the view: its keys come on a settle time from now.
+    at.back = () => { at.away = false; at.shown = performance.now(); window.clearTimeout(arm); armed(); };
+    // The card where it is after something moved (a scroll of any box of the page, the window's size,
+    // the bar's height, the list's own height: cards drawn above it move it with no scroll), read once
+    // a frame later: before its keys first came on, a look again once the
+    // frames above are over; after, a card wholly out of the view below the bar has its keys off (a
+    // press meant for what he sees must not act on a card he cannot see, 2026-12-18 walk), and they come
+    // on again a settle time after it is back, as on a landing. The press itself reads where the card
+    // is at that moment (onKeyDown): this only keeps what the card says true in between. A card the
+    // page moved away before he moved anything himself (cards drawn above it as the list fills, seen
+    // in Linux WebKit beside a chat) is brought back instead: he never took it out of his view.
+    let his = false;
+    const landed = performance.now();
+    const mine = () => { his = true; };
+    let looking = 0;
+    const look = () => {
+      looking = 0;
+      if (!frame.isConnected || held.current !== at) return;
+      // While the jump that landed here still holds the card, it is the one that brings it.
+      if (!Number.isFinite(at.shown) && performance.now() - landed < JUMP_HOLD_MS) return;
+      const onScreen = inViewNow(frame, barFloorOf(root.current));
+      if (!onScreen && !his) { align(at.id); return; }
+      if (!Number.isFinite(at.shown)) { if (!frames) frames = requestAnimationFrame(drawn); return; }
+      if (!onScreen && !at.away) { at.away = true; window.clearTimeout(arm); saySweepKeys(frame, 'arming'); }
+      else if (onScreen && at.away) at.back();
+    };
+    const moved = () => { if (!looking) looking = requestAnimationFrame(look); };
+    const doc = frame.ownerDocument;
+    const win = doc.defaultView ?? window;
+    doc.addEventListener('scroll', moved, { capture: true, passive: true });
+    for (const kind of HIS_MOVES) doc.addEventListener(kind, mine, { capture: true, passive: true });
+    // Once the jump's hold is over, one look whatever moved: a card it left out of the view is brought back.
+    const holdOver = window.setTimeout(moved, JUMP_HOLD_MS);
+    win.addEventListener('resize', moved);
+    const listEl = root.current;
+    const barEl = listEl ? listBarOf(listEl) : null;
+    const grew = listEl && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(moved) : null;
+    if (listEl) grew?.observe(listEl);
+    if (barEl) grew?.observe(barEl);
     // The options his number keys press, as drawn: when they change under the focus (a new answer, the
     // recommended one moved to the top), a number pressed for the options before would press another
     // one, so the settle time starts again from the change.
@@ -271,7 +309,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // The window losing the focus is not the card losing it: the mark stays for when he comes back.
     const onBlur = () => { if (frame.ownerDocument.hasFocus() && held.current === at) release(); };
     frame.addEventListener('blur', onBlur);
-    at.stop = () => { if (frames) cancelAnimationFrame(frames); moved?.disconnect(); window.clearTimeout(arm); io?.disconnect(); mo?.disconnect(); frame.removeEventListener('blur', onBlur); unmarkSweepFrame(frame); };
+    at.stop = () => { if (frames) cancelAnimationFrame(frames); if (looking) cancelAnimationFrame(looking); doc.removeEventListener('scroll', moved, { capture: true }); for (const kind of HIS_MOVES) doc.removeEventListener(kind, mine, { capture: true }); win.removeEventListener('resize', moved); grew?.disconnect(); window.clearTimeout(arm); window.clearTimeout(holdOver); io?.disconnect(); mo?.disconnect(); frame.removeEventListener('blur', onBlur); unmarkSweepFrame(frame); };
     held.current = at;
     last.current = id;
     // He is on the card whose refusal the bar said: its own line says it from here.
@@ -369,6 +407,16 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     const option = key.kind === 'option' ? sweepOptionsOf(at.frame)[key.n - 1] ?? null : null;
     if (!target && (!option || !pressable(option))) return;
     e.preventDefault();
+    // Out of the view (he scrolled it away): the press brings it back and acts on nothing, read now, not
+    // by the observer's last word, which comes a frame late.
+    const floor = barFloorOf(root.current);
+    if (!inViewNow(at.frame, floor)) {
+      if (Number.isFinite(at.shown) && !at.away) { at.away = true; saySweepKeys(at.frame, 'arming'); }
+      align(at.id);
+      return;
+    }
+    // On screen again before the observer said so: its keys come on from now, this press does nothing.
+    if (at.away) { at.back(); return; }
     // Landed a moment ago: a press made for the card before does nothing here. By the time the key
     // was pressed (the event's own), never the time the page got to it: a press waiting behind a busy
     // page is as old as when he made it.
@@ -376,7 +424,6 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // to the top (scroll-jump.ts untilHisInput), and this one came before the card got there.
     if (!sweepKeysArmed(at.shown, inputPressedAt(e.nativeEvent))) { align(at.id); return; }
     const end = sweepEndOf(at.frame);
-    const floor = barFloorOf(root.current);
     if (!at.endSeen && end && !inViewNow(end, floor)) { setNote(READ_FIRST); return; }
     if (option && !inViewNow(option, floor)) { setNote(OPTIONS_FIRST); return; }
     const pressedKey = target?.key ?? option;

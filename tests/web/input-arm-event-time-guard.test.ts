@@ -138,7 +138,9 @@ describe('the Threads sweep says when its keys act, and its specs wait for that'
     // The clock of the settle time starts only at a frame that finds the card on screen (sweepShownIn):
     // keys that came on before the jump had put the card in place met a card out of view.
     // While it is not, the card is looked at again (each frame, then when it moves) and nothing else happens.
-    expect(src).toMatch(/if \(!sweepShownIn\(\+\+nth, inViewNow\(frame, [^;]*\)\)\) \{\s*if \(nth < WAIT_FRAMES\) frames = requestAnimationFrame\(drawn\);[\s\S]{0,400}?return;\s*\}\s*moved\?\.disconnect\(\);\s*at\.shown = t;/)
+    expect(src).toMatch(/if \(!sweepShownIn\(\+\+nth, inViewNow\(frame, [^;]*\)\)\) \{\s*if \(nth < WAIT_FRAMES\) frames = requestAnimationFrame\(drawn\);\s*return;\s*\}\s*at\.shown = t;/)
+    // A card he scrolled out of the view takes no key: the press reads where the card is now.
+    expect(src).toMatch(/if \(!inViewNow\(at\.frame, floor\)\) \{[\s\S]{0,200}?return;\s*\}\s*if \(at\.away\) \{ at\.back\(\); return; \}[\s\S]{0,600}?if \(!sweepKeysArmed\(at\.shown, inputPressedAt\(e\.nativeEvent\)\)\)/)
   })
 
   it('the one wait for the settle time in the sweep\'s specs goes on while the card says its keys are arming', () => {

@@ -2646,8 +2646,8 @@ alone.
   go. A key that says "all" never leaves a greyed card behind.
 - **The focus after a press on the bar's key** (`focusAfterClear`). The key still drawn (a card whose
   press is on its way keeps its place, so the key counts it still) keeps the focus. The key gone: the
-  first card that stays and is in his view takes it, with no scroll; with none in view, the first card
-  that stays, brought up by the list's own jump (`thread-focus.ts` `scrollPartToTop`), below the bar.
+  first card that stays and whose head is whole in his view takes it; else the first whose card is in
+  his view at all (the card he reads); else nowhere. The list is never scrolled for the focus.
   The rule is read a frame after the press and once more when the list stands still (no copy plays a
   leaving any more: `keepFocusAfterClear`): a card that took the focus and is still in his view keeps
   it, and the jump waits for the second reading (a jump made while the cards above still fold lands

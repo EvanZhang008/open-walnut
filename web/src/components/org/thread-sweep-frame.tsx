@@ -12,6 +12,7 @@
  * number keys press, found among the controls the card itself drew; its end, which he reads to before
  * either acts; and the one line of a card folded away, whose own Show the jump presses.
  */
+import { viewOf } from '@/utils/clip-ancestors';
 import { CARD_HEAD, listBarOf } from './thread-focus';
 import { footKeys, lineLeftFocus, pickKeys, type SweepKeysState, type SweepRun } from './thread-sweep-page-model';
 import '@/styles/thread-sweep.css';
@@ -152,20 +153,16 @@ export function sweepOptionsOf(frame: Element): HTMLButtonElement[] {
 }
 
 /**
- * Whether `el` is on screen now: inside the window and inside every box above it that cuts what it
- * holds. `floor`: the page height above which something drawn over the list covers it (the bar's
- * bottom edge): what is under it is not on screen.
+ * Whether `el` is on screen now: inside the part of the window it can be seen in (clip-ancestors.ts
+ * viewOf, the one clip rule: only the boxes on its containing block chain cut it). `floor`: the page
+ * height above which something drawn over the list covers it (the bar's bottom edge): what is under it
+ * is not on screen. Every box above once counted here: on a phone the Threads beside a chat are in a
+ * fixed layer under an empty row that clips, so no card was ever on screen and its keys never came on.
  */
 export function inViewNow(el: Element, floor = 0): boolean {
   const r = el.getBoundingClientRect();
   if (r.height <= 0 && r.width <= 0) return false;
-  let top = floor;
-  let bottom = el.ownerDocument.defaultView?.innerHeight ?? 0;
-  for (let box = el.parentElement; box; box = box.parentElement) {
-    if (!/auto|scroll|hidden|clip/.test(getComputedStyle(box).overflowY)) continue;
-    const b = box.getBoundingClientRect();
-    top = Math.max(top, b.top);
-    bottom = Math.min(bottom, b.bottom);
-  }
-  return r.bottom > top && r.top < bottom;
+  const view = viewOf(el);
+  // A part of it really shows: the overlap has room on both axes (a view the bar covers whole shows nothing).
+  return Math.min(r.bottom, view.bottom) > Math.max(r.top, view.top, floor) && Math.min(r.right, view.right) > Math.max(r.left, view.left);
 }

@@ -15,9 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const jumps: Element[] = []
 vi.mock('../../web/src/utils/clip-ancestors', () => ({ viewOf: () => ({ left: 0, top: 100, right: 400, bottom: 700 }) }))
-vi.mock('../../web/src/components/org/thread-focus', async (actual) => ({ ...(await actual<typeof import('../../web/src/components/org/thread-focus')>()), scrollPartToTop: (_root: Element, part: Element) => { jumps.push(part); return () => {} } }))
 
 const { barRow, keyMayCome, clearKeyWords, sumClears, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear } = await import('../../web/src/components/org/thread-list-bar-model')
 const { LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
@@ -122,20 +120,18 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     proto.focus = function focus() { focused.push(this.id) }
     return doc.getElementById('list') as unknown as HTMLElement
   }
-  beforeEach(() => { focused.length = 0; jumps.length = 0 })
+  beforeEach(() => { focused.length = 0 })
 
   it('the key still drawn keeps the focus: no card is read, nothing scrolls', () => {
     const list = draw(cardAt('th-bean', 200), '<div class="thread-list-bar" data-thread-list-bar data-top="100" data-height="36"><button id="key"></button></div>')
     placeFocusAfterClear(list, doc.getElementById('key') as unknown as HTMLElement, LIST_ONWARD)
     expect(focused).toEqual(['key'])
-    expect(jumps).toEqual([])
   })
 
   it('the key gone: the head of the first card that stays in his view, with no scroll', () => {
     const list = draw(cardAt('th-above', 40) + cardAt('th-bean', 200) + cardAt('th-pea', 400))
     placeFocusAfterClear(list, null, LIST_ONWARD)
     expect(focused).toEqual(['th-bean'])
-    expect(jumps).toEqual([])
   })
 
   it('a greyed card and a copy that plays a card\'s leaving never take it', () => {
@@ -149,13 +145,11 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     const list = draw(cardAt('th-under', 120) + cardAt('th-bean', 136), bar)
     placeFocusAfterClear(list, null, LIST_ONWARD)
     expect(focused).toEqual(['th-bean'])
-    expect(jumps).toEqual([])
   })
 
   it('no card that stays is in his view: nothing is scrolled and nothing focused', () => {
     const list = draw(cardAt('th-far', 900) + cardAt('th-farther', 1400))
     expect(placeFocusAfterClear(list, null, LIST_ONWARD)).toBeNull()
-    expect(jumps).toEqual([])
     expect(focused).toEqual([])
   })
 
@@ -164,7 +158,6 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     const list = draw(tall + cardAt('th-far', 900))
     placeFocusAfterClear(list, null, LIST_ONWARD)
     expect(focused).toEqual(['th-tall'])
-    expect(jumps).toEqual([])
   })
 
   // Every way the Threads list draws a card, and what of it takes the focus: a new kind of card row
@@ -176,7 +169,6 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     const list = draw(row)
     placeFocusAfterClear(list, null, LIST_ONWARD)
     expect(focused).toEqual([takes])
-    expect(jumps).toEqual([])
   })
 
   it('no card in his view takes it: the key left in the bar row (Organize) does, never the page', () => {
@@ -184,7 +176,6 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     const list = draw(cardAt('th-far', 900), bar)
     expect(placeFocusAfterClear(list, null, LIST_ONWARD)).toBe(doc.getElementById('organize'))
     expect(focused).toEqual(['organize'])
-    expect(jumps).toEqual([])
   })
 
   it('a key that has left the page counts as gone', () => {
@@ -198,7 +189,6 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
   it('no card left: the focus is placed nowhere', () => {
     placeFocusAfterClear(draw(''), null, LIST_ONWARD)
     expect(focused).toEqual([])
-    expect(jumps).toEqual([])
   })
 })
 
@@ -214,7 +204,6 @@ describe('keepFocusAfterClear: the focus while the list settles after the press'
   beforeEach(() => {
     vi.useFakeTimers()
     focused.length = 0
-    jumps.length = 0
     const dom = parseHTML(`<!doctype html><html><body><div id="list" data-testid="org-threads">${cardOf('th-bean', 200)}${cardOf('th-pea', 300)}</div><input id="field"></body></html>`)
     const proto = dom.HTMLElement.prototype as unknown as { getBoundingClientRect: (this: Element) => unknown; focus: (this: Element) => void }
     proto.getBoundingClientRect = function rect() { const top = Number(this.getAttribute('data-top') ?? 0); return { top, bottom: top + 20, height: 20, left: 0, right: 300, width: 300 } }
@@ -295,7 +284,6 @@ describe('keepFocusAfterClear: the focus while the list settles after the press'
     list.querySelector('#copy')!.remove()
     vi.advanceTimersByTime(150)
     expect(focused).toEqual(['th-bean'])
-    expect(jumps).toEqual([])
   })
 
   it('while a copy plays its leaving nothing is focused (the leave reads a focus as where he reads); once the list stands still the first in view takes it', () => {
@@ -308,7 +296,6 @@ describe('keepFocusAfterClear: the focus while the list settles after the press'
     list.querySelector('#copy')!.remove()
     vi.advanceTimersByTime(150)
     expect(focused).toEqual(['th-pea'])
-    expect(jumps).toEqual([])
   })
 
   it('he moves the focus himself while the copies play: nothing is placed, later either', () => {
@@ -338,7 +325,6 @@ describe('keepFocusAfterClear: the focus while the list settles after the press'
     list.querySelector('#th-pea')!.setAttribute('data-top', '300')
     vi.advanceTimersByTime(300)
     expect(focused).toEqual(['th-pea'])
-    expect(jumps).toEqual([])
   })
 
   it('stopped before its frame: nothing is placed', () => {

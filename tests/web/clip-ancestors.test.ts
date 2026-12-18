@@ -112,7 +112,9 @@ describe('guard: every visible-box measure asks the one clip rule', () => {
   // The class: code that decides an ancestor clips by its overflow ("not visible", or a regex of
   // the clipping values). Each such file must take its ancestors from clippingAncestors, or a
   // fixed or absolute element is measured against a box it escaped.
-  const DECIDES_CLIP = /overflow[XY]?\s*[!=]==\s*['"]visible['"]|\(auto\|scroll\|hidden\|clip\)/;
+  // The clipping values in a regex, with or without a group around them: the sweep's own walk
+  // (/auto|scroll|hidden|clip/, no group) slipped past a pattern that asked for one (2026-12-18).
+  const DECIDES_CLIP = /overflow[XY]?\s*[!=]==\s*['"]visible['"]|auto\|scroll\|hidden/;
   const all = sources(WEB).map((p) => ({ p: path.relative(WEB, p), s: readFileSync(p, 'utf8') }));
 
   // Code that reads an overflow for another question than a visible box: each one's method is

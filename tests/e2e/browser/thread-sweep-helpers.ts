@@ -132,7 +132,20 @@ export async function railShot(p: Page, out: string, name: string): Promise<void
  */
 export async function readToEnd(p: Page, id: string, root = RAIL): Promise<void> {
   const end = p.locator(cardSel(id, root)).getByTestId('thread-sweep-end')
-  const endInView = () => end.evaluate((el) => { const r = el.getBoundingClientRect(); const box = el.closest('.org-rail-body, .session-threads-body, .threads-only-view')!.getBoundingClientRect(); return r.top < Math.min(box.bottom, window.innerHeight) && r.bottom > box.top })
+  // In view below the bar: a card whose end went under the bar is a card he no longer sees (its keys go off).
+  const endAt = () => end.evaluate((el, root) => {
+    const r = el.getBoundingClientRect()
+    const box = el.closest('.org-rail-body, .session-threads-body, .threads-only-view')!.getBoundingClientRect()
+    const top = Math.max(box.top, document.querySelector(`${root} [data-testid="thread-list-bar"]`)?.getBoundingClientRect().bottom ?? 0)
+    return r.top >= Math.min(box.bottom, window.innerHeight) ? 'below' : r.bottom <= top ? 'above' : 'in'
+  }, root)
+  const endInView = async () => (await endAt()) === 'in'
+  // A key's scroll is animated (Chromium's smooth keyboard scroll): read where the end is once it stopped,
+  // never part way, or one Space more carries a card the next frame would have shown past the view's top.
+  const scrollTop = () => end.evaluate((el) => el.closest('.org-rail-body, .session-threads-body, .threads-only-view')!.scrollTop)
+  const scrollStopped = async () => {
+    for (let n = 0, was = NaN; n < 60; n++) { await framesDrawn(p, 3); const now = await scrollTop(); if (now === was) return; was = now }
+  }
   const landed = () => p.locator(cardSel(id, root)).evaluate((el, root) => {
     const under = document.querySelector(`${root} [data-testid="thread-list-bar"]`)?.getBoundingClientRect().bottom ?? 0
     const r = el.getBoundingClientRect()
@@ -140,8 +153,17 @@ export async function readToEnd(p: Page, id: string, root = RAIL): Promise<void>
     return r.top - under < 40 && (r.top >= under - 1 || r.bottom > under)
   }, root)
   await expect.poll(async () => (await endInView()) || (await landed()), { timeout: 30_000 }).toBe(true)
-  for (let n = 0; n < 40 && !(await endInView()); n++) { await p.keyboard.press('Space'); await framesDrawn(p, 4) }
+  // A page of Space can carry the end past the view's top, under the bar: he goes back a line at a time
+  // (a page back up could put it below the view again, for good).
+  let past = false
+  for (let n = 0, at = await endAt(); n < 80 && at !== 'in'; n++, at = await endAt()) {
+    if (at === 'above') past = true
+    await p.keyboard.press(at === 'above' ? 'ArrowUp' : past ? 'ArrowDown' : 'Space')
+    await scrollStopped()
+  }
   expect(await endInView(), 'Space scrolled the card to its end').toBe(true)
+  // Wholly under the bar on the way, its keys went off: they come on again a settle time after it is back.
+  if (past) await settle(p)
 }
 
 /** The count the key shows. */
