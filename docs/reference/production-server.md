@@ -522,8 +522,9 @@ once because another connection held the lock at that moment
 (`tests/core/org/threads-db-immediate-transactions.test.ts`). A lock another process kept for the
 whole wait is answered 503 with nothing stored (`org threads: a write waited for the database's
 write lock until the wait ran out`); the wait itself shows in the blocking-call ledger, from 20 ms
-on, as a `transaction` of `inWriteTransaction threads-sync.ts` whose CPU time is far under its
-length, and in `sqlite calls over the loop budget` from 25 ms on. Measured 2026-12-18 (Linux, bun
+on, as a `transaction` of `mutateNow threads-sync.ts` (the name a Threads write had there before
+too) whose CPU time is far under its length, where a write slow by its own work has CPU time near
+its length, and in `sqlite calls over the loop budget` from 25 ms on. Measured 2026-12-18 (Linux, bun
 1.4.4, SQLite 3.53.4) with one other thread checkpointing with no pause, where the server's
 checkpointer runs one checkpoint a file every 10 s at most: of 27,740 writes BEGIN took 0.010 ms
 at the median and 7.0 ms at most, 4 of them 1 ms or more, and a whole write took no longer than

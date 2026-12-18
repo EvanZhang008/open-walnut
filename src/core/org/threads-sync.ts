@@ -1068,27 +1068,6 @@ function storedForm(node: string, snap: NodeSnapshot, next: ThreadsFile): { file
 export const THREADS_DB_BUSY = 'The Threads database was held by another writer for the whole wait: nothing of this write was stored. Send it again.'
 
 /**
- * `body` in one transaction of the Threads database, which begins IMMEDIATE (threads-db.ts open):
- * the write lock first, waiting up to the busy timeout, so the rows `body` starts from (the cache's
- * copy, checked there against the data version, or the rows it loads) are the rows it writes over,
- * and `body` runs once. A lock another connection kept for that whole wait: nothing was read or
- * written, the write is not made again here, and the caller gets a refusal it can send again, not
- * SQLite's "database is locked".
- */
-function inWriteTransaction<T>(node: string, body: () => T): T {
-  const askedAt = performance.now()
-  try {
-    return threadsDb().transaction(body)()
-  } catch (err) {
-    if (!isSqliteBusy(err)) throw err
-    log.task.warn('org threads: a write waited for the database\'s write lock until the wait ran out; nothing was stored', {
-      node, waitedMs: Math.round(performance.now() - askedAt), code: String((err as { code?: unknown } | null)?.code ?? ''),
-    })
-    throw new ThreadError('bad_input', 503, THREADS_DB_BUSY)
-  }
-}
-
-/**
  * One node's read-modify-write: `step` gets the node's threads and returns the next ones; only what
  * changed is written, judged by each thread's text against what was loaded (a mutation that changed
  * an object in place is caught too). `step` throwing writes nothing. `step` runs once.
@@ -1112,11 +1091,31 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
   // Checked with nothing awaited before the write: a write that began after the experiment went off
   // goes to the file instead, behind the flush of what waits here.
   if (!stillOn()) return false
-  const { wrote, stored } = inWriteTransaction(node, () => {
-    const snap = current(node)
-    const stored = storedForm(node, snap, step(snap.file))
-    return { wrote: writeNode(node, snap, stored.file, stored.unchanged), stored }
-  })
+  // One transaction of the Threads database, which begins IMMEDIATE (threads-db.ts open): the write
+  // lock first, waiting up to the busy timeout, so the rows the step starts from (the cache's copy,
+  // checked there against the data version, or the rows it loads) are the rows it writes over, and
+  // the step runs once. Made here and in no helper: the blocking-call ledger and the loop budget name
+  // a transaction by the function that makes it, and this one is `mutateNow threads-sync.ts` in the
+  // server's stall records and in tests/core/loop-sqlite-budget.test.ts BASELINE.
+  const askedAt = performance.now()
+  let done: { wrote: boolean; stored: ReturnType<typeof storedForm> }
+  try {
+    done = threadsDb().transaction(() => {
+      const snap = current(node)
+      const stored = storedForm(node, snap, step(snap.file))
+      return { wrote: writeNode(node, snap, stored.file, stored.unchanged), stored }
+    })()
+  } catch (err) {
+    // A lock another connection kept for that whole wait: nothing was read or written, the write is
+    // not made again here, and the caller gets a refusal it can send again, not SQLite's "database
+    // is locked".
+    if (!isSqliteBusy(err)) throw err
+    log.task.warn('org threads: a write waited for the database\'s write lock until the wait ran out; nothing was stored', {
+      node, waitedMs: Math.round(performance.now() - askedAt), code: String((err as { code?: unknown } | null)?.code ?? ''),
+    })
+    throw new ThreadError('bad_input', 503, THREADS_DB_BUSY)
+  }
+  const { wrote, stored } = done
   if (wrote) {
     // Before the caller gets its answer, which may hold some of these objects. A write leaves every
     // thread it holds at its index (writeNode).

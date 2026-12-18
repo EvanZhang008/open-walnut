@@ -73,14 +73,18 @@ const USERS = ['src/core/org/thread-holder-find.ts', 'src/core/org/threads-backe
  * Every transaction made on the connection, by the function that makes it. Each one writes:
  *  - dropExpired: the sweep reads the ids of the threads closed past their week, then deletes them;
  *  - importAll: the one-time move of every node's file into the database;
- *  - inWriteTransaction: a node's read-modify-write (mutateNow);
+ *  - mutateNow: a node's read-modify-write. Made in mutateNow itself, in no helper: the
+ *    blocking-call ledger and the loop budget name a transaction by the function that makes it, and
+ *    the loop budget's guard holds this one as `mutateNow threads-sync.ts`
+ *    (tests/core/loop-sqlite-budget.test.ts BASELINE, a slow guard; the ledger test below asks for
+ *    the same name in the quick tier);
  *  - syncFromJson: a file changed outside replaces its node's rows, merged first with the node as
  *    read inside the transaction when changes here waited.
  */
 const WRITE_TRANSACTIONS: Record<string, string[]> = {
   'src/core/org/threads-backend.ts': ['importAll'],
   'src/core/org/threads-db.ts': ['dropExpired'],
-  'src/core/org/threads-sync.ts': ['inWriteTransaction', 'syncFromJson'],
+  'src/core/org/threads-sync.ts': ['mutateNow', 'syncFromJson'],
 }
 /**
  * Transactions on the connection that only read, each asking `.deferred` so it takes no write
@@ -277,7 +281,7 @@ describe('a write of the Threads store while another connection holds the write 
     expect(idsOf('field-b')).toEqual(['tm-0-0', 'tm-new'])
   })
 
-  it('a write that loads its node inside its transaction waits and is stored, and the wait has a name in the blocking-call ledger: a transaction made in inWriteTransaction of threads-sync.ts, off the CPU', async () => {
+  it('a write that loads its node inside its transaction waits and is stored, and the wait has a name in the blocking-call ledger: a transaction made in mutateNow of threads-sync.ts, as before, off the CPU', async () => {
     await home([node('field-a')])
     installBlockingCallTiming()
     try {
@@ -291,7 +295,9 @@ describe('a write of the Threads store while another connection holds the write 
       const calls = blockingCallsWithin(from, performance.now(), 50)?.calls ?? []
       const waited = calls.find((c) => c.kind === 'sqlite' && c.what === 'transaction')
       console.log(`[threads write lock] the ledger's entry for a write that waited ${HOLD_MS} ms for the lock: ${JSON.stringify(waited)}`)
-      expect(waited?.site ?? '').toMatch(/^inWriteTransaction threads-sync\.ts:\d+ < mutateNow threads-sync\.ts:\d+/)
+      // The name every Threads write had before the lock was taken at BEGIN, and the one the loop
+      // budget's BASELINE holds: a helper around the transaction would give the call another name.
+      expect(waited?.site ?? '').toMatch(/^mutateNow threads-sync\.ts:\d+ < dbMutateThreads threads-sync\.ts:\d+/)
       expect(waited!.maxMs).toBeGreaterThanOrEqual(HOLD_MS / 2)
       // Where the runtime gives a thread's CPU time: a wait for the lock, not work.
       if (waited!.wait) expect(waited!.wait.cpuMs).toBeLessThan(waited!.maxMs / 2)
