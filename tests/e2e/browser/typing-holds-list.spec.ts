@@ -227,8 +227,13 @@ test('a key in any text box on show draws only what that box declared, with a li
       let during: Counts = {}
       let after: Counts = {}
       let typedAsOne = false
+      let keptFocus = false
       for (let tries = 0; tries < 3 && !typedAsOne; tries++) {
-        await box.focus()
+        // Entered as a person enters it, with a press of the pointer. Focus that code takes from
+        // the task search box just after its keys is handed back to it (TodoSearchBar.tsx, the
+        // typing guard), so the keys meant for the next box went into the search box and its draws
+        // were read as that box's (the sweep's first run in a browser, 2026-12-18).
+        await box.click()
         await quiet(page)
         await oneBurst(page)
         // Two keys first: the burst begins, and the box goes from empty to holding words.
@@ -240,11 +245,14 @@ test('a key in any text box on show draws only what that box declared, with a li
         await page.waitForTimeout(60)
         during = await draws(page)
         typedAsOne = await oneBurst(page)
+        keptFocus = await box.evaluate((el) => document.activeElement === el)
         await page.waitForTimeout(AFTER_PAUSE_MS)
         after = await draws(page)
         for (let k = 0; k < 5; k++) await page.keyboard.press('Backspace')
       }
       expect(typedAsOne, `${state}, ${facts.name}: five keys typed as one burst within three tries`).toBe(true)
+      // Keys that went elsewhere say nothing about this box.
+      expect(keptFocus, `${state}, ${facts.name}: the box still has the focus after its five keys (all draws: ${JSON.stringify(during)})`).toBe(true)
       const drew = Object.fromEntries(COUNTED.filter((c) => !facts.allowed.includes(c) && (during[c] ?? 0) > 0).map((c) => [c, during[c]]))
       expect(drew, `${state}, ${facts.name}: components a key drew that the box did not declare (all draws: ${JSON.stringify(during)})`).toEqual({})
       if (!facts.allowed.includes('TodoPanel')) expect(after.TodoPanel ?? 0, `${state}, ${facts.name}: the write shows after the pause`).toBeGreaterThanOrEqual(1)
