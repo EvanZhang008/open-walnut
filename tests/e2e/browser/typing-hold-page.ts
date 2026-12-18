@@ -18,6 +18,9 @@ import { keepTaskFramesTo, PlayedRows } from './task-list-stub'
 import { census, heavyOrg, pinBesideMain, USER_PAGE, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
+import { ONE_BURST_MS } from './typing-round-judge'
+
+export { ONE_BURST_MS }
 
 export const TASKS = 1169
 export const KEY_BUDGET_MS = 50
@@ -87,6 +90,13 @@ export async function instrument(page: Page): Promise<void> {
       lastKey = e.timeStamp
     }, true)
     w.__widestKeyGap = () => { const gap = widest; widest = 0; lastKey = 0; return gap }
+    // The page's own long tasks since last asked, each in ms, as the engine reports them
+    // (Chromium; an engine with no such entry reports none, and a key's own time says it then).
+    const long: number[] = []
+    try {
+      new PerformanceObserver((list) => { for (const e of list.getEntries()) long.push(Math.round(e.duration)) }).observe({ type: 'longtask' })
+    } catch { /* no long task entries in this engine */ }
+    w.__longTasks = () => long.splice(0)
     // One frame `everyMs` after the frame that follows the one before, from the next key on, by the
     // page's own clock: the first comes after the typing began, however late the test process is,
     // and a page that cannot keep up is never handed frames faster than it draws.
@@ -198,14 +208,17 @@ function isTaskEvent(text: string): boolean {
 
 /** Keys one after another, `gapMs` apart by the runner's own timer (page.keyboard.type's delay): a stall of it is told by oneBurst. */
 export const typeKeys = (page: Page, text: string, gapMs: number): Promise<void> => page.keyboard.type(text, { delay: gapMs })
-/** Keys all closer than this are one burst to the page (its quiet gap is 1 s). */
-export const ONE_BURST_MS = 800
+/** The widest gap between two keys since the last ask, in ms, read from the page's own event times (and the count starts again). */
+export const widestKeyGap = (page: Page): Promise<number> => page.evaluate(() => (window as unknown as { __widestKeyGap: () => number }).__widestKeyGap())
 /**
- * Whether the keys since the last ask came as one burst, read from the page's own event times
- * (and the count starts again). On a loaded host a 110 ms wait of the runner can take most of a
- * second: such a round says nothing about the hold and is typed again, never judged.
+ * Whether the keys since the last ask came as one burst (closer than ONE_BURST_MS, where the
+ * page's quiet gap is 1 s). On a loaded host a 110 ms wait of the runner can take most of a
+ * second: such a stretch says nothing about the hold and is typed again, never judged. The rounds
+ * of the key budget ask who left the gap first (typing-round-judge.ts gapCause).
  */
-export const oneBurst = async (page: Page): Promise<boolean> => (await page.evaluate(() => (window as unknown as { __widestKeyGap: () => number }).__widestKeyGap())) < ONE_BURST_MS
+export const oneBurst = async (page: Page): Promise<boolean> => (await widestKeyGap(page)) < ONE_BURST_MS
+/** The page's own long tasks since the last ask, each in ms (and the list starts again). */
+export const longTasks = (page: Page): Promise<number[]> => page.evaluate(() => (window as unknown as { __longTasks: () => number[] }).__longTasks())
 
 /** A task row's title, in the list's rows and in its pinned cards (web/src/components/tasks/TodoPanel.tsx). */
 export const ROW_TITLE = '.todo-item-title, .todo-pinned-title'

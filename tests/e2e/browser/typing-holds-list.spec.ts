@@ -16,14 +16,17 @@
  *  write drew both at least once inside the typing.
  *
  *  Time (the key budget: 50 ms from a key to its frame). Rounds of the same typing alternate with
- *  no writes and with a write about every 0.7 s. In every round the machine was quiet in
- *  (cpu-reference.ts machineQuiet, asked for the round's own seconds), with writes or without, no
- *  key is over the budget as it holds on this machine: 50 ms where the reference draw takes what
- *  it takes on a fast desktop core, more in proportion on a slower machine, never less
- *  (cpu-reference.ts longTaskBudget; the reference is drawn before each round, as a host's load
- *  moves). Every round's times are printed, quiet or not. With no quiet round of each kind the
- *  test says NO CONCLUSION and is skipped, never passed: a time on a loaded machine says nothing
- *  either way. A draws rule that failed stays a failure.
+ *  no writes and with a write about every 0.7 s. In every round whose times are judged, with
+ *  writes or without, no key is over the budget as it holds on this machine: 50 ms where the
+ *  reference draw takes what it takes on a fast desktop core, more in proportion on a slower
+ *  machine, never less (cpu-reference.ts longTaskBudget). A round's times are judged when the
+ *  machine had a core to spare (cpu-reference.ts machineQuiet) from before its reference draw to
+ *  its last key, and that draw is at most MAX_BUDGET_SCALE times a fast core's (so a budget of
+ *  150 ms at most; typing-round-judge.ts). The reference is drawn anew for each round, inside
+ *  the stretch the machine is judged over, as a host's load moves. Every round's times are
+ *  printed, judged or not. With no judged round of each kind the test says NO CONCLUSION and is
+ *  skipped, never passed: a time on a loaded or a much slower machine says nothing either way. A
+ *  draws rule that failed stays a failure.
  *
  *  A key with no time fails its round on any machine: every key typed has the frame after it.
  *
@@ -34,9 +37,19 @@
  *  A round says nothing, and is typed again, when the runner stalled between two keys (the page
  *  saw two bursts), or when something the spec did not send reached the page's task list (a task
  *  event, or a list read; typing-hold-page.ts keeps both out): a round with no writes has none.
+ *  A gap between two keys is the runner's only when no key waited across it: the runner sends a
+ *  key once the page has handled the one before, so a page that holds its main thread makes the
+ *  same gap, and then the round is judged, and red for the key that waited (typing-round-judge.ts
+ *  gapCause, roundUse; on a machine whose times are not judged the two cannot be told apart, and
+ *  the round is typed again). A round typed again prints what it read first: its draws, its
+ *  keys' times, the gap and the page's longest task. At most four rounds are typed again.
  *
- *  Old against new: run this spec on a worktree of the commit before the hold in turns with this
- *  one (walnut-dev new <name> --at <commit>, the spec copied in). There the draws rule is red.
+ *  No try again: a failure of this spec is a failure of the run (the config's retries are off
+ *  here), since its draws rule is a count that is the same on any machine.
+ *
+ *  Old against new: the config builds this tree's front end itself. For the build of another
+ *  commit, name it before the config loads: PW_BUILT_SPA=1 WALNUT_WEB_STATIC_DIR=<a copy of that
+ *  commit's dist/web/static>. On the build before the hold the draws rule is red.
  *
  * Each key's time is from the key's own event time to the task after the frame that follows it,
  * read inside the page, so the test process and its pipe are not in it.
@@ -46,13 +59,17 @@ import { test, expect } from '@playwright/test'
 import { draftComposer, REAL_PANEL } from './draft-helpers'
 import { serveProductionBundle } from './production-bundle'
 import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget, machineQuiet } from './cpu-reference'
+import { servedBuildDir } from './test-spa'
 import {
-  AFTER_PAUSE_MS, COUNTED, HOME_SHOWN, KEY_BUDGET_MS, KEY_GAP_MS, LETTERS, NEW_TASK, ONE_BURST_MS, WRITE_GAP_MS,
-  ROW_TITLE, boxState, deliver, draws, keySummary, keyTimes, oneBurst, only, openHeavyHome, ownRowOnScreen, quiet, statusWrite, typeKeys, type Counts, type KeySummary,
+  AFTER_PAUSE_MS, COUNTED, HOME_SHOWN, KEY_BUDGET_MS, KEY_GAP_MS, LETTERS, NEW_TASK, WRITE_GAP_MS,
+  ROW_TITLE, boxState, deliver, draws, keySummary, keyTimes, longTasks, oneBurst, only, openHeavyHome, ownRowOnScreen, quiet, statusWrite, typeKeys, widestKeyGap, type Counts, type KeySummary,
 } from './typing-hold-page'
+import { MAX_BUDGET_SCALE, gapCause, roundUse, timeIsJudged, type GapCause } from './typing-round-judge'
 
 test.use({ viewport: { width: 1312, height: 790 } })
-test.describe.configure({ mode: 'default' })
+// No try again (review r3 R3-I3c): the config tries a failed test twice more in CI, and a draws
+// rule that fails one run in three would end as flaky, not failed.
+test.describe.configure({ mode: 'default', retries: 0 })
 test.setTimeout(900_000)
 // The build he runs, before anything else of a test: the development build draws every body twice,
 // and a count or a time read there is React's debugging, not the page's.
@@ -71,11 +88,17 @@ const DECLARED: Array<{ is: string; draws: string[]; why: string }> = [
 interface Round extends KeySummary {
   /** Task writes the spec sent inside the typing. */
   writes: number
-  /** The reference draw before the round, and the key budget as it holds here by it, both in ms. */
+  /** The round's reference draw, and the key budget as it holds here by it, both in ms. */
   reference: number
   budget: number
-  /** Whether the machine had a core to spare over the round's typing. */
+  /** Whether the machine had a core to spare from before the reference draw to the last key. */
   quiet: boolean
+  /** Whether the round's times are judged: quiet, and the reference within MAX_BUDGET_SCALE of a fast core's. */
+  timeJudged: boolean
+  /** The widest gap between two keys, the page's longest task, both in ms, and who left a gap of a burst's length. */
+  gap: number
+  longestTask: number
+  gapCause: GapCause
   during: Counts
   after: Counts
 }
@@ -90,49 +113,62 @@ test('keys typed while the server writes the task list draw neither Home nor the
   const line = Array.from({ length: 90 }, (_, i) => LETTERS[(i * 7) % LETTERS.length]!).join('')
   let n = 0
   const rounds: Round[] = []
-  // PW_BUNDLE_DIR serves another build (production-bundle.ts), named here by its folder: the one
-  // before the hold, for a pair.
-  const build = process.env.PW_BUNDLE_DIR ? path.basename(path.resolve(process.env.PW_BUNDLE_DIR)) : 'this-build'
+  // The build the page is served: this tree's own, or another one the caller named before the
+  // config loaded (WALNUT_WEB_STATIC_DIR, test-spa.ts), told here by its folder: the one before
+  // the hold, for a pair.
+  const build = servedBuildDir() ? 'this-tree' : path.basename(path.resolve(process.env.WALNUT_WEB_STATIC_DIR ?? 'the-dev-server'))
   const plan = [false, true, true, false, false, true]
   let typedAgain = 0
   for (let at = 0; at < plan.length; at++) {
     const withWrites = plan[at]!
     await box.click()
     await box.fill('')
-    const reference = await isolatedReferenceWallMs(page)
-    const budget = longTaskBudget(KEY_BUDGET_MS, reference, fastCore)
     await quiet(page)
     await keyTimes(page)
-    await oneBurst(page)
+    await widestKeyGap(page)
     home.arrived()
     if (withWrites) {
       const frames = Array.from({ length: 30 }, () => statusWrite(home.tasks, n++))
       await page.evaluate(([f, every]) => (window as unknown as { __writesFromNextKey: (f: unknown[], ms: number) => void }).__writesFromNextKey(f, every), [frames, WRITE_GAP_MS] as const)
     }
-    // The machine is judged over the typing alone: from here to the last key.
+    // The machine is judged over the reference draw and the typing together: from here to the
+    // last key. Drawn before this stretch began, a reference read on a host busy for that second
+    // alone doubled the budget of a round that then counted as quiet (review r3 R3-I3b).
     machineQuiet()
+    const reference = await isolatedReferenceWallMs(page)
+    const budget = longTaskBudget(KEY_BUDGET_MS, reference, fastCore)
+    // The reference draw is three long tasks of the spec's own: not the typing's.
+    await longTasks(page)
     await typeKeys(page, line, KEY_GAP_MS)
     const calm = machineQuiet()
+    const timeJudged = timeIsJudged(calm, reference, fastCore)
     // The last key's frame, still inside the typing.
     await page.waitForTimeout(60)
     const during = await draws(page)
     const writes = withWrites ? await page.evaluate(() => (window as unknown as { __writesStop: () => number }).__writesStop()) : 0
-    const typedAsOne = await oneBurst(page)
+    const gap = Math.round(await widestKeyGap(page))
+    const longestTask = Math.max(0, ...await longTasks(page))
     const arrived = home.arrived()
     await page.waitForTimeout(AFTER_PAUSE_MS)
     const after = await draws(page)
     const times = await keyTimes(page)
-    const notMeant = arrived.taskFrames > writes || arrived.listReads > 0
-    if (!typedAsOne || notMeant) {
-      // Not the round this meant to type: it is typed again, never judged.
-      console.log(`TYPING-HOLD round typed again ${browserName}: ${typedAsOne ? '' : `the runner left a gap of ${ONE_BURST_MS} ms or more between two keys; `}${notMeant ? `the page's task list took what the spec did not send (${JSON.stringify({ ...arrived, writes })})` : ''}`)
-      expect(++typedAgain, 'rounds that had to be typed again').toBeLessThanOrEqual(4)
+    const keys = keySummary(times, budget)
+    const cause = gapCause({ widestGapMs: gap, worstKeyMs: keys.max, longestTaskMs: longestTask, keyGapMs: KEY_GAP_MS })
+    const round: Round = { writes, ...keys, reference, budget, quiet: calm, timeJudged, gap, longestTask, gapCause: cause, during: only(during, ['MainPage', 'TodoPanel', 'TaskRowBody', 'SessionPanelBody']), after: only(after, ['MainPage', 'TodoPanel']) }
+    const use = roundUse({ cause, timeJudged, notMeant: arrived.taskFrames > writes || arrived.listReads > 0 })
+    if (!use.judge) {
+      // Not the round this meant to type: it is typed again, never judged. What it read is printed
+      // first (it was thrown away, and a page that stalled its own typing left no trace: R3-I3a).
+      console.log(`TYPING-HOLD round typed again ${browserName} ${build}: ${use.why}. It read ${JSON.stringify({ ...round, arrived })}`)
+      expect(++typedAgain, `rounds that had to be typed again (the last one: ${use.why})`).toBeLessThanOrEqual(4)
       at--
       continue
     }
-    const round: Round = { writes, ...keySummary(times, budget), reference, budget, quiet: calm, during: only(during, ['MainPage', 'TodoPanel', 'TaskRowBody', 'SessionPanelBody']), after: only(after, ['MainPage', 'TodoPanel']) }
     rounds.push(round)
     console.log(`TYPING-HOLD round ${browserName} ${build} ${JSON.stringify(round)}`)
+    // A gap the page itself made, on a machine whose times are judged: the page's fault, said in
+    // so many words. The round is judged like any other below (its draws, and its slow key).
+    expect.soft(cause, `the page held a key for ${round.max} ms and left ${gap} ms between two keys (its longest task: ${longestTask} ms), with the machine quiet: its own typing stalled it. Draws inside the typing: ${JSON.stringify(during)}`).not.toBe('page')
     expect((await boxState(page, sel)).value, 'every key typed is in the box').toBe(line)
     expect({ keys: round.keys, missing: round.missing }, 'every key typed has a time: its frame came').toEqual({ keys: line.length, missing: 0 })
     // Soft: on a build without the hold every round still runs and prints what it drew.
@@ -143,16 +179,17 @@ test('keys typed while the server writes the task list draw neither Home nor the
     }
   }
   await box.fill('')
-  // The key budget, judged round by round where the machine was quiet.
-  const quietRounds = rounds.filter((r) => r.quiet)
-  for (const r of quietRounds) {
+  // The key budget, judged round by round where the round's times are judged (typing-round-judge.ts).
+  const judgedRounds = rounds.filter((r) => r.timeJudged)
+  for (const r of judgedRounds) {
     expect.soft(r.overHere, `keys over the ${KEY_BUDGET_MS} ms key budget as it holds here (${r.budget} ms, the reference draw ${r.reference} ms), ${r.writes} write(s): ${JSON.stringify(r)}`).toBe(0)
   }
-  const judged = { withWrites: quietRounds.filter((r) => r.writes > 0).length, withNone: quietRounds.filter((r) => r.writes === 0).length }
+  const judged = { withWrites: judgedRounds.filter((r) => r.writes > 0).length, withNone: judgedRounds.filter((r) => r.writes === 0).length }
+  const notJudged = { busy: rounds.filter((r) => !r.quiet).length, slowerThanTheScale: rounds.filter((r) => r.quiet && !r.timeJudged).length }
   const concluded = judged.withWrites > 0 && judged.withNone > 0
-  console.log(`TYPING-HOLD verdict ${browserName} ${build} ${JSON.stringify({ judged, concluded, failed: test.info().errors.length > 0 })}`)
+  console.log(`TYPING-HOLD verdict ${browserName} ${build} ${JSON.stringify({ judged, notJudged, concluded, failed: test.info().errors.length > 0 })}`)
   // No conclusion about the time is not a pass. A rule that failed above stays a failure.
-  test.skip(test.info().errors.length === 0 && !concluded, `NO CONCLUSION on the key budget: the machine was busy through the rounds (quiet rounds with writes ${judged.withWrites}, with none ${judged.withNone}); the draws rule held`)
+  test.skip(test.info().errors.length === 0 && !concluded, `NO CONCLUSION on the key budget: rounds whose times are judged, with writes ${judged.withWrites}, with none ${judged.withNone}; not judged, ${notJudged.busy} on a busy machine and ${notJudged.slowerThanTheScale} with a reference draw over ${MAX_BUDGET_SCALE} times a fast core's. The draws rule held`)
 })
 
 test('a key in any text box on show draws only what that box declared, with a list write waiting', async ({ page }) => {
