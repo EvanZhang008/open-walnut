@@ -15,11 +15,22 @@
  * with Home hidden behind it. Each first shows that Working glyphs are there to animate (a pulse in
  * the panel, in Home's hidden list), so the rule is judged with members present, never on an empty
  * page. Both engines (the Mac app is WebKit: PW_WEBKIT=1 ... --project webkit).
+ *
+ * And a held animation stays the style's own. 2026-12-18, read in Chromium on the four working
+ * chats: the hold paused and played each animation by script, and one so touched was no longer ended
+ * when its rule stopped applying. A chat that stopped after Home had been away kept its glyph's
+ * animation, running, on a button whose class asked for none; when it worked again the button
+ * carried two. So, read in the page after every step: each CSS animation is one its element's style
+ * asks for, no element carries the same one twice, a stopped chat's glyph carries none and stands
+ * still, a working chat's carries one. One fixed case (a stop before Home was ever away, a stop
+ * after, a start), and a seeded random walk over the task panel's key, Settings and back, a chat
+ * full screen, and sessions that stop and start (PW_MOTION_WALK_SEEDS, PW_MOTION_WALK_STEPS).
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerPanelCount, REAL_PANEL, seedColumns } from './draft-helpers'
+import { openWorkingHome, WORKING_COLUMNS } from './heavy-working-home'
 import { keepTaskFramesTo } from './task-list-stub'
 import { heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
@@ -175,3 +186,208 @@ test('no animation without end runs in Home while it is hidden behind /org', asy
   await playingIn(page, '.main-page-wrapper:not(.main-page-wrapper-hidden) .main-page-todo')
   await noHiddenRunning(page, 'Home again')
 })
+
+/** Lets a case play a pushed event on the page's own socket, as the server pushes a session's status. */
+async function playableSocket(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const Native = window.WebSocket
+    window.WebSocket = class extends Native {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        ;(window as unknown as { __playFrame?: (name: string, data: unknown) => void }).__playFrame = (name, data) => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name, seq: 1, data }) }))
+      }
+    } as typeof WebSocket
+  })
+}
+
+/**
+ * Each working session's status as the server holds it; the answer pushes its next revision: the
+ * session runs a turn, or stopped (the glyph in a chat's head reads the session's live status first).
+ */
+async function sessionSwitch(page: Page): Promise<(sid: string, on: boolean) => Promise<void>> {
+  const statuses = await page.evaluate(async (ids) => (await (await fetch(`/api/sessions/status?ids=${encodeURIComponent(ids.join(','))}`)).json()).statuses as Record<string, Record<string, unknown>>, [...WORKING_COLUMNS])
+  for (const sid of WORKING_COLUMNS) expect(statuses[sid], `the server's status of ${sid}`).toBeTruthy()
+  let revision = Math.max(...WORKING_COLUMNS.map((sid) => Number(statuses[sid]!.statusRevision) || 0)) + 100
+  return async (sid, on) => {
+    revision += 1
+    await page.evaluate(({ sid, status }) => (window as unknown as { __playFrame: (name: string, data: unknown) => void }).__playFrame('session:status-changed', { sessionId: sid, status }), {
+      sid, status: { ...statuses[sid]!, process_status: on ? 'running' : 'stopped', statusRevision: revision, statusUpdatedAt: new Date().toISOString() },
+    })
+  }
+}
+
+const GLYPH = '.task-quick-phase-btn'
+const glyphIn = (sid: string) => `.session-panel[data-session-id="${sid}"] ${GLYPH}`
+
+interface Glyph { cls: string; animations: string[]; opacity: number[] }
+/** The status glyph in a chat's head: its class, the CSS animations on it (a transition is not one), and its opacity read four times over 0.9 s (one that breathes moves). */
+const glyphOf = (page: Page, sid: string) => page.evaluate(async (sel): Promise<Glyph | null> => {
+  const el = document.querySelector(sel)
+  if (!el) return null
+  const opacity: number[] = []
+  for (let i = 0; i < 4; i++) {
+    opacity.push(Number(Number(getComputedStyle(el).opacity).toFixed(3)))
+    if (i < 3) await new Promise((r) => setTimeout(r, 300))
+  }
+  return { cls: el.className, animations: el.getAnimations().filter((a) => !!(a as CSSAnimation).animationName).map((a) => `${(a as CSSAnimation).animationName} ${a.playState}`), opacity }
+}, glyphIn(sid))
+
+/** How many CSS animations each chat's glyph carries. */
+const glyphAnimations = (page: Page) => page.evaluate(({ sids, GLYPH }) => Object.fromEntries(sids.map((sid) => {
+  const el = document.querySelector(`.session-panel[data-session-id="${sid}"] ${GLYPH}`)
+  return [sid, el ? el.getAnimations().filter((a) => !!(a as CSSAnimation).animationName).length : -1]
+})), { sids: [...WORKING_COLUMNS], GLYPH })
+
+/** The CSS animations on the page that their element's style does not ask for, and the ones an element carries twice. */
+const strayAnimations = (page: Page) => page.evaluate(() => {
+  const desc = (e: Element) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}.${String(e.className).split(' ').filter(Boolean).slice(0, 3).join('.')}`
+  const stray: string[] = []
+  const twice: string[] = []
+  const counts = new Map<Element, Map<string, number>>()
+  for (const a of document.getAnimations()) {
+    const name = (a as CSSAnimation).animationName
+    const effect = a.effect as KeyframeEffect | null
+    const t = effect?.target
+    if (!name || !t) continue
+    const pseudo = effect.pseudoElement ?? ''
+    const what = `${name} (${a.playState}) on ${desc(t)}${pseudo}`
+    if (!getComputedStyle(t, pseudo || null).animationName.split(',').map((n) => n.trim()).includes(name)) stray.push(what)
+    const per = counts.get(t) ?? counts.set(t, new Map()).get(t)!
+    const n = (per.get(`${pseudo}|${name}`) ?? 0) + 1
+    per.set(`${pseudo}|${name}`, n)
+    if (n === 2) twice.push(what)
+  }
+  return { stray, twice }
+})
+
+const HOME_AWAY = '.main-page-wrapper-hidden'
+const still = (g: Glyph | null): boolean => !!g && new Set(g.opacity).size === 1
+
+test('an endless animation ends with its rule after Home was away: a chat that stops keeps a still glyph with no animation, and one that works again has one', async ({ page }) => {
+  await playableSocket(page)
+  await serveProductionBundle(page)
+  await openWorkingHome(page)
+  const turn = await sessionSwitch(page)
+  const [first, second] = WORKING_COLUMNS
+  const running = (sid: string) => page.evaluate((sel) => !!document.querySelector(sel)?.classList.contains('task-circle-running'), glyphIn(sid))
+  await membersIn(page, REAL_PANEL)
+  await noHiddenRunning(page, 'Home, four chats working')
+  const start = await glyphOf(page, second)
+  // The control: a chat that stops before Home was ever away (nothing held its glyph yet).
+  await turn(first, false)
+  await expect.poll(() => running(first), { message: `${first} stopped: its glyph is no longer a Working one` }).toBe(false)
+  const neverAway = await glyphOf(page, first)
+  // Home goes away and comes back: every glyph in it was held, and let go.
+  await page.evaluate(() => document.querySelector<HTMLElement>('.sidebar a[href^="/settings"]')?.click())
+  await expect(page.locator(HOME_AWAY)).toHaveCount(1, { timeout: 30_000 })
+  await noHiddenRunning(page, 'Settings, Home hidden behind it')
+  const away = (await infiniteAnimations(page)).filter((a) => a.state === 'paused').length
+  await page.evaluate(() => document.querySelector<HTMLElement>('.sidebar a[href="/"]')?.click())
+  await expect(page.locator(HOME_AWAY)).toHaveCount(0, { timeout: 30_000 })
+  await playingIn(page, REAL_PANEL)
+  await noHiddenRunning(page, 'Home again')
+  // A chat stops after that, and works again.
+  await turn(second, false)
+  await expect.poll(() => running(second), { message: `${second} stopped: its glyph is no longer a Working one` }).toBe(false)
+  const afterAway = await glyphOf(page, second)
+  const pageStopped = await strayAnimations(page)
+  await turn(second, true)
+  await expect.poll(() => running(second), { message: `${second} works again: its glyph is a Working one` }).toBe(true)
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+  const again = await glyphOf(page, second)
+  const pageAgain = await strayAnimations(page)
+  console.log(`HIDDEN-MOTION-LEFTOVER ${JSON.stringify({ start, neverAway, heldWhileAway: away, afterAway, pageStopped, again, pageAgain })}`)
+
+  expect(start?.animations, 'a working chat\'s glyph: one animation').toEqual(['task-working-pulse running'])
+  expect(still(start), `a working chat's glyph breathes (its opacity over 0.9 s: ${start?.opacity})`).toBe(false)
+  expect(away, 'endless animations held while Home was away (the case has members)').toBeGreaterThan(0)
+  expect(neverAway?.animations, 'the chat that stopped before Home was away: the animations on its glyph').toEqual([])
+  expect(afterAway?.animations, 'the chat that stopped after Home was away: the animations on its glyph').toEqual([])
+  expect(still(afterAway), `the chat that stopped after Home was away: its glyph stands still (its opacity over 0.9 s: ${afterAway?.opacity})`).toBe(true)
+  expect(pageStopped, 'after the stop: animations no style asks for, and animations an element carries twice').toEqual({ stray: [], twice: [] })
+  expect(again?.animations, 'the chat that works again: the animations on its glyph').toEqual(['task-working-pulse running'])
+  expect(pageAgain, 'after the start: animations no style asks for, and animations an element carries twice').toEqual({ stray: [], twice: [] })
+})
+
+/** mulberry32: the same numbers for the same seed, everywhere. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const WALK_SEEDS = (process.env.PW_MOTION_WALK_SEEDS ?? '20261218').split(',').map(Number)
+const WALK_STEPS = Number(process.env.PW_MOTION_WALK_STEPS ?? 24)
+/** A chat panel that is full screen, its page on show or away. */
+const ANY_SHEET = '.session-panel.open-walnut-fullscreen'
+
+for (const seed of WALK_SEEDS) {
+  test(`random use, seed ${seed}, ${WALK_STEPS} steps: after every step no endless animation runs in a hidden box, none on show is stopped, none outlives its rule, and each chat's glyph carries one while it works and none once it stopped`, async ({ page }) => {
+    test.setTimeout(300_000 + WALK_STEPS * 30_000)
+    await playableSocket(page)
+    await serveProductionBundle(page)
+    await openWorkingHome(page)
+    const turn = await sessionSwitch(page)
+    const working = new Map<string, boolean>(WORKING_COLUMNS.map((sid) => [sid, true]))
+    const r = seeded(seed)
+    /** The most held at once, the steps that left Home away with motion held, and the stops and starts. */
+    const seen = { held: 0, away: 0, stops: 0, starts: 0 }
+    const has = (selector: string) => page.evaluate((sel) => !!document.querySelector(sel), selector)
+    /** A press made inside the page, with no pointer: what covers the key (a full-screen chat) does not matter. */
+    const press = (selector: string, nth = 0) => page.evaluate(({ selector, nth }) => { const el = document.querySelectorAll<HTMLElement>(selector)[nth]; el?.click(); return !!el }, { selector, nth })
+    /** What a step can be, by weight. Each takes one number of the sequence, so a seed is the same walk whatever the page did. */
+    const KINDS: Array<[number, (a: number) => Promise<string>]> = [
+      [3, async () => ((await press('.app-task-panel-toggle')) ? 'the task panel\'s key is pressed' : 'no task panel key on this page')],
+      [3, async () => {
+        if (await has(HOME_AWAY)) return (await press('.sidebar a[href="/"]')) ? 'Home comes back' : 'no Home link'
+        return (await press('.sidebar a[href^="/settings"]')) ? 'he goes to Settings' : 'no Settings link'
+      }],
+      [2, async (a) => {
+        if (await has(ANY_SHEET)) return (await press(`${ANY_SHEET} .session-panel-expand`)) ? 'the full-screen chat closes' : 'no key to close the chat'
+        const i = Math.floor(a * WORKING_COLUMNS.length)
+        await press(`${REAL_PANEL} .session-panel-expand`, i)
+        return `chat ${i} goes full screen`
+      }],
+      [4, async (a) => {
+        const sid = WORKING_COLUMNS[Math.floor(a * WORKING_COLUMNS.length)]!
+        const on = !working.get(sid)
+        working.set(sid, on)
+        seen[on ? 'starts' : 'stops']++
+        await turn(sid, on)
+        return `${sid} ${on ? 'works again' : 'stops working'}`
+      }],
+    ]
+    const total = KINDS.reduce((sum, [weight]) => sum + weight, 0)
+    const expected = () => Object.fromEntries(WORKING_COLUMNS.map((sid) => [sid, working.get(sid) ? 1 : 0]))
+
+    await noHiddenRunning(page, `seed ${seed}, before the first step`)
+    const trail: string[] = []
+    for (let step = 1; step <= WALK_STEPS; step++) {
+      let x = r() * total
+      const [, run] = KINDS.find(([weight]) => (x -= weight) < 0) ?? KINDS[0]!
+      const did = await run(r())
+      trail.push(`${step} ${did}`)
+      const where = `seed ${seed}, step ${step} (${did}); before it: ${trail.slice(-6, -1).join(' | ')}`
+      // A stop or a start reaches the glyph in a draw of its own: until it stands as it must, then the rules.
+      await expect.poll(() => glyphAnimations(page), { timeout: 15_000, message: `${where}: how many animations each chat's glyph carries (1 while it works, 0 once it stopped)` }).toEqual(expected())
+      await noHiddenRunning(page, where)
+      expect(await strayAnimations(page), `${where}: animations no style asks for, and animations an element carries twice`).toEqual({ stray: [], twice: [] })
+      const held = (await infiniteAnimations(page)).filter((a) => a.state === 'paused').length
+      seen.held = Math.max(seen.held, held)
+      if (held > 0 && await has(HOME_AWAY)) seen.away++
+    }
+    console.log(`HIDDEN-MOTION-WALK ${JSON.stringify({ seed, steps: WALK_STEPS, ...seen, trail })}`)
+    // Not green by a walk that hid nothing: motion was held on the way, and sessions stopped and started.
+    expect(seen.held, 'the most endless animations held at once').toBeGreaterThan(0)
+    if (WALK_STEPS >= 24) {
+      expect(seen.away, 'steps that left Home away with motion held').toBeGreaterThan(0)
+      expect(seen.stops, 'sessions that stopped').toBeGreaterThan(0)
+      expect(seen.starts, 'sessions that worked again').toBeGreaterThan(0)
+    }
+  })
+}

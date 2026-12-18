@@ -1,0 +1,20 @@
+/* An element whose motion nobody can see carries this mark while it is hidden: utils/hidden-motion.ts
+   sets it on each element that has an endless animation inside a hidden box (Home behind another
+   page, the collapsed task panel). Every animation of the element, and of its ::before and ::after,
+   stands still until the mark comes off, then plays on from where it stood.
+
+   The style holds it, not a script. An animation that script paused or played is not ended by the
+   engine when its rule stops applying (2026-12-18, read in Chromium: a chat that stopped kept its
+   glyph's animation running); one paused here is the style's own and ends with its rule.
+
+   !important: the `animation` shorthand of the rule that starts an animation also sets its play
+   state to running, at whatever weight that rule has.
+
+   Guards: tests/web/hidden-motion.test.ts (the mark's name here and in the module, and every endless
+   animation of the stylesheets sits on an element or its ::before or ::after, where this rule
+   reaches it), tests/e2e/browser/hidden-animations.spec.ts. */
+[data-motion-held],
+[data-motion-held]::before,
+[data-motion-held]::after {
+  animation-play-state: paused !important;
+}
