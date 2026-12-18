@@ -73,6 +73,9 @@ export function meaningInput(pool: readonly RepeatSide[], taskId: string, marker
   return `${MEANING_RULES}\n\n${marker} cards\n${rows.join('\n')}\n${marker} end`;
 }
 
+/** Whether an answer says, on a line of its own, the one word the prompt asks for when no card repeats another. Pure. */
+export const saysNone = (answer: string): boolean => /^[\s*_`"']*NONE[\s*_`"'.!]*$/im.test(answer);
+
 /** The groups of an answer, each its card numbers (0-based) and reason; a group of one, or past MEANING_GROUP_MAX, is left out. Pure. */
 export function readGroups(answer: string, n: number): Array<{ members: number[]; reason: string }> {
   const out: Array<{ members: number[]; reason: string }> = [];
@@ -131,9 +134,11 @@ export async function proposeByMeaning(taskId: string, tree: readonly TreeThread
   if (prev?.sig === sig || !canCall) return kept;
   const marker = newMarker();
   const r = await auditRead('propose', { system: MEANING_SYSTEM, input: meaningInput(pool, taskId, marker), taskId, maxTokens: MEANING_READ_TOKENS });
-  // No answer, or one with no words at all (the model stopped while still thinking): the stored proposal
-  // stands and the next pass asks again. Stored as read, it said "no card repeats another" until a card changed.
-  if (r.text === null || !r.text.trim()) return { ...kept, called: r.called, ms: r.ms };
-  const pairs = groupPairs(readGroups(r.text, pool.length), pool, taskId);
+  // No answer: the stored proposal stands and the next pass asks again. So does an answer that names no
+  // group and does not say NONE (no words at all: the model stopped while still thinking; a sentence cut
+  // short; prose): stored as read, it said "no card repeats another" until a card changed.
+  const groups = r.text === null ? null : readGroups(r.text, pool.length);
+  if (!groups || (!groups.length && !saysNone(r.text ?? ''))) return { ...kept, called: r.called, ms: r.ms };
+  const pairs = groupPairs(groups, pool, taskId);
   return { pairs, proposal: { sig, at: new Date(now).toISOString(), pairs }, called: r.called, ms: r.ms };
 }

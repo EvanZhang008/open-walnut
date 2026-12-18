@@ -44,7 +44,8 @@ export const THREAD_AUDIT_SOURCE = 'thread-audit';
 const DIRECT_MS = 30_000;
 
 export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'matter' | 'file' | 'group' | 'compact' | 'bench' | 'organize-close' | 'organize-merge';
-type Seam = (input: string) => Promise<string>;
+/** `call`: what the read asked of the model beside its words (a test reads it to see the read's own cap went out). */
+type Seam = (input: string, call?: { maxTokens?: number }) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
 
 /** Test seam: one read's answer, or null to clear it. */
@@ -94,8 +95,8 @@ export async function auditRead(read: AuditRead, c: { system: string; input: str
   const started = Date.now();
   let timer: AwakeTimer | undefined;
   try {
-    const call = seam ? seam(c.input) : (async () => (await callFastModel({
-      system: c.system, input: c.input, source: c.source ?? THREAD_AUDIT_SOURCE, read, taskId: c.taskId, directMs: c.directMs ?? DIRECT_MS, maxTokens: c.maxTokens ?? 2048,
+    const call = seam ? seam(c.input, { ...(c.maxTokens ? { maxTokens: c.maxTokens } : {}) }) : (async () => (await callFastModel({
+      system: c.system, input: c.input, source: c.source ?? THREAD_AUDIT_SOURCE, read, taskId: c.taskId, directMs: c.directMs ?? DIRECT_MS, ...(c.maxTokens ? { maxTokens: c.maxTokens } : {}),
       ...(c.capMs ? { capMs: c.capMs } : {}),
     })).text)();
     // A read a write waits on gives up at its cap (or its caller's deadline) on every channel, a test's seam included.

@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  MEANING_CARDS_MAX, MEANING_GROUP_MAX, MEANING_PAIRS_MAX, MEANING_READ_TOKENS, groupPairs, meaningInput, meaningPool, poolSig, proposeByMeaning, readGroups,
+  MEANING_CARDS_MAX, MEANING_GROUP_MAX, MEANING_PAIRS_MAX, MEANING_READ_TOKENS, groupPairs, saysNone, meaningInput, meaningPool, poolSig, proposeByMeaning, readGroups,
 } from '../../../src/core/org/thread-audit-meaning.js'
 import { pairKey, repeatCandidates } from '../../../src/core/org/thread-audit-rules.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
@@ -161,8 +161,30 @@ describe('when it calls', () => {
     expect(n).toBe(3)
   })
 
-  it('the read has room for the model to think over a full pool', () => {
+  it('words that name no group and do not say NONE are no answer either: a sentence cut short, prose', async () => {
+    const prev = { sig: 'older', at: at(H), pairs: [['th-a1', 'th-a2']] as Array<[string, string]> }
+    for (const words of ['Looking at the cards, cards 1 and', 'None of these stand out, though the pump cards are close.', 'The two cards are about one pump.']) {
+      setAuditReadOverride('propose', async () => words)
+      const r = await proposeByMeaning(NODE, cards(), prev, NOW, true)
+      expect(r, words).toMatchObject({ called: true, pairs: prev.pairs })
+      expect(r.proposal, words).toBeUndefined()
+    }
+    // NONE on a line of its own, however the model dresses it, is the answer; so is a group after some prose.
+    for (const words of ['NONE', 'none.', '**NONE**', 'I compared them all.\nNONE']) {
+      expect(saysNone(words), words).toBe(true)
+      setAuditReadOverride('propose', async () => words)
+      expect((await proposeByMeaning(NODE, cards(), prev, NOW, true)).proposal?.pairs, words).toEqual([])
+    }
+    setAuditReadOverride('propose', async () => 'Two of them match.\nGROUP 1, 2: one pump')
+    expect((await proposeByMeaning(NODE, cards(), prev, NOW, true)).proposal?.pairs).toEqual([['th-a1', 'th-a2']])
+  })
+
+  it('the read asks for room to think over a full pool: its own cap goes out with the call', async () => {
     expect(MEANING_READ_TOKENS).toBeGreaterThanOrEqual(6000)
+    const asked: Array<number | undefined> = []
+    setAuditReadOverride('propose', async (_input, call) => { asked.push(call?.maxTokens); return 'NONE' })
+    await proposeByMeaning(NODE, cards(), undefined, NOW, true)
+    expect(asked).toEqual([MEANING_READ_TOKENS])
   })
 
   it('without a seam a test run makes no call', async () => {
