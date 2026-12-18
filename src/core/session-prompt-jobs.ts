@@ -60,7 +60,7 @@ export async function runPromptPass(
   for (;;) {
     if (only?.length === 0 || epoch !== passEpoch) break;
     const b0 = performance.now();
-    const b = await runLockedSessionRowJob((h) => {
+    const b = await runLockedSessionRowJob('prompt-jobs.pass-batch', (h) => {
       const done = batch(h, cursor, rows, budget);
       opts.inBatch?.(h, done);
       return done;
@@ -89,7 +89,7 @@ export async function runPromptPass(
   }
   out.swept = kind === 'strip' && leader ? await sweepOrphanPrompts() : 0;
   if (epoch !== passEpoch) return out;
-  await runLockedSessionRowJob((h) => {
+  await runLockedSessionRowJob('prompt-jobs.pass-marker', (h) => {
     if (leader) setPromptSplitMarker(h, kind === 'strip');
     return { ids: [] as string[] };
   });
@@ -125,7 +125,7 @@ async function sweepOrphanPrompts(): Promise<number> {
     if (i > 0) await new Promise<void>((resolve) => setImmediate(resolve));
     if (epoch !== passEpoch) break;
     const part = sids.slice(i, i + PROMPT_SWEEP_BATCH);
-    swept += (await runLockedSessionRowJob((h) => ({ ids: [] as string[], swept: sweepSessionPromptsOf(h, part) }))).swept;
+    swept += (await runLockedSessionRowJob('prompt-jobs.sweep-orphans', (h) => ({ ids: [] as string[], swept: sweepSessionPromptsOf(h, part) }))).swept;
   }
   return swept;
 }
@@ -179,7 +179,7 @@ export async function runPromptJob(opts: {
   if (epoch !== passEpoch) return closed;
   let handle: import('../lib/sqlite.js').Database | null = null;
   const version = opts.version === undefined ? ownVersion() : opts.version;
-  await runLockedSessionRowJob((h) => {
+  await runLockedSessionRowJob('prompt-jobs.served-version', (h) => {
     handle = h;
     if (version) noteServedVersion(h, version);
     return { ids: [] as string[] };

@@ -84,7 +84,7 @@ describe('the session snapshot across the writers of a boot', () => {
     await deleteSessionRecords(new Set(['local-3']))
     // A section whose writes no helper names (a bulk UPDATE through the store's connection).
     await _withSessionWriteLockForTesting(async () => {
-      const lockWait = transactionWhenFree((handle) => {
+      const lockWait = transactionWhenFree('test.boot-writer-1', (handle) => {
         handle.prepare("UPDATE sessions SET title = 'bulk ' || claude_session_id WHERE process_status = 'stopped'").run()
       })
       if (lockWait instanceof Promise) await lockWait
@@ -108,7 +108,7 @@ describe('the session snapshot across the writers of a boot', () => {
     await createSessionRecord('r2', '', 'p', '/w')
     await listSessions()
     await expect(_withSessionWriteLockForTesting(async () => {
-      transactionWhenFree((handle) => {
+      transactionWhenFree('test.boot-writer-2', (handle) => {
         handle.prepare("UPDATE sessions SET title = 'never stored'").run()
         throw new Error('the section fails')
       })
@@ -124,7 +124,7 @@ describe('the session snapshot across the writers of a boot', () => {
   // Raw statements in the lock, so a missing DELETE trigger, or an UPDATE trigger that skips the old id, fails here.
   async function inLock(sql: string): Promise<void> {
     await _withSessionWriteLockForTesting(async () => {
-      const lockWait = transactionWhenFree((handle) => { handle.prepare(sql).run() })
+      const lockWait = transactionWhenFree('test.boot-writer-3', (handle) => { handle.prepare(sql).run() })
       if (lockWait instanceof Promise) await lockWait
     })
   }
@@ -154,7 +154,7 @@ describe('the session snapshot across the writers of a boot', () => {
     await createSessionRecord('n1', '', 'p', '/w')
     await listSessions()
     await expect(_withSessionWriteLockForTesting(async () => {
-      transactionWhenFree((handle) => {
+      transactionWhenFree('test.boot-writer-4', (handle) => {
         handle.prepare('INSERT INTO sessions (claude_session_id, project) VALUES (NULL, ?)').run('p')
         handle.prepare('UPDATE sessions SET project = ? WHERE claude_session_id IS NULL').run('q')
         handle.prepare('DELETE FROM sessions WHERE claude_session_id IS NULL').run()

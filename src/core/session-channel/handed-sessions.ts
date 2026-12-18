@@ -86,7 +86,7 @@ function insertHand(handle: DatabaseType, id: string, hostId: string, sid: strin
 /** Run `fn` in one write transaction of the sessions store; null when there is no store (nothing kept). */
 function inStore<T>(fn: (handle: DatabaseType) => T): Promise<T | null> {
   if (!getDb()) return Promise.resolve(null)
-  return Promise.resolve(transactionWhenFree(fn))
+  return Promise.resolve(transactionWhenFree('handed-sessions.in-store', fn))
 }
 
 /** A hand's id (host-api.ts HAND_ID is its shape). */
@@ -274,7 +274,7 @@ export async function pruneLinesHanded(now = Date.now()): Promise<number> {
     for (let i = 0; i < due.length; i += PRUNE_BATCH) {
       if (pruneStopped(epoch)) return gone
       const batch = due.slice(i, i + PRUNE_BATCH)
-      const went = await transactionWhenFree((store) => {
+      const went = await transactionWhenFree('handed-sessions.prune', (store) => {
         // The write lock was waited for: the store may have closed meanwhile.
         if (pruneStopped(epoch)) return 0
         const drop = prepared(store, 'DELETE FROM session_host_lines WHERE id = ? AND at <= ?')

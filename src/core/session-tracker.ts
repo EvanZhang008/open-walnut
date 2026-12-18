@@ -2398,7 +2398,7 @@ export async function scrubInheritedSessionPids(
       if (typeof pid === 'number' && isAlive(pid)) alive++;
     }
     if (rows.length > 0) {
-      const lockWait = transactionWhenFree((handle) => handle.prepare(
+      const lockWait = transactionWhenFree('tracker.scrub-inherited-pids', (handle) => handle.prepare(
         `UPDATE sessions SET pid = NULL, payload = CASE WHEN ${payloadPid} IS NOT NULL THEN json_remove(payload, '$.pid') ELSE payload END WHERE ${holdsPid}`,
       ).run());
       for (const row of rows) noteSessionRowTouched(row.claude_session_id);
@@ -2464,7 +2464,7 @@ export async function createSessionRecord(
     if (!db) {
       throw new Error('createSessionRecord: SQLite handle is null');
     }
-    return transactionWhenFree((handle) => {
+    return transactionWhenFree('tracker.create-record', (handle) => {
       const now = new Date().toISOString();
       const row = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
         | Record<string, any>
@@ -2636,7 +2636,7 @@ export async function acceptAcpPrompt(
   return withWriteLock(async () => {
     const db = getDb();
     if (!db) throw new Error('acceptAcpPrompt: SQLite handle is null');
-    return transactionWhenFree((handle) => {
+    return transactionWhenFree('tracker.accept-acp-prompt', (handle) => {
       const row = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?')
         .get(claudeSessionId) as Record<string, any> | undefined;
       if (!row) throw new Error(`Session not found: ${claudeSessionId}`);
@@ -2833,7 +2833,7 @@ export async function importSessionRecord(opts: {
     if (!db) {
       throw new Error('importSessionRecord: SQLite handle is null');
     }
-    return transactionWhenFree((handle) => {
+    return transactionWhenFree('tracker.import-record', (handle) => {
       const now = new Date().toISOString();
       const record: SessionRecord = {
         claudeSessionId: opts.claudeSessionId,
@@ -3284,7 +3284,7 @@ export async function updateSessionRecord(
       throw new Error('updateSessionRecord: SQLite handle is null');
     }
 
-    return transactionWhenFree((handle) => {
+    return transactionWhenFree('tracker.update-record', (handle) => {
       const row = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
         | Record<string, any>
         | undefined;
@@ -3359,7 +3359,7 @@ export async function batchUpdateSessionRecords(
     }
     const written: string[] = [];
     // Single transaction for the whole batch — one BEGIN/COMMIT instead of N.
-    const lockWait = transactionWhenFree((handle) => {
+    const lockWait = transactionWhenFree('tracker.batch-update', (handle) => {
       const selectStmt = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?');
       for (const id of claudeSessionIds) {
         try {
@@ -3420,7 +3420,7 @@ export async function updateSessionRecordConditionally(
       throw new Error('updateSessionRecordConditionally: SQLite handle is null');
     }
 
-    return transactionWhenFree((handle) => {
+    return transactionWhenFree('tracker.update-conditionally', (handle) => {
       const row = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
         | Record<string, any>
         | undefined;
@@ -3478,7 +3478,7 @@ export async function renameSessionId(
     if (!db) {
       throw new Error('renameSessionId: SQLite handle is null');
     }
-    const lockWait = transactionWhenFree((handle) => {
+    const lockWait = transactionWhenFree('tracker.rename-session-id', (handle) => {
       const oldRow = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(oldClaudeSessionId) as
         | Record<string, any> | undefined;
       if (!oldRow) return null;
@@ -3572,7 +3572,7 @@ export async function stageAcpSessionIdMigration(
   return withWriteLock(async () => {
     const db = getDb();
     if (!db) throw new Error('stageAcpSessionIdMigration: SQLite handle is null');
-    return transactionWhenFree((handle) => {
+    return transactionWhenFree('tracker.stage-acp-id-migration', (handle) => {
       const oldRow = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?')
         .get(oldClaudeSessionId) as Record<string, any> | undefined;
       if (!oldRow) return null;
@@ -3632,7 +3632,7 @@ export async function rollbackAcpSessionIdMigration(
   return withWriteLock(async () => {
     const db = getDb();
     if (!db) throw new Error('rollbackAcpSessionIdMigration: SQLite handle is null');
-    return transactionWhenFree((handle) => {
+    return transactionWhenFree('tracker.rollback-acp-id-migration', (handle) => {
       const oldRow = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?')
         .get(oldClaudeSessionId) as Record<string, any> | undefined;
       const newRow = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?')
@@ -3710,12 +3710,13 @@ export function _setRetaskClockForTesting(clock: (() => number) | null): void {
 /**
  * One locked section of a maintenance job over session rows (session-prompt-jobs.ts): `fn` runs in
  * one write transaction under the session write lock, and the rows it names in `ids` are patched
- * into the cached snapshot as any writer's are (a worker's commits would drop it).
+ * into the cached snapshot as any writer's are (a worker's commits would drop it). `label` names the
+ * job's section in the blocking-call ledger (session-db.ts transactionWhenFree).
  */
-export async function runLockedSessionRowJob<T extends { ids: readonly string[] }>(fn: (handle: import('../lib/sqlite.js').Database) => T): Promise<T> {
+export async function runLockedSessionRowJob<T extends { ids: readonly string[] }>(label: string, fn: (handle: import('../lib/sqlite.js').Database) => T): Promise<T> {
   await ensureSessionInit();
   return withWriteLock(async () => {
-    const wait = transactionWhenFree(fn);
+    const wait = transactionWhenFree(label, fn);
     const out = wait instanceof Promise ? await wait : wait;
     for (const id of out.ids) noteSessionRowTouched(id);
     return out;
@@ -3791,7 +3792,7 @@ async function retaskSessionRows(
         const db = getDb();
         if (!db) return [] as SessionRecord[];
         const now = new Date().toISOString();
-        return transactionWhenFree((handle) => {
+        return transactionWhenFree('tracker.retask-rows', (handle) => {
           if (target && targetExists && !targetExistsNow(targetExists, target)) {
             log.session.warn('merge survivor deleted while its sessions were re-pointed: clearing their links', {
               fromTaskIds: list, toTaskId: target,
@@ -4057,7 +4058,7 @@ export async function completeTaskSessions(
     const ownerUnreachable = (session: SessionRecord) => unreachable.has(cliHostOf(session))
       && !(session.pid == null && liveAcp.has(session.claudeSessionId));
 
-    const lockWait = transactionWhenFree((handle) => {
+    const lockWait = transactionWhenFree('tracker.complete-task-sessions', (handle) => {
       // Another connection (a CLI command, the on-stop hook) committed between the filter and this
       // transaction: the snapshot no longer says which rows are settled, so every named row is
       // read, as a pass always did. The hosts and live workers above were looked up for the
@@ -4282,7 +4283,7 @@ export async function deleteSessionRecords(ids: Set<string>, reason = 'unspecifi
       throw new Error('deleteSessionRecords: SQLite handle is null');
     }
     let removed = 0;
-    const lockWait = transactionWhenFree((handle) => {
+    const lockWait = transactionWhenFree('tracker.delete-records', (handle) => {
       const sel = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?');
       const del = handle.prepare('DELETE FROM sessions WHERE claude_session_id = ?');
       for (const id of ids) {
@@ -4510,7 +4511,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   await withWriteLock(async () => {
     const db = getDb();
     if (!db) throw new Error('applyHostChannelBatch: SQLite handle is null');
-    const lockWait = transactionWhenFree((handle) => writingAsHost(() => {
+    const lockWait = transactionWhenFree('tracker.apply-host-channel-batch', (handle) => writingAsHost(() => {
       const sel = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?');
       const read = (id: string, out?: { stored?: StoredPromptState }): SessionRecord | null => {
         const raw = sel.get(id) as Record<string, any> | undefined;

@@ -111,7 +111,7 @@ describe('session writes and another connection\'s write lock', () => {
 
   it('rolls back a section that throws, and leaves the connection out of any transaction', async () => {
     await createSessionRecord(SID, '', 'proj', undefined, { title: 'before' });
-    await expect(Promise.resolve().then(() => sessionDb.transactionWhenFree((db) => {
+    await expect(Promise.resolve().then(() => sessionDb.transactionWhenFree('test.throwing-write-1', (db) => {
       db.prepare('UPDATE sessions SET title = ? WHERE claude_session_id = ?').run('half', SID);
       throw new Error('boom');
     }))).rejects.toThrow('boom');

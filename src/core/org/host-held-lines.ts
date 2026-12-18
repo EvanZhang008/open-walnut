@@ -155,7 +155,7 @@ const writeFailed = (err: unknown): void => {
 };
 function write(fn: (handle: DatabaseType) => void): Promise<void> {
   pending++;
-  const run = writes.then(() => (getDb() ? transactionWhenFree(fn) : undefined)).then(() => undefined, writeFailed).finally(() => { pending--; });
+  const run = writes.then(() => (getDb() ? transactionWhenFree('held-lines.write', fn) : undefined)).then(() => undefined, writeFailed).finally(() => { pending--; });
   writes = run;
   return run;
 }
@@ -167,7 +167,7 @@ function write(fn: (handle: DatabaseType) => void): Promise<void> {
 function writeNow(fn: (handle: DatabaseType) => void): void {
   if (pending > 0 || !getDb()) { void write(fn); return; }
   try {
-    const r = transactionWhenFree(fn);
+    const r = transactionWhenFree('held-lines.write-now', fn);
     if (r instanceof Promise) { pending++; writes = r.then(() => undefined, writeFailed).finally(() => { pending--; }); }
   } catch (err) { writeFailed(err); }
 }

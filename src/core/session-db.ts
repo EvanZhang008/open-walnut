@@ -35,7 +35,7 @@ import {
   BLANK_CHARS_SQL, HAS_PROMPT_TEXT, PROMPT_KEYS, SPLIT_PROMPT_ROW, forgetPromptHashes, promptChangesOf, promptRefOf, promptSha256, promptsOf, standingRef, textRefsColumnOf,
   textRefsOf, withPromptStubs, withPromptTexts, type PromptChanges, type PromptKey, type SessionPrompts,
 } from './session-prompts.js';
-import { lookForHolders } from './blocking-calls.js';
+import { enterCallLabel, leaveCallLabel, lookForHolders } from './blocking-calls.js';
 import { copyCallerCounter } from './observability/memory-ledger.js';
 import { paddedPayload } from './session-payload-layout.js';
 import { noteStoreOpenFailure } from '../lib/store-open-failures.js';
@@ -735,7 +735,7 @@ async function copyWriteWhenFree(change: CopyChange): Promise<{ keptOwn: number;
     return isHostReplica() ? copyWriter() : shared;
   };
   const run = (h: DatabaseType): CopyApplied => (h === db ? applyCopyIn(h, change) : copyWrite(h, () => applyCopyIn(h, change)));
-  const pending = whenFree(handleNow, run);
+  const pending = whenFree('session-db.copy-write', handleNow, run);
   return settledCopy(pending instanceof Promise ? await pending : pending);
 }
 
@@ -1079,18 +1079,32 @@ function tryBeginImmediate(handle: DatabaseType): boolean {
  * within the same 5 s budget, then fails with the same SQLITE_BUSY. The lock is
  * taken before `fn` runs, so a retry never repeats any of its work, and `fn`
  * stays synchronous: no await inside it.
+ *
+ * `label` names the caller ('area.what', a literal: tests/core/session-write-labels.test.ts).
+ * Every call the section makes carries it in the blocking-call ledger, so a stall line names the
+ * writer: the stack cannot, bun drops the frames of calls in tail position (`return whenFree(...)`).
  */
-export function transactionWhenFree<T>(fn: (db: DatabaseType) => T): T | Promise<T> {
+export function transactionWhenFree<T>(label: string, fn: (db: DatabaseType) => T): T | Promise<T> {
   const handle = openForWrite();
   // A host replica's copy is query_only (BEGIN IMMEDIATE is refused there): its sections only
   // read, except a host that runs its sessions, whose sections write its own rows through the
   // own-row writer (below), which refuses any other row. Own rows turned off during a wait: the
   // shared handle, which refuses the write.
   if (isHostReplica()) {
-    if (ownRowWriter()) return whenFree(() => ownRowWriter() ?? openForWrite(), fn);
-    return handle.transaction(fn)(handle);
+    if (ownRowWriter()) return whenFree(label, () => ownRowWriter() ?? openForWrite(), fn);
+    return labelled(label, () => handle.transaction(fn)(handle));
   }
-  return whenFree(openForWrite, fn);
+  return whenFree(label, openForWrite, fn);
+}
+
+/** `run` as the ledger's section `label` (blocking-calls.ts enterCallLabel): its calls carry the label. */
+function labelled<T>(label: string, run: () => T): T {
+  const outer = enterCallLabel(label);
+  try {
+    return run();
+  } finally {
+    leaveCallLabel(outer);
+  }
 }
 
 /**
@@ -1100,11 +1114,13 @@ export function transactionWhenFree<T>(fn: (db: DatabaseType) => T): T | Promise
  * extra turn of the loop, so a caller's order of events is what it was with transaction(). Held:
  * tried again after a wait (waitForLockThenRun), on the connection `handleNow` names then.
  */
-function whenFree<T>(handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): T | Promise<T> {
-  const handle = handleNow();
-  if (handle.inTransaction) return handle.transaction(fn)(handle);
-  if (tryBeginImmediate(handle)) return runLocked(handle, fn);
-  return waitForLockThenRun(handleNow, fn);
+function whenFree<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): T | Promise<T> {
+  return labelled(label, () => {
+    const handle = handleNow();
+    if (handle.inTransaction) return handle.transaction(fn)(handle);
+    if (tryBeginImmediate(handle)) return runLocked(handle, fn);
+    return waitForLockThenRun(label, handleNow, fn);
+  });
 }
 
 // ── A host's own rows (sessions/session-row-owner.ts rowOwnedHere) ──
@@ -1196,7 +1212,7 @@ function runLocked<T>(handle: DatabaseType, fn: (db: DatabaseType) => T): T {
   }
 }
 
-async function waitForLockThenRun<T>(handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): Promise<T> {
+async function waitForLockThenRun<T>(label: string, handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): Promise<T> {
   const start = performance.now();
   const closesAtStart = closes;
   let tries = 1;
@@ -1226,13 +1242,13 @@ async function waitForLockThenRun<T>(handleNow: () => DatabaseType, fn: (db: Dat
     }
     // A test's wipe in the wait replaced the connection: try on the one there is now.
     const handle = handleNow();
-    if (tryBeginImmediate(handle)) {
+    if (labelled(label, () => tryBeginImmediate(handle))) {
       const total = performance.now() - start;
       lockWaitStats.waits += 1;
       lockWaitStats.waitedMs += total;
       if (total > lockWaitStats.maxMs) lockWaitStats.maxMs = total;
       if (total >= LOCK_WAIT_LOG_MS) log.session.info('session-db: write waited for the lock', { waitedMs: Math.round(total), tries });
-      return runLocked(handle, fn);
+      return labelled(label, () => runLocked(handle, fn));
     }
     tries += 1;
     lockWaitStats.retries += 1;
