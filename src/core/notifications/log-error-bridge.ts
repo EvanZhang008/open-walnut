@@ -39,6 +39,7 @@ import { hostOutageCopy, humanizeErrorNotification, isManagedDaemonUpdateDeferre
 import { causeKeyForError, hostOfCauseKey, linkCauseKey, namesLinkDown } from './error-cause.js';
 import { withOriginNote } from './origin.js';
 import { log } from '../../logging/index.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 
 /** Storm absorber: skip repeat sink calls for the same key within this window. */
 const REPEAT_TTL_MS = 60_000;
@@ -402,7 +403,11 @@ export function installLogErrorNotifications(
     // read, which the old fire-and-forget `void upsertNotification(...)` could
     // not do. Its `.catch` makes a failed dynamic import a log line, never an
     // unhandledRejection (this sink is installed during boot, where one is fatal).
-    void (async () => {
+    // Nobody awaits it, so it is kept store work (src/lib/kept-work.ts): a test's
+    // end waits out the write and the hook after it, so a card one test set off
+    // never lands in the next test's feed (2026-12-17: a cold import at load 140
+    // held one past its test). In a server this only records the promise.
+    void keepStoreWork((async () => {
       // Side threads are hidden asides: no list can show the session a card
       // would name, and the thread's transcript renders a TURN error in place.
       // But a thread that never initialized has no transcript to render into —
@@ -455,7 +460,7 @@ export function installLogErrorNotifications(
       log.notif.warn('log-error bridge: suppression lookup failed', {
         dedupKey, error: err instanceof Error ? err.message : String(err),
       });
-    });
+    }));
   });
 }
 

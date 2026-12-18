@@ -1,6 +1,7 @@
 /**
  * Source scans for work nobody holds that reads or writes the session store after a test ends
  * (tests/providers/host-run-work-teardown-guard.test.ts): a session record write left bare in src,
+ * a notification store write left bare (tests/core/notifications/notification-writes-kept-guard.test.ts),
  * a trackerLater callback that drops its write, and a test teardown that removes a store before it
  * waits for kept work (src/lib/kept-work.ts). Each takes source text, so the guard proves on
  * examples that it finds each shape. No side effects on import.
@@ -159,6 +160,31 @@ export function bareSessionStoreWork(source: string): string[] {
   for (const m of src.matchAll(/\bthis\.([\w$]+)\(/g)) {
     if (!touching.has(m[1]!) || heldAt(src, m.index!)) continue
     out.push(`line ${lineOf(src, m.index!)}: this.${m[1]}(`)
+  }
+  return out
+}
+
+/** A write of the notification store (src/core/notifications/store.ts). */
+const NOTIFICATION_WRITE = /(?<![\w.$])(?:addNotification|upsertNotification|replaceNotification|reviseNotification|removeNotification|dismissNotifications|updateLetterNotification|attachNotificationFix|recoverNotifications|resolvePermissionNotification|mutateNotificationStore|expire\w*Notifications|expireOwnCardsOfUnloadedPlugins|pruneResolvedErrorNotifications|adoptKeylessTaskSyncCards)\(/g
+
+/**
+ * Notification store writes nobody holds in one source file: a call dropped as a statement or with
+ * `void`, and an async IIFE dropped the same way whose body writes outside a keep. 2026-12-17: the
+ * log-error bridge's card write (log-error-bridge.ts), set off by a log line, ran past its test and
+ * landed in the next test's feed. Each as `line N: what`.
+ */
+export function bareNotificationWrites(source: string): string[] {
+  // Most files write none: those are not read further (the guard reads every file of src).
+  if (!new RegExp(NOTIFICATION_WRITE.source).test(source)) return []
+  const src = stripComments(source)
+  const out: string[] = []
+  for (const m of src.matchAll(NOTIFICATION_WRITE)) {
+    // Its declaration (a function, or an async method), not a call.
+    if (/\b(?:function|async)\s*$/.test(src.slice(Math.max(0, m.index! - 200), m.index!))) continue
+    if (!heldAt(src, m.index!)) out.push(`line ${lineOf(src, m.index!)}: ${m[0]}`)
+  }
+  for (const m of src.matchAll(ASYNC_IIFE)) {
+    if (new RegExp(NOTIFICATION_WRITE.source).test(unkeptPart(balanced(src, m.index! + m[0].length - 1)))) out.push(`line ${lineOf(src, m.index!)}: an async IIFE`)
   }
   return out
 }

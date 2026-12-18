@@ -24,23 +24,26 @@ async function dismissNotifications(): Promise<void> {
   fs.rmSync(NOTIFICATIONS_STORE_FILE.replace(/\.json$/, '.backup.json'), { force: true });
 }
 const { createSubsystemLogger } = await import('../../../src/logging/index.js');
+// The modules the bridge loads on a card's way in (a session's lane, an inbox's start failure),
+// loaded once here, outside every test's clock: their first load inside a test took 6.4 s at
+// load 77, and a test's end waits at most RUNNING_MAX_MS for the write behind it.
+await Promise.all([
+  import('../../../src/core/session-tracker.js'),
+  import('../../../src/core/sessions/side-thread-fork.js'),
+  import('../../../src/core/human-inbox/item-start-notification.js'),
+]);
 
-/** The bridge persists async (fire-and-forget) — poll until the feed has at
- *  least `count` entries (or give up and return whatever settled). */
-async function feedAfterCount(
-  count = 1,
-): Promise<Awaited<ReturnType<typeof listNotifications>>['feed']> {
-  // Up to 5 s: the first card of a family can wait on a cold dynamic import
-  // (session tracker, inbox) that takes over half a second on a loaded machine.
-  // Returns as soon as the feed fills, so a fast run pays nothing.
-  for (let i = 0; i < 200; i++) {
-    await new Promise(r => setTimeout(r, 25));
-    const { feed } = await listNotifications();
-    if (feed.length >= count) return feed;
-  }
+const { endKeptWork } = await import('../../helpers/end-kept-work.js');
+/** The feed once every card the bridge set off is written. The bridge persists
+ *  in the background as kept store work (src/lib/kept-work.ts), and decides in
+ *  the log call itself whether to write at all, so once that work is waited out
+ *  nothing more can arrive: a test that expects no card asserts right after it,
+ *  with no sleep, and a slow write fails the wait by name instead of leaving an
+ *  empty feed here and a stray card in the next test's. */
+async function settledFeed(): Promise<Awaited<ReturnType<typeof listNotifications>>['feed']> {
+  await endKeptWork();
   return (await listNotifications()).feed;
 }
-const feedAfterFlush = () => feedAfterCount(1);
 
 describe('log-error → notification bridge', () => {
   beforeEach(async () => {
@@ -57,7 +60,7 @@ describe('log-error → notification bridge', () => {
     const logger = createSubsystemLogger('bridge-test');
     logger.error('push totally failed', { taskId: 't-123' });
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(1);
     expect(feed[0].kind).toBe('operation-error');
     expect(feed[0].severity).toBe('error');
@@ -72,7 +75,7 @@ describe('log-error → notification bridge', () => {
     const logger = createSubsystemLogger('bridge-test');
     for (let i = 0; i < 25; i++) logger.error('same error every tick', { attempt: i });
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(1);
   });
 
@@ -81,7 +84,7 @@ describe('log-error → notification bridge', () => {
     logger.error('chat turn error', { agentId: 'general', error: 'provider unavailable' });
     logger.error('chat turn error', { agentId: 'general', error: 'request rate limited' });
 
-    const feed = await feedAfterCount(2);
+    const feed = await settledFeed();
     expect(feed).toHaveLength(2);
     expect(new Set(feed.map((entry) => entry.dedupKey))).toHaveProperty('size', 2);
   });
@@ -91,8 +94,7 @@ describe('log-error → notification bridge', () => {
     logger.warn('just a warning');
     logger.info('just info');
 
-    await new Promise(r => setTimeout(r, 150));
-    const { feed } = await listNotifications();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(0);
   });
 
@@ -100,8 +102,7 @@ describe('log-error → notification bridge', () => {
     const logger = createSubsystemLogger('bridge-test');
     logger.error('hand-published elsewhere', { skipNotify: true });
 
-    await new Promise(r => setTimeout(r, 150));
-    const { feed } = await listNotifications();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(0);
   });
 
@@ -110,10 +111,10 @@ describe('log-error → notification bridge', () => {
     logger.error('DaemonConnection: managed daemon update was deferred; use `walnut daemon install --yes --executable <daemon binary>` on that host.');
     logger.error('Managed local daemon version differs; automatic update was deferred; use walnut daemon install --yes --executable <daemon binary>');
     logger.error('Managed daemon update failed: the readiness check timed out');
-    // The bridge takes errors in order: once the failure's card is in, the two deferrals before it
-    // were judged, and the one card is the failure's.
-    await vi.waitFor(async () => expect((await listNotifications()).feed).toHaveLength(1));
-    const { feed } = await listNotifications();
+    // The bridge judges each error in its log call: once its writes are waited out, the two
+    // deferrals were judged too, and the one card is the failure's.
+    const feed = await settledFeed();
+    expect(feed).toHaveLength(1);
     expect(feed[0].title).toMatch(/update failed/);
   });
 
@@ -121,8 +122,7 @@ describe('log-error → notification bridge', () => {
     const logger = createSubsystemLogger('notif');
     logger.error('store write failed');
 
-    await new Promise(r => setTimeout(r, 150));
-    const { feed } = await listNotifications();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(0);
   });
 
@@ -131,8 +131,7 @@ describe('log-error → notification bridge', () => {
     const logger = createSubsystemLogger('bridge-test');
     logger.error('after uninstall');
 
-    await new Promise(r => setTimeout(r, 150));
-    const { feed } = await listNotifications();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(0);
   });
 
@@ -143,11 +142,9 @@ describe('log-error → notification bridge', () => {
 
     const logger = createSubsystemLogger('bridge-test');
     logger.error('storming error', { error: 'same cause' });
-    await feedAfterFlush();
+    await endKeptWork();
     for (let i = 0; i < 10; i++) logger.error('storming error', { error: 'same cause' });
-    await new Promise(r => setTimeout(r, 200));
-
-    const { feed } = await listNotifications();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(1);
     expect(feed[0].count).toBeUndefined(); // suppressed repeats are not counted
     expect(events).toEqual(['notification:new']);
@@ -163,7 +160,7 @@ describe('log-error → notification bridge', () => {
 
     const logger = createSubsystemLogger('bridge-test');
     logger.error('flaky sync failed', { error: 'timeout' });
-    await feedAfterFlush();
+    await endKeptWork();
 
     // The TTL map is a broadcast-storm guard only; past the window the same
     // error must fold into the existing record instead of creating a new card.
@@ -173,10 +170,8 @@ describe('log-error → notification bridge', () => {
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + shift);
     try {
       logger.error('flaky sync failed', { error: 'timeout' });
-      // The fold is written before it is broadcast; hold the shifted clock until then.
-      await vi.waitFor(() => {
-        expect(events.map(e => e.name)).toEqual(['notification:new', 'notification:updated']);
-      }, { timeout: 10_000, interval: 10 });
+      // The fold is written, then broadcast; hold the shifted clock until both are done.
+      await endKeptWork();
     } finally {
       nowSpy.mockRestore();
     }
@@ -206,21 +201,20 @@ describe('log-error → notification bridge', () => {
     const logger = createSubsystemLogger('bridge-test');
     const meta = { recoveryKey: 'route:GET /api/flappy', error: 'boom' };
     logger.error('Flappy endpoint failed', meta);
-    await feedAfterFlush();
+    await endKeptWork();
     expect(events).toEqual(['notification:new']);
 
     // Still absorbed while armed…
     logger.error('Flappy endpoint failed', meta);
-    await new Promise(r => setTimeout(r, 150));
+    await endKeptWork();
     expect(events).toEqual(['notification:new']);
 
     // …released by the recovery, so the next failure folds and re-broadcasts.
     await recoverNotifications(['route:GET /api/flappy']);
     releaseAbsorbedKeys(['route:GET /api/flappy']);
     logger.error('Flappy endpoint failed', meta);
-    await vi.waitFor(() => {
-      expect(events).toEqual(['notification:new', 'notification:updated']);
-    }, { timeout: 10_000, interval: 10 });
+    await endKeptWork();
+    expect(events).toEqual(['notification:new', 'notification:updated']);
     const { feed } = await listNotifications();
     expect(feed).toHaveLength(1);
     expect(feed[0].count).toBe(2);
@@ -235,11 +229,11 @@ describe('log-error → notification bridge', () => {
 
     const logger = createSubsystemLogger('bridge-test');
     logger.error('other condition failed', { recoveryKey: 'backup', error: 'x' });
-    await feedAfterFlush();
+    await endKeptWork();
 
     releaseAbsorbedKeys(['route:GET /api/unrelated']);
     logger.error('other condition failed', { recoveryKey: 'backup', error: 'x' });
-    await new Promise(r => setTimeout(r, 150));
+    await endKeptWork();
     // Still absorbed: an unrelated recovery must not un-throttle every error.
     expect(events).toEqual(['notification:new']);
   });
@@ -260,7 +254,7 @@ describe('log-error → notification bridge', () => {
       createSubsystemLogger('obs').error('stream-convergence VIOLATION: streamed message(s) missing from persisted history', {
         sessionId: 'sess-hook-1', missing: ['m1'], checked: 3,
       });
-      await feedAfterFlush();
+      await endKeptWork();
       expect(raised).toEqual(['session:sess-hook-1']);
     });
 
@@ -270,7 +264,7 @@ describe('log-error → notification bridge', () => {
       installLogErrorNotifications(undefined, { onConditionRaised: (k) => raised.push(k) });
       createSubsystemLogger('web').error('no condition here');
       createSubsystemLogger('session').error('hand-published elsewhere', { sessionId: 's-opt', skipNotify: true });
-      await feedAfterFlush();
+      await endKeptWork();
       expect(raised).toEqual([]);
     });
 
@@ -280,13 +274,13 @@ describe('log-error → notification bridge', () => {
       installLogErrorNotifications(undefined, { onConditionRaised: (k) => raised.push(k) });
       const logger = createSubsystemLogger('session');
       logger.error('turn-complete-summary: self-report UNPARSEABLE', { sessionId: 'sess-hook-2' });
-      await feedAfterFlush();
+      await endKeptWork();
       // Shift the clock past the TTL (not the timers — the awaits need real ones).
       const realNow = Date.now;
       const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
       try {
         logger.error('turn-complete-summary: self-report UNPARSEABLE', { sessionId: 'sess-hook-2' });
-        await new Promise(r => setTimeout(r, 200));
+        await endKeptWork();
       } finally {
         nowSpy.mockRestore();
       }
@@ -434,7 +428,7 @@ describe('recoveryKeyOf', () => {
     installLogErrorNotifications();
     const logger = createSubsystemLogger('bridge-hash-test');
     logger.error('identical failure', { error: 'same cause' });
-    const first = await feedAfterFlush();
+    const first = await settledFeed();
     const keyWithout = first[0].dedupKey;
 
     // Same body, now tagged. Shift the clock past the storm absorber so the
@@ -443,7 +437,7 @@ describe('recoveryKeyOf', () => {
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
     try {
       logger.error('identical failure', { error: 'same cause', recoveryKey: 'plugin:plugin-a' });
-      await new Promise(r => setTimeout(r, 200));
+      await endKeptWork();
     } finally {
       nowSpy.mockRestore();
     }
@@ -487,7 +481,7 @@ describe('humanized copy on the way into the feed', () => {
       error: 'ENOENT: no such file or directory',
     });
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed[0].title).toBe("Couldn't start a session");
     expect(feed[0].body).toBe('The working folder no longer exists: /data/notes/Gone. Open the session to continue it in a new folder.');
     expect(feed[0].category).toBe('Sessions');
@@ -503,7 +497,7 @@ describe('humanized copy on the way into the feed', () => {
     const logger = createSubsystemLogger('bridge-test');
     logger.error('weird thing exploded', { holders: [{ pid: 22198 }], dbFile: '/data/x' });
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed[0].title).toBe('Weird thing exploded');
     // No prose anywhere to make a sentence from → title-only card, never a dump.
     expect(feed[0].body).toBeUndefined();
@@ -516,7 +510,7 @@ describe('humanized copy on the way into the feed', () => {
       reqId: 'a1', recoveryKey: 'route:GET /api/ui-prefs',
     });
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed[0].category).toBe('API');
     expect(feed[0].title).toBe('Preferences could not be saved');
   });
@@ -529,7 +523,7 @@ describe('humanized copy on the way into the feed', () => {
     client.error('Plugin A API error', { statusCode: 302, operationName: 'TaskCollections' });
     sync.error('failed to push task to the tracker', { error: 'API error (HTTP 400)' });
 
-    const feed = await feedAfterCount(2);
+    const feed = await settledFeed();
     expect(feed).toHaveLength(2);
     expect(new Set(feed.map(n => n.category))).toEqual(new Set(['Plugin A']));
     // Neither body is the JSON wrapper.
@@ -547,7 +541,7 @@ describe('humanized copy on the way into the feed', () => {
       error: `remote rejected: Authorization: Bearer ${secret}`,
     });
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed[0].body ?? '').not.toContain(secret);
     expect(feed[0].body ?? '').toContain('[REDACTED]');
     expect(feed[0].detail ?? '').not.toContain(secret);
@@ -558,7 +552,7 @@ describe('humanized copy on the way into the feed', () => {
     const logger = createSubsystemLogger('bridge-test');
     logger.error(`push refused for Bearer ${secret}`);
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed[0].title).not.toContain(secret);
     expect(feed[0].title).toContain('[REDACTED]');
   });
@@ -591,7 +585,7 @@ describe('humanized copy on the way into the feed', () => {
     logger.error('transport start failed', { cwd: '/a', error: 'ENOENT' });
     logger.error('transport start failed', { cwd: '/b', error: 'permission denied' });
 
-    const feed = await feedAfterCount(2);
+    const feed = await settledFeed();
     // Same humanized title on both, still TWO distinct cards — identity did not
     // move to the copy.
     expect(feed).toHaveLength(2);
@@ -620,13 +614,13 @@ describe('humanized copy on the way into the feed', () => {
 
     const logger = createSubsystemLogger('session');
     logger.error('transport start failed', { taskId: 't-1', error: 'Connection to devbox failed 1s ago: Permission denied (publickey).' });
-    await feedAfterCount(1);
+    await endKeptWork();
     // Past the 60s repeat absorber, so the second one reaches the store.
     const realNow = Date.now;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
     try {
       logger.error('transport start failed', { taskId: 't-1', error: 'Connection to devbox failed 0s ago: Permission denied (publickey).' });
-      await new Promise(r => setTimeout(r, 200));
+      await endKeptWork();
     } finally {
       nowSpy.mockRestore();
     }
@@ -668,13 +662,13 @@ describe('humanized copy on the way into the feed', () => {
 
     const logger = createSubsystemLogger('acme/sync');
     logger.error('failed to push task', { taskId: 'mt-a', error: 'auth expired' });
-    await feedAfterCount(1);
+    await endKeptWork();
     // Past the 60s storm absorber (clock, not timers), the second task folds in.
     const realNow = Date.now;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
     try {
       logger.error('failed to push task', { taskId: 'mt-b', error: 'auth expired' });
-      await new Promise(r => setTimeout(r, 200));
+      await endKeptWork();
     } finally {
       nowSpy.mockRestore();
     }
@@ -718,7 +712,7 @@ describe('causeKey derivation through the sink', () => {
       error: 'Failed to deploy daemon source to devbox: Command failed: ssh -o BatchMode=yes devbox true',
     });
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(1);
     // A host outage is about the host: the card is filed and retired under it.
     expect(feed[0].recoveryKey).toBe('host:devbox');
@@ -734,7 +728,7 @@ describe('causeKey derivation through the sink', () => {
       message: 'Failed to deploy daemon source to devbox: Command failed: ssh',
     });
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed[0].recoveryKey).toBe('route:GET /api/x');
     expect(feed[0].causeKey).toBe('host:devbox');
   });
@@ -748,7 +742,7 @@ describe('causeKey derivation through the sink', () => {
       error: 'ENOENT: no such file or directory',
     });
 
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed[0].recoveryKey).toBe('task:t2');
     expect(feed[0].causeKey).toBeUndefined();
     expect('causeKey' in feed[0]).toBe(false);
@@ -771,22 +765,21 @@ describe('causeKey derivation through the sink', () => {
       error: 'DaemonConnection not connected to devbox',
     };
     logger.error('transport start failed', meta);
-    await feedAfterFlush();
+    await endKeptWork();
     expect(events).toEqual(['notification:new']);
 
     // An unrelated host's recovery must not un-throttle this one.
     releaseAbsorbedKeys(['host:unrelated']);
     logger.error('transport start failed', meta);
-    await new Promise(r => setTimeout(r, 150));
+    await endKeptWork();
     expect(events).toEqual(['notification:new']);
 
     // The right cause key releases it, so the next failure folds and re-broadcasts.
     await recoverNotifications(['host:devbox']);
     releaseAbsorbedKeys(['host:devbox']);
     logger.error('transport start failed', meta);
-    await vi.waitFor(() => {
-      expect(events).toEqual(['notification:new', 'notification:updated']);
-    }, { timeout: 10_000, interval: 10 });
+    await endKeptWork();
+    expect(events).toEqual(['notification:new', 'notification:updated']);
     const { feed } = await listNotifications();
     expect(feed).toHaveLength(1);
     expect(feed[0].count).toBe(2);
@@ -819,7 +812,7 @@ describe('a host outage folds into one plain card', () => {
     session.error('transport start failed', { host: 'devbox', taskId: 't2', error: down('devbox') });
     session.error('session turn failed', { host: 'devbox', sessionId: 's9', error: down('devbox') });
     // The repeats are absorbed synchronously at log time; only the first card is written async.
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(1);
     expect(feed[0].dedupKey).toBe('logerr:cause:host:devbox');
     expect(feed[0].title).toBe('Cannot connect to devbox');
@@ -834,7 +827,7 @@ describe('a host outage folds into one plain card', () => {
     const session = createSubsystemLogger('session');
     session.error('transport start failed', { host: 'devbox', taskId: 't1', error: down('devbox') });
     session.error('transport start failed', { host: 'buildbox', taskId: 't2', error: down('buildbox') });
-    await feedAfterCount(2);
+    await endKeptWork();
 
     await recoverNotifications(['host:buildbox']);
     const { feed } = await listNotifications();
@@ -847,7 +840,7 @@ describe('a host outage folds into one plain card', () => {
     const session = createSubsystemLogger('session');
     session.error('transport start failed', { host: 'devbox', taskId: 't1', error: down('devbox') });
     session.error('transport start failed', { host: 'devbox', taskId: 't2', cwd: '/data/gone', error: 'ENOENT: no such file or directory' });
-    const feed = await feedAfterCount(2);
+    const feed = await settledFeed();
     expect(feed.map(n => n.recoveryKey).sort()).toEqual(['host:devbox', 'task:t2']);
   });
 
@@ -856,7 +849,7 @@ describe('a host outage folds into one plain card', () => {
     // the host, the card would wait for a reconnect that never comes.
     const session = createSubsystemLogger('session');
     session.error('session turn failed', { host: 'devbox', sessionId: 's1', error: 'daemon command timeout after 30000ms (ECONNRESET)' });
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(1);
     expect(feed[0].dedupKey).not.toBe('logerr:cause:host:devbox');
     expect(feed[0].recoveryKey).toBe('session:s1');
@@ -873,7 +866,7 @@ describe('a host outage folds into one plain card', () => {
     LINK_FAILURE_KINDS.forEach((kind, i) => {
       session.error('transport start failed', { host: `box${i}`, taskId: `t${i}`, linkFailureKind: kind, error: 'a dial failure in words nobody listed' });
     });
-    const feed = await feedAfterCount(LINK_FAILURE_KINDS.length);
+    const feed = await settledFeed();
     LINK_FAILURE_KINDS.forEach((kind, i) => {
       const folded = feed.some(n => n.dedupKey === `logerr:cause:host:box${i}`);
       expect(folded, kind).toBe(folds[kind]);
@@ -893,7 +886,7 @@ describe('a host outage folds into one plain card', () => {
       host: 'devbox', taskId: 't1', isRemote: true,
       error: 'Host network: devbox is reachable, but the Walnut daemon there did not answer (is Walnut running there?)',
     });
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed[0].dedupKey).toBe('logerr:cause:host:devbox');
     expect(feed[0].title).toBe('Cannot connect to devbox');
   });
@@ -901,7 +894,7 @@ describe('a host outage folds into one plain card', () => {
   it('a route card that names the host keeps its own condition', async () => {
     const web = createSubsystemLogger('web');
     web.error('GET /api/x → 500', { recoveryKey: 'route:GET /api/x', message: down('devbox') });
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed[0].recoveryKey).toBe('route:GET /api/x');
     expect(feed[0].causeKey).toBe('host:devbox');
   });
@@ -928,7 +921,7 @@ describe('task sync push failure: ONE card at the source, keyed to its plugin, r
 
   it('the source line is one record with the plugin key and the plugin copy; recovery retires it', async () => {
     sourceLine('plugin-a', 't-1', 'Sync to plugin-a failed: sign-in expired (HTTP 302 redirect)');
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(1);
     const card = feed[0];
     // Its OWN key, below the plugin's: a push success retires this card and not
@@ -950,7 +943,7 @@ describe('task sync push failure: ONE card at the source, keyed to its plugin, r
   it('two tasks failing on one plugin for one reason are ONE card (the task is context, not identity)', async () => {
     sourceLine('plugin-a', 't-1', 'sign-in expired');
     sourceLine('plugin-a', 't-2', 'sign-in expired');
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed).toHaveLength(1);
     expect(feed[0].recoveryKey).toBe('plugin:plugin-a:push');
   });
@@ -959,7 +952,7 @@ describe('task sync push failure: ONE card at the source, keyed to its plugin, r
     sourceLine('plugin-a', 't-1', 'sign-in expired');
     sourceLine('plugin-b', 't-1', 'sign-in expired');
     sourceLine('plugin-a', 't-1', 'rate limited');
-    const feed = await feedAfterCount(3);
+    const feed = await settledFeed();
     expect(feed).toHaveLength(3);
     expect(feed.filter(f => f.recoveryKey === 'plugin:plugin-a:push')).toHaveLength(2);
   });
@@ -973,7 +966,7 @@ describe('task sync push failure: ONE card at the source, keyed to its plugin, r
     logRouteError(err, 'api-v1 task route error', res);
     logRouteError(err, 'api-v1 unhandled error', res);
     expect(headers.get('x-walnut-handled-failure')).toBe('1');
-    await new Promise(r => setTimeout(r, 200));
+    await endKeptWork();
     expect((await listNotifications()).feed).toHaveLength(0);
   });
 
@@ -984,7 +977,7 @@ describe('task sync push failure: ONE card at the source, keyed to its plugin, r
     const res = { headersSent: false, setHeader: (k: string, v: string) => { headers.set(k, v); } } as never;
     logRouteError(new Error('boom'), 'api-v1 unhandled error', res);
     createSubsystemLogger('bridge-test').error('Sentinel after the funnel');
-    const feed = await feedAfterFlush();
+    const feed = await settledFeed();
     expect(feed.map((n) => n.title)).toEqual(['Sentinel after the funnel']);
     expect(headers.size).toBe(0);
   });
