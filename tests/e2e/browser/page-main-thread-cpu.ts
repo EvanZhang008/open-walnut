@@ -91,11 +91,21 @@ export function mainThreadClock(pid: number): () => Promise<number> {
   }
 }
 
-/** The share of one core `pid`'s main thread used over `ms` of `wait` (0.25 = a quarter). */
-export async function mainThreadShare(pid: number, ms: number, wait: (ms: number) => Promise<void>): Promise<number> {
+/** One window of a main thread: how long it was, and the thread's CPU in it (10 ms steps). */
+export interface CpuWindow {
+  ms: number
+  cpuMs: number
+}
+
+/** `pid`'s main thread over `ms` of `wait`. */
+export async function mainThreadWindow(pid: number, ms: number, wait: (ms: number) => Promise<void>): Promise<CpuWindow> {
   const clock = mainThreadClock(pid)
   const before = await clock()
   const t0 = Date.now()
   await wait(ms)
-  return Math.round((await clock() - before) / (Date.now() - t0) * 1000) / 1000
+  const cpuMs = await clock() - before
+  return { ms: Date.now() - t0, cpuMs }
 }
+
+/** The share of one core a window's main thread used, to three places (0.25 = a quarter). */
+export const coreShare = (w: CpuWindow): number => Math.round(w.cpuMs / w.ms * 1000) / 1000
