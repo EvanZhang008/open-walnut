@@ -178,7 +178,7 @@ describe('a write the leader answers while away is held, or says why it cannot b
       return !sample || !holds(h, name, sample, 'kept_local')
     })
     expect(refused, 'an own-task write a kept-local task\'s session is refused: hold it for the leader (with a sample in tests/helpers/held-samples.ts), or give its row cannotHold').toEqual([])
-    // thread_compact (2026-12-17): a Compact record is judged against the unread replies the leader has then; unanswered, Walnut combines them itself.
+    // thread_compact (2026-12-17): a Compact record is judged against the unread replies the leader has then; unanswered, the replies stay as they are.
     expect(own.filter((n) => AWAY_OP_DECISIONS[n]?.cannotHold).sort()).toEqual(['folder_create', 'task_create', 'thread_compact'])
   })
 })

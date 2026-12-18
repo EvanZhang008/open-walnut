@@ -15,12 +15,12 @@
  *              never his own ask), on an open thread of the node's own (one of a task below is
  *              asked on that task's own Threads, where it is stored) that does not wait on his
  *              decision. It is named by its newest reply: a later reply makes a new batch.
- *   told       once per batch (`unseenTold`, its own mark), and never again within UNSEEN_ANSWER_MS of
- *              the last ask on the thread; a mark still pending is tried again after the retry gap.
- *   the wait   while the node has the question (UNSEEN_ANSWER_MS after the note went), or could not be
- *              told yet (in a turn, no session; at most UNSEEN_UNTOLD_MS after the newest reply),
- *              Walnut's own Compact leaves the batch alone (askHolds). After that the thread
- *              reminder's pass runs Compact on it, as it would have run by itself (askFallbackDue).
+ *   told       once per batch (`unseenTold`, its own mark), on the first pass that finds the node
+ *              between turns, and never again within UNSEEN_ANSWER_MS of the last ask on the thread;
+ *              a mark still pending is tried again after the retry gap, within UNSEEN_ANSWER_MS.
+ *   no answer  Walnut's own Compact leaves the batch alone (askHolds), however long the node takes:
+ *              the replies stay as they are until the node answers or he presses Compact himself.
+ *              (2026-12-18: the timed fallback that combined them after 15 or 30 minutes was removed.)
  *
  * Pure but for the switches the boxes read.
  */
@@ -33,10 +33,8 @@ import { cutEnd } from '../text-cut.js';
 export const UNSEEN_ASK_ID = 'threads_compact_ask';
 /** The fewest unread replies on one thread that make the node be asked: the same as Compact by itself. */
 export const UNSEEN_ASK_MIN = COMPACT_AUTO_MIN;
-/** How long the node has to answer before Walnut combines the replies itself. */
+/** The gap between two asks on one thread, and how long a pending ask is tried again. */
 export const UNSEEN_ANSWER_MS = 15 * 60_000;
-/** A batch the node could not be told about is held at most this long after its newest reply. */
-export const UNSEEN_UNTOLD_MS = 30 * 60_000;
 
 /**
  * What the rule found on a thread: the batch, how many replies, when the newest came, the node whose
@@ -73,9 +71,8 @@ const sinceMs = (iso: string | undefined, now: number): number => now - Date.par
 
 /**
  * The batch the node is asked about now, or null: once per batch, never within UNSEEN_ANSWER_MS of
- * the last ask, and only while Walnut still holds it for the node (askHolds): a batch its node could
- * not be told about for UNSEEN_UNTOLD_MS, or whose undelivered ask is past its answer time, is
- * combined instead (askFallbackDue), never both. A mark still pending is tried again after `retryMs`.
+ * the last ask. A mark still pending is tried again after `retryMs`, while it is under
+ * UNSEEN_ANSWER_MS old; past that it is not tried again, and the replies stay as they are.
  */
 export function unseenAskDue(t: AskThread, node: string, shared: ReadonlySet<string>, now: number, retryMs: number): UnseenBatch | null {
   const b = unseenBatchOf(t, node, shared, now);
@@ -83,25 +80,15 @@ export function unseenAskDue(t: AskThread, node: string, shared: ReadonlySet<str
   const told = t.unseenTold;
   if (told?.pending && told.batch === b.batch) { const since = sinceMs(told.at, now); return since >= retryMs && since < UNSEEN_ANSWER_MS ? b : null; }
   if (told?.batch === b.batch || (told && sinceMs(told.at, now) < UNSEEN_ANSWER_MS)) return null;
-  return sinceMs(b.newestAt, now) < UNSEEN_UNTOLD_MS ? b : null;
+  return b;
 }
 
 /**
- * Walnut's own Compact leaves this thread's batch alone now: the node was asked less than
- * UNSEEN_ANSWER_MS ago and may still answer, or it has not been told of this batch and its newest
- * reply is less than UNSEEN_UNTOLD_MS old (the note goes on the first pass that finds it between turns).
+ * Walnut's own Compact leaves this thread's batch to its node: always, asked or not yet, with no
+ * time limit. Only the node's answer or his own Compact combines it.
  */
 export function askHolds(t: AskThread, node: string, shared: ReadonlySet<string>, now: number): boolean {
-  const b = unseenBatchOf(t, node, shared, now);
-  if (!b) return false;
-  const told = t.unseenTold;
-  if (told && sinceMs(told.at, now) < UNSEEN_ANSWER_MS) return true;
-  return told?.batch !== b.batch && sinceMs(b.newestAt, now) < UNSEEN_UNTOLD_MS;
-}
-
-/** The batch's wait is over with nothing decided: the pass runs Compact on the thread (thread-recheck.ts). */
-export function askFallbackDue(t: AskThread, node: string, shared: ReadonlySet<string>, now: number): boolean {
-  return !!unseenBatchOf(t, node, shared, now) && !askHolds(t, node, shared, now);
+  return !!unseenBatchOf(t, node, shared, now);
 }
 
 /** The mark of a batch asked about at `at` (ISO): pending before the send, confirmed after it. */
@@ -120,7 +107,7 @@ export const UNSEEN_HEAD = 'The threads listed first hold several replies he has
   + '"apart" when they are about different things (the newest alone would hide the others); '
   + '"combined" with "text" when they are one matter and the earlier ones hold what the newest lacks (where it stands now first, then what changed, every number, path and link of the newest kept); '
   + '"latest" only when each earlier reply is an older step of the same work that the newest moved past. '
-  + 'Nothing is deleted or marked read; the earlier replies stay in a fold he can open or undo. With no answer in 15 minutes Walnut combines them itself.';
+  + 'Nothing is deleted or marked read; the earlier replies stay in a fold he can open or undo. With no answer they stay as they are.';
 
 /** One thread's line. Pure. */
 export function unseenLine(t: Pick<AskThread, 'id' | 'title'>, b: UnseenBatch, ago: string): string {

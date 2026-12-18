@@ -17,9 +17,9 @@
  * settle) makes it owe him (answered-since.ts); a handed task's live status never does (2026-12-13).
  * The same note carries the lines that are not overdue ones (NOTE_REASONS, one entry per reason, each
  * behind its own switch): first, a thread whose work ended (thread-work-ended.ts); then a thread with
- * several replies he has not read, whose node decides how he reads them (thread-unseen-ask.ts); when
- * its node did not decide in time, the same pass combines them as Compact would by itself. What the
- * next pass would send is counted, never sent, by thread-note-count.ts.
+ * several replies he has not read, whose node decides how he reads them (thread-unseen-ask.ts); with
+ * no answer they stay as they are. What the next pass would send is counted, never sent, by
+ * thread-note-count.ts.
  *
  * Primary only, never on an ephemeral server (a copied thread would wake a copied node), and not
  * while the org is off; a node whose team or session the user stopped is not woken. `WALNUT_THREAD_RECHECK=0`
@@ -44,7 +44,7 @@ import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { THREADS_WRITE_END } from '../../lib/turn-end-marker.js';
 import { THREAD_RECHECK_SOURCE } from '../sessions/reminder-rows.js';
-import { UNSEEN_HEAD, askFallbackDue, unseenAskDue, unseenLine, unseenToldMark, type UnseenBatch } from './thread-unseen-ask.js';
+import { UNSEEN_HEAD, unseenAskDue, unseenLine, unseenToldMark, type UnseenBatch } from './thread-unseen-ask.js';
 
 /** The send source of the note: one definition, which the queue notes per row (sessions/reminder-rows.ts). */
 export { THREAD_RECHECK_SOURCE };
@@ -434,21 +434,6 @@ export async function inTurnNow(session: { claudeSessionId: string; process_stat
 }
 
 /**
- * The threads of one node whose batch of unread replies waited out its node's answer (thread-unseen-ask.ts
- * askFallbackDue): Compact's own run by itself is asked for the node (thread-compact-auto.ts compactSoon),
- * with every rule it keeps (its wait, his being in the chat, its floor). Returns their ids: none of them
- * is asked about in this pass's note. Never throws.
- */
-async function combineUndecided(nodeId: string, threads: readonly OrgThread[], nowMs: number): Promise<Set<string>> {
-  const shared = sharedAnswers(threads);
-  const ids = threads.filter((t) => askFallbackDue(t as OwnedThread, nodeId, shared, nowMs)).map((t) => t.id);
-  if (!ids.length) return new Set();
-  const armed = await import('./thread-compact-auto.js').then((m) => m.compactSoon(nodeId)).catch(() => false);
-  log.task.info('org threads: unread replies its node did not decide on go to Compact by itself', { taskId: nodeId, threads: ids, armed });
-  return new Set(ids);
-}
-
-/**
  * A thread reminder's pass can tell this node now: it keeps Threads, is not complete, not a plugin's,
  * not in a team the user stopped, and has a session he did not stop. Walnut's own Compact holds a batch
  * for its node only then (thread-compact-run.ts); a node no pass reaches gets the run by itself as
@@ -520,11 +505,9 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       // A card holding only his act with no reply, an hour on, settles on this same pass (QA r33).
       await settleRun.settleActsWaitedOut(node.id, file, nowMs);
       const threads = (await (await import('./node-view.js')).nodeThreadsView(node.id)).threads;
-      // A batch of unread replies its node did not decide on in time is combined as Compact would by itself.
-      const combined = reasons.includes('unseen') ? await combineUndecided(node.id, threads, nowMs) : new Set<string>();
       let due = threadsDueRecheck(threads, nowMs, all);
       // The lines that are not overdue ones come first, and no skip of the overdue clock drops one.
-      let extra = reasons.length ? noteLinesDue(threads, { node, tasks: byId, nowMs }, reasons).filter((l) => l.reason !== 'unseen' || !combined.has(l.thread.id)) : [];
+      let extra = reasons.length ? noteLinesDue(threads, { node, tasks: byId, nowMs }, reasons) : [];
       if (!due.length && !extra.length) continue;
       const { getSessionsForTask } = await import('../session-tracker.js');
       const { pickDeliverySession } = await import('../routines/session-target.js');

@@ -176,7 +176,7 @@ export function compactRunCounts(threads: readonly OrgThread[], now: number, min
  * is read: `text` null for the newest reply's own words (a node's "latest"), else a node's own combined
  * words, checked against the replies (compactWordsMiss: words that drop a fact of the newest reply or
  * name one no reply gave are refused, skipped as `words` with the `miss`, and nothing is written). With experiment threads_compact_ask on, Walnut's own run (`auto`) leaves
- * a batch its node still has to decide on (thread-unseen-ask.ts askHolds) as `asked`.
+ * every batch its node decides on (thread-unseen-ask.ts askHolds) as `asked`, however long the node takes.
  * Never throws for one thread: a thread that cannot be written is skipped.
  */
 export async function compactNode(taskId: string, opts: { min: number; by: ThreadWriter; only?: string; own?: boolean; auto?: boolean; prompt?: string; now?: number; guard?: CompactGuard; words?: { text: string | null } }): Promise<CompactRun> {
@@ -184,7 +184,7 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
   const own = !!opts.own && !!opts.only;
   // Only for a node a reminder's pass can tell; any other node gets the run by itself as before.
   const holdsForNode = opts.auto && await askFirst.on() && await import('./thread-recheck.js').then((m) => m.nodeTellable(taskId));
-  // A node's own words go over a combined reply Walnut made by itself (it answered after the fallback ran).
+  // A node's own words go over a combined reply Walnut made by itself (one made before it was asked, or with the switch off).
   const overAuto = !!opts.words && !!opts.only;
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);

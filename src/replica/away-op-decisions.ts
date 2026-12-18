@@ -194,7 +194,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   thread_file: held(`Filing a thread: ${OWN_HELD}; the words keep the call's time (\`at\`)`, HELD),
   thread_move: held(`Moving a thread: ${OWN_HELD}`, HELD),
   thread_parent: held(`Naming a parent over threads: ${OWN_HELD}`, HELD),
-  thread_compact: { ...leader('Compact writes the threads, kept on the leader only: its route answers needs_leader on a replica; with no answer Walnut combines them itself once it is back'), cannotHold: 'leader_state' },
+  thread_compact: { ...leader('Compact writes the threads, kept on the leader only: its route answers needs_leader on a replica; with no answer the replies stay as they are'), cannotHold: 'leader_state' },
   thread_audit: leader('the thread check\'s counts and runs live with the threads, on the leader only (needs_leader)'),
   thread_benchmark: { ...leader('the Threads benchmark\'s rows are counted from the threads, on the leader only (needs_leader)'), cannotHold: 'answer_needed' },
   topic_list: read(),
