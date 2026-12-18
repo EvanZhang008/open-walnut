@@ -127,6 +127,9 @@ enum OrgThreadModel {
         var out = Set<String>()
         for rows in byTime.values where rows.count > 1 {
             // One reply is the same time and the same words; under more than one thread.
+            // Compared, never hashed: two words that differ stop at their first unlike character,
+            // where a hash reads every one (a dictionary by words here cost 2.7 ms a call, against
+            // 0.15, on the same task).
             var groups: [(text: String, threads: Set<String>, messages: [String])] = []
             for r in rows {
                 if let i = groups.firstIndex(where: { $0.text == r.text }) {

@@ -224,7 +224,8 @@ describe('the iOS job in ci.yml', () => {
     const skippedNames = new Set(all.map((s) => s.cls))
     // A new timing class is placed on purpose: skipped, or here when its budgets hold
     // on a shared runner (these passed on run 41198110591 with room to spare).
-    const holdsOnARunner = ['ScrollPerfTests', 'WatchdogStallAccountingTests']
+    // OrgThreadsDrawPerfTests judges a ratio of two medians, never a budget.
+    const holdsOnARunner = ['ScrollPerfTests', 'WatchdogStallAccountingTests', 'OrgThreadsDrawPerfTests']
     for (const c of classes.filter(isTiming)) {
       expect(skippedNames.has(c.name) !== holdsOnARunner.includes(c.name), `${c.name} (${c.file}): skip it in IOS_CI_SKIP_UNIT or list it as holding its budget`).toBe(true)
     }

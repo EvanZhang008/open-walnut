@@ -482,7 +482,7 @@ struct OrgThreadsView: View {
                 // Listed for him as the list reads it (inView), not only the server's own word.
                 let shared = OrgThreadModel.sharedAnswers(threads)
                 let kinds = doneKinds
-                ackStays.settle(threads, place: placeOf(threads)) { OrgThreadModel.inView($0, shared: shared, now: Date(), doneKinds: kinds) }
+                ackStays.settle(threads, place: placeOf(threads, shared: shared)) { OrgThreadModel.inView($0, shared: shared, now: Date(), doneKinds: kinds) }
             }
             // The list's one timer: when it runs out every greyed card leaves together, in one motion.
             // A press while they fade restarts it (this task is cancelled) and they stay.
@@ -1056,8 +1056,8 @@ struct OrgThreadsView: View {
     }
 
     /// The section each card of `threads` is drawn in (`OrgAckStay.place`), read once.
-    private func placeOf(_ threads: [OrgThread]) -> (String) -> String? {
-        let sections = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds, entry: feedOn)
+    private func placeOf(_ threads: [OrgThread], shared: Set<String>? = nil) -> (String) -> String? {
+        let sections = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds, entry: feedOn, shared: shared)
         return { OrgAckStay.place($0, in: sections) }
     }
 
