@@ -257,6 +257,12 @@ describe('a thread with three replies he has not read', () => {
     const lined = await answer(o, { keep: 'combined', text: `${words}\n\nSource: this thread's replies; not checked by me.` })
     expect(lined.compacted).toMatchObject([{ thread: o.thread, model: true }])
     expect((await stored(o)).compact).toMatchObject({ text: words, model: true })
+    // Under that line a cause must be one a reply gave: one of its own is refused, nothing written.
+    const p = await threeReplies('Heat the greenhouse (combined, a cause of its own)')
+    await toldOnce(p)
+    const guessed = await answer(p, { keep: 'combined', text: `${words} It was cold because the door was left open.\n\nSource: this thread's replies; not checked by me.` })
+    expect(guessed.skipped).toMatchObject([{ thread: p.thread, why: 'words', miss: { why: 'cause', facts: ['because the door was left open'] } }])
+    expect((await stored(p)).compact).toBeUndefined()
   }, 480_000)
 
   it('apart: each reply stays a box, and no run combines them', async () => {

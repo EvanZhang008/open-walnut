@@ -258,14 +258,39 @@ async function dropSpentUndos(taskId: string, ids: readonly string[], now: numbe
   }
 }
 
-const THREAD_SOURCE_RE = new RegExp(THREAD_SOURCE_LINE, 'gi');
+// The line as the readback hook's refusal asks for it, to its end; a line with more on it (a path, a
+// link) is left in his words.
+const THREAD_SOURCE_RE = new RegExp(`${THREAD_SOURCE_LINE}([ \\t]*([;,][ \\t]*not checked by me|\\([^)\\n]*\\)|\\.))*[ \\t]*(?=\\n|$)`, 'gi');
 /**
  * A node's combined words without the source line that names the thread's own replies (readback-kinds.ts
- * THREAD_SOURCE_LINE): it answers Walnut's readback check, not him, and the replies it names stay in the
- * card's fold. Pure.
+ * THREAD_SOURCE_LINE), and whether there was one: it answers Walnut's readback check, not him, and the
+ * replies it names stay in the card's fold. Pure.
  */
-export function withoutThreadSourceLine(text: string): string {
-  return text.replace(THREAD_SOURCE_RE, '').trim();
+export function withoutThreadSourceLine(text: string): { text: string; named: boolean } {
+  let named = false;
+  const out = text.replace(THREAD_SOURCE_RE, () => { named = true; return ''; }).trim();
+  return { text: out, named };
+}
+
+/** The words that open a cause, English and Chinese (yin wei, you yu, dao zhi, yuan yin). */
+const CAUSE_MARK = /(because|due to|caused by|the reason|that is why|which is why|root cause|\u56e0\u4e3a|\u7531\u4e8e|\u5bfc\u81f4|\u539f\u56e0)/i;
+const plainWords = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/**
+ * The causes words give that no reply gave: each sentence with a cause word, from that word to its end,
+ * must stand in some reply as it is (case, spacing and punctuation aside). The line naming the thread's
+ * replies says its causes are theirs; this holds it to that (review 2026-12-17: else the line let any
+ * cause through with no mark of it unchecked). Pure.
+ */
+export function causesNoReplyGave(text: string, parts: ReadonlyArray<{ text: string }>): string[] {
+  const replies = parts.map((p) => plainWords(p.text));
+  const out: string[] = [];
+  for (const sentence of text.split(/[.!?;\n\u3002\uff01\uff1f\uff1b]+/)) {
+    const m = CAUSE_MARK.exec(sentence);
+    if (!m) continue;
+    const clause = sentence.slice(m.index).trim();
+    if (!replies.some((r) => r.includes(plainWords(clause)))) out.push(clause);
+  }
+  return out;
 }
 
 /** One thread: its words read, then its record written if its parts are still the same unread replies. */
@@ -275,8 +300,12 @@ async function compactOne(taskId: string, x: Todo, c: { system: string; by: Thre
     // A node's own combined words that miss (a fact of the newest reply lost, one no reply gave, too
     // long) are refused, not replaced by the newest reply's: the node is told what and may send them
     // again fixed, or keep latest or apart (2026-12-17: a fallback dropped the facts the node meant to keep).
-    const given = c.words?.text ? withoutThreadSourceLine(c.words.text) : null;
-    const miss = given !== null ? compactWordsMiss(x.parts, given, [x.thread.title]) : null;
+    const lined = c.words?.text ? withoutThreadSourceLine(c.words.text) : null;
+    const given = lined ? lined.text : null;
+    const madeCauses = lined?.named ? causesNoReplyGave(lined.text, x.parts) : [];
+    const miss: CompactMiss | null = given === null ? null
+      : madeCauses.length ? { why: 'cause', kinds: [], count: madeCauses.length, facts: madeCauses }
+        : compactWordsMiss(x.parts, given, [x.thread.title]);
     if (miss) {
       log.task.info('thread compact: a node\'s own combined words were refused', { taskId, threadId: id, why: miss.why, kinds: miss.kinds, count: miss.count });
       return { ok: false, why: 'words', miss };
