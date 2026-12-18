@@ -3401,8 +3401,9 @@ export async function batchUpdateSessionRecords(
  * Conditionally update an existing session's fields.
  * Re-reads the record inside the write lock and calls `shouldUpdate(current)` before writing.
  * Returns the updated record, or null if the predicate returned false (update skipped).
- * `updates` may be a function of the row the predicate passed, so a merge into a field reads
- * it in the same section that writes it, after every write queued before this one.
+ * `updates` may be a function of the row, called once the predicate passed, so a merge into a field reads
+ * it in the same section that writes it, after every write queued before this one. It gets the
+ * record the patch applies to (the row's stub: prompt texts are stubs, never read from the table).
  */
 export async function updateSessionRecordConditionally(
   claudeSessionId: string,
@@ -3434,15 +3435,14 @@ export async function updateSessionRecordConditionally(
       // caller judges the stub: the write itself goes from its stub.
       const read: { stored?: StoredPromptState } = {};
       let session: SessionRecord | undefined;
-      let judged: SessionRecord;
       if (options?.judgeStub) {
-        judged = session = decodeSessionRow(row, read);
+        session = decodeSessionRow(row, read);
         if (!shouldUpdate(session)) return null;
-      } else if (!shouldUpdate(judged = rowToSessionIn(handle, row))) {
+      } else if (!shouldUpdate(rowToSessionIn(handle, row))) {
         return null;
       }
-      const patch = typeof updates === 'function' ? updates(judged) : updates;
       session ??= decodeSessionRow(row, read);
+      const patch = typeof updates === 'function' ? updates(session) : updates;
       const lastActiveAt = session.lastActiveAt;
       const contentBefore = searchContentProjection(session);
       const permissionBefore = canonicalStatusProjection(session).pendingPermissionTool;

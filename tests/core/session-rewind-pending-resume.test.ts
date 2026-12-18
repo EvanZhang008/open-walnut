@@ -66,6 +66,19 @@ vi.mock('../../src/core/session-tracker.js', () => ({
     const rec = records.get(sessionId);
     if (rec) Object.assign(rec, patch);
   }),
+  // Judged on the record as the map holds it; a write it lets through is captured as above.
+  updateSessionRecordConditionally: vi.fn(async (
+    sessionId: string,
+    patch: Record<string, unknown> | ((current: Record<string, unknown>) => Record<string, unknown>),
+    shouldUpdate: (current: Record<string, unknown>) => boolean,
+  ) => {
+    const rec = records.get(sessionId);
+    if (!rec || !shouldUpdate(rec)) return null;
+    const applied = typeof patch === 'function' ? patch(rec) : patch;
+    patches.push({ sessionId, patch: applied });
+    Object.assign(rec, applied);
+    return rec;
+  }),
 }));
 
 /**

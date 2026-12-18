@@ -1,6 +1,6 @@
 /**
- * Two session row writes a runner makes off a stream, each racing a write of the same field queued
- * just before it (src/providers/claude-code-session.ts):
+ * Session row writes a runner makes off a stream, each racing a write of the same field queued just
+ * before it, or judged on a copy of the row read before such a write (src/providers/claude-code-session.ts):
  *
  * - cancelPendingPermission clears the prompt the row keeps. It read the row outside the write lock,
  *   so a persist of that prompt still queued behind the lock read as absent, the clear was skipped,
@@ -8,42 +8,62 @@
  * - A live Walnut MCP mount marks the row's verdict 'pending', merged into the other servers'
  *   verdicts. It read the row outside the lock too, so an init's verdict still queued was merged
  *   over with the older row: the init's verdicts for the other servers were lost.
+ * - An attach drops a stale prompt its record held; the clear wiped whatever prompt the row held by
+ *   then, a new one persisted since included.
+ * - A process's first init clears the refused-start mark: one still queued read as absent and stayed.
+ * - A start that failed before its spawn is written failed: a spawn that did start and whose pid is
+ *   still queued read as not spawned, and its row was written failed over it.
+ * - A turn's end clears the in-place rewind anchor: a new rewind's anchor queued meanwhile was cleared.
  *
- * Each test holds the tracker's write lock, queues the first write behind it, runs the second, and
- * only then lets the lock go. Real: the tracker and its SQLite store, the runner's own code paths.
- * Faked: the session port's tracker is the real one, wrapped to see each call; the mount's control
- * request and its server list.
+ * Each race test holds the tracker's write lock, queues the first write behind it, runs the second
+ * until it has made its decision, and only then lets the lock go. Real: the tracker and its SQLite
+ * store, the runner's own code paths, a mock daemon for the attach. Faked: the session port's
+ * tracker is the real one, wrapped to see each call; the mount's control request and server list.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
+import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-session-row-write-races'))
+// The attach's reads of this machine's files: from the test's home, with no in-process daemon.
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { WALNUT_HOME } from '../../src/constants.js'
+import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import * as tracker from '../../src/core/session-tracker.js'
-import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
+import { ClaudeCodeSession, sessionRunner } from '../../src/providers/claude-code-session.js'
 import { installSessionPort, type SessionPort, type SessionTrackerPort } from '../../src/core/sessions/session-port.js'
 import { leaderSessionPort } from '../../src/core/sessions/session-port-leader.js'
-import { bus } from '../../src/core/event-bus.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
+import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
+import type { SessionRecord } from '../../src/core/types.js'
 
 const SID = '7a000000-0000-4000-8000-0000000000a1'
 const REQ = 'permission-race-1'
+const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 
 interface Internals {
   claudeSessionId: string
   _active: boolean
+  _clearStartRefusedAtInit: boolean
   _awaitUserDecision(requestId: string, request: Record<string, unknown>): void
   cancelPendingPermission(requestId: string): void
   _clearAllPermissionReEmitTimers(): void
+  noteInitCapabilities(capabilities: unknown, replayed: boolean): void
   walnutMountInput(...args: unknown[]): Promise<unknown>
   readControlPayloadWithRequest(...args: unknown[]): Promise<Record<string, unknown> | null>
   tryLiveWalnutMount(state: { pid: number; tries: number; done: boolean }): Promise<void>
+}
+const runner = sessionRunner as unknown as {
+  failUnspawnedStart(data: { preassignedSessionId?: string }, err: unknown): Promise<void>
+  clearPendingResumeSessionAt(sessionId: string): void
 }
 
 interface Call { name: string; args: unknown[]; result: Promise<unknown> }
 let calls: Call[] = []
 let waiters: Array<() => void> = []
+let events: Array<{ name: string; data: Record<string, unknown> }> = []
 
 /** The first tracker call from index `from` on that `match` takes, once it is made. */
 function callAfter(from: number, match: (c: Call) => boolean): Promise<Call> {
@@ -89,19 +109,40 @@ async function allSettled(): Promise<void> {
   }
 }
 
+/** The first write is issued: a call to updateSessionRecord on SID whose patch `match` takes. */
+const firstWrite = (match: (patch: Record<string, unknown>) => boolean) =>
+  callAfter(0, (c) => c.name === 'updateSessionRecord' && c.args[0] === SID && match(c.args[1] as Record<string, unknown>))
+
+/**
+ * The second write has made its decision: it read the row outside the lock (getSessionByClaudeId,
+ * and that read answered), or it went to the conditional write that judges the row inside the lock.
+ * With the fix this resolves when updateSessionRecordConditionally is called, maybe before it has
+ * queued on the lock; the order that matters still holds, since the first write was called first
+ * and both pass the same awaits before they queue (the held lock is what makes the old code fail).
+ */
+function secondWriteDecided(from: number): Promise<unknown> {
+  return Promise.race([
+    callAfter(from, (c) => c.name === 'getSessionByClaudeId' && c.args[0] === SID).then((c) => c.result),
+    callAfter(from, (c) => c.name === 'updateSessionRecordConditionally' && c.args[0] === SID),
+  ])
+}
+
+const prompt = (requestId: string) => ({ requestId, subtype: 'can_use_tool', toolName: 'Bash', input: { command: 'ls' }, receivedAt: new Date().toISOString() })
+
 let session: ClaudeCodeSession
 let inner: Internals
 
 beforeEach(async () => {
   calls = []
   waiters = []
+  events = []
   bus.clear()
+  bus.subscribe('write-races-observer', (e) => { events.push({ name: e.name, data: e.data as Record<string, unknown> }) }, { global: true })
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
-  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
   const sessionDb = await import('../../src/core/session-db.js')
   sessionDb.closeDb()
   tracker._resetSessionTrackerForTesting()
-  await tracker.createSessionRecord(SID, 'task-write-races', 'proj', '/repo/walnut', { initialProcessStatus: 'running' })
   installSessionPort({
     ...leaderSessionPort,
     records: { tracker: seenTracker, loadTracker: async () => seenTracker },
@@ -125,25 +166,18 @@ afterEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
 })
 
-/**
- * The second write has made its decision: it read the row outside the lock (getSessionByClaudeId,
- * and that read answered), or it went to the conditional write that judges the row inside the lock.
- */
-function secondWriteDecided(from: number): Promise<unknown> {
-  return Promise.race([
-    callAfter(from, (c) => c.name === 'getSessionByClaudeId' && c.args[0] === SID).then((c) => c.result),
-    callAfter(from, (c) => c.name === 'updateSessionRecordConditionally' && c.args[0] === SID),
-  ])
-}
+const createRow = (extra: Parameters<typeof tracker.createSessionRecord>[4] = {}) =>
+  tracker.createSessionRecord(SID, 'task-write-races', 'proj', '/repo/walnut', { initialProcessStatus: 'running', ...extra })
 
-describe('a session row write racing a write of the same field queued before it', () => {
+describe('a prompt cancel racing a write of the prompt queued before it', () => {
+  beforeEach(async () => { await createRow() })
+
   it('a prompt cancelled while its persist still waits for the write lock leaves no prompt on the row', async () => {
     const lock = holdTrackerLock()
     try {
       inner._awaitUserDecision(REQ, { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' } })
       // The persist is issued and waits behind the held lock.
-      await callAfter(0, (c) => c.name === 'updateSessionRecord' && c.args[0] === SID
-        && (c.args[1] as { pendingPermission?: { requestId?: string } }).pendingPermission?.requestId === REQ)
+      await firstWrite((p) => (p.pendingPermission as { requestId?: string } | undefined)?.requestId === REQ)
       const from = calls.length
       inner.cancelPendingPermission(REQ)
       await secondWriteDecided(from)
@@ -151,18 +185,53 @@ describe('a session row write racing a write of the same field queued before it'
       await lock.release()
     }
     await allSettled()
-    const row = await tracker.getSessionByClaudeId(SID)
-    expect(row?.pendingPermission).toBeUndefined()
+    expect((await tracker.getSessionByClaudeId(SID))?.pendingPermission).toBeUndefined()
   })
 
-  it('a live mount marked while an init verdict still waits for the write lock keeps both verdicts', async () => {
-    vi.spyOn(inner, 'walnutMountInput').mockResolvedValue({ hostServesMcp: true })
-    vi.spyOn(inner, 'readControlPayloadWithRequest').mockResolvedValue({ added: ['walnut'] })
+  it('a cancel of one prompt while another prompt\'s persist waits ahead of it keeps the other prompt', async () => {
     const lock = holdTrackerLock()
     try {
-      // The init's verdict write, as the runner makes it off an init that listed `other` and not
-      // walnut: issued and waiting behind the held lock.
-      void seenTracker.updateSessionRecord(SID, { mcpMountStatus: { walnut: 'blocked', other: 'connected' } }).catch(() => {})
+      inner._awaitUserDecision('permission-other', { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'pwd' } })
+      await firstWrite((p) => (p.pendingPermission as { requestId?: string } | undefined)?.requestId === 'permission-other')
+      const from = calls.length
+      inner.cancelPendingPermission(REQ)
+      await secondWriteDecided(from)
+    } finally {
+      await lock.release()
+    }
+    await allSettled()
+    expect((await tracker.getSessionByClaudeId(SID))?.pendingPermission?.requestId).toBe('permission-other')
+  })
+})
+
+describe('a cancel of a session whose row is gone', () => {
+  it('throws nothing, writes nothing and says no status change', async () => {
+    await createRow()
+    await tracker.updateSessionRecord(SID, { pendingPermission: prompt(REQ) })
+    await tracker.deleteSessionRecords(new Set([SID]), 'test')
+    events = []
+    const from = calls.length
+    expect(() => inner.cancelPendingPermission(REQ)).not.toThrow()
+    await secondWriteDecided(from)
+    await allSettled()
+    for (const w of calls.slice(from).filter((c) => c.name.startsWith('updateSessionRecord'))) await expect(w.result).resolves.toBeNull()
+    expect(await tracker.getSessionByClaudeId(SID)).toBeNull()
+    expect(events.filter((e) => e.name === EventNames.SESSION_STATUS_CHANGED)).toEqual([])
+  })
+})
+
+describe('a live mount mark racing an init verdict queued before it', () => {
+  beforeEach(async () => {
+    await createRow()
+    vi.spyOn(inner, 'walnutMountInput').mockResolvedValue({ hostServesMcp: true })
+    vi.spyOn(inner, 'readControlPayloadWithRequest').mockResolvedValue({ added: ['walnut'] })
+  })
+
+  /** The init's verdict write, as the runner makes it off an init: issued and waiting behind the held lock. */
+  async function markBehindVerdict(verdict: Record<string, string>): Promise<Record<string, string> | undefined> {
+    const lock = holdTrackerLock()
+    try {
+      void seenTracker.updateSessionRecord(SID, { mcpMountStatus: verdict }).catch(() => {})
       const from = calls.length
       await inner.tryLiveWalnutMount({ pid: 4242, tries: 0, done: false })
       await secondWriteDecided(from)
@@ -170,7 +239,99 @@ describe('a session row write racing a write of the same field queued before it'
       await lock.release()
     }
     await allSettled()
-    const row = await tracker.getSessionByClaudeId(SID)
-    expect(row?.mcpMountStatus).toEqual({ other: 'connected', walnut: 'pending' })
+    return (await tracker.getSessionByClaudeId(SID))?.mcpMountStatus
+  }
+
+  it('a live mount marked while an init verdict still waits for the write lock keeps both verdicts', async () => {
+    // An init that listed `other` and not walnut.
+    expect(await markBehindVerdict({ walnut: 'blocked', other: 'connected' })).toEqual({ other: 'connected', walnut: 'pending' })
+  })
+
+  it('a live mount marked while an init verdict that walnut is connected waits keeps connected, never pending', async () => {
+    expect(await markBehindVerdict({ walnut: 'connected', other: 'connected' })).toEqual({ walnut: 'connected', other: 'connected' })
+  })
+})
+
+describe('an attach that drops a stale prompt its record held', () => {
+  let daemon: MockDaemon
+  beforeAll(async () => { daemon = await createMockDaemon() })
+  afterAll(async () => { await daemon.stop().catch(() => {}) })
+
+  it('keeps a new prompt persisted after the record was read', async () => {
+    await createRow({ pid: 99999, outputFile: '/tmp/nonexistent-write-races.jsonl', messageCount: 1 })
+    await tracker.updateSessionRecord(SID, { pendingPermission: prompt('permission-stale') })
+    // The record the attach goes from: read before the new prompt came.
+    const record = (await tracker.getSessionByClaudeId(SID)) as SessionRecord
+    await tracker.updateSessionRecord(SID, { pendingPermission: prompt('permission-new') })
+    daemon.seedSession(SID, { alive: true, pid: 99999 })
+    // The daemon has no pending request: the record's prompt is stale and is dropped.
+    const attached = await ClaudeCodeSession.attachToExisting(record, MOCK_CLI, `ws://127.0.0.1:${daemon.port}`)
+    try {
+      // The drop's clear of the record's prompt (either kind of write) is issued.
+      await callAfter(0, (c) => c.name.startsWith('updateSessionRecord') && c.args[0] === SID
+        && typeof c.args[1] === 'object' && 'pendingPermission' in (c.args[1] as object)
+        && (c.args[1] as { pendingPermission?: unknown }).pendingPermission === undefined)
+      await allSettled()
+      expect((await tracker.getSessionByClaudeId(SID))?.pendingPermission?.requestId).toBe('permission-new')
+    } finally {
+      attached.detach()
+      ;(attached as unknown as Internals)._clearAllPermissionReEmitTimers()
+    }
+  })
+})
+
+describe('a first init clearing the refused-start mark', () => {
+  it('clears a mark still waiting for the write lock', async () => {
+    await createRow()
+    inner._clearStartRefusedAtInit = false
+    const lock = holdTrackerLock()
+    try {
+      void seenTracker.updateSessionRecord(SID, { startRefused: { at: new Date().toISOString(), kind: 'start_not_sent' } } as never).catch(() => {})
+      const from = calls.length
+      inner.noteInitCapabilities([], false)
+      await secondWriteDecided(from)
+    } finally {
+      await lock.release()
+    }
+    await allSettled()
+    expect((await tracker.getSessionByClaudeId(SID))?.startRefused).toBeUndefined()
+  })
+})
+
+describe('a start that failed before its spawn', () => {
+  it('is not written failed over a spawn whose pid still waits for the write lock', async () => {
+    await createRow({ initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
+    const lock = holdTrackerLock()
+    let failing: Promise<void> | undefined
+    try {
+      void seenTracker.updateSessionRecord(SID, { pid: 4242, process_status: 'running' }).catch(() => {})
+      const from = calls.length
+      failing = runner.failUnspawnedStart({ preassignedSessionId: SID }, new Error('host unknown'))
+      await secondWriteDecided(from)
+    } finally {
+      await lock.release()
+    }
+    await failing
+    await allSettled()
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ pid: 4242, process_status: 'running' })
+  })
+})
+
+describe('a turn end closing the in-place rewind window', () => {
+  it('keeps a new rewind anchor written while the clear waits behind it', async () => {
+    await createRow()
+    await tracker.updateSessionRecord(SID, { pendingResumeSessionAt: 'anchor-proved' })
+    const lock = holdTrackerLock()
+    try {
+      void seenTracker.updateSessionRecord(SID, { pendingResumeSessionAt: 'anchor-new' }).catch(() => {})
+      const from = calls.length
+      runner.clearPendingResumeSessionAt(SID)
+      // Its write (either kind) is issued, behind the new anchor's.
+      await callAfter(from, (c) => (c.name === 'updateSessionRecord' || c.name === 'updateSessionRecordConditionally') && c.args[0] === SID)
+    } finally {
+      await lock.release()
+    }
+    await allSettled()
+    expect((await tracker.getSessionByClaudeId(SID))?.pendingResumeSessionAt).toBe('anchor-new')
   })
 })

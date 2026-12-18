@@ -1436,7 +1436,7 @@ export class ClaudeCodeSession {
     // prompt still waiting for the lock lands first and is cleared here, never after.
     trackerLater(({ updateSessionRecordConditionally }) =>
       updateSessionRecordConditionally(sessionId, { pendingPermission: undefined },
-        (record) => record.pendingPermission?.requestId === requestId),
+        (record) => record.pendingPermission?.requestId === requestId, { judgeStub: true }),
     ).catch(() => {})
   }
 
@@ -5281,8 +5281,11 @@ export class ClaudeCodeSession {
           }, ['*'], { source: 'session-runner' })
         }
         if (record.pendingPermission && record.pendingPermission.requestId !== authoritativeReqId) {
-          trackerLater(({ updateSessionRecord }) =>
-            updateSessionRecord(record.claudeSessionId, { pendingPermission: undefined }),
+          // Only the stale prompt this record held: a new one persisted since stays.
+          const staleRecordId = record.pendingPermission.requestId
+          trackerLater(({ updateSessionRecordConditionally }) =>
+            updateSessionRecordConditionally(record.claudeSessionId, { pendingPermission: undefined },
+              (current) => current.pendingPermission?.requestId === staleRecordId, { judgeStub: true }),
           ).catch(() => {})
         }
         if (attachResult?.pendingCtrl && session._pendingPermissionRequests.size === 0) {
@@ -6110,10 +6113,10 @@ export class ClaudeCodeSession {
       const clearKnown = this._clearStartRefusedAtInit
       this._clearStartRefusedAtInit = false
       const sid = this.claudeSessionId
-      if (sid) void trackerLater(async ({ getSessionByClaudeId, updateSessionRecord }) => {
-          if (!clearKnown && !(await getSessionByClaudeId(sid))?.startRefused) return
-          await updateSessionRecord(sid, { startRefused: undefined })
-        })
+      // Judged in the write's own section: a mark still waiting for the lock lands first and goes.
+      if (sid) void trackerLater(({ updateSessionRecordConditionally }) =>
+          updateSessionRecordConditionally(sid, { startRefused: undefined },
+            (record) => clearKnown || !!record.startRefused, { judgeStub: true }))
         .catch((err) => log.session.warn('clearing the refused-start mark failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
       // Its exit overtook this init: it read its first line, which must not go out again.
       this.withdrawStartDeathOffer()
@@ -12218,7 +12221,7 @@ export class ClaudeCodeSession {
           void trackerLater(({ updateSessionRecordConditionally }) =>
             updateSessionRecordConditionally(sid,
               (record) => ({ mcpMountStatus: { ...(record.mcpMountStatus ?? {}), walnut: 'pending' } }),
-              (record) => { const was = record.mcpMountStatus?.walnut; return !was || was === 'blocked' }),
+              (record) => { const was = record.mcpMountStatus?.walnut; return !was || was === 'blocked' }, { judgeStub: true }),
           ).catch(() => {})
         }
       }
@@ -16227,16 +16230,16 @@ export class SessionRunner {
     const sid = data.preassignedSessionId
     if (!sid) return
     try {
-      const { getSessionByClaudeId, updateSessionRecord } = await sessionPort().records.loadTracker()
-      const rec = await getSessionByClaudeId(sid)
-      if (!rec || (typeof rec.pid === 'number' && rec.pid > 1) || rec.status_reason !== 'awaiting_spawn') return
+      const { updateSessionRecordConditionally } = await sessionPort().records.loadTracker()
       // A daemon command that timed out may still run: unknown, for the recovery probes, not a failure.
       const unknown = isDaemonCommandOutcomeUnknown(err)
-      await updateSessionRecord(sid, {
+      // Judged in the write's own section: a spawn's pid or status still waiting for the lock lands
+      // first, and a start that did spawn is never written failed.
+      await updateSessionRecordConditionally(sid, {
         process_status: 'error', status_reason: unknown ? 'spawn_outcome_unknown' : 'api_error', status_changed_by: 'session-runner',
         ...(unknown ? { errorKind: 'infra' as const } : {}),
         errorMessage: (err instanceof Error ? err.message : String(err)).slice(0, 500),
-      })
+      }, (rec) => !(typeof rec.pid === 'number' && rec.pid > 1) && rec.status_reason === 'awaiting_spawn', { judgeStub: true })
     } catch (writeErr) {
       log.session.warn('failed start: record not updated', {
         sessionId: sid, taskId: data.taskId, error: writeErr instanceof Error ? writeErr.message : String(writeErr),
@@ -17947,10 +17950,14 @@ export class SessionRunner {
   private clearPendingResumeSessionAt(sessionId: string): void {
     void keepStoreWork((async () => {
       try {
-        const { getSessionByClaudeId, updateSessionRecord } = await sessionPort().records.loadTracker()
+        const { getSessionByClaudeId, updateSessionRecordConditionally } = await sessionPort().records.loadTracker()
         const record = await getSessionByClaudeId(sessionId)
         if (!record?.pendingResumeSessionAt) return
-        await updateSessionRecord(sessionId, { pendingResumeSessionAt: undefined })
+        // Only the anchor this turn proved: a new rewind's anchor written since stays.
+        const proved = record.pendingResumeSessionAt
+        const cleared = await updateSessionRecordConditionally(sessionId, { pendingResumeSessionAt: undefined },
+          (current) => current.pendingResumeSessionAt === proved, { judgeStub: true })
+        if (!cleared) return
         log.session.info('in-place rewind pending window closed (turn completed)', {
           sessionId, rewindPoint: record.pendingResumeSessionAt,
         })
