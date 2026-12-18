@@ -27,6 +27,9 @@
  * After his Acknowledge he can still reply (the task owner, 2026-12-18): a card greyed in its stay keeps
  * its place. A card of a task with no session says why and opens it (`bare`). A card waiting on his
  * decision held by his own answer to it shows that answer where its place was, for the stay (wrongOf).
+ *
+ * The shapes and the place reader are shared (helpers/reply-place-walk.ts) with the walk of the chat card
+ * and of a task's own Threads pane (thread-card-one-reply-place-surfaces.test.ts).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -81,48 +84,8 @@ const { answersTakeCard } = await import('../../web/src/components/org/thread-le
 const { boxDraftKey, cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { readDraft, writeDraft } = await import('../../web/src/utils/drafts')
 
-const NOW = Date.parse('2026-12-17T12:00:00.000Z')
-const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
-const ID = 'th-0c1d2e3f4a01'
-const TASK = 'task-mulch-1'
-const BELOW = 'task-bed-2'
-const ASK_ID = 'ask-mulch-1'
-const ASK = 'Mulch the roses now, or after the rain?'
-const OPTIONS = [{ id: 'now', label: 'Mulch now', recommended: true }, { id: 'rain', label: 'After the rain' }]
+const { ID, NOW, SHAPES, BELOW, at, baseThread, inside, owner, placesIn, wrongOf, HIDES_WHOLE, SHOWS_WHOLE, HIDES_BOX } = await import('./helpers/reply-place-walk')
 
-const mine = (id: string, minAgo: number, text: string, answer?: Record<string, unknown>, more: Record<string, unknown> = {}) =>
-  ({ id, at: at(minAgo), text, via: 'follow-up', ...more, ...(answer ? { answer: { at: at(minAgo - 3), ...answer } } : {}) })
-const answered = mine('tm-0c1d2e3f4a01', 30, 'How thick a layer?', { text: 'Five centimetres, clear of the stems.' })
-const answeredRead = mine('tm-0c1d2e3f4a02', 50, 'Which bark?', { text: 'Pine bark, the coarse kind.' }, { readAt: at(40) })
-const needs = { state: 'needs', needsAt: at(10) }
-
-/** Every card shape: its thread, whether its task holds the ask, and whether its words are for him at all. */
-const SHAPES: Record<string, { thread: Record<string, unknown>; asks?: boolean }> = {
-  answer: { thread: { state: 'answered', messages: [answered] } },
-  interimAnswer: { thread: { state: 'answered', messages: [mine('tm-0c1d2e3f4a03', 30, 'How thick a layer?', { text: 'Five centimetres.', part: true }, { readsNothing: true })] } },
-  holding: { thread: { state: 'working', messages: [mine('tm-0c1d2e3f4a04', 30, 'Is the bark here yet?', { text: 'Still waiting on the delivery.', interim: true })] } },
-  waiting: { thread: { state: 'pending', messages: [mine('tm-0c1d2e3f4a05', 20, 'Is the bark here yet?')] } },
-  update: { thread: { state: 'answered', reply: 'The bark is delivered and spread.', replyIs: 'reply', replyAt: at(5), messages: [mine('tm-0c1d2e3f4a06', 30, 'Thanks')] } },
-  opener: { thread: { state: 'answered', messages: [], opener: { text: 'The roses need mulch before the frost.', at: at(30) } } },
-  several: { thread: { state: 'answered', reply: 'The bark is delivered and spread.', replyIs: 'reply', replyAt: at(5), messages: [answered] } },
-  // Two replies he has not read, as a turn files them (each a part of its reply): what a stored compact combines.
-  twoAnswers: { thread: { state: 'answered', messages: [
-    mine('tm-0c1d2e3f4a08', 30, 'How thick a layer?', { text: 'Five centimetres, clear of the stems.', part: true }, { via: 'chat', readsNothing: true }),
-    mine('tm-0c1d2e3f4a09', 25, 'And for the hedge?', { text: 'Three centimetres under the hedge.', part: true }, { via: 'chat', readsNothing: true }),
-  ] } },
-  boxFollowUp: { thread: { state: 'answered', messages: [answeredRead, mine('tm-0c1d2e3f4a07', 20, 'And under the hedge?', { text: 'The same layer there.' }, { re: answeredRead.id })] } },
-  earlierOnly: { thread: { state: 'answered', messages: [answeredRead] } },
-  closed: { thread: { state: 'answered', closed: { at: at(1), by: 'node', why: 'done' }, messages: [answered] } },
-  needs: { thread: { ...needs, ask: ASK, options: OPTIONS, messages: [answered] } },
-  needsNoDecision: { thread: { ...needs, reply: 'Shall I order more bark?', replyIs: 'reply', replyAt: at(10), messages: [answered] } },
-  // A thread holding its task's ask stands in needs, its own state kept in `was` (core/org/thread-report-ask.ts withHeldAsk).
-  held: { thread: { ...needs, heldAsk: { id: ASK_ID, ask: ASK, was: 'answered' }, messages: [answered] }, asks: true },
-  behind: { thread: { ...needs, heldAsk: { id: ASK_ID, ask: ASK, was: 'working' }, messages: [answered] } },
-  letter: { thread: { ...needs, letter: { id: 'letter-mulch-1', task: TASK, options: [{ id: 'now', label: 'Mulch now' }, { id: 'rain', label: 'After the rain' }] }, messages: [answered] } },
-  choice: { thread: { ...needs, choice: { board: 'board-mulch', id: 'choice-mulch-1', options: [{ value: 'now', label: 'Mulch now' }, { value: 'rain', label: 'After the rain' }] }, messages: [answered] } },
-  asked: { thread: { state: 'answered', askedIn: { task: 'task-hedge-3', title: 'Trim the hedge', ask: 'Before or after the mulch?', via: 'owner' }, messages: [answered] } },
-  known: { thread: { state: 'pending', ackedAt: at(2), messages: [answered] } },
-}
 /** Each way a surface draws a card. */
 // `greyed`: greyed whole in its stay, as his Acknowledge leaves it (the `known` shape is the card after the stay);
 // `unfolded`: started folded by its word in a list (threads_fold_by_state, a read card in the read fold), then opened.
@@ -148,13 +111,6 @@ const EXTRAS = { few: {}, many: Object.fromEntries(MANY.map((k) => [k, true])) }
 /** The four switches, every combination. */
 const SWITCHES = ['threads_box_input', 'threads_card_boxes', 'threads_ack_stays', 'threads_reply_is_card'] as const
 const COMBOS = Array.from({ length: 1 << SWITCHES.length }, (_, n) => Object.fromEntries(SWITCHES.map((k, i) => [k, !!(n & (1 << i))])) as Record<(typeof SWITCHES)[number], boolean>)
-
-function owner(asks: boolean) {
-  return {
-    id: TASK, title: 'Roses', phase: 'AGENT_COMPLETE', session_id: 'sess-mulch-1', threads_on: true,
-    user_status: { state: asks ? 'needs' : 'working', actions: asks ? [{ kind: 'ask', id: ASK_ID, summary: ASK, at: at(10), options: OPTIONS }] : [] },
-  } as never
-}
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
@@ -189,7 +145,7 @@ const underStays = (stays: unknown, tree: ReturnType<typeof createElement>) =>
 
 /** The thread as `way` draws it. */
 function threadOf(shape: string, way: Way): Record<string, unknown> {
-  const base = { id: ID, title: 'Mulch for the roses', titled: true, createdAt: at(90), updatedAt: at(5), ...SHAPES[shape]!.thread }
+  const base = baseThread(shape)
   if (way === 'below' || way === 'belowGreyed') return { ...base, owner: { task_id: BELOW, title: 'Bed two' } }
   // A stored compact naming his unread answers (threads_compact): one combined box where they stood.
   if (way === 'compactRecord') {
@@ -230,85 +186,12 @@ async function draw(shape: string, way: Way) {
   return render(t, shape, way, NO_STAYS)
 }
 
-const inside = (el: Element, sel: string) => Array.from(el.querySelectorAll(sel))
-/**
- * What a greyed card hides, by the class rules the stay's sheets use (this DOM has no CSS): every part of
- * its answer row and the parts named here (thread-ack-stay.css "What he could do on it is gone"; org-threads.css
- * each part of a greyed card's row), and in a box greyed alone its choices (thread-ack-stay.css). Brought back:
- * a field marked live in the row (thread-ack-stay.css "Its one reply place stays") or in a box
- * (thread-card-boxes.css). The sheets are read below, so a rule changed there fails here until this is too.
- */
-const HIDES_WHOLE = '.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close'
-const SHOWS_WHOLE = ':is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-follow, .org-answer-words, .org-thread-reopen, .org-thread-no-session)[data-stay-live], .org-thread-box-field[data-stay-live] .org-thread-follow'
-const HIDES_BOX = '.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices'
-/** Hidden on a greyed card or box as the stay draws it: inside a part it hides, and not inside a part it brings back. */
-function stayHides(el: Element): boolean {
-  if (el.closest('.thread-stay-under')) return true
-  const whole = el.closest('.org-thread[data-ack-stay]')
-  if (whole) {
-    const hid = el.closest(HIDES_WHOLE)
-    if (hid && whole.contains(hid) && !el.closest(SHOWS_WHOLE)) return true
-  }
-  const box = el.closest('[data-ack-stay-box]')
-  if (box) { const hid = el.closest(HIDES_BOX); if (hid && box.contains(hid)) return true }
-  return false
-}
-/**
- * A place he can use now: drawn (no hidden or inert part around it, in the accessibility tree), not taken out
- * of the keyboard's way (stay-label.tsx quietControls: tabindex -1, aria-disabled), and on a greyed card or box
- * marked live, as the stay's pointer rule reads it (thread-ack-stay.css: everything else takes no pointer).
- */
-function usable(el: Element): boolean {
-  if (el.closest('[inert], [hidden], [aria-hidden="true"]')) return false
-  if (el.getAttribute('tabindex') === '-1' || el.closest('[aria-disabled="true"]')) return false
-  if (el.closest('.org-thread[data-ack-stay], [data-ack-stay-box]') && (!el.closest('[data-stay-live]') || el.closest('[data-stay-quiet]'))) return false
-  return !stayHides(el)
-}
-/** The fields he can type in now under `el`. */
-const fieldsIn = (el: Element) => inside(el, 'textarea').filter(usable)
-/** The places to reply the drawn card has, read off the screen: only those he can use. */
+/** The places to reply the one drawn card has (helpers/reply-place-walk.ts placesIn), or null when not one card is drawn. */
 function placesOf() {
   const cards = inside(host, '[data-testid="org-thread"]')
   const card = cards[0]
   if (cards.length !== 1 || !card) return null
   return placesIn(card)
-}
-function placesIn(card: Element) {
-  const boxes = inside(card, '[data-testid="org-thread-entry"]:not([data-kind="decision"])')
-  const perBox = boxes.map((b) => fieldsIn(b).length)
-  const inABox = new Set(boxes.flatMap((b) => fieldsIn(b)))
-  const cardFields = fieldsIn(card).filter((x) => !inABox.has(x))
-  // A letter's or a Board choice's own answer, drawn whether or not it has a field (a letter gone: its own word for it);
-  // a card whose task has no session to take words: why, and the task to open (thread-card-answer.tsx NoSessionReply).
-  const answers = inside(card, '[data-testid="org-thread-letter"], [data-testid="org-thread-letter-gone"], [data-testid="org-thread-choice"], [data-testid="org-thread-no-session"]')
-    .filter((a) => !a.querySelector('textarea') && !stayHides(a) && !a.closest('[inert], [hidden], [aria-hidden="true"]'))
-  const reopen = inside(card, '[data-testid="org-thread-reopen"]').filter(usable).length
-  const follow = inside(card, '[data-testid="org-thread-follow-input"]').filter((x) => !x.closest('[data-kind="decision"]') && usable(x)).length
-  const drew = [
-    ...(card.querySelector('[data-entry$=":below"]') ? ['part'] : []),
-    ...(card.querySelector('[data-combined]') ? ['combined'] : []),
-    ...(card.querySelector('[data-testid="org-thread-live"], .org-thread-box [data-live]') || /Spreading the bark now/.test(card.textContent ?? '') ? ['live'] : []),
-    ...(card.querySelector('[data-testid="org-thread-history"]') ? ['earlier'] : []),
-  ]
-  return {
-    drew, perBox, boxFields: perBox.reduce((a, b) => a + b, 0), own: cardFields.length + answers.length + reopen, follow,
-    kinds: boxes.map((b) => b.getAttribute('data-kind') ?? '').concat(card.querySelector('[data-kind="decision"]') ? ['decision'] : []),
-    decision: !!card.querySelector('[data-kind="decision"]'),
-  }
-}
-
-/**
- * What is wrong with the card's places, or null. `heldByChoice`: a card waiting on his decision, held greyed
- * by his own answer to it, draws that answer where its place was for the stay (stay-said.tsx HeldField, its
- * own design): the one card that may show no place, and only for its stay. The 2026-12-18 ruling is about
- * his Acknowledge; every other greyed card keeps its place.
- */
-function wrongOf(p: NonNullable<ReturnType<typeof placesOf>>, heldByChoice = false): string | null {
-  if (p.perBox.some((n) => n > 1)) return `a box with ${Math.max(...p.perBox)} fields`
-  if (p.own > 1) return `${p.own} places of the card's own`
-  if (p.own === 0 && p.boxFields === 0 && !heldByChoice) return 'no place to reply'
-  if (p.follow > 0 && p.boxFields > 0) return 'the card\'s Follow up beside a box\'s field'
-  return null
 }
 
 describe('every thread card has one place to reply', () => {
@@ -345,18 +228,14 @@ describe('every thread card has one place to reply', () => {
     expect(wrong).toEqual([])
   })
 
-  it('the chat card of every shape, acknowledged or greyed too, takes a Reply: its target is always found, and its gate reads no read state', async () => {
+  // The chat card itself and a task's own Threads pane are rendered in thread-card-one-reply-place-surfaces.test.ts.
+  it('the chat card of every shape finds the thread its Reply goes to', async () => {
     const { replyTargetOf } = await import('../../web/src/components/sessions/chat-card-reply-model')
     Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true })
     for (const shape of Object.keys(SHAPES)) {
       const t = threadOf(shape, 'list') as never
       expect(replyTargetOf(t, new Set(), NOW, null).threadId, shape).toBe(ID)
     }
-    const fs = await import('node:fs')
-    const src = fs.readFileSync(new URL('../../web/src/components/sessions/chat-thread-card.tsx', import.meta.url), 'utf8')
-    const gate = /const target = useMemo\(\(\) => \((.*?) \? replyTargetOf\(/.exec(src)?.[1]?.trim()
-    // Every finished card of a thread the chat reads takes a Reply, greyed or not: only that it is finished (its foot) gates it.
-    expect(gate).toBe('t && standing?.foot')
   })
 
   it('his words in a box\'s field go on to the field that remains when that box stops drawing one under his typing (review finding 4)', async () => {
