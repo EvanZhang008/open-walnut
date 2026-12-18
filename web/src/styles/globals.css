@@ -23495,9 +23495,17 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
    glass header and drop the history's compensating padding (the history's
    top edge is then below them; content can't slide under the header).
    A kept frame (experiment stable_chat_scrollers) has its anchor first: the
-   `:where(anchor) + :nth-child(2)` form is the same rule, at the same weight. */
+   `:where(anchor) + :not(:first-child)` form is the same rule, at the same
+   weight (what follows a first child is never one, so `:not(:first-child)`
+   only stands for the weight `:first-child` has above). It is not written
+   `:nth-child(2)`: this compound names no class and no tag, so an engine tries
+   it on every element of a chat, and an `:nth-` selector tried on an element
+   marks that element's parent as one whose children go by their place. From
+   then on a row added to the chat has its other rows styled again
+   (tests/web/css-positional-subject-ratchet.test.ts). The `:has()` below keeps
+   `:nth-child(2)`: its argument is tried on the body's own children only. */
 .session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])),
-.session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])) {
+.session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :not(:first-child):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])) {
   margin-top: var(--sp-first-flow-top, calc(var(--sp-header-h, 76px) + 4px));
 }
 .session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history,
@@ -23516,7 +23524,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   padding-top: calc(12px + var(--sp-top-h, 0px));
 }
 .session-panel-split.is-changed-open .session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])),
-.session-panel-split.is-changed-open .session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])) {
+.session-panel-split.is-changed-open .session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :not(:first-child):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])) {
   margin-top: 4px;
 }
 
