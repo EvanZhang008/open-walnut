@@ -24,6 +24,9 @@ export const newDrawnStates = (): DrawnStates => ({ open: new Set(), unparked: n
 
 const isDone = (t: Pick<Task, 'status' | 'phase'>): boolean => t.status === 'done' || t.phase === 'COMPLETE';
 
+/** Parked is the WAITING phase itself: the grace follows the park write, not the state a reader shows. */
+const isParked = (t: Pick<Task, 'phase'>): boolean => t.phase === 'WAITING';
+
 /** Notes what the page drew (call after a render with its tasks is committed, after the batch
  *  effect read the states before it), and forgets a task no longer in the list. */
 export function noteDrawnStates(drawn: DrawnStates, tasks: readonly Pick<Task, 'id' | 'status' | 'phase'>[]): void {
@@ -31,7 +34,7 @@ export function noteDrawnStates(drawn: DrawnStates, tasks: readonly Pick<Task, '
   for (const t of tasks) {
     present.add(t.id);
     if (!isDone(t)) drawn.open.add(t.id);
-    if (t.phase !== 'WAITING') drawn.unparked.add(t.id);
+    if (!isParked(t)) drawn.unparked.add(t.id);
   }
   for (const set of [drawn.open, drawn.unparked]) {
     for (const id of set) if (!present.has(id)) set.delete(id);
@@ -57,5 +60,5 @@ export function inCompletionGrace(t: Pick<Task, 'id' | 'status' | 'phase' | 'com
 
 /** A parked task the page drew before it was parked, parked inside the window. */
 export function inParkingGrace(t: Pick<Task, 'id' | 'phase' | 'phase_changed_at'>, drawn: DrawnStates, now: number): boolean {
-  return t.phase === 'WAITING' && drawn.unparked.has(t.id) && inWindow(t.phase_changed_at, now);
+  return isParked(t) && drawn.unparked.has(t.id) && inWindow(t.phase_changed_at, now);
 }
