@@ -32,6 +32,18 @@ export const LIST_BLANK_MS = 1_000
 /** How long after a stay's end its list is read for a blank view. */
 export const STAY_END_WATCH_MS = 12_000
 
+/**
+ * The rows a list's blank check counts as a card in view: every row a Threads screen draws, the Threads
+ * list's (a card, a card still coming, a folded row, a move note) and the new Threads screen's (a thread in
+ * its group, holding its request cards: OrgRequestView.tsx). A row kind left out reads a list that shows it
+ * as blank (2026-12-17: once the new screen's root clipped instead of scrolling, its pane's scroller was the
+ * list read, and its request cards in view counted as none). tests/web/stay-look-guard-rows.test.ts holds
+ * this list to every row the product reads a list's place by (threads-search-place.ts LIST_PLACE_ROWS).
+ */
+export const LIST_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="org-thread-folded"], [data-testid="org-thread-move-note"], [data-testid="org-request-thread"]'
+/** The groups whose foot ends a list's content: the Threads list's and the new screen's. */
+export const LIST_GROUPS = '[data-testid="org-thread-group"], [data-testid="org-request-group"]'
+
 export async function armStayLookGuard(page: Page): Promise<void> {
   await page.addInitScript(guardOver, GUARD_ARGS)
 }
@@ -41,10 +53,10 @@ export async function armStayLookGuardNow(page: Page): Promise<void> {
   await page.evaluate(guardOver, GUARD_ARGS)
 }
 
-const GUARD_ARGS = { gap: GAP_PX, boxGap: BOX_GAP_PX, blankMs: LIST_BLANK_MS, watchMs: STAY_END_WATCH_MS }
+const GUARD_ARGS = { gap: GAP_PX, boxGap: BOX_GAP_PX, blankMs: LIST_BLANK_MS, watchMs: STAY_END_WATCH_MS, rows: LIST_ROWS, groups: LIST_GROUPS }
 
 /** The guard itself, run in the page. */
-function guardOver({ gap, boxGap, blankMs, watchMs }: typeof GUARD_ARGS): void {
+function guardOver({ gap, boxGap, blankMs, watchMs, rows, groups }: typeof GUARD_ARGS): void {
   const w = window as unknown as { __stayFaults?: string[] }
   w.__stayFaults = []
   const seen = new Set<string>()
@@ -103,15 +115,14 @@ function guardOver({ gap, boxGap, blankMs, watchMs }: typeof GUARD_ARGS): void {
   }
   let stays = new Map<Element, HTMLElement | null>()
   const ended = new Map<HTMLElement, { at: number; blank: number | null }>()
-  const ROWS = '[data-testid="org-thread"], [data-testid="org-thread-folded"], [data-testid="org-thread-move-note"]'
   const readEnded = (now: number) => {
     for (const [list, w] of ended) {
       if (now - w.at > watchMs || !list.isConnected) { ended.delete(list); continue }
       if (list.clientHeight <= 0 || list.querySelector('[data-leaving]')) { w.blank = null; continue }
       const v = list.getBoundingClientRect()
-      const drawnRows = Array.from(list.querySelectorAll(ROWS)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0 && r.width > 0)
+      const drawnRows = Array.from(list.querySelectorAll(rows)).map((r) => r.getBoundingClientRect()).filter((r) => r.height > 0 && r.width > 0)
       if (!drawnRows.length) { w.blank = null; continue }
-      const end = Math.max(...drawnRows.map((r) => r.bottom), ...Array.from(list.querySelectorAll('[data-testid="org-thread-group"]')).map((g) => g.getBoundingClientRect().bottom))
+      const end = Math.max(...drawnRows.map((r) => r.bottom), ...Array.from(list.querySelectorAll(groups)).map((g) => g.getBoundingClientRect().bottom))
       const inView = drawnRows.some((r) => Math.min(r.bottom, v.bottom) - Math.max(r.top, v.top) >= Math.min(12, r.height))
       const past = end <= v.top + 1
       const bad = past || (!inView && list.scrollTop > 0)

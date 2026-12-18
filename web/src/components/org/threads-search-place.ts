@@ -44,11 +44,11 @@ export interface ListPlace {
 }
 
 /** The rows a place is read by: the cards, and the new screen's threads in their groups (OrgRequestView.tsx). */
-const PLACE_ROWS = `${THREAD_CARD_ROWS}, [data-testid="org-request-thread"]`;
+export const LIST_PLACE_ROWS = `${THREAD_CARD_ROWS}, [data-testid="org-request-thread"]`;
 
 /** Where `scroller`'s list stands now: the first card whose top is in view, as the list's keeper picks it (firstWhole). */
 export function placeOf(scroller: HTMLElement): ListPlace {
-  const list = Array.from(scroller.querySelectorAll(PLACE_ROWS));
+  const list = Array.from(scroller.querySelectorAll(LIST_PLACE_ROWS));
   const edge = scroller.getBoundingClientRect().top;
   const i = firstReaching(list, edge, 0);
   if (i < 0) return { key: null, y: 0, scrolled: scroller.scrollTop, inside: 0 };
@@ -58,7 +58,7 @@ export function placeOf(scroller: HTMLElement): ListPlace {
 }
 
 function cardOf(scroller: HTMLElement, key: string): Element | null {
-  for (const card of Array.from(scroller.querySelectorAll(PLACE_ROWS))) {
+  for (const card of Array.from(scroller.querySelectorAll(LIST_PLACE_ROWS))) {
     if (threadRowKey(card) === key && card.getClientRects().length > 0) return card;
   }
   return null;
