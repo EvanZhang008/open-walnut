@@ -84,8 +84,10 @@ export const HELD_NOTE = `${HELD_HEAD}: they read only the reply you write next.
  */
 export const QUIET_NOTE = `${HELD_HEAD}. `
 
-/** The Walnut ops whose words reach someone: the refusal site and no source read. One whose facts the server checks at their source itself is left to that check (`sourceChecked`). */
-export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).filter((op) => !USER_TEXT_OPS[op]!.sourceChecked).sort()
+/** The Walnut ops whose words reach someone: the refusal site and no source read. */
+export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).sort()
+/** Of them, the ops whose numbers the server checks at their source itself (`numbersChecked`): their numbers are left to that check. */
+export const NUMBER_CHECKED_OPS: readonly string[] = REPORT_OPS.filter((op) => USER_TEXT_OPS[op]!.numbersChecked)
 
 /** The prefixes every pattern repeats, kept once as awk strings: the program rides an older daemon's one argv string. */
 const PARTS: Array<[string, string]> = ([['GIT', GIT], ['AWS', AWS], ['PROG', PROG], ['W', W], ['E', E]] as Array<[string, string]>)
@@ -797,7 +799,8 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
       return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? (PA ? "since the person's last message" : "since the message that started this turn") : "for " int(READSECS / 60) " min") ". " (PA || !PK ? "The person reads" : "Whoever reads it takes") " it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read; or write it again without that cause, saying the cause is not known yet and who looks into it" : again ", or call it again without the cause, or saying only that the cause is not known yet") "; or, " SRCLINEASK ". It is sent back until one of them, at most " HOLDMAX " times."
     }
     # (A number whose source one sentence names is passed on, not told from memory: lib/readback-kinds.ts NUMBER_SOURCE_WHO.)
-    else if (match((x = sln ? "" : unsourced(low)), NUMRE)) why = "gives a number (\"" numtext(x, RSTART, RLENGTH) "\")"
+    # (An op whose numbers the server checks against their source, NUMCHECKED, leaves them to that check.)
+    else if (!NC && match((x = sln ? "" : unsourced(low)), NUMRE)) why = "gives a number (\"" numtext(x, RSTART, RLENGTH) "\")"
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
     if (why != "") {
       print "c\t" site >> F; CT[site] = 1
@@ -806,7 +809,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   }
   # Started only by notices (another task's report, a trigger): a number they carried is relayed, one
   # they did not came from somewhere else, and nothing was read since them.
-  else if (PK && !PA && NA && !RV && !(site in CT)) {
+  else if (!NC && PK && !PA && NA && !RV && !(site in CT)) {
     prose = sln ? "" : unsourced(low); r = prose
     while (match(r, NUMRE)) {
       a = RSTART; b = RLENGTH; w = numtext(r, a, b); k = nkey(w)
@@ -927,6 +930,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     if (tn == "Bash") { ti = dec(rawval(ti, "command")); if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); DQ = decop(ti); gsub(HISWORDS, " ", ti) }
     else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; DQ = decop(ti); gsub(HISWORDS, " ", ti); ti = dec(cut(ti, Q, Q, 1)) }
     else exit 0
+    NC = op ~ NUMCHECKED
     r = claim("p", ti, "Your " op " message", "then call " op " again with what you read")
     if (r != "") printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\"}}\n", jesc(r)
     exit 0
@@ -1072,6 +1076,7 @@ ${PATTERNS}
   WACT = ${str(`^(${Object.entries(WALNUT_READ_ACTIONS).map(([op, acts]) => `${op} (${acts.join('|')})`).join('|')})$`)}
   NOSRCTOOL = ${str(names(NOT_A_SOURCE_TOOLS))}
   REPORTOP = "^(" OPS ")$"
+  NUMCHECKED = ${str(NUMBER_CHECKED_OPS.length ? names(NUMBER_CHECKED_OPS) : '^$')}
   REPORTCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +(" OPS ")( |$)"
   HISWORDS = ${str(`"(${HIS_WORDS_KEYS.join('|')})"[ \t]*:[ \t]*"([^"\\\\]|\\\\.)*"`)}
 }

@@ -172,8 +172,8 @@ export function compactRunCounts(threads: readonly OrgThread[], now: number, min
  * lock on the file before and after it (the Organize key's rules, organize/guards.ts); a write it
  * throws for is not made and its thread is skipped (`failed`). `words`: the words are given, no model
  * is read: `text` null for the newest reply's own words (a node's "latest"), else a node's own combined
- * words, checked as the model's are (compactWords: one that drops a fact of the newest reply gives way
- * to the newest reply's words). With experiment threads_compact_ask on, Walnut's own run (`auto`) leaves
+ * words, checked against the replies (compactWordsMiss: words that drop a fact of the newest reply or
+ * name one no reply gave are refused, skipped as `words` with the `miss`, and nothing is written). With experiment threads_compact_ask on, Walnut's own run (`auto`) leaves
  * a batch its node still has to decide on (thread-unseen-ask.ts askHolds) as `asked`.
  * Never throws for one thread: a thread that cannot be written is skipped.
  */

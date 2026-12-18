@@ -19,7 +19,8 @@ type Run = Record<string, unknown> & { compacted?: Array<{ thread: string; parts
 
 /** Why a node's own combined words were refused, and what to fix: they are checked against the replies themselves. */
 function missWords(m: Miss | undefined): string {
-  const facts = (m?.facts ?? []).slice(0, 5).map((f) => JSON.stringify(f)).join(', ')
+  const all = m?.facts ?? []
+  const facts = all.slice(0, 5).map((f) => JSON.stringify(f)).join(', ') + (all.length > 5 ? ` and ${all.length - 5} more` : '')
   switch (m?.why) {
     case 'lost': return `your text leaves out ${facts || 'a number, path or link'} of the newest reply; nothing was written. Call it again with ${facts ? 'them' : 'it'} in your text`
     case 'made': return `your text names ${facts || 'a number, path or link'} that no reply on the thread gave; nothing was written. Call it again with only what the replies say (no ids or source lines of your own)`
