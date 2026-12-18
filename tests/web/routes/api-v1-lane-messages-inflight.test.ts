@@ -29,7 +29,7 @@
  * Siblings: api-v1-lane-messages.test.ts (the read itself),
  * api-v1-lane-messages-inflight-cloud.test.ts (the replica half).
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import yaml from 'js-yaml'
@@ -272,6 +272,9 @@ beforeAll(async () => {
   port = typeof addr === 'object' && addr ? addr.port : 0
   installFakeRunner() // displaces the real runner by name
 }, 60_000)
+
+// A turn a test left held ends with it (held-work-released-per-test-guard.test.ts).
+afterEach(() => { releaseTurn?.() })
 
 afterAll(async () => {
   releaseTurn?.()

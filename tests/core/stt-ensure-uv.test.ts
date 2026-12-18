@@ -41,6 +41,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // A download a test left held ends with it (held-work-released-per-test-guard.test.ts).
+  releaseDownload?.()
   vi.restoreAllMocks()
   await removeTempTree(home)
 })

@@ -111,6 +111,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // A dial a test left hanging ends with it (held-work-released-per-test-guard.test.ts).
+  endHang()
   for (const host of ['devbox', 'coldbox']) {
     dc.cancelReconnectBackoff(host)
     dc.clearDaemonFailureCache(host)

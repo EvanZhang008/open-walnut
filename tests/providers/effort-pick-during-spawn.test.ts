@@ -19,7 +19,7 @@
  * outlast vi.waitFor's 1 s default (2026-11-25: 5.5 s here, the mode read alone
  * timing out at its own 4 s, so both tests failed on clean main).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-effort-spawn'))
@@ -30,7 +30,7 @@ let releaseStart: (() => void) | null = null
 let spawnStarted: Promise<void>
 let markStarted: () => void
 function armStart(): void {
-  spawnStarted = new Promise<void>((resolve) => { markStarted = resolve })
+  spawnStarted = new Promise<void>((resolve) => { markStarted = resolve }) // held-work-ok: a signal the tests wait on (the spawn reached the CLI's door)
 }
 
 vi.mock('../../src/providers/session-manager.js', () => ({
@@ -100,6 +100,9 @@ async function launch(sid: string, effort: 'medium' | 'low'): Promise<ClaudeCode
   await spawnStarted
   return session
 }
+
+// A spawn a test left held ends with it (held-work-released-per-test-guard.test.ts).
+afterEach(() => { releaseStart?.() })
 
 beforeEach(() => {
   writes.length = 0

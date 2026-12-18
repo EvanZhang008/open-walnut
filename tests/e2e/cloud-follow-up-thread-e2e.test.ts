@@ -36,7 +36,7 @@
  * Isolation: one temp base; every server and daemon has its own HOME, data dir and daemon dir;
  * nothing is copied from the user's data; the garden data is invented.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -73,13 +73,24 @@ let hostDaemon: { proc: ChildProcess; dir: string; port: number } | null = null
 const hostDirs = { home: '', daemon: '', streams: '', cwd: '' }
 let guardDir = ''
 let leadId = ''
-/** The Mac's link to the host: `up` false holds its redial until it is set again, as a dead ssh does. */
-const link = { up: true, back: null as null | (() => void), whenUp: Promise.resolve() }
+/**
+ * The Mac's link to the host: `up` false holds its redial until it is set again, as a dead ssh does.
+ * A test's end lets the redials it held fail, as a dead dial's own timeout does, and dials fail at
+ * once until the next test: a read a test set off (a Threads page's answer read joins the redial)
+ * ends with that test (tests/setup/kept-work-end.ts), never in the next one when the link is back.
+ */
+const link = { up: true, hang: true, back: null as null | (() => void), whenUp: Promise.resolve() }
 function setLink(up: boolean): void {
   link.up = up
   if (up) { link.back?.(); link.back = null; link.whenUp = Promise.resolve() }
   else link.whenUp = new Promise((r) => { link.back = r })
 }
+beforeEach(() => { link.hang = true })
+afterEach(() => {
+  link.hang = false
+  link.back?.()
+  if (!link.up) link.whenUp = new Promise((r) => { link.back = r })
+})
 /**
  * The host daemon's beat (WALNUT_TRUSTED_CLIENT_BEAT_MS) and the Mac's ping, short here: the host
  * calls the Mac quiet three beats after its last frame (daemon-standalone.ts TRUSTED_CLIENT_QUIET_MS),
@@ -240,7 +251,7 @@ async function connectLink(): Promise<void> {
   internals.reconnect = async () => {
     // A redial while the link is down hangs until it is back, as a dial into a dead tunnel does, then
     // fails: the connection's own retry dials again (one socket, never one per hung redial).
-    if (!link.up) { await link.whenUp; throw new Error(`the link to ${HOST} was down`) }
+    if (!link.up) { if (link.hang) await link.whenUp; throw new Error(`the link to ${HOST} was down`) }
     await internals.connectWebSocket(url)
     await internals.verifyCapabilities()
     internals.setConnected(true)

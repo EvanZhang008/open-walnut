@@ -24,7 +24,7 @@
  * clock: the pre-spawn steps before it grow with the product, and a 1 s poll
  * turned red when a host read joined them (2026-11-10 launch mode).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-spawn-barrier'));
@@ -85,6 +85,9 @@ import type { SessionRecord } from '../../src/core/types.js';
 import { bus, EventNames } from '../../src/core/event-bus.js';
 import { deleteMessage, getQueue, sendMessageToSession } from '../../src/core/session-message-queue.js';
 import { log } from '../../src/logging/index.js';
+
+// A spawn a test left held ends with it (held-work-released-per-test-guard.test.ts).
+afterEach(() => { releaseStart?.(); });
 
 beforeEach(() => {
   calls.length = 0;
