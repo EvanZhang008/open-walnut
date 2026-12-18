@@ -214,6 +214,22 @@ export function questionSaysTitle(question: string | null | undefined, title: st
   return !!q && tldrSaid(q, title);
 }
 
+/** The TLDR line a head last drew, and whether it was held then (heldTldrOf). */
+export interface HeldTldr { held: boolean; line: string | null }
+
+/**
+ * The TLDR line a head draws while `held` (thread-fold.tsx useThreadFold `nameHeld`: the stretch its
+ * latest line is held, from the turn his press started to his next input in the list outside the card):
+ * drawn, or not, as it was when the hold began. What the card draws changes in that stretch (a decision
+ * he answered leaves its box when his stay ends), so the line `now` would come or go with it and move
+ * the box he reads (2026-12-18: the head grew 21 px after a decision's stay); a line drawn at the start
+ * keeps its place with its newest words. Not held: `now`. Pure.
+ */
+export function heldTldrOf(was: HeldTldr, now: string | null, held: boolean): string | null {
+  if (!held || !was.held) return now;
+  return was.line === null ? null : now ?? was.line;
+}
+
 /** A card's boxes as drawn open: each box's own words, his messages in it, and the decision box's (behind Earlier: not drawn until he opens it). */
 interface OpenBox { text?: string; messages?: readonly { text?: string }[] }
 interface OpenBoxes { decision?: OpenBox | null; open: readonly OpenBox[] }

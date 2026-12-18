@@ -21,7 +21,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { drawnOnChatCard, drawnOnNodeCard, drawnOnPoppedCard, headTldrOf, type Drawn } from '../../web/src/components/org/thread-tldr'
+import { drawnOnChatCard, drawnOnNodeCard, drawnOnPoppedCard, headTldrOf, heldTldrOf, type Drawn, type HeldTldr } from '../../web/src/components/org/thread-tldr'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -137,7 +137,7 @@ function handsHelperList(use: string, src: string): boolean {
 describe('every card kind hands its head the words it draws', () => {
   it('the node\'s own card: one list from drawnOnNodeCard, its decision\'s words, its boxes and its body in it', () => {
     const src = read('web/src/components/org/OrgThreads.tsx')
-    expect(src).toMatch(/<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{desc\} \/>/)
+    expect(src).toMatch(/<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{desc\} hold=\{fold\.nameHeld\} \/>/)
     const at = src.indexOf('const headDrawn = drawnOnNodeCard(')
     const made = src.slice(at, src.indexOf('});', at))
     for (const part of ['folded,', 'body: bodyWhole', 'latest: fold.latestHeld ? null : headLatest?.text', 'boxes: boxed ? boxes : null', 'decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text }', 'held: held && !boxed ? heldText : null']) expect(made, part).toContain(part)
@@ -175,5 +175,29 @@ describe('no card draws a raw thread id', () => {
     const mark = read('web/src/components/org/ThreadIdMark.tsx')
     expect(mark).toMatch(/if \(!on && !always\) return null/)
     expect(mark, 'the mark reads the developer switch, never an experiment').not.toMatch(/useExperimental/)
+  })
+})
+
+describe('a head\'s TLDR line is drawn, or not, as it was when its hold began (heldTldrOf)', () => {
+  /** A head's TLDR line through renders: each step the line the card would draw now and whether it is held. */
+  const walk = (steps: Array<[string | null, boolean]>): Array<string | null> => {
+    let was: HeldTldr = { held: false, line: null }
+    return steps.map(([now, hold]) => { const line = heldTldrOf(was, now, hold); was = { held: hold, line }; return line })
+  }
+  it('none at the hold\'s start: none while held, though the card stops drawing the words that said it (2026-12-18: 21 px after a decision\'s stay)', () => {
+    expect(walk([[null, false], [null, true], ['Mulch the south beds.', true], ['Mulch the south beds.', false]])).toEqual([null, null, null, 'Mulch the south beds.'])
+  })
+  it('one at the hold\'s start: kept while held with its newest words, though the card draws them now', () => {
+    expect(walk([['Water at six.', false], ['Water at six.', true], [null, true], ['Water at six, then mulch.', true], [null, false]])).toEqual(['Water at six.', 'Water at six.', 'Water at six.', 'Water at six, then mulch.', null])
+  })
+  it('not held: the line the card draws now, every render', () => {
+    expect(walk([['Stake the beans.', false], [null, false], ['Stake the beans.', false]])).toEqual(['Stake the beans.', null, 'Stake the beans.'])
+  })
+  it('the node\'s card holds it for the stretch its latest line is held, and the head reads the hold through the one rule', () => {
+    const fold = read('web/src/components/org/thread-fold.tsx')
+    expect(fold).toMatch(/const nameHeld = inList && kept && !drawnFolded;/)
+    expect(fold).toMatch(/const latestHeld = nameHeld && !had;/)
+    const head = read('web/src/components/org/ConversationStatus.tsx')
+    expect(head).toMatch(/const tldr = heldTldrOf\(was, now, hold\);/)
   })
 })

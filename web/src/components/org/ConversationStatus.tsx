@@ -3,14 +3,14 @@
  * conversation-status.ts holds the rule and the one table): the product's status look (NoticeStatus,
  * a dot and a word), never a style of its own.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import type { OrgThread } from '@/api/org-threads';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { useExperimental } from '@/hooks/useExperimental';
 import { conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
 import type { ThreadBadge } from './thread-badge';
-import { headTldrOf, type CardDrawn } from './thread-tldr';
+import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
 
@@ -53,16 +53,21 @@ export const useCardNames = (): boolean => useExperimental('threads_conversation
  * the words the card draws whole besides its title, from its kind's helper (drawnOnNodeCard,
  * drawnOnPoppedCard, drawnOnChatCard; only theirs is taken, never a list of the card's own making).
  * `desc`: the description the card draws (its time): a `latest` older than it is not the line
- * (thread-reply-card-model.ts freshLatest, the folded row's own rule). Off: nothing.
+ * (thread-reply-card-model.ts freshLatest, the folded row's own rule). `hold`: the line is drawn, or
+ * not, as it was when the hold began (heldTldrOf). Off: nothing.
  */
-export function CardHeadName({ t, title = false, ask, drawn, desc, className = '' }: { t: OrgThread; title?: boolean; ask?: string; drawn: CardDrawn; desc?: { at?: string } | null; className?: string }) {
+export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false, className = '' }: { t: OrgThread; title?: boolean; ask?: string; drawn: CardDrawn; desc?: { at?: string } | null; hold?: boolean; className?: string }) {
   const on = useCardNames();
   // The card makes its list anew on every render: the memo reads its words.
   const said = [...drawn, drawn.decisionWords].map((d) => d ?? '').join('\u0000');
   // Only the description's time is read (freshLatest): the memo keys on it.
   const descAt = desc?.at;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `said` stands for `drawn`
-  const tldr = useMemo(() => (on ? headTldrOf(t, { ...(ask ? { ask } : {}), drawn, desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [on, t, ask, said, descAt]);
+  const now = useMemo(() => (on ? headTldrOf(t, { ...(ask ? { ask } : {}), drawn, desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [on, t, ask, said, descAt]);
+  // Derived from the last render (React's "information from previous renders").
+  const [was, setWas] = useState<HeldTldr>({ held: false, line: null });
+  const tldr = heldTldrOf(was, now, hold);
+  if (was.held !== hold || was.line !== tldr) setWas({ held: hold, line: tldr });
   if (!on) return null;
   return (
     <>

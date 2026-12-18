@@ -448,7 +448,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
         {/* Its TLDR under the title, whatever it holds (threads_conversation_status, amendment 1). */}
-        <CardHeadName t={t} drawn={headDrawn} desc={desc} />
+        <CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} />
         {/* Only a latest line of its own, and not the head's line above it again (the folded row keeps it). */}
         {latestShown && headLatest ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : (!headLatest || fold.latestHeld) && fold.room && <LiveLatestRoom />}
       </button>

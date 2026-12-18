@@ -139,9 +139,11 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const kept = useKeptRoom(t, roomNow, useLiveSwapped(t));
   const had = useLineAtStart(latest, kept, roomNow, !inList);
   const room = kept && had;
-  const latestHeld = inList && kept && !had && !drawnFolded;
+  // The stretch the head's lines are held in a Threads list: its latest line (latestHeld) and its TLDR line (nameHeld, thread-tldr.ts heldTldrOf).
+  const nameHeld = inList && kept && !drawnFolded;
+  const latestHeld = nameHeld && !had;
   const cardRef = useKeptHeight(roomNow, kept && !roomNow);
-  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, latestHeld, cardRef };
+  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef };
 }
 
 /**
