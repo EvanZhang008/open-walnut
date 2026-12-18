@@ -66,8 +66,27 @@ export async function findSmallTargets(page: Page, root = 'body', selector = TAR
         continue
       }
       if (r.width >= 43.5 && r.height >= 43.5) continue
+      // A probe its scrollers have scrolled out of sight lands on what they sit under (a phone's
+      // top bar over a history scrolled under it, 2026-12-17: N8's probe 21 px above a Message
+      // actions key half under the bar), and a scroll brings it back: like one off screen, not a
+      // defect of the box. Only past an edge the scroller can still scroll towards: a box that
+      // only clips (overflow hidden, or nothing more to scroll) keeps the probe a defect.
+      const scrolledAway: Array<(x: number, y: number) => boolean> = []
+      for (let a = el.parentElement; a; a = a.parentElement) {
+        const ov = getComputedStyle(a)
+        const ab = a.getBoundingClientRect()
+        if (/auto|scroll/.test(ov.overflowY) && a.scrollHeight > a.clientHeight) {
+          const up = a.scrollTop > 0, down = a.scrollTop + a.clientHeight < a.scrollHeight - 1
+          scrolledAway.push((_x, y) => (up && y < ab.top) || (down && y >= ab.bottom))
+        }
+        if (/auto|scroll/.test(ov.overflowX) && a.scrollWidth > a.clientWidth) {
+          const back = Math.abs(a.scrollLeft) > 0, on = Math.abs(a.scrollLeft) + a.clientWidth < a.scrollWidth - 1
+          scrolledAway.push((x) => (back && x < ab.left) || (on && x >= ab.right))
+        }
+      }
       const hits = (x: number, y: number) => {
         if (x < 0 || y < 0 || x >= vw || y >= vh) return true // off screen: not a defect of the box
+        if (scrolledAway.some((away) => away(x, y))) return true // scrolled out of sight: the same
         const t = document.elementFromPoint(x, y)
         // A tap anywhere in the label that wraps an input activates it.
         const wrap = el instanceof HTMLInputElement ? el.closest('label') : null

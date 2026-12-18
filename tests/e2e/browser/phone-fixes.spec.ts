@@ -376,6 +376,33 @@ test('N8: no MD / Rich / pin / time strip under a bubble; one Message actions bu
   expect(errors).toEqual([])
 })
 
+test('N8: a Message actions key the history scrolled half under the top bar is no small target', async ({ page }) => {
+  // The probe 21 px above a key whose top the history scrolled under the phone's top bar lands on
+  // the bar: a scroll brings it back, so it is not a defect of the key (phone-helpers.ts; main CI
+  // flagged one at y 42 when N8's own scroll stopped there, 2026-12-17).
+  const errors = await openFixtureSession(page, 'pw-history-turns-session')
+  const history = page.locator('.session-history')
+  await expect(history.locator('.msg-more-btn').first()).toBeVisible()
+  await expect.poll(() => history.evaluate((h) => h.scrollHeight > h.clientHeight + 400 && h.scrollTop > 0), { timeout: 20_000 }).toBe(true)
+  const at = await history.evaluate((h) => {
+    // A key the history can scroll to 2 px past its top edge with room left both ways.
+    const top = h.getBoundingClientRect().top
+    const max = h.scrollHeight - h.clientHeight
+    const key = Array.from(h.querySelectorAll<HTMLElement>('.session-msg-assistant .msg-more-btn')).find((k) => {
+      const to = h.scrollTop + k.getBoundingClientRect().top - top + 2
+      return to > 50 && to < max - 50
+    })
+    if (!key) return { key: NaN, history: top }
+    h.scrollTop += key.getBoundingClientRect().top - top + 2
+    return { key: key.getBoundingClientRect().top, history: top }
+  })
+  // The key's own box starts under the history's top edge, its 44 px area further up.
+  expect(at.key).toBeLessThan(at.history)
+  expect(at.key).toBeGreaterThan(at.history - 16)
+  expect(await findSmallTargets(page, '.session-history')).toEqual([])
+  expect(errors).toEqual([])
+})
+
 test('N28: the session composer placeholder is one short line on a phone', async ({ page }) => {
   const errors = await openFixtureSession(page, 'pw-history-turns-session')
   const input = page.locator('.main-page-session-column.is-mobile-active textarea').first()
