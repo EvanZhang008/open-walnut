@@ -32,7 +32,7 @@ const USER = '---\nname: User Profile\n---\n\n## Rules\n- One.\n- Two.\n'
 /** Input keys that carry text a write op stores or sends. Every write op with one is classified below. */
 const TEXT_KEYS = ['content', 'html', 'markdown', 'instructions', 'body', 'text', 'description', 'note', 'summary', 'prompt', 'reply']
 /** Input keys through which an op changes part of a stored document by exact text. */
-const PARTIAL_KEYS = ['edits', 'old_str']
+const PARTIAL_KEYS = ['edits', 'old_str', 'prompt_edits']
 /** A whole-document write whose part-edit is another op. */
 const PARTIAL_SIBLING: Record<string, string> = {
   note_write: 'note_edit',
@@ -52,7 +52,7 @@ const WHOLE_REPLACE_KNOWN: Record<string, string> = {
 }
 /** Creates, or short fields set whole: nothing a script would edit one line of. */
 const CREATE_OR_SHORT = new Set([
-  'task_create', 'org_node_create', 'trigger_create', 'trigger_update', 'task_not_done_settle', 'board_project_set',
+  'task_create', 'org_node_create', 'trigger_create', 'task_not_done_settle', 'board_project_set',
   'board_card_set', 'board_remind', 'thread_update', 'hint_set', 'triage_rule_set',
   // One ORG rule or memory: 1 to 3 sentences, at most 400 characters, set whole by its number.
   'org_rule_write',

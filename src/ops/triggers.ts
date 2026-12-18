@@ -634,7 +634,9 @@ defineOp({
     + 'this one. A new command or time limit is tried first with trigger_test. A paused or stopped '
     + 'trigger stays off; trigger_resume starts it again. A scheduled routine that starts a session turn (a '
     + 'VP\'s nightly reflection, kind "routine" in trigger_list) takes prompt, description and name here; its '
-    + 'schedule stays as it is.',
+    + 'schedule stays as it is. To change part of a long prompt, send only that part: prompt_edits replaces exact '
+    + 'text in it and prompt_append adds words at its end; the rest stays as it is, and the prompt is never sent '
+    + 'back whole (a long prompt reads back shortened, and a shortened prompt written whole is refused).',
   input: {
     id: z.string().min(1).describe('Trigger (routine) id, as returned by trigger_create / trigger_list'),
     every: z.union([z.number().int().positive(), z.string().min(1)]).optional()
@@ -642,7 +644,12 @@ defineOp({
     timeoutSeconds: z.number().int().positive().max(TIME_LIMIT_MAX_S).optional()
       .describe(`New time limit for one check, in seconds (default 30, max ${TIME_LIMIT_MAX_S})`),
     maxFiresPerDay: z.number().int().min(0).optional().describe('New fire budget: fires per 24h. 0 = unlimited'),
-    prompt: z.string().min(1).optional().describe('New message the session receives when it fires'),
+    prompt: z.string().min(1).optional().describe('New message the session receives when it fires, whole. To change part of it use prompt_edits or prompt_append'),
+    prompt_edits: z.array(z.object({
+      old: z.string().min(1).describe('Exact text in the prompt to replace; must occur once'),
+      new: z.string().describe('Its replacement ("" deletes it)'),
+    })).min(1).max(50).optional().describe('Replace exact text inside the prompt, leaving the rest as it is: applied in order, all or none'),
+    prompt_append: z.string().min(1).optional().describe('Words added at the end of the prompt, on a line of their own'),
     description: z.string().min(1).optional().describe('New one or two plain sentences for the user: what it watches, when it fires, what the session does'),
     name: z.string().min(1).optional().describe('New short label'),
     run: z.string().min(1).optional().describe('New shell command for the check (try it with trigger_test first)'),
@@ -677,9 +684,13 @@ defineOp({
         ...(updated.check?.cwd ? { cwd: updated.check.cwd } : {}),
       }).replace(/'/g, "'\\''")}'. `
       : ''
+    // The length the server stored, so a part edit can be checked without reading the prompt back.
+    const stored = (answer as { job?: TriggerJob } | undefined)?.job
+    const promptChars = given.includes('prompt') ? (stored?.executor?.config as { prompt?: unknown } | undefined)?.prompt : undefined
     return withOutcome(
       {
         id: updated.id ?? id, name, state, changed: given,
+        ...(typeof promptChars === 'string' ? { promptChars: promptChars.length } : {}),
         ...(updated.schedule?.everyMs ? { every: everyLabel(updated.schedule.everyMs) } : {}),
         timeLimit: updated.check?.timeoutSeconds ?? TIME_LIMIT_DEFAULT_S,
       },
@@ -687,6 +698,10 @@ defineOp({
         + `so nothing it already delivered fires again.${state === 'armed' ? ' The host uses the new settings from its next check.' : ''}${off}`,
       `${testIt}Tell the user in one line what changed. See its next check with trigger_list.`,
     )
+  },
+  answer: {
+    kind: 'receipt',
+    partial: { prompt: 'trigger_update {"id":"<id>","prompt_edits":[{"old":"<exact text>","new":"<its replacement>"}]} or {"id":"<id>","prompt_append":"<words to add at the end>"}' },
   },
   tags: { readonly: false, remote: 'allow', destructive: false },
 })

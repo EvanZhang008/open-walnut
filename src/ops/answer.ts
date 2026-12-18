@@ -38,6 +38,12 @@ export interface OpAnswer {
   /** How to read whole what was left out, as a call: `task_get {"id":"<id>"}`. */
   whole?: string
   /**
+   * A write that stores a long text whole: by its input field, how to change part of that text
+   * without sending it back whole (note_edit for note_write's content). The refusal of a shortened
+   * text names it (cutTextRefusal); tests/unit/ops/cut-text-partial-edit.test.ts holds the class.
+   */
+  partial?: Record<string, string>
+  /**
    * The op's own compact form of its result, for an agent caller. Returns the
    * result to answer; whatever it returns is still held to `max`.
    */
@@ -205,8 +211,11 @@ export function cutTextRefusal(op: Pick<WalnutOp, 'answer' | 'tags' | 'name'>, a
   if (op.tags.readonly || answerPolicy(op).kind !== 'receipt') return undefined
   const at = cutTextPath(args)
   if (!at) return undefined
+  const part = op.answer?.partial?.[at.split(/[.[]/)[0]]
   return `${op.name} refused: \`${at}\` holds text Walnut shortened when you read it (it carries a "[Walnut cut: ...]" or "part of a longer document" line). `
-    + 'Stored as it is, the rest would be deleted. Read it whole first (repeat the read with "_full": true, or the call its _cut note names), then write again. If you mean to store only this part, take the mark line out.'
+    + 'Stored as it is, the rest would be deleted. '
+    + (part ? `To change or add to only part of it, send just that part: ${part}. Or read` : 'Read')
+    + ' it whole first (repeat the read with "_full": true, or the call its _cut note names), then write again. If you mean to store only this part, take the mark line out.'
 }
 
 /** Keys whose text says what happened or what to do next: never cut. */

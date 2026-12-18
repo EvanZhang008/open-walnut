@@ -357,5 +357,8 @@ export function openItemsAnswer(result: unknown, args: Record<string, unknown>):
  * brief_read and brief_write (ops/tasks.ts), open_items (ops/work.ts).
  */
 export const BRIEF_READ_ANSWER: OpAnswer = { kind: 'content', max: BRIEF_READ_MAX, whole: 'brief_read {"_full":true}', shape: ({ result, args, max }) => briefReadAnswer(result, args, max) }
-export const BRIEF_WRITE_ANSWER: OpAnswer = { kind: 'receipt', whole: 'brief_read {"_full":true}', shape: ({ result }) => briefWriteAnswer(result) }
+export const BRIEF_WRITE_ANSWER: OpAnswer = {
+  kind: 'receipt', whole: 'brief_read {"_full":true}', shape: ({ result }) => briefWriteAnswer(result),
+  partial: { content: 'brief_write {"edits":[{"old":"<exact text>","new":"<its replacement>"}]}' },
+}
 export const OPEN_ITEMS_ANSWER: OpAnswer = { kind: 'content', shape: ({ result, args }) => openItemsAnswer(result, args) }

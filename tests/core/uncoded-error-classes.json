@@ -254,6 +254,7 @@
   "TagRuleInputError",
   "TaskQueryError",
   "TaskSyncError",
+  "TextEditError",
   "TokenCacheDamaged",
   "TomlUnsupportedValueError",
   "TooLarge",

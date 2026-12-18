@@ -296,7 +296,10 @@ defineOp({
       EDIT_NEXT,
     );
   },
-  answer: { kind: 'receipt', whole: 'board_get {"parts":["html"]}', shape: ({ result }) => boardWriteReceipt(result) },
+  answer: {
+    kind: 'receipt', whole: 'board_get {"parts":["html"]}', shape: ({ result }) => boardWriteReceipt(result),
+    partial: { html: 'board_edit {"edits":[{"old":"<exact text>","new":"<its replacement>"}]}' },
+  },
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
 });
 

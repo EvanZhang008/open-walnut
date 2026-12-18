@@ -399,7 +399,7 @@ defineOp({
     })
     return memoryWriteResult(body, args)
   },
-  answer: { kind: 'receipt', whole: 'memory_read {"doc":"<doc>"}' },
+  answer: { kind: 'receipt', whole: 'memory_read {"doc":"<doc>"}', partial: { content: 'memory_write {"doc":"<doc>","edits":[{"old":"<exact text>","new":"<its replacement>"}]}' } },
   tags: { readonly: false, remote: 'allow' },
 })
 
@@ -589,7 +589,7 @@ defineOp({
     }
     return call('PUT', `/notes/content/${encoded}`, { content, expectedHash })
   },
-  answer: { kind: 'receipt', whole: 'note_read {"path":"<path>"}' },
+  answer: { kind: 'receipt', whole: 'note_read {"path":"<path>"}', partial: { content: 'note_edit {"path":"<path>","old_str":"<exact text>","new_str":"<its replacement>"}' } },
   tags: { readonly: false, remote: 'allow' },
 })
 

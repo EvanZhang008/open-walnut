@@ -28,6 +28,7 @@ import { NeedsLeaderError } from '../replication/needs-leader.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { readJsonFileKept } from '../../utils/json-kept.js';
 import { unstoredBoard } from '../unstored-rows.js';
+import { TextEditError, applyTextEdits, type TextEdit } from '../../lib/text-edits.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
@@ -283,10 +284,8 @@ export function reminderIsDue(reminder: Pick<BoardReminder, 'at' | 'fired_at'>, 
   return Number.isFinite(at) && at <= nowMs;
 }
 
-export interface BoardEdit {
-  old: string;
-  new: string;
-}
+/** One exact replacement in a board's html (lib/text-edits.ts). */
+export type BoardEdit = TextEdit;
 
 const DEFAULT_MESSAGES: Record<string, string> = {
   no_board: 'This task has no board yet',
@@ -600,22 +599,12 @@ export async function setBoardHtml(
   return next;
 }
 
-/** Occurrences of `needle` in `hay`, overlapping ones included (any of them makes the anchor ambiguous). */
-function countOccurrences(hay: string, needle: string): { count: number; first: number } {
-  let count = 0;
-  let first = -1;
-  for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + 1)) {
-    if (first === -1) first = at;
-    count += 1;
-  }
-  return { count, first };
-}
-
 /**
  * Apply exact-string edits in order, each against the result of the previous
- * one. Every `old` must occur exactly once at its turn; the first that does not
- * throws, so a caller that discards the throw keeps the original html.
- * `onSplice` hears each replacement as it is made (offset, old length, new length, the html before it).
+ * one (lib/text-edits.ts). Every `old` must occur exactly once at its turn; the
+ * first that does not throws, so a caller that discards the throw keeps the
+ * original html. `onSplice` hears each replacement as it is made (offset, old
+ * length, new length, the html before it).
  */
 export function applyBoardEdits(
   html: string,
@@ -625,23 +614,16 @@ export function applyBoardEdits(
   if (!Array.isArray(edits) || edits.length === 0) {
     throw new BoardError('bad_request', 400, undefined, '`edits` must be a non-empty array of { old, new }');
   }
-  let out = html;
-  edits.forEach((edit, index) => {
-    if (!edit || typeof edit !== 'object' || typeof edit.old !== 'string' || typeof edit.new !== 'string') {
-      throw new BoardError('bad_request', 400, { index }, `edits[${index}] must be { old: string, new: string }`);
-    }
-    if (edit.old === '') {
-      throw new BoardError('bad_request', 400, { index }, `edits[${index}].old must not be empty`);
-    }
-    const { count, first } = countOccurrences(out, edit.old);
-    if (count === 0) throw new BoardError('board_edit_not_found', 409, { index });
-    if (count > 1) throw new BoardError('board_edit_not_unique', 409, { index, count });
-    // Slice, never String.replace: `$&` / `$1` in the new text must stay literal.
-    const before = out;
-    out = out.slice(0, first) + edit.new + out.slice(first + edit.old.length);
-    onSplice?.(first, edit.old.length, edit.new.length, edit, before);
-  });
-  return out;
+  try {
+    return applyTextEdits(html, edits, onSplice);
+  } catch (err) {
+    if (!(err instanceof TextEditError)) throw err;
+    const { index, count } = err;
+    if (err.reason === 'shape') throw new BoardError('bad_request', 400, { index }, `edits[${index}] must be { old: string, new: string }`);
+    if (err.reason === 'empty') throw new BoardError('bad_request', 400, { index }, `edits[${index}].old must not be empty`);
+    if (err.reason === 'not_found') throw new BoardError('board_edit_not_found', 409, { index });
+    throw new BoardError('board_edit_not_unique', 409, { index, count });
+  }
 }
 
 const isHighSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
