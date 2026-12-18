@@ -197,14 +197,11 @@ export interface LineHooks {
   pollMs: number
 }
 
+/** A place; a refusal with when to try again; or `left`: the caller stopped waiting, and nothing was started. */
 export type LineAnswer =
   | { place: Place; waitedMs: number }
   | { full: Cap; waitedMs: number; retryAfterMs: number; retryCapped: boolean; firstRetryMs: number; ahead: number }
-
-/** The caller stopped waiting while its call was in the line: nothing was started. */
-export class LeftLineError extends Error {
-  constructor() { super('the caller stopped waiting'); this.name = 'LeftLineError' }
-}
+  | { left: true; waitedMs: number }
 
 /** Until `ms` passes, its turn may have come (wakeHeads), or its caller left. */
 function waitTurn(t: Ticket, ms: number, signal: AbortSignal | undefined): Promise<void> {
@@ -224,15 +221,16 @@ function waitTurn(t: Ticket, ms: number, signal: AbortSignal | undefined): Promi
  */
 export async function waitInLine(c: LineCall, hooks: LineHooks): Promise<LineAnswer> {
   const t0 = Date.now()
-  if (c.signal?.aborted) throw new LeftLineError()
+  if (c.signal?.aborted) return { left: true, waitedMs: 0 }
   const ticket = join(c)
-  const gone = () => { if (c.signal?.aborted) throw new LeftLineError() }
+  const gone = () => c.signal?.aborted === true
+  const leftLine = (): LineAnswer => { leave(ticket); return { left: true, waitedMs: Date.now() - t0 } }
   let refreshAt = 0
   let looked = false
   try {
     for (;;) {
       await hooks.recheck()
-      gone()
+      if (gone()) return leftLine()
       const place = placeInLine(ticket, c.short, c.quick)
       if (typeof place === 'object' && (place.full === null || looked)) {
         running.set(c.jobId, { taskId: c.taskId, owner: c.owner, host: c.host, until: Date.now() + c.pendingMs, at: Date.now(), pending: true, waitOnly: c.waitOnly, inCall: c.inCall, runMs: c.runMs, ...besideMarks(place) })
@@ -244,7 +242,7 @@ export async function waitInLine(c: LineCall, hooks: LineHooks): Promise<LineAns
       if (Date.now() >= refreshAt) {
         refreshAt = Date.now() + hooks.lookEveryMs
         await hooks.look(full)
-        gone()
+        if (gone()) return leftLine()
         looked = true
         continue
       }
@@ -265,7 +263,7 @@ export async function waitInLine(c: LineCall, hooks: LineHooks): Promise<LineAns
         return { full, waitedMs: now - t0, retryAfterMs, retryCapped: turn.capped, firstRetryMs, ahead: before }
       }
       await waitTurn(ticket, Math.min(left, hooks.pollMs, Math.max(1, refreshAt - Date.now())), c.signal)
-      gone()
+      if (gone()) return leftLine()
     }
   } catch (err) {
     leave(ticket)

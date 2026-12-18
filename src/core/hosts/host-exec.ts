@@ -71,7 +71,7 @@ export { assertStillGranted, grantFor, isOwnHost }
 // The places the caps count (host-exec-slots.ts): a run that only waits takes none of its host's.
 import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, type Place, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, adoptRun, confirmPlace, wakeWaiters, type Slot } from './host-exec-slots.js'
 // The calls waiting at a full cap, served in the order they came (host-exec-line.ts).
-import { LeftLineError, resetLineForTest, waitInLine, type LineAnswer } from './host-exec-line.js'
+import { resetLineForTest, waitInLine, type LineAnswer } from './host-exec-line.js'
 export { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST }
 /** The longest a call that names no deadline of its own waits at a cap for a slot (an older client). */
 const SLOT_WAIT_MAX_MS = 20_000
@@ -508,27 +508,22 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
   const most = Number.isFinite(left0) ? LINE_WAIT_MAX_MS : SLOT_WAIT_MAX_MS
   const waitUntil = Date.now() + Math.max(0, Math.min(most, slotShare))
   const owner = placeOwner(caller)
-  let got: LineAnswer
-  try {
-    got = await waitInLine({
-      jobId, taskId: caller.taskId, owner, host, waitOnly, short, quick, inCall: !background && !waitOnly, runMs, waitUntil,
-      pendingMs: DIAL_MS + 2 * REPLY_MARGIN_MS,
-      // The caller left (its request closed): out of the line, nothing runs. A call through a host's
-      // gateway is asked again under its op id, and keeps its turn for that ask.
-      ...(line.signal ? { signal: line.signal } : {}), relayed: caller.host !== LOCAL, ...(line.callId ? { callId: line.callId } : {}),
-    }, {
-      // A revoke or the host's hard stop while it waits answers as that at once (403), never as a
-      // full host after the whole wait, and asks the host nothing more.
-      recheck,
-      look: (full) => refreshRunning(capPlaces(full, owner, host), share()),
-      lookEveryMs: SLOT_REFRESH_MS, pollMs: SLOT_POLL_MS,
-    })
-  } catch (err) {
-    if (err instanceof LeftLineError) {
-      log.session.info('host exec: the caller left while its call waited for a place, nothing ran', { taskId: caller.taskId, host, jobId, waitedMs: Date.now() - t0 })
-      throw new HostExecError('The call was gone before a place came free; nothing ran.', 499, 'caller_gone')
-    }
-    throw err
+  const got: LineAnswer = await waitInLine({
+    jobId, taskId: caller.taskId, owner, host, waitOnly, short, quick, inCall: !background && !waitOnly, runMs, waitUntil,
+    pendingMs: DIAL_MS + 2 * REPLY_MARGIN_MS,
+    // The caller left (its request closed): out of the line, nothing runs. A call through a host's
+    // gateway is asked again under its op id, and keeps its turn for that ask.
+    ...(line.signal ? { signal: line.signal } : {}), relayed: caller.host !== LOCAL, ...(line.callId ? { callId: line.callId } : {}),
+  }, {
+    // A revoke or the host's hard stop while it waits answers as that at once (403), never as a
+    // full host after the whole wait, and asks the host nothing more.
+    recheck,
+    look: (full) => refreshRunning(capPlaces(full, owner, host), share()),
+    lookEveryMs: SLOT_REFRESH_MS, pollMs: SLOT_POLL_MS,
+  })
+  if ('left' in got) {
+    log.session.info('host exec: the caller left while its call waited for a place, nothing ran', { taskId: caller.taskId, host, jobId, waitedMs: got.waitedMs })
+    throw new HostExecError('The call was gone before a place came free; nothing ran.', 499, 'caller_gone')
   }
   if ('place' in got) return { ms: got.waitedMs, place: got.place }
   const { full, retryAfterMs, firstRetryMs } = got

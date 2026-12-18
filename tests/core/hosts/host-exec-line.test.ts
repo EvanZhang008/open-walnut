@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAX_RUNNING_PER_TASK, confirmPlace, release, resetHeldMsForTest, resetRefreshesForTest, running } from '../../../src/core/hosts/host-exec-slots.js'
-import { LeftLineError, RESEND_GAP_MS, RETRY_AFTER_MAX_MS, lineLengthForTest, resetLineForTest, waitInLine, type LineAnswer, type LineCall } from '../../../src/core/hosts/host-exec-line.js'
+import { RESEND_GAP_MS, RETRY_AFTER_MAX_MS, lineLengthForTest, resetLineForTest, waitInLine, type LineAnswer, type LineCall } from '../../../src/core/hosts/host-exec-line.js'
 
 const RUN_MS = 15_000
 const HOLDER_ENDS = [10_000, 20_000, 30_000, 40_000]
@@ -30,6 +30,7 @@ function call(seen: Seen, id: string, waitMs: number, onRefused?: (retryAfterMs:
   const p = waitInLine({ jobId: id, taskId: 'T', owner: 'T', host: 'h', waitOnly: false, short: false, quick: false, inCall: true, runMs: RUN_MS, waitUntil: Date.now() + waitMs, pendingMs: 75_000, ...more }, hooks)
   void p.then((a) => {
     seen.answers.set(id, (seen.answers.get(id) ?? 0) + 1)
+    if ('left' in a) return
     if ('place' in a) {
       seen.placed.push(id)
       confirmPlace(id, { taskId: 'T', owner: 'T', host: 'h', until: Date.now() + RUN_MS, at: Date.now(), waitOnly: false, inCall: true, runMs: RUN_MS })
@@ -39,7 +40,7 @@ function call(seen: Seen, id: string, waitMs: number, onRefused?: (retryAfterMs:
       seen.refused.push({ id, at: Date.now(), retryAfterMs: a.retryAfterMs, firstRetryMs: a.firstRetryMs, capped: a.retryCapped })
       onRefused?.(a.retryAfterMs)
     }
-  }, () => { /* a call whose caller left: the test reads its own promise */ })
+  })
   return p
 }
 
@@ -137,12 +138,12 @@ describe('host_exec\'s line at a full cap', () => {
     for (let i = 1; i < MAX_RUNNING_PER_TASK; i++) holder(`held-${i}`, 300_000)
     const seen = fresh()
     const gone = new AbortController()
-    const left = call(seen, 'left', 140_000, undefined, { signal: gone.signal }).then(() => null, (e: unknown) => e)
+    const left = call(seen, 'left', 140_000, undefined, { signal: gone.signal })
     void call(seen, 'stays', 140_000)
     await vi.advanceTimersByTimeAsync(3_000)
     gone.abort()
     await vi.advanceTimersByTimeAsync(1)
-    expect(await left).toBeInstanceOf(LeftLineError)
+    expect(await left).toMatchObject({ left: true })
     expect(lineLengthForTest()).toBe(1)
     await vi.advanceTimersByTimeAsync(10_000)
     // The freed place went to the call still waiting; the one that left has no place.
