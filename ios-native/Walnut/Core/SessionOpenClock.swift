@@ -1,0 +1,141 @@
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+/// How long a session page takes to open: from the finger lifting off whatever opened it to the
+/// page's first rows on screen, with the steps between, as one `perf: session open` log line per
+/// open. It is the phone's own number for an open, and a UI test reads the same line as its speed
+/// budget (`SessionOpenSpeedUITests`).
+///
+/// 2026-12-18: opening a large session took 0.5 to 2 s on the phone (build 292: its first rows
+/// came 120 to 880 ms after the page's read began, the fresh ones 520 to 1950 ms), against a
+/// budget of 0.3 s a tap, and no line said where the time went before the read began.
+///
+/// The steps, each the first time an open passes it (ms from the start):
+/// - `page`: the page appeared (its `onAppear`);
+/// - `open`: the page's store began to open (`SessionConversationStore.open`);
+/// - `firstRead`: the first transcript it had (the device's copy, or the server's first answer);
+/// - `rows`: the page's rows on screen (the timeline applied the last of them, and that
+///   run-loop turn ended);
+/// - `fresh`: the server's fresh page was in.
+@MainActor
+final class SessionOpenClock {
+    static let shared = SessionOpenClock()
+
+    /// A finger that lifted at most this long before a page appeared is the tap that opened it
+    /// (long enough that a push the main thread held up is still timed from its tap).
+    static let tapWindow: TimeInterval = 2.0
+    /// An open still short of its rows or its fresh page by then is reported as it stands.
+    static let reportAfter: TimeInterval = 8
+
+    enum Step: String, CaseIterable {
+        case page, open, firstRead, rows, fresh
+    }
+
+    private struct Open {
+        let start: TimeInterval
+        let fromTap: Bool
+        var at: [Step: Int] = [:]
+        var rows = 0
+    }
+
+    private var lastLift: TimeInterval?
+    private var opens: [String: Open] = [:]
+    /// Each report's fields as they go to the log (tests read them here).
+    var onReport: (([String: String]) -> Void)?
+
+    /// Uptime: the clock `UIEvent` and `UITouch` timestamps use.
+    nonisolated static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// A finger left the screen (`LiftWatch`).
+    func fingerLifted(at time: TimeInterval) { lastLift = time }
+
+    /// The page appeared: an open starts, at the tap that opened it when there was one.
+    func pageAppeared(_ session: String, at now: TimeInterval = SessionOpenClock.now()) {
+        // SwiftUI can run a page's onAppear again while it stays up: that is the same open.
+        guard opens[session] == nil else { return }
+        let lift = lastLift.flatMap { now >= $0 && now - $0 <= Self.tapWindow ? $0 : nil }
+        // One tap opens one page: a page that appears later, on its own, starts its own clock.
+        lastLift = nil
+        var open = Open(start: lift ?? now, fromTap: lift != nil)
+        open.at[.page] = Self.ms(now - open.start)
+        opens[session] = open
+        let start = open.start
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.reportAfter) { [weak self] in
+            MainActor.assumeIsolated { self?.report(session, start: start) }
+        }
+    }
+
+    /// The page went away: an open it had not finished ends with it, unreported (a page that
+    /// comes back starts a new open).
+    func pageLeft(_ session: String) { opens[session] = nil }
+
+    /// The open of `session` passed `step` now (only its first time counts).
+    func reached(_ step: Step, _ session: String, rows: Int = 0, at now: TimeInterval = SessionOpenClock.now()) {
+        guard var open = opens[session], open.at[step] == nil else { return }
+        open.at[step] = Self.ms(now - open.start)
+        if step == .rows { open.rows = rows }
+        opens[session] = open
+        if open.at[.rows] != nil, open.at[.fresh] != nil { report(session, start: open.start) }
+    }
+
+    /// The timeline applied `count` rows of `session`. What a run-loop turn changes is drawn as
+    /// that turn ends, so the rows count as on screen at the start of the next turn.
+    func rowsApplied(_ session: String, count: Int) {
+        guard count > 0, let open = opens[session], open.at[.rows] == nil else { return }
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            MainActor.assumeIsolated { self?.reached(.rows, session, rows: count) }
+        }
+    }
+
+    /// The line an open leaves: every step, `-` for one it never reached.
+    private func report(_ session: String, start: TimeInterval) {
+        guard let open = opens[session], open.start == start else { return }
+        opens[session] = nil
+        let meta = Self.meta(session: session, open)
+        AppLog.info("perf", "session open", meta)
+        onReport?(meta)
+    }
+
+    private static func meta(session: String, _ open: Open) -> [String: String] {
+        var meta = [
+            "sessionId": session,
+            "from": open.fromTap ? "tap" : "page",
+            "rows": String(open.rows),
+            "ms": open.at[.rows].map(String.init) ?? "-",
+        ]
+        for step in Step.allCases { meta["\(step.rawValue)Ms"] = open.at[step].map(String.init) ?? "-" }
+        return meta
+    }
+
+    private static func ms(_ seconds: TimeInterval) -> Int { Int((seconds * 1_000).rounded()) }
+
+    /// Hears every finger leave the window and tells the clock when. It never recognizes and
+    /// cancels or delays no touch, so every control keeps its touches.
+    final class LiftWatch: UIGestureRecognizer {
+        private static let installed = NSHashTable<UIWindow>.weakObjects()
+
+        static func install(on window: UIWindow) {
+            guard !installed.contains(window) else { return }
+            installed.add(window)
+            let watch = LiftWatch(target: nil, action: nil)
+            watch.cancelsTouchesInView = false
+            watch.delaysTouchesBegan = false
+            watch.delaysTouchesEnded = false
+            window.addGestureRecognizer(watch)
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            let time = touches.map(\.timestamp).max() ?? event.timestamp
+            MainActor.assumeIsolated { SessionOpenClock.shared.fingerLifted(at: time) }
+            state = .failed
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            state = .failed
+        }
+
+        /// Never stands in another recognizer's way.
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    }
+}

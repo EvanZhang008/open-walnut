@@ -74,6 +74,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'phone_session_page_copy',
+    name: 'Session chats open at once on the phone',
+    summary: 'A session chat you opened before shows its messages the moment you tap it, then catches up.',
+    description: 'On the phone, a session chat you opened before shows the messages it had when you left it the moment you tap it, instead of a blank page while the Mac answers (half a second to two seconds for a long session). The newest messages then come in from the Mac as before, and nothing you read moves while they do. The phone keeps a copy of the last 200 messages of each chat you opened, up to 24 MB in all, and forgets them when you disconnect it. Off: every session chat waits for the Mac before it shows a message, as before.',
+    default: false,
+  },
+  {
     id: 'chat_hidden_parts',
     name: 'Hidden parts shown in session chats',
     summary: 'What Walnut hides in a session chat shows where it was written, in its own colour.',

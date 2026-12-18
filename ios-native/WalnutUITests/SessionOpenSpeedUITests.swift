@@ -1,0 +1,212 @@
+import XCTest
+
+/// OPENING A LARGE SESSION AGAIN SHOWS ITS ROWS WITHIN A TAP'S BUDGET, HOWEVER SLOW THE NETWORK.
+///
+/// 2026-12-18, the owner's phone on build 292: every open of a large session page waited for the
+/// server before it drew a single row. Its first rows came 120 to 880 ms after the page's read
+/// began, the fresh ones 520 to 1950 ms, against a budget of 0.3 s a tap. The page now draws the
+/// rows it held when last left (`SessionPageCopy`) and the server's reads reconcile over them.
+///
+/// Each run is a new fixture server on a new port, and the phone keeps its copies per server, so
+/// the first open never finds a copy from an earlier test: it is the control.
+///
+/// The session is the owner's in size and shape (synthetic text): 144 rows (user, replies with
+/// tables and a reply of about 11,000 characters, thinking, tool calls) and 334 threads. Every
+/// transcript read takes `networkDelay`, so only rows drawn without the network can meet the
+/// budget. The time is the app's own (`SessionOpenClock`: from the finger lifting off the row to
+/// the rows on screen), read from its log line, never the test driver's (an XCUI tap and wait
+/// add a second or more of their own).
+final class SessionOpenSpeedUITests: XCTestCase {
+    /// From the tap to rows on screen, opening a session this phone opened before.
+    static let budgetMs = 300
+    /// What each transcript read takes here: slower than the budget, so the network cannot meet it.
+    static let networkDelay: TimeInterval = 1.5
+
+    private var fixture: ChatPlaceFixtureServer?
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        let server = try ChatPlaceFixtureServer()
+        let task = "/api/v1/tasks/\(BigSession.taskID)"
+        let transcript = "/api/v1/sessions/\(BigSession.sessionID)/transcript"
+        server.extraRoutes = { method, target, _ in
+            let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
+            switch (method, path) {
+            case ("GET", "/api/v1/config"):
+                return (200, ["config": ["experimental": ["phone_session_page_copy": true]]])
+            case ("GET", "/api/v1/tasks"):
+                return (200, ["tasks": [BigSession.taskRow()], "syncedAt": ISO8601DateFormatter().string(from: Date())])
+            case ("GET", task): return (200, ["task": BigSession.taskRow()])
+            case ("GET", "\(task)/threads"):
+                if target.contains("closed=1") { return (200, ["task_id": BigSession.taskID, "threads": [] as [Any], "closed_count": 0]) }
+                return (200, BigSession.threads)
+            case ("GET", transcript): return (200, BigSession.transcript)
+            case ("PATCH", _) where path.hasPrefix("\(task)/threads/"): return (200, ["ok": true])
+            default: return nil
+            }
+        }
+        server.answerDelay = { method, path in
+            method == "GET" && path.hasPrefix(transcript) ? Self.networkDelay : 0
+        }
+        try server.start()
+        fixture = server
+    }
+
+    override func tearDown() { fixture?.stop(); fixture = nil }
+
+    func testASessionOpenedBeforeShowsItsRowsWithinATapsBudget() throws {
+        let app = launchPaired()
+        // First open: nothing of it on this phone yet, so its rows wait for the network.
+        openTheSession(app)
+        let first = try waitForOpens(1)[0]
+        XCTAssertEqual(first["from"], "tap", "the first open was not timed from its tap: \(first)")
+        // The control: with nothing kept yet, its rows waited for the network, so the budget
+        // below measures the copy and not a fast fixture.
+        let cold = try XCTUnwrap(Int(first["ms"] ?? ""), "the first open never had rows on screen: \(first)")
+        XCTAssertGreaterThanOrEqual(cold, Int(Self.networkDelay * 1_000) - 100,
+                                    "the first open had rows before the network answered: \(first)")
+        // Its rows arrive; leaving the page keeps them on the phone.
+        Thread.sleep(forTimeInterval: 2)
+        app.leaveChatPeerForTheChat()
+        // Again, from the same row: a new page, drawn from what the phone kept.
+        openTheSession(app)
+        let again = try waitForOpens(2)[1]
+        let ms = try XCTUnwrap(Int(again["ms"] ?? ""), "the second open never had rows on screen: \(again)")
+        print("[measured] open again: \(ms) ms from the tap to rows on screen (first open: \(first["ms"] ?? "-") ms): \(again)")
+        XCTAssertEqual(again["from"], "tap", "the second open was not timed from its tap: \(again)")
+        XCTAssertLessThanOrEqual(ms, Self.budgetMs,
+                                 "opening a session this phone had opened took \(ms) ms to show its rows: \(again)")
+        let fresh = try XCTUnwrap(Int(again["freshMs"] ?? ""), "the second open's fresh read never came: \(again)")
+        XCTAssertLessThan(ms, fresh, "the rows waited for the server's fresh read: \(again)")
+    }
+
+    // MARK: - Driving the app
+
+    private func launchPaired() -> XCUIApplication {
+        let token = "chat-place-fixture"
+        let app = UITestLaunch.launch(["-walnut.serverUrl", fixture!.url, "-walnut.deviceToken", token])
+        let field = app.secureTextFields["setup.token"]
+        if field.waitForExistence(timeout: 3) { field.tap(); field.typeText(token); app.buttons["setup.connect"].tap() }
+        app.leaveChatPeerForTheChat()
+        return app
+    }
+
+    /// The session from the chat sidebar's asks, as the owner opens it.
+    private func openTheSession(_ app: XCUIApplication) {
+        let menu = app.buttons["chat.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 30), "no sidebar button on the chat")
+        // The chat settles first: a tap on a sidebar still sliding in can miss its row.
+        Thread.sleep(forTimeInterval: 1)
+        menu.tap()
+        let picker = app.segmentedControls["chat.drawer.viewSwitch"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "the sidebar did not open")
+        if picker.buttons["Chats"].exists, !picker.buttons["Chats"].isSelected { picker.buttons["Chats"].tap() }
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.drawer.ask.'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the large session is not in the sidebar's asks")
+        Thread.sleep(forTimeInterval: 0.5)
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["chat.composer"].firstMatch.waitForExistence(timeout: 40),
+                      "the session page did not open")
+    }
+
+    /// The app's `perf: session open` lines once there are `count` of them, each as its fields.
+    private func waitForOpens(_ count: Int, timeout: TimeInterval = 40) throws -> [[String: String]] {
+        let end = Date().addingTimeInterval(timeout)
+        var opens: [[String: String]] = []
+        repeat {
+            opens = UITestAppLog.shared.text().split(separator: "\n")
+                .filter { $0.contains("perf: session open") }
+                .map(Self.fields)
+            if opens.count >= count { return opens }
+            _ = UITestAppLog.shared.waitForBatch(after: Date(), timeout: 2)
+        } while Date() < end
+        XCTFail("the app logged \(opens.count) of \(count) session opens in \(Int(timeout)) s: \(opens)")
+        throw MissingOpens()
+    }
+
+    private struct MissingOpens: Error {}
+
+    private static func fields(_ line: Substring) -> [String: String] {
+        var out: [String: String] = [:]
+        for word in line.split(separator: " ") {
+            guard let eq = word.firstIndex(of: "=") else { continue }
+            out[String(word[..<eq])] = String(word[word.index(after: eq)...])
+        }
+        return out
+    }
+}
+
+/// A session the owner's size and shape, in made-up words.
+private enum BigSession {
+    static let taskID = ChatPlaceFixtureServer.askTaskID
+    static let sessionID = ChatPlaceFixtureServer.askSessionID
+
+    static func taskRow() -> [String: Any] {
+        var row = ChatPlaceFixtureServer.taskRow(id: taskID, title: "Large session", phase: "IN_PROGRESS")
+        row["session_ids"] = [sessionID]
+        row["session_id"] = sessionID
+        row["threads_on"] = true
+        return row
+    }
+
+    private static func at(_ minutesAgo: Int) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date(timeIntervalSince1970: 1_797_000_000).addingTimeInterval(-Double(minutesAgo) * 60))
+    }
+
+    /// Mixed scripts, as his messages are (test data only).
+    private static let cjk = "\u{6253}\u{5F00}\u{5927}\u{4F1A}\u{8BDD}\u{65F6}\u{4E3B}\u{7EBF}\u{7A0B}\u{5728}\u{6392}\u{6587}\u{5B57}"
+
+    private static func table(_ n: Int) -> String {
+        var rows = ["| Step | What it waits on | Time (ms) | \(cjk) |", "|---|---|---|---|"]
+        for r in 0..<6 { rows.append("| \(r + 1) | the reply of read \(n)-\(r), then its rows | \(120 + r * 35) | \(cjk) \(r) |") }
+        return rows.joined(separator: "\n")
+    }
+
+    private static func reply(_ i: Int) -> String {
+        var text = "**Where it stands (\(i)).** The page opened and \(cjk). Each step below names what it waited on.\n\n"
+        if i % 3 == 0 { text += table(i) + "\n\n" }
+        text += String(repeating: "A longer paragraph that wraps over several lines on a phone, with words of \(cjk) between. ", count: 3)
+        // One reply as long as his longest (about 11,000 characters).
+        if i == 13 { text += String(repeating: "\n\nAnother section of a long report, line after line, \(cjk).", count: 150) }
+        return text
+    }
+
+    static let transcript: [String: Any] = {
+        var messages: [[String: Any]] = []
+        var minute = 600
+        func add(_ row: [String: Any]) {
+            var row = row
+            row["timestamp"] = at(minute)
+            minute -= 1
+            messages.append(row)
+        }
+        // 29 turns: the user's message, thinking and tool calls, then a reply (27 of them).
+        for i in 0..<29 {
+            add(["role": "user", "text": "Question \(i): why did \(cjk)? Please check it.", "sentBy": "person"])
+            for j in 0..<2 where messages.count < 144 {
+                add(["role": "assistant", "kind": "thinking", "text": "Thinking about step \(j) of question \(i)."])
+                add(["role": "assistant", "kind": "tool", "text": "Bash", "detail": "read the log for question \(i), step \(j)",
+                     "resultPreview": "line one of its output\nline two of its output"])
+            }
+            if i < 27 { add(["role": "assistant", "text": reply(i)]) }
+        }
+        return ["sessionId": sessionID, "exportedAt": at(0), "truncated": false, "rich": true, "pageable": false,
+                "messages": Array(messages.prefix(144))]
+    }()
+
+    static let threads: [String: Any] = {
+        let list: [[String: Any]] = (0..<334).map { i in
+            [
+                "id": "th-big\(String(format: "%05d", i))", "title": "Thread \(i): \(cjk)",
+                "state": i % 5 == 0 ? "working" : "answered",
+                "reply": "**Latest:** step \(i) is done. \(cjk). " + String(repeating: "Background for this thread. ", count: 6),
+                "latest": "step \(i) done", "latest_at": at(i),
+                "messages": [["id": "tm-big\(i)", "at": at(i + 2), "text": "Where are we on step \(i)?", "via": "chat"]],
+                "createdAt": at(i + 2), "updatedAt": at(i), "shown": i < 18,
+            ]
+        }
+        return ["task_id": taskID, "threads": list, "shown_count": 18, "closed_count": 0]
+    }()
+}

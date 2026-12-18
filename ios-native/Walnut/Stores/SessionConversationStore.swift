@@ -368,6 +368,10 @@ final class SessionConversationStore {
     /// not be read, the network): the page says so instead of "No transcript yet".
     var transcriptUnreadable = false
     var loadedOnce = false
+    /// The rows on screen came from this device's copy and no read has answered yet.
+    @ObservationIgnored private var paintedFromCopy = false
+    /// What the last copy kept held (`keepPageCopy`).
+    @ObservationIgnored private var keptCopyMark = ""
 
     private static let pollSeconds: Double = 5
     /// Stream-driven transcript reads wait this long so a burst of triggers
@@ -459,6 +463,47 @@ final class SessionConversationStore {
         self.cardStream = OrgCardStreamLive(sessionId: session.id)
     }
 
+    /// The page's last copy on this device (`SessionPageCopy`), as its rows until the server
+    /// answers: only into a page with nothing yet, never over rows a read brought meanwhile.
+    /// True when the page now shows it.
+    private func adoptPageCopy() async -> Bool {
+        guard SessionPageCopy.isOn, historyMessages.isEmpty, !loadedOnce,
+              let server = AppConfig.serverURL?.absoluteString else { return false }
+        guard let copy = await SessionPageCopy.load(server: server, sessionId: sessionId) else { return false }
+        guard isActive, !Task.isCancelled, historyMessages.isEmpty, !loadedOnce,
+              !copy.messages.isEmpty else { return false }
+        // Row ids hash with this process's seed: ids kept by an earlier run would make every
+        // row new to the first read, which would draw the whole page again.
+        historyMessages = Self.assignStableIDs(copy.messages)
+        paintedFromCopy = true
+        setOlderExists(copy.olderExists)
+        scrollToBottomSignal += 1
+        SessionOpenClock.shared.reached(.firstRead, sessionId)
+        return true
+    }
+
+    private func dropPageCopy() {
+        paintedFromCopy = false
+        historyMessages = []
+        setOlderExists(false)
+        if let server = AppConfig.serverURL?.absoluteString {
+            SessionPageCopy.remove(server: server, sessionId: sessionId)
+        }
+    }
+
+    /// Keeps the rows the page holds from the server's reads (none of its provisional rows,
+    /// drawn from the stream before a read carried them), for the next open.
+    private func keepPageCopy() {
+        guard SessionPageCopy.isOn, loadedOnce, let server = AppConfig.serverURL?.absoluteString else { return }
+        let settled = historyMessages.filter { !Self.isProvisional($0) }
+        guard let copy = SessionPageCopy.of(settled, olderExists: olderExists) else { return }
+        // Unchanged since the last one kept: nothing to write.
+        let mark = "\(copy.messages.count)|\(copy.messages.last?.id ?? "")|\(copy.olderExists)"
+        guard mark != keptCopyMark else { return }
+        keptCopyMark = mark
+        SessionPageCopy.save(copy, server: server, sessionId: sessionId)
+    }
+
     /// Paint a brand-new session's first message + Starting-session row.
     /// Called from open(), NOT init: SwiftUI evaluates navigationDestination
     /// builders speculatively, so View.init (and a store built inside
@@ -536,12 +581,19 @@ final class SessionConversationStore {
         // how long each leg took, instead of only "screen: session:xxxx".
         let openedAt = FreezeContext.uptimeNow()
         FreezeContext.shared.note("sc-open")
+        SessionOpenClock.shared.reached(.open, sessionId)
         adoptLaunchStash()
         connectStream()
         // close() paused this page's automatic retries like a suspend does; the
         // page opened again resumes them, as resume() would.
         rearmPendingRetries()
-        await loadTranscript(fresh: false, rich: false)
+        // What this page held when it was last left, drawn now instead of after the network;
+        // the fresh read below reconciles over it as over rows a page kept (`SessionPageCopy`).
+        // With it on screen the quick slim read adds nothing: its rows would only stand in
+        // for the copy's richer ones until the fresh read put them back.
+        if !(await adoptPageCopy()), await loadTranscript(fresh: false, rich: false) {
+            SessionOpenClock.shared.reached(.firstRead, sessionId)
+        }
         // Drawn with the history, not before it: alone on an empty page they
         // flashed for a frame before the history arrived (gate r2).
         restorePendingFileSends()
@@ -554,6 +606,7 @@ final class SessionConversationStore {
         guard loaded, !Task.isCancelled, isActive, !viewClosed,
               refreshGen == openGeneration else { return false }
         FreezeContext.shared.note("sc-open-fresh", Int((FreezeContext.uptimeNow() - openedAt) * 1_000))
+        SessionOpenClock.shared.reached(.fresh, sessionId)
         return true
     }
 
@@ -681,6 +734,8 @@ final class SessionConversationStore {
     /// Backgrounding enters a closed state before cancelling work, so late URL
     /// callbacks and fetch completions cannot revive polling or mutate the UI.
     func suspend() {
+        // The rows on screen, for the next open's first frame (`SessionPageCopy`).
+        if isActive { keepPageCopy() }
         isActive = false
         rememberResumeID()
         sse?.stop()
@@ -840,6 +895,7 @@ final class SessionConversationStore {
             transcriptMissing = false
             transcriptUnreadable = false
             loadedOnce = true
+            paintedFromCopy = false
             // Failure-fallback polling (below) has done its job once a load
             // lands and the normal delivery paths are healthy again. Keep
             // polling while the bridge is down (it IS the data path then) or
@@ -864,6 +920,9 @@ final class SessionConversationStore {
             if !loadedOnce {
                 transcriptMissing = true
                 transcriptUnreadable = Self.isUnreadable(error)
+                // The server says there is no such transcript (it is gone): the copy's rows
+                // were what it held once, not what it holds, so they go with their copy.
+                if paintedFromCopy, !transcriptUnreadable { dropPageCopy() }
             }
             // Self-heal: nothing retried a failed transcript load unless the
             // page happened to be in a polling fallback already — a transient
@@ -1033,7 +1092,8 @@ final class SessionConversationStore {
             owed, in: stable, places: owedPlaces,
             bubbles: Set(pendingUser.lazy.filter { !absorbed.contains($0.id) }.compactMap(\.clientMessageId)))
         let changed = next.count != historyMessages.count || next.last?.id != historyMessages.last?.id
-        let firstPaint = !loadedOnce
+        // A page painted from its copy had its first paint: a reader who scrolled up in it stays.
+        let firstPaint = !loadedOnce && !paintedFromCopy
         // Equality-gated reassignment (build-36 freeze battle, measured): the
         // @Observable macro suppresses same-VALUE scalar writes, but a whole-
         // array reassignment with EQUAL content still fires objectWillChange —

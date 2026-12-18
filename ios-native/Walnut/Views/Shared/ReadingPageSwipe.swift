@@ -48,6 +48,8 @@ private struct ContentSwipeBackBlocker: UIViewRepresentable {
             if let window {
                 ContentPopHold.install(on: window)
                 EdgeSwipeBack.install(on: window)
+                // And the watch that times a session page from the tap that opened it.
+                SessionOpenClock.LiftWatch.install(on: window)
             }
         }
     }

@@ -77,6 +77,13 @@ enum DiskCache {
         }
     }
 
+    /// Off-main read + decode for what a person waits on right now (a page opening): at the
+    /// caller's priority and outside `ioQueue`, so it never waits behind queued writes and a
+    /// directory trim. Safe beside them: every write lands whole (`.atomic`).
+    static func loadNow<T: Decodable>(_ type: T.Type, key: String) async -> T? {
+        await Task.detached(priority: .userInitiated) { decode(type, key: key) }.value
+    }
+
     /// Off-main read + decode. Use this everywhere a store hydrates.
     static func loadAsync<T: Decodable>(_ type: T.Type, key: String) async -> T? {
         await withCheckedContinuation { continuation in

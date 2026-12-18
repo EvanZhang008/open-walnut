@@ -124,6 +124,7 @@ describe('a send on the phone pins a conversation to its end only by the one rul
       ],
       'Stores/SessionConversationStore.swift': [
         'jump', // jumpToNewest: the button over the timeline
+        'scrollToBottomSignal += 1', // adoptPageCopy: an opening page painted from its copy, before any read or send
         'if isActive && (firstPaint || (changed && wasPinned)) { scrollToBottomSignal += 1 }',
         'asked',
         'scrollToBottomSignal += 1', // the streaming follow, behind `guard ... bottomPinned`

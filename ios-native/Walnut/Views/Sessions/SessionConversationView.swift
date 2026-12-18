@@ -490,6 +490,9 @@ struct SessionConversationView: View {
         // `.task` below: a task re-arms whenever its subtree is re-evaluated, and each
         // arm would be another write.
         .onAppear {
+            // An open starts on a page with no rows yet: one coming back from a page above it
+            // (its rows still there) is not opening.
+            if store.messages.isEmpty { SessionOpenClock.shared.pageAppeared(session.id) }
             pageOperations.setActive(scenePhase != .background)
             pageOperations.appear()
             if recordsOpen { tasksStore?.recents.recordSession(session) }
@@ -520,6 +523,7 @@ struct SessionConversationView: View {
             await pageOperations.refresh()
         }
         .onDisappear {
+            SessionOpenClock.shared.pageLeft(session.id)
             pageOperations.disappear()
             SessionReconnectingNotice.show(false, sessionId: session.id)
             // And leaving it does too: output that landed while the page was on screen

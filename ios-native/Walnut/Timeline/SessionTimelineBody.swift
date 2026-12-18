@@ -149,6 +149,7 @@ struct SessionTimelineBody: View {
                 listHidden: ServerClientSettings.shared.listHidden,
                 scrollToBottomSignal: store.scrollToBottomSignal + repinSignal,
                 isPinned: { store.bottomPinned },
+                openClockSession: previewSessionID,
                 setPinned: { store.bottomPinned = $0 },
                 noteEndGap: { store.endGap = $0 },
                 geometryFrozen: keyboardGeometryFrozen,

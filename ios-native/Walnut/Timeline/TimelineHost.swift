@@ -58,6 +58,8 @@ struct TimelineHost: UIViewControllerRepresentable {
     /// Sticky user intent — same closures the ScrollBottomTracking modifier
     /// consumed (reads/writes the store's @ObservationIgnored bottomPinned).
     var isPinned: () -> Bool
+    /// The session page whose open this timeline's first rows end (`SessionOpenClock`); nil off one.
+    var openClockSession: String? = nil
     var setPinned: (Bool) -> Void
     /// The store's `endGap` (`SendKeepsPlace`); a host without one tells nobody.
     var noteEndGap: (CGFloat) -> Void = { _ in }
@@ -105,6 +107,7 @@ struct TimelineHost: UIViewControllerRepresentable {
         controller.setPinned = setPinned
         controller.noteEndGap = noteEndGap
         controller.geometryFrozen = geometryFrozen
+        controller.openClockSession = openClockSession
         coordinator.onAction = onAction
         coordinator.latestInput = TimelineInput(
             messages: messages,

@@ -35,6 +35,8 @@ final class TimelineCollectionController: UIViewController {
     /// Pull-to-refresh (SwiftUI `.refreshable` can't reach a hosted
     /// UICollectionView, so the refresh control lives here).
     var onRefresh: (() async -> Void)?
+    /// The session page whose open ends when this timeline first shows rows (`SessionOpenClock`).
+    var openClockSession: String?
     private var refreshControl: UIRefreshControl?
 
     private(set) var rows: [TimelineRow] = []
@@ -245,7 +247,9 @@ final class TimelineCollectionController: UIViewController {
                 self.collectionView.reloadData()
                 self.layout.invalidateLayout()
                 self.followOrRestore(anchor: anchor, holdsRow: holdsRow, gestureRow: gestureRow)
-                _ = isFinal
+                if isFinal, let session = self.openClockSession {
+                    SessionOpenClock.shared.rowsApplied(session, count: self.rows.count)
+                }
             }
         } else {
             // Targeted update — one tracked batch, touched cells only.
