@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom';
 import { previewMailRule } from '@/api/mail-groups';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { Checkbox } from '@/components/controls';
 import { useDraft } from '@/hooks/useDraft';
@@ -37,6 +38,8 @@ function messageOf(error: unknown): string {
 }
 
 export function MailFilterCard({ request }: { request: MailFilterRequest }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const cardRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLElement | null>(request.anchor);
   anchorRef.current = request.anchor;
@@ -151,7 +154,7 @@ export function MailFilterCard({ request }: { request: MailFilterRequest }) {
   return createPortal(
     <div
       ref={cardRef}
-      className="mail-correct mail-group-card mail-filter-card wn-overlay"
+      className={`mail-correct mail-group-card mail-filter-card wn-overlay${phone ? ' is-phone-layer' : ''}`}
       role="dialog"
       aria-modal="false"
       aria-labelledby={titleId}

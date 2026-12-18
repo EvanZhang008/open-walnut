@@ -9,6 +9,7 @@ import type { Topic } from '@/api/topics';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useTaskListSelect } from '@/contexts/TasksContext';
 import { MemberAvatar, memberTaskId } from './TopicAvatars';
 import { useMemberCandidates } from './member-candidates';
@@ -17,6 +18,8 @@ import { mentionCardFacts, refKey } from './topic-model';
 type Member = Topic['members'][number];
 
 export function MentionCard({ member, anchor, onClose }: { member: Member; anchor: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const cardRef = useRef<HTMLDivElement>(null);
   const placement = useMenuPlacement(true, anchor, cardRef, { preferSide: 'down', align: 'start', minHeight: 120, onAnchorLost: onClose });
   useOverlayLayer({ open: true, onClose, refs: [cardRef, anchor] });
@@ -27,7 +30,7 @@ export function MentionCard({ member, anchor, onClose }: { member: Member; ancho
   const facts = mentionCardFacts(member, { ...(leads ? { leads } : {}), ...(phase ? { phase } : {}) });
   const openTask = useOpenTask();
   return createPortal(
-    <div ref={cardRef} role="dialog" aria-label={member.name} className="task-kebab-menu topic-mention-card wn-overlay" data-testid="topic-mention-card"
+    <div ref={cardRef} role="dialog" aria-label={member.name} className={`task-kebab-menu topic-mention-card wn-overlay${phone ? ' is-phone-layer' : ''}`} data-testid="topic-mention-card"
       style={menuPlacementStyle(placement)} onPointerDown={(e) => e.stopPropagation()}>
       <div className="topic-mention-card-head">
         <MemberAvatar who={{ name: member.name, ref: member.ref }} size={40} />

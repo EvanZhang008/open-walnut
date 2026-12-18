@@ -233,13 +233,8 @@ describe('a key draws no ::before of its own', () => {
  * and still miss it: the list only shrinks (a fixed one leaves it, a new one fails).
  */
 const PORTAL_WITHOUT_PHONE_LAYER = new Set([
-  'apps/mail/MailFilterCard.tsx',
-  'apps/mail/MailGroupCard.tsx',
-  'components/layout/SidebarStatusItems.tsx',
   'components/org/OrgThreadSnooze.tsx',
   'components/sessions/QuotePinSelectionBar.tsx',
-  'components/sessions/SessionServerList.tsx',
-  'components/topics/MentionCard.tsx',
 ]);
 
 /** Each `createPortal(...)` call's text, its parentheses balanced. */

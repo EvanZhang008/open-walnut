@@ -16,6 +16,7 @@ import type { SessionServer } from '@/api/session-servers';
 import { serverKey } from '@/hooks/useSessionServers';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { CopyButton } from '@/components/common/CopyButton';
 import { Chip, MenuCaret } from '@/components/controls';
 import { formatAge, serverAge, openable, serverLabel, shortCommand } from './session-server-label';
@@ -96,6 +97,8 @@ interface Confirming { key: string; anchor: HTMLElement; placeAt: HTMLElement; s
 function StopPopover({ server, anchor, placeAt, sent, onConfirm, onCancel }: {
   server: SessionServer; anchor: HTMLElement; placeAt: HTMLElement; sent: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const ref = useRef<HTMLDivElement>(null);
   const anchorRef = useMemo(() => ({ current: anchor }), [anchor]);
   const placeRef = useMemo(() => ({ current: placeAt }), [placeAt]);
@@ -126,7 +129,7 @@ function StopPopover({ server, anchor, placeAt, sent, onConfirm, onCancel }: {
   }, [onCancel]);
 
   return createPortal(
-    <div ref={ref} className="session-server-popover wn-overlay" style={{ ...menuPlacementStyle(placement), maxHeight: undefined }} role="dialog"
+    <div ref={ref} className={`session-server-popover wn-overlay${phone ? ' is-phone-layer' : ''}`} style={{ ...menuPlacementStyle(placement), maxHeight: undefined }} role="dialog"
       aria-label={`Stop the server on port ${server.port}?`} data-testid="session-server-stop-popover"
       onPointerDown={(e) => e.stopPropagation()}>
       <div className="session-server-popover-title">

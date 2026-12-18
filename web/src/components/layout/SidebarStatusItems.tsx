@@ -23,6 +23,7 @@ import { attentionHeld, railTone, useNotifications } from '@/contexts/notificati
 import { runOpAction } from '@/contexts/notifications/notification-actions';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { PluginSlots, type SlotEntry } from '@/plugins/PluginSlots';
 import { log } from '@/utils/log';
 import {
@@ -187,6 +188,8 @@ function StatusItemPopover({ item, now, triggerRef, busyOp, error, takeFocus, on
   onRun: (action: StatusItemAction) => void;
   onClose: () => void;
 }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const popRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const catalog = useAppCatalog();
@@ -235,7 +238,7 @@ function StatusItemPopover({ item, now, triggerRef, busyOp, error, takeFocus, on
   return createPortal(
     <div
       ref={popRef}
-      className="status-item-popover wn-overlay"
+      className={`status-item-popover wn-overlay${phone ? ' is-phone-layer' : ''}`}
       data-tone={item.tone}
       data-status-key={item.key}
       data-panel={panel.shown ? 'true' : undefined}

@@ -47,6 +47,12 @@
   gap: 8px;
   margin-top: 4px;
 }
+/* On a phone each key's target is 44 px tall: a second row of keys stands 16 px under the first,
+   and the row 16 px under the box above it (the step's 8 px and these 8), clear of a field's own
+   mic key, whose target stands 5 px over its field. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .mail-correct-actions { row-gap: 16px; margin-top: 8px; }
+}
 
 .mail-correct-link {
   background: none;

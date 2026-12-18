@@ -166,3 +166,9 @@
    around the whole popover on every mouse open. */
 .status-item-popover:focus,
 .status-item-popover:focus-visible { outline: none; }
+
+/* On a phone each key's target is 44 px tall: a second row of keys stands 16 px under the first,
+   so no target reaches a key of the row above or below. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .is-phone-layer .status-item-popover-actions { row-gap: 16px; }
+}

@@ -20,6 +20,7 @@ import { createPortal } from 'react-dom';
 import { getMailRules, putMailRules, renameMailGroup } from '@/api/mail-groups';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { type BoxMicHandle, MicInput } from '@/components/common/BoxMic';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { AnswerBox } from '@/components/common/AnswerBox';
@@ -72,6 +73,8 @@ async function saveImportantRule(request: MailGroupCardRequest, note: string): P
 }
 
 export function MailGroupCard({ request }: { request: MailGroupCardRequest }) {
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const cardRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLElement | null>(request.anchor);
   anchorRef.current = request.anchor;
@@ -155,7 +158,7 @@ export function MailGroupCard({ request }: { request: MailGroupCardRequest }) {
   return createPortal(
     <div
       ref={cardRef}
-      className="mail-correct mail-group-card wn-overlay"
+      className={`mail-correct mail-group-card wn-overlay${phone ? ' is-phone-layer' : ''}`}
       role="dialog"
       aria-modal="false"
       aria-labelledby={titleId}
