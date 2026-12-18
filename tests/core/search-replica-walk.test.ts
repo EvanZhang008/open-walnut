@@ -56,13 +56,15 @@ afterAll(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 const fresh = (seed: number): SearchIndex => (index = createSearchIndex({ dbPath: path.join(dir, `search-${seed}.sqlite`), kinds: wiring.SEARCH_V2_KIND_WEIGHTS }))
 
 describe('the search copy over random rounds: level, nothing sent twice, nothing dropped, no wait left shown', () => {
-  it('a seeded walk of 150 docs and 80 rounds', async () => {
-    const report = await runReplicaWalk(fresh(20261217), faults, { seed: 20261217, docs: 150, rounds: 80 })
-    expect(report.rounds).toBe(80)
+  it('a seeded walk of 150 docs and 200 rounds', async () => {
+    const report = await runReplicaWalk(fresh(20261217), faults, { seed: 20261217, docs: 150, rounds: 200 })
+    expect(report.rounds).toBe(200)
     // The walk met what it is for.
     for (const f of ['none', 'failed', 'unavailable']) expect(report.faults[f] ?? 0, f).toBeGreaterThan(2)
     expect(report.restarts).toBeGreaterThan(1)
     expect(report.skippedResting).toBeGreaterThan(10)
     expect(report.synced).toBeGreaterThan(20)
+    // Edits that kept some vectors, never seq 0, before the backfill wrote them all with seq 0 last.
+    expect(report.partial).toBeGreaterThan(5)
   }, 240_000)
 })

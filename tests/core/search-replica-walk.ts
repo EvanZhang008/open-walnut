@@ -15,12 +15,13 @@
  *   - a follower skipped while it rests is never shown waiting.
  * At the end, the faults over and the rests run out: both followers level, both 'ready'.
  *
- * Its limit: a doc's vectors are its text's here (written with the text, or by a later backfill,
- * from none). A doc's stamp (search-replica-wire.ts manifestValue) says only whether its first
- * vector is there, so vectors written again under the same text are not sent again; an early walk
- * that rewrote one doc's vectors with other bytes found exactly that (a copy kept 5 vectors, the
- * leader had 1, both stamped the same). It is outside this walk, and so is an index that reuses
- * vectors (this one is keyword only).
+ * A doc's vectors are its text's here: written with the text, by a later backfill from none, or, as
+ * after an edit on an index that reuses vectors, the untouched passages' first (never seq 0) and then
+ * the backfill's whole layout with seq 0 last (writer.ts writeVectorsResumable). A doc's stamp
+ * (search-replica-wire.ts manifestValue) says whether seq 0 is there, so that order is what sends
+ * the doc again once its vectors are whole (tests/core/search-replica.test.ts pins it on a real
+ * embedder). Vectors written again under the same text with other bytes, which one model never
+ * does, are outside this walk: the stamp would not change.
  */
 import { DigestMap } from '../../src/core/replication/search-digest.js'
 import { manifestValue, type WireDoc } from '../../src/core/replication/search-replica-wire.js'
@@ -42,7 +43,11 @@ export interface ExportFaults {
 }
 
 export interface ReplicaWalkSize { seed: number; docs: number; rounds: number }
-export interface ReplicaWalkReport { rounds: number; faults: Record<string, number>; restarts: number; synced: number; skippedResting: number }
+export interface ReplicaWalkReport {
+  rounds: number; faults: Record<string, number>; restarts: number; synced: number; skippedResting: number
+  /** Edits that kept some vectors without seq 0 before the backfill. */
+  partial: number
+}
 
 const HOME = '/Users/someone/.open-walnut'
 const ROUND_MS = 2 * 60_000
@@ -124,7 +129,7 @@ class WalkMismatch extends Error {}
 export async function runReplicaWalk(index: SearchIndex, faults: ExportFaults, size: ReplicaWalkSize): Promise<ReplicaWalkReport> {
   const r = rng(size.seed)
   const writer = createWriter(index.db)
-  const report: ReplicaWalkReport = { rounds: 0, faults: {}, restarts: 0, synced: 0, skippedResting: 0 }
+  const report: ReplicaWalkReport = { rounds: 0, faults: {}, restarts: 0, synced: 0, skippedResting: 0, partial: 0 }
   let clock = 1_800_000_000_000
   let round = -1
   let what = 'load'
@@ -133,14 +138,26 @@ export async function runReplicaWalk(index: SearchIndex, faults: ExportFaults, s
   }
 
   // The leader's docs: sessions with identifiers, names and vectors, and some tasks.
-  // A doc's vectors are its text's (one model): a new text drops them (this index is keyword only, so
-  // nothing is reused) and the backfill writes them now or a round later.
+  // A doc's vectors are its text's (one model): a new text drops them (this index is keyword only),
+  // and the backfill writes them now or a round later. An edit may keep some vectors first, as reuse
+  // does: never seq 0, which the backfill writes after every other seq.
   const refs: Array<{ kind: string; ref: string; live: boolean; turns: number; vectored: boolean }> = []
+  let partial = 0
   const vec = (k: number, s: number, turns: number): Int8Array => Int8Array.from({ length: 64 }, (_, i) => ((k * 31 + s * 7 + i + turns) % 120) + 1)
   const embed = (i: number, docId: number): void => {
     const d = refs[i]!
-    writer.writeVectors(docId, Array.from({ length: 1 + (d.turns % 6) }, (_, s) => vec(i, s, d.turns)))
+    const total = 1 + (d.turns % 6)
+    writer.writeVectorsResumable(docId, new Map(Array.from({ length: total }, (_, s) => [s, vec(i, s, d.turns)] as const)), total)
     d.vectored = true
+  }
+  /** What reuse leaves after an edit: some passages' vectors, never seq 0 (the stamp says 'n'). */
+  const keepSome = (i: number, docId: number): boolean => {
+    const d = refs[i]!
+    const total = 1 + (d.turns % 6)
+    const kept = Array.from({ length: total - 1 }, (_, k) => k + 1).filter(() => r.chance(0.6))
+    if (!kept.length || kept.length === total - 1) return false
+    writer.writeVectorsResumable(docId, new Map(kept.map((s) => [s, vec(i, s, d.turns)] as const)), total)
+    return true
   }
   const write = (i: number, embedNow: boolean): void => {
     const d = refs[i]!
@@ -152,6 +169,7 @@ export async function runReplicaWalk(index: SearchIndex, faults: ExportFaults, s
     })
     if (changed) d.vectored = false
     if (changed && embedNow) embed(i, docId)
+    else if (changed && r.chance(0.4) && keepSome(i, docId)) partial++
     noteSearchDocChange(docId)
     d.live = true
   }
@@ -288,5 +306,6 @@ export async function runReplicaWalk(index: SearchIndex, faults: ExportFaults, s
     const st = statusOf(c.target.id)
     if (st?.state !== 'ready' || st.waitingSince !== undefined) fail(`${c.target.id} is not ready at the end`, { status: st })
   }
+  report.partial = partial
   return report
 }
