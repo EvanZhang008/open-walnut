@@ -4,7 +4,8 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { homeEntries } from '../home-manifest/index.js';
+import { classifyHomePath, homeEntries } from '../home-manifest/index.js';
+import type { HomeEntry } from '../home-manifest/index.js';
 import type { BackupDiff, BackupManifest, ManifestEntry } from './types.js';
 
 /**
@@ -53,27 +54,38 @@ export const LEFT_OUT_BY_DESIGN: Readonly<Record<string, string>> = {
 
 const topOf = (rel: string): string => rel.split('/')[0];
 
-interface TakenPlace { path: string; dir: boolean; match?: RegExp }
+/**
+ * The leader-data places inside a skipped folder that a backup takes. A place named only
+ * by a pattern (a family of files) is none of them: the walk would have to go through its
+ * whole folder to find its files, so such a place needs a rule of its own here
+ * (tests/core/backup/backup-coverage.test.ts fails on one).
+ */
+export const TAKEN_IN_SKIPPED: readonly HomeEntry[] = homeEntries()
+  .filter((e) => e.class === 'leader-data' && e.path !== '' && !e.match && EXCLUDED_DIRS.has(topOf(e.path)) && !(e.id in LEFT_OUT_BY_DESIGN));
+const TAKEN_IDS = new Set(TAKEN_IN_SKIPPED.map((e) => e.id));
 
-/** The leader-data places inside a skipped folder that a backup takes. */
-const TAKEN_IN_SKIPPED: readonly TakenPlace[] = homeEntries()
-  .filter((e) => e.class === 'leader-data' && e.path !== '' && EXCLUDED_DIRS.has(topOf(e.path)) && !(e.id in LEFT_OUT_BY_DESIGN))
-  .map((e) => ({ path: e.path, dir: e.kind === 'dir', ...(e.match ? { match: e.match } : {}) }));
+const isAt = (e: HomeEntry, rel: string): boolean => rel === e.path || (e.kind === 'dir' && rel.startsWith(`${e.path}/`));
 
-/** `rel` (inside a skipped folder) is one of TAKEN_IN_SKIPPED, or lies inside one that is a folder. */
-function takenInSkipped(rel: string): boolean {
-  return TAKEN_IN_SKIPPED.some((t) => rel === t.path || (t.dir && rel.startsWith(`${t.path}/`)) || t.match?.test(rel) === true);
+/**
+ * `rel` lies in a skipped folder and the backup leaves it there: it is not one of
+ * TAKEN_IN_SKIPPED, nor inside one of them that is a folder. The manifest's own match
+ * decides (its most specific entry), so a write temp, a lock or a machine file inside a
+ * taken folder stays out, and so does a copy beside a taken file.
+ */
+function skippedHere(rel: string): boolean {
+  if (!EXCLUDED_DIRS.has(topOf(rel))) return false;
+  if (!TAKEN_IN_SKIPPED.some((e) => isAt(e, rel))) return true;
+  const entry = classifyHomePath(rel);
+  return !entry || !TAKEN_IDS.has(entry.id) || !isAt(entry, rel);
 }
 
 /**
  * Whether a walk of the data dir goes into the folder `relDir`: not into a skipped folder,
- * unless a place the backup takes is it, lies inside it, or holds it (a family of files
- * named by a pattern may sit anywhere in its folder: the walk goes through all of it).
+ * unless a place the backup takes is it, lies inside it, or lies below it.
  */
 export function backupWalksInto(relDir: string): boolean {
   if (EXCLUDED_DIRS.has(topOf(relDir))) {
-    return takenInSkipped(relDir) ||
-      TAKEN_IN_SKIPPED.some((t) => t.path.startsWith(`${relDir}/`) || (t.match !== undefined && topOf(t.path) === topOf(relDir)));
+    return !skippedHere(relDir) || TAKEN_IN_SKIPPED.some((e) => e.path.startsWith(`${relDir}/`));
   }
   return !isExcluded(relDir);
 }
@@ -146,7 +158,7 @@ const MACHINE_ONLY_FILES = new Set(['local/backup/machine-id', 'local/backup/run
 export const BACKUP_SECRETS_DIR = 'local/backup';
 
 export function isExcluded(relPath: string): boolean {
-  if (EXCLUDED_DIRS.has(topOf(relPath)) && !takenInSkipped(relPath)) return true;
+  if (skippedHere(relPath)) return true;
   if (MACHINE_ONLY_FILES.has(relPath)) return true;
   return EXCLUDED_FILE_RE.some((re) => re.test(relPath));
 }
@@ -158,7 +170,7 @@ export function isExcluded(relPath: string): boolean {
  * the restore drill (restore-drill-checks.ts) asks it what a backup must hold.
  */
 export function backupTakes(relPath: string): 'raw' | 'snapshot' | null {
-  if (relPath.endsWith('.sqlite') && !REBUILDABLE_SQLITE_RE.test(relPath) && (!EXCLUDED_DIRS.has(topOf(relPath)) || takenInSkipped(relPath))) {
+  if (relPath.endsWith('.sqlite') && !REBUILDABLE_SQLITE_RE.test(relPath) && !skippedHere(relPath)) {
     return 'snapshot';
   }
   return isExcluded(relPath) ? null : 'raw';

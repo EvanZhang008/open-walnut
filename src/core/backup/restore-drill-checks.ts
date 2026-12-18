@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { inspectSqliteOffThread } from '../../lib/sqlite.js';
 import { classifyHomePath, homeEntries, homePathClass, outsideHomeEntries, type DataClass } from '../home-manifest/index.js';
-import { EXCLUDED_DIRS, LEFT_OUT_BY_DESIGN, backupTakes, backupWalksInto } from './scan.js';
+import { EXCLUDED_DIRS, LEFT_OUT_BY_DESIGN, backupTakes } from './scan.js';
 import { AVG_CHUNK, MAX_CHUNK, MIN_CHUNK, SMALL_FILE_BYTES, chunkStream } from './repo/chunker.js';
 import { restorePathOf } from './repo/restore.js';
 import { pickReadBackNote } from '../trial-start/read-back.js';
@@ -169,6 +169,20 @@ export function defaultOutsideRoots(env: NodeJS.ProcessEnv = process.env, userHo
   return { 'xdg-state': xdg && xdg.startsWith('/') ? xdg : path.join(userHome, '.local', 'state') };
 }
 
+/** Leader-data places the backup is to take: the must-have walk goes to each of them. */
+const MUST_HAVE_PLACES = homeEntries().filter((e) => e.class === 'leader-data' && e.path !== '' && !(e.id in LEFT_OUT_BY_DESIGN)).map((e) => e.path);
+
+/**
+ * The must-have walk's own rule, from the manifest and never the backup's walk, so one bug in
+ * the backup's walk cannot hide a folder from both: every folder of leader data, and every
+ * folder a leader-data place lies below, but those left out by design (.git, browser/).
+ */
+function mustHaveWalksInto(relDir: string): boolean {
+  const entry = classifyHomePath(relDir);
+  if (entry && entry.id in LEFT_OUT_BY_DESIGN) return false;
+  return homePathClass(relDir) === 'leader-data' || MUST_HAVE_PLACES.some((p) => p.startsWith(`${relDir}/`));
+}
+
 /** Files born this long before the backup finished are surely in it: a run scans first and finishes later. */
 export const MUST_HAVE_SLACK_MS = 6 * 3_600_000;
 
@@ -179,14 +193,13 @@ export const MUST_HAVE_SLACK_MS = 6 * 3_600_000;
  * something, which the files check (restored tree against that list) cannot.
  * A file missing from the backup whose inode changed after `before` (ctime: a rename
  * keeps the birth time, and moves an old note to a path the backup never saw) is counted
- * as changed since the backup, not as missing. Folders the backup skips are walked only
- * where it takes something inside them (the ledgers in cache/, the recordings in tmp/);
- * the rest is in the not-in-backups list.
+ * as changed since the backup, not as missing. Folders with no leader data are not
+ * walked (mustHaveWalksInto); what is left out by design is in the not-in-backups list.
  */
 export async function checkMustHave(dataDir: string, tree: TreeEntry[], snapshotCreatedAt: string, slackMs = MUST_HAVE_SLACK_MS): Promise<DrillCheck> {
   const before = Date.parse(snapshotCreatedAt) - slackMs;
   const inBackup = new Set(tree.map((e) => restorePathOf(e.p)));
-  const live = await walkFiles(dataDir, backupWalksInto);
+  const live = await walkFiles(dataDir, mustHaveWalksInto);
   const missing = new Map<string, string[]>();
   let expected = 0;
   let found = 0;

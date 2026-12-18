@@ -16,9 +16,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { homeEntries, type HomeEntry } from '../../../src/core/home-manifest/index.js'
+import { homeEntries, homePathClass, type HomeEntry } from '../../../src/core/home-manifest/index.js'
 import {
-  EXCLUDED_DIRS, LEFT_OUT_BY_DESIGN, SQLITE_SNAPSHOT_PREFIX, backupTakes, findCanonicalSqlite, scanDataDir,
+  EXCLUDED_DIRS, LEFT_OUT_BY_DESIGN, SQLITE_SNAPSHOT_PREFIX, TAKEN_IN_SKIPPED, backupTakes, findCanonicalSqlite, scanDataDir,
 } from '../../../src/core/backup/scan.js'
 import { MIRROR_DIR } from '../../../src/core/backup/sqlite-mirror.js'
 
@@ -26,6 +26,9 @@ import { MIRROR_DIR } from '../../../src/core/backup/sqlite-mirror.js'
 const probeOf = (e: HomeEntry): string => (e.kind === 'dir' ? `${e.path}/probe.json` : e.path)
 const places = homeEntries().filter((e) => e.path !== '')
 const leaderData = places.filter((e) => e.class === 'leader-data')
+const inSkipped = (rel: string): boolean => EXCLUDED_DIRS.has(rel.split('/')[0])
+/** Files every taken folder may also hold that are not leader data: a write temp, a lock, OS litter. */
+const LITTER = ['.open-walnut-probe.tmp', 'probe.lock', '.DS_Store']
 
 describe('the backup takes every leader-data place of the manifest', () => {
   it('by its rule for one path: each is taken, a database as a snapshot, or is left out by design with why', () => {
@@ -57,6 +60,22 @@ describe('the backup takes every leader-data place of the manifest', () => {
     }
   })
 
+  it('a family of files in a skipped folder is never taken by its pattern: it needs a walk rule of its own', () => {
+    const families = leaderData.filter((e) => e.match && inSkipped(e.path) && !(e.id in LEFT_OUT_BY_DESIGN)).map((e) => e.id)
+    expect(families, 'a leader-data pattern entry inside a skipped folder: give scan.ts a rule to find its files').toEqual([])
+  })
+
+  it('it takes nothing else in a skipped folder: no rebuildable or machine place, no temp, lock or copy inside a taken one', () => {
+    const others = places.filter((e) => e.class !== 'leader-data' && inSkipped(e.path))
+    expect(others.length).toBeGreaterThan(20)
+    expect(others.filter((e) => backupTakes(probeOf(e)) !== null).map((e) => e.id)).toEqual([])
+    for (const t of TAKEN_IN_SKIPPED) {
+      const at = t.kind === 'dir' ? t.path : path.posix.dirname(t.path)
+      for (const name of LITTER) expect(backupTakes(`${at}/${name}`), `${at}/${name}`).toBeNull()
+      if (t.kind !== 'dir') expect(backupTakes(`${t.path}.backup-1`), `${t.path}.backup-1`).toBeNull()
+    }
+  })
+
   it('the user\'s rule holds: nothing in health/ or places/ is ever taken, and the backup\'s own copies are not either', () => {
     expect(EXCLUDED_DIRS.has('health') && EXCLUDED_DIRS.has('places')).toBe(true)
     for (const e of places.filter((p) => ['health', 'places'].includes(p.path.split('/')[0]))) {
@@ -83,6 +102,9 @@ describe('the backup\'s walks agree, over a home with one file for every manifes
       } catch {
         // A place whose path is a folder of another place's file (or the other way round): the other one stands for it.
       }
+    }
+    for (const t of TAKEN_IN_SKIPPED.filter((e) => e.kind === 'dir')) {
+      for (const name of LITTER) await fs.writeFile(path.join(home, t.path, name), 'x').catch(() => {})
     }
     // The backup's own kept copies, which must never be walked as databases of their own.
     await fs.mkdir(path.join(home, MIRROR_DIR, 'cache'), { recursive: true })
@@ -116,5 +138,9 @@ describe('the backup\'s walks agree, over a home with one file for every manifes
     const disagree = [...made].filter((rel) => taken.has(rel) !== (backupTakes(rel) !== null))
     expect(disagree).toEqual([])
     expect([...taken].filter((rel) => rel.startsWith(`${MIRROR_DIR}/`))).toEqual([])
+  })
+
+  it('whatever a walk takes in a skipped folder is leader data', () => {
+    expect([...taken].filter((rel) => inSkipped(rel) && homePathClass(rel) !== 'leader-data')).toEqual([])
   })
 })
