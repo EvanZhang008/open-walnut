@@ -139,19 +139,24 @@ describe('the read is linear in the threads', () => {
   function orchard(count: number): OrgThread[] {
     return Array.from({ length: count }, (_, i) => thread(`Tree ${i}`, { branchOf: { id: `tp-${(i % 200).toString(16).padStart(12, '0')}`, name: `Row ${i % 200}`, by: 'human', at: AT } }))
   }
-  const best = (threads: OrgThread[]) => {
-    let ms = Infinity
-    for (let i = 0; i < 5; i++) { const t0 = performance.now(); threadParents(threads); ms = Math.min(ms, performance.now() - t0) }
-    return ms
+  /**
+   * The work threadParents does, counted, never timed (a clock reads slow under load): every field it
+   * reads off a thread, through a Proxy. A quadratic read (each thread scanning the others) reads the
+   * others' fields once per thread, so the count grows with the square of the threads.
+   */
+  const reads = (threads: OrgThread[]) => {
+    let count = 0
+    const counted = threads.map((t) => new Proxy(t, { get(target, key, receiver) { count++; return Reflect.get(target, key, receiver) } }))
+    threadParents(counted)
+    return count
   }
-  it('eight times the threads take far less than sixty-four times as long (quadratic would)', () => {
-    const small = orchard(1_000)
-    const big = orchard(8_000)
-    best(small) // warm
-    const ratio = best(big) / Math.max(best(small), 0.05)
-    expect(ratio).toBeLessThan(24)
-    // And 8,000 threads read well inside a frame's budget on any machine.
-    expect(best(big)).toBeLessThan(100)
+  it('eight times the threads read eight times the fields (quadratic would read sixty-four times)', () => {
+    const small = reads(orchard(1_000))
+    const big = reads(orchard(8_000))
+    expect(small).toBeGreaterThan(1_000)
+    // Linear: the same fields per thread at both sizes, within a small constant for the shared names.
+    expect(big / small).toBeLessThan(9)
+    expect(big / small).toBeGreaterThan(7)
   })
 })
 
