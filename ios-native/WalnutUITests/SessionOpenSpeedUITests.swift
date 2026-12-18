@@ -1,34 +1,35 @@
 import XCTest
 
-/// OPENING A LARGE SESSION AGAIN SHOWS ITS ROWS WITHIN A TAP'S BUDGET, HOWEVER SLOW THE NETWORK.
+/// OPENING A LARGE SESSION AGAIN PUTS ITS ROWS ON SCREEN WITHOUT WAITING FOR THE NETWORK.
 ///
 /// 2026-12-18, the owner's phone on build 292: every open of a large session page waited for the
 /// server before it drew a single row. Its first rows came 120 to 880 ms after the page's read
 /// began, the fresh ones 520 to 1950 ms, against a budget of 0.3 s a tap. The page now draws the
 /// rows it held when last left (`SessionPageCopy`) and the server's reads reconcile over them.
 ///
+/// The guard counts the server's answers the rows waited for, never a clock: every transcript
+/// read is held until the test lets it go, so the first open (nothing kept yet, the control)
+/// can have no rows while they are held, and the open again must have its rows on screen with
+/// none of them answered. A wall-clock budget here failed on GitHub's slower simulator (main CI
+/// run 50339467460: 916 ms) with nothing waiting on the network. The time from the tap is still
+/// measured (the app's `SessionOpenClock` line) and printed, for the phone's own budget.
+///
 /// Each run is a new fixture server on a new port, and the phone keeps its copies per server, so
-/// the first open never finds a copy from an earlier test: it is the control.
+/// the first open never finds a copy from an earlier test.
 ///
 /// The session is the owner's in size and shape (synthetic text): 144 rows (user, replies with
-/// tables and a reply of about 11,000 characters, thinking, tool calls) and 334 threads. Every
-/// transcript read takes `networkDelay`, so only rows drawn without the network can meet the
-/// budget. The time is the app's own (`SessionOpenClock`: from the finger lifting off the row to
-/// the rows on screen), read from its log line, never the test driver's (an XCUI tap and wait
-/// add a second or more of their own).
+/// tables and a reply of about 11,000 characters, thinking, tool calls) and 334 threads.
 final class SessionOpenSpeedUITests: XCTestCase {
-    /// From the tap to rows on screen, opening a session this phone opened before.
+    /// The phone's budget from the tap to rows on screen (printed, not asserted: see above).
     static let budgetMs = 300
-    /// What each transcript read takes here: slower than the budget, so the network cannot meet it.
-    static let networkDelay: TimeInterval = 1.5
 
     private var fixture: ChatPlaceFixtureServer?
+    private static let transcript = "/api/v1/sessions/\(BigSession.sessionID)/transcript"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         let server = try ChatPlaceFixtureServer()
         let task = "/api/v1/tasks/\(BigSession.taskID)"
-        let transcript = "/api/v1/sessions/\(BigSession.sessionID)/transcript"
         server.extraRoutes = { method, target, _ in
             let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
             switch (method, path) {
@@ -40,13 +41,10 @@ final class SessionOpenSpeedUITests: XCTestCase {
             case ("GET", "\(task)/threads"):
                 if target.contains("closed=1") { return (200, ["task_id": BigSession.taskID, "threads": [] as [Any], "closed_count": 0]) }
                 return (200, BigSession.threads)
-            case ("GET", transcript): return (200, BigSession.transcript)
+            case ("GET", Self.transcript): return (200, BigSession.transcript)
             case ("PATCH", _) where path.hasPrefix("\(task)/threads/"): return (200, ["ok": true])
             default: return nil
             }
-        }
-        server.answerDelay = { method, path in
-            method == "GET" && path.hasPrefix(transcript) ? Self.networkDelay : 0
         }
         try server.start()
         fixture = server
@@ -54,30 +52,34 @@ final class SessionOpenSpeedUITests: XCTestCase {
 
     override func tearDown() { fixture?.stop(); fixture = nil }
 
-    func testASessionOpenedBeforeShowsItsRowsWithinATapsBudget() throws {
+    private func holdTranscripts() {
+        fixture?.holdAnswers { method, path in method == "GET" && path.hasPrefix(Self.transcript) }
+    }
+
+    func testASessionOpenedBeforeShowsItsRowsWithNoServerAnswer() throws {
         let app = launchPaired()
-        // First open: nothing of it on this phone yet, so its rows wait for the network.
+        // First open, every transcript read held: nothing of it on this phone yet, so no rows.
+        holdTranscripts()
         openTheSession(app)
         let first = try waitForOpens(1)[0]
         XCTAssertEqual(first["from"], "tap", "the first open was not timed from its tap: \(first)")
-        // The control: with nothing kept yet, its rows waited for the network, so the budget
-        // below measures the copy and not a fast fixture.
-        let cold = try XCTUnwrap(Int(first["ms"] ?? ""), "the first open never had rows on screen: \(first)")
-        XCTAssertGreaterThanOrEqual(cold, Int(Self.networkDelay * 1_000) - 100,
-                                    "the first open had rows before the network answered: \(first)")
+        // The control: the clock reports an open still short of its rows after `reportAfter`.
+        XCTAssertEqual(first["ms"], "-", "the first open had rows with every transcript read held: \(first)")
         // Its rows arrive; leaving the page keeps them on the phone.
-        Thread.sleep(forTimeInterval: 2)
+        fixture?.releaseHeld()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Question 23' OR label CONTAINS 'Where it stands (23)'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the first open's rows never came once the server answered")
         app.leaveChatPeerForTheChat()
-        // Again, from the same row: a new page, drawn from what the phone kept.
+        // Again, from the same row, every transcript read held: only rows the phone kept can show.
+        holdTranscripts()
         openTheSession(app)
         let again = try waitForOpens(2)[1]
-        let ms = try XCTUnwrap(Int(again["ms"] ?? ""), "the second open never had rows on screen: \(again)")
-        print("[measured] open again: \(ms) ms from the tap to rows on screen (first open: \(first["ms"] ?? "-") ms): \(again)")
+        fixture?.releaseHeld()
+        print("[measured] open again: \(again["ms"] ?? "-") ms from the tap to rows on screen (budget \(Self.budgetMs) ms), no server answer yet: \(again)")
         XCTAssertEqual(again["from"], "tap", "the second open was not timed from its tap: \(again)")
-        XCTAssertLessThanOrEqual(ms, Self.budgetMs,
-                                 "opening a session this phone had opened took \(ms) ms to show its rows: \(again)")
-        let fresh = try XCTUnwrap(Int(again["freshMs"] ?? ""), "the second open's fresh read never came: \(again)")
-        XCTAssertLessThan(ms, fresh, "the rows waited for the server's fresh read: \(again)")
+        XCTAssertNotEqual(again["ms"], "-", "opening a session this phone had opened waited for the server to show its rows: \(again)")
+        XCTAssertEqual(again["freshMs"], "-", "the server answered a held read: \(again)")
+        XCTAssertGreaterThan(Int(again["rows"] ?? "") ?? 0, 0, "the second open showed no rows: \(again)")
     }
 
     // MARK: - Driving the app

@@ -3,8 +3,8 @@ import UIKit.UIGestureRecognizerSubclass
 
 /// How long a session page takes to open: from the finger lifting off whatever opened it to the
 /// page's first rows on screen, with the steps between, as one `perf: session open` log line per
-/// open. It is the phone's own number for an open, and a UI test reads the same line as its speed
-/// budget (`SessionOpenSpeedUITests`).
+/// open. It is the phone's own number for an open; a UI test reads the same line to see whether
+/// the rows came with no server answer (`SessionOpenSpeedUITests`).
 ///
 /// 2026-12-18: opening a large session took 0.5 to 2 s on the phone (build 292: its first rows
 /// came 120 to 880 ms after the page's read began, the fresh ones 520 to 1950 ms), against a
