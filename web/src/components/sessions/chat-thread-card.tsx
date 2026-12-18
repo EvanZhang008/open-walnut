@@ -68,7 +68,7 @@ import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge } from '@/components/org/ConversationStatus';
 import { drawnOnChatCard } from '@/components/org/thread-tldr';
-import { ChatCardDescription } from '@/components/org/thread-description-row';
+import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
 import { StayLabel } from '@/components/org/stay-label';
@@ -135,6 +135,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const listHidden = useExperimental('threads_list_hidden');
   // A piece's kept list lines are already their words (thread-list-lines.ts ListHideOptions keptAsWords).
   const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming, listHidden, { keptAsWords: true }), [piece.text, streaming, listHidden]);
+  // Its thread's Description, decided once for its head and its row (thread-description-row.tsx).
+  const description = useChatCardDescription(t, words);
   // The row's entry for this thread, by its id now or as the part named it: when its turn filed the part.
   const turnAt = rowThreads?.find((e) => e.id === at.id || e.id === piece.thread)?.turnAt;
   const own = useMemo(
@@ -307,9 +309,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
           : light && <LightRowTail words={words} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
       {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
-      {t && <CardHeadName t={t} drawn={drawnOnChatCard({ words })} desc={headDesc} />}
+      {t && <CardHeadName t={t} drawn={drawnOnChatCard({ words, description: !folded && !light ? description?.text : null })} desc={headDesc} />}
       {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
-      {t && !folded && !light && <ChatCardDescription t={t} row={seenCard.row} words={words} />}
+      {t && !folded && !light && <ChatCardDescription t={t} row={seenCard.row} description={description} />}
       {folded ? opened && <>
         {/* Its old words, read only, greyed with the card; his words sent from it under them. */}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-fold-words">

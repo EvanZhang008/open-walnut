@@ -13,8 +13,11 @@
  *  2. an open card's head draws the title and ONE TLDR (never a second, grey latest line);
  *  3. its Description row is folded by default, above the conversations, and its words, opened, are
  *     no box's words (nothing read twice); his FYI has one, from the summary he read;
- *  4. its conversations are oldest first with Load earlier above them; pressing it shows the earlier
- *     ones above the open ones, the open ones where they were on screen, and the control goes.
+ *  4. its conversations are ONE time line, oldest first, read or not, with Load earlier above them
+ *     holding only boxes older than every box shown; pressing it shows them above, the boxes shown
+ *     where they were on screen, the control goes and his focus is on the first box loaded (review
+ *     r1: a card with a read reply newer than an unread one, `mixed`);
+ *  5. in the lean room above a chat the TLDR is one line cut short (review r1, P4).
  * The chat card is covered by tests/web/thread-formal-guard.test.ts. Invented garden data.
  *
  * FORMAL_SHOTS names where the stills go (<FORMAL_LABEL>-<card>[-pane].png); each is taken before the
@@ -41,8 +44,10 @@ const FLAGS = [
   'threads_reply_is_card', 'threads_reply_tag', 'threads_ack_every_card',
 ]
 const ON = Object.fromEntries(FLAGS.map((f) => [f, true]))
-const T = { fyi: 'th-00000000f101', decide: 'th-00000000f102', below: 'th-00000000f103', closed: 'th-00000000f104' }
-const T2 = { fyi: 'th-00000000f201', decide: 'th-00000000f202', below: 'th-00000000f203', closed: 'th-00000000f204' }
+const T = { fyi: 'th-00000000f101', decide: 'th-00000000f102', below: 'th-00000000f103', closed: 'th-00000000f104', mixed: 'th-00000000f105' }
+const T2 = { fyi: 'th-00000000f201', decide: 'th-00000000f202', below: 'th-00000000f203', closed: 'th-00000000f204', mixed: 'th-00000000f205' }
+/** Read and unread across times: he acknowledged the newest reply alone, an older one he has not read. */
+const MIXED = { title: `Where the rhubarb goes ${STAMP}`, latest: 'The rhubarb moves to the shady corner', summary: 'The rhubarb crown moves to the shady corner by the shed in March.' }
 const FYI = {
   title: `Which tomatoes go in the cold frame ${STAMP}?`,
   latest: 'Three kinds chosen for the cold frame',
@@ -102,6 +107,18 @@ test.beforeAll(async ({ request }) => {
     id, title, titled: true, state: 'needs', ask: title, createdAt: at(min + 10), updatedAt: at(min), needsAt: at(min), reply: SUMMARY, replyAt: at(min),
     description: OWN_DESCRIPTION, opener: { text: OPENER, at: at(min + 10), from: 'node', by: 'agent' }, messages: [], user_kind: 'user_own', user_kind_why: 'It spends his own money.',
   })
+  // Read and unread across times: the oldest read (hidden behind Load earlier), then an unread one, then the
+  // newest, read (he acknowledged it alone): drawn after the unread one, in its place, never above it.
+  const mixed = (id: string, n: string) => ({
+    id, title: MIXED.title, titled: true, state: 'answered', createdAt: at(130), updatedAt: at(70), reply: MIXED.summary, replyAt: at(70), entriesRead: { description: at(70) },
+    latest: MIXED.latest, latest_at: at(70),
+    messages: [
+      m(`tm-0000000${n}m1`, 120, 'Does rhubarb like shade?', { text: 'Half shade suits it well.', minAgo: 118 }, true),
+      m(`tm-0000000${n}m2`, 100, 'How deep does the crown go?', { text: 'Just under the soil, five centimetres at most.', minAgo: 95 }, false),
+      // Read by his Acknowledge alone: a message that reads nothing before it (never a reaction to the 100-min answer).
+      { ...m(`tm-0000000${n}m3`, 80, 'Can it move in March?', { text: 'Yes, before the leaves open.', minAgo: 78 }, true), readsNothing: true },
+    ],
+  })
   // A closed copy, all read.
   const closed = (id: string, n: string) => ({
     id, title: CLOSED.title, titled: true, state: 'answered', createdAt: at(300), updatedAt: at(250), reply: CLOSED.summary, replyAt: at(250), entriesRead: { description: at(250) },
@@ -110,7 +127,7 @@ test.beforeAll(async ({ request }) => {
   })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   for (const [own, below, x, n] of [[ids.lead, ids.below, T, '1'], [ids.task, ids.taskBelow, T2, '2']] as const) {
-    writeLeadThreads(walnutHome, own, [fyi(x.fyi, n), decide(x.decide, ASK, 20), closed(x.closed, n)])
+    writeLeadThreads(walnutHome, own, [fyi(x.fyi, n), decide(x.decide, ASK, 20), closed(x.closed, n), mixed(x.mixed, n)])
     writeLeadThreads(walnutHome, below, [decide(x.below, `Net the blueberries before the thrushes come ${STAMP}?`, 15)])
   }
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.task })
@@ -159,6 +176,16 @@ async function folded(card: Locator): Promise<void> {
 async function still(page: Page, card: Locator, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
   await card.scrollIntoViewIfNeeded()
+  // Its head below the list's sticky bars (the search bar of the narrow side panel), never under them.
+  await card.evaluate((el) => {
+    let box: HTMLElement | null = el.parentElement
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+    if (!box) return
+    const bars = [...box.querySelectorAll<HTMLElement>('*')].filter((x) => getComputedStyle(x).position === 'sticky' && !x.contains(el))
+    const under = Math.max(box.getBoundingClientRect().top, ...bars.map((x) => x.getBoundingClientRect().bottom))
+    const top = el.getBoundingClientRect().top
+    if (top < under + 8) box.scrollTop -= under + 8 - top
+  })
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   await card.screenshot({ path: `${SHOTS}/${name}.png`, animations: 'disabled' })
 }
@@ -172,7 +199,7 @@ async function foldedRowOf(card: Locator, title: string): Promise<void> {
 }
 
 /** 2 to 4 on an open card. `description`: the words its Description must hold, or null to take any it has. */
-async function formalOf(card: Locator, title: string, opts: { description?: string | null; earlier?: boolean } = {}): Promise<void> {
+async function formalOf(card: Locator, title: string, opts: { description?: string | null; earlier?: boolean; order?: { shown: string[]; loaded: string[] } } = {}): Promise<void> {
   await card.scrollIntoViewIfNeeded()
   await expect(card.getByTestId('org-thread-title').first()).toHaveText(title)
   // 2. One TLDR, not the title, and no grey latest line beside it.
@@ -201,22 +228,31 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
     said = flat(words)
     for (const b of (await card.getByTestId('org-thread-entry').allInnerTexts()).map(flat)) expect(b.includes(said), `the Description is drawn as a box too: ${b}`).toBe(false)
   }
-  // 4. Oldest first, Load earlier above them.
+  // 4. ONE time line, oldest first, read or not, Load earlier above them.
   const open = card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
-  const times = (await open.evaluateAll((els) => els.map((e) => e.getAttribute('data-at') ?? ''))).filter(Boolean)
-  expect(times, 'the open conversations are oldest first').toEqual([...times].sort())
+  const every = card.locator('[data-testid="org-thread-boxes"] > ol > [data-testid="org-thread-entry"]')
+  const timeLine = async () => (await every.evaluateAll((els) => els.map((e) => e.getAttribute('data-at') ?? ''))).filter(Boolean)
+  const times = await timeLine()
+  expect(times, 'the conversations drawn are one time line, oldest first').toEqual([...times].sort())
+  if (opts.order) expect(await every.evaluateAll((els) => els.map((e) => e.getAttribute('data-entry'))), 'the boxes drawn, in time order').toEqual(opts.order.shown)
   const load = card.getByTestId('org-thread-history')
   if (opts.earlier) await expect(load, 'the card hides its earlier conversations behind Load earlier').toHaveCount(1)
   if (!(await load.count())) return
   await expect(load).toContainText('Load earlier')
   await expect(load).toHaveAttribute('aria-expanded', 'false')
   if (await open.count()) expect(await load.evaluate((l, o) => !!(l.compareDocumentPosition(o!) & Node.DOCUMENT_POSITION_FOLLOWING), await open.first().elementHandle()), 'Load earlier is above the conversations').toBe(true)
-  // His press: the earlier ones above, the open ones where they were on screen, the control gone.
+  // Load earlier counts only the boxes it hides (older than every box shown).
+  if (opts.order) await expect(load.getByTestId('org-thread-count')).toHaveText(String(opts.order.loaded.length - opts.order.shown.length))
+  // His press: the earlier ones above, the open ones where they were on screen, the control gone, his focus on the first one loaded.
   const before = (await open.count()) ? (await open.first().boundingBox())!.y : null
   await load.click()
   const earlier = card.getByTestId('org-thread-earlier-boxes')
   await expect(earlier).toBeVisible()
   await expect(load).toHaveCount(0)
+  await expect(earlier.locator('> [data-testid="org-thread-entry"]').first(), 'his focus is on the first box loaded, not on the page').toBeFocused()
+  const loaded = await timeLine()
+  expect(loaded, 'loaded, the whole line is oldest first').toEqual([...loaded].sort())
+  if (opts.order) expect(await every.evaluateAll((els) => els.map((e) => e.getAttribute('data-entry'))), 'loaded, the boxes in time order').toEqual(opts.order.loaded)
   if (before !== null) {
     await card.page().evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     const after = (await open.first().boundingBox())!.y
@@ -228,20 +264,24 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   if (said) for (const b of (await earlier.getByTestId('org-thread-entry').allInnerTexts()).map(flat)) expect(b.includes(said), `the Description is drawn behind Earlier too: ${b}`).toBe(false)
 }
 
-async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string): Promise<void> {
+async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string, n: string): Promise<void> {
   await unfold(root)
   // Folded first: the closed copy by its × (or its word), then its row's title and line.
   const closedCard = cardIn(root, x.closed)
   await folded(closedCard)
   await still(page, closedCard, `${LABEL}-folded${suffix}`)
-  for (const id of Object.values(x)) if (await isFolded(cardIn(root, id))) await foldedRowOf(cardIn(root, id), id === x.fyi ? FYI.title : id === x.closed ? CLOSED.title : id === x.decide ? ASK : `Net the blueberries before the thrushes come ${STAMP}?`)
+  for (const id of Object.values(x)) if (await isFolded(cardIn(root, id))) await foldedRowOf(cardIn(root, id), id === x.fyi ? FYI.title : id === x.closed ? CLOSED.title : id === x.decide ? ASK : id === x.mixed ? MIXED.title : `Net the blueberries before the thrushes come ${STAMP}?`)
   for (const id of Object.values(x)) await opened(cardIn(root, id))
   await still(page, cardIn(root, x.fyi), `${LABEL}-fyi${suffix}`)
   await still(page, cardIn(root, x.decide), `${LABEL}-decision${suffix}`)
+  await still(page, cardIn(root, x.mixed), `${LABEL}-mixed${suffix}`)
   await formalOf(cardIn(root, x.fyi), FYI.title, { description: FYI.summary, earlier: true })
   await formalOf(cardIn(root, x.decide), ASK, { description: null })
   await formalOf(cardIn(root, x.below), `Net the blueberries before the thrushes come ${STAMP}?`, { description: null })
   await formalOf(cardIn(root, x.closed), CLOSED.title, { description: null })
+  // Read 120 min ago (hidden), unread 100 min ago, read 80 min ago (he acknowledged the newest alone): 100 above 80.
+  const k = (c: string) => `tm-0000000${n}${c}`
+  await formalOf(cardIn(root, x.mixed), MIXED.title, { description: MIXED.summary, earlier: true, order: { shown: [k('m2'), k('m3')], loaded: [k('m1'), k('m2'), k('m3')] } })
 }
 
 test('the Threads page: every card a formal thread, title, TLDR, Description folded, then its conversations oldest first', async ({ page }) => {
@@ -256,7 +296,7 @@ test('the Threads page: every card a formal thread, title, TLDR, Description fol
   await page.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()
   const detail = page.getByTestId('org-detail')
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
-  await checkAll(page, detail, T, '')
+  await checkAll(page, detail, T, '', '1')
   expect(errors).toEqual([])
 })
 
@@ -275,5 +315,38 @@ test('a task\'s own Threads tab beside its chat (the side panel width): the same
   const pane = panel.getByTestId('session-threads-pane')
   await expect(pane.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
   test.info().annotations.push({ type: 'pane-width', description: String(Math.round((await pane.boundingBox())?.width ?? 0)) })
-  await checkAll(page, pane, T2, '-pane')
+  await checkAll(page, pane, T2, '-pane', '2')
+})
+
+test('above the chat, in the lean room: the TLDR is one line cut short', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, { ...ON, top_thread: true }, ['threads_request_view'])
+  await seedColumns(page, [ids.sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`)
+  const top = panel.getByTestId('top-thread')
+  const pos = top.getByTestId('top-thread-pos')
+  await expect(pos).toHaveText(/^\d+ \/ \d+$/, { timeout: 30_000 })
+  const total = Number((await pos.textContent())!.split('/')[1])
+  for (let i = 0; i < total && (await top.getAttribute('data-thread-id')) !== T2.decide; i++) await top.getByTestId('top-thread-next').click()
+  await expect(top).toHaveAttribute('data-thread-id', T2.decide)
+  const room = panel.getByTestId('session-top')
+  let lean = false
+  for (const height of [900, 840, 800, 760, 720, 680, 640, 600, 560, 520, 480]) {
+    await page.setViewportSize({ width: 1280, height })
+    await page.waitForTimeout(400)
+    if ((await room.getAttribute('data-room')) === 'lean') { lean = true; break }
+  }
+  expect(lean, 'the top of the chat reached the lean room').toBe(true)
+  const tldr = top.getByTestId('org-thread-tldr').first()
+  await expect(tldr).toBeVisible()
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await room.screenshot({ path: `${SHOTS}/${LABEL}-lean.png`, animations: 'disabled' })
+  const look = await tldr.evaluate((el) => { const cs = getComputedStyle(el); return { ws: cs.whiteSpace, to: cs.textOverflow, h: el.getBoundingClientRect().height, lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5, cut: el.scrollWidth > el.clientWidth } })
+  expect(look.ws, 'the TLDR wraps in the lean room').toBe('nowrap')
+  expect(look.to).toBe('ellipsis')
+  expect(look.h, 'the TLDR takes more than one line in the lean room').toBeLessThanOrEqual(look.lh * 1.2)
+  test.info().annotations.push({ type: 'lean-tldr-cut', description: String(look.cut) })
 })

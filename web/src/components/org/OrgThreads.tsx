@@ -80,6 +80,7 @@ import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { drawnOnNodeCard, headTldrOf, sameWords } from './thread-tldr';
+import { cardDescriptionOf } from './thread-description';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { noteInTriage } from './thread-triage';
 import { useThreadLists } from './useThreadLists';
@@ -346,6 +347,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // threads_ack_every_card: every box with words for him he has not read carries its own Acknowledge (a closed card's too).
   const everyOn = useExperimental('threads_ack_every_card');
   const boxes = useMemo(() => (everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes), [everyOn, drawnBoxes]);
+  // A formal thread's Description (thread-description.ts), decided once here for its head and its boxes:
+  // the head's TLDR is none of its sentences, the boxes draw it as its row (review r1 of 2026-12-18, P3).
+  const description = useMemo(() => (names && boxed && !compact ? cardDescriptionOf(t, boxes) : null), [names, boxed, compact, t, boxes]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
@@ -366,7 +370,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
-  const boxProps = { t, name, now, state, leave, tasks, decides, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, ...(compact ? { compact } : {}), ...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {}) };
+  const boxProps = { t, name, now, state, leave, tasks, decides, description, ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, ...(compact ? { compact } : {}), ...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {}) };
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
@@ -416,7 +420,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const headDrawn = drawnOnNodeCard({
     folded, body: bodyWhole, latest: names || fold.latestHeld ? null : headLatest?.text, boxes: boxed ? boxes : null,
     decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text } : null,
-    held: held && !boxed ? heldText : null,
+    held: held && !boxed ? heldText : null, description: description?.text,
   });
   // The head's line (headTldrOf, the one CardHeadName draws): its latest line is not drawn again under it.
   const headLine = names ? headTldrOf(t, { drawn: headDrawn, desc }) : null;

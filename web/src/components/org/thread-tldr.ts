@@ -47,9 +47,13 @@ export type Drawn = string | null | undefined;
  * card head takes only this, so a card never hands it a list of its own making (`[]` says it draws
  * nothing, which a card with words never does).
  */
-export type CardDrawn = readonly Drawn[] & { readonly __cardDrawn: true; readonly decisionWords?: Drawn };
-/** `decisionWords`: the decision box's own words (its description), a candidate for the line after the ask. */
-const cardDrawn = (x: Drawn[], decisionWords?: Drawn): CardDrawn => Object.assign(x, { __cardDrawn: true as const, ...(decisionWords ? { decisionWords } : {}) });
+export type CardDrawn = readonly Drawn[] & { readonly __cardDrawn: true; readonly decisionWords?: Drawn; readonly descriptionWords?: Drawn };
+/**
+ * `decisionWords`: the decision box's own words (its description), a candidate for the line after the ask.
+ * `descriptionWords`: the card's Description row's words (thread-description.ts cardDescriptionOf, the one
+ * the card hands its boxes too): none of its sentences is the line (review r1 of 2026-12-18, P3).
+ */
+const cardDrawn = (x: Drawn[], decisionWords?: Drawn, descriptionWords?: Drawn): CardDrawn => Object.assign(x, { __cardDrawn: true as const, ...(decisionWords ? { decisionWords } : {}), ...(descriptionWords ? { descriptionWords } : {}) });
 
 /**
  * Words as a repeat is read: a credential masked as on the TLDR, a link's target, Markdown's leading
@@ -187,8 +191,9 @@ function repliesNewestFirst(t: HeadThread): string[] {
  * ask's first line while it waits on him (or the held ask the card passes); the decision box's own
  * words, the summary, the opener (on a thread he opened, his first message), then the newest reply on
  * it, each by sentence; the first that is not a text the card draws whole (a drawn text whole only when
- * nothing else is left), so a folded row (drawing nothing) and its open card say the same line. Null only
- * when the thread has no words but its title. Pure.
+ * nothing else is left), so a folded row (drawing nothing) and its open card say the same line; never a
+ * sentence of the card's Description row (`drawn.descriptionWords`). Null only when the thread has no
+ * words but its title and its Description. Pure.
  */
 export function headTldrOf(t: HeadThread, { ask, drawn = [], desc }: { ask?: string; drawn?: readonly Drawn[]; desc?: { at?: string } | null } = {}): string | null {
   const kept = said(withoutCredentials(freshLatest(t, desc) ?? '').replace(/\s+/g, ' ').trim());
@@ -196,10 +201,12 @@ export function headTldrOf(t: HeadThread, { ask, drawn = [], desc }: { ask?: str
   const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
   const asked = own ? said(askLine(own)) : null;
   const words = (drawn as Partial<CardDrawn>).decisionWords;
+  // The Description row under the head holds these whole: the head never says one of them again.
+  const described = lineSentences((drawn as Partial<CardDrawn>).descriptionWords);
   const lines = [
     ...(asked ? [asked] : []), ...lineSentences(words), ...lineSentences(descriptionOf(t)),
     ...lineSentences(t.opener?.text ?? t.messages?.[0]?.text), ...repliesNewestFirst(t).flatMap(lineSentences),
-  ].filter((x) => !tldrSaid(x, t.title));
+  ].filter((x) => !tldrSaid(x, t.title) && !described.some((d) => sameWords(d, x)));
   return lines.find((x) => !wholeOf(x, drawn)) ?? lines[0] ?? null;
 }
 
@@ -249,9 +256,11 @@ export function drawnOnNodeCard(x: {
   folded?: boolean; body?: Drawn; latest?: Drawn; boxes?: OpenBoxes | null;
   decision?: { detail?: Drawn; summary?: Drawn } | null;
   held?: Drawn;
+  /** Its Description row's words (thread-description.ts cardDescriptionOf), while it draws that row. */
+  description?: Drawn;
 }): CardDrawn {
   if (x.folded) return cardDrawn([x.latest]);
-  return cardDrawn([x.body, x.latest, ...openBoxTexts(x.boxes), ...(x.decision ? [x.decision.detail, x.decision.summary] : []), x.held], x.decision ? (x.decision.detail || x.boxes?.decision?.text) : undefined);
+  return cardDrawn([x.body, x.latest, ...openBoxTexts(x.boxes), ...(x.decision ? [x.decision.detail, x.decision.summary] : []), x.held, x.description], x.decision ? (x.decision.detail || x.boxes?.decision?.text) : undefined, x.description);
 }
 
 /**
@@ -260,8 +269,8 @@ export function drawnOnNodeCard(x: {
  * title says); its detail (the held decision's, else the summary); its reply body's summary; its open
  * boxes. With a decision box, its own words (the detail, else the box's text) are a candidate for the line.
  */
-export function drawnOnPoppedCard(x: { ask?: Drawn; detail?: Drawn; summary?: Drawn; boxes?: OpenBoxes | null }): CardDrawn {
-  return cardDrawn([x.ask, x.detail, x.summary, ...openBoxTexts(x.boxes)], x.boxes?.decision ? (x.detail || x.boxes.decision.text) : undefined);
+export function drawnOnPoppedCard(x: { ask?: Drawn; detail?: Drawn; summary?: Drawn; boxes?: OpenBoxes | null; description?: Drawn }): CardDrawn {
+  return cardDrawn([x.ask, x.detail, x.summary, ...openBoxTexts(x.boxes), x.description], x.boxes?.decision ? (x.detail || x.boxes.decision.text) : undefined, x.description);
 }
 
 /**
@@ -273,7 +282,7 @@ export function drawnOnFoldedRow(): CardDrawn {
   return cardDrawn([]);
 }
 
-/** What the chat card draws whole besides its title (sessions/chat-thread-card.tsx): its words, full or light. */
-export function drawnOnChatCard(x: { words?: Drawn }): CardDrawn {
-  return cardDrawn([x.words]);
+/** What the chat card draws whole besides its title (sessions/chat-thread-card.tsx): its words, full or light, and its Description row's words while it draws that row. */
+export function drawnOnChatCard(x: { words?: Drawn; description?: Drawn }): CardDrawn {
+  return cardDrawn([x.words, x.description], undefined, x.description);
 }

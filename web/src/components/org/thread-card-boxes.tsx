@@ -35,10 +35,13 @@
  * the stored answer in the same commit.
  *
  * With threads_conversation_status on (a formal thread: title, TLDR, Description, then its
- * conversations; 2026-12-18) the conversations read as a chat: the Earlier row is the chat's "Load
- * earlier" at their top, gone once the earlier ones show above the open boxes (the open ones keep
- * their place on screen), and the summary he read is the Description row above the ground, never a
- * box behind Earlier too (thread-description.ts). The card above a chat keeps today's look.
+ * conversations; 2026-12-18) the conversations read as a chat, ONE time line oldest at the top: a box
+ * he read sits among the others by when it was asked (white, no Acknowledge), and only the read ones
+ * older than every box shown hide behind the chat's "Load earlier" at the top (timeLineOf; review r1,
+ * P1). His press shows them above, the boxes shown keep their place on screen, and his focus goes to
+ * the first one loaded (P2). The Description row above the ground is the one the card decided
+ * (thread-description.ts cardDescriptionOf, handed in), its box never behind Earlier too. The card above
+ * a chat keeps today's look.
  *
  * With threads_compact on, the open boxes a stored compact still names are drawn as ONE box, in the
  * place of the newest of them (ThreadCompactBox.tsx; which boxes: thread-compact-model.ts). The boxes
@@ -73,7 +76,7 @@ import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
-import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, inputBoxes, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, inputBoxes, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { carryCardDraft } from './thread-box-draft';
@@ -84,7 +87,7 @@ import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, useCardNames, useConversations } from './ConversationStatus';
-import { describedBoxes } from './thread-description';
+import { withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { scrollerOf, tellKeepers } from '@/hooks/scroll-jump';
@@ -120,6 +123,7 @@ export interface BoxFollow { owner: Task | undefined; onFollowUp: NonNullable<On
 
 interface BoxProps {
   b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
+  /** A box he read (behind Earlier, or on a formal thread in its place on the time line): white, no Acknowledge, focusable by script. */
   earlier: boolean; chatSid: string | null;
   /** Its conversation's own status (threads_conversation_status), in its head row; none: no word. */
   status?: RequestStatus | null;
@@ -195,7 +199,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state }, (at) => clock(at, now));
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} {...(earlier ? { tabIndex: -1 } : {})} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       {(label || status) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
@@ -281,6 +285,11 @@ interface CardBoxesProps {
   /** For a stored compact (threads_compact, useThreadCompact.ts): the task that keeps this thread, which the card's menu calls the server with. */
   node?: string;
   /**
+   * The card's Description (thread-description.ts cardDescriptionOf), decided once by the card, which
+   * hands its words to its head too (so its TLDR is none of its sentences); drawn on a formal thread only.
+   */
+  description: ThreadDescription | null;
+  /**
    * The card waits on his decision, as the card itself says it: the one value its own "Acknowledge n
    * replies" reads too (CardAckAll.tsx), so a combined box knows whether that key is drawn. Never
    * worked out here from the boxes: a card may wait on his decision with no decision box.
@@ -293,7 +302,7 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes: given, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, follow, holds = false, node, decides }: CardBoxesProps) {
+function BoxesGround({ t, boxes: given, description: described, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, follow, holds = false, node, decides }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -301,29 +310,33 @@ function BoxesGround({ t, boxes: given, name, now, state, leave, tasks = [], dec
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
   const [earlierOpen, setEarlierOpen] = useState(false);
   // A formal thread (threads_conversation_status; the card above a chat keeps its one bounded room as
-  // before): its Description row above the conversations, folded, taking the summary he read out of
-  // Earlier (thread-description.ts), and Earlier at the conversations' top as the chat's Load earlier.
+  // before): the Description row the card decided above the conversations, folded, its summary out of
+  // Earlier (thread-description.ts withDescription), and Earlier at the conversations' top as the chat's Load earlier.
   const formal = useCardNames() && !compact;
-  const { description, boxes } = useMemo(() => (formal ? describedBoxes(t, given) : { description: null, boxes: given }), [formal, t, given]);
+  const { description, boxes } = useMemo(() => (formal ? withDescription(given, described) : { description: null, boxes: given }), [formal, given, described]);
   // Loading earlier ones above keeps what he reads where it was (WebKit has no scroll anchoring, and
   // the list's keeper holds whole cards, not a box inside one): the first open box's top is read at
   // his press, and the list's scroller moves by its drift: a scroll of his own press, so the keeper is
   // told first (tellKeepers: it lets go and picks again at this scroll) and the write is marked. Told
   // after it instead (tellKeepersMoved), the keeper held the card too and the boxes moved twice the
-  // drift (2026-12-18, measured: 355 px).
-  const keep = useRef<{ el: HTMLElement; top: number } | null>(null);
+  // drift (2026-12-18, measured: 355 px). The button he pressed is gone then: his focus goes to the
+  // first box loaded, never to the page (review r1, P2), without a scroll of its own.
+  const keep = useRef<{ el: HTMLElement | null; top: number } | null>(null);
   const loadEarlier = () => {
-    const el = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)');
-    keep.current = el ? { el, top: el.getBoundingClientRect().top } : null;
+    const el = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)') ?? null;
+    keep.current = { el, top: el?.getBoundingClientRect().top ?? 0 };
     setEarlierOpen(true);
   };
   useLayoutEffect(() => {
     const k = keep.current;
     keep.current = null;
-    if (!k || !k.el.isConnected) return;
-    const drift = k.el.getBoundingClientRect().top - k.top;
-    const box = scrollerOf(k.el);
-    if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }
+    if (!k) return;
+    if (k.el?.isConnected) {
+      const drift = k.el.getBoundingClientRect().top - k.top;
+      const box = scrollerOf(k.el);
+      if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }
+    }
+    groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes.is-earlier > li')?.focus({ preventScroll: true });
   }, [earlierOpen]);
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
   const stay = useAckStaysFor(t.id).stays.get(t.id);
@@ -346,11 +359,6 @@ function BoxesGround({ t, boxes: given, name, now, state, leave, tasks = [], dec
   }, [noteDrawn, t.id, acks]);
   // Counted as before the read holding boxes went behind Earlier (compactCountsOf): the same line for the same card.
   const counts = compactCountsOf({ open: boxed, earlier: boxes.earlier }, open.length);
-  // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
-  const fresh = earlierNew(boxes);
-  const earlierRow = boxes.earlier.length > 0 && !compact;
-  // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
-  const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
   // The live boxes' own fields; the card's one field's words go into its newest one, on a decision card into the decision's own field (C3).
   const fields = follow ? inputBoxes({ decision: boxes.decision, open }) : [];
   const newestField = follow ? cardDraftBox({ decision: boxes.decision, open }) : null;
@@ -382,6 +390,14 @@ function BoxesGround({ t, boxes: given, name, now, state, leave, tasks = [], dec
   const lastDrawn = useRef<Box[] | null>(null);
   const drawn = holdAbove(inTime, holds && !compact ? heldAboveOf(stay, inTime, lastDrawn.current, decision?.key) : null);
   lastDrawn.current = drawn;
+  // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind
+  // Load earlier; elsewhere every read box is behind Earlier, under the drawn ones.
+  const { hidden, shown } = formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) };
+  // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
+  const fresh = earlierNew({ earlier: hidden });
+  const earlierRow = hidden.length > 0 && !compact;
+  // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
+  const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
   const descriptionRow = description ? <ThreadDescriptionRow threadId={t.id} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !boxes.earlier.length) return descriptionRow;
   return (<>
@@ -390,20 +406,20 @@ function BoxesGround({ t, boxes: given, name, now, state, leave, tasks = [], dec
       {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold control, its count and unread dot as the Earlier row's; gone once they show. */}
       {formal && earlierRow && !earlierOpen && (
         <div className="org-thread-boxes-earlier-row is-top">
-          <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(boxes.earlier.length, fresh)} onClick={loadEarlier}>
-            Load earlier {'\u00b7'} <span key={`${boxes.earlier.length}-${fresh}`}><span data-testid="org-thread-count">{boxes.earlier.length}</span>{fresh > 0 && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
+          <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(hidden.length, fresh)} onClick={loadEarlier}>
+            Load earlier {'\u00b7'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
           </DisclosureButton>
         </div>
       )}
-      {/* On a formal thread the earlier ones show above the open ones (oldest at the top); else under the Earlier row. */}
-      {formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{boxes.earlier.map((b) => row(b, true))}</ol>}
+      {/* On a formal thread the earlier ones show above the rest of the line (oldest at the top); else under the Earlier row. */}
+      {formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{hidden.map((b) => row(b, true))}</ol>}
       {line && (
         <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" aria-label={line.label} onClick={compact!.onShowAll}>
           {line.text}{line.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}
         </DisclosureButton>
       )}
       <ol className="org-thread-boxes">
-        {drawn.map((b) => row(b))}
+        {shown.map(({ b, earlier }) => row(b, earlier))}
       </ol>
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}

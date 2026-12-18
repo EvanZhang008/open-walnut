@@ -117,6 +117,32 @@ export function boxesInTimeOrder<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'd
   return i < 0 ? [...b.open, d] : [...b.open.slice(0, i), d, ...b.open.slice(i)];
 }
 
+/**
+ * A formal thread's conversations as ONE time line, oldest at the top (threads_conversation_status;
+ * review r1 of 2026-12-18, P1: the boxes he read were drawn as a group above the open ones, so a reply
+ * he acknowledged at 12:00 sat above one from 09:00 he had not read, and the newest could hide behind
+ * Load earlier). The boxes he read (`earlier`) take their place among the drawn ones by when they were
+ * asked; read-ness never reorders. Only the read ones older than every drawn box hide behind Load
+ * earlier (`hidden`, a prefix of the line); with no drawn box every read one does. A read box with no
+ * time is the oldest; a drawn one with no time the newest. `drawn` keeps its own order. Pure.
+ */
+export function timeLineOf<B extends { asked?: string; at: string }>(drawn: readonly B[], earlier: readonly B[]): { hidden: B[]; shown: Array<{ b: B; earlier: boolean }> } {
+  const when = (b: B): string => b.asked ?? b.at;
+  // Stable: two read boxes of the same time keep the order the model gave them.
+  const read = earlier.map((b, i) => ({ b, i })).sort((x, y) => when(x.b).localeCompare(when(y.b)) || x.i - y.i).map((x) => x.b);
+  const line: Array<{ b: B; earlier: boolean }> = [];
+  let i = 0;
+  for (const d of drawn) {
+    const k = when(d);
+    while (i < read.length && (!k || when(read[i]!) <= k)) line.push({ b: read[i++]!, earlier: true });
+    line.push({ b: d, earlier: false });
+  }
+  while (i < read.length) line.push({ b: read[i++]!, earlier: true });
+  const cut = line.findIndex((x) => !x.earlier);
+  const n = cut < 0 ? line.length : cut;
+  return { hidden: line.slice(0, n).map((x) => x.b), shown: line.slice(n) };
+}
+
 /** What a send from box `b` names (core/org/thread-box-follow-up.ts BoxRef): its ack id, and its Acknowledge's time when it draws one. Pure. */
 export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'ack'>): { re: string; at?: string } {
   return { re: b.ackId, ...(b.ack ? { at: b.ack.at } : {}) };

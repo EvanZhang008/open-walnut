@@ -37,19 +37,39 @@ export interface ThreadDescription { text: string; from: DescriptionFrom }
 export const isSummaryBox = (b: Pick<CardBox, 'key' | 'kind' | 'history'>): boolean => b.key === 'description' && b.kind === 'update' && !b.history;
 
 /**
- * The Description row's words and the boxes the conversations then draw. `boxes`: the card's final
- * boxes (after its decision took what it takes). With neither words, `description` is null and the
- * boxes are the same object. Pure.
+ * The card's Description, decided ONCE per card (review r1 of 2026-12-18, P3: the head's TLDR fallback
+ * read the boxes before the summary moved into the Description, and drew its first sentence twice): the
+ * card hands it to its head (thread-tldr.ts drawnOnNodeCard / drawnOnPoppedCard `description`, so the
+ * TLDR is never one of its sentences) and to its boxes (ThreadCardBoxes `description`: withDescription).
+ * `boxes`: the card's boxes. Null with no words. Pure.
  */
-export function describedBoxes<B extends CardBoxes>(t: object, boxes: B): { description: ThreadDescription | null; boxes: B } {
+export function cardDescriptionOf(t: object, boxes: CardBoxes): ThreadDescription | null {
   const own = ownDescriptionOf(t);
   if (own) {
     const said = [boxes.decision, ...boxes.open, ...boxes.earlier].some((b) => !!b?.text && flat(b.text) === flat(own));
-    return { description: said ? null : { text: own, from: 'description' }, boxes };
+    return said ? null : { text: own, from: 'description' };
   }
   const read = boxes.earlier.find((b) => isSummaryBox(b) && !!b.text?.trim() && !b.live);
+  return read ? { text: read.text!.trim(), from: 'summary' } : null;
+}
+
+/**
+ * The card's Description (cardDescriptionOf) taken out of the boxes the conversations draw: the
+ * summary's box leaves Earlier (nothing read twice). A summary the decision box took as its words since
+ * (decisionTakesSummary) is no box behind Earlier any more: no row then, those words are in that box.
+ * With no Description the boxes are the same object. Pure.
+ */
+export function withDescription<B extends CardBoxes>(boxes: B, d: ThreadDescription | null): { description: ThreadDescription | null; boxes: B } {
+  if (!d) return { description: null, boxes };
+  if (d.from === 'description') return { description: d, boxes };
+  const read = boxes.earlier.find((b) => isSummaryBox(b) && flat(b.text) === flat(d.text));
   if (!read) return { description: null, boxes };
-  return { description: { text: read.text!.trim(), from: 'summary' }, boxes: { ...boxes, earlier: boxes.earlier.filter((b) => b !== read) } };
+  return { description: d, boxes: { ...boxes, earlier: boxes.earlier.filter((b) => b !== read) } };
+}
+
+/** The Description row's words and the boxes the conversations then draw, in one step (cardDescriptionOf, then withDescription). Pure. */
+export function describedBoxes<B extends CardBoxes>(t: object, boxes: B): { description: ThreadDescription | null; boxes: B } {
+  return withDescription(boxes, cardDescriptionOf(t, boxes));
 }
 
 /**

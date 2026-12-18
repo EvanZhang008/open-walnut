@@ -19,7 +19,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { CardBox, CardBoxes } from '../../src/core/org/thread-card-boxes'
-import { chatDescriptionOf, describedBoxes, isSummaryBox, ownDescriptionOf } from '../../web/src/components/org/thread-description'
+import { cardDescriptionOf, chatDescriptionOf, describedBoxes, isSummaryBox, ownDescriptionOf, withDescription } from '../../web/src/components/org/thread-description'
+import { timeLineOf } from '../../web/src/components/org/thread-card-boxes-model'
+import { drawnOnChatCard, drawnOnNodeCard, drawnOnPoppedCard, headTldrOf, sameWords } from '../../web/src/components/org/thread-tldr'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -77,6 +79,77 @@ describe('the Description row: its words, never a box too', () => {
   })
 })
 
+/** A box he read or not, by when he asked; `read`: behind Earlier in the model. */
+const asked = (n: string, hhmm: string) => box(`tm-0000000${n}`, 'answer', `Answer at ${hhmm}.`, `2026-12-10T${hhmm}:30.000Z`, { asked: `2026-12-10T${hhmm}:00.000Z`, messages: [{ id: `tm-0000000${n}`, at: `2026-12-10T${hhmm}:00.000Z`, text: `Question at ${hhmm}?` }] as CardBox['messages'] })
+const order = (x: { hidden: CardBox[]; shown: Array<{ b: CardBox }> }) => [...x.hidden, ...x.shown.map((s) => s.b)].map((b) => b.asked ?? b.at)
+
+describe('the conversations: ONE time line, read-ness never reorders (review r1, P1)', () => {
+  it('he acknowledged the 12:00 reply alone, the 09:00 one is unread: 09:00 above 12:00, nothing hidden', () => {
+    const x = timeLineOf([asked('a9', '09:00')], [asked('a12', '12:00')])
+    expect(x.hidden).toEqual([])
+    expect(x.shown.map((s) => [s.b.key, s.earlier])).toEqual([['tm-0000000a9', false], ['tm-0000000a12', true]])
+  })
+  it('mixed read and unread across times: only the read ones older than every box shown hide, the whole order by time', () => {
+    const drawn = [asked('b9', '09:00'), asked('b14', '14:00')]
+    const earlier = [asked('b12', '12:00'), asked('b8', '08:00'), asked('b16', '16:00'), asked('b7', '07:00')]
+    const x = timeLineOf(drawn, earlier)
+    // Load earlier holds a prefix of the time line: 07:00 and 08:00, oldest first.
+    expect(x.hidden.map((b) => b.key)).toEqual(['tm-0000000b7', 'tm-0000000b8'])
+    // Shown: 09:00 (unread), 12:00 (read, in its place), 14:00 (unread), 16:00 (read, the newest, never behind Load earlier).
+    expect(x.shown.map((s) => [s.b.key, s.earlier])).toEqual([['tm-0000000b9', false], ['tm-0000000b12', true], ['tm-0000000b14', false], ['tm-0000000b16', true]])
+    expect(order(x)).toEqual([...order(x)].sort())
+    // The newest box is on screen.
+    expect(x.shown.at(-1)!.b.key).toBe('tm-0000000b16')
+  })
+  it('every box read: all behind Load earlier, by time; a decision with no time is the newest; a read box with no time the oldest', () => {
+    expect(timeLineOf([], [asked('c12', '12:00'), asked('c9', '09:00')]).hidden.map((b) => b.key)).toEqual(['tm-0000000c9', 'tm-0000000c12'])
+    const d = box('decision', 'decision', 'Net it?', '')
+    const note = box('note', 'update', 'The old plan.', '', { history: true })
+    const x = timeLineOf([asked('d9', '09:00'), d], [asked('d12', '12:00'), note])
+    expect(x.hidden).toEqual([note])
+    expect(x.shown.map((s) => s.b.key)).toEqual(['tm-0000000d9', 'tm-0000000d12', 'decision'])
+  })
+  it('over every kind of card above: the line is the open and read boxes, each once', () => {
+    for (const k of KINDS) {
+      const x = timeLineOf(k.boxes.open, k.boxes.earlier)
+      expect(x.hidden.length + x.shown.length, k.name).toBe(k.boxes.open.length + k.boxes.earlier.length)
+      expect(x.shown.filter((s) => !s.earlier).map((s) => s.b), k.name).toEqual(k.boxes.open)
+    }
+  })
+})
+
+describe('the head\'s TLDR is never a sentence of the Description (review r1, P3)', () => {
+  // A thread with no stored latest: the fallback reads its summary first.
+  const t = { title: 'The cold frame', reply: SUMMARY, opener: { text: 'Which tomatoes go in the frame this spring?' } }
+  const first = 'Three kinds go in the cold frame: two cherry and one plum.'
+  it('without the Description handed in, the fallback is the summary\'s first sentence (the repeat this guards)', () => {
+    expect(headTldrOf(t, { drawn: drawnOnNodeCard({}) })).toBe(first)
+  })
+  it.each([
+    ['the node\'s card', (d: string) => drawnOnNodeCard({ description: d })],
+    ['a thread of a task below', (d: string) => drawnOnPoppedCard({ description: d })],
+    ['the chat card', (d: string) => drawnOnChatCard({ words: 'Lid on tonight.', description: d })],
+  ] as const)('%s: the card\'s one Description goes to its head too', (_name, drawn) => {
+    const boxes: CardBoxes = { decision: null, open: [his(4)], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }
+    const d = cardDescriptionOf(t, boxes)!
+    expect(d.text).toBe(SUMMARY)
+    const line = headTldrOf(t, { drawn: drawn(d.text) })
+    expect(line).not.toBeNull()
+    for (const s of SUMMARY.split(/(?<=\.)\s+/)) expect(sameWords(line, s), `the TLDR says the Description's sentence again: ${s}`).toBe(false)
+    expect(line).toBe('Which tomatoes go in the frame this spring?')
+  })
+  it('the boxes draw the same Description the card decided: its summary leaves Earlier; one the decision took draws no row', () => {
+    const boxes: CardBoxes = { decision: null, open: [his(4)], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }
+    const d = cardDescriptionOf({}, boxes)
+    const out = withDescription(boxes, d)
+    expect(out.description).toBe(d)
+    expect(out.boxes.earlier.some(isSummaryBox)).toBe(false)
+    // The decision box took the summary as its words since (decisionTakesSummary): no row, the words are in that box.
+    const taken: CardBoxes = { decision: box('decision', 'decision', SUMMARY, '2026-12-05T09:00:00.000Z'), open: [his(4)], earlier: [his(1)] }
+    expect(withDescription(taken, d)).toEqual({ description: null, boxes: taken })
+  })
+})
+
 describe('every surface draws the formal thread', () => {
   it('the head: one TLDR, in body text, never the grey latest line beside it', () => {
     const css = read('web/src/styles/org-threads.css')
@@ -97,14 +170,26 @@ describe('every surface draws the formal thread', () => {
     expect(row).toMatch(/\{open && \(\s*<div id=\{id\} className="org-thread-description"/)
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')
     expect(boxes).toContain('const formal = useCardNames() && !compact;')
-    expect(boxes).toContain('formal ? describedBoxes(t, given)')
+    expect(boxes).toContain('formal ? withDescription(given, described)')
+    // Decided once per card and handed to its head and its boxes (review r1, P3).
+    const node = read('web/src/components/org/OrgThreads.tsx')
+    expect(node).toContain('cardDescriptionOf(t, boxes)')
+    expect(node).toContain('description: description?.text,')
+    expect(node).toMatch(/const boxProps = \{[^\n]*\bdescription,/)
+    const popped = read('web/src/components/org/PoppedThreadCard.tsx')
+    expect(popped).toContain('cardDescriptionOf(t, boxes)')
+    expect(popped).toContain('description: description?.text }')
+    expect(popped).toContain('<ThreadCardBoxes t={t} boxes={boxes} description={description}')
     // Drawn before the ground, so it is above every conversation.
     expect(boxes.indexOf('{descriptionRow}')).toBeGreaterThan(0)
     expect(boxes.indexOf('{descriptionRow}')).toBeLessThan(boxes.indexOf('<div ref={groundRef}'))
     // Both card kinds draw their boxes through this one door.
     expect(read('web/src/components/org/thread-card-decision.tsx')).toContain('<ThreadCardBoxes {...box}')
     expect(read('web/src/components/org/PoppedThreadCard.tsx')).toContain('<ThreadCardBoxes t={t} boxes={boxes}')
-    expect(read('web/src/components/sessions/chat-thread-card.tsx')).toContain('<ChatCardDescription t={t} row={seenCard.row} words={words} />')
+    const chat = read('web/src/components/sessions/chat-thread-card.tsx')
+    expect(chat).toContain('const description = useChatCardDescription(t, words);')
+    expect(chat).toContain('drawnOnChatCard({ words, description: !folded && !light ? description?.text : null })')
+    expect(chat).toContain('<ChatCardDescription t={t} row={seenCard.row} description={description} />')
   })
   it('the conversations: Load earlier at their top, the earlier ones above the open ones, the open ones held in place', () => {
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')
@@ -120,5 +205,16 @@ describe('every surface draws the formal thread', () => {
     expect(ground).toMatch(/Load earlier \{'\\u00b7'\}/)
     // Its press holds the open boxes where they were.
     expect(boxes).toContain('if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }')
+    // ONE time line: Load earlier holds only its prefix, the rest drawn in time order (P1).
+    expect(boxes).toContain('formal ? timeLineOf(drawn, boxes.earlier)')
+    expect(ground).toContain('{hidden.map((b) => row(b, true))}')
+    expect(ground).toContain('{shown.map(({ b, earlier }) => row(b, earlier))}')
+    // His focus goes to the first box loaded, not to the page, with no scroll of its own (P2).
+    expect(boxes).toContain(".is-earlier > li')?.focus({ preventScroll: true });")
+    expect(boxes).toContain("{...(earlier ? { tabIndex: -1 } : {})}")
+  })
+  it('the lean room above a chat keeps the TLDR one cut line (review r1, P4)', () => {
+    const css = read('web/src/styles/top-thread.css')
+    expect(css).toMatch(/\.session-top\[data-room="lean"\] \.top-thread-list :is\(\.org-thread-head > \.org-thread-tldr, [^)]*\.org-thread-tldr\) \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/)
   })
 })

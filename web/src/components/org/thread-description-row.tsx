@@ -34,16 +34,20 @@ export function ThreadDescriptionRow({ threadId, row, description, source }: { t
 }
 
 /**
- * The chat card's Description row (sessions/chat-thread-card.tsx), under its head's TLDR: the thread's
- * own description, else its summary, unless the card's words are those words already
- * (chatDescriptionOf). Off (threads_conversation_status), nothing.
+ * The chat card's Description (sessions/chat-thread-card.tsx), decided once for its head and its row
+ * (review r1 of 2026-12-18, P3): the thread's own description, else its summary, unless the card's own
+ * words are those words already (chatDescriptionOf). None without a thread, or off (threads_conversation_status).
  */
-export function ChatCardDescription({ t, row, words }: { t: OrgThread; row: string; words: string | null | undefined }) {
+export function useChatCardDescription(t: OrgThread | undefined, words: string | null | undefined): ThreadDescription | null {
   const on = useCardNames();
-  const description = useMemo(() => {
-    if (!on) return null;
+  return useMemo(() => {
+    if (!on || !t) return null;
     const s = cardView(t, undefined, { reply: true }).summary;
     return chatDescriptionOf(t, s.by === 'node' && s.whole ? s.text : null, words);
   }, [on, t, words]);
+}
+
+/** The chat card's Description row under its head's TLDR: the one useChatCardDescription decided. */
+export function ChatCardDescription({ t, row, description }: { t: OrgThread; row: string; description: ThreadDescription | null }) {
   return description ? <ThreadDescriptionRow threadId={t.id} row={row} description={description} source={threadSummarySource(t)} /> : null;
 }

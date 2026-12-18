@@ -59,7 +59,7 @@ export const useCardNames = (): boolean => useExperimental('threads_conversation
 export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false, className = '' }: { t: OrgThread; title?: boolean; ask?: string; drawn: CardDrawn; desc?: { at?: string } | null; hold?: boolean; className?: string }) {
   const on = useCardNames();
   // The card makes its list anew on every render: the memo reads its words.
-  const said = [...drawn, drawn.decisionWords].map((d) => d ?? '').join('\u0000');
+  const said = [...drawn, drawn.decisionWords, drawn.descriptionWords].map((d) => d ?? '').join('\u0000');
   // Only the description's time is read (freshLatest): the memo keys on it.
   const descAt = desc?.at;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `said` stands for `drawn`

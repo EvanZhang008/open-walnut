@@ -65,6 +65,10 @@
    oldest at the top, newest at the bottom, and "Load earlier" (the chat's words, the card's own fold
    control) at their top, gone once they are loaded. */
 .org-thread-boxes-earlier-row.is-top { margin: 0; }
+/* His press on Load earlier moves his focus to the first box loaded (the button is gone): a ring only
+   when he came by the keyboard, none for a click. */
+.org-thread-boxes > li[tabindex="-1"]:focus { outline: none; }
+.org-thread-boxes > li[tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The thread's Description under its head (thread-description-row.tsx): one folded row, opened whole,
    in the reply's own type, on the card's ground (it is the thread's, not a conversation's box). */

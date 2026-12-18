@@ -91,9 +91,12 @@
 .session-top[data-room="box"] .top-thread-list .org-thread-head { display: none; }
 .session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread-title { grid-row: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Lean: the TLDR (threads_conversation_status, org-threads.css) stays, right under the title line, no
-   empty row between; on a card of a task below its title and TLDR keep a line each above its question. */
+   empty row between, ONE line cut with an ellipsis (the cards elsewhere draw it whole and wrapping; the
+   lean room has room for one line: review r1 of 2026-12-18, P4); on a card of a task below its title
+   and TLDR keep a line each above its question. */
 .session-top[data-room="lean"] .top-thread-list .org-thread-head > .org-thread-tldr { display: block; grid-row: 2; }
 .session-top[data-room="lean"] .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question > :is(.org-thread-head-name, .org-thread-tldr) { display: block; }
+.session-top[data-room="lean"] .top-thread-list :is(.org-thread-head > .org-thread-tldr, .org-thread.is-popped .ask-card > .ask-card-question > .org-thread-tldr) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A card of a task below has no title of its own: its question is its title line there, on one line
    above its choices (2026-11-29, his data at 1280 x 800: a decision of a task below showed its
    buttons and its box and no question, since lean kept only a title the card does not have). */
