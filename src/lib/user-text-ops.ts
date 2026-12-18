@@ -71,13 +71,14 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
   // 2026-11-30: "[WAIT] You: restart the Mac to free about 7 GB of swap" reached him in English that way.
   task_note_write: { fields: ['content'], what: 'Your task note, a Progress line for the user (task_note_write)', userLines: 'user-progress' },
   thread_update: {
-    fields: ['reply', 'title', 'ask', 'since_you_wrote', 'options.label', 'options.detail'],
+    // tldr and description (threads_explicit_open): the card's second line and its folded description, his to read.
+    fields: ['reply', 'title', 'ask', 'since_you_wrote', 'tldr', 'description', 'options.label', 'options.detail'],
     what: 'Your thread (thread_update)',
     others: { user_words: HIS_WORDS, user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, design_review: 'the path of a design review and its scores', same_ask_reason: FOR_WALNUT, separate_reason: FOR_WALNUT, place_why: FOR_WALNUT },
     links: 'Write the summary again with the links (thread_update with reply).',
   },
   thread_create: {
-    fields: ['text', 'title', 'reply', 'options.label', 'options.detail'],
+    fields: ['text', 'title', 'reply', 'tldr', 'description', 'options.label', 'options.detail'],
     what: 'Your new thread (thread_create)',
     others: { user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, design_review: 'the path of a design review and its scores', same_ask_reason: FOR_WALNUT, separate_reason: FOR_WALNUT },
     links: 'Put the links in the thread\'s summary (thread_update with reply).',

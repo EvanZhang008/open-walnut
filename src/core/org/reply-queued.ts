@@ -94,6 +94,33 @@ export async function queuedLines(sessionId: string, opts: { trace?: string } = 
 }
 
 /**
+ * The ids of `sessionId`'s queue rows still waiting (not taken by its CLI, or unsure: unsure is
+ * unseen), by the one rule queuedLines reads (a row's hint not consulted: a chat-only note names no
+ * thread), or 'all' when the leader cannot tell (a host holds rows of a session it runs and judges).
+ * A message whose `key` is one of them was not read by the session yet (thread-explicit-open.ts).
+ * Never throws ('all' when the queue cannot be read).
+ */
+export async function waitingRowIds(sessionId: string): Promise<ReadonlySet<string> | 'all'> {
+  // A host's held rows (and any row whose hint names a thread) as queuedLines reads them, the one reader of held lines.
+  const lines = await queuedLines(sessionId);
+  if (lines.has(ALL_THREADS)) return 'all';
+  const held = [...lines.values()].flat().filter((l) => !l.taken).map((l) => l.id);
+  try {
+    const [{ getQueue }, { awaitedRowIds, vouchedTakenRowIds }] = await Promise.all([import('../session-message-queue.js'), import('../../providers/line-consumption.js')]);
+    const written = awaitedRowIds(sessionId);
+    const vouched = vouchedTakenRowIds(sessionId);
+    const out = new Set<string>(held);
+    for (const row of await getQueue(sessionId)) {
+      const taken = row.status === 'processing' && (row.lineTracked ? vouched.has(row.id) : !written.has(row.id));
+      if (!taken) out.add(row.id);
+    }
+    return out;
+  } catch {
+    return 'all';
+  }
+}
+
+/**
  * Where a thread's lines are: the messages placed on a line still waiting, those placed only on lines
  * the CLI took, and the waiting lines placed on none of them (`lost`: any message of the thread with
  * no answer may be one of them).

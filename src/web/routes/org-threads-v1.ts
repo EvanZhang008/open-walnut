@@ -741,7 +741,11 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   if (askOnly) { await openAskOnly(req, res, task, b); return }
   const { by, source } = await callerOf(req)
   // threads_explicit_open: a thread for his chat, opened by one call with its title, latest line and description (core/org/thread-explicit-open.ts).
-  if (by !== 'human' && (b.from === undefined || b.from === 'chat') && await explicitOpenOn()) { await openForHisChat(res, task.id, b, by, source, req.headers['x-walnut-op-id']); return }
+  if (b.from === 'chat') {
+    if (by === 'human' || !await explicitOpenOn()) throw new RouteError(400, 'bad_request', 'from "chat" opens a thread for his chat only for a session with "Agents open a thread with one call" on (threads_explicit_open): name where it came from (mail, task, letter, trigger, node).')
+    await openForHisChat(res, task.id, b, by, source, req.headers['x-walnut-op-id'])
+    return
+  }
   // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
   const branchTo = str(b, 'branch_of')
   if (branchTo) await checkBranchTarget(task.id, branchTo, by)
@@ -789,14 +793,20 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
 
 /** thread_create for his chat (threads_explicit_open): `tldr` is stored as the thread's `latest` line. */
 async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown): Promise<void> {
-  const { chatOpenRefusal, chatOpenedWords, openChatThread } = await import('../../core/org/thread-explicit-open.js')
-  const input = { title: str(b, 'title'), tldr: str(b, 'tldr') ?? str(b, 'latest'), description: str(b, 'description') }
+  const [{ chatOpenRefusal, chatOpenedWords, openChatThread }, { isHeldReplay }, { createdAnswerFor }] = await Promise.all([
+    import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/threads-held.js'),
+  ])
+  const input = { title: str(b, 'title') ?? '', tldr: str(b, 'tldr') ?? '', description: str(b, 'description') ?? '' }
   const refused = chatOpenRefusal(input)
   if (refused) throw new RouteError(400, 'bad_request', refused)
   const sid = source?.sid ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : undefined
-  const opened = await writtenByTurn(opTurn(source, 'thread_create', opId), () => openChatThread(taskId, input as { title: string; tldr: string; description: string }, by, sid))
-  log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id) })
-  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: chatOpenedWords(opened) })
+  // The drain's replay of a held call: its turn is over, so it takes none of his messages (offline-merge/held-replay-mark.ts).
+  const replay = isHeldReplay(opId, source?.sid)
+  const opened = await writtenByTurn(opTurn(source, 'thread_create', opId), () => openChatThread(taskId, input, by, sid, replay))
+  log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), replay })
+  // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
+  const held = await createdAnswerFor(taskId, opened.thread, [], true)
+  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: chatOpenedWords(opened, input.tldr), ...(held ?? {}) })
 }
 
 /**

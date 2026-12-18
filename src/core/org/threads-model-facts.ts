@@ -10,6 +10,8 @@ export type ThreadState = typeof THREAD_STATES[number];
 export const HIDDEN_STATES: ReadonlySet<ThreadState> = new Set(['new', 'working', 'pending']);
 
 export const THREAD_TITLE_MAX = 120;
+/** A thread's own description (OrgThread.description, threads_explicit_open): the store's message cap (thread-answer-max.ts STORE_CUT_CAPS). */
+export const THREAD_DESCRIPTION_MAX = 8000;
 
 /** In a refusal of a claim his words were read against (thread-seen-check.ts): the op's hint offers no user_words retry for it (ops/org-threads.ts). */
 export const READ_REFUSAL = 'Walnut read those words and they do not react to it';

@@ -389,6 +389,7 @@ describe('the class: every place that sets a thread\'s title as given', () => {
     'src/core/org/line-threads.ts': 'a task line read as a thread, never stored',
     'src/core/org/organize/merge.action.ts': 'splitBack: a merge of the Organize key taken back gives the thread split out the title it had before the merge (kept on the merge\'s record), titled as it was; no node sets a title here',
     'src/core/org/reply-card-end.ts': 'LISTED_AFTER: a table of card-line refusal kinds, one of them named `titled`; no thread title is set',
+    'src/core/org/thread-explicit-open.ts': 'openForChat: the session\'s own thread_create for his chat names the new thread\'s subject (threads_explicit_open), as openThread does for thread_create; the subject is taken once (noteTitleTaken)',
     'src/core/org/thread-one-reply.ts': 'titledForAll: the card that holds several of his questions is titled by every one, and counts as titled only when the node wrote each title joined (the answered check and the one-reply merge share it)',
   }
 

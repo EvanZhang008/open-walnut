@@ -138,6 +138,7 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/org/reply-card.ts > applyReplyCards': 'what the turn\'s end saw: its lines, its parts and its read mark',
     'src/core/sessions/status-thread-question.ts > threadQuestionFor': 'the status question\'s fence for each thread',
     'src/core/org/turn-queued.ts > queuedOnThreads': 'the live card\'s list of his messages still waiting per session, which the web skips (answeredByLive)',
+    'src/core/org/reply-queued.ts > waitingRowIds': 'the rows not read yet, by id, for a thread_create for his chat (thread-explicit-open.ts): a host\'s held rows through it, and the queue\'s own rows whatever their hint names',
   },
   fenceTurn: {
     'src/core/org/reply-card-stop.ts > check x2': 'the trial merge\'s turn, and the turn whose apart lines are held for its end (reply-card-apart.ts apartAtStop)',

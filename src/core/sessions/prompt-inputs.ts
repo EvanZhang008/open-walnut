@@ -38,7 +38,7 @@ import { setApartOwnCard } from '../org/reply-card-apart-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
 import { cardFullNow, setCardFull } from '../org/card-full-switch.js'
-import { chatFirstNow, setAgentFiles, setChatFirst, setExplicitOpen } from '../org/thread-agent-files-switch.js'
+import { chatFirstNow, explicitOpenNow, setAgentFiles, setChatFirst, setExplicitOpen } from '../org/thread-agent-files-switch.js'
 import { openParentsGeneration, refreshOpenParents } from '../org/leads-others.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
@@ -130,7 +130,7 @@ export function promptInputsKey(): string {
   const flags = [
     threadsOnNow(), threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
     eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(), cardFullNow(), chatFirstNow(),
+    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(), cardFullNow(), chatFirstNow(), explicitOpenNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${openParentsGeneration()}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

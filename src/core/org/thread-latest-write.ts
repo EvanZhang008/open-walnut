@@ -15,6 +15,8 @@
 import { cutToWidth, LATEST_MAX } from '../../lib/thread-latest.js';
 import { cutEnd, headOutOfMarkup } from '../text-cut.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
+import { THREAD_DESCRIPTION_MAX } from './threads-model-facts.js';
+import { clipTo } from './thread-answer-max.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 
 /** What a session is told when its second title for a thread was not written. */
@@ -32,6 +34,12 @@ export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | un
     return;
   }
   if (line) { next.latest = line; next.latest_at = at; } else { delete next.latest; delete next.latest_at; }
+}
+
+/** A write's description (OrgThread.description, threads_explicit_open), cut to its cap; '' clears it; undefined leaves it. Mutates `next`. Pure. */
+export function applyDescription(next: OrgThread, description: string | undefined): void {
+  if (description === undefined) return;
+  if (description.trim()) next.description = clipTo(description, THREAD_DESCRIPTION_MAX); else delete next.description;
 }
 
 /** Where a head may end: a line's end, or a sentence's (a CJK full stop too). */

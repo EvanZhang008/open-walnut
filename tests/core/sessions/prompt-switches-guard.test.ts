@@ -59,6 +59,8 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   cardFullNow: { setter: 'setCardFull', id: 'threads_card_full' },
   // threads_chat_first (org/thread-chat-first.ts); in force only with threads_agent_files, set beside it (setAgentFiles).
   chatFirstNow: { setter: 'setChatFirst', id: 'threads_chat_first' },
+  // threads_explicit_open (org/thread-explicit-open.ts); in force only with threads_chat_first in force.
+  explicitOpenNow: { setter: 'setExplicitOpen', id: 'threads_explicit_open' },
 };
 
 /** The `...Now` names session-context.ts imports from the org modules, with the module of each. */

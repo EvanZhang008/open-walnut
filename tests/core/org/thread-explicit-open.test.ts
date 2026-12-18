@@ -3,7 +3,9 @@
  * his chat by one call, the rule and the note it changes, and the open-thread list with each one line.
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { applyDescription, chatOpenRefusal, openForChat, takenByOpen, THREAD_DESCRIPTION_MAX } from '../../../src/core/org/thread-explicit-open.js'
+import { chatOpenRefusal, openForChat, takenByOpen } from '../../../src/core/org/thread-explicit-open.js'
+import { applyDescription } from '../../../src/core/org/thread-latest-write.js'
+import { THREAD_DESCRIPTION_MAX } from '../../../src/core/org/threads-model-facts.js'
 import { setAgentFiles, setChatFirst, setExplicitOpen, explicitOpenNow } from '../../../src/core/org/thread-agent-files-switch.js'
 import { AGENT_FILES_TAG_RULE, AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
 import { withAgentFiles } from '../../../src/core/sessions/session-context.js'
@@ -13,7 +15,7 @@ import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model
 
 const SID = 'sess-a'
 const at = (m: number) => `2026-12-18T10:${String(m).padStart(2, '0')}:00.000Z`
-const msg = (id: string, m: number, sid = SID) => ({ id, text: `words ${id}`, at: at(m), via: 'chat', sid })
+const msg = (id: string, m: number, sid = SID) => ({ id, key: `qm-${id}`, text: `words ${id}`, at: at(m), via: 'chat', sid })
 const provisional = (id: string, m: number, sid = SID): OrgThread => ({
   id, title: `words ${id}`, state: 'new', messages: [msg(`tm-${id.slice(3)}`, m, sid)], createdAt: at(m), updatedAt: at(m), forNow: at(m), chatOnly: at(m),
 } as unknown as OrgThread)
@@ -24,9 +26,16 @@ function on(explicit: boolean) { setAgentFiles(true); setChatFirst(true); setExp
 afterEach(() => { setAgentFiles(false); setChatFirst(false); setExplicitOpen(false) })
 
 describe('which of his messages a create takes', () => {
-  it('only his chat-only messages to the calling session, not still queued, oldest first', () => {
-    const threads = [provisional('th-bbbb01', 2), provisional('th-aaaa01', 1), provisional('th-cccc01', 3, 'sess-other'), { ...provisional('th-dddd01', 4), chatOnly: undefined } as OrgThread, provisional('th-eeee01', 5)]
-    expect(takenByOpen(threads, SID, new Set(['th-eeee01'])).map((t) => t.id)).toEqual(['th-aaaa01', 'th-bbbb01'])
+  it('only his chat-only messages to the calling session, read already, still chat as a turn end reads it, oldest first', () => {
+    const threads = [
+      provisional('th-bbbb01', 2), provisional('th-aaaa01', 1), provisional('th-cccc01', 3, 'sess-other'),
+      { ...provisional('th-dddd01', 4), chatOnly: undefined } as OrgThread,
+      provisional('th-eeee01', 5),
+      { ...provisional('th-ffff01', 6), apart: { reason: 'own subject', at: at(6), by: 'task:t', from: [] } } as unknown as OrgThread,
+      provisional('th-abab01', 7), { ...provisional('th-acac01', 8), branchOf: { id: 'th-abab01' } } as unknown as OrgThread,
+    ]
+    // th-eeee01's row still waits in the queue; th-abab01 has a thread hung under it.
+    expect(takenByOpen(threads, SID, new Set(['qm-tm-eeee01'])).map((t) => t.id)).toEqual(['th-aaaa01', 'th-bbbb01'])
   })
   it('none when the queue cannot be read', () => {
     expect(takenByOpen([provisional('th-aaaa01', 1)], SID, 'all')).toEqual([])
@@ -34,21 +43,18 @@ describe('which of his messages a create takes', () => {
 })
 
 describe('the open', () => {
-  const merge = (file: ThreadsFile, from: string, into: string) => {
-    const moved = file.threads.find((t) => t.id === from)!
-    return { file: { ...file, threads: file.threads.filter((t) => t.id !== from).map((t) => (t.id === into ? { ...t, messages: [...t.messages, ...moved.messages] } : t)) } }
-  }
-  it('makes the oldest taken thread the new one, joins the rest, and takes the marks off', () => {
+  it('makes the taken thread the new one and takes its marks off; another of the turn is left for the turn end', () => {
     const file = { taskId: 'task-1', threads: [provisional('th-aaaa01', 1), provisional('th-bbbb01', 2)] } as unknown as ThreadsFile
-    const { file: next, out } = openForChat(file, input, ['th-aaaa01', 'th-bbbb01'], 'task:task-1', at(5), fresh, merge)
-    expect(next.threads).toHaveLength(1)
+    const { file: next, out } = openForChat(file, input, 'th-aaaa01', 'task:task-1', at(5), fresh)
+    expect(next.threads).toHaveLength(2)
     expect(out.thread).toMatchObject({ id: 'th-aaaa01', title: 'Compost', titled: true, state: 'working', latest: 'Turn it weekly.', description: 'How often to turn the heap.' })
     expect(out.thread.forNow).toBeUndefined()
     expect(out.thread.chatOnly).toBeUndefined()
-    expect(out.took.map((m) => m.id)).toEqual(['tm-aaaa01', 'tm-bbbb01'])
+    expect(out.took.map((m) => m.id)).toEqual(['tm-aaaa01'])
+    expect(next.threads.find((t) => t.id === 'th-bbbb01')!.chatOnly).toBeTruthy()
   })
   it('opens a fresh thread when none is taken', () => {
-    const { file: next, out } = openForChat({ taskId: 'task-1', threads: [] } as unknown as ThreadsFile, input, [], 'task:task-1', at(5), fresh, merge)
+    const { file: next, out } = openForChat({ taskId: 'task-1', threads: [] } as unknown as ThreadsFile, input, undefined, 'task:task-1', at(5), fresh)
     expect(next.threads.map((t) => t.id)).toEqual(['th-f00d00'])
     expect(out.took).toEqual([])
     expect(out.thread.latest).toBe('Turn it weekly.')

@@ -14,7 +14,8 @@ import { CONTENT_MAX_CHARS } from './answer.js'
 import type { OpCall } from './core.js'
 import { WORD_TO_USER_RULE, THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
-import { THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model-facts.js'
+import { THREAD_DESCRIPTION_MAX, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model-facts.js'
+import { LATEST_MAX } from '../lib/thread-latest.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
 import { type StandingThread } from '../core/org/thread-reply-standing.js'
@@ -307,8 +308,8 @@ const UPDATE_INPUT = {
   ask_owner: z.string().max(128).optional().describe('A team task whose Needs you already asks him this decision: the thread reads pending (askedIn) and waits on him again once that task stops asking; "" takes it off'),
   reply: z.string().max(2000).optional().describe('The summary his card shows, latest first: what he must decide, then one or two sentences of background; Markdown ("" clears it)'),
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
-  tldr: z.string().max(400).optional().describe('One line: where it stands'),
-  description: z.string().max(8000).optional().describe('What it is about'),
+  tldr: z.string().max(LATEST_MAX * 4).optional().describe(`One short line (${LATEST_MAX} characters): where it stands`),
+  description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe('What it is about'),
   since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message (409 returned_ask)'),
   decision: z.enum(['same', 'new']).optional().describe('Back to needs after he wrote, or new options, on a thread that asked before: "same" asks it again; "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
   supersedes: SUPERSEDES_ARG,
@@ -416,11 +417,11 @@ defineOp({
 /** Thread_create's arguments, named here so a refusal can list them. */
 const CREATE_INPUT = {
   title: THREAD_TITLE.describe('A few words, in the language you write to the user'),
-  text: z.string().min(1).max(16000).optional().describe('With from: the first post, what reached you and what he needs to know or decide, Markdown'),
+  text: z.string().min(1).max(16000).optional().describe('The first post (not with chat): what reached you and what he needs to know or decide, Markdown'),
   reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and your pick, then the key points and evidence paths. Required with answered; a needs card without it shows the post\'s first line (a long post is refused)'),
-  from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).optional().describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding); chat or none: his chat'),
-  tldr: z.string().max(400).optional().describe('His chat: one line, where it stands'),
-  description: z.string().max(8000).optional().describe('His chat: what it is about'),
+  from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
+  tldr: z.string().max(LATEST_MAX * 4).optional().describe(`With chat: one short line (${LATEST_MAX} characters), where it stands`),
+  description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe('With chat: what it is about'),
   ref: z.string().max(120).optional().describe('What it points at: a task id, a letter id (lt-...), a mail subject'),
   state: z.enum(['needs', 'answered']).optional().describe('Default needs (it waits on him)'),
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
@@ -439,7 +440,7 @@ defineOp({
     + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: its first post is yours, shown as opened by you and where from, and his reply is filed under it. '
     + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","text":"<the post>","from":"mail","reply":"<what he decides and what you recommend>",'
     + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. `
-    + 'For his chat (where your rules say so): {"title":"...","tldr":"...","description":"..."}, no from: it takes his messages of this turn. '
+    + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes his messages of this turn. '
     + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.
   renamedInput: [{ from: 'summary', to: 'reply' }],

@@ -63,7 +63,7 @@ describe('a thread for his chat is opened by one call', () => {
     const [provisional] = await chatOnlyIds()
     expect(provisional, 'Walnut still holds his message on its own while the turn runs').toBeTruthy()
 
-    const r = await create({ title: 'Compost', tldr: 'Turn it every week or two.', description: 'How often to turn the compost heap, and how big it should be.' })
+    const r = await create({ from: 'chat', title: 'Compost', tldr: 'Turn it every week or two.', description: 'How often to turn the compost heap, and how big it should be.' })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     compost = r.json.thread.id
     expect(r.json.words).toContain(`Opened thread ${compost} "Compost"`)
@@ -75,6 +75,8 @@ describe('a thread for his chat is opened by one call', () => {
     expect(t.forNow).toBeUndefined()
     expect(t.messages.map((m) => m.text)).toEqual(['How often should I turn the compost heap?'])
     expect(r.json.took).toHaveLength(1)
+    // The thread as every read returns it carries its description (the card draws it).
+    expect(r.json.thread.description).toBe('How often to turn the compost heap, and how big it should be.')
 
     // (b) the turn ends on the thread's lines: one card, his message on it.
     await questionAfter(await turnEnds(rows, `<walnut-card open="${compost}"/>\nEvery week or two.\n${line(compost, 'Turn it every week or two.')}`))
@@ -98,18 +100,40 @@ describe('a thread for his chat is opened by one call', () => {
     const t = (await thread(compost))!
     expect(t.latest).toBe('Weekly; one metre wide is fine.')
     expect(t.description).toBe('Turning and sizing the compost heap.')
-    const bad = await create({ title: 'Mulch' })
+    const bad = await create({ from: 'chat', title: 'Mulch' })
     expect(bad.status).toBe(400)
     expect(bad.json.error?.message ?? JSON.stringify(bad.json)).toContain('tldr, description')
   }, 30_000)
 
+  it('(d2) a message he sent while the turn runs, still in the queue, is not taken', async () => {
+    await say('what about eggshells?')
+    const rows = await cliTakesAndAnswers()
+    await say('and coffee grounds?')
+    const waiting = (await chatOnlyIds())
+    expect(waiting).toHaveLength(2)
+    const r = await create({ from: 'chat', title: 'Kitchen scraps', tldr: 'Eggshells are fine, crushed.', description: 'Which kitchen scraps can go on the heap.' })
+    expect(r.status, JSON.stringify(r.json)).toBe(201)
+    expect((await thread(r.json.thread.id))!.messages.map((m) => m.text)).toEqual(['what about eggshells?'])
+    const left = (await readThreads(flow.taskId)).threads.find((t) => t.chatOnly && t.messages.some((m) => m.text === 'and coffee grounds?'))
+    expect(left, 'the queued one stays his own until the turn that reads it').toBeTruthy()
+    await questionAfter(await turnEnds(rows, `<walnut-card open="${r.json.thread.id}"/>\nCrushed eggshells are fine.\n${line(r.json.thread.id, 'Eggshells are fine, crushed.')}`))
+  }, 90_000)
+
   it('(e) with no message of his waiting, a create opens a thread of its own', async () => {
-    const r = await create({ title: 'Mulch', tldr: 'Worth trying after the compost.', description: 'Whether to mulch the beds with the finished compost.' })
+    const r = await create({ from: 'chat', title: 'Mulch', tldr: 'Worth trying after the compost.', description: 'Whether to mulch the beds with the finished compost.' })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     const t = (await thread(r.json.thread.id))!
     expect(t.messages).toEqual([])
     expect(t.opener?.text).toBe('Whether to mulch the beds with the finished compost.')
     expect(t.state).toBe('working')
     expect(r.json.took).toEqual([])
+  }, 30_000)
+
+  it('(f) with the switch off, from "chat" is refused in words', async () => {
+    await setTag(true, { threads_explicit_open: false })
+    await vi.waitFor(() => { expect(explicitOpenNow()).toBe(false) }, { timeout: 5000 })
+    const r = await create({ from: 'chat', title: 'Leaves', tldr: 'x', description: 'y' })
+    expect(r.status).toBe(400)
+    expect(JSON.stringify(r.json)).toContain('threads_explicit_open')
   }, 30_000)
 })

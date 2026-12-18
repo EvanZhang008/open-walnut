@@ -119,8 +119,7 @@ import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, se
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
-import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
-import { applyDescription } from './thread-explicit-open.js';
+import { applyDescription, applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';

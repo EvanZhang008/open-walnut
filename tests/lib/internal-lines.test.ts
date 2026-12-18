@@ -349,6 +349,7 @@ describe('no text Walnut gives a session tells it to write the report in a reply
     'src/core/org/thread-capture.ts': 'the threads hint: its card sentence only with the switch on (ThreadHintState.card)',
     'src/core/org/reply-card-stop.ts': 'what is sent back when a turn ends: only with the switch on',
     'src/core/org/thread-for-now-propose.ts': 'proposalWords: the turn-end judge\'s SAME told to the session with its merge line and its apart line; only with threads_reply_tag on (the turn end that runs the judge is the card lines\' own, reply-card.ts) and threads_one_matter on (settleForNow returns at once with it off)',
+    'src/core/org/thread-explicit-open.ts': 'chatOpenedWords: the answer to a session\'s thread_create for his chat names the new thread\'s opening line; only with threads_explicit_open on (the route refuses from "chat" with it off)',
     'src/core/org/threads-held.ts': 'createdAnswer: how to join a new thread to an open one; the card line only with the switch on (its `line` argument, tagsReplies), thread_update otherwise',
   }
   it('only the card line\'s own files name the tag or build its form', () => {

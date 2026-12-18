@@ -68,7 +68,7 @@ export const MIGRATION_NOTES: readonly MigrationNote[] = [
     rule: AGENT_OPENS_MARK,
     swapper: 'withAgentFiles',
     text: 'Threads changed: his chat messages are chat until you track them, and Walnut no longer offers a thread id '
-      + 'beside them. A new matter worth tracking: call thread_create with title, tldr (one line: where it stands) and '
+      + 'beside them. A new matter worth tracking: call thread_create with from "chat", title, tldr (one short line: where it stands) and '
       + 'description; it answers the new id and takes his messages of this turn. Then write its words between its open '
       + 'and end lines, as for any thread. More of an open thread: your lines for it take his messages of this turn when '
       + 'they write one thread. No title= or merge= on an offered id any more; merge, split and close with thread_update. '

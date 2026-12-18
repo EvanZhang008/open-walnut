@@ -306,8 +306,12 @@ export async function threadsHeldFor(task: Pick<Task, 'id' | 'org_role' | 'threa
   }
 }
 
-/** The create answer for a thread a node just opened (`named`: its tasks). Null for none or on any error. Never throws. */
-export async function createdAnswerFor(taskId: string, thread: Pick<OrgThread, 'id'>, named: readonly string[] = []): Promise<{ open_threads: string[]; same_matter: string } | null> {
+/**
+ * The create answer for a thread a node just opened (`named`: its tasks). `byCall`: the join is said
+ * as a thread_update even where the session writes card lines (threads_explicit_open: every change
+ * but filing what he says is a call). Null for none or on any error. Never throws.
+ */
+export async function createdAnswerFor(taskId: string, thread: Pick<OrgThread, 'id'>, named: readonly string[] = [], byCall = false): Promise<{ open_threads: string[]; same_matter: string } | null> {
   try {
     const [{ readThreads }, { listTasksByIds }, { tagsReplies }] = await Promise.all([
       import('./threads-store.js'), import('../task-manager.js'), import('./reply-card.js'),
@@ -319,7 +323,7 @@ export async function createdAnswerFor(taskId: string, thread: Pick<OrgThread, '
       const theirs = (await readThreads(t.id).catch(() => null))?.threads ?? [];
       for (const x of theirs) if (!x.closed && !x.movedTo) rows.push(rowOf(x, { id: t.id, title: t.title }));
     }
-    return createdAnswer(thread.id, rows, tagsReplies(tasks.find((t) => t.id === taskId)));
+    return createdAnswer(thread.id, rows, !byCall && tagsReplies(tasks.find((t) => t.id === taskId)));
   } catch {
     return null;
   }

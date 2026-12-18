@@ -63,6 +63,7 @@ const OWN_WRITERS: Record<string, { calls: number; why: string }> = {
   'src/core/org/thread-complete-close-run.ts': { calls: 1, why: 'closes a completed task\'s answered threads into Done (thread-complete-close.ts): a closed thread is no card' },
   'src/core/org/thread-ack.ts': { calls: 1, why: 'settles a thread after his Acknowledge or reaction: one he acknowledged never joins' },
   'src/core/org/thread-supersede.ts': { calls: 2, why: 'sets aside or closes a thread a newer ask replaced: pending or closed, never answered' },
+  'src/core/org/thread-explicit-open.ts': { calls: 1, why: 'openChatThread (threads_explicit_open): opens one thread for his chat at the session\'s call, or makes his own chat-only thread that card; it lands no answer and joins no cards' },
   'src/core/org/thread-chat-first.ts': { calls: 1, why: 'leaveAsChat: removes a chat-only thread holding only his chat words, or takes its marks off; lands no answer and changes no state' },
   'src/core/org/thread-for-now.ts': { calls: 2, why: 'writeMarks: takes the filed-for-now mark off a thread and stores why it stays apart; apartOverWalnut: takes a parent Walnut gave off a thread the node keeps apart and stores why; neither lands an answer or changes a state' },
   'src/core/org/thread-parents.ts': { calls: 2, why: 'names or renames a parent over threads (threads_layers): only their branchOf changes; it lands no answer and joins no cards' },
