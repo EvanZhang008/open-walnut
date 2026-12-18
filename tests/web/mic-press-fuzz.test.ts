@@ -1,25 +1,29 @@
 /**
  * Presses on the mic in any order, against the real dictation hook (web/src/hooks/useSpeechToText.ts)
  * drawn by the real React: press, press again at once, press while the microphone is slow to
- * open, a page that goes away mid-start (the hook unmounts) and comes back, a box that switches
- * target, a send that waits for the words, a hidden page, a microphone that is refused or fails.
+ * open, a page that goes away mid-start (the hook unmounts) and comes back, a send that waits for
+ * the words, a hidden page, a microphone that is refused or fails.
  * Each run is a seeded sequence of those steps; a failure names its seed and its steps, and
  * `MIC_FUZZ_SEED=<n> bun run test:focus tests/web/mic-press-fuzz.test.ts` replays that one alone.
  *
  * What must hold after every step:
  *   - the microphone is asked for only after a whole frame was drawn since the press that
- *     started it, and the task after that frame has run (or 250 ms passed with no frame, or the
- *     page was hidden): the press's starting look is on the page first, and read as drawn
- *     (web/src/utils/capture-open.ts; 2026-12-17, the Mac app drew no frame while it opened the
- *     microphone, so a dictation start missed its first frame);
+ *     started it, and the task after that frame has run (or the opener's limit after the press
+ *     passed, or the page was hidden): the press's starting look is on the page first, and read as
+ *     drawn (web/src/utils/capture-open.ts; 2026-12-17, the Mac app drew no frame while it opened
+ *     the microphone, so a dictation start missed its first frame);
+ *   - it is asked for inside a frame's callback or a timer, never in the task that reads the
+ *     frame as drawn (WebKit hands the press's gesture on to the first two only);
+ *   - it is asked for at most once for each start, and never for a start that was taken back
+ *     (the starting look is off) or whose box is gone;
  *   - the press that starts shows the starting look in its own commit;
  *   - at most one microphone stream is open, and one is open exactly while a take records;
  *   - the music is held off exactly while the mic is opening or recording;
- * and once everything has settled: no stream, no recorder, no hold and no take is left, and
- * every send that waited for the words was answered.
+ * and once everything has settled: every stream the microphone gave is ended, no recorder, no
+ * hold and no take is left, and every send that waited for the words was answered.
  *
- * The microphone, the recorder and the STT API are stand-ins at their edges; frames and the clock
- * run only when a step runs them.
+ * The microphone, the recorder and the STT API are stand-ins at their edges; frames, tasks and the
+ * clock run only when a step runs them.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -27,10 +31,14 @@ import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { UseSpeechToTextReturn } from '../../web/src/hooks/useSpeechToText'
 
-// The page reads a frame as drawn in a task (a MessageChannel message, client-budgets.ts). Without a
-// MessageChannel that task is a timer of 0 ms, which this file's clock runs: set before the page's
-// code is loaded, and again for every test.
-vi.stubGlobal('MessageChannel', undefined)
+// The page reads a frame as drawn in a task (a MessageChannel message, client-budgets.ts). Those
+// tasks are this file's own, apart from its timers, so a microphone asked for inside one is told
+// from one asked for inside a timer: set before the page's code is loaded, and again for every test.
+class FakeChannel {
+  port1: { onmessage: (() => void) | null; close: () => void } = { onmessage: null, close: () => {} }
+  port2 = { postMessage: () => { world.tasks.push(() => this.port1.onmessage?.()) } }
+}
+vi.stubGlobal('MessageChannel', FakeChannel)
 
 const holds = { live: 0 }
 /**
@@ -65,6 +73,12 @@ vi.mock('@/utils/voice-status', () => ({ setVoiceStatus: () => {} }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useSpeechToText } = await import('../../web/src/hooks/useSpeechToText')
+/**
+ * The opener's limit: how long after the press it asks at the latest (GIVE_UP_MS in
+ * web/src/utils/capture-open.ts; the first test below holds this number to it). Written here, not
+ * imported at the top: on a tree without the opener this file still runs, and fails on the order.
+ */
+const GIVE_UP_MS = 800
 const { liveTakeCount } = await import('../../web/src/utils/dictation-live')
 
 // ── the stand-ins ──
@@ -104,12 +118,16 @@ class FakeRecorder {
 
 type Outcome = 'grant' | 'deny' | 'fail'
 interface MicCall { outcome: Outcome; settle: (() => void) | null; stream: FakeStream | null; okToAsk: boolean; why: string }
-/** The press that started an opening: when, how many frames were drawn by then, and whether a later frame's task has run. */
-interface StartPress { at: number; framesDrawn: number; hidden: boolean; readAsDrawn: boolean }
+/** The press that started an opening: when, how many frames were drawn by then, whether a later frame's task has run, and how often the microphone was asked for since. */
+interface StartPress { at: number; framesDrawn: number; hidden: boolean; readAsDrawn: boolean; asks: number }
 
 /** One run's world: the clock, the frames, the microphone's calls, and the hook's host. */
 interface World {
   frames: Array<() => void>
+  /** Tasks posted through a MessageChannel, run by a tick before its timers. */
+  tasks: Array<() => void>
+  /** What is running now: a frame's callbacks, a posted task, a timer. */
+  running: 'frame' | 'task' | 'timer' | null
   /** Frames drawn whole (their callbacks have run). */
   framesDrawn: number
   hidden: boolean
@@ -144,14 +162,11 @@ let root: ReturnType<typeof createRoot> | null = null
 beforeEach(() => {
   holds.live = 0
   starts.count = 0
-  starts.onStart = () => { world.startPress = { at: performance.now(), framesDrawn: world.framesDrawn, hidden: world.hidden, readAsDrawn: false } }
+  starts.onStart = () => { world.startPress = { at: performance.now(), framesDrawn: world.framesDrawn, hidden: world.hidden, readAsDrawn: false, asks: 0 } }
   FakeRecorder.made = []
-  world = {
-    frames: [], framesDrawn: 0, hidden: false, calls: [], streams: [], next: { outcome: 'grant', now: true },
-    startPress: null, api: { current: null }, transcribed: [], waits: [], trace: [],
-  }
+  world = freshWorld()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
-  vi.stubGlobal('MessageChannel', undefined)
+  vi.stubGlobal('MessageChannel', FakeChannel)
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => { world.frames.push(cb); return world.frames.length })
   vi.stubGlobal('MediaRecorder', FakeRecorder)
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (world.hidden ? 'hidden' : 'visible') })
@@ -161,9 +176,20 @@ beforeEach(() => {
         const press = world.startPress
         const framesSince = press ? world.framesDrawn - press.framesDrawn : -1
         const msSince = press ? performance.now() - press.at : -1
+        if (press) press.asks++
+        // A press on a hidden page asks in its own task, before its look is committed: nothing to draw first.
+        const atOnce = !!press?.hidden
         // The press's look is drawn, and read as drawn, before the microphone is asked for.
-        const okToAsk = !!press && ((framesSince >= 1 && press.readAsDrawn) || msSince >= 250 || press.hidden)
-        const call: MicCall = { outcome: world.next.outcome, settle: null, stream: null, okToAsk, why: `frames drawn since the press ${framesSince}, read as drawn ${press?.readAsDrawn ?? false}, ms since it ${Math.round(msSince)}` }
+        const drawnFirst = !!press && ((framesSince >= 1 && press.readAsDrawn) || msSince >= GIVE_UP_MS)
+        // Where WebKit hands the press's gesture on: a frame's callback or a timer, not a posted task.
+        const withGesture = world.running === 'frame' || world.running === 'timer'
+        // Still wanted: the box is there and shows the starting look (a start taken back shows none).
+        const wanted = root !== null && !!world.api.current?.micOpening
+        const okToAsk = !!press && press.asks === 1 && (atOnce || (drawnFirst && withGesture && wanted))
+        const call: MicCall = {
+          outcome: world.next.outcome, settle: null, stream: null, okToAsk,
+          why: `frames drawn since the press ${framesSince}, read as drawn ${press?.readAsDrawn ?? false}, ms since it ${Math.round(msSince)}, asked inside ${world.running ?? 'the press\'s task'}, asks for this start ${press?.asks ?? 0}, starting look ${wanted ? 'on' : 'off'}`,
+        }
         world.calls.push(call)
         return new Promise<FakeStream>((resolve, reject) => {
           const settle = () => {
@@ -182,11 +208,37 @@ beforeEach(() => {
 
 afterEach(async () => {
   if (root) { const r = root; root = null; await act(async () => { r.unmount() }) }
+  // The page's one task queue hands out a callback for each message: none is dropped between tests.
+  for (const task of world.tasks.splice(0)) task()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
 // ── the steps ──
+
+const freshWorld = (): World => ({
+  frames: [], tasks: [], running: null, framesDrawn: 0, hidden: false, calls: [], streams: [], next: { outcome: 'grant', now: true },
+  startPress: null, api: { current: null }, transcribed: [], waits: [], trace: [],
+})
+/** Runs `fn` as a frame's callbacks, a posted task or a timer, so a microphone asked for inside it is known by where. */
+const inside = async (what: World['running'], fn: () => void) => {
+  await act(async () => {
+    world.running = what
+    try { fn() } finally { world.running = null }
+  })
+}
+const drawFrame = () => inside('frame', () => {
+  const due = world.frames
+  world.frames = []
+  for (const f of due) f()
+  world.framesDrawn++
+})
+const runTasks = () => inside('task', () => {
+  const due = world.tasks
+  world.tasks = []
+  for (const t of due) t()
+})
+const runTimers = (ms: number) => inside('timer', () => { vi.advanceTimersByTime(ms) })
 
 /** Lets promise chains run to their end inside React's act, so every state they set is committed. */
 const flush = async () => { await act(async () => { for (let i = 0; i < 40; i++) await Promise.resolve() }) }
@@ -226,19 +278,15 @@ async function run(step: Step): Promise<void> {
       break
     }
     case 'frame':
-      await act(async () => {
-        const due = world.frames
-        world.frames = []
-        for (const f of due) f()
-        world.framesDrawn++
-      })
+      await drawFrame()
       break
     case 'tick': {
       // A task after a frame drawn since the press reads that frame as drawn (the test's own mark,
       // made before the page's tasks of this tick run: a measure's task is queued ahead of the page's).
       const press = world.startPress
       if (press && world.framesDrawn > press.framesDrawn) press.readAsDrawn = true
-      await act(async () => { vi.advanceTimersByTime(step.ms) })
+      await runTasks()
+      await runTimers(step.ms)
       break
     }
     case 'answer': {
@@ -281,7 +329,7 @@ async function settle(): Promise<void> {
   }
   if (stt().micOpening && !stt().isRecording) await run({ kind: 'press' })
   if (stt().isRecording) await run({ kind: 'press' })
-  for (let i = 0; i < 4; i++) { await act(async () => { vi.advanceTimersByTime(300) }); await flush() }
+  for (let i = 0; i < 4; i++) { await runTasks(); await runTimers(300); await flush() }
 }
 
 // ── the sequences ──
@@ -297,7 +345,7 @@ function prng(seed: number): () => number {
   }
 }
 
-const TICKS = [0, 1, 5, 16, 60, 250, 300]
+const TICKS = [0, 1, 5, 16, 60, 250, 300, 800]
 function nextStep(rand: () => number): Step {
   const r = rand()
   if (r < 0.30) return { kind: 'press' }
@@ -326,12 +374,20 @@ async function sequence(seed: number, steps: number): Promise<void> {
     check(`seed ${seed}, settled`)
     expect(stt().micOpening, `seed ${seed}: nothing is opening once settled`).toBe(false)
     expect(stt().isRecording, `seed ${seed}: nothing records once settled`).toBe(false)
-    expect(liveStreams(), `seed ${seed}: no microphone stream is left open`).toBe(0)
+    expect(world.streams.map((st) => st.track.readyState), `seed ${seed}: every stream the microphone gave is ended`).toEqual(world.streams.map(() => 'ended'))
     expect(holds.live, `seed ${seed}: the music is given back`).toBe(0)
     expect(liveTakeCount(), `seed ${seed}: the page holds no take`).toBe(0)
     expect(world.waits.filter((w) => !w.settled).length, `seed ${seed}: every send that waited was answered`).toBe(0)
     await unmount()
     await flush()
+    // What was still posted or timed runs out: nothing is asked for once the box is gone.
+    const asked = world.calls.length
+    await runTasks()
+    await drawFrame()
+    await runTasks()
+    await runTimers(GIVE_UP_MS + 300)
+    await flush()
+    expect(world.calls.length, `seed ${seed}: the microphone is not asked for once the box is gone`).toBe(asked)
     expect(liveStreams(), `seed ${seed}: no stream after the box is gone`).toBe(0)
     expect(holds.live, `seed ${seed}: no hold after the box is gone`).toBe(0)
   } catch (err) {
@@ -356,8 +412,14 @@ describe('presses on the mic in any order', () => {
     ['a microphone that fails to start', [{ kind: 'mic', outcome: 'fail', now: false }, { kind: 'press' }, { kind: 'frame' }, { kind: 'tick', ms: 0 }, { kind: 'frame' }, { kind: 'answer' }]],
     ['a send that waits for a take', [{ kind: 'press' }, { kind: 'frame' }, { kind: 'tick', ms: 0 }, { kind: 'frame' }, { kind: 'send-waits' }]],
     ['a press on a hidden page', [{ kind: 'hide' }, { kind: 'press' }, { kind: 'show' }, { kind: 'frame' }]],
-    ['a shown page that draws no frame', [{ kind: 'press' }, { kind: 'tick', ms: 250 }]],
+    ['a shown page whose first frame comes late', [{ kind: 'press' }, { kind: 'tick', ms: 250 }, { kind: 'tick', ms: 300 }, { kind: 'frame' }, { kind: 'tick', ms: 0 }, { kind: 'frame' }]],
+    ['a shown page that draws no frame', [{ kind: 'press' }, { kind: 'tick', ms: 300 }, { kind: 'tick', ms: 300 }, { kind: 'tick', ms: 300 }]],
+    ['a start taken back and wanted again before its frame', [{ kind: 'press' }, { kind: 'press' }, { kind: 'press' }, { kind: 'frame' }, { kind: 'tick', ms: 0 }, { kind: 'frame' }]],
   ]
+
+  it('judges the limit by the opener\'s own number', async () => {
+    expect(GIVE_UP_MS).toBe((await import('../../web/src/utils/capture-open')).GIVE_UP_MS)
+  })
 
   it.each(named)('%s', async (_name, steps) => {
     await mount()
@@ -380,7 +442,7 @@ describe('presses on the mic in any order', () => {
     await run({ kind: 'frame' })
     await run({ kind: 'tick', ms: 0 })
     await run({ kind: 'frame' })
-    await run({ kind: 'tick', ms: 300 })
+    await run({ kind: 'tick', ms: GIVE_UP_MS + 300 })
     expect(world.calls, 'the microphone was never asked for').toHaveLength(0)
     expect(stt().micOpening).toBe(false)
   })
@@ -390,12 +452,37 @@ describe('presses on the mic in any order', () => {
     await run({ kind: 'press' })
     await unmount()
     await flush()
-    await act(async () => { const due = world.frames; world.frames = []; for (const f of due) f(); world.framesDrawn++ })
-    await act(async () => { vi.advanceTimersByTime(300) })
+    await drawFrame()
+    await runTasks()
+    await drawFrame()
+    await runTimers(GIVE_UP_MS + 300)
     await flush()
     expect(world.calls, 'the microphone was never asked for').toHaveLength(0)
     expect(holds.live).toBe(0)
     await mount()
+  })
+
+  it('a first frame that comes late is drawn before the microphone is asked for, and a page that draws none is asked at the limit', async () => {
+    await mount()
+    await run({ kind: 'press' })
+    await run({ kind: 'tick', ms: 300 })
+    await run({ kind: 'tick', ms: 300 })
+    expect(world.calls, `not asked ${600} ms after the press with no frame drawn`).toHaveLength(0)
+    await run({ kind: 'frame' })
+    await run({ kind: 'tick', ms: 0 })
+    expect(world.calls).toHaveLength(0)
+    await run({ kind: 'frame' })
+    expect(world.calls).toHaveLength(1)
+    check('late first frame')
+    await run({ kind: 'press' })
+    await flush()
+
+    await run({ kind: 'press' })
+    await run({ kind: 'tick', ms: GIVE_UP_MS - 1 })
+    expect(world.calls).toHaveLength(1)
+    await run({ kind: 'tick', ms: 1 })
+    expect(world.calls).toHaveLength(2)
+    check('no frame at all')
   })
 
   it(`holds over ${SEEDS.length} seeded sequences of ${STEPS} steps`, async () => {
@@ -404,7 +491,7 @@ describe('presses on the mic in any order', () => {
       // A fresh world for the next seed.
       holds.live = 0
       FakeRecorder.made = []
-      world = { ...world, frames: [], framesDrawn: 0, hidden: false, calls: [], streams: [], next: { outcome: 'grant', now: true }, startPress: null, api: { current: null }, transcribed: [], waits: [], trace: [] }
+      world = freshWorld()
     }
   }, 120_000)
 })

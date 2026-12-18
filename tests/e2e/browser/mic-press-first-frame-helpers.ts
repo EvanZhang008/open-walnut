@@ -9,15 +9,28 @@
  * and the page measures a press the way the click budget does (web/src/utils/click-latency.ts):
  * from the click's own time to the task after the next frame.
  *
- * The scenarios judge the order, never a number of milliseconds: what the first frame after the
- * press holds, and whether the microphone had been asked for when that frame was read as drawn
- * (the task after it, where the click budget takes its time). A loaded machine makes every time
- * longer and leaves the order as it is.
+ * Two things are judged. The order, on any machine: what the first frame after the press holds,
+ * and whether the microphone had been asked for when that frame was read as drawn (the task after
+ * it, where the click budget takes its time); a loaded machine makes every time longer and leaves
+ * the order as it is. And the budget itself, the app's own 100 ms from the click to its first
+ * frame (CLIENT_BUDGETS.click), with a microphone that holds the page 100, 250 and 500 ms: on a
+ * machine with a core to spare (cpu-reference.ts machineQuiet, as the other budget specs judge a
+ * wall clock). On a machine without one the wall clock counts the wait for a core, so those
+ * scenarios end with no conclusion (skipped, with what was read), never as passed.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets'
+import { machineQuiet } from './cpu-reference'
 import { stubEngine, openComposer, type Dictation, type EngineLane } from './stt-failure-helpers'
 import { useSyntheticMic, type SyntheticMicOptions } from './fake-mic'
 import { useStandInRecorder } from './webkit-recorder'
+
+/**
+ * The opener asks for the device this long after the press at the latest, drawn or not
+ * (GIVE_UP_MS in web/src/utils/capture-open.ts; tests/web/capture-open.test.ts holds this number
+ * to it).
+ */
+export const OPENER_LIMIT_MS = 800
 
 /** What the page saw of one trusted press on a mic button. */
 export interface MicPress {
@@ -111,14 +124,22 @@ export async function lastMicPress(page: Page): Promise<MicPress> {
 }
 
 /**
- * A page that drew no frame for 250 ms after the press was asked for its microphone by the opener's
- * no-frame rule (web/src/utils/capture-open.ts), so its order says nothing: the run is left out,
- * said so, and never counted as a pass. Only that rule asks 250 ms after the press and before the
- * first frame is read as drawn; a microphone asked for in the press's own task is asked at once.
+ * The order every scenario holds: the first frame after the press draws the starting look, and the
+ * microphone is not asked for before that frame is drawn and read as drawn. The opener's one
+ * exception is its limit: a page that has not drawn the frame OPENER_LIMIT_MS after the press is
+ * asked then. So a microphone asked for before the frame was read as drawn must have been asked
+ * for that late; on a machine that draws its frame in time the exception never applies.
  */
-export function skipWhenNoFrameCame(press: MicPress): void {
-  const byNoFrameRule = press.askedMs !== null && press.askedMs >= 245 && press.firstFrameMs !== null && press.askedMs < press.firstFrameMs
-  test.skip(byNoFrameRule, `this host drew no frame for ${Math.round(press.firstFrameMs ?? 0)} ms after the press, so the microphone was asked for at ${Math.round(press.askedMs ?? 0)} ms by the no-frame rule: nothing to judge`)
+export function expectLookDrawnFirst(press: MicPress): void {
+  expect(press.look, 'the starting ring is what the first frame draws').toMatch(/\bmic-starting\b/)
+  expect(press.look, 'not yet the recording look').not.toMatch(/\bmic-recording\b/)
+  if (press.askedWhenDrawn === 0) {
+    expect(press.askedInFirstFrame, 'the microphone was not asked for before that frame').toBe(0)
+    return
+  }
+  // 5 ms: the engines round the clock the page reads (WebKit to a whole millisecond).
+  expect(press.askedMs, `the microphone was asked for before the press's frame was read as drawn (${Math.round(press.firstFrameMs ?? -1)} ms after the press): only the opener's limit may do that, ${OPENER_LIMIT_MS} ms after the press`)
+    .toBeGreaterThanOrEqual(OPENER_LIMIT_MS - 5)
 }
 
 export const setMicOpen = (page: Page, open: SyntheticMicOptions) =>
@@ -164,12 +185,8 @@ export function registerMicPressScenarios(): void {
 
     await d.mic.click()
     const press = await lastMicPress(page)
-    skipWhenNoFrameCame(press)
-    expect(press.look, 'the starting ring is what the first frame draws').toMatch(/\bmic-starting\b/)
-    expect(press.look, 'not yet the recording look').not.toMatch(/\bmic-recording\b/)
+    expectLookDrawnFirst(press)
     expect(press.title).toBe(STARTING_TITLE)
-    expect(press.askedInFirstFrame, 'the microphone was not asked for before that frame').toBe(0)
-    expect(press.askedWhenDrawn, 'nor before that frame was drawn, and read as drawn').toBe(0)
 
     // Then it is asked for, once, and the take starts.
     await expect.poll(() => micAskedCount(page), { timeout: 15_000 }).toBe(1)
@@ -186,10 +203,7 @@ export function registerMicPressScenarios(): void {
 
     await d.mic.click()
     const press = await lastMicPress(page)
-    skipWhenNoFrameCame(press)
-    expect(press.look).toMatch(/\bmic-starting\b/)
-    expect(press.askedInFirstFrame).toBe(0)
-    expect(press.askedWhenDrawn).toBe(0)
+    expectLookDrawnFirst(press)
     await expect.poll(() => micAskedCount(page), { timeout: 15_000 }).toBe(1)
     // Asked for and not open yet: still the starting look, not idle and not recording.
     await expect(d.mic).toHaveClass(/mic-starting/)
@@ -224,10 +238,7 @@ export function registerMicPressScenarios(): void {
 
     await d.mic.click()
     const press = await lastMicPress(page)
-    skipWhenNoFrameCame(press)
-    expect(press.look).toMatch(/\bmic-starting\b/)
-    expect(press.askedInFirstFrame).toBe(0)
-    expect(press.askedWhenDrawn).toBe(0)
+    expectLookDrawnFirst(press)
     await expect(d.bubble).toContainText('Microphone permission denied', { timeout: 15_000 })
     await expect(d.mic).not.toHaveClass(/mic-starting|mic-recording/)
     expect(await liveMicTracks(page)).toBe(0)
@@ -239,4 +250,39 @@ export function registerMicPressScenarios(): void {
     await expect(d.mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
     await stopTake(d.mic)
   })
+
+  // The budget itself. The stub holds the page's thread while the device opens (inside the call, or
+  // in a task just after it, which is the order the Mac app's log showed): before the fix the first
+  // frame came after the hold, 130 ms and more past the click.
+  const HOLDS: Array<[string, SyntheticMicOptions]> = [
+    ['holds the page 100 ms while it opens', { holdMs: 100 }],
+    ['holds the page 250 ms while it opens', { holdMs: 250 }],
+    ['holds the page 500 ms while it opens', { holdMs: 500 }],
+    ['answers the call and then holds the page 250 ms', { holdMs: 250, holdStartMs: 2 }],
+  ]
+  for (const [how, open] of HOLDS) {
+    test(`a microphone that ${how}: every press draws its first frame inside the click budget`, async ({ page }) => {
+      test.setTimeout(120_000)
+      const d = await openPressComposer(page, open)
+      await expect(d.mic).toHaveAttribute('title', 'Voice input')
+      // From here to the verdict below: the machine's own use over these presses.
+      machineQuiet()
+      const firstFrames: number[] = []
+      for (let n = 0; n < 3; n++) {
+        await d.mic.click()
+        const press = await lastMicPress(page)
+        expectLookDrawnFirst(press)
+        firstFrames.push(Math.round(press.firstFrameMs ?? -1))
+        await expect(d.mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
+        await stopTake(d.mic)
+        await d.textarea.fill('')
+      }
+      const quiet = machineQuiet()
+      const read = `first frames ${JSON.stringify(firstFrames)} ms after the click, budget ${CLIENT_BUDGETS.click} ms, a core to spare: ${quiet}`
+      test.info().annotations.push({ type: 'mic-press-first-frame', description: read })
+      console.log(`[mic-press] ${how}: ${read}`)
+      test.skip(!quiet, `no conclusion: this machine has no core to spare, so the wall clock counts the wait for one (${read})`)
+      expect(Math.max(...firstFrames), read).toBeLessThanOrEqual(CLIENT_BUDGETS.click)
+    })
+  }
 }

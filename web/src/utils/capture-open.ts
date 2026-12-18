@@ -16,75 +16,80 @@
  * 4 of 5 presses read their first frame after the hold).
  *
  * The press's user gesture comes along. WebKit hands the gesture of the task that asked for a frame
- * callback on to that callback, for one second (ScriptedAnimationController::registerCallback; a timer
- * the same, DOMTimer), and a getUserMedia call without one is treated worse: refused without asking
- * once the page was refused before, and asked about again after a quiet spell
- * (UserMediaPermissionRequestManagerProxy getRequestAction and hasGrantedRequest). So getUserMedia is
- * called inside a frame's own callback (or the timer's), where WebKit's source hands the gesture on,
- * never from the task that marks the frame drawn, where it does not. Chromium asks for no gesture here.
+ * callback on to that callback (ScriptedAnimationController::registerCallback), and to a timer the
+ * same way (DOMTimer), until one second after the press (UserGestureIndicator). A getUserMedia call
+ * without it is treated worse: refused without asking once the page was refused before, and asked
+ * about again after a quiet spell (UserMediaPermissionRequestManagerProxy getRequestAction and
+ * hasGrantedRequest). So getUserMedia is called inside a frame's own callback, or inside the timer
+ * below, never from the task that marks the frame drawn, where no gesture is handed on. Chromium
+ * asks for no gesture here.
  *
- * A hidden page draws no frame: it is asked at once. A shown page that draws none is asked after
- * NO_FRAME_MS, and one whose frame is never read as drawn after GIVE_UP_MS. Every caller of
- * getUserMedia goes through here (tests/web/capture-open.test.ts fails on one that does not).
+ * How long it waits. A shown page is asked once its frame is drawn, however late that frame comes: a
+ * press that also starts a heavy redraw gets its look first, like any other. The one limit is
+ * GIVE_UP_MS after the press, counted from the press event's own time and read from the clock: then
+ * the device is asked for, drawn or not. A stuck page must not keep the mic shut, and after WebKit's
+ * second the call would no longer be the press's. A page whose thread is held past that second is
+ * asked without the gesture, and nothing done here can change that. A hidden page draws no frame: it
+ * is asked at once. So is a call that says its look was drawn long ago (it comes after a wait of its
+ * own, with no press in hand: the voice conversation's first open, behind a network call).
+ *
+ * Every caller of getUserMedia goes through here (tests/web/capture-open.test.ts fails on one that
+ * does not).
  */
-import { clientBudgets } from './client-budgets';
+import { clientBudgets, eventStart } from './client-budgets';
 
-/** A shown page that has drawn no frame by then is asked anyway (a window nobody sees draws none). */
-const NO_FRAME_MS = 250;
-/** While a frame is on its way out, the timer looks again this often instead of asking under it. */
-const FRAME_UNDERWAY_MS = 16;
-/** A frame not read as drawn this long after the press: asked anyway. A stuck page must not keep the
- *  mic shut for good, and WebKit hands the press's gesture on for a second. */
-const GIVE_UP_MS = 1000;
+/**
+ * The device is asked for this long after the press at the latest, drawn or not: inside the second
+ * WebKit keeps a press's gesture for, with room for a timer that fires late.
+ */
+export const GIVE_UP_MS = 800;
+
+/** When the device is asked for: after the press's frame is drawn, or at once (its look was drawn long ago). */
+export type CaptureWhen = 'after-frame' | 'already-drawn';
 
 /**
  * `ask` in the first frame callback after the frame about to be drawn has been drawn (see above), or
- * from the timer when no frame comes. Always inside a frame callback or a timer, for the gesture.
+ * from the timer GIVE_UP_MS after the press. Always inside a frame callback or a timer, for the gesture.
  */
 function afterDrawn(ask: () => void): void {
+  const pressedAt = eventStart();
   let done = false;
-  let sawFrame = false;
   let drawn = false;
-  const once = () => { if (!done) { done = true; ask(); } };
+  let giveUp: ReturnType<typeof setTimeout> | undefined;
+  const once = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(giveUp);
+    ask();
+  };
   clientBudgets().afterPaint(() => { drawn = true; });
   const frame = () => {
     if (done) return;
-    sawFrame = true;
     if (drawn) once();
     else requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  // No frame at all: asked. A frame that has started and is not out yet (a slow redraw): after it.
-  let waitedMs = NO_FRAME_MS;
-  const soon = () => {
-    if (done) return;
-    if (sawFrame && !drawn && waitedMs < GIVE_UP_MS) {
-      waitedMs += FRAME_UNDERWAY_MS;
-      setTimeout(soon, FRAME_UNDERWAY_MS);
-    } else once();
-  };
-  setTimeout(soon, NO_FRAME_MS);
+  giveUp = setTimeout(once, Math.max(0, pressedAt + GIVE_UP_MS - performance.now()));
 }
 
 /**
- * Opens what `constraints` ask for, once the frame about to be drawn has been. `wanted` is asked just before
- * the device is: false (the press was taken back meanwhile, its owner is gone) and the device is never
- * opened, and the answer is null.
+ * Opens what `constraints` ask for, once the frame about to be drawn has been. `wanted` is asked just
+ * before the device is: false (the press was taken back meanwhile, its owner is gone) and the device
+ * is never opened, and the answer is null. `when` is 'already-drawn' only for a call with no press in
+ * hand (see above; tests/web/capture-open.test.ts lists who may say so).
  */
-export function openCapture(constraints: MediaStreamConstraints): Promise<MediaStream>;
-export function openCapture(constraints: MediaStreamConstraints, wanted: () => boolean): Promise<MediaStream | null>;
-export function openCapture(constraints: MediaStreamConstraints, wanted?: () => boolean): Promise<MediaStream | null> {
+export function openCapture(constraints: MediaStreamConstraints, wanted: () => boolean, when: CaptureWhen = 'after-frame'): Promise<MediaStream | null> {
   return new Promise((resolve, reject) => {
     const ask = () => {
       try {
-        if (wanted && !wanted()) { resolve(null); return; }
+        if (!wanted()) { resolve(null); return; }
         navigator.mediaDevices.getUserMedia(constraints).then(resolve, reject);
       } catch (err) {
         reject(err);
       }
     };
-    // No frame to wait for (a hidden page, or no page at all): asked at once.
-    const draws = typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && document.visibilityState !== 'hidden';
+    // No frame to wait for (its look is on the screen already, a hidden page, or no page at all): asked at once.
+    const draws = when === 'after-frame' && typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && document.visibilityState !== 'hidden';
     if (draws) afterDrawn(ask);
     else ask();
   });

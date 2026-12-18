@@ -123,10 +123,14 @@ export function useVoiceConversation(
     const ctx = ctxRef.current;
     if (!ctx) return Promise.resolve(null);
     if (micOpeningRef.current) return micOpeningRef.current;
-    const opening: Promise<VoiceMic | null> = VoiceMic.open(ctx).then((mic) => {
+    // Still this conversation, and still listening: asked just before the device is, so a tap that
+    // pauses again before the listening look is drawn opens no microphone at all.
+    const listening = () => genRef.current === gen && stateRef.current?.phase === 'listening';
+    const opening: Promise<VoiceMic | null> = VoiceMic.open(ctx, listening).then((mic) => {
       if (micOpeningRef.current === opening) micOpeningRef.current = null;
+      if (!mic) return null;
       // Closed, or paused again while the browser opened it: the mic stays off.
-      if (genRef.current !== gen || stateRef.current?.phase !== 'listening') { mic.close(); return null; }
+      if (!listening()) { mic.close(); return null; }
       micRef.current = mic;
       return mic;
     }, (err) => {
@@ -259,9 +263,11 @@ export function useVoiceConversation(
         setEngine(next);
         setEngineNote(`Using this device's voice: ${why}`);
       }, status?.byLanguage ?? {});
-      let mic: VoiceMic;
+      let mic: VoiceMic | null;
       try {
-        mic = await VoiceMic.open(ctx);
+        // The opening look was drawn long ago (the warm-up above is a network call) and no press is
+        // in hand any more: asked at once, with no frame to wait for.
+        mic = await VoiceMic.open(ctx, current, 'already-drawn');
       } catch (err) {
         if (!current()) return;
         setMicError(err instanceof Error && err.name === 'NotAllowedError'
@@ -270,7 +276,7 @@ export function useVoiceConversation(
         stop();
         return;
       }
-      if (!current()) { mic.close(); return; }
+      if (!mic || !current()) { mic?.close(); return; }
       speakerRef.current = speaker;
       micRef.current = mic;
       const step = openVoice();

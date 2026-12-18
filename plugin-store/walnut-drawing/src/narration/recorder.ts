@@ -30,8 +30,12 @@ export interface RecorderState {
 export interface RecorderDeps {
   transcribe(wav: Blob, signal: AbortSignal): Promise<{ text: string; recordingId?: string }>
   save(path: string, take: TakeData): Promise<void>
-  /** The audio input: samples arrive through `onSamples` at `sampleRate`; the answer stops it. */
-  openMic(onSamples: (samples: Float32Array, sampleRate: number) => void): Promise<() => void>
+  /**
+   * The audio input: samples arrive through `onSamples` at `sampleRate`; the answer stops it.
+   * `wanted` is asked just before the microphone is: false (the take was stopped meanwhile) and
+   * none is opened, and the answer is null.
+   */
+  openMic(onSamples: (samples: Float32Array, sampleRate: number) => void, wanted: () => boolean): Promise<(() => void) | null>
   now(): number
   warn(message: string, data?: Record<string, unknown>): void
 }
@@ -128,9 +132,9 @@ export class NarrationRecorder {
         if (keepFrom > 0) this.anchors.splice(0, keepFrom)
         this.samplesIn += pcm.length
         segmenter.push(pcm)
-      })
-      // Stopped (or started again) while the microphone was opening.
-      if (this.take !== take || take.ended) { close(); return }
+      }, () => this.take === take && !take.ended)
+      // Stopped (or started again) before the microphone was asked for (none was opened), or while it was opening.
+      if (!close || this.take !== take || take.ended) { close?.(); return }
       this.closeMic = close
     } catch (err) {
       // Only this start's failure: a stop or a newer start since then is left as it is.
@@ -295,25 +299,43 @@ export class NarrationRecorder {
 }
 
 /**
+ * The microphone is asked for this long after the press at the latest, drawn or not. The page's own
+ * opener has the same number (web/src/utils/capture-open.ts GIVE_UP_MS), and
+ * tests/web/capture-open.test.ts holds the two equal.
+ */
+export const MIC_GIVE_UP_MS = 800
+
+/**
  * `fn` in the first frame callback after the frame about to be drawn has been drawn (a frame, then
- * a task); from a timer when no frame comes for 250 ms; at once on a hidden page, which draws none.
+ * a task), however late that frame comes; from a timer MIC_GIVE_UP_MS after the press when it is
+ * still not drawn; at once on a hidden page, which draws none.
  * The Mac app draws no frame while it opens a microphone (2026-12-17: a dictation start of the
  * page missed its first frame that way), so the "Starting…" the press asked for is drawn before the
  * microphone is asked for. `fn` runs inside a frame callback or a timer, never in the task: WebKit
- * hands the press's user gesture on to those. The page's own opener is
- * web/src/utils/capture-open.ts, which a plugin cannot import; tests/web/capture-open.test.ts holds
- * both to the same order.
+ * hands the press's user gesture on to those, for one second after the press. The page's own opener
+ * is web/src/utils/capture-open.ts, which a plugin cannot import; tests/web/capture-open.test.ts
+ * runs the same cases against both.
  */
 function afterDrawn(fn: () => void): void {
   if (typeof requestAnimationFrame !== 'function' || typeof document === 'undefined' || document.visibilityState === 'hidden') { fn(); return }
+  // The press event's own time when one is being handled (it may have waited for the page), else now.
+  const now = performance.now()
+  const stamp = (globalThis as { event?: Event }).event?.timeStamp
+  const pressedAt = typeof stamp === 'number' && stamp > 0 && stamp <= now && now - stamp < 10_000 ? stamp : now
   let done = false
-  let sawFrame = false
+  let posted = false
   let drawn = false
-  const once = () => { if (!done) { done = true; fn() } }
+  let giveUp: ReturnType<typeof setTimeout> | undefined
+  const once = () => {
+    if (done) return
+    done = true
+    clearTimeout(giveUp)
+    fn()
+  }
   const frame = () => {
     if (done) return
-    if (!sawFrame) {
-      sawFrame = true
+    if (!posted) {
+      posted = true
       // A task posted from a frame's callback runs once that frame is drawn.
       if (typeof MessageChannel === 'undefined') setTimeout(() => { drawn = true }, 0)
       else {
@@ -326,51 +348,54 @@ function afterDrawn(fn: () => void): void {
     else requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
-  // No frame at all: asked. A frame that has started and is not drawn yet (a slow redraw): after it,
-  // and a second after the press whatever happened (a stuck page must not keep the mic shut for good).
-  let waitedMs = 250
-  const soon = () => {
-    if (done) return
-    if (sawFrame && !drawn && waitedMs < 1000) { waitedMs += 16; setTimeout(soon, 16) }
-    else once()
-  }
-  setTimeout(soon, 250)
+  giveUp = setTimeout(once, Math.max(0, pressedAt + MIC_GIVE_UP_MS - now))
 }
 
-/** The real microphone through a silent Web Audio graph, asked for once the press's look is drawn. */
-export async function openBrowserMic(onSamples: (samples: Float32Array, sampleRate: number) => void): Promise<() => void> {
+/**
+ * The real microphone through a silent Web Audio graph, asked for once the press's look is drawn.
+ * Null when `wanted()` says no by then (the take was stopped): no microphone was opened.
+ */
+export async function openBrowserMic(onSamples: (samples: Float32Array, sampleRate: number) => void, wanted: () => boolean): Promise<(() => void) | null> {
   // As Walnut's own dictation asks (web/src/utils/mic-constraints.ts): no echo cancellation, which in
   // WebKit routes the mic through a voice unit that fails with Bluetooth headphones; nothing plays back.
-  const stream = await new Promise<MediaStream>((resolve, reject) => {
+  const stream = await new Promise<MediaStream | null>((resolve, reject) => {
     afterDrawn(() => {
       try {
+        if (!wanted()) { resolve(null); return }
         navigator.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: 1 }, echoCancellation: false } }).then(resolve, reject)
       } catch (err) {
         reject(err)
       }
     })
   })
-  const Ctx = globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-  if (!Ctx) {
+  if (!stream) return null
+  let ctx: AudioContext | null = null
+  try {
+    const Ctx = globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctx) throw new Error('this browser has no Web Audio')
+    const audio = new Ctx()
+    ctx = audio
+    const source = audio.createMediaStreamSource(stream)
+    // A ScriptProcessor runs everywhere (WebKit too); it must reach the destination to run, so it
+    // goes through a gain of 0: silence, never the microphone played back.
+    const proc = audio.createScriptProcessor(4096, 1, 1)
+    const mute = audio.createGain()
+    mute.gain.value = 0
+    proc.onaudioprocess = (e) => onSamples(e.inputBuffer.getChannelData(0).slice(), audio.sampleRate)
+    source.connect(proc)
+    proc.connect(mute)
+    mute.connect(audio.destination)
+    if (audio.state === 'suspended') await audio.resume().catch(() => {})
+    return () => {
+      proc.onaudioprocess = null
+      try { source.disconnect(); proc.disconnect(); mute.disconnect() } catch { /* gone */ }
+      for (const t of stream.getTracks()) t.stop()
+      void audio.close().catch(() => {})
+    }
+  } catch (err) {
+    // A step after the open failed: the microphone it gave goes off with it.
     for (const t of stream.getTracks()) t.stop()
-    throw new Error('this browser has no Web Audio')
-  }
-  const ctx = new Ctx()
-  const source = ctx.createMediaStreamSource(stream)
-  // A ScriptProcessor runs everywhere (WebKit too); it must reach the destination to run, so it
-  // goes through a gain of 0: silence, never the microphone played back.
-  const proc = ctx.createScriptProcessor(4096, 1, 1)
-  const mute = ctx.createGain()
-  mute.gain.value = 0
-  proc.onaudioprocess = (e) => onSamples(e.inputBuffer.getChannelData(0).slice(), ctx.sampleRate)
-  source.connect(proc)
-  proc.connect(mute)
-  mute.connect(ctx.destination)
-  if (ctx.state === 'suspended') await ctx.resume().catch(() => {})
-  return () => {
-    proc.onaudioprocess = null
-    try { source.disconnect(); proc.disconnect(); mute.disconnect() } catch { /* gone */ }
-    for (const t of stream.getTracks()) t.stop()
-    void ctx.close().catch(() => {})
+    void ctx?.close().catch(() => {})
+    throw err
   }
 }

@@ -12,16 +12,30 @@
  * The class: a press whose first frame waits behind a device that may be slow to open. Its members
  * are found in the source (capture-open-scan.ts): a NEW call of getUserMedia or getDisplayMedia
  * outside the one module fails here, and so does one in a press's own task inside it. The store's
- * plugins are read too: each asks from one listed file, held to the same order.
+ * plugins are read too: each asks from one listed file, and every case of the order below runs
+ * against the page's opener and against each plugin's (OPENERS), so the copies cannot drift apart.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CAPTURE_OPEN_MODULE, captureCalls, captureCallsIn, captureOpeners, pluginCaptureCalls } from './capture-open-scan'
+import {
+  ASKED_AT_ONCE, CAPTURE_OPEN_MODULE, askedAtOnceFiles, captureCalls, captureCallsIn, captureOpeners, pluginCaptureCalls, saysAskedAtOnce,
+} from './capture-open-scan'
+
+const holds = { live: 0 }
+vi.mock('@/api/media-hold', () => ({
+  acquireMediaHold: () => {
+    let released = false
+    holds.live++
+    return { release() { if (!released) { released = true; holds.live-- } } }
+  },
+}))
 
 /**
  * A plugin of the store runs in the page and cannot import the page's opener, so the one file of a
  * plugin that asks the browser for a device is listed here, and its order is tested below. A new
  * one: wait for the frame the same way (see the Drawing plugin's openBrowserMic), list it, and
- * give it the same test.
+ * add it to OPENERS.
  */
 const PLUGIN_OPENERS = ['plugin-store/walnut-drawing/src/narration/recorder.ts']
 
@@ -37,14 +51,32 @@ class FakeChannel {
 }
 /** A frame, and the task after it: the frame is drawn, and read as drawn. */
 const drawn = () => { drawFrame(); runTasks() }
-/** What ran, in order: the device being asked for, and the frames and tasks around it. */
+/** Where each ask came from, in order, beside the test's own marks. */
 let order: string[] = []
+/** What each ask asked for. */
+let askedFor: unknown[] = []
 let visibility: 'visible' | 'hidden' = 'visible'
-type Answer = { stream?: object; error?: unknown; throws?: unknown }
+class FakeTrack {
+  readyState: 'live' | 'ended' = 'live'
+  stop() { this.readyState = 'ended' }
+  addEventListener() {}
+}
+class FakeStream {
+  readonly track = new FakeTrack()
+  getTracks() { return [this.track] }
+  getAudioTracks() { return [this.track] }
+}
+type Answer = { stream?: FakeStream; error?: unknown; throws?: unknown }
 let answer: Answer = {}
 /** A frame's callbacks are running, and this one was asked for from a frame's callbacks (the gesture's way through WebKit). */
 let inFrame = false
 let inFrameAskedFromFrame = false
+/** A timer's callback is running (WebKit hands the gesture on to a timer too). */
+let inTimer = false
+const IN_NEXT_FRAME = 'asked in the next frame\'s callbacks'
+const IN_TIMER = 'asked in a timer'
+/** In the caller's own task: only a hidden page, or a call that says its look was drawn long ago. */
+const AT_ONCE = 'asked at once'
 
 beforeEach(() => {
   // A fresh copy of the page's code for every test: its one task queue starts empty.
@@ -52,11 +84,20 @@ beforeEach(() => {
   frames = []
   tasks = []
   order = []
+  askedFor = []
+  holds.live = 0
   visibility = 'visible'
-  answer = { stream: { id: 'stream' } }
+  answer = { stream: new FakeStream() }
   inFrame = false
   inFrameAskedFromFrame = false
-  vi.useFakeTimers()
+  inTimer = false
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+  const setFakeTimeout = globalThis.setTimeout
+  vi.stubGlobal('setTimeout', (cb: () => void, ms?: number) => setFakeTimeout(() => {
+    const was = inTimer
+    inTimer = true
+    try { cb() } finally { inTimer = was }
+  }, ms))
   // A frame callback remembers where it was asked for, as WebKit keeps the gesture of the task that asked for it.
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
     const askedFromFrame = inFrame
@@ -73,7 +114,8 @@ beforeEach(() => {
   vi.stubGlobal('navigator', {
     mediaDevices: {
       getUserMedia: (constraints: unknown) => {
-        order.push(`asked ${JSON.stringify(constraints)}${inFrame && inFrameAskedFromFrame ? ' in the next frame\'s callbacks' : inFrame ? ' in the first frame\'s callbacks' : ''}`)
+        askedFor.push(constraints)
+        order.push(inFrame && inFrameAskedFromFrame ? IN_NEXT_FRAME : inFrame ? 'asked in the first frame\'s callbacks' : inTimer ? IN_TIMER : AT_ONCE)
         if (answer.throws) throw answer.throws
         return answer.error ? Promise.reject(answer.error) : Promise.resolve(answer.stream)
       },
@@ -82,14 +124,41 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
-const load = async () => (await import('../../web/src/utils/capture-open')).openCapture
 const AUDIO = { audio: true }
-const ASKED = 'asked {"audio":true}'
+const loadPage = () => import('../../web/src/utils/capture-open')
+const loadDrawing = () => import('../../plugin-store/walnut-drawing/src/narration/recorder')
 
-describe('a device is asked for after the press has drawn', () => {
+/**
+ * Every opener of the class, behind one face: `open(wanted)` asks for the device the way a press
+ * does, and `limit` is how long after the press it asks at the latest. The cases below run against
+ * each, so a copy that waits another way fails here.
+ */
+interface Opener {
+  name: string
+  load: () => Promise<{ open: (wanted?: () => boolean) => Promise<unknown>; limit: number }>
+}
+const OPENERS: Opener[] = [
+  {
+    name: 'the page\'s opener (openCapture)',
+    load: async () => {
+      const { openCapture, GIVE_UP_MS } = await loadPage()
+      return { open: (wanted = () => true) => openCapture(AUDIO, wanted), limit: GIVE_UP_MS }
+    },
+  },
+  {
+    name: 'the Drawing plugin\'s opener (openBrowserMic)',
+    load: async () => {
+      const { openBrowserMic, MIC_GIVE_UP_MS } = await loadDrawing()
+      // Its answer here is a stream with no Web Audio behind it: the opener fails after it asked, which these cases do not look at.
+      return { open: (wanted = () => true) => { const opened = openBrowserMic(() => {}, wanted); opened.catch(() => {}); return opened }, limit: MIC_GIVE_UP_MS }
+    },
+  },
+]
+
+describe.each(OPENERS)('$name asks for the device after the press has drawn', (opener) => {
   it('asks in the frame after the press\'s frame is drawn: not in the press\'s task, not in that frame, not in the task after it', async () => {
-    const openCapture = await load()
-    const opened = openCapture(AUDIO)
+    const { open } = await opener.load()
+    void open()
     order.push('press handled')
     await Promise.resolve()
     expect(order, 'nothing is asked for in the press\'s task').toEqual(['press handled'])
@@ -105,15 +174,18 @@ describe('a device is asked for after the press has drawn', () => {
     // Inside the next frame's own callback, not in the task: WebKit hands a press's gesture on to a
     // frame callback (and a timer), not to a message task.
     drawFrame()
-    expect(order.slice(3)).toEqual([`${ASKED} in the next frame's callbacks`])
-    await expect(opened).resolves.toEqual({ id: 'stream' })
+    expect(order.slice(3)).toEqual([IN_NEXT_FRAME])
+    expect(vi.getTimerCount(), 'and the timer of the limit is gone').toBe(0)
+    drawn(); drawFrame()
+    vi.advanceTimersByTime(5_000)
+    expect(order.slice(3), 'later frames and the clock ask no second time').toEqual([IN_NEXT_FRAME])
   })
 
   it('a frame that starts before the task after the first has run does not ask: the one after does', async () => {
     // Chromium does this (2026-12-17, a test host: a stub microphone that held the page 250 ms was asked
     // for in the second frame, and 4 of 5 presses read their first frame only after the hold).
-    const openCapture = await load()
-    void openCapture(AUDIO)
+    const { open } = await opener.load()
+    void open()
     drawFrame()
     drawFrame()
     drawFrame()
@@ -121,82 +193,116 @@ describe('a device is asked for after the press has drawn', () => {
     runTasks()
     expect(order, 'and the task itself does not ask: it carries no gesture').toEqual([])
     drawFrame()
-    expect(order).toEqual([`${ASKED} in the next frame's callbacks`])
+    expect(order).toEqual([IN_NEXT_FRAME])
   })
 
-  it('asks after 250 ms when the shown page draws no frame', async () => {
-    const openCapture = await load()
-    const opened = openCapture(AUDIO)
-    vi.advanceTimersByTime(249)
-    expect(order).toEqual([])
-    vi.advanceTimersByTime(1)
-    expect(order).toEqual([ASKED])
-    // Frames that come late ask no second time.
-    drawFrame()
-    drawFrame()
-    vi.advanceTimersByTime(300)
-    expect(order).toHaveLength(1)
-    await expect(opened).resolves.toEqual({ id: 'stream' })
-  })
-
-  it('asks after 250 ms when one frame was drawn and the next does not come', async () => {
-    const openCapture = await load()
-    void openCapture(AUDIO)
+  it('a first frame that comes late is still drawn first: nothing is asked for while the page has drawn no frame', async () => {
+    // A press that starts a heavy redraw: the frame comes 700 ms later. The device is not asked for
+    // under it (in the Mac app the stall would then start before the look was ever drawn).
+    const { open, limit } = await opener.load()
+    expect(limit).toBeGreaterThan(700)
+    void open()
+    for (const ms of [250, 250, 200]) {
+      vi.advanceTimersByTime(ms)
+      expect(order, 'no frame yet: not asked').toEqual([])
+    }
     drawn()
-    vi.advanceTimersByTime(249)
+    expect(order, 'drawn, and not asked for from the task').toEqual([])
+    drawFrame()
+    expect(order).toEqual([IN_NEXT_FRAME])
+  })
+
+  it('slow frames: once the first is drawn and the next does not come, asked at the limit by the clock', async () => {
+    const { open, limit } = await opener.load()
+    void open()
+    vi.advanceTimersByTime(500)
+    drawn()
+    vi.advanceTimersByTime(limit - 500 - 1)
+    expect(order, `nothing asked ${limit - 1} ms after the press`).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(order, `asked ${limit} ms after the press, inside a timer`).toEqual([IN_TIMER])
+    drawFrame(); drawn()
+    vi.advanceTimersByTime(5_000)
+    expect(order, 'frames that come after ask no second time').toHaveLength(1)
+  })
+
+  it('the limit counts from the press event\'s own time, not from the call', async () => {
+    const { open, limit } = await opener.load()
+    vi.advanceTimersByTime(1_000)
+    // The press waited 300 ms for the page before its handler ran.
+    vi.stubGlobal('event', { timeStamp: performance.now() - 300 })
+    void open()
+    vi.stubGlobal('event', undefined)
+    vi.advanceTimersByTime(limit - 300 - 1)
     expect(order).toEqual([])
     vi.advanceTimersByTime(1)
-    expect(order).toEqual([ASKED])
+    expect(order).toEqual([IN_TIMER])
   })
 
-  it('does not ask under a frame that is still on its way out: the timer waits until it is drawn', async () => {
-    const openCapture = await load()
-    void openCapture(AUDIO)
-    // The frame has started (a slow redraw) and is not read as drawn when the 250 ms are over.
-    drawFrame()
-    vi.advanceTimersByTime(400)
+  it('a press that waited past the limit for the page is asked for in the next timer, never in its own task', async () => {
+    const { open, limit } = await opener.load()
+    vi.advanceTimersByTime(5_000)
+    vi.stubGlobal('event', { timeStamp: performance.now() - limit - 400 })
+    void open()
+    vi.stubGlobal('event', undefined)
     expect(order).toEqual([])
-    runTasks()
-    vi.advanceTimersByTime(16)
-    expect(order).toEqual([ASKED])
+    vi.advanceTimersByTime(0)
+    expect(order).toEqual([IN_TIMER])
   })
 
-  it('asks a second after the press even when its frame is never read as drawn: the mic does not stay shut for good', async () => {
-    const openCapture = await load()
-    const opened = openCapture(AUDIO)
+  it('a frame that is never read as drawn, or a shown page that draws none: asked at the limit, the mic does not stay shut for good', async () => {
+    const { open, limit } = await opener.load()
+    void open()
     drawFrame()
-    vi.advanceTimersByTime(900)
+    drawFrame()
+    vi.advanceTimersByTime(limit - 1)
     expect(order).toEqual([])
-    vi.advanceTimersByTime(200)
-    expect(order).toEqual([ASKED])
-    await expect(opened).resolves.toEqual({ id: 'stream' })
+    vi.advanceTimersByTime(1)
+    expect(order).toEqual([IN_TIMER])
+
+    void open()
+    vi.advanceTimersByTime(limit - 1)
+    expect(order).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    expect(order).toEqual([IN_TIMER, IN_TIMER])
+  })
+
+  it('the limit is inside the second WebKit keeps a press\'s gesture for, with room for a timer that fires late', async () => {
+    const { limit } = await opener.load()
+    expect(limit).toBeLessThanOrEqual(900)
   })
 
   it('asks at once on a hidden page, which draws no frame', async () => {
     visibility = 'hidden'
-    const openCapture = await load()
-    const opened = openCapture(AUDIO)
-    expect(order).toEqual([ASKED])
-    await expect(opened).resolves.toEqual({ id: 'stream' })
+    const { open } = await opener.load()
+    void open()
+    expect(order).toEqual([AT_ONCE])
+    expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('never opens a device nobody wants any more: the answer is null', async () => {
-    const openCapture = await load()
+  it('never opens a device nobody wants any more: the answer is null, by the frame and at the limit', async () => {
+    const { open, limit } = await opener.load()
     let wanted = true
-    const opened = openCapture(AUDIO, () => wanted)
+    const byFrame = open(() => wanted)
     // The press is taken back before its frame is drawn.
     wanted = false
     drawn()
     drawFrame()
-    vi.advanceTimersByTime(300)
-    await expect(opened).resolves.toBeNull()
+    vi.advanceTimersByTime(5_000)
+    await expect(byFrame).resolves.toBeNull()
+
+    wanted = true
+    const atLimit = open(() => wanted)
+    wanted = false
+    vi.advanceTimersByTime(limit)
+    await expect(atLimit).resolves.toBeNull()
     expect(order, 'the device was never asked for').toEqual([])
   })
 
   it('asks `wanted` only at the moment it would open the device', async () => {
-    const openCapture = await load()
+    const { open } = await opener.load()
     const wanted = vi.fn(() => true)
-    void openCapture(AUDIO, wanted)
+    void open(wanted)
     expect(wanted).not.toHaveBeenCalled()
     drawn()
     expect(wanted).not.toHaveBeenCalled()
@@ -206,35 +312,155 @@ describe('a device is asked for after the press has drawn', () => {
   })
 
   it('passes on a refusal, and a call that throws, as a rejection', async () => {
-    const openCapture = await load()
+    const { open } = await opener.load()
     answer = { error: new DOMException('denied', 'NotAllowedError') }
-    const refused = openCapture(AUDIO)
+    const refused = open()
     drawn(); drawFrame()
     await expect(refused).rejects.toMatchObject({ name: 'NotAllowedError' })
 
     answer = { throws: new TypeError('no constraints') }
-    const threw = openCapture(AUDIO)
+    const threw = open()
     drawn(); drawFrame()
     await expect(threw).rejects.toBeInstanceOf(TypeError)
   })
 })
 
+describe('the page\'s opener', () => {
+  it('the browser specs judge the limit by the same number', async () => {
+    const { GIVE_UP_MS } = await loadPage()
+    const helper = fs.readFileSync(path.resolve(__dirname, '../e2e/browser/mic-press-first-frame-helpers.ts'), 'utf8')
+    expect(helper).toMatch(new RegExp(`export const OPENER_LIMIT_MS = ${GIVE_UP_MS}\\n`))
+  })
+
+  it('answers with the stream the browser gave', async () => {
+    const { openCapture } = await loadPage()
+    const opened = openCapture(AUDIO, () => true)
+    drawn(); drawFrame()
+    await expect(opened).resolves.toBe(answer.stream)
+    expect(askedFor).toEqual([AUDIO])
+  })
+
+  it('asks at once for a call that says its look was drawn long ago, and still not for one nobody wants', async () => {
+    const { openCapture } = await loadPage()
+    const opened = openCapture(AUDIO, () => true, 'already-drawn')
+    expect(order, 'no frame to wait for').toEqual([AT_ONCE])
+    expect(vi.getTimerCount()).toBe(0)
+    await expect(opened).resolves.toBe(answer.stream)
+
+    await expect(openCapture(AUDIO, () => false, 'already-drawn')).resolves.toBeNull()
+    expect(order).toHaveLength(1)
+  })
+})
+
+describe('the voice conversation\'s microphone (VoiceMic.open)', () => {
+  const ctx = (over: Record<string, unknown> = {}) => ({
+    createMediaStreamSource: () => ({ connect: () => {}, disconnect: () => {} }),
+    createAnalyser: () => ({ fftSize: 0, connect: () => {}, disconnect: () => {} }),
+    ...over,
+  }) as unknown as AudioContext
+  const load = async () => (await import('../../web/src/voice/voice-mic')).VoiceMic
+
+  it('opens after the frame, holds the music off meanwhile, and gives both back when it closes', async () => {
+    const VoiceMic = await load()
+    const opening = VoiceMic.open(ctx(), () => true)
+    expect(holds.live, 'the music is off before the first words').toBe(1)
+    expect(order).toEqual([])
+    drawn(); drawFrame()
+    const mic = await opening
+    expect(order).toEqual([IN_NEXT_FRAME])
+    expect(answer.stream!.track.readyState).toBe('live')
+    mic!.close()
+    expect(answer.stream!.track.readyState).toBe('ended')
+    expect(holds.live).toBe(0)
+  })
+
+  it('a pause before the listening look is drawn opens no microphone, and the music comes back', async () => {
+    const VoiceMic = await load()
+    let listening = true
+    const opening = VoiceMic.open(ctx(), () => listening)
+    listening = false
+    drawn(); drawFrame()
+    await expect(opening).resolves.toBeNull()
+    expect(order, 'the microphone was never asked for').toEqual([])
+    expect(holds.live).toBe(0)
+  })
+
+  it('a step that fails after the microphone opened turns it off again', async () => {
+    const VoiceMic = await load()
+    const opening = VoiceMic.open(ctx({ createMediaStreamSource: () => { throw new Error('the context is closed') } }), () => true)
+    drawn(); drawFrame()
+    await expect(opening).rejects.toThrow('the context is closed')
+    expect(answer.stream!.track.readyState, 'no microphone is left on with no owner').toBe('ended')
+    expect(holds.live).toBe(0)
+  })
+})
+
 describe('every capture the page opens goes through openCapture', () => {
   const calls = captureCalls()
+  const said = (found: ReturnType<typeof captureCallsIn>) => found.map((c) => `${c.fn} ${c.how} ${c.firstArg} :${c.line}`)
 
   it('the scan finds calls, not mentions', () => {
     const found = captureCallsIn('x.ts', [
+      'import { openCapture } from \'@/utils/capture-open\'',
       'const can = !!navigator.mediaDevices?.getUserMedia',
       '// getUserMedia({ audio: true }) in a comment',
       'const s = await navigator.mediaDevices.getUserMedia({ audio: true })',
       'void navigator.mediaDevices["getDisplayMedia"]({ video: true })',
       'openCapture(cameraVideoConstraints(facing), () => !cancelled)',
+      'if (typeof navigator.mediaDevices.getUserMedia === \'function\' && \'getUserMedia\' in navigator.mediaDevices) ok()',
+      'const there = md && md.getUserMedia ? 1 : 0',
+      'const opened = await md.getUserMedia?.({ video: true })',
     ].join('\n'))
-    expect(found.map((c) => `${c.fn} ${c.firstArg} :${c.line}`)).toEqual([
-      'getUserMedia { audio: true } :3',
-      'getDisplayMedia { video: true } :4',
-      'openCapture cameraVideoConstraints(facing) :5',
+    expect(said(found)).toEqual([
+      'getUserMedia call { audio: true } :4',
+      'getDisplayMedia call { video: true } :5',
+      'openCapture call cameraVideoConstraints(facing) :6',
+      'getUserMedia call { video: true } :9',
     ])
+  })
+
+  it('reads every kind of source a page can ship, not only TypeScript', () => {
+    for (const file of ['x.js', 'x.jsx', 'x.mjs', 'x.tsx']) {
+      expect(said(captureCallsIn(file, 'navigator.mediaDevices.getUserMedia({ audio: true })')), file).toEqual(['getUserMedia call { audio: true } :1'])
+    }
+  })
+
+  it('knows the opener by its module, under whatever name it is imported', () => {
+    expect(said(captureCallsIn('x.ts', [
+      'import { openCapture as openMic } from \'@/utils/capture-open\'',
+      'const stream = await openMic({ audio: true })',
+    ].join('\n')))).toEqual(['openCapture call { audio: true } :2'])
+    expect(said(captureCallsIn('x.ts', [
+      'import * as capture from \'../utils/capture-open.js\'',
+      'const a = await capture.openCapture({ audio: true })',
+      'const b = await capture[\'openCapture\']({ video: true })',
+    ].join('\n')))).toEqual(['openCapture call { audio: true } :2', 'openCapture call { video: true } :3'])
+    // Another function that happens to have the name is not the opener.
+    expect(captureCallsIn('x.ts', 'import { openCapture } from \'./somewhere-else\'\nopenCapture({ audio: true })')).toEqual([])
+    // An import of types alone opens nothing.
+    expect(captureCallsIn('x.ts', 'import type { openCapture } from \'@/utils/capture-open\'')).toEqual([])
+  })
+
+  it.each([
+    ['the opener kept in a variable', 'import { openCapture } from \'@/utils/capture-open\'\nconst open = openCapture\nopen({ audio: true })', 'openCapture'],
+    ['the opener passed on', 'import { openCapture as o } from \'@/utils/capture-open\'\nstart(o)', 'openCapture'],
+    ['the opener exported again from the importing file', 'import { openCapture } from \'@/utils/capture-open\'\nexport { openCapture as openMic }', 'openCapture'],
+    ['a re-export under another name', 'export { openCapture as openMic } from \'@/utils/capture-open\'', 'openCapture'],
+    ['a re-export of the whole module', 'export * from \'./capture-open\'', 'openCapture'],
+    ['a dynamic import', 'const m = await import(\'@/utils/capture-open\')\nconst f = m.openCapture\nf({ audio: true })', 'openCapture'],
+    ['a require', 'const { openCapture } = require(\'../utils/capture-open\')', 'openCapture'],
+    ['the module handed on as a whole', 'import * as capture from \'@/utils/capture-open\'\nuse(capture)', 'openCapture'],
+    ['a namespace member kept in a variable', 'import * as capture from \'@/utils/capture-open\'\nconst f = capture.openCapture', 'openCapture'],
+    ['getUserMedia through .call', 'navigator.mediaDevices.getUserMedia.call(navigator.mediaDevices, { audio: true })', 'getUserMedia'],
+    ['getUserMedia through .apply', 'md.getUserMedia.apply(md, [{ audio: true }])', 'getUserMedia'],
+    ['getUserMedia bound', 'const open = md.getUserMedia.bind(md)', 'getUserMedia'],
+    ['getUserMedia through Reflect', 'Reflect.apply(md.getUserMedia, md, [{ audio: true }])', 'getUserMedia'],
+    ['getUserMedia destructured', 'const { getUserMedia } = navigator.mediaDevices', 'getUserMedia'],
+    ['getUserMedia kept in a variable', 'const open = md.getUserMedia || legacy', 'getUserMedia'],
+    ['getDisplayMedia kept in a variable', 'const share = navigator.mediaDevices[\'getDisplayMedia\']', 'getDisplayMedia'],
+  ])('reports %s as a use it cannot read', (_what, source, fn) => {
+    const found = captureCallsIn('x.ts', source)
+    expect(found.filter((c) => c.how === 'indirect').map((c) => c.fn), said(found).join('; ')).toContain(fn)
   })
 
   it('finds the known openers (the scan itself works)', () => {
@@ -247,13 +473,30 @@ describe('every capture the page opens goes through openCapture', () => {
   })
 
   it('only capture-open.ts asks the browser for a device', () => {
-    const direct = calls.filter((c) => c.fn !== 'openCapture' && c.file !== CAPTURE_OPEN_MODULE).map((c) => `${c.file}:${c.line} ${c.fn}(`)
+    const direct = calls.filter((c) => c.fn !== 'openCapture' && c.file !== CAPTURE_OPEN_MODULE).map((c) => `${c.file}:${c.line} ${c.fn}`)
     expect(direct, 'open it with openCapture (web/src/utils/capture-open.ts): a device asked for in a press\'s own task holds that press\'s first frame in the Mac app').toEqual([])
+  })
+
+  it('every opener is a plain call: nothing kept, passed on, re-exported or imported at run time', () => {
+    const hidden = [...calls, ...pluginCaptureCalls()].filter((c) => c.how === 'indirect').map((c) => `${c.file}:${c.line} ${c.fn}: ${c.note}`)
+    expect(hidden, 'write it as openCapture(constraints, wanted) where the device is opened, so the ratchets can read what it opens, who ends it and whether the music is held off').toEqual([])
+  })
+
+  it('every opener says whether its press still stands: a press taken back opens no device', () => {
+    expect(captureCallsIn('x.ts', 'import { openCapture } from \'@/utils/capture-open\'\nopenCapture({ audio: true })').map((c) => c.argCount)).toEqual([1])
+    const bare = calls.filter((c) => c.fn === 'openCapture' && c.how === 'call' && c.argCount < 2).map((c) => `${c.file}:${c.line}`)
+    expect(bare, 'pass `wanted` as the second argument: it is asked just before the device is').toEqual([])
+  })
+
+  it('only the voice conversation\'s first open asks at once, with no frame to wait for', () => {
+    expect(saysAskedAtOnce('x.ts', `VoiceMic.open(ctx, current, '${ASKED_AT_ONCE}')`)).toBe(true)
+    expect(saysAskedAtOnce('x.ts', `type When = 'after-frame' | '${ASKED_AT_ONCE}' // '${ASKED_AT_ONCE}'`), 'a type and a comment say nothing').toBe(false)
+    expect(askedAtOnceFiles(), 'a press draws its look before the device is asked for (capture-open.ts). Only a call with no press in hand, long after its look was drawn, may ask at once: say why in a comment there, and list the file here').toEqual(['web/src/hooks/useVoiceConversation.ts'])
   })
 
   it('capture-open.ts asks once, for what it was given', () => {
     const own = calls.filter((c) => c.file === CAPTURE_OPEN_MODULE)
-    expect(own.map((c) => `${c.fn} ${c.firstArg}`)).toEqual(['getUserMedia constraints'])
+    expect(own.map((c) => `${c.fn} ${c.how} ${c.firstArg}`)).toEqual(['getUserMedia call constraints'])
   })
 })
 
@@ -262,53 +505,39 @@ describe('a plugin of the store opens a device after the press has drawn, too', 
 
   it('only the listed file of a plugin asks the browser for a device', () => {
     const files = [...new Set(calls.filter((c) => c.fn !== 'openCapture').map((c) => c.file))].sort()
-    expect(files, 'a plugin\'s press draws first as well: ask in the frame after the one that draws its look, then list the file here with a test of that order').toEqual(PLUGIN_OPENERS)
+    expect(files, 'a plugin\'s press draws first as well: ask in the frame after the one that draws its look, then list the file here and add its opener to OPENERS').toEqual(PLUGIN_OPENERS)
   })
 
-  it('the Drawing plugin asks for its microphone in the frame after the one that draws "Starting…"', async () => {
-    const { openBrowserMic } = await import('../../plugin-store/walnut-drawing/src/narration/recorder')
-    // The answer is a stream with no Web Audio behind it: the opener then fails, after it asked.
-    answer = { stream: { getTracks: () => [] } }
-    const opened = openBrowserMic(() => {})
-    opened.catch(() => {})
-    order.push('press handled')
-    await Promise.resolve()
-    drawFrame()
-    // A second frame before the first is read as drawn asks nothing either.
-    drawFrame()
-    order.push('frame 1 drawn')
-    runTasks()
-    vi.advanceTimersByTime(0)
-    await Promise.resolve()
-    expect(order, 'not in the press\'s task, not in the frame that draws its look, not in the task after it').toEqual(['press handled', 'frame 1 drawn'])
-    drawFrame()
-    expect(order).toHaveLength(3)
-    expect(order[2]).toMatch(/^asked \{"audio":\{.*"echoCancellation":false.*\}\} in the next frame's callbacks$/)
-    await expect(opened).rejects.toThrow('no Web Audio')
+  it('every listed plugin file has its opener among the ones the order is tested against', () => {
+    expect(OPENERS.length - 1, 'one opener of OPENERS for each file of PLUGIN_OPENERS').toBe(PLUGIN_OPENERS.length)
   })
 
-  it('the Drawing plugin asks after 250 ms when no frame comes, at once on a hidden page, and a second after the press at the latest', async () => {
-    const { openBrowserMic } = await import('../../plugin-store/walnut-drawing/src/narration/recorder')
-    answer = { stream: { getTracks: () => [] } }
-    openBrowserMic(() => {}).catch(() => {})
-    vi.advanceTimersByTime(249)
-    expect(order).toEqual([])
-    vi.advanceTimersByTime(1)
-    expect(order).toHaveLength(1)
+  it('the Drawing plugin\'s limit is the page\'s', async () => {
+    const { MIC_GIVE_UP_MS } = await loadDrawing()
+    const { GIVE_UP_MS } = await loadPage()
+    expect(MIC_GIVE_UP_MS).toBe(GIVE_UP_MS)
+  })
+
+  it('the Drawing plugin asks for a microphone with no echo cancellation', async () => {
+    const { openBrowserMic } = await loadDrawing()
+    openBrowserMic(() => {}, () => true).catch(() => {})
     drawn(); drawFrame()
-    expect(order, 'frames that come late ask no second time').toHaveLength(1)
+    expect(askedFor).toEqual([{ audio: { channelCount: { ideal: 1 }, echoCancellation: false } }])
+  })
 
-    visibility = 'hidden'
-    openBrowserMic(() => {}).catch(() => {})
-    expect(order).toHaveLength(2)
-
-    // A frame that started and is never read as drawn: asked a second after the press.
-    visibility = 'visible'
-    openBrowserMic(() => {}).catch(() => {})
-    drawFrame()
-    vi.advanceTimersByTime(900)
-    expect(order).toHaveLength(2)
-    vi.advanceTimersByTime(200)
-    expect(order).toHaveLength(3)
+  it.each([
+    ['this browser has no Web Audio', () => {}, 'no Web Audio'],
+    ['the audio context cannot be made', () => { vi.stubGlobal('AudioContext', class { constructor() { throw new Error('too many contexts') } }) }, 'too many contexts'],
+    ['the stream cannot be read', () => {
+      vi.stubGlobal('AudioContext', class { state = 'running'; close = () => Promise.resolve(); createMediaStreamSource() { throw new Error('not a live stream') } })
+    }, 'not a live stream'],
+  ])('the Drawing plugin turns the microphone off again when a step after the open fails: %s', async (_what, arrange, message) => {
+    arrange()
+    const { openBrowserMic } = await loadDrawing()
+    const opened = openBrowserMic(() => {}, () => true)
+    opened.catch(() => {})
+    drawn(); drawFrame()
+    await expect(opened).rejects.toThrow(message)
+    expect(answer.stream!.track.readyState, 'no microphone is left on with no owner').toBe('ended')
   })
 })

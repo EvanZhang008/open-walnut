@@ -14,7 +14,7 @@
 
 import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
 import { DICTATION_AUDIO_CONSTRAINTS } from '@/utils/mic-constraints';
-import { openCapture } from '@/utils/capture-open';
+import { openCapture, type CaptureWhen } from '@/utils/capture-open';
 import { byteFrameRms, initialMicHealth, micHealthTick, micHealthTrackEnded, SAMPLE_INTERVAL_MS, type MicHealthState } from '@/utils/mic-health';
 import { floatRms } from './voice-activity';
 
@@ -73,18 +73,26 @@ export class VoiceMic {
     }
   }
 
-  static async open(ctx: AudioContext): Promise<VoiceMic> {
+  /**
+   * The conversation's microphone, asked for after the frame that shows it listening
+   * (capture-open.ts). Null when `wanted()` says no by then (paused again, closed): no device was
+   * opened. `when` is 'already-drawn' for the first open, which comes after a network wait.
+   */
+  static async open(ctx: AudioContext, wanted: () => boolean, when?: CaptureWhen): Promise<VoiceMic | null> {
     // Asked at once, so the music is already off when the first words come.
     const hold = acquireMediaHold('voice-conversation');
+    let stream: MediaStream | null = null;
     try {
-      // After the frame that shows the conversation opening (capture-open.ts).
-      const stream = await openCapture({ audio: DICTATION_AUDIO_CONSTRAINTS });
+      stream = await openCapture({ audio: DICTATION_AUDIO_CONSTRAINTS }, wanted, when);
+      if (!stream) { hold.release(); return null; }
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
       source.connect(analyser);
       return new VoiceMic(stream, analyser, source, hold);
     } catch (err) {
+      // A step after the open failed: the microphone it gave goes off with it.
+      for (const track of stream?.getTracks() ?? []) track.stop();
       hold.release();
       throw err;
     }
