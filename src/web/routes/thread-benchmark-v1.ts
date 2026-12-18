@@ -3,11 +3,12 @@
  * core/org/thread-benchmark.ts; op thread_benchmark). Additive.
  *
  *   GET  /api/v1/thread-benchmark[?days=N][&task=<id>]   { on, days: [{ date, totals, nodes: { [taskId]: row } }], totals }
- *                                                         row = { at, counts, open?, read?, audit?, complaints?, verdict, final?, backfilled? }
- *                                                         (core/org/thread-benchmark-store.ts BenchRow); totals = { counts, read,
- *                                                         complaints, verdict }; newest day first, N days (default 7, at most 90),
- *                                                         one node with `task`
- *   POST /api/v1/thread-benchmark/run { task }            that node counted now: { taskId, ran, why?, rows: [{ date, row }], calls };
+ *                                                         row = { at, counts, open?, audit?, complaints?, verdict, final?, backfilled? }
+ *                                                         (core/org/thread-benchmark-store.ts BenchRow; a row written before
+ *                                                         2026-12-18 may also carry `read`, an older model read counted in
+ *                                                         nothing); totals = { counts, complaints, verdict }; newest day first,
+ *                                                         N days (default 7, at most 90), one node with `task`
+ *   POST /api/v1/thread-benchmark/run { task }            that node counted now: { taskId, ran, why?, rows: [{ date, row }] };
  *                                                         with the switch off { ran: false, why: "off" }
  *
  * Both answer 503 primary_only on a replica (threads live on the leader). The read answers within

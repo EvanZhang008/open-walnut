@@ -12,7 +12,7 @@ import {
 } from '../../../src/core/org/thread-benchmark-rules.js'
 import { asksToClose, quotedSentences } from '../../../src/core/org/thread-close-ask.js'
 import { wordsKey } from '../../../src/core/org/thread-question.js'
-import { DAYS_KEPT, benchView, normalizeBench, readOf, totalsOf, trimBench, withRows, type BenchRow } from '../../../src/core/org/thread-benchmark-store.js'
+import { DAYS_KEPT, benchView, normalizeBench, totalsOf, trimBench, withRows, type BenchRow } from '../../../src/core/org/thread-benchmark-store.js'
 import { BACKFILL_DAYS, benchDates, emptyDay, nodeDates } from '../../../src/core/org/thread-benchmark.js'
 
 const DAY = '2026-03-10'
@@ -246,23 +246,10 @@ describe('the verdict of a day', () => {
     expect(dayVerdict(c({ messages: 77, opened: 48, merged: 37, kept: 11 }))).toBe('too_many')
     expect(37 / 48).toBeGreaterThan(TOO_MANY_SHARE)
   })
-  it('counts a kept thread of the day the model read as a repeat with the merged ones', () => {
-    const counts = c({ messages: 10, opened: 6, merged: 1, kept: 5 })
-    expect(dayVerdict(counts)).toBe('reasonable')
-    expect(dayVerdict(counts, { threads: 5, same: 2, sameNew: 2, several: 0 })).toBe('too_many')
-  })
-  it('never counts a repeat among older threads against what the day opened', () => {
-    // Six messages on four older threads and one new one; the model calls two older pairs the same matter.
-    const counts = c({ messages: 6, opened: 1, kept: 1 })
-    expect(dayVerdict(counts, { threads: 5, same: 2, sameNew: 0, several: 0 })).toBe('reasonable')
-    // The repeats of the day are never more than the threads of the day still there.
-    expect(dayVerdict(c({ messages: 9, opened: 5, merged: 1, kept: 0 }), { threads: 4, same: 3, sameNew: 3, several: 0 })).toBe('reasonable')
-  })
-  it('says too few when threads hold several matters or messages had to be split out', () => {
-    expect(dayVerdict(c({ messages: 12, opened: 3, kept: 3 }), { threads: 3, same: 0, sameNew: 0, several: 2 })).toBe('too_few')
+  it('says too few when messages had to be split out', () => {
     expect(dayVerdict(c({ messages: 12, opened: 3, kept: 3, splits: 3 }))).toBe('too_few')
-    // One thread of several in a long list is no pattern.
-    expect(dayVerdict(c({ messages: 30, opened: 12, kept: 12 }), { threads: 12, same: 0, sameNew: 0, several: 1 })).toBe('reasonable')
+    // One split in a long list is no pattern.
+    expect(dayVerdict(c({ messages: 30, opened: 12, kept: 12, splits: 1 }))).toBe('reasonable')
   })
   it('says mixed when both hold, reasonable when neither', () => {
     expect(dayVerdict(c({ messages: 20, opened: 6, merged: 4, kept: 2, splits: 2 }))).toBe('mixed')
@@ -275,7 +262,7 @@ describe('the stored rows', () => {
   const now = Date.parse(at('12:00'))
 
   it('reads a stored file back as written, and anything malformed as empty', () => {
-    const file = withRows(normalizeBench(null), [{ date: DAY, taskId: 't-1', row: row({ read: { at: at('12:00'), sig: 'abc', threads: 3, same: 1, sameNew: 1, several: 0, upsetRead: 1, upset: 1, upsetThreads: 1, notes: ['th-1: same matter as th-2'] }, complaints: 2, final: true }) }], now)
+    const file = withRows(normalizeBench(null), [{ date: DAY, taskId: 't-1', row: row({ complaints: 2, final: true }) }], now)
     expect(normalizeBench(JSON.parse(JSON.stringify(file)))).toEqual(file)
     expect(normalizeBench('nonsense')).toEqual({ version: 1, days: {} })
     expect(normalizeBench({ days: { 'not-a-day': { 't-1': row() }, [DAY]: { 't-1': { at: 5 }, 't-2': row() } } }).days).toEqual({ [DAY]: { 't-2': row() } })
@@ -300,13 +287,12 @@ describe('the stored rows', () => {
     const file = withRows(normalizeBench(null), [
       { date: DAY, taskId: 't-1', row: row() },
       { date: DAY, taskId: 't-2', row: row({ counts: { ...zeroCounts(), messages: 2, opened: 1, kept: 1 }, verdict: 'quiet', complaints: 1 }) },
-      { date: before, taskId: 't-1', row: row({ read: { at: at('12:00'), sig: 's', threads: 4, same: 2, sameNew: 1, several: 1, upsetRead: 3, upset: 3, upsetThreads: 2, notes: [] } }) },
+      { date: before, taskId: 't-1', row: row() },
     ], now)
     const all = benchView(file, { days: 7 }, now)
     expect(all.days.map((d) => d.date)).toEqual([DAY, before])
     expect(all.days[0].totals.counts).toMatchObject({ messages: 7, opened: 5, merged: 3, kept: 2 })
     expect(all.totals.counts).toMatchObject({ messages: 12, opened: 9, merged: 6 })
-    expect(all.totals.read).toEqual({ threads: 4, same: 2, sameNew: 1, several: 1, upsetRead: 3, upset: 3, upsetThreads: 2 })
     expect(all.totals.complaints).toBe(1)
     expect(all.totals.verdict).toBe('too_many')
     const one = benchView(file, { days: 7, task: 't-2' }, now)
@@ -317,9 +303,9 @@ describe('the stored rows', () => {
     expect(totalsOf([]).verdict).toBe('quiet')
   })
 
-  it('keeps the row counted later when two writes meet, and leaves a failed read out of the verdict and the totals', () => {
+  it('keeps the row counted later when two writes meet', () => {
     const early = row({ at: at('10:00') })
-    const late = row({ at: at('11:00'), read: { at: at('11:00'), sig: 's', threads: 2, same: 1, sameNew: 1, several: 0, upsetRead: 0, upset: 0, upsetThreads: 0, notes: [] } })
+    const late = row({ at: at('11:00'), complaints: 1 })
     // A run-now wrote the later count; the clock's pass, begun before it, writes its older one after: the later stays.
     let file = withRows(normalizeBench(null), [{ date: DAY, taskId: 't-1', row: late }], now)
     file = withRows(file, [{ date: DAY, taskId: 't-1', row: early }], now)
@@ -327,18 +313,20 @@ describe('the stored rows', () => {
     // A newer count replaces it.
     const newer = row({ at: at('11:30') })
     expect(withRows(file, [{ date: DAY, taskId: 't-1', row: newer }], now).days[DAY]['t-1']).toEqual(newer)
-    // An answer nothing could be read from is kept (same input: no second call) and counts for nothing.
-    const failed = row({ counts: { ...zeroCounts(), messages: 10, opened: 6, merged: 1, kept: 5 }, verdict: 'reasonable', read: { at: at('12:00'), sig: 'x', threads: 0, same: 0, sameNew: 0, several: 0, upsetRead: 0, upset: 0, upsetThreads: 0, notes: [], failed: true } })
-    const back = normalizeBench({ days: { [DAY]: { 't-1': failed } } }).days[DAY]['t-1']
-    expect(back.read?.failed).toBe(true)
-    expect(totalsOf([back]).read.threads).toBe(0)
-    expect(totalsOf([back]).verdict).toBe('reasonable')
-    // A read of other threads than the day holds now (no new answer came): kept to be seen, and counts for nothing either.
-    const stale = row({ counts: { ...zeroCounts(), messages: 10, opened: 6, merged: 1, kept: 5 }, verdict: 'reasonable', read: { at: at('12:00'), sig: 'y', threads: 5, same: 3, sameNew: 3, several: 0, upsetRead: 0, upset: 0, upsetThreads: 0, notes: [], stale: true } })
-    const kept = normalizeBench({ days: { [DAY]: { 't-1': stale } } }).days[DAY]['t-1']
-    expect(kept.read).toMatchObject({ stale: true, same: 3 })
-    expect(readOf(kept)).toBeUndefined()
-    expect(totalsOf([kept])).toMatchObject({ verdict: 'reasonable', read: { threads: 0, same: 0 } })
+  })
+
+  it('reads a row an older version wrote with a model read: the read is kept as written and counts in nothing', () => {
+    // Before 2026-12-18 a small model read the day; its read, failed or stale ones too, may still be on disk.
+    const older = { ...row({ counts: { ...zeroCounts(), messages: 10, opened: 6, merged: 1, kept: 5 }, verdict: 'reasonable' }), read: { at: at('12:00'), sig: 'y', threads: 5, same: 3, sameNew: 3, several: 2, upsetRead: 1, upset: 1, upsetThreads: 1, notes: ['th-1: same matter as th-2'] } }
+    const back = normalizeBench({ days: { [DAY]: { 't-1': older } } }).days[DAY]['t-1']
+    expect(back.read).toEqual(older.read)
+    expect(back.verdict).toBe('reasonable')
+    const totals = totalsOf([back])
+    expect(totals).toEqual({ counts: back.counts, complaints: 0, verdict: 'reasonable' })
+    expect(Object.keys(totals)).not.toContain('read')
+    // A row whose verdict an older version wrote from its read keeps that word; one with no known word gets the counts' own.
+    expect(normalizeBench({ days: { [DAY]: { 't-1': { ...older, verdict: 'too_many' } } } }).days[DAY]['t-1'].verdict).toBe('too_many')
+    expect(normalizeBench({ days: { [DAY]: { 't-1': { ...older, verdict: 7 } } } }).days[DAY]['t-1'].verdict).toBe('reasonable')
   })
 
   it('adds counts class by class', () => {

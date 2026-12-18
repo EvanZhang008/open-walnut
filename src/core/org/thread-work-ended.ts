@@ -269,7 +269,6 @@ export const WORK_END_EVENTS: Readonly<Record<string, { is: WorkEndEvent; why: s
   'external-session-import': { is: 'none', why: 'the source of a task event after a session import, not a send' },
   merge: { is: 'none', why: 'the source of a task merge\'s events, not a send into a session' },
   'task-replica': { is: 'none', why: 'a replica\'s task write, not a send into a session' },
-  'thread-benchmark': { is: 'none', why: 'the usage source of a model call, not a send into a session' },
   'thread-done-check': { is: 'none', why: 'the source name of the thread Done check, not a work end' },
   mail: { is: 'none', why: 'the display source of a mail\'s items in a letter, not a send' },
   manual: { is: 'none', why: 'a data source name of health records, not a send' },

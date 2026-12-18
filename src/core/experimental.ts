@@ -436,8 +436,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_benchmark',
     name: 'Threads benchmark',
-    description: 'A few times a day Walnut counts, for each agent that keeps Threads, what your messages of the day opened and what became of those threads: how many were merged into another within minutes, how many stayed, how many were split or closed and by whom (you in the list, an agent you asked, an agent on its own). A small, cheap model reads the day\'s threads once and says which repeat another, which hold several matters, and which of your frustrated messages are about the threads themselves. It changes nothing and tells no agent anything: it keeps one row per agent and day, read with the thread_benchmark tool. Off: nothing is counted. "Every experiment on" does not turn this on: it calls a model on a schedule, so it keeps its own switch.',
-    summary: 'Counts each day whether your messages opened too many or too few threads, with a small model reading the day once.',
+    description: 'A few times a day Walnut counts, for each agent that keeps Threads, what your messages of the day opened and what became of those threads: how many were merged into another within minutes, how many stayed, how many were split or closed and by whom (you in the list, an agent you asked, an agent on its own). Everything is counted from the threads themselves: no model reads them. It changes nothing and tells no agent anything: it keeps one row per agent and day, read with the thread_benchmark tool. Off: nothing is counted. "Every experiment on" does not turn this on: it writes a row for every agent on a schedule, so it keeps its own switch.',
+    summary: 'Counts each day whether your messages opened too many or too few threads, from the threads alone, with no model.',
     default: false,
     ownSwitchOnly: true,
   },

@@ -4,11 +4,11 @@
  * thread_benchmark). A lead of a made-up ferry office gets five messages of the user that each
  * open a thread; the lead merges one into another, the user closes one in the list, the lead closes
  * one quoting his words asking for it and one quoting a plain thanks of his. One run counts the day: what his messages opened,
- * the merge, both closes told apart, and the model's read (an injected answer) of the threads that
- * stayed. The read route and the op show the same row; a second run with nothing changed makes no
- * model call; the clock's pass counts the node when it is due and only then; with the switch off
- * nothing is counted and nothing is written.
- * Mocked: constants and the model (the read seam).
+ * the merge, both closes told apart. The read route and the op show the same row; no count asks a
+ * model anything (the model read of the day was removed 2026-12-18: every door to a model is
+ * watched here and must stay untouched); the clock's pass counts the node when it is due and only
+ * then; with the switch off nothing is counted and nothing is written.
+ * Mocked: constants; the two doors to a model are wrapped to count their calls.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -16,6 +16,16 @@ import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-benchmark-e2e'))
+/** Every ask of a model, through either door (a read of the thread check's kind, or a direct fast-model call). */
+const modelAsks = vi.hoisted(() => [] as string[])
+vi.mock('../../src/core/org/thread-audit-call.js', async (orig) => {
+  const real = await orig<typeof import('../../src/core/org/thread-audit-call.js')>()
+  return { ...real, auditRead: async (...args: Parameters<typeof real.auditRead>) => { modelAsks.push(`auditRead:${args[0]}`); return real.auditRead(...args) } }
+})
+vi.mock('../../src/core/fast-model-call.js', async (orig) => {
+  const real = await orig<typeof import('../../src/core/fast-model-call.js')>()
+  return { ...real, callFastModel: async (...args: Parameters<typeof real.callFastModel>) => { modelAsks.push(`callFastModel:${args[0].source}`); return real.callFastModel(...args) } }
+})
 // The thread check's own reads stay out of this test (its buffer of new threads would start one).
 process.env.WALNUT_THREAD_BUFFER_COUNT = '100000'
 
@@ -26,7 +36,7 @@ import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { executeOp } from '../../src/ops/index.js'
 import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
-import { BENCH_EVERY_MS, benchNode, resetThreadBenchmarkForTests, runBenchmarkPass, setBenchReadOverride, startThreadBenchmark, threadBenchmarkClockRuns } from '../../src/core/org/thread-benchmark.js'
+import { BENCH_EVERY_MS, benchNode, resetThreadBenchmarkForTests, runBenchmarkPass, startThreadBenchmark, threadBenchmarkClockRuns } from '../../src/core/org/thread-benchmark.js'
 import { benchFilePath, readBench, type BenchRow } from '../../src/core/org/thread-benchmark-store.js'
 import { addCounts, zeroCounts, type BenchCounts } from '../../src/core/org/thread-benchmark-rules.js'
 
@@ -48,8 +58,14 @@ const setSwitch = async (on: boolean) => expect((await api('PUT', '/api/config',
 /** The rows of a run or a read summed over its days: the test's messages may straddle a UTC midnight. */
 const summed = (rows: readonly BenchRow[]): BenchCounts => rows.map((r) => r.counts).reduce(addCounts, zeroCounts())
 const fileExists = () => fs.stat(benchFilePath()).then(() => true, () => false)
+/** `run` with no model asked meanwhile, by any door. */
+async function noModel<T>(run: () => Promise<T>): Promise<T> {
+  const before = modelAsks.length
+  const out = await run()
+  expect(modelAsks.slice(before), 'the Threads benchmark asked a model').toEqual([])
+  return out
+}
 
-let reads: string[] = []
 let ids: string[] = []
 
 beforeAll(async () => {
@@ -58,11 +74,8 @@ beforeAll(async () => {
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   lead = (await addTask({ title: 'Ferry office VP', project: 'BenchProj', source: 'local', org_role: 'lead' } as never)).task.id
   await createSessionRecord(LEAD_SID, lead, 'BenchProj', undefined, { initialProcessStatus: 'idle' })
-  // T1 is the thread with the most of his messages that day: the one the close words went to.
-  setBenchReadOverride(async (input) => { reads.push(input); return 'T1: OK\nT2: SAME T1 - both about the ferry timetable\nT3: OK' })
 }, 60_000)
 afterAll(async () => {
-  setBenchReadOverride(null)
   resetThreadBenchmarkForTests()
   _resetOrgEnabledForTesting()
   await stopServer()
@@ -81,7 +94,6 @@ describe('the Threads benchmark', () => {
     const read = await api('GET', '/api/v1/thread-benchmark')
     expect(read.json).toMatchObject({ on: false, days: [] })
     expect(await fileExists()).toBe(false)
-    expect(reads).toEqual([])
   })
 
   it('counts a day: what his messages opened, the merge, his own close and the close he asked an agent for', async () => {
@@ -110,7 +122,7 @@ describe('the Threads benchmark', () => {
     expect(stored.find((t) => t.id === rope)?.closed).toMatchObject({ by: 'human' })
     expect(stored.find((t) => t.id === rope)?.closed?.quoted).toBeUndefined()
 
-    const run = await api<{ ran: boolean; rows: Array<{ date: string; row: BenchRow }>; calls: number }>('POST', '/api/v1/thread-benchmark/run', { task: lead })
+    const run = await noModel(() => api<{ ran: boolean; rows: Array<{ date: string; row: BenchRow }> }>('POST', '/api/v1/thread-benchmark/run', { task: lead }))
     expect(run.status).toBe(200)
     expect(run.json.ran).toBe(true)
     const counts = summed(run.json.rows.map((r) => r.row))
@@ -118,93 +130,45 @@ describe('the Threads benchmark', () => {
     expect(counts).toMatchObject({ messages: 7, opened: 5, merged: 1, mergedFast: 1, kept: 4, nodeOpened: 0, splits: 0, hisMerges: 0, agentMerges: 1 })
     // His own close, the close he asked the agent for, and the close the agent made on his reaction: three classes.
     expect(counts.closed).toMatchObject({ himself: 1, asked: 1, his_word: 1, walnut: 0, node: 0, reacted: 0 })
-    // The model read the threads his messages are on (the merged one's words are on the thread it went into).
-    expect(run.json.calls).toBeGreaterThanOrEqual(1)
-    expect(reads.length).toBe(run.json.calls)
-    expect(reads[0]).toContain('ferry timetable')
-    expect(reads[0]).toMatch(/^<<[0-9a-f]{16}>>\n/)
     const newest = run.json.rows[0].row
     expect(newest.open).toMatchObject({ total: 1 })
-    expect(run.json.rows.some((r) => r.row.read?.same === 1 && r.row.read.notes.some((n) => n.includes('same matter as') && n.includes('both about the ferry timetable')))).toBe(true)
+    // Counts only: no model read on a row, no count of model calls in the answer.
+    expect(run.json.rows.every((r) => r.row.read === undefined)).toBe(true)
+    expect(run.json).not.toHaveProperty('calls')
   })
 
-  it('shows the same rows on the read route and the op, and holds only numbers, ids and the model\'s reasons', async () => {
-    const read = await api<{ on: boolean; days: Array<{ date: string; totals: { counts: BenchCounts; verdict: string }; nodes: Record<string, BenchRow> }>; totals: { counts: BenchCounts; verdict: string; read: { same: number } } }>('GET', `/api/v1/thread-benchmark?task=${lead}&days=2`)
+  it('shows the same rows on the read route and the op, and holds only numbers and ids', async () => {
+    const read = await api<{ on: boolean; days: Array<{ date: string; totals: { counts: BenchCounts; verdict: string }; nodes: Record<string, BenchRow> }>; totals: { counts: BenchCounts; verdict: string } }>('GET', `/api/v1/thread-benchmark?task=${lead}&days=2`)
     expect(read.status).toBe(200)
     expect(read.json.on).toBe(true)
     expect(read.json.totals.counts).toMatchObject({ messages: 7, opened: 5, merged: 1, kept: 4 })
-    expect(read.json.totals.read.same).toBe(1)
+    expect(read.json.totals).not.toHaveProperty('read')
     expect(read.json.days.every((d) => Object.keys(d.nodes).join() === lead)).toBe(true)
-    // None of his words is in the file: only the model's reason, which the test gave.
+    // None of his words is in the file.
     const text = await fs.readFile(benchFilePath(), 'utf-8')
-    for (const words of ['order rope', 'crane inspection', 'pilot boat', 'close this thread', 'looks good']) expect(text).not.toContain(words)
+    for (const words of ['ferry timetable', 'order rope', 'crane inspection', 'pilot boat', 'close this thread', 'looks good']) expect(text).not.toContain(words)
     const op = await executeOp('thread_benchmark', { task: lead, days: 2 }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: LEAD_SID })
     expect(op.ok, JSON.stringify(op)).toBe(true)
     const outcome = JSON.stringify(op)
     expect(outcome).toContain('his 7 message(s) opened 5 thread(s); 1 (20%) were merged into another')
     expect(outcome).toContain('1 by him in the list, 1 by an agent he asked, 1 by an agent on his word otherwise')
     expect(outcome).toContain('Merges made: 0 by him in the list, 1 by an agent or Walnut')
+    expect(outcome).not.toMatch(/model read/i)
     expect((await api('GET', '/api/v1/thread-benchmark?days=0')).status).toBe(400)
     expect((await api('POST', '/api/v1/thread-benchmark/run', {})).status).toBe(400)
   })
 
-  it('makes no second model call for a day whose threads read the same, and one more when they changed', async () => {
-    const before = reads.length
-    const again = await api<{ ran: boolean; calls: number }>('POST', '/api/v1/thread-benchmark/run', { task: lead })
-    expect(again.json).toMatchObject({ ran: true, calls: 0 })
-    expect(reads.length).toBe(before)
+  it('asks no model however the day changes, and a day is final once its late merges had time to land', async () => {
     await fileThreadMessage(lead, { text: 'add a lamp to the east pier', via: 'chat', at: new Date().toISOString() })
-    const changed = await api<{ ran: boolean; calls: number; rows: Array<{ row: BenchRow }> }>('POST', '/api/v1/thread-benchmark/run', { task: lead })
-    expect(changed.json.ran).toBe(true)
-    expect(changed.json.calls).toBeGreaterThanOrEqual(1)
-    expect(summed(changed.json.rows.map((r) => r.row)).messages).toBe(8)
-    expect(changed.json.rows[0].row.read?.stale).toBeUndefined()
-  })
-
-  it('keeps the older read as stale, out of the numbers, when the threads changed and no answer came', async () => {
-    const answers = async (input: string) => { reads.push(input); return 'T1: OK\nT2: SAME T1 - both about the ferry timetable\nT3: OK' }
-    setBenchReadOverride(async () => { throw new Error('the model is away') })
-    await fileThreadMessage(lead, { text: 'check the fog horn on the west pier', via: 'chat', at: new Date().toISOString() })
-    const away = await api<{ ran: boolean; calls: number; rows: Array<{ row: BenchRow }> }>('POST', '/api/v1/thread-benchmark/run', { task: lead })
-    expect(away.json.ran).toBe(true)
-    expect(away.json.rows[0].row.read).toMatchObject({ stale: true, same: 1 })
-    expect(away.json.rows[0].row.final).toBeUndefined()
-    const shown = await api<{ totals: { read: { threads: number; same: number } } }>('GET', `/api/v1/thread-benchmark?task=${lead}&days=1`)
-    expect(shown.json.totals.read).toMatchObject({ threads: 0, same: 0 })
-    // The model is back: the same threads are read now, and the read counts again.
-    setBenchReadOverride(answers)
-    const back = await api<{ calls: number; rows: Array<{ row: BenchRow }> }>('POST', '/api/v1/thread-benchmark/run', { task: lead })
-    expect(back.json.calls).toBeGreaterThanOrEqual(1)
-    expect(back.json.rows[0].row.read?.stale).toBeUndefined()
-    expect(back.json.rows[0].row.read?.same).toBe(1)
-  })
-
-  it('keeps an answer it could not read, an empty one too, as failed, and asks again only after six hours', async () => {
-    const answers = async (input: string) => { reads.push(input); return 'T1: OK\nT2: SAME T1 - both about the ferry timetable\nT3: OK' }
-    let asked = 0
-    // The model spent its whole cap thinking: an empty text reads as nothing.
-    setBenchReadOverride(async () => { asked++; return '  \n' })
-    await fileThreadMessage(lead, { text: 'the gangway rail is loose', via: 'chat', at: new Date().toISOString() })
-    const empty = await benchNode(lead)
-    expect(empty.rows[0].row.read).toMatchObject({ failed: true, threads: 0 })
-    // A day that lacks its read is not final yet.
-    expect(empty.rows[0].row.final).toBeUndefined()
-    expect(asked).toBe(1)
-    // Not asked again at the next run, nor a minute short of six hours on, whatever the model would say.
-    setBenchReadOverride(async () => { asked++; return 'I would rather not say.' })
-    await benchNode(lead)
-    expect((await benchNode(lead, { now: Date.now() + BENCH_EVERY_MS - 60_000, write: false })).calls).toBe(0)
-    expect(asked).toBe(1)
-    // Six hours on with no answer at all: asked once, still failed.
-    setBenchReadOverride(async () => { asked++; throw new Error('the model is away') })
-    const away = await benchNode(lead, { now: Date.now() + BENCH_EVERY_MS + 60_000, write: false })
-    expect(asked).toBe(2)
-    expect(away.rows.some((r) => r.row.read?.failed)).toBe(true)
-    // Six hours on with an answer: read, and it counts again.
-    setBenchReadOverride(answers)
-    const later = await benchNode(lead, { now: Date.now() + BENCH_EVERY_MS + 60_000, write: false })
-    expect(later.calls).toBeGreaterThanOrEqual(1)
-    expect(later.rows.find((r) => r.row.read && !r.row.read.failed)?.row.read?.same).toBe(1)
+    const changed = await noModel(() => benchNode(lead))
+    expect(changed.ran).toBe(true)
+    expect(summed(changed.rows.map((r) => r.row)).messages).toBe(8)
+    expect(changed.rows[0].row.final).toBeUndefined()
+    // Two days on, today's row is final: no wait for a read that never comes.
+    const later = await noModel(() => benchNode(lead, { now: Date.now() + 2 * 24 * 3_600_000, write: false }))
+    const todays = later.rows.find((r) => r.date === changed.rows[0].date)
+    expect(todays?.row.final).toBe(true)
+    expect(Object.keys(later)).not.toContain('calls')
   })
 
   it('is counted by the clock only when its six hours are up, and the clock stops with its handle', async () => {
@@ -212,7 +176,7 @@ describe('the Threads benchmark', () => {
     // Counted a moment ago by the run: not due.
     expect(await runBenchmarkPass()).toEqual([])
     const later = Date.now() + BENCH_EVERY_MS + 60_000
-    expect(await runBenchmarkPass(later)).toEqual([lead])
+    expect(await noModel(() => runBenchmarkPass(later))).toEqual([lead])
     // Tried at `later`: not again right after.
     expect(await runBenchmarkPass(later + 60_000)).toEqual([])
     const file = await readBench()

@@ -3,34 +3,29 @@
  * mark system run at backend periodically", after asking whether every chat message of his becoming
  * a thread makes a mess). Every BENCH_EVERY_MS each node that keeps Threads is counted once, one
  * node at a time: what his messages of today and of yesterday opened and what became of those
- * threads (thread-benchmark-rules.ts: merged away and by whom, kept, split, closed and by whom), with
- * one fast-model call per count of a day whose threads changed since its last read (so at most one
- * per BENCH_EVERY_MS a day while it is counted: about four for today, one or two more until it is
- * final) saying which threads repeat another, which hold several matters and which of his messages
- * he is upset in, about the threads themselves or something else (thread-benchmark-read.ts). Beside them the row keeps what the thread check found that day
- * (thread-audit-store.ts) and his complaints the reflection kept from that node's chat (pains.ts).
+ * threads (thread-benchmark-rules.ts: merged away and by whom, kept, split, closed and by whom).
+ * Beside them the row keeps what the thread check found that day (thread-audit-store.ts) and his
+ * complaints the reflection kept from that node's chat (pains.ts). No model reads anything: every
+ * number is counted from the node's own threads (2026-12-18: the model's read of the day was
+ * removed; tests/core/org/thread-benchmark-no-model-guard.test.ts keeps it out).
  * One row per node and day (thread-benchmark-store.ts), read with GET /api/v1/thread-benchmark and
  * the op thread_benchmark; `run` counts one node now.
  *
  * It only measures: it changes no thread and tells no node anything, so it runs with the org off too
  * (a task with Threads on keeps them without an org; the thread check stops there because its notes
- * go to nodes). A day is counted again until
- * SETTLE_MS after it ended (a thread opened late in the day is merged minutes later), then it is
- * final; a day whose read is still missing waits one SETTLE_MS more for it. A node's first count also
- * fills the BACKFILL_DAYS before, and a count after days with none (the server was off) fills those
- * days, counts only (`backfilled`). Leader only, never on an ephemeral server, the switch read at every pass (off stops it with
- * no restart). With no model (background AI off, a test run, a failed call) the counts and the
- * verdict from them still go. The log holds counts only.
+ * go to nodes). A day is counted again until SETTLE_MS after it ended (a thread opened late in the
+ * day is merged minutes later), then it is final. A node's first count also fills the BACKFILL_DAYS
+ * before, and a count after days with none (the server was off) fills those days (`backfilled`).
+ * Leader only, never on an ephemeral server, the switch read at every pass (off stops it with no
+ * restart). The log holds counts only.
  */
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { experimentalEnabled } from '../experimental.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { withBackgroundTurn } from '../background-turns.js';
-import { auditRead, newMarker, setAuditReadOverride } from './thread-audit-call.js';
 import { DAY_MS, dayCounts, dayVerdict, dayWindow, openNow, type BenchCounts } from './thread-benchmark-rules.js';
-import { BENCH_READ_SYSTEM, inputSig, readAnswer, readInput, readPrompt, worthRead } from './thread-benchmark-read.js';
-import { dayOf, readBench, readOf, writeRows, type BenchFile, type BenchRow, type KeptRead } from './thread-benchmark-store.js';
+import { dayOf, readBench, writeRows, type BenchFile, type BenchRow } from './thread-benchmark-store.js';
 
 const HOUR = 3_600_000;
 /** How often one node is counted, how often the clock looks, and how many nodes one look counts. */
@@ -43,26 +38,11 @@ export const SETTLE_MS = 6 * HOUR;
 /**
  * A node counted for the first time gets this many days before yesterday too, and one counted again
  * after days with no count (the server was off) those days, at most this many, from what its threads
- * still hold (a closed thread is kept a week, at most CLOSED_KEPT of them a node): counts only, no
- * model read, marked `backfilled`.
+ * still hold (a closed thread is kept a week, at most CLOSED_KEPT of them a node), marked `backfilled`.
  */
 export const BACKFILL_DAYS = 7;
 /** A completed task is still counted this long after it last changed (its last day gets its final row). */
 const COMPLETE_KEPT_MS = 2 * DAY_MS;
-/**
- * The day's read asks for more than the thread check's reads (thread-audit-call.ts: 2048 tokens,
- * 30 s): the model thinks before it answers, over up to forty threads against each other, and its
- * thinking and its lines share one cap (2026-12-17, the first run on real days: a day of one thread
- * was read, two days of forty came back with no line to read).
- */
-const READ_MAX_TOKENS = 8192;
-const READ_DIRECT_MS = 90_000;
-/** The usage source of the benchmark's model calls (usage/types.ts). */
-export const THREAD_BENCHMARK_SOURCE = 'thread-benchmark';
-
-/** Test seam of the day's read: a vitest run never reaches a real model (no read, the counts still go). */
-export function setBenchReadOverride(fn: ((input: string) => Promise<string>) | null): void { setAuditReadOverride('bench', fn); }
-
 export async function threadBenchmarkOn(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js');
@@ -78,10 +58,9 @@ export interface BenchResult {
   why?: 'off' | 'follower' | 'no_task' | 'no_threads' | 'stopped' | 'failed';
   /** The rows counted (today's, and yesterday's until it is final), newest day first. */
   rows: Array<{ date: string; row: BenchRow }>;
-  calls: number;
 }
 
-const idle = (taskId: string, why: BenchResult['why']): BenchResult => ({ taskId, ran: false, why, rows: [], calls: 0 });
+const idle = (taskId: string, why: BenchResult['why']): BenchResult => ({ taskId, ran: false, why, rows: [] });
 
 /** Nothing of the day is on this node's threads: no row is written for it. Pure. */
 export function emptyDay(c: BenchCounts): boolean {
@@ -141,7 +120,7 @@ const complaintKey = (date: string, taskId: string): string => `${date} ${taskId
 
 interface BenchOpts { now?: number; tasks?: readonly Task[]; complaints?: ReadonlyMap<string, number>; write?: boolean }
 
-/** The counts running now, per node: a run-now and the clock's pass on one node are one count (one model call), never two. */
+/** The counts running now, per node: a run-now and the clock's pass on one node are one count, never two. */
 const counting = new Map<string, { count: Promise<BenchResult>; writes: boolean }>();
 
 /**
@@ -187,40 +166,15 @@ async function countNode(taskId: string, opts: BenchOpts): Promise<BenchResult> 
     const complaints = opts.complaints ?? await complaintsByDay(all, dates);
     const at = new Date(now).toISOString();
     const rows: BenchResult['rows'] = [];
-    let calls = 0;
     for (const [i, date] of dates.entries()) {
       const prev = file.days[date]?.[taskId];
       if (prev?.final) continue;
       const counts = dayCounts(threads, date, chat);
       if (emptyDay(counts) && !prev) continue;
-      // A day before yesterday: what is still there, no model read.
+      // A day before yesterday: what is still there.
       const backfilled = i >= 2;
-      // The model's read of the day: only when what it would read changed since the last one.
-      const input = readInput(threads, date);
-      const sig = inputSig(input);
-      // A read of other threads than the day holds now no longer counts: a thread it called a repeat may be merged since, and would count twice.
-      const { stale: _was, ...held } = prev?.read ?? {} as Partial<KeptRead>;
-      // An answer nothing was read from is asked again once BENCH_EVERY_MS passed (the clock's next count), never at every run.
-      const retry = !!held.failed && now - Date.parse(held.at ?? '') >= BENCH_EVERY_MS;
-      let read: KeptRead | undefined = prev?.read && held.sig === sig && !retry ? held as KeptRead : undefined;
-      const wanted = !backfilled && worthRead(input);
-      if (wanted && !read) {
-        const r = await auditRead('bench', { system: BENCH_READ_SYSTEM, input: readPrompt(input, newMarker()), taskId, source: THREAD_BENCHMARK_SOURCE, maxTokens: READ_MAX_TOKENS, directMs: READ_DIRECT_MS });
-        if (r.called) calls++;
-        // An answer nothing reads from, an empty one too (the cap went to its thinking): kept as failed, asked again after BENCH_EVERY_MS.
-        const got = r.text?.trim() ? readAnswer(r.text, input) : null;
-        if (r.text !== null) read = { ...(got ?? { threads: 0, same: 0, sameNew: 0, several: 0, upsetRead: 0, upset: 0, upsetThreads: 0, notes: [], failed: true }), at, sig };
-        // No answer at all (no model, a call that failed or timed out) where the last one failed: the wait starts again, the day is not asked at every run.
-        else if (held.failed) read = { ...(held as KeptRead), at, sig };
-        // Counts only: what was asked, how long the answer is, how much of it read.
-        log.task.info('thread benchmark: read', { taskId, date, threads: input.threads.length, upset: input.upset.length, called: r.called, ms: r.ms, ...(r.miss ? { miss: r.miss } : {}), chars: r.text?.length ?? null, read: got ? got.threads + got.upsetRead : 0 });
-      }
-      // No new answer: the older read stays to be seen, marked stale (thread-benchmark-store.ts readOf leaves it out).
-      if (!read && prev?.read && !prev.read.failed) read = { ...prev.read, stale: true };
-      // The day still lacks the read it wants: none, one of other threads, or one nothing was read from.
-      const missing = wanted && (!read || !!read.failed || !!read.stale);
-      // Final once the day's late merges had time to land; a day still missing its read waits one SETTLE_MS more for it.
-      const final = now >= dayWindow(date).to + (missing ? 2 : 1) * SETTLE_MS;
+      // Final once the day's late merges had time to land.
+      const final = now >= dayWindow(date).to + SETTLE_MS;
       const found = audit.days[date]?.[taskId]?.found;
       const fixed = audit.days[date]?.[taskId]?.fixed;
       const sum = (r: Record<string, number> | undefined): number => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
@@ -230,17 +184,16 @@ async function countNode(taskId: string, opts: BenchOpts): Promise<BenchResult> 
         row: {
           at, counts,
           ...(date === today ? { open: openNow(threads, now) } : prev?.open ? { open: prev.open } : {}),
-          ...(read ? { read } : {}),
           ...(found ? { audit: { found: sum(found), repeat: found.repeat ?? 0, fixed: sum(fixed) } } : {}),
           ...(said ? { complaints: said } : {}),
-          verdict: dayVerdict(counts, readOf({ read })),
+          verdict: dayVerdict(counts),
           ...(final ? { final: true } : {}),
           ...(backfilled ? { backfilled: true } : {}),
         },
       });
     }
     if (opts.write !== false && !homeWritesStopped()) await writeRows(rows.map((r) => ({ ...r, taskId })), now);
-    return { taskId, ran: true, rows, calls };
+    return { taskId, ran: true, rows };
   } catch (err) {
     log.task.warn('thread benchmark: the count failed for a node', { taskId, error: err instanceof Error ? err.message : String(err) });
     return idle(taskId, 'failed');
@@ -280,19 +233,17 @@ export async function runBenchmarkPass(now = Date.now()): Promise<string[]> {
     if (!due.length) return done;
     const complaints = await complaintsByDay(all, benchDates(now, 2 + BACKFILL_DAYS));
     const rows: Array<{ date: string; taskId: string; row: BenchRow }> = [];
-    let calls = 0;
     for (const id of due) {
       // A leader switch's stop, or the switch turned off: the pass ends where it is, what it counted is written below unless the stop began.
       if (homeWritesStopped() || !(await threadBenchmarkOn())) break;
       const r = await benchNode(id, { now, tasks: all, complaints, write: false });
       triedAt.set(id, now);
-      calls += r.calls;
       if (!r.ran) continue;
       done.push(id);
       for (const row of r.rows) rows.push({ ...row, taskId: id });
     }
     if (rows.length && !homeWritesStopped()) await writeRows(rows, now);
-    log.task.info('thread benchmark: pass', { nodes: done.length, rows: rows.length, calls });
+    log.task.info('thread benchmark: pass', { nodes: done.length, rows: rows.length });
   } catch (err) {
     log.task.warn('thread benchmark: the clock\'s pass failed', { error: err instanceof Error ? err.message : String(err) });
   } finally {

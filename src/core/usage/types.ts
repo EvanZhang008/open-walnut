@@ -39,7 +39,7 @@ export type UsageSource =
   | 'thread-seen-check' // whether his words since an answer are about it, when a node says he reacted to it (core/org/thread-seen-check.ts)
   | 'thread-readable' // a readable title and summary of a long or other-language request of his (core/org/thread-readable-write.ts, experiment threads_request_readable)
   | 'thread-audit' // the thread check: which open cards are one subject (core/org/thread-audit.ts, experiment threads_audit)
-  | 'thread-benchmark' // the Threads benchmark's read of one node's day: threads that repeat another or hold several matters (core/org/thread-benchmark.ts, experiment threads_benchmark)
+  | 'thread-benchmark' // retired: older rows only (the Threads benchmark's model read of a day, removed 2026-12-18)
   | 'thread-done-check' // whether an answered or done card line holds something for him (core/org/done-has-result.ts, experiment threads_done_has_result)
   | 'reply-language' // retired: older rows only (a progress line rewritten in the user's language)
   | 'progress-translate' // progress lines in another language than the user's, translated for him to read (core/sessions/step-translate.ts)

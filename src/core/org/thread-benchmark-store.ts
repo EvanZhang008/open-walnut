@@ -1,13 +1,13 @@
 /**
  * What the Threads benchmark (thread-benchmark.ts) keeps, in `WALNUT_HOME/org/thread-benchmark.json`:
  * per UTC day and per node one row: the day's counts (thread-benchmark-rules.ts), the node's open
- * threads when the row was written, the model's read of the day when one was made
- * (thread-benchmark-read.ts), what the thread check found that day, his complaints the reflection
- * kept from that node's chat, and the verdict. Kept DAYS_KEPT days: a closed thread is deleted a
- * week after its close, so the row is the only record of an older day.
+ * threads when the row was written, what the thread check found that day, his complaints the
+ * reflection kept from that node's chat, and the verdict. Kept DAYS_KEPT days: a closed thread is
+ * deleted a week after its close, so the row is the only record of an older day.
  *
- * A row holds numbers, thread and message ids and the model's short reasons (its own sentences,
- * which may retell his words); the file stays in his own Walnut home. A lost file only loses the days
+ * A row holds numbers only (a row written before 2026-12-18 may also hold `read`, a small model's
+ * read of that day, with thread and message ids and its short reasons: kept as written, counted in
+ * nothing); the file stays in his own Walnut home. A lost file only loses the days
  * already past (the last days are counted again from the threads). Written once per pass of the
  * clock (one write for every node it counted) and by a run-now, never on a read; of two writes of
  * one row the one counted later stays (withRows).
@@ -19,25 +19,16 @@ import { readJsonFileShaped } from '../../utils/json-kept.js';
 import {
   BENCH_VERDICTS, CLOSE_CLASSES, DAY_MS, addCounts, dayVerdict, zeroCounts, type BenchCounts, type BenchVerdict, type OpenNow,
 } from './thread-benchmark-rules.js';
-import type { DayRead } from './thread-benchmark-read.js';
 
 export const DAYS_KEPT = 90;
-
-/**
- * The model's read of a day as kept: when, on which input (sig), and what it said. `failed`: it
- * answered and nothing of the answer could be read (an empty answer too); kept so the same input is
- * not asked again before six hours passed, and it adds nothing to the verdict or the totals. `stale`: the day's threads changed since and no new
- * answer came (no model, a failed call); kept to be seen, asked again at the next count, and it adds
- * nothing either (a thread it called a repeat may be merged since, and would count twice).
- */
-export interface KeptRead extends DayRead { at: string; sig: string; failed?: boolean; stale?: boolean }
 
 export interface BenchRow {
   /** When the row was last counted. */
   at: string;
   counts: BenchCounts;
   open?: OpenNow;
-  read?: KeptRead;
+  /** Older rows only: the small model's read of the day, written before 2026-12-18 when the benchmark still asked one. Kept as written, counted in nothing. */
+  read?: Record<string, unknown>;
   /** The thread check's day (thread-audit-store.ts): everything it found, the repeats among them, what it saw fixed. */
   audit?: { found: number; repeat: number; fixed: number };
   /** His complaints of that day in this node's chat that the reflection kept (pains.ts: at most 5 quotes a pain, so a lower bound). */
@@ -45,7 +36,7 @@ export interface BenchRow {
   verdict: BenchVerdict;
   /** Counted after the day was over and its merges had time to land: not counted again. */
   final?: boolean;
-  /** Counted days later (a node's first count, or the days a server that was off missed): a lower bound (threads closed over a week before, or past the closed ones a node keeps, were gone), with no model read. */
+  /** Counted days later (a node's first count, or the days a server that was off missed): a lower bound (threads closed over a week before, or past the closed ones a node keeps, were gone). */
   backfilled?: boolean;
 }
 
@@ -77,21 +68,13 @@ function normalizeRow(raw: unknown): BenchRow | null {
   const open = obj(r.open);
   const read = obj(r.read);
   const audit = obj(r.audit);
-  const keptRead: KeptRead | undefined = read && isStr(read.at) && isStr(read.sig)
-    ? {
-      at: read.at, sig: read.sig, threads: num(read.threads), same: num(read.same), sameNew: num(read.sameNew), several: num(read.several), upsetRead: num(read.upsetRead), upset: num(read.upset), upsetThreads: num(read.upsetThreads),
-      notes: Array.isArray(read.notes) ? read.notes.filter(isStr) : [],
-      ...(read.failed === true ? { failed: true } : {}),
-      ...(read.stale === true ? { stale: true } : {}),
-    }
-    : undefined;
   return {
     at: r.at, counts,
     ...(open ? { open: { total: num(open.total), needs: num(open.needs), answered: num(open.answered), untitled: num(open.untitled), oneMessage: num(open.oneMessage), old: num(open.old) } } : {}),
-    ...(keptRead ? { read: keptRead } : {}),
+    ...(read ? { read } : {}),
     ...(audit ? { audit: { found: num(audit.found), repeat: num(audit.repeat), fixed: num(audit.fixed) } } : {}),
     ...(typeof r.complaints === 'number' ? { complaints: num(r.complaints) } : {}),
-    verdict: (BENCH_VERDICTS as readonly string[]).includes(r.verdict as string) ? r.verdict as BenchVerdict : dayVerdict(counts, readOf({ read: keptRead })),
+    verdict: (BENCH_VERDICTS as readonly string[]).includes(r.verdict as string) ? r.verdict as BenchVerdict : dayVerdict(counts),
     ...(r.final === true ? { final: true } : {}),
     ...(r.backfilled === true ? { backfilled: true } : {}),
   };
@@ -113,11 +96,6 @@ export function normalizeBench(raw: unknown): BenchFile {
 export function trimBench(file: BenchFile, now: number): BenchFile {
   const oldest = dayOf(now - (DAYS_KEPT - 1) * DAY_MS);
   return { version: 1, days: Object.fromEntries(Object.entries(file.days).filter(([d]) => d >= oldest)) };
-}
-
-/** The read of a row that counts: none when there is none, it failed, or it is of other threads than the day holds now. Pure. */
-export function readOf(row: Pick<BenchRow, 'read'>): KeptRead | undefined {
-  return row.read && !row.read.failed && !row.read.stale ? row.read : undefined;
 }
 
 /**
@@ -146,31 +124,22 @@ export async function writeRows(rows: ReadonlyArray<{ date: string; taskId: stri
   await updateJsonFile<unknown>(benchFilePath(), null, (raw) => withRows(normalizeBench(raw), rows, now));
 }
 
-/** What a reader gets of a day or a span: the counts summed, the model's read summed, and the verdict of the sums. */
+/** What a reader gets of a day or a span: the counts summed and the verdict of the sums. */
 export interface BenchTotals {
   counts: BenchCounts;
-  read: { threads: number; same: number; sameNew: number; several: number; upsetRead: number; upset: number; upsetThreads: number };
   complaints: number;
   verdict: BenchVerdict;
 }
 
-const zeroRead = (): BenchTotals['read'] => ({ threads: 0, same: 0, sameNew: 0, several: 0, upsetRead: 0, upset: 0, upsetThreads: 0 });
-
 /** The totals of `rows`. Pure. */
 export function totalsOf(rows: readonly BenchRow[]): BenchTotals {
   let counts = zeroCounts();
-  const read = zeroRead();
   let complaints = 0;
-  let anyRead = false;
   for (const r of rows) {
     counts = addCounts(counts, r.counts);
     complaints += r.complaints ?? 0;
-    const kept = readOf(r);
-    if (!kept) continue;
-    anyRead = true;
-    for (const k of Object.keys(read) as Array<keyof typeof read>) read[k] += kept[k];
   }
-  return { counts, read, complaints, verdict: dayVerdict(counts, anyRead ? read : undefined) };
+  return { counts, complaints, verdict: dayVerdict(counts) };
 }
 
 export interface BenchView {

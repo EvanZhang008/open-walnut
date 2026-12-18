@@ -22,9 +22,6 @@
  *   group    a node's open threads read once as a set for threads of one matter (the same);
  *   compact  the combined words of several replies he has not read on one thread (thread-compact-run.ts,
  *            experiment threads_compact): with no answer the newest reply's own words stand in;
- *   bench    the Threads benchmark's read of one node's day: which threads repeat another or hold
- *            several matters (thread-benchmark-read.ts, experiment threads_benchmark), counted under
- *            its own usage source;
  *   organize-close  the Organize key's close action: which of the threads the rule may close stay open
  *            (organize/close.action.ts, experiment threads_organize): with no answer the rule alone decides;
  *   organize-merge  the Organize key's merge action: how sure two cards are one subject, why, and what he
@@ -46,7 +43,7 @@ export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'kind' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'bench' | 'organize-close' | 'organize-merge';
+export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'kind' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'organize-close' | 'organize-merge';
 /** `call`: what the read asked of the model beside its words (a test reads it to see the read's own cap went out). */
 type Seam = (input: string, call?: { maxTokens?: number }) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};

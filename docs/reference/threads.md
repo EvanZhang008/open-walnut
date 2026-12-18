@@ -2974,12 +2974,11 @@ at backend periodically", and "how many thread I ask to ai to clean and close, i
 actually go there and close". A count by hand on one task that day: 77 of his messages opened 48
 threads and 37 of those were merged into another within minutes.
 
-With `threads_benchmark` on (its own switch, off by default: it calls a model on a schedule), the
+With `threads_benchmark` on (its own switch, off by default: it writes a row for every node on a schedule), the
 leader counts every node that keeps Threads once every six hours (`thread-benchmark.ts`), one row
 per node and UTC day in `org/thread-benchmark.json` (`thread-benchmark-store.ts`, kept 90 days). A
 closed thread is deleted a week after its close, so the row is the only record of an older day. A
-day is counted again until six hours after it ended, then it is final (a day still missing its
-model read waits six hours more for it). A node's first count also fills the seven days before
+day is counted again until six hours after it ended, then it is final. A node's first count also fills the seven days before
 yesterday, and a count after days with none (the server was off) fills those days, at most seven,
 from what its threads still hold: counts only, marked `backfilled`, a lower bound (a node keeps at most 200 closed threads, merged records among them, so
 a busy node's closed threads reach back a few days only).
@@ -2991,19 +2990,18 @@ a busy node's closed threads reach back a few days only).
 | Hard: node | Threads the node opened itself and how many of those were merged; threads made by a split | the same |
 | Hard: closes | Threads closed that day by who closed them: `himself` (in the list), `asked` (an agent quoting words of his that ask for a close: `closed.quoted` keeps the message and where the quote is in it, never the words, since 2026-12-17; the word rule `thread-close-ask.ts` `asksToClose` reads the sentences the quote is in, and takes a question, a negation or work he asks for ("remove the debug flag") as no request; one message that closes several threads counts on each), `his_word` (an agent quoting a plain reaction of his, or on his Acknowledge, or an older close on his words), `walnut` (settled), `node` (an agent on its own), `reacted` | `closeClass` |
 | Hard: merges | The merges made that day by him in the list (`hisMerges`) and by an agent or Walnut (`agentMerges`): whether he cleans up himself | `dayCounts` |
-| Soft: frustration | `upsetWords`: his messages of the day the reflection's word list picks (candidates, with false hits such as a plain "why does X work"). The model reads each and says whether he is upset about the threads themselves, upset about something else, or calm: `read.upset` and `read.upsetThreads` are the numbers to read | `reflection/signals.ts`, `thread-benchmark-read.ts` |
-| Soft: the day's read | One fast-model call per count of a day whose threads changed since its last read (at most one every six hours a day: about four for today, one or two more until the day is final): which threads are one too many (`same`: in a group on one matter, all but one; `sameNew`: the ones of them his messages of that day opened), which hold several matters. When the threads changed and no answer came, the older read stays on the row marked `stale` and counts for nothing; an answer no line reads from (an empty one too) is kept as `failed`, counts for nothing and is asked again six hours later. The read gets 8192 tokens, thinking included (2026-12-17: on the first real days a read of about forty threads came back with no line under the thread check's 2048) | `thread-benchmark-read.ts` |
+| Soft: frustration | `upsetWords`: his messages of the day the reflection's word list picks (candidates, with false hits such as a plain "why does X work"). No model reads them | `reflection/signals.ts` |
 | Beside them | What the thread check found that day, and his complaints the reflection kept from that node's chat (a lower bound: a pain keeps 5 quotes) | `thread-audit-store.ts`, `reflection/pains.ts` |
 
 The verdict of a day (`dayVerdict`) is one word: `too_many` when 40% or more of the threads his
-messages opened that day were merged away or are kept and read as a repeat (a repeat among older
-threads he wrote on is shown, never counted against the day), `too_few` when a fifth of the threads read
-hold several matters or were split, `mixed` for both, `reasonable` for neither, `quiet` under three
-messages. With no model (background AI off, a failed call) the counts and the verdict from them
-still go. It only measures: it changes no thread and tells no node anything (so it runs with the org
-off too). The row holds numbers, thread and message ids and the model's short reasons, which are its
-own sentences and may retell his words; the file stays in his Walnut home. The model is shown titles
-and the first 200 characters of his messages of that day. `merged` counts every merge, the ones
+messages opened that day were merged away, `too_few` when messages were split out of their threads
+for a fifth of the day's threads, `mixed` for both, `reasonable` for neither, `quiet` under three
+messages. No model reads anything: every number comes from the node's own threads (until
+2026-12-18 a small model also read each day for repeats, threads holding several matters and his
+upset messages; that read was removed, and a row written before then may still carry its `read`,
+kept as written and counted in nothing). It only measures: it changes no thread and tells no node
+anything (so it runs with the org off too). The row holds numbers and ids only; the file stays in
+his Walnut home. `merged` counts every merge, the ones
 made within minutes too, which he may not have seen on his list: `mergedFast` says how many. Read it with `GET /api/v1/thread-benchmark`
 or the op `thread_benchmark` (`run: true` with `task` counts one node now).
 

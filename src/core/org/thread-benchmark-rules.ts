@@ -20,10 +20,10 @@
  *   hisMerges  the merges made that day by him in the list, and `agentMerges` by an agent or Walnut
  *              (he asked whether he cleans up himself or the agents do);
  *   upsetWords his messages of the day whose words may read upset (reflection/signals.ts: a word
- *              list that picks candidates, false hits among them; the model's read says which are).
+ *              list that picks candidates, false hits among them).
  * `open` is the node's open threads at the time of the count. The verdict (dayVerdict) says in one
- * word whether the day's threads were too many, too few, both or reasonable, from these numbers and
- * the model's read of the day when there is one (thread-benchmark-read.ts).
+ * word whether the day's threads were too many, too few, both or reasonable, from these numbers
+ * alone: no model reads the day.
  *
  * A closed thread is deleted a week after its close and a merged thread's record with it, and a node
  * keeps at most CLOSED_KEPT closed ones (threads-model.ts; merged records count), so a day is counted
@@ -132,7 +132,7 @@ const inWindow = (at: string | undefined, w: { from: number; to: number }): bool
 };
 
 /** His own words of a message: a card answer's quoted ask is the agent's. */
-export const saidOf = (m: Pick<ThreadMessage, 'text'>): string => parseCardAnswer(m.text)?.words ?? m.text;
+const saidOf = (m: Pick<ThreadMessage, 'text'>): string => parseCardAnswer(m.text)?.words ?? m.text;
 
 /** Where his own words begin in a message's words as keyed: after the ask a card answer quotes, else the start. */
 function ownWordsFrom(text: string): number {
@@ -141,7 +141,7 @@ function ownWordsFrom(text: string): number {
 }
 
 /** His messages of the window on live threads (a merged thread's are on the thread it went into), an import left out. Pure. */
-export function hisMessagesIn(threads: readonly OrgThread[], w: { from: number; to: number }): Array<{ thread: OrgThread; message: ThreadMessage }> {
+function hisMessagesIn(threads: readonly OrgThread[], w: { from: number; to: number }): Array<{ thread: OrgThread; message: ThreadMessage }> {
   const out: Array<{ thread: OrgThread; message: ThreadMessage }> = [];
   for (const t of threads) {
     if (t.mergedInto || t.movedTo) continue;
@@ -156,13 +156,6 @@ const median = (list: number[]): number | undefined => {
   const mid = s.length >> 1;
   return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
 };
-
-/** His message of the window opened `t` as a thread of its own: not a split, an import, the node's own, or one moved to another node. Pure. */
-export function openedByHimIn(t: OrgThread, w: { from: number; to: number }): boolean {
-  if (t.movedTo || t.splitOut || !inWindow(t.createdAt, w)) return false;
-  const how = openedOf(t);
-  return !!how && how.via !== 'import' && how.by !== 'node';
-}
 
 /** His messages of the window kept as chat (`kept`, thread-chat-kept.ts): each id once, none still on a thread (that one counts there). Pure. */
 export function chatKeptIn(threads: readonly OrgThread[], kept: readonly ChatKept[], w: { from: number; to: number }): number {
@@ -255,31 +248,20 @@ export type BenchVerdict = typeof BENCH_VERDICTS[number];
 
 /** Under this many messages of his a day says nothing about the filing. */
 export const VERDICT_MIN_MESSAGES = 3;
-/** Too many: this share of the threads his messages opened was merged away or read as a repeat of another. */
+/** Too many: this share of the threads his messages opened was merged away. */
 export const TOO_MANY_SHARE = 0.4;
-/** Too few: this share of the threads the model read held more than one matter, or was split. */
+/** Too few: messages were split out of the threads they were filed on, this share of the day's threads. */
 export const TOO_FEW_SHARE = 0.2;
 
 /**
- * What the model's read of a day adds to its counts (thread-benchmark-read.ts): of `threads` read,
- * how many are one too many (`same`: in a group of threads on one matter, all but one), how many of
- * those his messages of that day opened (`sameNew`: the read lists older threads he wrote on too, and
- * the verdict is about what the day opened), and how many hold several matters.
+ * One word for a day: too many threads (opened, then merged away), too few (messages split out of
+ * the thread they were filed on), both, or reasonable. Quiet under VERDICT_MIN_MESSAGES messages. Pure.
  */
-export interface ReadCounts { threads: number; same: number; sameNew: number; several: number }
-
-/**
- * One word for a day: too many threads (opened, then merged away, or left as a repeat of another),
- * too few (one thread holding several matters, or messages split out of the thread they were filed
- * on), both, or reasonable. Quiet under VERDICT_MIN_MESSAGES messages. Pure.
- */
-export function dayVerdict(c: BenchCounts, read?: ReadCounts): BenchVerdict {
+export function dayVerdict(c: BenchCounts): BenchVerdict {
   if (c.messages < VERDICT_MIN_MESSAGES) return 'quiet';
-  // Both over what his messages of the day opened: merged away since, or kept and read as a repeat.
-  const extra = c.merged + Math.min(read?.sameNew ?? 0, c.kept);
-  const many = c.opened > 0 && extra / c.opened >= TOO_MANY_SHARE && extra >= 2;
-  const lacking = c.splits + (read?.several ?? 0);
-  const base = Math.max(read?.threads ?? 0, c.kept + c.nodeOpened - c.nodeMerged, 1);
-  const few = lacking >= 2 && lacking / base >= TOO_FEW_SHARE;
+  // Over what his messages of the day opened: merged away since.
+  const many = c.opened > 0 && c.merged / c.opened >= TOO_MANY_SHARE && c.merged >= 2;
+  const base = Math.max(c.kept + c.nodeOpened - c.nodeMerged, 1);
+  const few = c.splits >= 2 && c.splits / base >= TOO_FEW_SHARE;
   return many && few ? 'mixed' : many ? 'too_many' : few ? 'too_few' : 'reasonable';
 }

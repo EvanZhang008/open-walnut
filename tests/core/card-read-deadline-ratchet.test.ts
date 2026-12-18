@@ -85,7 +85,6 @@ const WAITED_ON = [
 /** Files whose reads nothing waits on past their own bound, and what that bound is. */
 const BACKGROUND: Record<string, string> = {
   'src/core/org/thread-audit.ts': 'the thread check, on its own clock or soon after a change',
-  'src/core/org/thread-benchmark.ts': 'the Threads benchmark\'s read of one node\'s day, on its own clock or a run-now that answers 202 past its hold',
   'src/core/org/thread-audit-meaning.ts': 'the thread check\'s meaning pass',
   'src/core/org/thread-audit-merge.ts': 'the thread check\'s merge read',
   'src/core/org/thread-answered-check.ts': 'started at the turn\'s end, never awaited by it',

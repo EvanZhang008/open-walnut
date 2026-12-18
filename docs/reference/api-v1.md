@@ -1508,12 +1508,13 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   answers `503 busy` past 5 s. Op `thread_audit`.
 - Threads benchmark (additive, 2026-12-16, experiment `threads_benchmark`): `GET /api/v1/thread-benchmark[?days=N][&task=<id>]`
   answers `{ on, days: [{ date, totals, nodes: { [taskId]: row } }], totals }`, newest day first (N from 1 to 90,
-  default 7), where row = `{ at, counts, open?, read?, audit?, complaints?, verdict, final?, backfilled? }`, counts =
+  default 7), where row = `{ at, counts, open?, audit?, complaints?, verdict, final?, backfilled? }`, counts =
   `{ messages, chat, opened, merged, mergedFast, mergeMsMedian?, kept, keptUntitled, keptOneMessage, nodeOpened, nodeMerged,
-  splits, closed: { himself, asked, his_word, walnut, node, reacted }, hisMerges, agentMerges, upsetWords }` (`chat`, 2026-12-17: of `messages`, the ones kept as chat on no thread; a row written before it reads 0), read =
-  `{ at, sig, threads, same, sameNew, several, upsetRead, upset, upsetThreads, notes, failed?, stale? }`, verdict one of `quiet`, `reasonable`, `too_many`, `too_few`, `mixed`, and
-  totals = `{ counts, read, complaints, verdict }`. `POST /api/v1/thread-benchmark/run { task }` counts one node now and
-  answers `{ taskId, ran, why?, rows: [{ date, row }], calls }` (`ran: false, why: "off"` with the experiment off; `202
+  splits, closed: { himself, asked, his_word, walnut, node, reacted }, hisMerges, agentMerges, upsetWords }` (`chat`, 2026-12-17: of `messages`, the ones kept as chat on no thread; a row written before it reads 0), verdict one of `quiet`, `reasonable`, `too_many`, `too_few`, `mixed`, and
+  totals = `{ counts, complaints, verdict }`. Since 2026-12-18 no model reads the day: a row written before then may still
+  carry `read` (that older model read, as written, counted in nothing), and totals and the run's answer no longer carry
+  `read` or `calls`. `POST /api/v1/thread-benchmark/run { task }` counts one node now and
+  answers `{ taskId, ran, why?, rows: [{ date, row }] }` (`ran: false, why: "off"` with the experiment off; `202
   { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner). Both are leader only
   (`503 primary_only` on a replica); the read answers `503 busy` past 5 s. Op `thread_benchmark`.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
