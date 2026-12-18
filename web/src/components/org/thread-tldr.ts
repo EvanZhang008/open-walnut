@@ -248,6 +248,29 @@ const wholeOf = (line: string, drawn: readonly Drawn[]): boolean => { const x = 
 /** Two texts say the same words, whole words, case and marks aside. Pure. */
 export const sameWords = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && same(wordsIn(a), wordsIn(b));
 
+/** Words that close a line as an ask and say nothing of their own (", ok?", "shall I go ahead?", "what do you think?"). */
+const ASK_TAIL = new Set(['go', 'ahead', 'confirm', 'right', 'yes', 'no', 'agree', 'fine', 'sound', 'sounds', 'good', 'what', 'think', 'thoughts', 'proceed', 'approve', 'or', 'not', 'let', 'me', 'know', 'that', 'this', 'now']);
+/** At most this many such words close the line. */
+const ASK_TAIL_MAX = 5;
+
+/**
+ * The line says the title again, nearly (2026-12-18, QA on his data: merged records' folded rows read
+ * almost the same sentence twice, their title and a line from the thread they went into): tldrSaid's
+ * title rule, or the title's words in the same order with only case, punctuation and filler words
+ * apart, and at its end at most a short ask ("Mulch the rose beds, shall I go ahead?" under "Mulch the
+ * rose beds"). A line that adds a word of its own ("before Friday") stays. Pure.
+ */
+export function nearTitle(line: string | null | undefined, title: string): boolean {
+  if (!line?.trim() || !title.trim()) return false;
+  if (tldrSaid(line, title)) return true;
+  const named = wordsIn(title.replace(ELLIPSIS, '')).filter((w) => !FILLER.has(w));
+  if (weight(named) < HELD_WORDS) return false;
+  const x = wordsIn(line).filter((w) => !FILLER.has(w));
+  let end = x.length;
+  while (end > named.length && ASK_TAIL.has(x[end - 1]!)) end--;
+  return x.length - end <= ASK_TAIL_MAX && same(x.slice(0, end), named);
+}
+
 /**
  * A thread as the head line reads it: its title, ask, state, own `latest`, opener and messages (with the
  * node's answers); `went`, on a record that keeps no words (a merge's record, a move's pointer), the words
@@ -307,7 +330,7 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
   const t = went?.t ?? given;
   const desc = went ? went.desc : drawnDesc;
   const kept = said(withoutCredentials(freshLatest(t, desc) ?? '').replace(/\s+/g, ' ').trim());
-  if (kept && !sameWords(kept, t.title)) return kept;
+  if (kept && !nearTitle(kept, t.title)) return kept;
   const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
   const asked = own ? said(askLine(own)) : null;
   const words = (drawn as Partial<CardDrawn>).decisionWords;
@@ -318,7 +341,7 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
     ...lineSentences(t.opener?.text ?? t.messages?.[0]?.text), ...repliesNewestFirst(t).flatMap(lineSentences),
     // An ask it no longer waits on (answered, closed): the card draws it as its summary when nothing else is there (thread-view.ts cardView).
     ...(own ? [] : lineSentences(t.ask)),
-  ].filter((x) => !tldrSaid(x, t.title));
+  ].filter((x) => !nearTitle(x, t.title));
   const lines = pool.filter((x) => !described.some((d) => sameWords(d, x)));
   // Every word it has is the Description's (an explicit open with no latest yet: its opener IS the
   // description): the head still has its line, the Description's first, as the row is folded by default.
