@@ -361,6 +361,13 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
     // The pure rule reads only the turn's lines: no clock, no reading of his words.
     const place = chat.slice(chat.indexOf('export function placeTurn('), chat.indexOf('\n}\n', chat.indexOf('export function placeTurn(')))
     expect(place).not.toMatch(/Date\.|\.at\b|\.text\b|messages/)
+    // One order it reads through joinable, never a clock nor his words: whether the decision a thread waits on
+    // was asked after his words (threads_explicit_open, thread-one-matter.ts waitsOnHisDecisionFor), so this
+    // turn's own needs line does not leave his message as chat (QA 2026-12-18).
+    const one = read('src/core/org/thread-one-matter.ts')
+    const decidedFor = one.slice(one.indexOf('export function waitsOnHisDecisionFor('), one.indexOf('\n}\n', one.indexOf('export function waitsOnHisDecisionFor(')))
+    expect(decidedFor).toMatch(/m\.at < into\.needsAt/)
+    expect(decidedFor).not.toMatch(/Date\.|\.text\b/)
   })
 
   it('behaviour: no chat message of his goes into an existing thread at filing', async () => {

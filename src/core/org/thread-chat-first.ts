@@ -30,7 +30,7 @@ import { log } from '../../logging/index.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { turnReplyTexts } from '../../lib/card-turn.js';
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { waitsOnHisDecision } from './thread-one-matter.js';
+import { waitsOnHisDecisionFor } from './thread-one-matter.js';
 import { cutEnd } from '../text-cut.js';
 import type { ForNowTurn } from './thread-for-now.js';
 
@@ -41,8 +41,8 @@ export type TurnPlace = { how: 'opened' } | { how: 'join'; into: string } | { ho
 const writtenBy = (c: Pick<CardTag, 'thread' | 'merge'>): string => c.merge ?? c.thread;
 /** A line that names `id` in any form: its own line, a merge into it, a sub-card under it. */
 const namesIt = (c: Pick<CardTag, 'thread' | 'merge' | 'under' | 'named'>, id: string): boolean => c.thread === id || c.named === id || c.merge === id || c.under === id;
-/** A thread his chat-only messages may join: open here and not waiting on his decision. The one rule placeTurn and the join's own check read. Pure. */
-const joinable = (t: OrgThread | undefined): t is OrgThread => !!t && !t.closed && !t.mergedInto && !t.movedTo && !waitsOnHisDecision(t);
+/** A thread his chat-only messages (`from`) may join: open here and not waiting on a decision they could answer (thread-one-matter.ts waitsOnHisDecisionFor). The one rule placeTurn and the join's own check read. Pure but for the switches. */
+const joinable = (t: OrgThread | undefined, from: Pick<OrgThread, 'messages'> | undefined): t is OrgThread => !!t && !!from && !t.closed && !t.mergedInto && !t.movedTo && !waitsOnHisDecisionFor(t, from);
 
 /**
  * The turn's lines as the placement reads them (`reads`, each message's, oldest first), named as the
@@ -65,18 +65,20 @@ export function placementLines(file: Pick<ThreadsFile, 'threads'>, reads: readon
  * turn's lines (`lines`, as placementLines reads them).
  *  1. A line names it in any form: the node's word already, `opened` (its marks go, it is a card).
  *  2. Else the turn's lines write exactly one thread (a merge line writes its target; a thread merged
- *     away by a line writes none), open here and not waiting on his decision: it `join`s that one.
+ *     away by a line writes none), open here and not waiting on a decision his words could answer (one
+ *     asked after them, as by this turn's own line, they cannot): it `join`s that one.
  *  3. Else (no line, or lines for two or more threads, or the one waits on his decision): `chat`.
- * Time decides nothing, and no reading of his words: only the node's lines. Pure.
+ * No clock and no reading of his words: the node's lines, and through joinable one order alone (whether
+ * a decision was asked after his words, thread-one-matter.ts waitsOnHisDecisionFor). Pure but for the switches.
  */
 export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag[], marked: readonly Pick<OrgThread, 'id'>[]): Map<string, TurnPlace> {
   const byId = new Map(threads.map((t) => [t.id, t] as const));
   const away = new Set(lines.filter((c) => c.merge && c.merge !== c.thread).map((c) => c.thread));
   const takers = [...new Set(lines.map(writtenBy))].filter((id) => !away.has(id));
   const one = takers.length === 1 ? byId.get(takers[0]!) : undefined;
-  const into = joinable(one) ? one : undefined;
   const out = new Map<string, TurnPlace>();
   for (const p of marked) {
+    const into = joinable(one, byId.get(p.id)) ? one : undefined;
     if (lines.some((c) => namesIt(c, p.id))) out.set(p.id, { how: 'opened' });
     else if (into && into.id !== p.id) out.set(p.id, { how: 'join', into: into.id });
     else out.set(p.id, { how: 'chat' });
@@ -196,7 +198,7 @@ async function joinTurn(input: ForNowTurn, t: OrgThread, into: string): Promise<
       record: false,
       when: (cur) => {
         const p = cur.threads.find((x) => x.id === t.id);
-        return !!p && !!p.chatOnly && !!p.forNow && p.messages.length === ids.length && p.messages.every((m, i) => m.id === ids[i]) && joinable(cur.threads.find((y) => y.id === into));
+        return !!p && !!p.chatOnly && !!p.forNow && p.messages.length === ids.length && p.messages.every((m, i) => m.id === ids[i]) && joinable(cur.threads.find((y) => y.id === into), p);
       },
     });
     return true;
