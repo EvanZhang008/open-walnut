@@ -213,8 +213,9 @@
   opacity: 0;
   pointer-events: none;
 }
-.thread-map-item:is(:hover, :focus-within) .thread-map-archive { opacity: 1; pointer-events: auto; }
-.thread-map-item:is(:hover, :focus-within) .thread-map-status { visibility: hidden; }
+/* The two states written out, not `:is(:hover, :focus-within)` (tests/web/css-state-invalidation-ratchet.test.ts). */
+.thread-map-item:hover .thread-map-archive, .thread-map-item:focus-within .thread-map-archive { opacity: 1; pointer-events: auto; }
+.thread-map-item:hover .thread-map-status, .thread-map-item:focus-within .thread-map-status { visibility: hidden; }
 .thread-map-archive:hover { background: var(--bg-tertiary); color: var(--fg); }
 .thread-map-archive .thread-icon { stroke-width: 1.8; }
 

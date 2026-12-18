@@ -251,7 +251,7 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/globals.css :: .tier-separator-inert .tier-separator-edit': CONTROL,
   'web/src/styles/globals.css :: @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { .sidebar': 'the sidebar on a narrow screen: no painter marks it',
   'web/src/styles/globals.css :: .session-panel.has-host-header > .session-panel-header': HEADER,
-  'web/src/styles/thread-map.css :: .thread-map-item:is(:hover, :focus-within) .thread-map-status': CONTROL,
+  'web/src/styles/thread-map.css :: .thread-map-item:hover .thread-map-status, .thread-map-item:focus-within .thread-map-status': CONTROL,
   'web/src/styles/buttons.css :: .btn-reserve::before': SLOT,
   'web/src/styles/buttons.css :: .btn-reserve::after': SLOT,
   // The "·" before a search row's word that starts a wrapped line: generated content, no words a painter marks.

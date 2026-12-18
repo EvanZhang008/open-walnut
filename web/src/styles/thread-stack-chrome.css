@@ -138,8 +138,9 @@
 .thread-tree-trailing { display: flex; flex: none; align-items: center; gap: 2px; }
 /* The open-below count is a `.badge.badge-count` (styles/badge.css), hidden while the row shows its actions. */
 .thread-tree-actions { display: none; align-items: center; gap: 1px; }
-.thread-tree-row:is(:hover, :focus-visible) .thread-tree-actions { display: flex; }
-.thread-tree-row:is(:hover, :focus-visible) .thread-tree-pill { display: none; }
+/* The two states written out, not `:is(:hover, :focus-visible)` (tests/web/css-state-invalidation-ratchet.test.ts). */
+.thread-tree-row:hover .thread-tree-actions, .thread-tree-row:focus-visible .thread-tree-actions { display: flex; }
+.thread-tree-row:hover .thread-tree-pill, .thread-tree-row:focus-visible .thread-tree-pill { display: none; }
 .thread-drawer[data-kb="true"] .thread-tree-row:focus .thread-tree-actions { display: flex; }
 .thread-drawer[data-kb="true"] .thread-tree-row:focus .thread-tree-pill { display: none; }
 .thread-tree-action {

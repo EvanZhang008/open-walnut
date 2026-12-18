@@ -48,7 +48,10 @@
 .hib-index-row .hib-row-subject-line { order: 1; }
 .hib-index-row .hib-preview { order: 3; }
 .hib-index-row .hib-row-actions { order: 4; flex-wrap: wrap; display: flex; visibility: hidden; }
-.hib-index-row:is(:hover, :focus-within) .hib-row-actions { visibility: visible; }
+/* The two states written out, not `:is(:hover, :focus-within)`: inside the brackets a state has no class to be filed
+   under, and WebKit then checks everything below each ancestor of the focused element at every change of focus
+   (tests/web/css-state-invalidation-ratchet.test.ts). */
+.hib-index-row:hover .hib-row-actions, .hib-index-row:focus-within .hib-row-actions { visibility: visible; }
 .hib-index-row .hib-answered-chip { order: 5; }
 .hib-index-row .hib-subject { font-weight: 500; display: block; }
 .hib-index-row .hib-origin-kind, .hib-index-row .hib-origin-badge { display: none; }
@@ -56,7 +59,7 @@
 .hib-inbox-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .hib-inbox-pane[data-density="compact"] .hib-row { padding: 8px 12px; gap: 4px; }
 .hib-inbox-pane[data-density="compact"] .hib-row-actions { display: flex; visibility: hidden; }
-.hib-inbox-pane[data-density="compact"] .hib-row:is(:hover, :focus-within) .hib-row-actions { visibility: visible; }
+.hib-inbox-pane[data-density="compact"] .hib-row:hover .hib-row-actions, .hib-inbox-pane[data-density="compact"] .hib-row:focus-within .hib-row-actions { visibility: visible; }
 .hib-inbox-pane[data-density="compact"] .hib-reader-head { padding: 8px 12px; }
 .hib-inbox-pane[data-density="compact"] .hib-reader-meta { padding: 6px 12px; }
 .hib-inbox-pane[data-density="compact"] .hib-reader-body { padding: 12px; }
