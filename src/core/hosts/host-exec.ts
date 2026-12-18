@@ -752,7 +752,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
     if (!(same instanceof NeverStarted)) return same
     // Nothing ran, so there is no run to keep from running twice: what Walnut wrote down of that send
     // goes, and this call runs the command under the id, as the host runs an id whose run never started.
-    await jobs.forgetNeverStarted(jobId, t0)
+    await jobs.forgetNeverStarted(jobId)
     neverStarted = same.why
     call.first = true
   }
