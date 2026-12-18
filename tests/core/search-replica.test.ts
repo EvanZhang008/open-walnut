@@ -188,6 +188,34 @@ describe('the companion copy of the search index', () => {
     expect(ops()).toEqual(['status'])
   })
 
+  it('an edit drops seq 0 until the backfill, the backfill writes seq 0 last, so the edited doc is copied again with every vector', async () => {
+    // The chain this guards (2026-12-18): a doc's stamp is its hash and whether its seq 0 vector is
+    // there (search-replica-wire.ts manifestValue). An edit in a note's middle keeps the vectors of the
+    // passages it did not touch but not seq 0 (vector reuse), so the stamp says 'n' and a round before
+    // the backfill copies the doc without vectors; the backfill writes seq 0 only after every other seq
+    // (writer.ts writeVectorsResumable), so the stamp turns 'v' and the next round copies the doc again.
+    // A change to the reuse or to that write order that keeps seq 0 through an edit, or writes it first,
+    // leaves the copy without the new passage's vector under a stamp that never changes: this goes red.
+    const lantern = `${MAC_HOME}/notes/garden/lantern.md`
+    expect(await round()).toMatchObject({ action: 'synced', inSync: true })
+    const parts = LANTERN.split('\n\n')
+    parts[1] = parts[1]!.replace('lantern part 1:', 'lantern part 1 (edited):')
+    src.upsert({ kind: 'note', ref: lantern, title: 'Lantern notes', note: parts.join('\n\n'), updatedAt: 3_500 })
+    const id = srcId('note', lantern)
+    // The edit kept the untouched passages' vectors, and not seq 0.
+    expect(vecRows(src, id).map((r) => r.seq)).toEqual([1, 3])
+    // The round before the backfill copies the doc as it is now.
+    await round()
+    await drainBackfill(src)
+    const after = vecRows(src, id)
+    expect(after.map((r) => r.seq)).toEqual([0, 1, 2, 3])
+    // The rounds after it: the copy holds the leader's vectors.
+    for (let i = 0; i < 3; i++) await round()
+    const held = copyDoc('note', path.join(WALNUT_HOME, 'notes', 'garden', 'lantern.md'))
+    expect(held).toBeDefined()
+    expect(vecRows(copy(), held!.id)).toEqual(after)
+  })
+
   it('a session\'s file names reach the copy, and find it there by the whole name only', async () => {
     src.upsert({ kind: 'session', ref: 's-names', title: 'Config work', note: 'edited settings', updatedAt: 6_000, identifiers: ['s-names'], names: ['cedar-golden.local.yaml'] })
     await drainBackfill(src)
