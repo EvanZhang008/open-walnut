@@ -122,12 +122,12 @@ test('a Recent session goes to the minimized bar by its key, by a drag onto a ch
   await page.mouse.down()
   const mid = (await chips(page).nth(1).boundingBox())!
   await page.mouse.move(mid.x + mid.width / 2, box.y + box.height / 2, { steps: 8 })
-  // The right half of the last chip (a full bar has no empty room after it): the line after it.
+  // The right half of the last chip (a full bar has no empty room after it): the mark after it.
   const lastChip = (await chips(page).last().boundingBox())!
   await page.mouse.move(lastChip.x + lastChip.width * 0.8, box.y + box.height / 2, { steps: 4 })
   await expect(chips(page).last()).toHaveClass(/is-landing-after/)
   await beat(page)
-  // The left half of the second chip: the line before it instead.
+  // The left half of the second chip: the mark before it instead.
   const second = (await chips(page).nth(1).boundingBox())!
   await page.mouse.move(second.x + 10, second.y + second.height / 2, { steps: 8 })
   await expect(chips(page).nth(1)).toHaveClass(/is-landing-before/)
