@@ -44,6 +44,8 @@ export const MOVE_DEBOUNCE_MS = 1_500
 export const MOVE_CALL_MS = 60_000
 export const MOVE_PER_MESSAGE_MS = 2_000
 const RETRY_AFTER_MS = [60_000, 5 * 60_000]
+/** How long a move the person asked for is remembered as theirs: past its tries and retries. */
+const BY_PERSON_KEEP_MS = 60 * 60_000
 
 export const CANNOT_ARCHIVE = 'This account cannot move mail to an archive.'
 export const CANNOT_FILE = 'This account cannot file mail into a folder.'
@@ -89,6 +91,8 @@ export class MailFilterMover {
   private timerAt = 0
   private running: Promise<void> | null = null
   private disposed = false
+  /** Moves the person asked for, by account and message, when asked: they skip the router hold. */
+  private readonly byPerson = new Map<string, number>()
 
   constructor(private readonly deps: FilterMoverDeps) {}
 
@@ -108,12 +112,25 @@ export class MailFilterMover {
     return !!spec?.capabilities.move && typeof spec.moveMany === 'function'
   }
 
-  /** Queue these moves and run soon. Returns how many were newly queued. */
-  async queue(requests: ReadonlyArray<MoveRequest>): Promise<number> {
+  /**
+   * Queue these moves and run soon. Returns how many were newly queued, or (`byPerson`) made due now.
+   * `byPerson`: the person asked for these moves now (a card's "move the unread now", a rule's "apply
+   * to the mail already there"), so they never wait for the mail router (in memory: after a restart
+   * they wait at most its hold). A mail that arrived seconds before such a move can leave the router's
+   * folders before the router decided it: the person's choice wins.
+   */
+  async queue(requests: ReadonlyArray<MoveRequest>, options: { byPerson?: boolean } = {}): Promise<number> {
     if (this.disposed || requests.length === 0) return 0
-    const queued = await this.deps.store.moves.enqueue(requests, this.now())
-    if (queued > 0) this.schedule(MOVE_DEBOUNCE_MS)
-    return queued
+    const at = this.now()
+    if (options.byPerson) {
+      for (const [key, since] of this.byPerson) if (at - since >= BY_PERSON_KEEP_MS) this.byPerson.delete(key)
+      for (const one of requests) this.byPerson.set(`${one.accountId}\u0000${one.messageId}`, at)
+    }
+    const queued = await this.deps.store.moves.enqueue(requests, at)
+    // A move already queued and waiting (for the router, or a retry) goes now when the person asks for it.
+    const hastened = options.byPerson ? await this.deps.store.moves.dueNow(requests.map((one) => [one.accountId, one.messageId] as const), at) : 0
+    if (queued + hastened > 0) this.schedule(MOVE_DEBOUNCE_MS)
+    return queued + hastened
   }
 
   /**
@@ -211,6 +228,7 @@ export class MailFilterMover {
       for (const row of list) {
         const outcome = outcomes.get(row.message_id) ?? { ok: false, reason: 'no answer' }
         if (outcome.ok) {
+          this.byPerson.delete(`${accountId}\u0000${row.message_id}`)
           settled.push([accountId, row.message_id, 'moved', 0, null, now])
           movedIds.push(row.message_id)
           continue
@@ -297,7 +315,10 @@ export class MailFilterMover {
     }
     const go: MoveRow[] = []
     const wait: MoveRow[] = []
-    for (const [accountId, list] of byAccount) {
+    for (const [accountId, all] of byAccount) {
+      const list: MoveRow[] = []
+      for (const row of all) (this.byPerson.has(`${accountId}\u0000${row.message_id}`) ? go : list).push(row)
+      if (list.length === 0) continue
       const held = await hold(accountId, list).catch((error: unknown) => {
         this.deps.log?.warn('mail filter moves: the router hold could not be read; moving as before', { accountId, error: String(error).slice(0, 200) })
         return new Set<string>()

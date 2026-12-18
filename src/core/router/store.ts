@@ -521,6 +521,18 @@ export class RouterStore {
   }
 
   /**
+   * When the router itself last decided an item of this account (its claim time; a later delivery
+   * status or retry does not count), or undefined when it never did. Legacy receipts are left out.
+   */
+  async latestDecisionAt(kind: RouterSource['kind'], account: string): Promise<number | undefined> {
+    const client = await this.open()
+    const row = await client.get<{ created_at: number }>(
+      "SELECT created_at FROM router_items WHERE kind = ? AND account = ? AND receipt_origin IS NOT 'legacy' ORDER BY created_at DESC, key DESC LIMIT 1",
+      [sourceKind(kind), nonEmpty('decision account', account)])
+    return row ? Number(row.created_at) : undefined
+  }
+
+  /**
    * True when any row is not a legacy receipt: a decision the router itself made, in any status
    * (routing, routed, not_routed, failed, unknown). No clock is read, so a row from any time counts.
    */

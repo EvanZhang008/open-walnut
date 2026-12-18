@@ -11,7 +11,10 @@
  * copy was not cached yet. 13 of 15 run failure mails in a day never reached the router.
  *
  * Only new mail waits (received in the last NEW_MAIL_MS), and only while the mailbox's router is
- * open: a mailbox no router reads moves as before.
+ * open and deciding (it decided something in the last ROUTER_DECIDING_MS): a mailbox no router
+ * reads, or whose router decides nothing (a new one, one whose session never runs), moves as before,
+ * since that router would not take the mail inside the hold anyway. A move the person asked for
+ * (mail-filter-moves.ts `byPerson`) never asks the hold.
  */
 import { accountRouterState } from '../../core/router/account-intake.js'
 import { accountBinding, allAreaItems, readRouterAreas, routerFolders, type RouterAreasFile } from '../../core/router/areas.js'
@@ -26,6 +29,8 @@ export const INTAKE_HOLD_MAX_MS = 15 * 60_000
 export const INTAKE_HOLD_RECHECK_MS = 30_000
 /** Only mail this new waits: a rule sorting old mail never does. */
 export const NEW_MAIL_MS = 24 * 60 * 60_000
+/** A router that decided nothing this long is not deciding: no mail waits for it. */
+export const ROUTER_DECIDING_MS = 24 * 60 * 60_000
 
 export interface IntakeHoldDeps {
   home: string
@@ -34,6 +39,8 @@ export interface IntakeHoldDeps {
   /** The area's ledger rows for these sources, keyed by routerKey; default the router store. */
   routesFor?: (areaId: string, sources: readonly RouterSource[]) => Promise<Map<string, unknown>>
   routerOpen?: (taskId: string) => Promise<boolean>
+  /** When the area's router last decided a mail of this account itself; default the router store. */
+  routerDecidedAt?: (areaId: string, accountId: string) => Promise<number | undefined>
   now?: () => number
   log?: { info?(message: string, data?: Record<string, unknown>): void }
 }
@@ -46,10 +53,16 @@ async function defaultRoutesFor(areaId: string, sources: readonly RouterSource[]
   return await routerStore(areaId, home).getSources(sources)
 }
 
+async function defaultDecidedAt(areaId: string, accountId: string, home: string): Promise<number | undefined> {
+  const { routerStore } = await import('../../core/router/runtime.js')
+  return await routerStore(areaId, home).latestDecisionAt('mail', accountId)
+}
+
 export function createIntakeHold(deps: IntakeHoldDeps): IntakeHold {
   const readAreas = deps.readAreas ?? readRouterAreas
   const now = deps.now ?? Date.now
   const routesFor = deps.routesFor ?? ((areaId: string, sources: readonly RouterSource[]) => defaultRoutesFor(areaId, sources, deps.home))
+  const decidedAt = deps.routerDecidedAt ?? ((areaId: string, accountId: string) => defaultDecidedAt(areaId, accountId, deps.home))
   // When each held move was first held: in memory, so a restart holds a move at most once more.
   const firstHeld = new Map<string, number>()
   return async (accountId, moves) => {
@@ -74,6 +87,13 @@ export function createIntakeHold(deps: IntakeHoldDeps): IntakeHold {
       const fresh = !!row && at - (row.received_at ?? row.sent_at ?? 0) < NEW_MAIL_MS
       if (!fresh || !watchesFolder(folders, mailboxes.get(move.mailbox_id))) { firstHeld.delete(key); continue }
       waiting.push({ id: move.message_id, key, source: listed.get(move.message_id) })
+    }
+    if (waiting.length === 0) return held
+    // A router deciding nothing would not take the mail inside the hold: the hold would only delay it.
+    const decided = await decidedAt(area.id, accountId)
+    if (decided === undefined || at - decided >= ROUTER_DECIDING_MS) {
+      for (const one of waiting) firstHeld.delete(one.key)
+      return held
     }
     const sources = waiting.flatMap((one) => one.source ? [one.source] : [])
     const routes = sources.length ? await routesFor(area.id, sources) : new Map<string, unknown>()

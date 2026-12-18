@@ -61,6 +61,17 @@ export class MailMoveStore {
     return result.changes
   }
 
+  /** Make these queued moves due now (a person asked for them). Returns how many were moved forward. */
+  async dueNow(keys: ReadonlyArray<readonly [string, string]>, now: number): Promise<number> {
+    if (keys.length === 0) return 0
+    const result = await this.db.run(
+      "UPDATE mail_filter_moves SET at = ? WHERE status = 'queued' AND at > ? AND (account_id, message_id) IN"
+      + " (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))",
+      [now, now, JSON.stringify(keys)],
+    )
+    return result.changes
+  }
+
   /** Forget these queued moves (their rule went away before they ran). Settled rows are kept. */
   async drop(keys: ReadonlyArray<readonly [string, string]>): Promise<void> {
     if (keys.length === 0) return

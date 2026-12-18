@@ -145,7 +145,7 @@ export function registerMailSortWriteRoutes(
       const movable = rows.filter((row) => (folder ? filters.canFile(row.account_id) : filters.canArchive(row.account_id)))
       const queued = await filters.queue(movable.map((row) => ({
         accountId: row.account_id, messageId: row.message_id, mailboxId: row.mailbox_id, ruleId,
-      })))
+      })), { byPerson: true })
       void filters.runNow()
       walnut.log.info('mail group queued for the archive', { group, ruleId, queued, skipped: rows.length - movable.length })
       return { status: 202, json: { queued, skipped: rows.length - movable.length } }
@@ -171,7 +171,7 @@ export function registerMailSortWriteRoutes(
       const found = await sort.filterMovesNow(ruleId)
       const can = (accountId: string) => (target.folder ? filters.canFile(accountId) : filters.canArchive(accountId))
       const movable = found.filter((one) => can(one.accountId))
-      const queued = await filters.queue(movable)
+      const queued = await filters.queue(movable, { byPerson: true })
       void filters.runNow()
       walnut.log.info('mail filter applied to the inbox', { ruleId, found: found.length, queued, skipped: found.length - movable.length })
       return { status: 202, json: { found: found.length, queued, skipped: found.length - movable.length } }

@@ -1114,3 +1114,17 @@ describe('overview (the router page summary)', () => {
   })
 })
 
+
+describe('latestDecisionAt', () => {
+  it('is the newest claim of the router itself for that account: legacy receipts and later settles do not count', async () => {
+    const ledger = store()
+    expect(await ledger.latestDecisionAt('mail', 'crew')).toBeUndefined()
+    const first = await ledger.claim(item(mail('crew', 'm1')), { status: 'routing', taskId: 'task-a', reason: 'rule' }, 1_000)
+    await ledger.claim(item(mail('crew', 'm2')), { status: 'not_routed', reason: 'newsletter' }, 2_000)
+    await ledger.claim(item(mail('other', 'm3')), { status: 'not_routed', reason: 'newsletter' }, 3_000)
+    await ledger.recordLegacy(item(mail('crew', 'm4')), { taskId: 'task-desk', reason: 'Handled before the router', evidence: 'Reply in the desk thread', at: 4_000 })
+    await ledger.settle(first.route.key, first.route.messageId!, { status: 'routed' }, 5_000)
+    expect(await ledger.latestDecisionAt('mail', 'crew')).toBe(2_000)
+    expect(await ledger.latestDecisionAt('mail', 'other')).toBe(3_000)
+  })
+})

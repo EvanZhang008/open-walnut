@@ -21,7 +21,7 @@ import type { RouterSource } from '../../src/core/router/types.js'
 import { PluginDatabaseClient } from '../../src/core/plugins/plugin-storage.js'
 import { MailBodyStore } from '../../src/integrations/mail/bodies.js'
 import { MAIL_MIGRATIONS, MailDatabase } from '../../src/integrations/mail/db.js'
-import { createIntakeHold, INTAKE_HOLD_MAX_MS, INTAKE_HOLD_RECHECK_MS, NEW_MAIL_MS } from '../../src/integrations/mail/intake-hold.js'
+import { createIntakeHold, INTAKE_HOLD_MAX_MS, INTAKE_HOLD_RECHECK_MS, NEW_MAIL_MS, ROUTER_DECIDING_MS } from '../../src/integrations/mail/intake-hold.js'
 import { MailFilterMover } from '../../src/integrations/mail/mail-filter-moves.js'
 import { MailProviderRegistry } from '../../src/integrations/mail/provider-registry.js'
 import { createMailRouterIntake } from '../../src/integrations/mail/router-intake.js'
@@ -52,6 +52,8 @@ interface Rig {
   /** Messages the router has a route for (its ledger). */
   routed: Set<string>
   routerOpen: boolean
+  /** When the router last decided anything (undefined: never). */
+  decidedAt: number | undefined
 }
 let rig: Rig
 
@@ -129,6 +131,7 @@ beforeEach(async () => {
     heldForIntake: createIntakeHold({
       store, home: dir, readAreas: async () => rig.areas, now: () => clock.now,
       routerOpen: async () => rig.routerOpen,
+      routerDecidedAt: async () => rig.decidedAt,
       routesFor: async (_area, sources) => new Map(sources.filter((one) => rig.routed.has(one.message)).map((one) => [routerKey(one), {}])),
     }),
     timeout: () => ({ dispose: () => undefined }),
@@ -138,7 +141,7 @@ beforeEach(async () => {
   engine.setMoveSink((requests) => { void mover.queue(requests) })
   await engine.start()
   await engine.idle()
-  rig = { dir, client, db, store, engine, service, mover, clock, moved: [], areas: areasFile(), routed: new Set(), routerOpen: true }
+  rig = { dir, client, db, store, engine, service, mover, clock, moved: [], areas: areasFile(), routed: new Set(), routerOpen: true, decidedAt: T0 - 60 * SECOND }
 })
 
 afterEach(async () => {
@@ -191,11 +194,31 @@ describe('a filter waits for the router to take a new mail', () => {
     ['the mailbox is bound to no area', () => areasFile({ bound: false })],
     ['its router watches another folder only', () => areasFile({ folders: ['Receipts'] })],
     ['its router task is closed', () => { rig.routerOpen = false; return areasFile() }],
+    ['its router never decided anything (a new one, or one whose session never runs)', () => { rig.decidedAt = undefined; return areasFile() }],
+    ['its router decided nothing for a day', () => { rig.decidedAt = T0 - ROUTER_DECIDING_MS; return areasFile() }],
   ])('moves at once when %s', async (_why, file) => {
     rig.areas = file()
     await arrive(3)
     await rig.mover.runNow()
     expect(rig.moved).toEqual([['INBOX:1:3']])
+  })
+
+  it('a move the person asked for (a card\'s "move now") never waits for the router', async () => {
+    await rig.service.ingestPage(DESK, [mail(6, rig.clock.now + 60 * SECOND)])
+    // The sort engine's own move of the arrival is not queued here: only the person's.
+    await rig.engine.idle()
+    await rig.mover.queue([{ accountId: DESK, messageId: 'INBOX:1:6', mailboxId: 'INBOX', ruleId: 'r-builds' }], { byPerson: true })
+    await rig.mover.runNow()
+    expect(rig.moved).toEqual([['INBOX:1:6']])
+  })
+
+  it('a person\'s "move now" of a mail already waiting for the router moves it now, not at the recheck', async () => {
+    await arrive(7)
+    await rig.mover.runNow()
+    expect(rig.moved).toEqual([])
+    expect(await rig.mover.queue([{ accountId: DESK, messageId: 'INBOX:1:7', mailboxId: 'INBOX', ruleId: 'r-builds' }], { byPerson: true })).toBe(1)
+    await rig.mover.runNow()
+    expect(rig.moved).toEqual([['INBOX:1:7']])
   })
 
   it('a hold that cannot be read moves as before', async () => {
@@ -241,7 +264,7 @@ describe('the hold on its own', () => {
       { message_id: 'Builds:1:9', mailbox_id: 'Builds', received_at: at - 60_000, sent_at: at - 60_000 },
     ]
     const hold = createIntakeHold({
-      home: '/nowhere', now: () => at, routerOpen: async () => true, readAreas: async () => areasFile(),
+      home: '/nowhere', now: () => at, routerOpen: async () => true, readAreas: async () => areasFile(), routerDecidedAt: async () => at - 60_000,
       routesFor: async () => new Map(),
       store: {
         listMailboxes: async () => [{ mailbox_id: 'INBOX', name: 'Inbox', role: 'inbox' }, { mailbox_id: 'Builds', name: 'Builds', role: '' }] as never,
@@ -270,5 +293,25 @@ describe('class guard: every move of mail out of a folder asks the hold', () => 
     expect(batch).toMatch(/await this\.afterIntake\(/)
     const index = fs.readFileSync(path.join(ROOT, 'src/integrations/mail/index.ts'), 'utf8')
     expect(index).toMatch(/heldForIntake: createIntakeHold\(/)
+    // Every file queueing filter moves is known: the arrivals' two (they ask the hold) and the
+    // person's routes (each call says byPerson). A new caller must be put on one side here.
+    const queuers: string[] = []
+    const scan = (dir: string): void => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) { scan(p); continue }
+        if (/\.ts$/.test(e.name) && /filters\.queue\(/.test(fs.readFileSync(p, 'utf8'))) queuers.push(path.relative(ROOT, p).split(path.sep).join('/'))
+      }
+    }
+    scan(path.join(ROOT, 'src'))
+    const ARRIVALS = ['src/integrations/mail/index.ts', 'src/integrations/mail/service.ts']
+    const PERSON = ['src/integrations/mail/routes-sort-write.ts']
+    expect(queuers.sort()).toEqual([...ARRIVALS, ...PERSON].sort())
+    for (const file of ARRIVALS) expect(fs.readFileSync(path.join(ROOT, file), 'utf8')).not.toMatch(/byPerson/)
+    for (const file of PERSON) {
+      const calls = [...fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/filters\.queue\(([\s\S]*?)\)\n/g)].map((m) => m[1]!)
+      expect(calls.length).toBeGreaterThan(0)
+      for (const call of calls) expect(call).toMatch(/\{ byPerson: true \}/)
+    }
   })
 })
