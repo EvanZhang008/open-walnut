@@ -19,6 +19,7 @@
  * build's parse) and without (a host daemon still on the older parser).
  */
 import { test, expect, type Page } from '@playwright/test';
+import { beforeAnySend, sentRowTimeFrom } from './sent-row-time';
 import { sessionComposer } from './session-composer';
 
 const SESSION_ID = 'pw-merged-sends-session';
@@ -32,10 +33,10 @@ const at = (s: number) => new Date(T0 + s * 1000).toISOString();
 function baseHistory(): Row[] {
   const rows: Row[] = [];
   for (let i = 0; i < 40; i++) {
-    rows.push({ role: 'user', text: `earlier question ${i}`, timestamp: at(i * 10 - 1000), msgId: `u-old-${i}` });
+    rows.push({ role: 'user', text: `earlier question ${i}`, timestamp: beforeAnySend(at(i * 10 - 1000)), msgId: `u-old-${i}` });
     rows.push({ role: 'assistant', text: `earlier answer ${i}`, timestamp: at(i * 10 - 995), msgId: `a-old-${i}` });
   }
-  rows.push({ role: 'user', text: 'bor why u add this?', timestamp: at(0), msgId: 'u-bor' });
+  rows.push({ role: 'user', text: 'bor why u add this?', timestamp: beforeAnySend(at(0)), msgId: 'u-bor' });
   return rows;
 }
 
@@ -181,7 +182,7 @@ for (const listed of [true, false]) {
     // The CLI writes turn 1's answer, then ONE line for both sends, under B's uuid.
     rows.push({ role: 'assistant', text: 'Checking why that was added', timestamp: at(42), msgId: 'a-1' });
     rows.push({
-      role: 'user', text: `${A}\n${B}`, timestamp: at(43), msgId: sb.userUuid!,
+      role: 'user', text: `${A}\n${B}`, timestamp: sentRowTimeFrom(at(43)), msgId: sb.userUuid!,
       ...(listed ? { mergedUuids: [sa.userUuid!] } : {}),
     });
     rows.push({ role: 'assistant', text: 'The draft CR is done.', timestamp: at(61), msgId: 'a-2' });
@@ -198,7 +199,7 @@ for (const listed of [true, false]) {
       await page.waitForTimeout(300);
       const s = (await sends(page))[2 + k];
       await injectEvent(page, 'session:messages-delivered', { sessionId: SESSION_ID, count: 1, messageIds: [s.messageId], taskId: TASK_ID });
-      rows.push({ role: 'user', text, timestamp: at(130 + k * 30), msgId: s.userUuid! });
+      rows.push({ role: 'user', text, timestamp: sentRowTimeFrom(at(130 + k * 30)), msgId: s.userUuid! });
       rows.push({ role: 'assistant', text: `answer to later send ${k}`, timestamp: at(140 + k * 30), msgId: `a-l${k}` });
       await injectEvent(page, 'session:result', { sessionId: SESSION_ID, taskId: TASK_ID, isError: false });
       await expect(history).toContainText(`answer to later send ${k}`, { timeout: 15000 });

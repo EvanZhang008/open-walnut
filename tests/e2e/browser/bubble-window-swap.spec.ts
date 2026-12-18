@@ -19,6 +19,7 @@
  * deterministic (the production shape needs a redeploy mid-turn).
  */
 import { test, expect, type Page } from '@playwright/test';
+import { beforeAnySend, sentRowTimeFrom } from './sent-row-time';
 import { sessionComposer } from './session-composer';
 
 const SESSION_ID = 'pw-window-swap-session';
@@ -28,7 +29,7 @@ const BIG_HISTORY_TURNS = 150;
 function buildBigHistory() {
   const msgs: Array<{ role: string; text: string; timestamp: string }> = [];
   for (let i = 0; i < BIG_HISTORY_TURNS; i++) {
-    msgs.push({ role: 'user', text: `historical question ${i}`, timestamp: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() });
+    msgs.push({ role: 'user', text: `historical question ${i}`, timestamp: beforeAnySend(new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()) });
     msgs.push({ role: 'assistant', text: `historical answer ${i}`, timestamp: new Date(Date.UTC(2026, 0, 1, 0, i, 30)).toISOString() });
   }
   return msgs;
@@ -159,7 +160,7 @@ test.describe('bubbles above a swapped tail window', () => {
         return route.fulfill({ json: { messages: base, cursor: base.length, delta: false } });
       }
       if (phase === 'landed' && window.length === WINDOW_ROWS.length) {
-        window.push({ role: 'user', text: S3, timestamp: '2026-01-01T03:21:00.400Z' } as any);
+        window.push({ role: 'user', text: S3, timestamp: sentRowTimeFrom('2026-01-01T03:21:00.400Z') } as any);
         window.push({ role: 'assistant', text: 'Answered the late send.', timestamp: '2026-01-01T03:21:30.000Z' });
       }
       // The restarted server knows nothing of the client's cursor space: it

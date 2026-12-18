@@ -22,6 +22,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { disableTransitions } from './render-parity-helpers';
 import { sessionComposer } from './session-composer';
+import { sentRowTime } from './sent-row-time';
 
 const SESSION_ID = 'pw-normal-session';
 
@@ -34,10 +35,12 @@ async function injectEvent(page: Page, name: string, data: unknown) {
 }
 
 type Row = { role: 'user' | 'assistant'; text: string; timestamp: string; msgId?: string; tools?: unknown[] };
+/** A row of the running turn: it has no time until the CLI writes it (`land`). */
+type TurnRow = Omit<Row, 'timestamp'>;
 
 /** History as the server serves it: only the rows written so far. */
-async function mockRunningSession(page: Page, base: Row[], turn: Row[]): Promise<(n: number) => void> {
-  const all = [...base, ...turn];
+async function mockRunningSession(page: Page, base: Row[], turn: TurnRow[]): Promise<(n: number) => void> {
+  const all: Array<Row | TurnRow> = [...base, ...turn];
   let written = base.length;
   await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
     const since = new URL(route.request().url()).searchParams.get('since');
@@ -56,7 +59,14 @@ async function mockRunningSession(page: Page, base: Row[], turn: Row[]): Promise
       },
     });
   });
-  return (n) => { written = Math.min(all.length, written + n); };
+  // A row is dated when it is written: the CLI writes a sent message's row after
+  // the message reached it, so the row is never older than the send. (Dated when
+  // the test began, the row was older than the send by the page's whole boot.)
+  return (n) => {
+    const upTo = Math.min(all.length, written + n);
+    for (let i = written; i < upTo; i++) all[i] = { ...all[i], timestamp: sentRowTime(i - written) };
+    written = upTo;
+  };
 }
 
 test.beforeEach(async ({ page }) => {
@@ -130,17 +140,16 @@ test('an opened run, an opened card and a folded diff stay as the reader left th
   const toolB = { name: 'Bash', toolUseId: 'toolu_d_b', input: { command: 'echo beta' }, result: 'beta-out' };
   const toolE = { name: 'Edit', toolUseId: 'toolu_d_e', input: edit, result: 'The file has been updated.' };
   const toolC = { name: 'Bash', toolUseId: 'toolu_d_c', input: { command: 'echo gamma' }, result: 'gamma-out' };
-  const now = () => new Date().toISOString();
   const base: Row[] = [
     { role: 'user', text: 'Run the checks', timestamp: '2026-01-01T00:00:00.000Z' },
     { role: 'assistant', text: 'Starting.', msgId: 'msg-d-base', timestamp: '2026-01-01T00:00:01.000Z' },
   ];
   const midText = 'Also look at the docs folder';
-  const turn: Row[] = [
-    { role: 'assistant', text: '', msgId: 'msg-d-t1', timestamp: now(), tools: [toolA, toolB, toolE] },
-    { role: 'user', text: midText, timestamp: now() },
-    { role: 'assistant', text: '', msgId: 'msg-d-t2', timestamp: now(), tools: [toolC] },
-    { role: 'assistant', text: 'All checks pass.', msgId: 'msg-d-reply', timestamp: now() },
+  const turn: TurnRow[] = [
+    { role: 'assistant', text: '', msgId: 'msg-d-t1', tools: [toolA, toolB, toolE] },
+    { role: 'user', text: midText },
+    { role: 'assistant', text: '', msgId: 'msg-d-t2', tools: [toolC] },
+    { role: 'assistant', text: 'All checks pass.', msgId: 'msg-d-reply' },
   ];
   const land = await mockRunningSession(page, base, turn);
 

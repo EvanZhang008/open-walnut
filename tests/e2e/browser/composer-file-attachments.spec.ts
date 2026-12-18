@@ -10,6 +10,7 @@
  * `session:send` RPC captured.
  */
 import { test, expect, type Page } from '@playwright/test'
+import { beforeAnySend } from './sent-row-time'
 import { FILES_LINE, HOST_DIR, PNG, SESSION_ID, open } from './composer-send-harness'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -163,7 +164,7 @@ test('a stored message with attachment headers reads as pictures and file cards'
     {
       role: 'user',
       text: `[Images attached — use the Read tool to view them]\n- /tmp/open-walnut/images/1-abc.png\n\n${FILES_LINE}\n- ${HOST_DIR}/up-1/trace.log\n- ${HOST_DIR}/up-2/bundle.tar.gz\n\nplease read these`,
-      timestamp: '2026-01-01T00:01:00.000Z',
+      timestamp: beforeAnySend('2026-01-01T00:01:00.000Z'),
     },
     { role: 'assistant', text: 'read them', timestamp: '2026-01-01T00:01:10.000Z' },
   ])

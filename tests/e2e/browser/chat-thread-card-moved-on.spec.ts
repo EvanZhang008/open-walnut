@@ -16,6 +16,7 @@
  * (tests/providers/mock-claude.mjs), so his Reply is filed by the server and answered by that session.
  */
 import fs from 'node:fs'
+import { beforeAnySend } from './sent-row-time'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -55,13 +56,13 @@ const PARTS: Array<[string, string]> = [
 const WRITTEN = PARTS.map(([id, words]) => [cardOpenLine(id), words, END(id)].join('\n')).join('\n\n')
 function turns(tag: string, n: number, from: number): Array<Record<string, unknown>> {
   return Array.from({ length: n }, (_x, i) => [
-    { role: 'user', text: `${tag} ask ${i}: how are the roses?`, timestamp: at(from - i), msgId: `${tag}-u${i}` },
+    { role: 'user', text: `${tag} ask ${i}: how are the roses?`, timestamp: beforeAnySend(at(from - i)), msgId: `${tag}-u${i}` },
     { role: 'assistant', text: `${tag} answer ${i}: the roses are fine.\n\n${'The bed was weeded and watered again. '.repeat(10)}`, timestamp: at(from - i - 0.2), msgId: `${tag}-a${i}` },
   ]).flat()
 }
 const ROWS = [
   ...turns('MO_BEFORE', 3, 60),
-  { role: 'user', text: `MO_ASK how are the beds? ${STAMP}`, timestamp: at(41), msgId: 'mo-u1' },
+  { role: 'user', text: `MO_ASK how are the beds? ${STAMP}`, timestamp: beforeAnySend(at(41)), msgId: 'mo-u1' },
   { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id)}`).join('\n'), timestamp: REPLY_AT, msgId: 'mo-1' },
   ...turns('MO_AFTER', 3, 30),
 ]

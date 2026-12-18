@@ -18,6 +18,7 @@
  * (tests/providers/mock-claude.mjs), so his Reply is filed by the server and answered by that session.
  */
 import fs from 'node:fs'
+import { beforeAnySend, sentRowTimeFrom } from './sent-row-time'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -59,13 +60,13 @@ const WRITTEN = PARTS.map(([id, words]) => [cardOpenLine(id), words, END(id)].jo
 /** Turns of the chat around the cards' row, each taller than a line, so the chat scrolls and the cards sit mid-history. */
 function turns(tag: string, n: number, from: number): Array<Record<string, unknown>> {
   return Array.from({ length: n }, (_x, i) => [
-    { role: 'user', text: `${tag} ask ${i}: how are the roses?`, timestamp: at(from - i), msgId: `${tag}-u${i}` },
+    { role: 'user', text: `${tag} ask ${i}: how are the roses?`, timestamp: beforeAnySend(at(from - i)), msgId: `${tag}-u${i}` },
     { role: 'assistant', text: `${tag} answer ${i}: the roses are fine.\n\n${'The bed was weeded and watered again. '.repeat(14)}`, timestamp: at(from - i - 0.2), msgId: `${tag}-a${i}` },
   ]).flat()
 }
 const ROWS = [
   ...turns('GN_BEFORE', 4, 60),
-  { role: 'user', text: ASK, timestamp: at(41), msgId: 'gn-u1' },
+  { role: 'user', text: ASK, timestamp: beforeAnySend(at(41)), msgId: 'gn-u1' },
   { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id)}`).join('\n'), timestamp: REPLY_AT, msgId: 'gn-1' },
   ...turns('GN_AFTER', 6, 30),
 ]
@@ -299,7 +300,7 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await expect(drip.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
   const reply = (await stored(request, T.drip))!.messages.find((m) => m.text.includes('GN_REPLY'))!
   const answerAt = reply.answer?.at ?? new Date().toISOString()
-  rows.push({ role: 'user', text: reply.text, timestamp: new Date(Date.parse(answerAt) - 2_000).toISOString(), msgId: 'gn-ans-u' })
+  rows.push({ role: 'user', text: reply.text, timestamp: sentRowTimeFrom(new Date(Date.parse(answerAt) - 2_000).toISOString()), msgId: 'gn-ans-u' })
   rows.push({ role: 'assistant', text: reply.answer!.text, hidden: `${cardOpenLine(T.drip)}\n${END(T.drip)}`, timestamp: answerAt, msgId: 'gn-ans' })
   written['gn-ans'] = [cardOpenLine(T.drip), reply.answer!.text, END(T.drip)].join('\n')
   await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1, messageIds: ['qm-gn-ans'] })

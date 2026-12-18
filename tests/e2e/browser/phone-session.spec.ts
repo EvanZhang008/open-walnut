@@ -9,6 +9,7 @@
  * The first load is a goto (a deep link is one); everything after is taps.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { beforeAnySend } from './sent-row-time'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { leadForPage } from './board-view-helpers'
@@ -54,7 +55,7 @@ function sessionRecord(status: 'running' | 'idle' = 'idle', cwd?: string) {
 export function longTurnHistory(turns = 6) {
   const msgs: Record<string, unknown>[] = []
   for (let i = 1; i <= turns; i++) {
-    msgs.push({ role: 'user', text: `Question number ${i} about the garden plan`, timestamp: iso(500_000 - i * 1000), msgId: `u-${i}` })
+    msgs.push({ role: 'user', text: `Question number ${i} about the garden plan`, timestamp: beforeAnySend(iso(500_000 - i * 1000)), msgId: `u-${i}` })
     if (i < turns) msgs.push({ role: 'assistant', text: `Answer number ${i}. `.repeat(30), timestamp: iso(499_000 - i * 1000), msgId: `a-${i}` })
   }
   for (let k = 1; k <= 20; k++) {

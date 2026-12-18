@@ -18,6 +18,7 @@
  *  - a send that failed out of sight puts a red dot on the arrow, which the arrow's click takes him to.
  */
 import { expect, type Page } from '@playwright/test'
+import { beforeAnySend } from './sent-row-time'
 import { test } from './fixture-lease'
 import { open } from './composer-send-harness'
 import { pinPageFlags } from './page-flags'
@@ -34,7 +35,7 @@ function chat(longAnswer?: number): unknown[] {
   const rows: unknown[] = []
   const t0 = Date.parse('2026-11-01T00:00:00.000Z')
   for (let i = 0; i < TURNS; i++) {
-    rows.push({ role: 'user', text: `Question ${i}: what does part ${i} of the storage notes say?`, timestamp: new Date(t0 + i * 2000).toISOString(), msgId: `u-${i}` })
+    rows.push({ role: 'user', text: `Question ${i}: what does part ${i} of the storage notes say?`, timestamp: beforeAnySend(new Date(t0 + i * 2000).toISOString()), msgId: `u-${i}` })
     rows.push({
       role: 'assistant', msgId: `a-${i}`, timestamp: new Date(t0 + i * 2000 + 1000).toISOString(),
       text: i === longAnswer

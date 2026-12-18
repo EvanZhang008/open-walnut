@@ -13,6 +13,7 @@
  * Fake devices only (fake-mic.ts): no real camera, nothing plays aloud.
  */
 import { test, expect, type Page } from '@playwright/test'
+import { beforeAnySend } from './sent-row-time'
 import fs from 'node:fs'
 import path from 'node:path'
 import { FILES_LINE, HOST_DIR, PNG, open } from './composer-send-harness'
@@ -266,7 +267,7 @@ test('a sent video shows in the chat as its card, with the stills and the words 
     + `[Video stills — frames of camera-141605.mp4 (0:42), time in each name; use the Read tool to view them]\n- ${HOST_DIR}/up-2/camera-141605-still-0m00s.jpg\n- ${HOST_DIR}/up-3/camera-141605-still-0m12s.jpg\n\n`
     + `[Video narration — what was said in camera-141605.mp4]\n- ${SAID}\n\n`
     + 'check the board'
-  await open(page, [{ role: 'user', text, timestamp: '2026-01-01T00:01:00.000Z' }])
+  await open(page, [{ role: 'user', text, timestamp: beforeAnySend('2026-01-01T00:01:00.000Z') }])
   const bubble = page.locator('.session-history .session-msg-user').filter({ hasText: 'check the board' }).last()
   await expect(bubble.locator('.file-card')).toHaveCount(1)
   await expect(bubble.locator('.file-card')).toContainText('camera-141605.mp4')

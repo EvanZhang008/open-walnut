@@ -15,6 +15,7 @@
  * that is not taken yet waits after everything (the first test's fourth card).
  */
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import { beforeAnySend } from './sent-row-time';
 import { createEnvelopeKit } from '../../../src/core/peers/envelope-kit';
 import { MOCK_SESSION_ID as SESSION_ID, injectEvent, mockSession, open, streamTools, takeLine, waitForWs } from './mock-session-harness';
 
@@ -171,7 +172,7 @@ test('a turn a notice started: the notice in history and the live steps are one 
   const history = [
     { role: 'user', text: 'SG_ASK3 earlier question', timestamp: at(0) },
     { role: 'assistant', text: 'SG_ANSWER3 done.', timestamp: at(1) },
-    { role: 'user', text: notice(7), timestamp: at(2) },
+    { role: 'user', text: notice(7), timestamp: beforeAnySend(at(2)) },
   ];
   await mockSession(page, history, 'running');
   const hist = await open(page);

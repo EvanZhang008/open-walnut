@@ -19,6 +19,7 @@
  *   - Assert the user message is still visible after turn boundary
  */
 import { test, expect, type Page } from '@playwright/test';
+import { beforeAnySend, sentRowTime } from './sent-row-time';
 import { sessionComposer } from './session-composer';
 
 const SESSION_ID = 'pw-normal-session';
@@ -71,6 +72,8 @@ async function waitForWs(page: Page) {
 }
 
 type HistoryRow = { role: 'user' | 'assistant'; text: string; timestamp: string; tools?: unknown[] };
+/** A row of the running turn: it has no time until the CLI writes it (`land`). */
+type TurnRow = Omit<HistoryRow, 'timestamp'>;
 
 /**
  * Mock a running session and serve its history the way the real server does:
@@ -86,8 +89,8 @@ type HistoryRow = { role: 'user' | 'assistant'; text: string; timestamp: string;
  * handed that refetch rows that did not exist yet, the very message the test
  * was about to type included, so the bubble was absorbed the moment it was sent.
  */
-async function mockRunningSession(page: Page, base: HistoryRow[], turnRows: HistoryRow[]): Promise<(n?: number) => void> {
-  const fullHistory = [...base, ...turnRows];
+async function mockRunningSession(page: Page, base: HistoryRow[], turnRows: TurnRow[]): Promise<(n?: number) => void> {
+  const fullHistory: Array<HistoryRow | TurnRow> = [...base, ...turnRows];
   let written = base.length;
   // The glob MUST end in `**` so it matches `history?tail=…` and `history?since=2`.
   await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
@@ -123,7 +126,13 @@ async function mockRunningSession(page: Page, base: HistoryRow[], turnRows: Hist
     });
   });
 
-  return (n = 1) => { written = Math.min(fullHistory.length, written + n); };
+  // A row is dated when it is written: the CLI writes a sent message's row after
+  // the message reached it, so the row is never older than the send.
+  return (n = 1) => {
+    const upTo = Math.min(fullHistory.length, written + n);
+    for (let i = written; i < upTo; i++) fullHistory[i] = { ...fullHistory[i], timestamp: sentRowTime(i - written) };
+    written = upTo;
+  };
 }
 
 // ── Setup: Patch WebSocket before each test ──
@@ -216,12 +225,12 @@ test.describe('Mid-stream user message persistence', () => {
     // would write it (`land`, see mockRunningSession).
     const midStreamText = 'Hey, also check the test files please';
     const baseMessages: HistoryRow[] = [
-      { role: 'user', text: 'Start working on the task', timestamp: '2026-01-01T00:00:00.000Z' },
+      { role: 'user', text: 'Start working on the task', timestamp: beforeAnySend('2026-01-01T00:00:00.000Z') },
       { role: 'assistant', text: 'Sure, let me work on that.', timestamp: '2026-01-01T00:00:01.000Z' },
     ];
-    const turnDelta: HistoryRow[] = [
-      { role: 'user', text: midStreamText, timestamp: '2026-01-01T00:00:30.000Z' },
-      { role: 'assistant', text: 'I have completed the task.', timestamp: '2026-01-01T00:01:00.000Z' },
+    const turnDelta: TurnRow[] = [
+      { role: 'user', text: midStreamText },
+      { role: 'assistant', text: 'I have completed the task.' },
     ];
 
     // The mock MUST honor `since` like the real server: `?since=N` returns rows
@@ -385,10 +394,10 @@ test.describe('Mid-stream user message persistence', () => {
     ];
     // Both mid-stream messages land in the JSONL (parser Pattern A/B) → they're in
     // the delta re-fetch; survival is via persisted history, no duplicate copies.
-    const turnDelta: HistoryRow[] = [
-      { role: 'user', text: 'First mid-stream message', timestamp: '2026-01-01T00:01:30.000Z' },
-      { role: 'user', text: 'Second mid-stream message', timestamp: '2026-01-01T00:01:40.000Z' },
-      { role: 'assistant', text: 'Done with everything.', timestamp: '2026-01-01T00:02:00.000Z' },
+    const turnDelta: TurnRow[] = [
+      { role: 'user', text: 'First mid-stream message' },
+      { role: 'user', text: 'Second mid-stream message' },
+      { role: 'assistant', text: 'Done with everything.' },
     ];
 
     // Honor `since` like the real server (rows after N; second refetch at the
@@ -481,14 +490,14 @@ test.describe('Mid-stream user message persistence', () => {
     // The turn's DELTA (messages after cursor 2) includes the user's mid-stream
     // message at the CORRECT position (between assistant segments) — this simulates
     // what parseSessionMessages produces from queue-operation entries.
-    const turnDelta: HistoryRow[] = [
+    const turnDelta: TurnRow[] = [
       // Assistant segment 2 (more work)
-      { role: 'assistant', text: 'File 2 read.', timestamp: '2026-01-01T00:00:10.000Z',
+      { role: 'assistant', text: 'File 2 read.',
         tools: [{ name: 'Read', input: { file: 'f2.ts' } }] },
       // User's FIFO-injected mid-stream message — CORRECTLY positioned via queue-operation parsing
-      { role: 'user', text: 'check test files too', timestamp: '2026-01-01T00:00:15.000Z' },
+      { role: 'user', text: 'check test files too' },
       // Assistant's final response (AFTER the user's mid-stream message)
-      { role: 'assistant', text: 'Stopping. Got your messages.', timestamp: '2026-01-01T00:00:20.000Z' },
+      { role: 'assistant', text: 'Stopping. Got your messages.' },
     ];
 
     // Honor `since` like the real server (rows after N) — see the first test.

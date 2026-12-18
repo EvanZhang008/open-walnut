@@ -17,6 +17,7 @@
  * a loaded machine makes them its own, so the budget is judged on the counts. Chromium only.
  */
 import { expect, type Page } from '@playwright/test'
+import { beforeAnySend } from './sent-row-time'
 import { test } from './fixture-lease'
 import { open } from './composer-send-harness'
 import { serveProductionBundle } from './production-bundle'
@@ -57,7 +58,7 @@ function longChat(n: number): unknown[] {
   const t0 = Date.parse('2026-11-01T00:00:00.000Z')
   for (let i = 0; rows.length < n; i++) {
     const at = (k: number) => new Date(t0 + (rows.length + k) * 1000).toISOString()
-    rows.push({ role: 'user', text: `Please look at part ${i} of the storage notes and fix what is off.`, timestamp: at(0), msgId: `u-${i}` })
+    rows.push({ role: 'user', text: `Please look at part ${i} of the storage notes and fix what is off.`, timestamp: beforeAnySend(at(0)), msgId: `u-${i}` })
     for (let s = 0; s < 3 && rows.length < n; s++) {
       rows.push({
         role: 'assistant', text: s === 0 ? `Reading part ${i} first.` : '', timestamp: at(1), msgId: `a-${i}-${s}`,

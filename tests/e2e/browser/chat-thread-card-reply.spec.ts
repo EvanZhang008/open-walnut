@@ -20,6 +20,7 @@
  * (tests/providers/mock-claude.mjs), so his Reply is filed by the server and answered by that session.
  */
 import fs from 'node:fs'
+import { beforeAnySend, sentRowTime, sentRowTimeFrom } from './sent-row-time'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, setMockRpc, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -63,7 +64,7 @@ const END = (id: string) => `<walnut-card thread="${id}" state="answered" latest
 const PARTS: Array<[string, string]> = [[T.drip, DRIP], [T.seed, SEED], [T.fern, FERN]]
 const WRITTEN = PARTS.map(([id, words]) => [cardOpenLine(id), words, END(id)].join('\n')).join('\n\n')
 const ROWS = [
-  { role: 'user', text: ASK, timestamp: at(21), msgId: 'cr-u1' },
+  { role: 'user', text: ASK, timestamp: beforeAnySend(at(21)), msgId: 'cr-u1' },
   { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id)}`).join('\n'), timestamp: REPLY_AT, msgId: 'cr-1' },
 ]
 // The stand-in CLI answers his Reply as a card of the thread it was filed under ({thread}), and holds
@@ -397,7 +398,7 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   // A chat long enough to page: the cards' row, then 24 more turns.
   const rows: Array<Record<string, unknown>> = [...ROWS]
   for (let i = 0; i < 24; i++) {
-    rows.push({ role: 'user', text: `CR_LATE ask ${i}: how is the compost?`, timestamp: at(19 - i * 0.5), msgId: `cr-late-u${i}` })
+    rows.push({ role: 'user', text: `CR_LATE ask ${i}: how is the compost?`, timestamp: beforeAnySend(at(19 - i * 0.5)), msgId: `cr-late-u${i}` })
     rows.push({ role: 'assistant', text: `CR_LATE answer ${i}: the compost is warm.\n\n${'The pile was turned and watered again. '.repeat(8)}`, timestamp: at(19 - i * 0.5 - 0.2), msgId: `cr-late-a${i}` })
   }
   const { hist, errors } = await openChat(page, rows, 'CR_LATE answer 23')
@@ -442,7 +443,7 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   await expect(hist.locator('.session-msg-received, .session-msg-delivered, .session-msg-queued').filter({ hasText: 'CR_EARLY' })).toHaveCount(1, { timeout: 15_000 })
   expect(await movedSincePress(first)).toBeLessThanOrEqual(1)
   // Then delivered: the row is in the history, the node's answer under it, and the queue is empty.
-  rows.push({ role: 'user', text: words, timestamp: new Date().toISOString(), msgId: 'cr-early-u' })
+  rows.push({ role: 'user', text: words, timestamp: sentRowTime(), msgId: 'cr-early-u' })
   rows.push({ role: 'assistant', text: 'CR_EARLYANSWER The tray can wait a week.', timestamp: new Date().toISOString(), msgId: 'cr-early-a' })
   await setMockRpc(page, 'session:get-queue', { messages: [] })
   await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1, messageIds: ['qm-cr-early'] })
@@ -515,7 +516,7 @@ async function readerAnchorOn(page: Page) {
 /** Turns of the chat above and below the cards' row, each taller than a line, so the chat scrolls. */
 function turns(tag: string, n: number, from: number): Array<Record<string, unknown>> {
   return Array.from({ length: n }, (_x, i) => [
-    { role: 'user', text: `${tag} ask ${i}: how are the roses?`, timestamp: at(from - i), msgId: `${tag}-u${i}` },
+    { role: 'user', text: `${tag} ask ${i}: how are the roses?`, timestamp: beforeAnySend(at(from - i)), msgId: `${tag}-u${i}` },
     { role: 'assistant', text: `${tag} answer ${i}: the roses are fine.\n\n${'The bed was weeded and watered again. '.repeat(14)}`, timestamp: at(from - i - 0.2), msgId: `${tag}-a${i}` },
   ]).flat()
 }
@@ -573,7 +574,7 @@ async function wheelCardTo(page: Page, hist: Locator, card: Locator, y: number, 
 
 /** A turn after the cards' row whose reply is one card far taller than the chat box. */
 const TALL_ROWS: Array<Record<string, unknown>> = [
-  { role: 'user', text: TALL_ASK, timestamp: at(19.5), msgId: 'cr-u2' },
+  { role: 'user', text: TALL_ASK, timestamp: beforeAnySend(at(19.5)), msgId: 'cr-u2' },
   { role: 'assistant', text: TALL, hidden: `${cardOpenLine(T.tall)}\n${END(T.tall)}`, timestamp: TALL_AT, msgId: 'cr-2' },
 ]
 
@@ -639,7 +640,7 @@ test('the answer to his Reply arrives: the wait line goes, his words stay, the c
   const answer = reply.answer as { text: string; at?: string }
   const answerAt = answer.at ?? new Date().toISOString()
   const rows: Array<Record<string, unknown>> = [...ROWS,
-    { role: 'user', text: reply.text, timestamp: new Date(Date.parse(answerAt) - 2_000).toISOString(), msgId: 'cr-ans-u' },
+    { role: 'user', text: reply.text, timestamp: sentRowTimeFrom(new Date(Date.parse(answerAt) - 2_000).toISOString()), msgId: 'cr-ans-u' },
     { role: 'assistant', text: answer.text, hidden: `${cardOpenLine(T.drip)}\n${END(T.drip)}`, timestamp: answerAt, msgId: 'cr-ans' }]
   const { hist, errors } = await openChat(page, rows, 'CR_ASK', { 'cr-ans': [cardOpenLine(T.drip), answer.text, END(T.drip)].join('\n') })
   const cards = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T.drip}"]`)

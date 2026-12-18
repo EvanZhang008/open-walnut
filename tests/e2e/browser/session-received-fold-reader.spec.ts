@@ -20,6 +20,7 @@ import { quotedStrings } from '../../helpers/source-literals';
 import { readFileSync } from 'node:fs';
 import { createEnvelopeKit, type EnvelopeKind } from '../../../src/core/peers/envelope-kit';
 import { MOCK_SESSION_ID as SID, injectEvent, takeLine, waitForWs } from './mock-session-harness';
+import { sentRowTime } from './sent-row-time';
 
 const SHOTS = process.env.RECEIVED_FOLD_SHOTS ?? '/tmp/received-fold-reader';
 test.describe.configure({ timeout: 120_000 });
@@ -173,11 +174,13 @@ async function receiveRounds(page: Page, kind: EnvelopeKind, rounds: number, pau
     await wheelUpOver(page, hist, async () => (await gapNow()) > gapBefore + 60);
     await page.waitForTimeout(600 + pauseMs);
 
+    // The turn is saved now: its rows are written after the message came in, so
+    // they are never older than it (a row older than the send is another message).
     rows = [
       ...rows,
-      { role: 'user', text: envelope, msgId: `rf-in-${n}`, timestamp: at(10 * r) },
-      ...(withCall ? [{ role: 'assistant', text: narration, msgId: `rf-step-${n}`, timestamp: at(10 * r + 1), tools: [{ name: 'Bash', toolUseId: toolId, input: { command: `sample-update --round ${n}` }, result: 'ok' }] }] : []),
-      { role: 'assistant', text: reply, msgId: `rf-reply-${n}`, timestamp: at(10 * r + 2) },
+      { role: 'user', text: envelope, msgId: `rf-in-${n}`, timestamp: sentRowTime() },
+      ...(withCall ? [{ role: 'assistant', text: narration, msgId: `rf-step-${n}`, timestamp: sentRowTime(1_000), tools: [{ name: 'Bash', toolUseId: toolId, input: { command: `sample-update --round ${n}` }, result: 'ok' }] }] : []),
+      { role: 'assistant', text: reply, msgId: `rf-reply-${n}`, timestamp: sentRowTime(2_000) },
     ];
     // The row the reader reads, and how far they are from the bottom.
     const before = await hist.evaluate((el) => {

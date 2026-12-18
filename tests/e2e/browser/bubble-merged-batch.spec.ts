@@ -29,6 +29,7 @@
  * only under a timing race that cannot be forced from a test.
  */
 import { test, expect, type Page } from '@playwright/test';
+import { beforeAnySend, sentRowTime } from './sent-row-time';
 import { sessionComposer } from './session-composer';
 
 const SESSION_ID = 'pw-merged-batch-session';
@@ -39,7 +40,7 @@ const BIG_HISTORY_TURNS = 150; // → 300 messages
 function buildBigHistory() {
   const msgs: Array<{ role: string; text: string; timestamp: string }> = [];
   for (let i = 0; i < BIG_HISTORY_TURNS; i++) {
-    msgs.push({ role: 'user', text: `historical question ${i}`, timestamp: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() });
+    msgs.push({ role: 'user', text: `historical question ${i}`, timestamp: beforeAnySend(new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()) });
     msgs.push({ role: 'assistant', text: `historical answer ${i}`, timestamp: new Date(Date.UTC(2026, 0, 1, 0, i, 30)).toISOString() });
   }
   return msgs;
@@ -151,17 +152,13 @@ test.describe('merged-batch bubble absorption (big chat)', () => {
     // What the CLI logs when it drains all three into one prompt: ONE '\n'-joined line.
     const MERGED = [S1, S2, S3].join('\n');
 
-    let turnDone = false;
+    // The turn's rows, written when it ends. The CLI writes a sent message's line
+    // after the message reached it, so the line is never older than the send.
+    let delta: Array<{ role: string; text: string; timestamp: string }> = [];
     await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
       const since = new URL(route.request().url()).searchParams.get('since');
       if (since !== null) {
         // Delta after the turn: the merged user line + the assistant's long reply.
-        const delta = turnDone
-          ? [
-              { role: 'user', text: MERGED, timestamp: '2026-01-01T03:00:00.000Z' },
-              { role: 'assistant', text: 'Done — here is the analysis.', timestamp: '2026-01-01T03:00:05.000Z' },
-            ]
-          : [];
         await route.fulfill({ json: { messages: delta, cursor: base.length + delta.length, delta: true } });
       } else {
         await route.fulfill({ json: { messages: base, cursor: base.length, delta: false } });
@@ -205,7 +202,10 @@ test.describe('merged-batch bubble absorption (big chat)', () => {
 
     // ── Turn ends. The ONLY id-bearing signal is deliberately withheld: ids=0, which
     // is exactly what the incident logs showed. History is the sole evidence. ──
-    turnDone = true;
+    delta = [
+      { role: 'user', text: MERGED, timestamp: sentRowTime() },
+      { role: 'assistant', text: 'Done — here is the analysis.', timestamp: sentRowTime(5_000) },
+    ];
     await injectEvent(page, 'session:result', { sessionId: SESSION_ID, taskId: TASK_ID, isError: false });
     await injectEvent(page, 'session:batch-completed', { sessionId: SESSION_ID, count: 0, messageIds: [], taskId: TASK_ID });
 
@@ -291,9 +291,9 @@ test.describe('merged-batch bubble absorption (big chat)', () => {
       // The turn ends and history grows by this exchange. Alternate the id evidence:
       // half the turns bind an echo-claim, half bind nothing (registry lost) — both
       // must clear, so absorption cannot be depending on the id.
-      persisted.push({ role: 'user', text, timestamp: new Date(Date.UTC(2026, 0, 2, 0, t)).toISOString() } as any);
+      persisted.push({ role: 'user', text, timestamp: sentRowTime() } as any);
       if (t % 2 === 0) (persisted[persisted.length - 1] as any).walnutMessageId = thisId;
-      persisted.push({ role: 'assistant', text: `ack ${t} complete`, timestamp: new Date(Date.UTC(2026, 0, 2, 0, t, 30)).toISOString() });
+      persisted.push({ role: 'assistant', text: `ack ${t} complete`, timestamp: sentRowTime(1_000) });
 
       await injectEvent(page, 'session:result', { sessionId: SESSION_ID, taskId: TASK_ID, isError: false });
       await injectEvent(page, 'session:batch-completed', { sessionId: SESSION_ID, count: 0, messageIds: [], taskId: TASK_ID });
@@ -343,17 +343,12 @@ test.describe('merged-batch bubble absorption (big chat)', () => {
     const base = buildBigHistory();
     const A = 'first send during the very long turn';
     const B = 'second send during the very long turn';
-    let turnDone = false;
+    // The turn's rows, written when it ends: never older than the sends they hold.
+    let delta: Array<{ role: string; text: string; timestamp: string }> = [];
 
     await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
       const since = new URL(route.request().url()).searchParams.get('since');
       if (since !== null) {
-        const delta = turnDone
-          ? [
-              { role: 'user', text: `${A}\n${B}`, timestamp: '2026-01-01T05:00:00.000Z' },
-              { role: 'assistant', text: 'Finally finished after a very long turn.', timestamp: '2026-01-01T05:00:01.000Z' },
-            ]
-          : [];
         await route.fulfill({ json: { messages: delta, cursor: base.length + delta.length, delta: true } });
       } else {
         await route.fulfill({ json: { messages: base, cursor: base.length, delta: false } });
@@ -380,7 +375,10 @@ test.describe('merged-batch bubble absorption (big chat)', () => {
 
     // ── The turn ends the way a post-safety-timeout turn does: the stream simply
     // goes idle. NO batch-completed, NO session:error, NO reconnect. ──
-    turnDone = true;
+    delta = [
+      { role: 'user', text: `${A}\n${B}`, timestamp: sentRowTime() },
+      { role: 'assistant', text: 'Finally finished after a very long turn.', timestamp: sentRowTime(1_000) },
+    ];
     await injectEvent(page, 'session:result', { sessionId: SESSION_ID, taskId: TASK_ID, isError: false });
 
     await expect(page.locator('.session-msg-delivered')).toHaveCount(0, { timeout: 20000 });
