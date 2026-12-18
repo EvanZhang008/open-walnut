@@ -628,7 +628,9 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   const moved = cardIn(inGroup(stored), cards.y.id)
   await expect(moved).toHaveCount(1, { timeout: 30_000 })
   if (stored !== drawnIn) await expect(cardIn(inGroup(drawnIn), cards.y.id)).toHaveCount(0)
-  await expect(moved.getByTestId('org-thread-latest').first()).toHaveText(Y_LATEST)
+  // Its head's one line says it (threads_conversation_status on with every experiment: the TLDR under the
+  // title is the latest line when it has one, with no grey latest line beside it, ConversationStatus.tsx CardHeadName).
+  await expect(moved.getByTestId('org-thread-tldr').first()).toHaveText(Y_LATEST)
   await ask(request, cards.y.task, Y_ASK, Y_OPTIONS, Y_MORE)
   await heldOn(request, cards.y.task, cards.y.id)
   // Back in Needs you: the decision box with its choices and field, his exchange a box with its answer and an Acknowledge.
