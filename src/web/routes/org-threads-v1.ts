@@ -448,7 +448,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // threads_card_stream: his messages each session's running turn does not answer, so the live words go to the one it took (org/turn-queued.ts).
   const queued = cardStreamNow() ? await queuedOnThreads(threads, queuedSessionsOf(task, cardsRead)) : undefined
   // A list the pages were not told (it moved with no queue fact) is told to them all, in order.
-  if (cardStreamNow()) queuedServed(task.id, queued)
+  if (cardStreamNow()) queuedServed(task.id, queued, threads.map((t) => t.id))
   // The phone reads the one-card switch off each thread (org/one-card.ts): its buttons, no
   // Acknowledge while it waits on him, and To read. Additive; absent means off. Set on each row as it
   // is made, the last field, as a copy of every row made it (2026-12-14, his data: 6 ms of a read).

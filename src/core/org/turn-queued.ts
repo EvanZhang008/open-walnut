@@ -10,6 +10,7 @@
  *   GET /api/v1/tasks/:id/threads   each thread with such a message carries
  *                                   `queued: { <session id>: [message id, ...] }` (queuedOnThreads)
  *   org-threads:queued              the node's whole list, emitted only when it changed (startTurnQueued),
+ *                                   or after a read served a list the pages were not told (queuedServed),
  *                                   which the page lays over its threads; heard by the live card alone
  *   the web                         card-stream-model.ts answeredByLive skips those messages
  *
@@ -100,17 +101,39 @@ const TOLD_MAX = 500;
 // The list last told, per node (a node never told starts as none); the nodes a queue fact named; one recheck chain per node.
 const told = new Map<string, string>();
 const watched = new Set<string>();
+/**
+ * Nodes a read served a list other than the one told, on the threads it read: the next recheck that
+ * starts tells its list even when it equals the one told, as the page that read holds the served one. Without it, a list that
+ * moved back before that recheck ran (a host's CLI took the line the read still named waiting) left the
+ * reader on the served list with nothing to correct it, and the live words skipped the message being
+ * answered (2026-12-18, reply-card-live-box: told [q2] from the leader's queue, a read served [q1, q2]
+ * once the host judged the session, the host's line start moved it back to [q2] before the recheck).
+ * Cleared by that recheck as it starts; at most TOLD_MAX.
+ */
+const diverged = new Set<string>();
 let schedule: ((taskId: string) => void) | undefined;
 
 /**
  * A threads read served `queued` for `taskId` (org-threads-v1.ts). A list the pages were not told
  * (it moved with no queue fact: a row handed to the host that judges the session, a host judged
  * since) is told after an ordered recheck, so a page that read it and a page that did not agree, and
- * the next change is measured from it. Only while the notifier runs.
+ * the next change is measured from it. `threadIds`: the threads the read served (a read of the closed
+ * ones, or of the first few, says nothing of the rest). Only while the notifier runs.
  */
-export function queuedServed(taskId: string, queued: NodeQueued | undefined): void {
-  if (schedule && keyOf(queued) !== (told.get(taskId) ?? keyOf(undefined))) schedule(taskId);
+export function queuedServed(taskId: string, queued: NodeQueued | undefined, threadIds: readonly string[]): void {
+  const was = told.get(taskId) ?? keyOf(undefined);
+  if (!schedule || keyOf(queued) === was) return;
+  const read = new Set(threadIds);
+  const on = (q: NodeQueued | undefined): string => keyOf(new Map([...(q ?? new Map())].filter(([t]) => read.has(t))));
+  if (on(queued) !== on(listOf(was))) {
+    if (diverged.size >= TOLD_MAX && !diverged.has(taskId)) diverged.delete(diverged.values().next().value!);
+    diverged.add(taskId);
+  }
+  schedule(taskId);
 }
+
+/** A list as keyOf wrote it, back as a node's list. */
+const listOf = (key: string): NodeQueued => new Map((JSON.parse(key) as Array<[string, Array<[string, string[]]>]>).map(([t, by]) => [t, Object.fromEntries(by)]));
 
 /**
  * On the leader: a row of a session's queue joined it, was taken by its CLI (`session:user-line`, a
@@ -129,14 +152,16 @@ export function startTurnQueued(): { stop: () => void } {
     if (stopped) return;
     const facts = [EventNames.SESSION_MESSAGE_QUEUED, EventNames.SESSION_USER_LINE, EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_QUEUE_LEFT, EventNames.SESSION_QUEUED_CANCELLED];
     const recheck = async (taskId: string): Promise<void> => {
+      // Taken before any read: a read served after this recheck began is told by the next one.
+      const served = diverged.delete(taskId);
       const [{ getTask }, { readThreads }, { turnCardsRead }] = await Promise.all([import('../task-manager.js'), import('./threads-store.js'), import('./turn-cards-read.js')]);
       const task = await getTask(taskId);
       const now = keyOf(await queuedOnThreads((await readThreads(taskId)).threads, queuedSessionsOf(task, turnCardsRead(taskId))));
-      if (stopped || now === (told.get(taskId) ?? keyOf(undefined))) return;
+      if (stopped || (!served && now === (told.get(taskId) ?? keyOf(undefined)))) return;
       told.delete(taskId);
       told.set(taskId, now);
       while (told.size > TOLD_MAX) told.delete(told.keys().next().value!);
-      const queued = Object.fromEntries((JSON.parse(now) as Array<[string, Array<[string, string[]]>]>).map(([t, by]) => [t, Object.fromEntries(by)]));
+      const queued = Object.fromEntries(listOf(now));
       bus.emit(EventNames.ORG_THREADS_QUEUED, { taskId, queued }, ['web-ui'], { source: 'org-turn-queued' });
     };
     // One recheck of a node at a time, in order, so a later list is never told before an earlier one.
@@ -177,6 +202,7 @@ export function startTurnQueued(): { stop: () => void } {
       schedule = undefined;
       told.clear();
       watched.clear();
+      diverged.clear();
     },
   };
 }
