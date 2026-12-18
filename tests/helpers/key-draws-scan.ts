@@ -166,8 +166,51 @@ export const BODIES = {
   OrgPage: { file: 'pages/OrgPage.tsx', opens: /^export function OrgPage\(/ },
 } as const;
 
+/** The bodies whose timers are listed: Home and its task list, what a key typed on Home waits behind. */
+export const TIMER_BODIES = ['MainPage', 'TodoPanel'] as const;
+
+/**
+ * The files whose timers can draw Home or its task list: the files of those two bodies, and the
+ * file of every hook the bodies call that web/src defines (a clock kept in a hook draws its
+ * caller the same way). Relative to web/src.
+ */
+export function timerFiles(sources: Record<string, string> = backgroundSources()): string[] {
+  const files = new Set<string>();
+  for (const name of TIMER_BODIES) {
+    const at = BODIES[name];
+    files.add(at.file);
+    for (const hook of subscriptionsOf(at.file, at.opens, sources[at.file]).hooks) {
+      if (!/^use[A-Z]\w*$/.test(hook)) continue;
+      const defines = new RegExp(`\\bexport\\s+(?:function|const)\\s+${hook}\\b`);
+      for (const [file, text] of Object.entries(sources)) {
+        if (!PLUGIN_ROOTS.some((root) => file.startsWith(`${root}/`)) && defines.test(text)) files.add(file);
+      }
+    }
+  }
+  return [...files].sort();
+}
+
+export interface TimerScan {
+  /** Everything the file asks to run later: a timer, an interval, a frame, an idle slot, the app's own after-paint, and each timer that waits for the typing. */
+  later: number;
+  /** Of those, the timers that land only when he is not typing (laterWhenNotTyping, web/src/utils/typing-now.ts). */
+  notTyping: number;
+}
+
+/** What each of timerFiles() asks to run later; a file that asks for nothing is left out. */
+export function scanTimers(sources: Record<string, string> = backgroundSources()): Record<string, TimerScan> {
+  const out: Record<string, TimerScan> = {};
+  for (const file of timerFiles(sources)) {
+    const src = withoutComments(sources[file] ?? '');
+    const notTyping = count(src, /\blaterWhenNotTyping\s*\(/g);
+    const later = notTyping + count(src, /\b(?:setTimeout|setInterval|requestAnimationFrame|requestIdleCallback|afterPaintOrSoon)\s*\(/g);
+    if (later) out[file] = { later, notTyping };
+  }
+  return out;
+}
+
 /** The refs of the main line a clone can hold, in the order they are tried. */
-export const MAIN_LINE_REFS = ['refs/trunk/main', 'upstream/main', 'origin/main', 'main'] as const;
+export const MAIN_LINE_REFS =['refs/trunk/main', 'upstream/main', 'origin/main', 'main'] as const;
 
 /** What a ratchet was compared with. */
 export interface BaseRead {
@@ -243,4 +286,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   console.log('background', JSON.stringify(scanBackground(), null, 1));
   console.log('plugin API hands', JSON.stringify(pluginApiHands()));
   for (const [name, at] of Object.entries(BODIES)) console.log(name, JSON.stringify(subscriptionsOf(at.file, at.opens)));
+  console.log('timers', JSON.stringify(scanTimers(), null, 1));
 }

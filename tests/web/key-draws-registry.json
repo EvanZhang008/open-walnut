@@ -225,5 +225,75 @@
   "MainPage": {"hooks": ["useAutoAnimate", "useCleanupNotices", "useColumnCompleteClose", "useContextInspector", "useDragGesture", "useEvent", "useExperimental", "useFavorites", "useFirstUseCard", "useFocusBarContext", "useFocusView", "useGlobalDefaultEngine", "useHomeKeyboard", "useKeptChatScrollers", "useMotionHeld", "useNextAfterComplete", "useNotifications", "useOrdering", "usePhoneLayout", "usePhoneRestore", "usePhoneShownColumn", "useProjectRegistry", "useQuickParseEnabled", "useResizablePanel", "useSameSet", "useSessionPanelMode", "useShowPriorityState", "useStoreTask", "useSystemHealth", "useTaskUndo", "useTasksContext", "useTasksRefreshing", "useUrlSync"], "states": 27},
   "TodoPanel": {"hooks": ["useArchiveFetch", "useConfirm", "useCreatedOutsideToast", "useDeferredQuery", "useEvent", "useExperimental", "useFocusBarContextSafe", "useFoldAnchor", "useFoldStore", "useFrozenWhile", "useHeldReleases", "useHomeFilters", "useIntegrations", "useNavigate", "useNavigationList", "useNavigationPreference", "useNotifications", "usePageView", "usePanelDesign", "usePhoneHomeList", "usePhoneLayout", "useProjectFolds", "useProjectRegistry", "usePrompt", "useRecentOpenedTasks", "useResizableHeight", "useRowsStillUnderBar", "useSameSet", "useScrollAnchor", "useSensor", "useSensors", "useTaskSearch", "useTaskStoreActions", "useTaskUndo", "useTasksContextSafe", "useToolbarFit", "useVerticalSplitter", "useWatchReorder", "useWorkerFold"], "states": 40},
   "OrgPage": {"hooks": ["useAvatarEditor", "useCursorFlyout", "useKeepEqual", "useNavigate", "useOrgLeaders", "useOrgSettings", "usePageView", "usePhoneLayout", "useResizablePanel", "useRouterAreaNames", "useSearchParamsNow", "useSessionStatusEpoch", "useSyncExternalStore", "useTasksContext", "useThreadsOn", "useTopicList", "useTopicsOn"], "states": 11}
+ },
+ "timers": {
+  "components/tasks/TodoPanel.tsx": [
+   {"sites": 5, "key": "after-typing", "what": "the list's new order 3 s after a change of order; the fade and the leaving of the rows just completed or set to Waiting (the grace batch's two timers); the end of the mark on the Limited summary's rows; the end of a focus override's fade"},
+   {"sites": 11, "key": "no-draw", "what": "the caret put in the inline add box, a card flashed, a row scrolled to after a focus, a pin or a click on the Limited summary (two frames and a second try each), the focus back on the panel's toggle: the page only, no state"},
+   {"sites": 4, "key": "his-own", "what": "two frames after a locate he asked for, the note that its row is not on this tab (2); a frame of his drag (the drag's tick, the unpin zone under the pointer)"}
+  ],
+  "pages/MainPage.tsx": [
+   {"sites": 7, "key": "no-draw", "what": "the focus handed back after a pane or a column closes, the caret put in a draft, the list's scroll put back and its place saved, a starting task forgotten after 5 s: the page, a ref or storage, no state"},
+   {"sites": 4, "key": "his-own", "what": "the column he closed leaves when its 160 ms fade ends (left as it is: held back, a column faded to nothing would stand there while he types into the next one); a task he clicked that the list does not hold yet opens 3 s later at most; on a phone, the Org page opens once the asks drawer he left has closed (2)"}
+  ],
+  "pages/useHomeKeyboard.ts": [
+   {"sites": 4, "key": "no-draw", "what": "frames that look for the row to put the caret on after his key, and the two timers that end a wait for the next box: the page only"},
+   {"sites": 2, "key": "his-own", "what": "the column his jump key named becomes the current one as soon as it is drawn; the jump numbers show while he holds the modifier"}
+  ],
+  "pages/useColumnCompleteClose.ts": [
+   {"sites": 1, "key": "no-draw", "what": "a watch for a refused completion forgotten: a ref"},
+   {"sites": 1, "key": "his-own", "what": "the column of the task he just completed closes a tick after his command"}
+  ],
+  "components/tasks/useRecentOpenedTasks.ts": [
+   {"sites": 1, "key": "after-typing", "what": "a failed read of the Recent tab's rows asked again 30 s later"}
+  ],
+  "components/tasks/useFoldStore.ts": [
+   {"sites": 1, "key": "left", "what": "a section of the list folds by its clock, and that draws the list. By the rule of 2026-11-06 nothing but an action in the panel holds a due fold (typing in the section itself does, foldBusy): holding it for typing in a chat changes that rule, which is not this change's to make"}
+  ],
+  "components/tasks/useHomeFilters.ts": [
+   {"sites": 2, "key": "left", "what": "a toast of the filters taken down 8 s after his click (Filters cleared, Saved out of sight): every reader of the whole notification context draws, Home and the task list among them, as for any toast (NotificationProvider)"}
+  ],
+  "contexts/notifications/NotificationProvider.tsx": [
+   {"sites": 1, "key": "left", "what": "a toast's time is up: every reader of the whole notification context draws, and Home and the task list read it whole for notify and dismissToast alone. A toast shown draws them the same way, so the cure is theirs to read the actions only, not this timer's to wait"}
+  ],
+  "hooks/useProjectRegistry.ts": [
+   {"sites": 1, "key": "left", "what": "the project list read again a moment after a server push about projects: its readers draw when the answer comes. A push, in the header's words: not held for the typing"}
+  ],
+  "hooks/useContextInspector.ts": [
+   {"sites": 1, "key": "left", "what": "only while the context inspector is open: its numbers read again 2 s after a turn's event, and Home draws when the answer comes"}
+  ],
+  "hooks/useTaskSearch.ts": [
+   {"sites": 1, "key": "own-box", "what": "the server's answer to the search box's own keys, asked half a second after the last: it must land while he types there"}
+  ],
+  "contexts/TasksContext.tsx": [
+   {"sites": 1, "key": "his-own", "what": "Home shown again after his page switch: the list held while it was away follows after the paint, as a transition, and waits for his typing itself (TasksHeldWhileAway)"}
+  ],
+  "hooks/useDragGesture.ts": [
+   {"sites": 1, "key": "his-own", "what": "a frame of his drag: the newest place of the pointer handed on once a frame"}
+  ],
+  "hooks/usePhoneRestore.ts": [
+   {"sites": 1, "key": "his-own", "what": "a phone only: after a reload, each frame looks for the page he was on, to put it back"}
+  ],
+  "hooks/useResizableHeight.ts": [
+   {"sites": 3, "key": "no-draw", "what": "the scroll held and the room given back while he drags a splitter: styles of the page"}
+  ],
+  "hooks/useFoldAnchor.ts": [
+   {"sites": 2, "key": "no-draw", "what": "the scroll held for a few frames after a fold: the page only"}
+  ],
+  "hooks/useMotionHeld.ts": [
+   {"sites": 1, "key": "no-draw", "what": "a hidden box's motion held from the next frame: styles of the page"}
+  ],
+  "hooks/useScrollAnchor.ts": [
+   {"sites": 1, "key": "no-draw", "what": "a count of frames drawn, kept outside React"}
+  ],
+  "hooks/useToolbarFit.ts": [
+   {"sites": 1, "key": "no-draw", "what": "the toolbar's fold worked out a frame after a resize and written on the row itself"}
+  ],
+  "hooks/useUrlSync.ts": [
+   {"sites": 1, "key": "no-draw", "what": "the address written 300 ms after what it names changed"}
+  ],
+  "undo/TaskUndoContext.tsx": [
+   {"sites": 1, "key": "no-draw", "what": "a wait between tries of a call to the server"}
+  ]
  }
 }

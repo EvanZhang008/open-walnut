@@ -1,5 +1,5 @@
 /**
- * A key typed in a box draws its own box and what that box declared, nothing else. Three lists
+ * A key typed in a box draws its own box and what that box declared, nothing else. Four lists
  * hold that for the class, each read off the source, and kept in key-draws-registry.json so a
  * later change is compared with what the main line holds (a ratchet), not with a number here.
  *
@@ -18,6 +18,12 @@
  *  3. `reads`: every hook the bodies of MainPage, TodoPanel and OrgPage call that can draw them
  *     again. A new one is a new way for a key, or for something that arrives while he types, to
  *     run that body.
+ *  4. `timers`: everything the files of MainPage and TodoPanel, and the files of the hooks their
+ *     bodies call, ask to run later (a timer, an interval, a frame, an idle slot), with what each
+ *     does when it is due while he types. 2026-12-18, the typing spec's rounds in a browser: the
+ *     list's new order, due 3 s after the held list was let go, drew the whole list 0.9 s into
+ *     the next burst. `after-typing` lands only when he is not typing (laterWhenNotTyping,
+ *     web/src/utils/typing-now.ts); the others say why they draw nothing, or own up to a draw.
  *
  * What this cannot see, so nobody takes green for more than it is:
  *  - an editor that makes its box outside JSX (the notes and Markdown editors, the file source
@@ -39,6 +45,11 @@
  *    `wrapper: true`: its file is red once and listed, and nothing asks for the flag, so its
  *    callers are never counted. The same for an exported plain function around startTransition
  *    that other files call;
+ *  - a timer in a file that neither body's file nor a hook they call lives in: a child's own
+ *    timer (it draws the child), a provider whose timer is not in the file of the hook that reads
+ *    it, and every timer of the Org page; a wait written another way (a helper that keeps its own
+ *    timer, `await` on a sleep, a library's); and whether a timer listed `no-draw` or `his-own`
+ *    is one: that is the lister's reading of the source, as `held` is in the first list;
  *  - a box drawn through a component other than textarea, input, ChatInput and MicInput
  *    (tests/helpers/text-box-sites.ts): a library's input is no site, and for the repo's own
  *    wrappers the site is the wrapper's file, so a new caller changes no count though what a key
@@ -64,7 +75,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BODIES, HOME_ROOTS, MAIN_LINE_REFS, WRAPPERS, atBase, backgroundSources, baseLine, boxFiles, drawnFrom, pluginApiHands, scanBackground, subscriptionsOf, type BackgroundScan } from '../helpers/key-draws-scan.ts'
+import { BODIES, HOME_ROOTS, MAIN_LINE_REFS, WRAPPERS, atBase, backgroundSources, baseLine, boxFiles, drawnFrom, pluginApiHands, scanBackground, scanTimers, subscriptionsOf, timerFiles, type BackgroundScan, type TimerScan } from '../helpers/key-draws-scan.ts'
 import { boxSites, ownAttributes } from '../helpers/text-box-sites.ts'
 
 /**
@@ -78,14 +89,26 @@ import { boxSites, ownAttributes } from '../helpers/text-box-sites.ts'
  *  - own: read at the source. The key writes state of the component that draws the box.
  *  - a list of names: read at the source. The key draws these, and why is beside it.
  *  - unread: not read box by box yet. The browser sweep types in each one it finds on show.
+ * What a timer does when it is due while he types:
+ *  - after-typing: nothing until the typing ends or reaches its bound (laterWhenNotTyping).
+ *  - no-draw: it sets no state of a component: the page itself, a ref, storage, the network.
+ *  - his-own: it draws, as part of the answer to what he just did (a drag, a press, a command, a
+ *    held modifier), a moment after it.
+ *  - own-box: it brings the answer to the keys of its own box, and must land while he types there.
+ *  - left: it draws Home or its task list at a time that has nothing to do with him. Known and
+ *    left: each says why. Fix one by landing it through laterWhenNotTyping, or by taking its
+ *    readers off what it sets, then move it.
  */
 type KeyMeets = 'held' | 'own-box' | 'no-box' | 'restarts'
 type KeyDraws = 'own' | 'unread' | readonly string[]
+type TimerDoes = 'after-typing' | 'no-draw' | 'his-own' | 'own-box' | 'left'
 interface Registry {
   background: Record<string, Array<{ sites: number; key: KeyMeets; what: string; wrapper?: boolean }>>
   pluginApi: string[]
   boxes: Record<string, [boxes: number, draws: KeyDraws, why?: string]>
   reads: Record<string, { hooks: string[]; states: number }>
+  /** Absent on a main line older than the list: nothing of it is compared there. */
+  timers?: Record<string, Array<{ sites: number; key: TimerDoes; what: string }>>
 }
 const ROOT = join(import.meta.dirname, '..', '..')
 const REGISTRY_FILE = 'tests/web/key-draws-registry.json'
@@ -93,6 +116,7 @@ const REGISTRY = JSON.parse(readFileSync(join(ROOT, REGISTRY_FILE), 'utf8')) as 
 
 const HOW_BACKGROUND = 'A draw started in the background is dropped and started again by every key typed while it runs, its components\' bodies once more ahead of the key\'s frame. Hold what it shows for the typing (useHeldWhileTyping or useTyping, web/src/hooks/useHeldWhileTyping.ts) and list it `held` in tests/web/key-draws-registry.json; or list why no key can meet it (`own-box`, `no-box`). A hook that starts one for each caller goes in WRAPPERS (tests/helpers/key-draws-scan.ts). Write the call under its own name: an alias, or the function handed on as a value, hides it from this scan.'
 const HOW_BOX = 'Read what a key in the box writes: state of the component that draws it is `own`; anything a component that counts its draws reads (a parent\'s state, a context, a store) is listed by name with why. Then add the box to the sweep (tests/e2e/browser/typing-holds-list.spec.ts DECLARED) when it draws one. List it in tests/web/key-draws-registry.json.'
+const HOW_TIMER = 'What a timer sets is drawn when the timer is due, whatever he is doing then: between two of his keys, it runs the bodies of Home or its task list ahead of the key\'s frame. Land it through laterWhenNotTyping (web/src/utils/typing-now.ts) and list it `after-typing` in tests/web/key-draws-registry.json; or list why it draws nothing (`no-draw`), or what of his own it answers (`his-own`, `own-box`).'
 const HOW_READ = 'A hook that can draw this component again is one more way for a key, or for something that arrives while he types, to run its body ahead of the key\'s frame. Check a key typed in any box changes nothing it returns; if a server push changes it, hold it for the typing or read only what the body needs. Then list it in tests/web/key-draws-registry.json.'
 
 const sitesOf = (file: string, reg: Registry) => reg.background[file]?.reduce((n, e) => n + e.sites, 0)
@@ -119,7 +143,9 @@ function boxesOff(found: Record<string, number>, reg = REGISTRY): string[] {
  *  - a file that restarts more than it did;
  *  - one more draw in the background that is not `held`, over the whole list, whatever its label
  *    says: the label is a word, the count is not. A new one is held, or pays for itself by
- *    holding one listed `restarts`.
+ *    holding one listed `restarts`;
+ *  - one more timer that draws and does not wait for the typing (`his-own`, `own-box`, `left`),
+ *    over the whole list, the same way.
  */
 function grewSince(base: Registry | null, reg = REGISTRY): string[] {
   if (!base) return []
@@ -130,8 +156,21 @@ function grewSince(base: Registry | null, reg = REGISTRY): string[] {
     ...Object.entries(reg.boxes).filter(([file, [n, draws]]) => draws === 'unread' && base.boxes[file]?.[1] === 'unread' && n > base.boxes[file]![0]).map(([file, [n]]) => `${file}: ${n} boxes unread, ${base.boxes[file]![0]} on the main line. Read the file's boxes before one more is listed`),
     ...Object.keys(reg.background).filter((file) => restarts(reg, file) > restarts(base, file)).map((file) => `${file}: ${restarts(reg, file)} draws a key restarts, ${restarts(base, file)} on the main line. Hold the new one for the typing`),
     ...(notHeld(reg) > notHeld(base) ? [`${notHeld(reg)} draws in the background are not held for the typing, ${notHeld(base)} on the main line. Hold the new one, or hold one listed \`restarts\` in its place`] : []),
+    // A main line older than the timers list holds none to compare with.
+    ...(base.timers && timersNotWaiting(reg) > timersNotWaiting(base) ? [`${timersNotWaiting(reg)} timers draw without waiting for the typing, ${timersNotWaiting(base)} on the main line. Land the new one through laterWhenNotTyping, or one listed \`left\` in its place`] : []),
   ]
 }
+/** What the timers list has wrong for a scan: a file with another count than listed, one whose timers that wait for the typing are not as many as listed so, a listed file that asks for nothing now. */
+function timersOff(scan: Record<string, TimerScan>, reg = REGISTRY): string[] {
+  const listed = (file: string, key?: TimerDoes) => reg.timers?.[file]?.filter((e) => !key || e.key === key).reduce((n, e) => n + e.sites, 0)
+  return [
+    ...Object.entries(scan).filter(([file, at]) => listed(file) !== at.later).map(([file, at]) => `${file}: ${at.later} in the source, ${listed(file) ?? 'none'} listed`),
+    ...Object.entries(scan).filter(([file, at]) => listed(file) === at.later && listed(file, 'after-typing') !== at.notTyping).map(([file, at]) => `${file}: ${at.notTyping} land through laterWhenNotTyping, ${listed(file, 'after-typing')} listed after-typing`),
+    ...Object.keys(reg.timers ?? {}).filter((file) => !scan[file]).map((file) => `${file}: listed, but asks for nothing later now: take it out`),
+  ]
+}
+/** The timers that draw and do not wait for the typing, under any label. */
+const timersNotWaiting = (r: Registry) => Object.values(r.timers ?? {}).flat().filter((e) => e.key !== 'after-typing' && e.key !== 'no-draw').reduce((n, e) => n + e.sites, 0)
 const withFile = (file: string, text: string) => ({ ...backgroundSources(), [file]: text })
 
 describe('background draws: what a key typed meanwhile does to each', () => {
@@ -210,6 +249,80 @@ describe('background draws: what a key typed meanwhile does to each', () => {
 
     it('a call named in a comment is prose', () => {
       expect(red(NEW, '// startTransition(() => {}) was here once\n/* <Activity mode="hidden"> */\nexport const x = 1;')).toEqual([])
+    })
+  })
+})
+
+describe('timers of Home and its task list: what each does when it is due while he types', () => {
+  const sources = backgroundSources()
+  const scan = scanTimers(sources)
+  const PANEL = 'components/tasks/TodoPanel.tsx'
+
+  it('finds them (the scan still works)', () => {
+    const files = timerFiles(sources)
+    expect(files).toContain('pages/MainPage.tsx')
+    expect(files).toContain(PANEL)
+    expect(files, 'the file of a hook Home calls').toContain('pages/useHomeKeyboard.ts')
+    expect(files, 'the provider behind a hook both call').toContain('contexts/notifications/NotificationProvider.tsx')
+    expect(scan[PANEL]!.later).toBeGreaterThanOrEqual(15)
+    expect(scan['pages/MainPage.tsx']!.later).toBeGreaterThanOrEqual(8)
+  })
+
+  it('every file is listed with as many as it asks for, and with as many that wait for the typing', () => {
+    expect(timersOff(scan), HOW_TIMER).toEqual([])
+    for (const [file, entries] of Object.entries(REGISTRY.timers ?? {})) for (const e of entries) expect(e.what.length, `${file}: what it sets and when`).toBeGreaterThan(20)
+  })
+
+  // What the browser showed drawn inside a burst (the header's list 4), and the timers of the same
+  // kind beside it: named, so a rewrite that takes one back to a bare timer is said in words.
+  it('the list\'s delayed order and the grace batch land through laterWhenNotTyping', () => {
+    const src = sources[PANEL]!
+    expect(src).toMatch(/return laterWhenNotTyping\(\(\) => stableSortUpdate\(newOrder\), 3000\);/)
+    expect(src).not.toMatch(/setTimeout\(\(\) => stableSortUpdate\(/)
+    expect(src).toMatch(/graceExitTimerRef\.current = laterWhenNotTyping\(/)
+    expect(src).toMatch(/graceClearTimerRef\.current = laterWhenNotTyping\(/)
+    expect(src).not.toMatch(/grace(?:Exit|Clear)TimerRef\.current = setTimeout\(/)
+    expect(sources['utils/typing-now.ts']).toMatch(/export function laterWhenNotTyping\(land: \(\) => void, ms: number\): \(\) => void \{/)
+  })
+
+  describe('a new one is red, however it comes', () => {
+    const red = (made: Record<string, string>, reg = REGISTRY) => timersOff(scanTimers({ ...sources, ...made }), reg)
+
+    it.each([
+      ['a timer', 'setTimeout(() => setOpen(false), 5_000)'],
+      ['a timer of the window', 'window.setTimeout(() => setOpen(false), 5_000)'],
+      ['a clock', 'setInterval(() => setNow(Date.now()), 60_000)'],
+      ['a frame', 'requestAnimationFrame(() => setShown(true))'],
+      ['an idle slot', 'requestIdleCallback(() => setReady(true))'],
+      ['the app\'s own after-paint', 'afterPaintOrSoon(() => setReady(true))'],
+    ])('%s in the task list\'s file', (_what, call) => {
+      expect(red({ [PANEL]: `${sources[PANEL]}\nexport const later = () => { ${call}; };\n` })).toContain(`${PANEL}: ${scan[PANEL]!.later + 1} in the source, ${scan[PANEL]!.later} listed`)
+    })
+
+    it('a clock in a new hook that Home\'s body calls', () => {
+      const page = 'pages/MainPage.tsx'
+      const opens = sources[page]!.split('\n').find((l) => BODIES.MainPage.opens.test(l))!
+      const made = {
+        [page]: sources[page]!.replace(opens, `${opens}\n  const minute = useMadeUpMinute();`),
+        'hooks/useMadeUpMinute.ts': 'export function useMadeUpMinute() { const [n, set] = useState(0); useEffect(() => { const id = setInterval(() => set((v) => v + 1), 60_000); return () => clearInterval(id); }, []); return n; }',
+      }
+      expect(red(made)).toContain('hooks/useMadeUpMinute.ts: 1 in the source, none listed')
+    })
+
+    it('one that waits for the typing listed as it is, and one listed so that does not wait', () => {
+      const more = { [PANEL]: `${sources[PANEL]}\nexport const later = () => laterWhenNotTyping(() => {}, 5_000);\n` }
+      const listed = JSON.parse(JSON.stringify(REGISTRY)) as Registry
+      listed.timers![PANEL]!.find((e) => e.key === 'after-typing')!.sites += 1
+      expect(red(more, listed)).toEqual([])
+      // The same row, and the source still as it is: a bare timer called `after-typing`.
+      listed.timers![PANEL]!.find((e) => e.key === 'no-draw')!.sites -= 1
+      const waits = scan[PANEL]!.notTyping
+      expect(red({}, listed)).toContain(`${PANEL}: ${waits} land through laterWhenNotTyping, ${waits + 1} listed after-typing`)
+    })
+
+    it('a timer named in a comment is prose, and a listed file that asks for nothing is said', () => {
+      expect(red({ [PANEL]: `${sources[PANEL]}\n// setTimeout(() => setOpen(false), 5_000) was here once\n` })).toEqual([])
+      expect(red({ 'hooks/useUrlSync.ts': 'export function useUrlSync() { return null; }' })).toContain('hooks/useUrlSync.ts: listed, but asks for nothing later now: take it out')
     })
   })
 })
@@ -382,5 +495,31 @@ describe('what is unread, what restarts and what is not held only shrink', () =>
     const held = clone()
     held.background['components/New.tsx'] = [{ sites: 1, key: 'held', what: 'held for the typing' }]
     expect(grewSince(REGISTRY, held)).toEqual([])
+  })
+
+  it('one more timer that draws without waiting for the typing is red, under any label', () => {
+    const clone = () => JSON.parse(JSON.stringify(REGISTRY)) as Registry
+    for (const key of ['his-own', 'own-box', 'left'] as const) {
+      const more = clone()
+      more.timers!['hooks/useNew.ts'] = [{ sites: 1, key, what: 'a new timer that draws' }]
+      const lines = grewSince(REGISTRY, more)
+      expect(lines, key).toHaveLength(1)
+      expect(lines[0]).toMatch(/^\d+ timers draw without waiting for the typing, \d+ on the main line\./)
+    }
+    // One that waits, one that draws nothing, and one paid for by landing a `left` one: nothing grew.
+    for (const key of ['after-typing', 'no-draw'] as const) {
+      const fine = clone()
+      fine.timers!['hooks/useNew.ts'] = [{ sites: 1, key, what: 'a new timer' }]
+      expect(grewSince(REGISTRY, fine), key).toEqual([])
+    }
+    const paid = clone()
+    paid.timers!['hooks/useNew.ts'] = [{ sites: 1, key: 'his-own', what: 'a new timer that draws' }]
+    const [file, entries] = Object.entries(paid.timers!).find(([, es]) => es.some((e) => e.key === 'left' && e.sites === 1))!
+    paid.timers![file] = entries.map((e) => (e.key === 'left' ? { ...e, key: 'after-typing' as const } : e))
+    expect(grewSince(REGISTRY, paid)).toEqual([])
+    // A main line from before the list: it holds no timers to compare with.
+    const older = clone()
+    delete older.timers
+    expect(grewSince(older)).toEqual([])
   })
 })

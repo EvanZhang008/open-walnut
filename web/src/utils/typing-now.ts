@@ -110,6 +110,40 @@ function tell(news: TypingNews): void {
   }
 }
 
+/**
+ * `land` once the person is not typing: now when they are not, else with the news that ends the
+ * burst or tells its bound, never between two of its keys. Returns the way to drop it while it
+ * waits.
+ */
+export function whenNotTyping(land: () => void): () => void {
+  if (burstSince === null) { land(); return () => {}; }
+  const stop = onTyping((news) => {
+    if (news === 'typing') return;
+    stop();
+    land();
+  });
+  return stop;
+}
+
+/**
+ * A timer for what draws the page: `land` runs `ms` from now, or, when that moment falls inside a
+ * burst of typing, once the burst ends or reaches its bound (whenNotTyping). Returns the way to
+ * drop it, before it is due and while it waits.
+ *
+ * Why (2026-12-18): what a timer sets is drawn when the timer is due, whatever he is doing then.
+ * The task list's new order lands 3 s after a change of order (TodoPanel.tsx), and the list held
+ * for his typing is let go a second after his last key: in the typing spec's rounds in a browser
+ * the order then landed 0.9 s into the next burst and drew the whole list between two keys, the
+ * draw the hold is there to keep away. The timers of Home and its task list that draw them are
+ * listed, each with what it does when it is due while he types
+ * (tests/web/key-draws-registry.json `timers`).
+ */
+export function laterWhenNotTyping(land: () => void, ms: number): () => void {
+  let drop: (() => void) | null = null;
+  const timer = setTimeout(() => { drop = whenNotTyping(land); }, ms);
+  return () => { clearTimeout(timer); drop?.(); };
+}
+
 function end(): void {
   clearTimeout(quietTimer);
   quietTimer = undefined;

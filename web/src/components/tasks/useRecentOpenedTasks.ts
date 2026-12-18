@@ -12,6 +12,7 @@ import { fetchTasksByIds } from '@/api/tasks';
 import { useEvent } from '@/hooks/useWebSocket';
 import { deletedTaskId } from '../../../../src/core/task-deleted-id';
 import { recentRowOrder, useRecentOpened, type HeldRow, type RecentOpen } from '@/utils/recent-opened';
+import { laterWhenNotTyping } from '@/utils/typing-now';
 
 export interface RecentOpenedRows {
   /** Newest open first (a row opened from the list in its old place). */
@@ -43,7 +44,7 @@ export function useRecentOpenedTasks(listed: readonly Task[], listLoading: boole
     if (!missingKey) return;
     const ids = missingKey.split(',');
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let dropRetry: (() => void) | undefined;
     fetchTasksByIds(ids).then((rows) => {
       if (cancelled) return;
       const got = new Map(rows.map((t) => [t.id, t]));
@@ -54,10 +55,10 @@ export function useRecentOpenedTasks(listed: readonly Task[], listLoading: boole
         return next;
       });
     }).catch(() => {
-      // Offline: ask again in a while.
-      if (!cancelled) timer = setTimeout(() => setRetry((n) => n + 1), RETRY_MS);
+      // Offline: ask again in a while, and not between two of his keys (the retry draws the list).
+      if (!cancelled) dropRetry = laterWhenNotTyping(() => setRetry((n) => n + 1), RETRY_MS);
     });
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => { cancelled = true; dropRetry?.(); };
   }, [missingKey, retry]);
 
   // A deleted task leaves the list: the board list drops it, and its read copy is forgotten so

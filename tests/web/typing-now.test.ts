@@ -8,7 +8,7 @@ import { parseHTML } from 'linkedom'
 
 vi.mock('@/utils/log', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }))
 
-import { PRESS_HELD_MAX_MS, TYPING_HOLD_MAX_MS, TYPING_QUIET_MS, askedKind, keyKind, leftText, onTyping, pressOver, pressed, resetTypingForTests, typed, typingBeganAt, typingNow, type TypingNews } from '../../web/src/utils/typing-now'
+import { PRESS_HELD_MAX_MS, TYPING_HOLD_MAX_MS, TYPING_QUIET_MS, askedKind, keyKind, laterWhenNotTyping, leftText, onTyping, pressOver, pressed, resetTypingForTests, typed, typingBeganAt, typingNow, whenNotTyping, type TypingNews } from '../../web/src/utils/typing-now'
 
 const FRAME_MS = 16
 /** Between two keys of a burst that never pauses. */
@@ -249,6 +249,97 @@ describe('when typing ends', () => {
     onTyping((n) => { seen.push(n) })
     typed()
     expect(seen).toEqual(['typing'])
+  })
+})
+
+/**
+ * What a timer sets is drawn when the timer is due, whatever he is doing then. 2026-12-18, the
+ * typing spec's rounds in a browser: the task list's new order is set 3 s after a change of order
+ * (TodoPanel.tsx), the list held for the typing is let go a second after the last key, and the
+ * order then landed 0.9 s into the next burst: the whole list drawn between two keys. Such a timer
+ * lands through laterWhenNotTyping; which timers do is in tests/web/key-draws-registry.json.
+ */
+describe('what a timer brings never lands between two keys', () => {
+  it('due while nobody types, it lands when it is due, as a plain timer does', async () => {
+    let landed = 0
+    laterWhenNotTyping(() => { landed++ }, 3_000)
+    await wait(2_999)
+    expect(landed).toBe(0)
+    await wait(1)
+    expect(landed).toBe(1)
+    expect(news, 'and the typing was told nothing').toEqual([])
+  })
+
+  it('due inside a burst, it waits for the burst to end, and lands once', async () => {
+    let landed = 0
+    laterWhenNotTyping(() => { landed++ }, 3_000)
+    await wait(2_500)
+    // He begins to type half a second before it is due, and types on for three seconds past it.
+    for (let i = 0; i < 7; i++) { typed(); await wait(STEP_MS) }
+    expect(typingNow()).toBe(true)
+    expect(landed, 'due three seconds ago, and he is typing: not drawn between two keys').toBe(0)
+    // He stops. The burst ends a quiet gap after his last key, and it lands with that.
+    await wait(TYPING_QUIET_MS)
+    expect(typingNow()).toBe(false)
+    expect(landed).toBe(1)
+    // Once: the next burst and its end bring nothing more.
+    typed()
+    await wait(TYPING_QUIET_MS + 1)
+    expect(landed).toBe(1)
+  })
+
+  it('he leaves the text: it lands after the frame that follows, with what else waited', async () => {
+    let landed = 0
+    typed()
+    laterWhenNotTyping(() => { landed++ }, 100)
+    await wait(200)
+    expect(landed).toBe(0)
+    leftText()
+    expect(landed, 'not in the frame of the press that left').toBe(0)
+    await wait(FRAME_MS + 1)
+    expect(landed).toBe(1)
+  })
+
+  it('a burst that never pauses lets it land at its bound, as everything that waits does', async () => {
+    let landed = 0
+    typed()
+    laterWhenNotTyping(() => { landed++ }, 3_000)
+    const keys = Math.ceil(TYPING_HOLD_MAX_MS / STEP_MS)
+    for (let i = 0; i < keys - 1; i++) { await wait(STEP_MS); typed() }
+    expect(landed, 'not before the bound').toBe(0)
+    await wait(STEP_MS)
+    typed()
+    await wait(FRAME_MS + 1)
+    expect(news.at(-1)).toBe('bound')
+    expect(landed).toBe(1)
+  })
+
+  it('dropped, it never lands: before it is due, and while it waits for the typing', async () => {
+    let landed = 0
+    const early = laterWhenNotTyping(() => { landed++ }, 3_000)
+    await wait(1_000)
+    early()
+    await wait(5_000)
+    expect(landed, 'dropped before it was due').toBe(0)
+    typed()
+    const waiting = laterWhenNotTyping(() => { landed++ }, 100)
+    await wait(200)
+    waiting()
+    await wait(TYPING_QUIET_MS + 1)
+    expect(typingNow()).toBe(false)
+    expect(landed, 'dropped while it waited').toBe(0)
+  })
+
+  it('whenNotTyping runs at once when nobody types, and with the burst\'s end when someone does', async () => {
+    let ran = 0
+    whenNotTyping(() => { ran++ })
+    expect(ran).toBe(1)
+    typed()
+    whenNotTyping(() => { ran++ })
+    typed()
+    expect(ran, 'a key of the burst is not its end').toBe(1)
+    await wait(TYPING_QUIET_MS + 1)
+    expect(ran).toBe(2)
   })
 })
 

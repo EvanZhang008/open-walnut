@@ -176,6 +176,7 @@ import { ancestorHeadings, buildFolderParents, folderAncestors, folderDepth, nes
 import { ancestorChain, foldersHolding, fromPanelGesture, locatePlaceSig, type LocateHold } from './locate-hold';
 import { keepHeldRowInView } from './locate-hold-in-view';
 import { markProgrammaticScroll, SMOOTH_SCROLL_MS } from '@/utils/programmatic-scroll';
+import { laterWhenNotTyping } from '@/utils/typing-now';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { TaskDatePills } from './TaskDatePills';
 import { useVerticalSplitter } from '@/hooks/useVerticalSplitter';
@@ -2460,7 +2461,9 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   const fadingOverrideRef = useRef<string | null>(null);
   // The override a creation started (5.11), not a locate: only it gets the pill and toast.
   const createdOverrideRef = useRef<string | null>(null);
-  const fadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The way to drop the timer that ends the fade. The end waits for his typing
+  // (laterWhenNotTyping): the row has faded to nothing by then, so nothing is seen to wait.
+  const fadingTimerRef = useRef<(() => void) | null>(null);
   const [_overrideTick, setOverrideTick] = useState(0);
   const clearFocusOverride = useLeanCallback(() => {
     if (focusOverrideRef.current) {
@@ -2469,15 +2472,15 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       // Start fade-out: keep in list briefly with fading style
       fadingOverrideRef.current = fadingId;
       setOverrideTick(n => n + 1);
-      if (fadingTimerRef.current) clearTimeout(fadingTimerRef.current);
-      fadingTimerRef.current = setTimeout(() => {
+      fadingTimerRef.current?.();
+      fadingTimerRef.current = laterWhenNotTyping(() => {
         fadingOverrideRef.current = null;
         fadingTimerRef.current = null;
         setOverrideTick(n => n + 1);
       }, 600); // 600ms — must match CSS .task-filter-override-fading animation duration
     } else if (fadingOverrideRef.current) {
       // Cancel in-progress fade immediately (e.g. when filter changes during fade)
-      if (fadingTimerRef.current) { clearTimeout(fadingTimerRef.current); fadingTimerRef.current = null; }
+      if (fadingTimerRef.current) { fadingTimerRef.current(); fadingTimerRef.current = null; }
       fadingOverrideRef.current = null;
       setOverrideTick(n => n + 1);
     }
@@ -2485,7 +2488,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
 
   // Cleanup fadingTimerRef on unmount
   useEffect(() => {
-    return () => { if (fadingTimerRef.current) clearTimeout(fadingTimerRef.current); };
+    return () => { fadingTimerRef.current?.(); };
   }, []);
 
   // Filter state (both internal models, spec D5) lives in useHomeFilters. Its `clock` moves when the
@@ -3160,7 +3163,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
 
     if (wouldBeHidden && (!pinnedOnly || keepCreated)) {
       // Cancel any in-progress fade-out from a previous override
-      if (fadingTimerRef.current) { clearTimeout(fadingTimerRef.current); fadingTimerRef.current = null; }
+      if (fadingTimerRef.current) { fadingTimerRef.current(); fadingTimerRef.current = null; }
       fadingOverrideRef.current = null;
       focusOverrideRef.current = focusedTaskId;
       createdOverrideRef.current = keepCreated ? focusedTaskId : null;
@@ -3286,8 +3289,10 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // its tier, so the first All view counted Waiting short). Noted by the batch effect below.
   const drawnRef = useRef(newDrawnStates());
   const graceDeadlineRef = useRef(0);
-  const graceExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const graceClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Each holds the way to drop its timer. Both land through laterWhenNotTyping: due while he
+  // types, the fade and the rows' leaving wait for his typing to end, as the rest of the list does.
+  const graceExitTimerRef = useRef<(() => void) | null>(null);
+  const graceClearTimerRef = useRef<(() => void) | null>(null);
   const [recentTick, setRecentTick] = useState(0);
   // True only during the batch's final fade window — gates the exit-animation class
   // so a held row doesn't start (and finish) its CSS exit long before the shared
@@ -3320,14 +3325,14 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
    *  every deadline extension — a batch mid-fade snaps back to fully visible and
    *  holds again, which is exactly the "wait for the latest one" contract. */
   const armGraceTimers = useLeanCallback(() => {
-    if (graceExitTimerRef.current) clearTimeout(graceExitTimerRef.current);
-    if (graceClearTimerRef.current) clearTimeout(graceClearTimerRef.current);
+    graceExitTimerRef.current?.();
+    graceClearTimerRef.current?.();
     const untilDeadline = Math.max(0, graceDeadlineRef.current - Date.now());
     setGraceExiting(false);
-    graceExitTimerRef.current = setTimeout(() => {
+    graceExitTimerRef.current = laterWhenNotTyping(() => {
       setGraceExiting(true);
     }, Math.max(0, untilDeadline - (EXIT_ANIM_MS + EXIT_SLACK_MS)));
-    graceClearTimerRef.current = setTimeout(() => {
+    graceClearTimerRef.current = laterWhenNotTyping(() => {
       recentlyCompletedRef.current.clear();
       recentlyParkedRef.current.clear();
       graceDeadlineRef.current = 0;
@@ -3397,8 +3402,10 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     if (extended) armGraceTimers();
     else if (removed && recentlyCompletedRef.current.size === 0 && recentlyParkedRef.current.size === 0) {
       // Batch emptied by reopens — disarm so the stale timers don't flash graceExiting.
-      if (graceExitTimerRef.current) { clearTimeout(graceExitTimerRef.current); graceExitTimerRef.current = null; }
-      if (graceClearTimerRef.current) { clearTimeout(graceClearTimerRef.current); graceClearTimerRef.current = null; }
+      graceExitTimerRef.current?.();
+      graceExitTimerRef.current = null;
+      graceClearTimerRef.current?.();
+      graceClearTimerRef.current = null;
       graceDeadlineRef.current = 0;
       setGraceExiting(false);
     }
@@ -3411,8 +3418,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
 
   // Cleanup shared timers on unmount
   useEffect(() => () => {
-    if (graceExitTimerRef.current) clearTimeout(graceExitTimerRef.current);
-    if (graceClearTimerRef.current) clearTimeout(graceClearTimerRef.current);
+    graceExitTimerRef.current?.();
+    graceClearTimerRef.current?.();
   }, []);
 
   // ── Sticky pin membership during the grace window ──
@@ -4995,13 +5002,14 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // A count of the Limited summary: open its section, bring its first row into view and mark its
   // rows a moment (state, so a re-render keeps the mark).
   const [limitFlash, setLimitFlash] = useState<ReadonlySet<string>>(() => new Set());
-  const limitFlashTimer = useRef<number | undefined>(undefined);
+  // The way to drop the timer that ends the mark. The end waits for his typing (laterWhenNotTyping).
+  const limitFlashTimer = useRef<(() => void) | null>(null);
   const limitLanding = useRef<(() => void) | null>(null);
   const showLimitedSection = useLeanCallback((key: StatusSectionKey, taskIds: string[]) => {
     openStatusSection(key);
     setLimitFlash(new Set(taskIds));
-    window.clearTimeout(limitFlashTimer.current);
-    limitFlashTimer.current = window.setTimeout(() => setLimitFlash(new Set()), LIMIT_FLASH_MS);
+    limitFlashTimer.current?.();
+    limitFlashTimer.current = laterWhenNotTyping(() => setLimitFlash(new Set()), LIMIT_FLASH_MS);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       // One landing at a time: two clicks within these frames would otherwise leave the first holding.
       limitLanding.current?.();
@@ -5025,7 +5033,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       limitLanding.current = landOnRow(first, { focus: false, settleMs: LIMIT_FLASH_MS, topPx: parseFloat(getComputedStyle(first).scrollMarginTop) || 0, follow: firstLed });
     }));
   }, [openStatusSection]);
-  useEffect(() => () => { window.clearTimeout(limitFlashTimer.current); limitLanding.current?.(); }, []);
+  useEffect(() => () => { limitFlashTimer.current?.(); limitLanding.current?.(); }, []);
   // Each task's usage-limit wait as last announced (one subscription for the whole list): a row
   // turns to Continuing the moment its continue goes in, before its stored status is derived again.
   const [limitLive, setLimitLive] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -5146,7 +5154,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   const showPastChips = useLeanCallback((task: Task, dims: readonly FilterDim[], origin: FilterOrigin) => {
     showTask(task, dims, origin);
     if (isSearchMode || task.id !== focusedTaskId) return;
-    if (fadingTimerRef.current) { clearTimeout(fadingTimerRef.current); fadingTimerRef.current = null; }
+    if (fadingTimerRef.current) { fadingTimerRef.current(); fadingTimerRef.current = null; }
     focusOverrideRef.current = null;
     fadingOverrideRef.current = null;
     setOverrideTick((n) => n + 1);
@@ -5656,9 +5664,10 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     // A stray debounced re-sort must never override the user's drag result.
     if (manualIds.size > 0 && manualMoved(sortOrderRef.current, newOrder, manualIds)) setSortOrder((prev) => (manualMoved(prev, newOrder, manualIds) ? newOrder : prev));
 
-    // Same set of tasks, just reordered (e.g. priority change): debounce 3s
-    const timer = setTimeout(() => stableSortUpdate(newOrder), 3000);
-    return () => clearTimeout(timer);
+    // Same set of tasks, just reordered (e.g. priority change): debounce 3s. Never between two of
+    // his keys: a list held for his typing is let go a second after his last key, and its new
+    // order, due 3 s after that, drew the whole list inside his next burst (laterWhenNotTyping).
+    return laterWhenNotTyping(() => stableSortUpdate(newOrder), 3000);
   }, [filtered, liveOrder, sortSettings, manualIds, stableSortUpdate, heldReleases]);
 
   // --- Combine: latest task data arranged in deferred sort order ---
