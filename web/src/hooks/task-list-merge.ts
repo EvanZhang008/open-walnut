@@ -401,3 +401,20 @@ export function mergeWindowedRefetch(
   }
   return next;
 }
+
+/**
+ * A new order of the rows a surface drew, merged into the whole order the store holds: every row
+ * the surface did not draw keeps its slot, and the slots of the drawn rows take them in their new
+ * order. The store's order writes go through it (useTasks.ts reorder, bakeOrder): a surface draws
+ * fewer rows than the store holds (a focus hides some, a list held while he types lacks what the
+ * server just made), and an order written with only the drawn ids moved every other row.
+ */
+export function mergeVisibleOrder(fullIds: readonly string[], newVisibleIds: readonly string[]): string[] {
+  const shown = new Set(newVisibleIds);
+  const out: string[] = [];
+  let next = 0;
+  for (const id of fullIds) out.push(shown.has(id) ? newVisibleIds[next++] : id);
+  // A drawn id the whole order lacks (a row just made) goes last, as a write of it alone would.
+  while (next < newVisibleIds.length) out.push(newVisibleIds[next++]);
+  return out;
+}

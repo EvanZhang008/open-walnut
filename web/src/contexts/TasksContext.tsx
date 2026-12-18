@@ -32,14 +32,16 @@ export interface TasksContextValue {
   create: (input: CreateTaskInput, hooks?: CreateHooks) => Promise<Task>;
   /** Each resolves whether the server took the write (it is optimistic either way). */
   update: (id: string, updates: UpdateTaskInput) => Promise<boolean>;
-  toggleComplete: (id: string) => Promise<boolean>;
+  /** The other side of what the caller's row showed (`drawnDone`); see useTasks. */
+  toggleComplete: (id: string, drawnDone: boolean) => Promise<boolean>;
   /** `onError`: the caller words a refusal itself (the Board's toast); the store reports nothing. */
   complete: (id: string, opts?: { onError?: (err: Error) => void }) => Promise<boolean>;
   /** Resolves true once the server took the write, false when it refused (already reported). */
   /** `row`: the caller's copy of a row the list does not hold yet; its first answer keeps the new phase. */
   setPhase: (id: string, phase: string, opts?: { undoOf?: string; unread?: boolean; row?: Task; onError?: (err: Error) => void }) => Promise<boolean>;
-  /** Reorder within ONE project group. `project: ''` = Inbox. */
-  reorder: (project: string, taskIds: string[]) => void;
+  /** Reorder within ONE project group. `project: ''` = Inbox. `drawnIds`: its rows as the caller
+   *  drew them, in their new order; the store works the whole order out from its own list. */
+  reorder: (project: string, drawnIds: string[]) => void;
   /** Move a task to another project ('' = Inbox), optionally next to a sibling. */
   moveTask: (taskId: string, project: string, insertNearTaskId?: string) => void;
   reparentTask: (taskId: string, newParentId: string | null, opts?: { insertAfterId?: string }) => void;
@@ -62,7 +64,7 @@ export interface TasksContextValue {
   /** Multi-select batch ops — one round-trip; resolve with the per-task `failed` list. */
   batchSetPhase: (ids: string[], phase: string) => Promise<BatchTaskOutcome[]>;
   batchDelete: (ids: string[], opts?: { force?: boolean }) => Promise<BatchTaskOutcome[]>;
-  bakeOrder: (orderedIds: string[]) => void;
+  bakeOrder: (drawnIds: string[]) => void;
   /** Local-only batch patch (no API call) — for optimistic flows (Focus Bar pin/tier).
    *  `pending` holds it over list reads until the returned settle runs (a write still out). */
   patchTasksLocal: (patches: Record<string, Partial<Task>>, opts?: { pending?: boolean; server?: boolean }) => () => void;

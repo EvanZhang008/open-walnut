@@ -15,7 +15,7 @@ import { log } from '@/utils/log';
 import { registerPageVital } from '@/utils/page-vitals';
 import { scrollLog } from '@/utils/scroll-debug';
 import { fetchWithRetry, isRetryableFetchError } from '@/utils/fetch-retry';
-import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, statusOlderThanEdit, STATUS_EDIT_WINDOW_MS, RECHECK_BATCH_MS, type LocalEdit } from './task-list-merge';
+import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, statusOlderThanEdit, mergeVisibleOrder, STATUS_EDIT_WINDOW_MS, RECHECK_BATCH_MS, type LocalEdit } from './task-list-merge';
 import { folderRegistryOf, keptRecord, keptSet, sameFolderMeta } from './folder-registry';
 import { normalizeTags } from '../../../src/core/tag-model';
 import { deletedTaskId } from '../../../src/core/task-deleted-id';
@@ -414,21 +414,23 @@ interface UseTasksReturn {
   refetch: () => void;
   create: (input: tasksApi.CreateTaskInput, hooks?: CreateHooks) => Promise<Task>;
   update: (id: string, updates: tasksApi.UpdateTaskInput) => Promise<boolean>;
-  toggleComplete: (id: string) => Promise<boolean>;
+  /** The other side of what the caller's row showed (`drawnDone`). A row already there writes nothing. */
+  toggleComplete: (id: string, drawnDone: boolean) => Promise<boolean>;
   /** Close the task (never a toggle: a task already closed stays closed). */
   complete: (id: string, opts?: WriteReport) => Promise<boolean>;
   setPhase: (id: string, phase: string, opts?: { undoOf?: string; unread?: boolean } & WriteReport) => Promise<boolean>;
-  /** Reorder within ONE project group. `project: ''` = Inbox. */
-  reorder: (project: string, taskIds: string[]) => void;
+  /** Reorder within ONE project group. `project: ''` = Inbox. `drawnIds`: its rows in their new
+   *  order, as the caller drew them; a row of the group the caller did not draw keeps its slot. */
+  reorder: (project: string, drawnIds: string[]) => void;
   /** Move a task to another project ('' = Inbox), optionally next to a sibling. */
   moveTask: (taskId: string, project: string, insertNearTaskId?: string) => void;
   reparentTask: (taskId: string, newParentId: string | null, opts?: { insertAfterId?: string }) => void;
   /**
-   * Rearrange the local tasks array so the given IDs come first in the given order,
-   * preserving relative order of any tasks not in the list. Local-only (no backend sync).
+   * Rearrange the local tasks array so the given IDs stand in the given order, in the slots they
+   * hold now; a task not in the list keeps its slot. Local-only (no backend sync).
    * Used by manual-sort auto-switch so the display doesn't reshuffle across sort modes.
    */
-  bakeOrder: (orderedIds: string[]) => void;
+  bakeOrder: (drawnIds: string[]) => void;
   /** Optimistic remove + DELETE. `force` deletes past the active-session /
    *  active-children guard. Resolves TRUE when the server accepted it (never
    *  rejects — a failure shows the banner and refetches server truth). */
@@ -532,7 +534,12 @@ const ARCHIVE_REFRESH_MS = 30 * 60_000;
 interface ListStore { list: Task[]; own: number }
 type ListUpdate = (prev: Task[]) => Task[];
 
-/** The list's writers. Module level: their scope holds the state's setter, never a render. */
+/** The list's writers. Module level: their scope holds the state's setter, never a render.
+ *  A known limit (review r2 R2-5): an own write that leaves the list as it is counts for nothing,
+ *  so when the list on screen is older than this one and the write only repeats what the server
+ *  already did (an Unpin of a row unpinned while he typed), the row on screen stays as it was until
+ *  the typing ends. A press of the pointer ends it a frame later; it lasts a whole burst only for
+ *  an act made from a key the box keeps. Only toggleComplete asks for the list to show (showNow). */
 function listWriters(setStore: Dispatch<SetStateAction<ListStore>>) {
   const writer = (own: 0 | 1) => (update: ListUpdate): void => setStore((s) => {
     const list = update(s.list);
@@ -569,13 +576,15 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // at once, with everything that came before them; the list still on its first load is not held.
   const [loading, setLoading] = useState(true);
   const shownTasks = useHeldWhileTyping(allTasks, ownWrites, !loading);
-  // Rows held back while their delete can still be undone. Every reader sees `tasks`;
-  // the writes below keep working on the full list.
+  // Rows held back while their delete can still be undone. Every reader sees `shownRows` (the
+  // hook's `tasks`); the writes below keep working on the full list. The list on screen is read
+  // only here, while drawing: nothing that runs later (a write, an effect, a timer) works from it
+  // (tests/web/list-writes-registry.test.ts).
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
-  const tasks = useMemo(() => withoutHidden(shownTasks, hiddenIds), [shownTasks, hiddenIds]);
+  const shownRows = useMemo(() => withoutHidden(shownTasks, hiddenIds), [shownTasks, hiddenIds]);
   // The same rows of the list as it is held here, for a write that works from the whole list
   // (`liveTasks`): the one on screen can be up to a typing burst older.
-  const liveRows = useMemo(() => (shownTasks === allTasks ? tasks : withoutHidden(allTasks, hiddenIds)), [allTasks, shownTasks, tasks, hiddenIds]);
+  const liveRows = useMemo(() => (shownTasks === allTasks ? shownRows : withoutHidden(allTasks, hiddenIds)), [allTasks, shownTasks, shownRows, hiddenIds]);
   const [taskGroups, setTaskGroups] = useState<Record<string, string>>({});
   const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(new Set());
   const [folderMeta, setFolderMeta] = useState<Record<string, FolderMeta>>({});
@@ -602,6 +611,9 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
    *  first request leaves after that. */
   const wsConnectedAt = useRef<number | null>(wsClient.state === 'connected' ? performance.now() : null);
   // Server events newer than an in-flight snapshot must survive its eventual merge.
+  /** A write was refused and the whole list is read again for it: the answer that lands next is
+   *  the page's own (refetch). Stays set until a list answer lands, whichever read brought it. */
+  const rereadOwn = useRef(false);
   const retainedAtGen = useRef(new Map<string, number>());
   const retainServerTask = (id: string) => { retainedAtGen.current.set(id, fetchGeneration.current); };
   // The row object a retained task's latest server event left in the store: on an
@@ -645,10 +657,9 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const heldRows = useRef(new Map<string, Task>());
   // The list as last committed, for a write that has to know a row's fields up front.
   const tasksNow = useCommittedRef(allTasks);
-  // The same without the rows held back for an Undo, for the page's writes (liveTasks); and the
-  // list as the page shows it, for a press that means the other side of what its row showed.
+  // The same without the rows held back for an Undo, for the page's writes (liveTasks).
   const liveRowsNow = useCommittedRef(liveRows);
-  const shownNow = useCommittedRef(tasks);
+  const hiddenNow = useCommittedRef(hiddenIds);
   const liveTasks = useLeanCallback(() => liveRowsNow.current, []);
   // When the oldest socket write not yet drawn came (setTasksFromServer), for the late-draw line.
   const serverWriteAt = useRef<number | null>(null);
@@ -939,9 +950,14 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
         }
         const sentAt = listDispatch.current?.generation === generation ? (listDispatch.current.at ?? t0) : t0;
         const answer = overlayLaterEdits(tasks.filter((t) => !isPluginOnlyTask(t)), localEdits.current, sentAt).map((t) => drawn(t, sentAt));
+        // The list read again after a refused write is the page taking its own write back: it shows
+        // through a hold as the write did (review r2 R2-3: taken in as the server's, the refused
+        // change stayed drawn under the error line until he stopped typing).
+        const set = rereadOwn.current ? setTasks : setServerList;
+        rereadOwn.current = false;
         startTransition(() => {
           // Events may arrive after this transition is queued but before React applies it.
-          setServerList((prev) => {
+          set((prev) => {
             const retain = new Set<string>();
             const eventRows = new Map<string, Task>();
             for (const [id, gen] of retainedAtGen.current) {
@@ -990,7 +1006,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   }, [loading]);
 
   // The page's memory line (page-vitals.ts) says how many tasks the list holds.
-  const taskCount = tasks.length;
+  const taskCount = shownRows.length;
   useEffect(() => registerPageVital('tasks', () => taskCount), [taskCount]);
 
   useEffect(() => {
@@ -1343,7 +1359,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const onOpError = useCallback((err: Error, ids?: readonly string[]) => {
     showOperationError(err.message);
     if (ids && ids.length > 0) resyncTasks(ids);
-    else refetch();
+    else { rereadOwn.current = true; refetch(); }
   }, [showOperationError, refetch, resyncTasks]);
   /** A refused write of one row: the caller's own report when it gives one (it words the
    *  reason itself), else the store's; the row is read again either way. */
@@ -1498,14 +1514,16 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       .then(() => { settle(); return true; }, (err: Error) => { settle(); undoStart(); undoPhase(); onOpError(err, [id]); return false; });
   }, [guardEcho, onOpError, predictPhase, predictStatus]);
 
-  // A toggle means the other side of what his row showed. The list on screen can be older than
-  // the one held here (it waits while he types, useHeldWhileTyping.ts): a row its agent or another
-  // window completed meanwhile is already where his press sends it, and a toggle, here and on the
-  // server, would send it back (review r1 N1). Nothing is written then; the row shows as it is.
-  const toggleComplete = useCallback((id: string) => {
-    const seen = shownNow.current.find((t) => t.id === id);
+  // A toggle means the other side of what his row showed, and the caller says what that was
+  // (`drawnDone`). The list a surface draws can be older than the one held here (it waits while he
+  // types, useHeldWhileTyping.ts, and Home's waits while Home is away, TasksHeldWhileAway): a row
+  // its agent or another window completed meanwhile is already where his press sends it, and a
+  // toggle, here and on the server, would send it back (review r1 N1). Nothing is written then;
+  // the row shows as it is. The store's own shown list stood in for the row before, and it is not
+  // the list every surface draws (review r2 R2-6).
+  const toggleComplete = useCallback((id: string, drawnDone: boolean) => {
     const held = tasksNow.current.find((t) => t.id === id);
-    if (seen && held && rowDone(seen) !== rowDone(held)) {
+    if (held && rowDone(held) !== drawnDone) {
       log.info('tasks', 'a toggle of a row that already went where it sends it: nothing written', { taskId: id, done: rowDone(held) });
       showNow();
       return Promise.resolve(true);
@@ -1553,8 +1571,15 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       .then(() => { settle(); return true; }, (err: Error) => { settle(); unpredict(); refused(err, id, opts); return false; });
   }, [guardEcho, onOpError, predictPhase]);
 
-  const reorder = useCallback((project: string, taskIds: string[]) => {
+  // `drawnIds`: the project's rows in their new order, as the caller drew them. The list a surface
+  // draws can lack rows this one holds (what the server made while he typed, what a focus hides),
+  // so the order written is this list's own with the drawn rows in their new places: a row the
+  // caller could not see keeps its slot. Sent as given, such a row was left out of the order and
+  // moved (review r2 R2-2).
+  const reorder = useCallback((project: string, drawnIds: string[]) => {
     guardEcho(reorderEcho(project));
+    const key = projectGroupKey(project);
+    const taskIds = mergeVisibleOrder(tasksNow.current.filter((t) => projectGroupKey(t.project) === key).map((t) => t.id), drawnIds);
     setTasks((prev) => applyReorder(prev, project, taskIds));
     withWriteRetry((opId) => tasksApi.reorderTasks(project, taskIds, { opId }))
       .catch(onOpError);
@@ -1702,19 +1727,15 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       .catch(onOpError);
   }, [guardEcho, onOpError]);
 
-  const bakeOrder = useCallback((orderedIds: string[]) => {
-    if (orderedIds.length === 0) return;
+  // The order a list shows becomes the list's own order (a sort switched to Manual keeps what was
+  // on screen). As reorder: the rows the caller drew take their new places among this list's own
+  // rows, and a row it could not see keeps its slot (it went behind every drawn row before).
+  const bakeOrder = useCallback((drawnIds: string[]) => {
+    if (drawnIds.length === 0) return;
     setTasks((prev) => {
-      const rank = new Map(orderedIds.map((id, i) => [id, i]));
-      // Stable sort: keep tasks not in orderedIds in place relative to each other.
-      const decorated = prev.map((t, origIdx) => ({ t, origIdx, rank: rank.get(t.id) }));
-      decorated.sort((a, b) => {
-        if (a.rank !== undefined && b.rank !== undefined) return a.rank - b.rank;
-        if (a.rank !== undefined) return -1;
-        if (b.rank !== undefined) return 1;
-        return a.origIdx - b.origIdx;
-      });
-      return decorated.map((d) => d.t);
+      const byId = new Map(prev.map((t) => [t.id, t] as const));
+      const next = mergeVisibleOrder(prev.map((t) => t.id), drawnIds).flatMap((id) => byId.get(id) ?? []);
+      return next.every((t, i) => t === prev[i]) ? prev : next;
     });
   }, []);
 
@@ -1733,10 +1754,14 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     }
   }, [onOpError]);
 
+  // His own write, though the list keeps the rows: it counts as one, so a list that waits for his
+  // typing (Home's, back on screen in the middle of a burst) follows it (review r2 R2-6).
   const hideTasks = useCallback((ids: string[]) => {
+    if (ids.some((id) => !hiddenNow.current.has(id))) showNow();
     setHiddenIds((prev) => (ids.every((id) => prev.has(id)) ? prev : new Set([...prev, ...ids])));
   }, []);
   const unhideTasks = useCallback((ids: string[]) => {
+    if (ids.some((id) => hiddenNow.current.has(id))) showNow();
     setHiddenIds((prev) => {
       if (!ids.some((id) => prev.has(id))) return prev;
       const next = new Set(prev);
@@ -2085,5 +2110,5 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     refetch();
   }, [refetch]);
 
-  return { tasks, liveTasks, ownWrites, taskGroups, hiddenGroups, folderMeta, loading, refreshing, completedHidden, ensureAllTasks, error, operationError, clearOperationError, showOperationError, refetch, create, update, toggleComplete, complete, setPhase, reorder, moveTask, reparentTask, bakeOrder, deleteTask, hideTasks, unhideTasks, setPluginField, batchSetPluginField, batchSetPhase, batchDelete, patchTasksLocal, predictStatus, guardEcho, groupTasks: groupTasksCb, addToGroup: addToGroupCb, ungroupTasks: ungroupTasksCb, renameGroup: renameGroupCb, setGroupHidden: setGroupHiddenCb, createFolder: createFolderCb, deleteFolder: deleteFolderCb, setFolderParent: setFolderParentCb, moveFolderToProject: moveFolderToProjectCb };
+  return { tasks: shownRows, liveTasks, ownWrites, taskGroups, hiddenGroups, folderMeta, loading, refreshing, completedHidden, ensureAllTasks, error, operationError, clearOperationError, showOperationError, refetch, create, update, toggleComplete, complete, setPhase, reorder, moveTask, reparentTask, bakeOrder, deleteTask, hideTasks, unhideTasks, setPluginField, batchSetPluginField, batchSetPhase, batchDelete, patchTasksLocal, predictStatus, guardEcho, groupTasks: groupTasksCb, addToGroup: addToGroupCb, ungroupTasks: ungroupTasksCb, renameGroup: renameGroupCb, setGroupHidden: setGroupHiddenCb, createFolder: createFolderCb, deleteFolder: deleteFolderCb, setFolderParent: setFolderParentCb, moveFolderToProject: moveFolderToProjectCb };
 }

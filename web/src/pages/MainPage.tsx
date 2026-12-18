@@ -164,7 +164,6 @@ import { isWorkspaceStartPlace, workspaceOf } from '@/components/workspaces/work
 import { useFocusView } from '@/focus-spaces/useFocusView';
 import { FocusColumnCover } from '@/focus-spaces/FocusColumnCover';
 import { FocusBanner } from '@/focus-spaces/FocusBanner';
-import { mergeVisibleOrder } from '@/focus-spaces/focus-model';
 import { ICON_CLOSE } from '@/components/common/Icons';
 
 // The session columns, the focused task and the detail choice are layout record fields
@@ -464,25 +463,17 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   countRender('MainPage');
   const { health, loading: healthLoading } = useSystemHealth();
   const { notify, dismissToast } = useNotifications();
-  const { tasks, liveTasks, loading, error: tasksError, refetch: refetchTasks, completedHidden, toggleComplete, setPhase, create, update, reorder, moveTask, reparentTask, deleteTask, batchSetPhase, batchDelete, bakeOrder, showOperationError, taskGroups, hiddenGroups, folderMeta, groupTasks, addToGroup, ungroupTasks, renameGroup, setGroupHidden, createFolder, deleteFolder, setFolderParent, moveFolderToProject } = useTasksContext();
+  const { tasks, loading, error: tasksError, refetch: refetchTasks, completedHidden, toggleComplete, setPhase, create, update, reorder, moveTask, reparentTask, deleteTask, batchSetPhase, batchDelete, bakeOrder, showOperationError, taskGroups, hiddenGroups, folderMeta, groupTasks, addToGroup, ungroupTasks, renameGroup, setGroupHidden, createFolder, deleteFolder, setFolderParent, moveFolderToProject } = useTasksContext();
   // A completed task's workspace cleanup says when its script runs and whether the workspace went.
   useCleanupNotices(tasks);
   // A focus space shows only its tasks on Home (experiment focus_workspace; null = no focus).
   const focusView = useFocusView();
   const focusTasks = useMemo(() => (focusView ? focusView.filter(tasks) : tasks), [focusView, tasks]);
-  // The panel shows only the focus, but its order writes cover the whole project and the whole
-  // store: the rows it hides keep their places (focus-model.ts mergeVisibleOrder).
-  // The whole order comes from the list the store holds (liveTasks), never the one on screen: that
-  // one lacks a task the server made while he typed, and an order sent without it moved it to the
-  // end (review r1 N4).
-  const focusReorder = useLeanCallback((project: string, ids: string[]) => {
-    if (!focusView) { reorder(project, ids); return; }
-    const key = projectGroupKey(project);
-    reorder(project, mergeVisibleOrder(liveTasks().filter((t) => projectGroupKey(t.project) === key).map((t) => t.id), ids));
-  }, [focusView, liveTasks, reorder]);
-  const focusBakeOrder = useLeanCallback((ids: string[]) => {
-    bakeOrder(focusView ? mergeVisibleOrder(liveTasks().map((t) => t.id), ids) : ids);
-  }, [focusView, liveTasks, bakeOrder]);
+  // The panel shows only the focus, and its order writes (reorder, bakeOrder) still cover the
+  // whole project and the whole store: the store merges the order of the rows a surface drew into
+  // its own list, so the rows a focus hides keep their places, and so do the rows a list held
+  // while he types does not show yet (useTasks.ts reorder; before review r2 R2-2 this page merged,
+  // and only in a focus).
   // Session id -> its task, built once per task list for the column covers below.
   const sessionTasks = useMemo(() => (focusView ? sessionTaskMap(tasks) : null), [focusView, tasks]);
   const favorites = useFavorites();
@@ -2906,10 +2897,10 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   }, []);
 
   // The list's complete / reopen, snooze, pin and delete take an Undo (undo/TaskUndoContext.tsx).
-  const handleComplete = useLeanCallback((id: string) => {
+  const handleComplete = useLeanCallback((id: string, drawnDone: boolean) => {
     const task = taskMapRef.current.get(id);
     if (task && task.status !== 'done' && focusedTaskRef.current?.id === id) setFocusedTask(null);
-    if (taskUndo) taskUndo.toggleComplete(id); else toggleComplete(id);
+    if (taskUndo) taskUndo.toggleComplete(id, drawnDone); else toggleComplete(id, drawnDone);
   }, [toggleComplete, taskUndo]);
 
   const handleSetPhase = useLeanCallback((id: string, phase: string) => {
@@ -3920,10 +3911,10 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
           focusScope={focusScope}
           favorites={favorites}
           ordering={ordering}
-          onReorder={focusReorder}
+          onReorder={reorder}
           onMoveTask={moveTask}
           onReparentTask={reparentTask}
-          onBakeOrder={focusBakeOrder}
+          onBakeOrder={bakeOrder}
           taskGroups={held.taskGroups}
           hiddenGroups={held.hiddenGroups}
           folderMeta={held.folderMeta}

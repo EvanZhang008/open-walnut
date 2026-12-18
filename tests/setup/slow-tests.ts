@@ -276,7 +276,7 @@ const DETACHED_RUN_SOURCES = [
 /** What the typing hold of the task list is made of: a change to one runs both of its guards. */
 const TYPING_HOLD_SOURCES = [
   'web/src/hooks/useTasks.ts', 'web/src/hooks/useHeldWhileTyping.ts', 'web/src/utils/typing-now.ts',
-  'web/src/contexts/TasksContext.tsx', 'tests/helpers/typing-list-store.ts',
+  'web/src/contexts/TasksContext.tsx', 'web/src/hooks/task-list-merge.ts', 'tests/helpers/typing-list-store.ts',
   // What the hold stands on: when leaving and the bound take effect, what a text box is, the
   // refs the store's writes read, the log line of a write that waits, and React itself (a new
   // React may order two writes of one state otherwise: web/package.json).

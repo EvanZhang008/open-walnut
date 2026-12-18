@@ -47,7 +47,8 @@ interface TasksPageTableProps {
   activeProject: string | null;
   /** lowercased project name → provider source, for the PROJECT column badges. */
   sourceByName: Map<string, string>;
-  onToggleComplete: (id: string) => void;
+  /** `drawnDone`: what the pressed ring showed. */
+  onToggleComplete: (id: string, drawnDone: boolean) => void;
   onDelete: (id: string) => void;
   onCreate: (title: string, project?: string) => void | Promise<void>;
   /** Inline cell edits (priority / due / project move) — TasksContext.update. */
@@ -269,7 +270,7 @@ function TagsCell({ colId, task }: { colId: string; task: Task }) {
   );
 }
 
-function RowCircle({ task, onToggleComplete }: { task: Task; onToggleComplete: (id: string) => void }) {
+function RowCircle({ task, onToggleComplete }: { task: Task; onToggleComplete: (id: string, drawnDone: boolean) => void }) {
   const circleClass = useTaskCircle(task);
   const isDone = task.status === 'done';
   return (
@@ -278,7 +279,7 @@ function RowCircle({ task, onToggleComplete }: { task: Task; onToggleComplete: (
       className={`tp-status-circle task-phase-icon-btn ${circleClass}`}
       title={isDone ? 'Done — click to reopen' : 'Click to complete'}
       aria-label={isDone ? 'Reopen' : 'Mark complete'}
-      onClick={(e) => { e.stopPropagation(); onToggleComplete(task.id); }}
+      onClick={(e) => { e.stopPropagation(); onToggleComplete(task.id, isDone); }}
     >
       {ICONS.binaryPhaseIcon(isDone, task.phase, taskUserState(task))}
     </button>

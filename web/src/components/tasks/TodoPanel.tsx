@@ -232,7 +232,8 @@ interface TodoPanelProps {
   /** The list's last load failed (useTasks' error): an empty list then says so, with Retry. */
   loadError?: string | null;
   onRetryLoad?: () => void;
-  onComplete: (id: string) => void;
+  /** A toggle. `drawnDone`: what the row showed when it was pressed (the store's toggleComplete). */
+  onComplete: (id: string, drawnDone: boolean) => void;
   onSetPhase?: (id: string, phase: string) => void;
   onCreate: (input: { title: string; priority: string; project?: string; pinnedTier?: FocusTier; capture?: boolean }) => Promise<Task | unknown>;
   onUpdate?: (id: string, updates: { title?: string }) => void;
@@ -3922,7 +3923,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // which would defeat React.memo on SortableTierCard and other memoized task items.
   // Signature matches onSetPhase (id, phase) but only forwards id to onComplete.
   const setPhaseOrComplete = useLeanCallback(
-    (id: string, _phase: string) => onSetPhase ? onSetPhase(id, _phase) : onComplete(id),
+    (id: string, _phase: string) => onSetPhase ? onSetPhase(id, _phase) : onComplete(id, tasksRef.current.find((t) => t.id === id)?.status === 'done'),
     [onSetPhase, onComplete],
   );
 

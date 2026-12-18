@@ -88,7 +88,7 @@ export interface TaskUndo {
   /** A task is being completed by a path that writes the phase itself (a column's ring): a
    *  reopen right after takes it back to this, as an Undo does, not to TODO. */
   noteCompleted: (t: Task) => void;
-  toggleComplete: (id: string) => void;
+  toggleComplete: (id: string, drawnDone: boolean) => void;
   setStartDate: (id: string, date: string | null) => void;
   pin: (id: string) => Promise<void>;
   /** Pin and select a tier in one request, with one Undo. */
@@ -274,20 +274,22 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pushPhaseUndo]);
 
-  const toggleComplete = useCallback((id: string) => {
+  // `drawnDone`: what the pressed row showed. The direction is the press's, not this list's: the
+  // list a surface draws can be older than the store's (the store's toggleComplete).
+  const toggleComplete = useCallback((id: string, drawnDone: boolean) => {
     const t = row(id);
-    if (t && isDone(t) && takeBackFreshCompletion(id)) return;
-    if (t && !isDone(t)) noteCompleted(t);
-    const write = latest.current.store.toggleComplete(id);
+    if (t && drawnDone && takeBackFreshCompletion(id)) return;
+    if (t && !drawnDone) noteCompleted(t);
+    const write = latest.current.store.toggleComplete(id, drawnDone);
     // Its redo goes to the state it went to, never a second toggle (which would flip it back
     // had it changed meanwhile).
     if (t) {
-      const nowDone = !isDone(t);
+      const nowDone = !drawnDone;
       pushPhaseUndo(t, nowDone, write, () => {
         const cur = row(id);
         if (!cur || isDone(cur) === nowDone) return;
         if (nowDone) again.current?.setPhase(id, 'COMPLETE');
-        else again.current?.toggleComplete(id);
+        else again.current?.toggleComplete(id, true);
       });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -720,14 +722,14 @@ export function useTaskUndo(): TaskUndo | null {
  *  app (each gets its toast and mod+z), straight to the store where there is none (a pop-out).
  *  A surface never takes these from the task store itself (tests/web/undo-surfaces-ratchet.test.ts). */
 export function useUndoableTaskActions(): {
-  toggleComplete: (id: string) => void;
+  toggleComplete: (id: string, drawnDone: boolean) => void;
   setPhase: (id: string, phase: string) => void;
   deleteTask: (id: string) => void;
 } {
   const undo = useContext(TaskUndoContext);
   const store = useTasksContext();
-  const toggleComplete = useCallback((id: string) => {
-    if (undo) undo.toggleComplete(id); else void store.toggleComplete(id);
+  const toggleComplete = useCallback((id: string, drawnDone: boolean) => {
+    if (undo) undo.toggleComplete(id, drawnDone); else void store.toggleComplete(id, drawnDone);
   }, [undo, store]);
   const setPhase = useCallback((id: string, phase: string) => {
     if (undo) undo.setPhase(id, phase); else void store.setPhase(id, phase);

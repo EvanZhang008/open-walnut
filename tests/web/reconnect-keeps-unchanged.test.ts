@@ -71,16 +71,20 @@ describe('the task context value', () => {
   const WEB = path.join(__dirname, '../../web/src')
   it('depends on every state useTasks returns, but the read flag', () => {
     const hook = fs.readFileSync(path.join(WEB, 'hooks/useTasks.ts'), 'utf8')
-    // A state of the hook, or a value it works out from its states (`const tasks = useMemo(`).
+    // A state of the hook, or a value it works out from its states (`const shownRows = useMemo(`).
     const states = new Set([
       ...[...hook.matchAll(/const \[(\w+), set\w+\] = useState\b/g)].map((m) => m[1]!),
       ...[...hook.matchAll(/\n  const (\w+) = useMemo\(/g)].map((m) => m[1]!),
     ])
     // The hook's own answer (the last return of the file that hands out the list).
-    const ret = /\n  return \{ (tasks, [^}]+)\};\n\}/.exec(hook)
+    const ret = /\n  return \{ (tasks\b[^}]+)\};\n\}/.exec(hook)
     expect(ret, 'useTasks return object').toBeTruthy()
-    const returned = ret![1]!.split(',').map((k) => k.trim().split(':')[0]!.trim()).filter(Boolean)
-    const data = returned.filter((k) => states.has(k))
+    // `name` or `name: value`: the context follows the name, and the state is the value handed out under it.
+    const returned = ret![1]!.split(',').map((k) => k.trim()).filter(Boolean).map((k) => {
+      const [name, value] = k.split(':').map((part) => part.trim())
+      return { name: name!, state: value ?? name! }
+    })
+    const data = returned.filter((r) => states.has(r.state)).map((r) => r.name)
     expect(data, 'the scan found the list itself').toContain('tasks')
     const ctx = fs.readFileSync(path.join(WEB, 'contexts/TasksContext.tsx'), 'utf8')
     const deps = /useMemo<TasksContextValue>\(\(\) => t,[\s\S]*?\[([^\]]+)\]\);/.exec(ctx)

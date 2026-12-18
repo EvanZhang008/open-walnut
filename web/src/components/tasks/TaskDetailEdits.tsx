@@ -46,8 +46,8 @@ export function TaskDetailActions({ task, onDeleted, onError }: {
   // In the app both go through the Undo stack, as from every other place: a toast with Undo and
   // mod+z. The REST fallback (a row the store does not carry, a pop-out) has no Undo.
   const complete = async () => {
-    if (inStore && undo) { undo.toggleComplete(task.id); return; }
-    if (inStore) { store!.toggleComplete(task.id); return; }
+    if (inStore && undo) { undo.toggleComplete(task.id, done); return; }
+    if (inStore) { store!.toggleComplete(task.id, done); return; }
     try { await toggleCompleteTask(task.id); } catch (e) { onError(errText(e)); }
   };
   const remove = async () => {

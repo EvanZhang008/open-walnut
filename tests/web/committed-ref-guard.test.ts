@@ -96,8 +96,9 @@ describe('a transition value is never mirrored into a ref during render', () => 
       // useFocusBar mirrors no list since 2026-12-18: its writes read the store's own (liveTasks),
       // which holds what the list on screen does not show yet while the person types.
       // The full list, held deletes included: the writes work on it (useTasks' hideTasks). The
-      // same without the rows held for an Undo (liveTasks), and the list as shown (a toggle's side).
-      'hooks/useTasks.ts': ['useCommittedRef(allTasks)', 'useCommittedRef(liveRows)', 'useCommittedRef(tasks)'],
+      // same without the rows held for an Undo (liveTasks). No mirror of the list as shown: a
+      // write is never worked out from it (tests/web/list-writes-registry.test.ts).
+      'hooks/useTasks.ts': ['useCommittedRef(allTasks)', 'useCommittedRef(liveRows)'],
     };
     for (const [file, calls] of Object.entries(uses)) {
       const src = readFileSync(join(WEB_SRC, file), 'utf8');

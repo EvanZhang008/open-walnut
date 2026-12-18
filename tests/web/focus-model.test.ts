@@ -3,7 +3,8 @@
  * what waits outside, and what came to need the person while they focused.
  */
 import { describe, it, expect } from 'vitest'
-import { outsideCounts, scopeLine, summarize, durationWords, mergeVisibleOrder, focusNoteOf } from '../../web/src/focus-spaces/focus-model'
+import { outsideCounts, scopeLine, summarize, durationWords, focusNoteOf } from '../../web/src/focus-spaces/focus-model'
+import { mergeVisibleOrder } from '../../web/src/hooks/task-list-merge'
 
 const t = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: id, phase: 'IN_PROGRESS', status: 'todo', updated_at: '2026-11-21T10:00:00Z', ...extra }) as never
 

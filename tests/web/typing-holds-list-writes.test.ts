@@ -190,7 +190,7 @@ describe('what waits and what shows (under act, the clock held)', () => {
     expect(s.shown().find((t) => t.id === 't-3')?.status, 'the row he sees is still open').toBe('active')
     // He presses its ring: complete it.
     let took: boolean | undefined
-    await s.act(async () => { took = await s.ctx().toggleComplete('t-3') })
+    await s.act(async () => { took = await s.ctx().toggleComplete('t-3', false) })
     expect(took).toBe(true)
     expect(m.server.rows.find((r) => r.id === 't-3')?.phase, 'the server\'s row: not toggled back open').toBe('COMPLETE')
     expect(s.shown().find((t) => t.id === 't-3')?.status, 'shown as it is, with the press').toBe('done')
@@ -199,10 +199,10 @@ describe('what waits and what shows (under act, the clock held)', () => {
     m.server.rows = m.server.rows.map((r) => (r.id === 't-3' ? { ...r, phase: 'TODO', status: 'todo' } : r))
     await emit(() => s.emit('task:updated', { task: row('t-3', { phase: 'TODO', status: 'todo', updated_at: stamp(2) }) }))
     expect(s.shown().find((t) => t.id === 't-3')?.status).toBe('done')
-    await s.act(async () => { await s.ctx().toggleComplete('t-3') })
+    await s.act(async () => { await s.ctx().toggleComplete('t-3', true) })
     expect(m.server.rows.find((r) => r.id === 't-3')?.phase, 'not completed again').toBe('TODO')
     // A row that is as he sees it toggles as ever.
-    await s.act(async () => { await s.ctx().toggleComplete('t-4') })
+    await s.act(async () => { await s.ctx().toggleComplete('t-4', false) })
     expect(m.server.rows.find((r) => r.id === 't-4')?.phase).toBe('COMPLETE')
   })
 

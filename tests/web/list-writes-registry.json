@@ -1,0 +1,177 @@
+{
+  "about": [
+    "The task store's functions and how each turns what a surface hands it into a write (tests/web/list-writes-registry.test.ts).",
+    "Why: the list a surface draws can be older than the one the store holds. It waits while the person types (useHeldWhileTyping.ts), Home's waits while Home is away (TasksHeldWhileAway), and a focus hides rows. A write worked out from the drawn list leaves out, moves or undoes what the server wrote meanwhile (review r1 N1 and N4, review r2 R2-2, R2-6 and R2-8).",
+    "The rule: such a write is worked out in the store, from the store's own list. A surface hands the store what the person did to the rows it drew, never a whole order or a toggle it worked out itself.",
+    "kind read: writes nothing of the page's own. explicit: the call names its rows and the value they get. order: the call carries an order or a place among the rows the caller drew, and the store works the write out from its own list. drawn: a toggle, told what its row showed.",
+    "Every order and drawn writer has a case in tests/web/list-writes-from-store.test.ts that runs it from a list older than the store's.",
+    "A write that goes to the server past the store is listed in tests/web/shared-entity-write-guard.test.ts."
+  ],
+  "writers": {
+    "addToGroup": {
+      "kind": "explicit",
+      "how": "the rows he selected, by id, into a folder named by id"
+    },
+    "bakeOrder": {
+      "kind": "order",
+      "how": "the caller hands the order a list shows; the store merges it into its own list inside the updater, so a row the caller did not draw keeps its slot"
+    },
+    "batchDelete": {
+      "kind": "explicit",
+      "how": "the rows he selected, by id"
+    },
+    "batchSetPhase": {
+      "kind": "explicit",
+      "how": "the rows he selected, by id, and one phase for all"
+    },
+    "batchSetPluginField": {
+      "kind": "explicit",
+      "how": "the rows he selected, by id, and one value for all"
+    },
+    "clearOperationError": {
+      "kind": "read",
+      "how": "the error line only"
+    },
+    "complete": {
+      "kind": "explicit",
+      "how": "closes the row, whatever it is now: never a toggle"
+    },
+    "create": {
+      "kind": "explicit",
+      "how": "a new row from the caller's fields"
+    },
+    "createFolder": {
+      "kind": "explicit",
+      "how": "a new folder from the caller's fields"
+    },
+    "deleteFolder": {
+      "kind": "explicit",
+      "how": "one folder by id"
+    },
+    "deleteTask": {
+      "kind": "explicit",
+      "how": "names its rows by id and the value they get; nothing is worked out from other rows"
+    },
+    "ensureAllTasks": {
+      "kind": "read",
+      "how": "asks the server for the archive; writes nothing of the page's own"
+    },
+    "groupTasks": {
+      "kind": "explicit",
+      "how": "the rows he selected, by id, into a new folder"
+    },
+    "guardEcho": {
+      "kind": "read",
+      "how": "marks an echo to skip; the list is not written"
+    },
+    "hideTasks": {
+      "kind": "explicit",
+      "how": "hides the named rows while their delete can be undone; counted as the page's own write"
+    },
+    "liveTasks": {
+      "kind": "read",
+      "how": "hands a handler the store's own list; writes nothing"
+    },
+    "moveFolderToProject": {
+      "kind": "explicit",
+      "how": "one folder by id and its new project"
+    },
+    "moveTask": {
+      "kind": "order",
+      "how": "the caller names the row, its new project and the row it was dropped at; the group's new order is read off the store's own list inside the updater"
+    },
+    "patchTasksLocal": {
+      "kind": "explicit",
+      "how": "the caller's own patches by id, no request. A caller that works them out from other rows reads liveTasks() (useFocusBar)"
+    },
+    "predictStatus": {
+      "kind": "explicit",
+      "how": "one row's status until the server's own arrives"
+    },
+    "refetch": {
+      "kind": "read",
+      "how": "reads the list again from the server"
+    },
+    "renameGroup": {
+      "kind": "explicit",
+      "how": "one folder by id and its new name"
+    },
+    "reorder": {
+      "kind": "order",
+      "how": "the caller hands the project's rows as it drew them, in their new order; the store merges them into its own list's order (mergeVisibleOrder over tasksNow), so a row the caller did not draw keeps its slot"
+    },
+    "reparentTask": {
+      "kind": "order",
+      "how": "the caller names the row, its new parent and the row it was dropped after; the old parent and the group's new order are read off the store's own list (liveRowsNow, the updater)"
+    },
+    "setFolderParent": {
+      "kind": "explicit",
+      "how": "one folder by id and its new parent"
+    },
+    "setGroupHidden": {
+      "kind": "explicit",
+      "how": "one folder by id and the value"
+    },
+    "setPhase": {
+      "kind": "explicit",
+      "how": "the phase by name. A ring on Home sends the phase its row showed (TodoPanel), so a row its agent already completed is written COMPLETE again, not opened"
+    },
+    "setPluginField": {
+      "kind": "explicit",
+      "how": "names its rows by id and the value they get; nothing is worked out from other rows"
+    },
+    "showOperationError": {
+      "kind": "read",
+      "how": "the error line only"
+    },
+    "toggleComplete": {
+      "kind": "drawn",
+      "how": "the caller says what its row showed (drawnDone); the store compares it with its own row and writes nothing when the row already is where the press sends it"
+    },
+    "ungroupTasks": {
+      "kind": "explicit",
+      "how": "the rows he selected, by id"
+    },
+    "unhideTasks": {
+      "kind": "explicit",
+      "how": "the same, back"
+    },
+    "update": {
+      "kind": "explicit",
+      "how": "names its rows by id and the value they get; nothing is worked out from other rows"
+    }
+  },
+  "handlersReadingShownList": {
+    "about": "Handlers outside the store that read the list on screen (a function handed to useLeanCallback or useCallback that reads the context's tasks). Each is listed with what it does with it. A new one fails until it reads the store's own list (liveTasks(), the actions' storedTasks(), has() or get()) or is listed here with its reason. Not seen by the scan: a list handed down as a prop, kept in a ref, or read through a helper.",
+    "files": {
+      "pages/OrgPage.tsx": {
+        "count": 5,
+        "what": "opens and finds: which session or node a task or a chat row belongs to. No task write is worked out from the list"
+      },
+      "popout/ExtTaskDetail.tsx": {
+        "count": 1,
+        "what": "opens a linked task; one the list does not show opens through the main window"
+      },
+      "components/board/TaskBoardPane.tsx": {
+        "count": 1,
+        "what": "opens a task chip by the id the list resolves"
+      },
+      "components/tasks/PhoneTaskDetailHead.tsx": {
+        "count": 2,
+        "what": "asks whether the store holds the row, then writes through the store, else by the plain call. A row the server made while he typed reads as not held and takes the plain call: the server gets the write, the list follows by its echo"
+      },
+      "components/sessions/TaskQuickActions.tsx": {
+        "count": 1,
+        "what": "the same question before a write: store or plain call"
+      },
+      "components/sessions/DraftSessionPanel.tsx": {
+        "count": 1,
+        "what": "the same question before moving a draft's task to another project"
+      },
+      "components/tasks/ProjectDetailPane.tsx": {
+        "count": 1,
+        "what": "OPEN (found 2026-12-18 by this scan, not fixed): the rows it moves to the Inbox on a project delete are picked from the list on screen as it was when the handler was made, so a task the server made in that project meanwhile is not in the local patch; the server moves it and its update brings it"
+      }
+    }
+  }
+}

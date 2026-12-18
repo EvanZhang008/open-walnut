@@ -60,7 +60,7 @@ describe('task completes and deletes go through the Undo stack', () => {
 
   it('the details popup completes and deletes through it', () => {
     const text = fs.readFileSync(path.join(root, 'web/src/components/tasks/TaskDetailEdits.tsx'), 'utf8')
-    expect(text).toMatch(/undo\.toggleComplete\(task\.id\)/)
+    expect(text).toMatch(/undo\.toggleComplete\(task\.id, done\)/)
     expect(text).toMatch(/undo\.deleteTask\(task\.id\)/)
   })
 })
