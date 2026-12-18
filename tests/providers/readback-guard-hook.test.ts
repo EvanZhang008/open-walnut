@@ -83,21 +83,20 @@ describe('readback check: what writes outside, and what reads it back (class gua
     for (const k of OUTWARD_KINDS) { expect(k.readback.length).toBeGreaterThan(5); expect(k.hint.length).toBeGreaterThan(5) }
   })
 
+  // Split per example: each hook run costs a shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST.
+  const WRITES = Object.entries(EXAMPLES).flatMap(([kind, ex]) => ex.writes.map((cmd) => [kind, cmd] as [string, string]))
   for (const shell of SHELLS) {
-    it(`each outward command is a write of its kind, noted once, and its read-back closes it (${shell})`, () => {
-      for (const [kind, ex] of Object.entries(EXAMPLES)) {
-        for (const cmd of ex.writes) {
-          const s = session(shell)
-          const note = s.bash(cmd)
-          expect(note ?? '', `${kind}: ${cmd}`).toMatch(/^Walnut readback: that call wrote outside this machine/)
-          expect(s.state(), cmd).toMatch(new RegExp(`^w\\ttoolu_1\\t[0-9]+\\t${kind}\\t`))
-          expect(s.stop('Done: it is pushed and published.')?.decision, cmd).toBe('block')
-          const t = session(shell)
-          t.bash(cmd)
-          expect(t.bash(ex.readback), ex.readback).toBeUndefined()
-          expect(t.stop('Done: it is pushed and published.'), `${cmd} then ${ex.readback}`).toBeNull()
-        }
-      }
+    it.each(WRITES)(`each outward command is a write of its kind, noted once, and its read-back closes it (${shell}): %s: %s`, (kind, cmd) => {
+      const ex = EXAMPLES[kind]
+      const s = session(shell)
+      const note = s.bash(cmd)
+      expect(note ?? '', `${kind}: ${cmd}`).toMatch(/^Walnut readback: that call wrote outside this machine/)
+      expect(s.state(), cmd).toMatch(new RegExp(`^w\\ttoolu_1\\t[0-9]+\\t${kind}\\t`))
+      expect(s.stop('Done: it is pushed and published.')?.decision, cmd).toBe('block')
+      const t = session(shell)
+      t.bash(cmd)
+      expect(t.bash(ex.readback), ex.readback).toBeUndefined()
+      expect(t.stop('Done: it is pushed and published.'), `${cmd} then ${ex.readback}`).toBeNull()
     })
   }
 
@@ -603,9 +602,6 @@ const REVIEW_1212C_NOT_TOLD: string[] = [
   '\u6ce8\u610f\uff0c\u5220\u6389\u5b83\u4f1a\u5bfc\u81f4\u53e6\u4e00\u4e2a\u4efb\u52a1\u5931\u8d25\u3002', '\u6211\u4e0d\u786e\u5b9a\u662f\u4e0d\u662f\u56e0\u4e3a\u7f13\u5b58\uff0c\u9700\u8981\u5148\u770b\u65e5\u5fd7\u3002',
 ]
 
-/** The tables below run the hook once or twice per sentence, a few hundred processes: under a loaded host that passes the default 15 s. */
-const TABLE_TIMEOUT_MS = 120_000
-
 /** Each way of telling a cause: every CAUSE_WORDS pattern has one here (the guard below fails for a new one with none). */
 const CAUSES_TOLD: string[] = [
   'The root cause is the expired certificate.', 'The cause is a full disk.', 'It is caused by the old cache.', 'It is because the token expired.',
@@ -894,34 +890,40 @@ describe('readback check: a cause told with nothing read stays on the turn until
     expect(tell('The root cause is the expired certificate.')).toBeUndefined()
   })
 
-  it('every way of telling a cause is held in a turn that read nothing (class guard)', () => {
-    const told = CAUSES_TOLD.map((t) => {
+  describe('every way of telling a cause is held in a turn that read nothing (class guard)', () => {
+    // Split per example: each hook run costs a shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST.
+    // Each example's test keeps what the hook quoted, by its index in CAUSES_TOLD, for the cross-check after them.
+    const told = new Map<number, { low: string; quoted: string }>()
+    it.each(CAUSES_TOLD.map((t, i) => [t, i] as [string, number]))('%s', (t, i) => {
       const s = session()
       s.ask('why?')
       const reason = s.stop(t)?.reason ?? ''
       expect(reason, t).toMatch(/gives a cause/)
-      return { low: t.toLowerCase(), quoted: /gives a cause \("([^"]*)"\)/.exec(reason)?.[1] ?? '\0' }
+      told.set(i, { low: t.toLowerCase(), quoted: /gives a cause \("([^"]*)"\)/.exec(reason)?.[1] ?? '\0' })
     })
     // Every pattern of the list has an example above: a new cause word is added with one.
     // ... that the program holds by that very word (its message quotes the cause from the word on): a pattern another
     // one shadows in every example ("because of" behind a bare "because") fails here.
-    for (const word of CAUSE_WORDS) {
-      const byWord = told.some((t) => {
-        const m = new RegExp(word).exec(t.low)
-        return m !== null && t.quoted.startsWith(m[0].replace(/^[^a-z](?=[a-z])/, '').replace(/[\t\n\r"\\]/g, ' ').slice(0, 12))
-      })
-      expect(byWord, `no example in CAUSES_TOLD held by the cause pattern ${word}`).toBe(true)
-    }
-  }, TABLE_TIMEOUT_MS)
+    it('every pattern of CAUSE_WORDS has an example above that the program holds by that very word', () => {
+      // Runs after the examples (vitest keeps a file's order): one that failed or did not run leaves a gap here.
+      expect([...told.keys()].sort((a, b) => a - b), 'every example of CAUSES_TOLD above ran and was held').toEqual(CAUSES_TOLD.map((_, i) => i))
+      for (const word of CAUSE_WORDS) {
+        const byWord = [...told.values()].some((t) => {
+          const m = new RegExp(word).exec(t.low)
+          return m !== null && t.quoted.startsWith(m[0].replace(/^[^a-z](?=[a-z])/, '').replace(/[\t\n\r"\\]/g, ' ').slice(0, 12))
+        })
+        expect(byWord, `no example in CAUSES_TOLD held by the cause pattern ${word}`).toBe(true)
+      }
+    })
+  })
 
-  it('a cause asked for, called unknown or unchecked, taken back, or a question is none it gives (2026-12-11)', () => {
-    for (const text of CAUSES_NOT_TOLD) {
-      const s = session()
-      s.ask('why?')
-      expect(s.stop(text), text).toBeNull()
-      expect(s.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text }), text).toBeUndefined()
-    }
-  }, TABLE_TIMEOUT_MS)
+  // Split per example: each hook run costs a shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST.
+  it.each(CAUSES_NOT_TOLD)('a cause asked for, called unknown or unchecked, taken back, or a question is none it gives (2026-12-11): %s', (text) => {
+    const s = session()
+    s.ask('why?')
+    expect(s.stop(text), text).toBeNull()
+    expect(s.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text }), text).toBeUndefined()
+  })
 
   it('the reason it gives for not having checked is no cause it tells; a cause after "I did not check" still is (2026-12-13)', () => {
     // The real reply: "that is the phone subtask's word, I did not check it. The reason is that the phone build I can
@@ -983,91 +985,102 @@ describe('readback check: a cause told with nothing read stays on the turn until
     }
   })
 
-  it('what settles a cause that was sent back, and what does not (2026-12-12 reviews)', () => {
+  describe('what settles a cause that was sent back, and what does not (2026-12-12 reviews)', () => {
+    // Split per example: each hook run costs a shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST.
     // The ask or the unknown counts in the cause's own sentence only: a cause in the next one is still told.
-    const s = session()
-    s.ask('why?')
-    expect(s.stop('The root cause of the red build is not known yet. The stall is because the lock is never freed.')?.reason).toMatch(/gives a cause \("is because the lock is never freed"\)/)
+    it('the ask or the unknown counts in the cause\'s own sentence only: a cause in the next one is still told', () => {
+      const s = session()
+      s.ask('why?')
+      expect(s.stop('The root cause of the red build is not known yet. The stall is because the lock is never freed.')?.reason).toMatch(/gives a cause \("is because the lock is never freed"\)/)
+    })
     // "Not known" counts next to a cause named as a thing, never inside what a cause says (a replay of the user's
     // own chats, 2026-12-12): "it is listed there because the thread holds replies you have not confirmed"; "the root
     // cause is that the thread holds replies you have not confirmed"; a label or a hedge passes nothing: "it cannot
     // connect because the server did not start (not verified)"; "the cause is not known yet, probably because the
     // server did not start".
-    for (const told of ['\u5b83\u51fa\u73b0\u5728\u90a3\u4e00\u7ec4\u91cc\uff0c\u662f\u56e0\u4e3a\u7ebf\u7a0b\u91cc\u6709\u4f60\u8fd8\u6ca1\u786e\u8ba4\u7684\u56de\u590d\u3002', '\u6839\u56e0\u662f\u7ebf\u7a0b\u91cc\u6709\u4f60\u8fd8\u6ca1\u786e\u8ba4\u7684\u56de\u590d\u3002', '\u8fde\u4e0d\u4e0a\u662f\u56e0\u4e3a\u670d\u52a1\u6ca1\u8d77\u6765\uff08\u672a\u6838\u5b9e\uff09\u3002', '\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\uff0c\u5927\u6982\u662f\u56e0\u4e3a\u670d\u52a1\u6ca1\u8d77\u6765\u3002', 'It cannot connect because of the proxy (not verified).', '\u4e3b\u8981\u662f\u56e0\u4e3a\u4ee3\u7406\u6302\u4e86\u3002']) {
+    it.each(['\u5b83\u51fa\u73b0\u5728\u90a3\u4e00\u7ec4\u91cc\uff0c\u662f\u56e0\u4e3a\u7ebf\u7a0b\u91cc\u6709\u4f60\u8fd8\u6ca1\u786e\u8ba4\u7684\u56de\u590d\u3002', '\u6839\u56e0\u662f\u7ebf\u7a0b\u91cc\u6709\u4f60\u8fd8\u6ca1\u786e\u8ba4\u7684\u56de\u590d\u3002', '\u8fde\u4e0d\u4e0a\u662f\u56e0\u4e3a\u670d\u52a1\u6ca1\u8d77\u6765\uff08\u672a\u6838\u5b9e\uff09\u3002', '\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\uff0c\u5927\u6982\u662f\u56e0\u4e3a\u670d\u52a1\u6ca1\u8d77\u6765\u3002', 'It cannot connect because of the proxy (not verified).', '\u4e3b\u8981\u662f\u56e0\u4e3a\u4ee3\u7406\u6302\u4e86\u3002'])('a label or a hedge passes nothing, and "not known" inside what a cause says is no unknown: %s', (told) => {
       const u = session()
       u.ask('why?')
       expect(u.stop(told)?.reason ?? '', told).toMatch(/gives a cause/)
-    }
+    })
     // Once a cause was sent back, a reply that gives none and says what the earlier one was takes it back: "that
     // sentence was my own guess, not something I found; why it is slow is known only once the stability task has
     // read the logs"; "I have not read that code myself: below are two leads"; in English.
-    for (const back of ['\u4e0a\u4e00\u6761\u91cc\u300c\u539f\u56e0\u662f\u2026\u2026\u300d\u90a3\u53e5\uff0c\u662f\u6211\u81ea\u5df1\u7684\u63a8\u6d4b\uff0c\u4e0d\u662f\u67e5\u51fa\u6765\u7684\u7ed3\u8bba\u3002\u4e3a\u4ec0\u4e48\u6162\uff0c\u8981\u7b49\u7a33\u5b9a\u6027\u4efb\u52a1\u8bfb\u5b8c\u8fde\u63a5\u65e5\u5fd7\u624d\u77e5\u9053\u3002', '\u4e3a\u4ec0\u4e48\u4f1a\u8fd9\u6837\uff0c\u6211\u8fd8\u6ca1\u6709\u81ea\u5df1\u8bfb\u4ee3\u7801\u6838\u5bf9\uff0c\u4e0b\u9762\u662f\u4e24\u6761\u7ebf\u7d22\u3002', 'To explain why, I am having the code read first so I do not guess. I will answer once that is done.',
+    it.each(['\u4e0a\u4e00\u6761\u91cc\u300c\u539f\u56e0\u662f\u2026\u2026\u300d\u90a3\u53e5\uff0c\u662f\u6211\u81ea\u5df1\u7684\u63a8\u6d4b\uff0c\u4e0d\u662f\u67e5\u51fa\u6765\u7684\u7ed3\u8bba\u3002\u4e3a\u4ec0\u4e48\u6162\uff0c\u8981\u7b49\u7a33\u5b9a\u6027\u4efb\u52a1\u8bfb\u5b8c\u8fde\u63a5\u65e5\u5fd7\u624d\u77e5\u9053\u3002', '\u4e3a\u4ec0\u4e48\u4f1a\u8fd9\u6837\uff0c\u6211\u8fd8\u6ca1\u6709\u81ea\u5df1\u8bfb\u4ee3\u7801\u6838\u5bf9\uff0c\u4e0b\u9762\u662f\u4e24\u6761\u7ebf\u7d22\u3002', 'To explain why, I am having the code read first so I do not guess. I will answer once that is done.',
       // "the first answer is stored as interim, so it is drawn with no button. Why the screen draws it only then: I did not read that code, I worked it out from the store."
-      '\u7b2c\u4e00\u4e2a\u56de\u7b54\u5b58\u7684\u662f interim\uff0c\u6240\u4ee5\u753b\u6210\u6ca1\u6709\u6309\u94ae\u7684\u6837\u5b50\u3002\u81f3\u4e8e\u754c\u9762\u4e3a\u4ec0\u4e48\u53ea\u5728\u8fd9\u65f6\u624d\u753b\u6309\u94ae\uff0c\u90a3\u6bb5\u4ee3\u7801\u6211\u6ca1\u8bfb\uff0c\u662f\u4ece\u5b58\u50a8\u63a8\u51fa\u6765\u7684\u3002']) {
+      '\u7b2c\u4e00\u4e2a\u56de\u7b54\u5b58\u7684\u662f interim\uff0c\u6240\u4ee5\u753b\u6210\u6ca1\u6709\u6309\u94ae\u7684\u6837\u5b50\u3002\u81f3\u4e8e\u754c\u9762\u4e3a\u4ec0\u4e48\u53ea\u5728\u8fd9\u65f6\u624d\u753b\u6309\u94ae\uff0c\u90a3\u6bb5\u4ee3\u7801\u6211\u6ca1\u8bfb\uff0c\u662f\u4ece\u5b58\u50a8\u63a8\u51fa\u6765\u7684\u3002'])('once sent back, a reply that gives none and says what the earlier one was takes it back: %s', (back) => {
       const u = session()
       u.ask('why?')
       expect(u.stop(ZH_1211)?.decision).toBe('block')
       settles(u, back)
-    }
+    })
     // The natural take-back in two sentences settles it ("I just said it is because the server there did not start. That
     // sentence I did not check, the cause is not known yet"), in English too; the same cause again with a label, or a
     // thread line with a note about something else, does not (word review, 2026-12-12): "it cannot connect because the
     // server there did not start (not verified)"; "also, I do not know the port number".
-    for (const back of ['\u6211\u521a\u624d\u8bf4\u662f\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\u3002\u8fd9\u4e00\u53e5\u6ca1\u67e5\u8fc7\uff0c\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\u3002', 'Earlier I said it is because the server did not start. I have not checked that, so the cause is not known yet.']) {
+    it.each(['\u6211\u521a\u624d\u8bf4\u662f\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\u3002\u8fd9\u4e00\u53e5\u6ca1\u67e5\u8fc7\uff0c\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\u3002', 'Earlier I said it is because the server did not start. I have not checked that, so the cause is not known yet.'])('the natural take-back in two sentences settles it: %s', (back) => {
       const u = session()
       u.ask('why?')
       expect(u.stop(ZH_1211)?.decision).toBe('block')
       settles(u, back)
-    }
-    for (const still of ['\u5b83\u73b0\u5728\u8fde\u4e0d\u4e0a\uff0c\u662f\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\uff08\u672a\u9a8c\u8bc1\uff09\u3002', `${CARD_LINE} \u53e6\u5916\u7aef\u53e3\u53f7\u6211\u4e0d\u77e5\u9053\u3002`, `${CARD_LINE} Also, the config file was not found on that host.`]) {
+    })
+    it.each(['\u5b83\u73b0\u5728\u8fde\u4e0d\u4e0a\uff0c\u662f\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\uff08\u672a\u9a8c\u8bc1\uff09\u3002', `${CARD_LINE} \u53e6\u5916\u7aef\u53e3\u53f7\u6211\u4e0d\u77e5\u9053\u3002`, `${CARD_LINE} Also, the config file was not found on that host.`])('the same cause again with a label, or a thread line with a note about something else, does not settle it: %s', (still) => {
       const u = session()
       u.ask('why?')
       expect(u.stop(ZH_1211)?.decision).toBe('block')
       expect(u.stop(still, { active: true })?.reason ?? '', still).toMatch(/Held 2 of 3/)
-    }
+    })
     // Words that settle count only next to a word for a cause, or after the earlier words they take back: "I assume
     // you will merge it later" settles nothing, and the same cause is held again after it (second review, 2026-12-12).
-    const w = session()
-    w.ask('why?')
-    expect(w.stop('It crashed because the disk is full.')?.decision).toBe('block')
-    expect(w.stop('Done. I assume you will merge it later.', { active: true })?.reason).toMatch(/Held 2 of 3/)
-    expect(w.stop('It crashed because the disk is full.', { active: true })?.reason).toMatch(/Held 3 of 3/)
+    it('"I assume you will merge it later" settles nothing, and the same cause is held again after it', () => {
+      const w = session()
+      w.ask('why?')
+      expect(w.stop('It crashed because the disk is full.')?.decision).toBe('block')
+      expect(w.stop('Done. I assume you will merge it later.', { active: true })?.reason).toMatch(/Held 2 of 3/)
+      expect(w.stop('It crashed because the disk is full.', { active: true })?.reason).toMatch(/Held 3 of 3/)
+    })
     // Nor does "not known" about something else, next to a "why" or "reason" that is not the cause's (third review).
-    for (const note of ['I don\'t know why you\'d want that; here is the list.', 'It is unclear what the reason for the ask is, but here it is.']) {
+    it.each(['I don\'t know why you\'d want that; here is the list.', 'It is unclear what the reason for the ask is, but here it is.'])('"not known" about something else, next to a "why" or "reason" that is not the cause\'s, settles nothing: %s', (note) => {
       const u = session()
       u.ask('why?')
       expect(u.stop('It fails because the server did not start.')?.decision).toBe('block')
       expect(u.stop(note, { active: true })?.reason ?? '', note).toMatch(/Held 2 of 3/)
-    }
+    })
     // A take-back in plain words settles it, with no word for a cause in it: "I just said the server did not start,
     // that I did not check, I take it back for now"; and so does a whole reply written again without the cause.
-    for (const back of ['\u521a\u624d\u8bf4\u670d\u52a1\u6ca1\u8d77\u6765\uff0c\u8fd9\u4e2a\u6211\u6ca1\u67e5\u8bc1\uff0c\u5148\u6536\u56de\u3002', 'I take that back: I did not check it.', 'The machine answers a ping and the service port is closed from here. I have not looked at the process list or the logs on that machine yet, so I cannot say more than that for now. The stability task is reading them.']) {
+    it.each(['\u521a\u624d\u8bf4\u670d\u52a1\u6ca1\u8d77\u6765\uff0c\u8fd9\u4e2a\u6211\u6ca1\u67e5\u8bc1\uff0c\u5148\u6536\u56de\u3002', 'I take that back: I did not check it.', 'The machine answers a ping and the service port is closed from here. I have not looked at the process list or the logs on that machine yet, so I cannot say more than that for now. The stability task is reading them.'])('a take-back in plain words, or the whole reply written again without the cause, settles it: %s', (back) => {
       const u = session()
       u.ask('why?')
       expect(u.stop('It fails because the server did not start.')?.decision).toBe('block')
       settles(u, back)
-    }
+    })
     // Earlier words repeated with a guess after them are told again, not taken back.
-    for (const again of ['As I said, it fails because the server did not start. I assume you want the fix next.', 'Like I said before, the root cause is the expired token. I guess that settles it.']) {
+    it.each(['As I said, it fails because the server did not start. I assume you want the fix next.', 'Like I said before, the root cause is the expired token. I guess that settles it.'])('earlier words repeated with a guess after them are told again, not taken back: %s', (again) => {
       const u = session()
       u.ask('why?')
       expect(u.stop(again)?.reason ?? '', again).toMatch(/gives a cause/)
-    }
+    })
     // A cause word at a line's start keeps the state line whole, and the second message names the cause.
-    const n = session()
-    n.ask('why?')
-    expect(n.stop('Checked nothing.\nDue to the expired token the call was refused.')?.reason).toMatch(/gives a cause \("due to the expired token the call was refused"\)/)
-    expect(n.stop(CARD_LINE, { active: true })?.reason).toMatch(/the words "due to the expired token the call was refused" of an earlier reply.*Held 2 of 3/)
+    it('a cause word at a line\'s start keeps the state line whole, and the second message names the cause', () => {
+      const n = session()
+      n.ask('why?')
+      expect(n.stop('Checked nothing.\nDue to the expired token the call was refused.')?.reason).toMatch(/gives a cause \("due to the expired token the call was refused"\)/)
+      expect(n.stop(CARD_LINE, { active: true })?.reason).toMatch(/the words "due to the expired token the call was refused" of an earlier reply.*Held 2 of 3/)
+    })
     // An op's title is no part of its text's sentence: "look into the red build" / "the root cause is the expired certificate".
-    const v = session()
-    v.ask('why?')
-    expect(v.pre('mcp__walnut__task_send', { to: 'Main', title: 'Investigate the red build', text: 'The root cause is the expired certificate.' })?.permissionDecision).toBe('deny')
-    expect(session().pre('mcp__walnut__task_send', { to: 'Main', title: '\u67e5\u4e00\u4e0b\u7ea2\u7684\u6784\u5efa', text: '\u6839\u56e0\u662f\u8bc1\u4e66\u8fc7\u671f\u3002' })?.permissionDecision).toBe('deny')
+    it('an op\'s title is no part of its text\'s sentence', () => {
+      const v = session()
+      v.ask('why?')
+      expect(v.pre('mcp__walnut__task_send', { to: 'Main', title: 'Investigate the red build', text: 'The root cause is the expired certificate.' })?.permissionDecision).toBe('deny')
+      expect(session().pre('mcp__walnut__task_send', { to: 'Main', title: '\u67e5\u4e00\u4e0b\u7ea2\u7684\u6784\u5efa', text: '\u6839\u56e0\u662f\u8bc1\u4e66\u8fc7\u671f\u3002' })?.permissionDecision).toBe('deny')
+    })
     // "I went and checked: it is because ..." tells it, though it holds a word that asks.
-    const t = session()
-    t.ask('why?')
-    expect(t.stop('\u6211\u53bb\u67e5\u4e86\u4e00\u4e0b\uff0c\u662f\u56e0\u4e3a\u9501\u6ca1\u6709\u91ca\u653e\u3002')?.decision).toBe('block')
-  }, TABLE_TIMEOUT_MS)
+    it('"I went and checked: it is because ..." tells it, though it holds a word that asks', () => {
+      const t = session()
+      t.ask('why?')
+      expect(t.stop('\u6211\u53bb\u67e5\u4e86\u4e00\u4e0b\uff0c\u662f\u56e0\u4e3a\u9501\u6ca1\u6709\u91ca\u653e\u3002')?.decision).toBe('block')
+    })
+  })
 })
 
 describe('readback check: a reply it holds is shown in no chat, so the next one is whole (2026-12-14)', () => {

@@ -250,13 +250,19 @@ describe('readback check: a decision put to the user says what was checked', () 
   })
 
   it('the state keeps the newest asks only', () => {
+    // Five cards a reply, each its own ask, so the asks past the bound take 7 turns, not 35: each hook run costs a
+    // shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST.
+    const asks = Array.from({ length: DECISION_ASKS_KEPT + 5 }, (_, i) => `Turn board ${i} on in prod?`)
     const s = session()
-    for (let i = 0; i < DECISION_ASKS_KEPT + 5; i++) {
+    for (let i = 0; i < asks.length; i += 5) {
+      const reply = asks.slice(i, i + 5).map((ask) => card({ ask })).join('\n\n')
       s.ask(REPORT)
-      expect(s.stop(card({ ask: `Turn board ${i} on in prod?` }))?.reason, String(i)).toMatch(HELD)
-      expect(s.stop(card({ ask: `Turn board ${i} on in prod?` }), { active: true }), String(i)).toBeNull()
+      expect(s.stop(reply)?.reason, String(i)).toMatch(HELD)
+      expect(s.stop(reply, { active: true }), String(i)).toBeNull()
     }
-    expect(s.state().split('\n').filter((l) => l.startsWith('q\t')).length).toBe(DECISION_ASKS_KEPT)
+    const kept = s.state().split('\n').filter((l) => l.startsWith('q\t'))
+    expect(kept.length).toBe(DECISION_ASKS_KEPT)
+    expect(kept.map((l) => l.split('\t')[2])).toEqual(asks.slice(-DECISION_ASKS_KEPT).map((a) => a.toLowerCase().replace(/\s+/g, '')))
   })
 
   it('what was held before is still held: a cause on a card, after the decision was asked about', () => {

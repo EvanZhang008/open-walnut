@@ -215,22 +215,20 @@ describe('readback check: a run of updates before the looking is done (class gua
     expect(held(s.stop(ZH_LOOKING[0]!))).toMatch(/after 2 in a row.*Held 1 of 2\.$/)
   })
 
-  it('every sentence that says the looking still goes on is held as one more', () => {
-    for (const text of [...LOOKING, ...ZH_LOOKING]) {
-      const r = held(afterOne().stop(text))
-      expect(r, text).toMatch(LOOKING_HOLD)
-      expect(readbackHoldKind(`Stop hook feedback:\n${r}`), text).toBe('one more update before the looking is done')
-    }
+  // split per example: each hook run costs a shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST
+  it.each([...LOOKING, ...ZH_LOOKING])('every sentence that says the looking still goes on is held as one more: %s', (text) => {
+    const r = held(afterOne().stop(text))
+    expect(r, text).toMatch(LOOKING_HOLD)
+    expect(readbackHoldKind(`Stop hook feedback:\n${r}`), text).toBe('one more update before the looking is done')
   })
 
-  it('every correction of what was told before is held as one more, and asked for the state now, with no quiet end', () => {
-    for (const text of [...CORRECTIONS, ...ZH_CORRECTS]) {
-      const r = held(afterOne().stop(text))
-      expect(r, text).toMatch(CORRECTS_HOLD)
-      expect(r, text).toContain('Write it once as the state now, whole and latest first')
-      expect(r, text).not.toContain(NO_ACTION_TAG)
-      expect(readbackHoldKind(`Stop hook feedback:\n${r}`), text).toBe('one more correction of what was told before')
-    }
+  // split per example: each hook run costs a shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST
+  it.each([...CORRECTIONS, ...ZH_CORRECTS])('every correction of what was told before is held as one more, and asked for the state now, with no quiet end: %s', (text) => {
+    const r = held(afterOne().stop(text))
+    expect(r, text).toMatch(CORRECTS_HOLD)
+    expect(r, text).toContain('Write it once as the state now, whole and latest first')
+    expect(r, text).not.toContain(NO_ACTION_TAG)
+    expect(readbackHoldKind(`Stop hook feedback:\n${r}`), text).toBe('one more correction of what was told before')
   })
 
   it('every entry of the word lists holds a sentence here (a new entry needs one)', () => {
@@ -248,8 +246,9 @@ describe('readback check: a run of updates before the looking is done (class gua
     }
   })
 
-  it('a build that still runs, a finished report, a decision put to its reader, a fix of a thing and a card line are not held', () => {
-    for (const text of [...PASSES, ...ZH_PASSES, NO_ACTION_TAG]) expect(afterOne().stop(text), text).toBeNull()
+  // split per example: each hook run costs a shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST
+  it.each([...PASSES, ...ZH_PASSES, NO_ACTION_TAG])('a build that still runs, a finished report, a decision put to its reader, a fix of a thing and a card line are not held: %s', (text) => {
+    expect(afterOne().stop(text), text).toBeNull()
   })
 
   it('a reply that tells something else ends the row; the quiet line does not', () => {

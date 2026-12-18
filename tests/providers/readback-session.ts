@@ -21,6 +21,22 @@ export const SHELLS = HOOK_SHELLS
 export const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'readback-guard-'))
 export const removeReadbackRoot = (): void => fs.rmSync(ROOT, { recursive: true, force: true })
 
+/**
+ * Class guard: at most this many hook runs a test. Each is a shell and an awk start (about 60 ms on a busy
+ * dev host, more on a slow CI runner), so a test's time grows with its runs: 2026-12-18 the per-shell
+ * write test made about 240 and timed out on CI at 15 s, four times. A test past it says so: split it
+ * (it.each per entry), never raise the timeout.
+ */
+export const HOOK_RUNS_PER_TEST = 100
+const runs = new Map<string, number>()
+function countRun(): void {
+  const st = expect.getState()
+  const key = `${st.testPath ?? ''} > ${st.currentTestName ?? '(outside a test)'}`
+  const k = (runs.get(key) ?? 0) + 1
+  runs.set(key, k)
+  if (k > HOOK_RUNS_PER_TEST) throw new Error(`${key}: more than ${HOOK_RUNS_PER_TEST} readback hook runs in one test; split it (it.each per entry)`)
+}
+
 let n = 0
 /** One session's hook, in a state folder of its own. */
 export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
@@ -35,6 +51,7 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
     if (opts.ascii) input = input.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
     // The PostToolUse command carries the program and writes it; the other two run the file it wrote.
     const ev = event.hook_event_name
+    countRun()
     const command = ev === 'PostToolUse' || ev === 'Warm' ? READBACK_GUARD_COMMAND : ev === 'Stop' ? READBACK_CHECK_COMMAND : ev === 'UserPromptSubmit' ? READBACK_PROMPT_COMMAND : READBACK_PRE_COMMAND
     const r = spawnSync(asSh(shell), ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp, ...(now === undefined ? {} : { WRB_NOW: String(now) }) } })
     expect(r.status).toBe(0)
