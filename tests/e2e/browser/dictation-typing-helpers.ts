@@ -1,0 +1,270 @@
+/**
+ * A word typed while a take's words land stays whole, in a real engine. Shared by
+ * dictation-typing.spec.ts (Chromium) and dictation-typing.webkit.spec.ts (the Mac app's engine).
+ *
+ * 2026-12-18: the browser fuzz of the mic typed a word at the moment a take's words landed, and
+ * the box read "...so much1222x9 w": the word's first letter behind the rest of it. Three ways a
+ * landing split a word, and the rules that end them, are in web/src/utils/dictation-landing.ts.
+ *
+ * Nothing here is left to chance. The engine's answers are held until the scenario lets them go
+ * (`engine.draft`, `engine.final`), so the words land between two keys the scenario chose. And
+ * the page's frames can be held (`holdFrames`): a key typed while they are held is a key typed
+ * before the next frame, which is the gap the first way needed and a busy page gives.
+ *
+ * What is judged is the text in the box (every word typed is in it whole, where it was typed)
+ * and where the caret is. Each scenario prints what it read before it judges.
+ *
+ * Two readings that judge nothing: what one undo does after words landed and more was typed
+ * (what an engine's own undo keeps of a value written by script is the engine's), and, in
+ * Chromium, a take that lands while an input method is composing.
+ */
+import { expect, test, type Page } from '@playwright/test'
+import { DRAFTED, FULL, type Dictation } from './stt-failure-helpers'
+import { openPressComposer } from './mic-press-first-frame-helpers'
+
+interface Gate { open: () => void; opened: Promise<void> }
+const gate = (): Gate => {
+  let open!: () => void
+  const opened = new Promise<void>((done) => { open = done })
+  return { open, opened }
+}
+
+interface Engine { draft: Gate; final: Gate }
+
+interface Box { value: string; from: number; to: number; focused: boolean }
+
+/** The frames of the page can be held and let go. Call before the page loads. */
+async function watchFrames(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const win = window as unknown as { __framesHeld?: boolean; __letFramesGo?: () => void }
+    const real = window.requestAnimationFrame.bind(window)
+    const held: FrameRequestCallback[] = []
+    win.__framesHeld = false
+    window.requestAnimationFrame = (run: FrameRequestCallback): number => {
+      if (!win.__framesHeld) return real(run)
+      held.push(run)
+      return 0
+    }
+    win.__letFramesGo = () => {
+      win.__framesHeld = false
+      const due = held.splice(0)
+      real((at) => { for (const run of due) run(at) })
+    }
+  })
+}
+
+const holdFrames = (page: Page) => page.evaluate(() => { (window as unknown as { __framesHeld: boolean }).__framesHeld = true })
+
+/** The held frames run, and the two after them. */
+const letFramesGo = (page: Page) => page.evaluate(() => new Promise<void>((done) => {
+  (window as unknown as { __letFramesGo: () => void }).__letFramesGo()
+  requestAnimationFrame(() => requestAnimationFrame(() => done()))
+}))
+
+/** The composer with a synthetic microphone and an engine that answers when the scenario says so. */
+async function openTyping(page: Page): Promise<{ d: Dictation; engine: Engine }> {
+  await watchFrames(page)
+  const d = await openPressComposer(page)
+  const engine: Engine = { draft: gate(), final: gate() }
+  // Registered after the canned engine's routes, so these answer first.
+  await page.route('**/api/stt/draft', async (route) => {
+    await engine.draft.opened
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: DRAFTED, durationMs: 40 }) }).catch(() => undefined)
+  })
+  await page.route('**/api/stt/transcribe**', async (route) => {
+    await engine.final.opened
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: FULL, durationMs: 60 }) }).catch(() => undefined)
+  })
+  await d.textarea.click()
+  await expect(d.textarea).toBeFocused()
+  return { d, engine }
+}
+
+const read = (d: Dictation): Promise<Box> => d.textarea.evaluate((el) => {
+  const box = el as HTMLTextAreaElement
+  return { value: box.value, from: box.selectionStart, to: box.selectionEnd, focused: document.activeElement === box }
+})
+
+/** Read without waiting on a frame: the box may be read while the page's frames are held. */
+async function until(d: Dictation, what: string, holds: (box: Box) => boolean, timeout = 20_000): Promise<Box> {
+  const end = Date.now() + timeout
+  let box = await read(d)
+  while (!holds(box) && Date.now() < end) {
+    await new Promise((done) => setTimeout(done, 50))
+    box = await read(d)
+  }
+  expect(holds(box), `${what}; the box holds ${JSON.stringify(box)}`).toBe(true)
+  return box
+}
+
+const say = (scenario: string, step: string, box: Box): void => {
+  const line = `[dictation-typing] ${scenario}: ${step}: ${JSON.stringify(box)}`
+  test.info().annotations.push({ type: 'dictation-typing', description: line })
+  console.log(line)
+}
+
+/** A take is recording. */
+async function record(d: Dictation): Promise<void> {
+  await d.mic.click()
+  await expect(d.mic).toHaveClass(/mic-recording/, { timeout: 20_000 })
+}
+
+/** The take is stopped and its words are on their way. */
+async function stop(d: Dictation): Promise<void> {
+  await d.mic.click()
+  await expect(d.mic).toHaveClass(/mic-transcribing/, { timeout: 20_000 })
+}
+
+/** A live draft is in the box, which then holds `shown`. An engine whose recorder is a stand-in may give none: no conclusion there. */
+async function draftIn(page: Page, d: Dictation, engine: Engine, shown: string): Promise<void> {
+  engine.draft.open()
+  const end = Date.now() + 15_000
+  while (Date.now() < end && (await read(d)).value !== shown) await page.waitForTimeout(100)
+  const standIn = await page.evaluate(() => !!(window as unknown as { __standInRecorder?: boolean }).__standInRecorder)
+  test.skip(standIn && (await read(d)).value !== shown, 'no conclusion: the recorder here is a stand-in and no live draft came from its take')
+  expect((await read(d)).value, 'the live draft is in the box').toBe(shown)
+}
+
+const BEFORE = 'before '
+
+export function registerDictationTypingScenarios(): void {
+  test('nobody typing: the words land at the caret, and the caret is behind them in the box', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type(BEFORE)
+    await record(d)
+    await stop(d)
+    engine.final.open()
+    const landed = await until(d, 'the words are in the box', (box) => box.value === BEFORE + FULL)
+    say('nobody typing', 'the words landed', landed)
+    expect(landed, 'the caret is behind the words, in the box').toMatchObject({ from: (BEFORE + FULL).length, to: (BEFORE + FULL).length, focused: true })
+    await page.keyboard.type(' next')
+    expect((await read(d)).value).toBe(`${BEFORE}${FULL} next`)
+  })
+
+  test('a letter typed behind a take\'s words before the next frame: the rest of its word follows it', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type(BEFORE)
+    await record(d)
+    await stop(d)
+    // The words land, and no frame runs until the first letter is in.
+    await holdFrames(page)
+    engine.final.open()
+    await until(d, 'the words are in the box', (box) => box.value === BEFORE + FULL)
+    await page.keyboard.type('w')
+    say('a letter before the next frame', 'the letter is in, the frames still held', await read(d))
+    await letFramesGo(page)
+    await page.keyboard.type('12 ')
+    const end = await read(d)
+    say('a letter before the next frame', 'the rest of the word typed', end)
+    expect(end.value, 'the word is whole, behind the words').toBe(`${BEFORE}${FULL}w12 `)
+    expect(end.from, 'the caret is behind the word').toBe(end.value.length)
+  })
+
+  test('a take\'s words land in a word half typed: the word stays whole and the words follow it', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type(BEFORE)
+    await record(d)
+    await stop(d)
+    await page.keyboard.type('w12')
+    engine.final.open()
+    const landed = await until(d, 'the words are in the box', (box) => box.value.includes(FULL))
+    say('words land in a word half typed', 'the words landed', landed)
+    await page.keyboard.type('34 ')
+    const end = await read(d)
+    say('words land in a word half typed', 'the rest of the word typed', end)
+    expect(end.value, 'the word is whole and the words are behind it').toBe(`${BEFORE}w1234  ${FULL}`)
+    expect(end.from, 'the caret is where the person is typing').toBe(`${BEFORE}w1234 `.length)
+
+    // A reading, not judged: one undo after words landed and more was typed.
+    await page.keyboard.press('ControlOrMeta+z')
+    say('words land in a word half typed', 'after one undo (read, not judged)', await read(d))
+  })
+
+  test('typing behind a live draft, then the stop and the refined words: the person goes on where they were', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type(BEFORE)
+    await record(d)
+    await draftIn(page, d, engine, BEFORE + DRAFTED)
+    await page.keyboard.type(' w12')
+    say('typing behind a live draft', 'typed behind the draft', await read(d))
+    // The stop hands the draft over as the take's words at once; the refined words come later.
+    await stop(d)
+    await page.keyboard.type('34')
+    const stopped = await read(d)
+    say('typing behind a live draft', 'after the stop, two more letters', stopped)
+    expect(stopped.value, 'the word is whole behind the draft\'s words').toBe(`${BEFORE}${DRAFTED} w1234`)
+    engine.final.open()
+    await until(d, 'the refined words are in the box', (box) => box.value.includes(FULL))
+    await page.keyboard.type(' end')
+    const end = await read(d)
+    say('typing behind a live draft', 'after the refined words, one more word', end)
+    expect(end.value, 'the refined words are in, and what was typed is whole behind them').toBe(`${BEFORE}${FULL} w1234 end`)
+  })
+
+  test('a letter typed behind the refined words before the next frame: the rest of its word follows it', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type(BEFORE)
+    await record(d)
+    await draftIn(page, d, engine, BEFORE + DRAFTED)
+    await stop(d)
+    await until(d, 'the draft\'s words are the take\'s, the caret behind them', (box) => box.value === BEFORE + DRAFTED && box.from === box.value.length)
+    await holdFrames(page)
+    engine.final.open()
+    await until(d, 'the refined words are in the box', (box) => box.value === BEFORE + FULL)
+    await page.keyboard.type('w')
+    say('a letter behind the refined words', 'the letter is in, the frames still held', await read(d))
+    await letFramesGo(page)
+    await page.keyboard.type('12 ')
+    const end = await read(d)
+    say('a letter behind the refined words', 'the rest of the word typed', end)
+    expect(end.value, 'the word is whole, behind the refined words').toBe(`${BEFORE}${FULL}w12 `)
+  })
+
+  test('typing behind a take\'s words in the middle of the box, then the refined words: the caret stays in the word', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type('tail')
+    // The caret to the start of the box, as a click there puts it.
+    await d.textarea.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(0, 0))
+    await record(d)
+    await draftIn(page, d, engine, `${DRAFTED} tail`)
+    await stop(d)
+    await until(d, 'the draft\'s words are the take\'s, the caret behind them', (box) => box.value === `${DRAFTED} tail` && box.from === DRAFTED.length)
+    await page.keyboard.type(' w12')
+    engine.final.open()
+    const refined = await until(d, 'the refined words are in the box', (box) => box.value.includes(FULL))
+    say('typing in the middle of the box', 'the refined words landed', refined)
+    await page.keyboard.type('34')
+    const end = await read(d)
+    say('typing in the middle of the box', 'two more letters', end)
+    expect(end.value, 'the word is whole where it was typed').toBe(`${FULL} w1234 tail`)
+  })
+
+  test('a take lands while an input method is composing: what the box holds (a reading, Chromium)', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'an input method can be driven only in Chromium (its debugging protocol)')
+    test.setTimeout(120_000)
+    const { d, engine } = await openTyping(page)
+    await page.keyboard.type(BEFORE)
+    await record(d)
+    await stop(d)
+    const cdp = await page.context().newCDPSession(page)
+    // Test data: two Chinese characters, as the input method commits them for the letters "nihao".
+    const committed = '\u4f60\u597d'
+    await cdp.send('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 })
+    say('a take lands while composing', 'the letters are being composed', await read(d))
+    engine.final.open()
+    const landed = await until(d, 'the words are in the box', (box) => box.value.includes(FULL))
+    say('a take lands while composing', 'the words landed', landed)
+    await cdp.send('Input.insertText', { text: committed })
+    const end = await read(d)
+    say('a take lands while composing', 'the input method committed its characters', end)
+    await cdp.detach()
+    expect(end.value, 'the take\'s words are in the box whole').toContain(FULL)
+    expect(end.value, 'the committed characters are in the box, next to each other').toContain(committed)
+  })
+}

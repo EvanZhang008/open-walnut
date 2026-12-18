@@ -3,44 +3,56 @@
  * rules (ChatInput's writeDictation): each live draft replaces the span the last
  * one wrote, the final text replaces it too and only then takes focus and the
  * caret, and a refined final swaps in only while the words are still untouched.
+ *
+ * Of the rules for someone typing in the box while the words arrive (utils/dictation-landing.ts)
+ * this hook follows the first: the caret is placed in the commit that shows the text, and never
+ * over what was typed since. The other two (their caret kept through a landing, words kept out
+ * of the word being typed) are the composer's so far.
  */
-import { useCallback, useRef, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
+import { shiftCaret, spliceDictation, type DictationSpan } from '@/utils/dictation-landing';
 
-export interface DictationSpan { start: number; length: number }
+export { shiftCaret, spliceDictation, type DictationSpan };
 
-/** Put `words` into `value`: over `span` when a dictation already owns one, else
- *  at `caret`, with a space on a side that touches other text. */
-export function spliceDictation(value: string, caret: number, span: DictationSpan | null, words: string): { next: string; start: number } {
-  if (span) return { next: value.slice(0, span.start) + words + value.slice(span.start + span.length), start: span.start };
-  const pos = Math.max(0, Math.min(caret, value.length));
-  const before = value.slice(0, pos);
-  const after = value.slice(pos);
-  const pre = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
-  const post = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
-  return { next: before + pre + words + post + after, start: pos + pre.length };
-}
+type Box = HTMLTextAreaElement | HTMLInputElement;
+/** A caret owed to the box. `typedSince`: the box no longer holds what the dictation wrote. */
+type Place = (typedSince: boolean) => void;
 
-/** Where a caret at `pos` belongs after the `oldLen` characters at `start` became `newLen` characters:
- *  after them it moves with them, inside them it stays inside. */
-export function shiftCaret(pos: number, start: number, oldLen: number, newLen: number): number {
-  if (pos >= start + oldLen) return pos + newLen - oldLen;
-  return Math.min(pos, start + newLen);
-}
-
-/** Run `place` in the first frame where the box shows `wanted()`: React may commit the new text a
- *  frame after the write, and a caret placed on the old text is lost when the new one lands (the
- *  browser puts it at the end). Gives up waiting after a few frames and places it anyway. */
-function whenShown(el: HTMLTextAreaElement | HTMLInputElement, wanted: () => string, place: () => void, frames = 6): void {
-  requestAnimationFrame(() => {
-    if (el.value === wanted() || frames <= 0) place();
-    else whenShown(el, wanted, place, frames - 1);
-  });
-}
-
-export function useBoxDictation(boxRef: RefObject<HTMLTextAreaElement | HTMLInputElement | null>, text: string, setText: (t: string) => void) {
+export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, setText: (t: string) => void) {
   // The recorder's callbacks outlive renders: read the box's text through a ref.
   const textRef = useRef(text);
   textRef.current = text;
+  // The box's text as a dictation last wrote it (the final words, or their refined ones).
+  const writtenRef = useRef(text);
+  // Carets owed to the box. React writes the box's text in a commit after the write here, and a
+  // caret placed on the old text is lost when the new one lands (the engine puts it at the end).
+  // So each is placed in the commit that shows the text (the layout effect below): nothing typed
+  // can fall between the text and its caret. Before 2026-12-18 it was placed in a later frame,
+  // and a letter typed in that frame was left behind the caret (utils/dictation-landing.ts).
+  const owed = useRef<Place[]>([]);
+  /** Place every caret owed. A box that no longer holds what the dictation wrote was typed in
+   *  since (or its owner changed the words): its caret is where that left it, and stays there. */
+  const settle = useCallback((el: Box) => {
+    const due = owed.current;
+    owed.current = [];
+    const typedSince = el.value !== writtenRef.current;
+    for (const place of due) place(typedSince);
+  }, []);
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (owed.current.length > 0 && el && el.value === textRef.current) settle(el);
+  }, [text, boxRef, settle]);
+  /** Owe the box a caret. A box whose text is written outside this hook's commit does not show it
+   *  in the effect above: a few frames are waited for it, then what is owed is settled anyway. */
+  const owe = useCallback((el: Box, place: Place) => {
+    owed.current.push(place);
+    const wait = (frames: number) => requestAnimationFrame(() => {
+      if (!owed.current.includes(place)) return;
+      if (el.value !== textRef.current && frames > 0) wait(frames - 1);
+      else settle(el);
+    });
+    wait(6);
+  }, [settle]);
   const spanRef = useRef<DictationSpan | null>(null);
   const lastRef = useRef<{ start: number; text: string } | null>(null);
   const draftText = useRef('');
@@ -67,16 +79,18 @@ export function useBoxDictation(boxRef: RefObject<HTMLTextAreaElement | HTMLInpu
     if (isDraft) { spanRef.current = { start, length: words.length }; draftText.current = words; return; }
     spanRef.current = null;
     lastRef.current = { start, text: words };
+    writtenRef.current = next;
     // The card sits inside the timeline's scroll box: focus must not move it. The caret goes after
-    // the words as they stand then: a refine that landed before this frame has already changed them.
+    // the words as they stand then: a refine that landed first has already changed them.
     if (!el) return;
-    whenShown(el, () => textRef.current, () => {
+    owe(el, (typedSince) => {
       el.focus({ preventScroll: true });
+      if (typedSince) return;
       const at = lastRef.current;
       const caret = at ? at.start + at.text.length : start + words.length;
       el.setSelectionRange(caret, caret);
     });
-  }, [boxRef, setText]);
+  }, [boxRef, setText, owe]);
 
   const onRefine = useCallback((finalText: string, provisional: string): boolean => {
     const at = lastRef.current;
@@ -93,13 +107,14 @@ export function useBoxDictation(boxRef: RefObject<HTMLTextAreaElement | HTMLInpu
     textRef.current = next;
     setText(next);
     lastRef.current = { start: at.start, text: finalText };
+    writtenRef.current = next;
     if (el && held) {
       const from = shiftCaret(held.from, at.start, provisional.length, finalText.length);
       const to = shiftCaret(held.to, at.start, provisional.length, finalText.length);
-      whenShown(el, () => textRef.current, () => { if (document.activeElement === el) el.setSelectionRange(from, to); });
+      owe(el, (typedSince) => { if (document.activeElement === el && !typedSince) el.setSelectionRange(from, to); });
     }
     return true;
-  }, [boxRef, setText]);
+  }, [boxRef, setText, owe]);
 
   /** The mic was pressed to start a recording (not the press that stops one). */
   const started = useCallback(() => {

@@ -52,6 +52,7 @@ import { withAttachmentText } from '@/components/common/composer-clip';
 import { isOfficeClipboardHtml } from '@/utils/html-to-markdown';
 import { useFocusRequest } from '@/utils/focus-when-shown';
 import { caretBackOnMount } from '@/utils/composer-caret-keep';
+import { editBetween, landDictation, noteTyped, shiftCaret, spanAfterEdit, type TypedInTake } from '@/utils/dictation-landing';
 import { caretOnEdgeLine, noteSentPrompt, recallPrompts, stepRecall, type RecallPos } from './prompt-recall';
 import { composerDrawing, type DrawingPlace } from './drawing-place';
 import { MenuCaret, ToggleSwitch } from '@/components/controls';
@@ -508,6 +509,9 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // `value` of the render it was made in: a render lags the keys under load, and a
   // text built from an older render puts back what was typed since (2026-11-11).
   const liveText = useCallback((): string => textareaRef.current?.value ?? valueRef.current, []);
+  // The text the box held after its last change, typed or written: what the person's next edit is
+  // read against (noteOwnEdit). Not `valueRef`, which a render made before a pending write sets back.
+  const shownTextRef = useRef(initialDraft.body);
   // The text the box was last fitted to. A typed key only adds text, which can only make the
   // box taller: that reads its height once and writes nothing unless it grew, where a full fit
   // collapses it to auto and forces two layouts of the page per key (and ran twice per key,
@@ -552,6 +556,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     tableRef.current = split.table;
     if (opts?.keepRefs === false) pickedFilesRef.current = new Set(fileRefsIn(split.body));
     valueRef.current = split.body;
+    shownTextRef.current = split.body;
     const el = textareaRef.current;
     if (el && el.value !== split.body) el.value = split.body;
     setValue(split.body);
@@ -593,6 +598,9 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // The last dictation result written into the box, kept after the span is
   // released so a late refinement can find it and verify it is still untouched.
   const lastDictationRef = useRef<{ start: number; text: string } | null>(null);
+  // What the person typed in the box while a take is in flight (dictation-landing.ts): their
+  // caret is theirs then, and the take's words never go into the word they are typing.
+  const typedInTakeRef = useRef<TypedInTake>(null);
   // Set by MicButton: abandons a live recording without delivering text.
   const micControlRef = useRef<MicControl | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1207,6 +1215,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const resetInput = (keepDraft = false) => {
     setValue('');
     valueRef.current = '';
+    shownTextRef.current = '';
+    typedInTakeRef.current = null;
     if (textareaRef.current) textareaRef.current.value = '';
     tableRef.current = new Map();
     pickedFilesRef.current = new Set();
@@ -1395,6 +1405,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     micControlRef.current?.discard();
     dictationSpanRef.current = null;
     lastDictationRef.current = null;
+    typedInTakeRef.current = null;
 
     // Control commands: intercepted by UI, not sent as text to Claude. Only with
     // no reference in the text: a message carrying references is a message, and
@@ -1902,10 +1913,14 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
    * watched appear are already in the box, at the caret, ready to send.
    *
    * Anything the user types elsewhere while dictating is untouched, because we
-   * only ever replace [start, start+length) and re-derive the tail each time.
+   * only ever replace [start, start+length) and re-derive the tail each time, and
+   * the span moves with what they type in front of it (noteOwnEdit). Someone typing
+   * in the box while the words arrive keeps their caret, and the words never go
+   * into the word they are typing (utils/dictation-landing.ts).
    *
    * ⚠️ A DRAFT CHANGES THE TEXT AND NOTHING ELSE. Focus and the caret move only
-   * when the FINAL text lands. `focus()` on this textarea collapses the document
+   * when the FINAL text lands (a draft gives the caret of someone typing in the
+   * box back where the engine's write took it from, and that is all). `focus()` on this textarea collapses the document
    * selection in both engines (measured 2026-09-10, Chromium and WebKit) — so when
    * every draft focused, a passage the user had selected in a reply survived the
    * mic press and then vanished a few seconds into speaking, at the first draft,
@@ -1918,39 +1933,54 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const writeDictation = (text: string, isDraft: boolean) => {
     const cur = liveText();
     const el = textareaRef.current;
-    const span = dictationSpanRef.current;
-    let start: number;
-    let next: string;
-    if (!span) {
-      // Fresh dictation: anchor at the caret, adding separators only once so the
-      // span we later replace never includes surrounding text. On an unfocused
-      // box `selectionStart` is the caret it last had, which is the right spot.
-      const pos = el?.selectionStart ?? cur.length;
-      const before = cur.slice(0, pos);
-      const after = cur.slice(pos);
-      const pre = before.length > 0 && !/[\s]$/.test(before) ? ' ' : '';
-      const post = after.length > 0 && !/^[\s]/.test(after) ? ' ' : '';
-      start = pos + pre.length;
-      next = before + pre + text + post + after;
-    } else {
-      // Subsequent draft (or the final result): swap the remembered span.
-      start = span.start;
-      next = cur.slice(0, span.start) + text + cur.slice(span.start + span.length);
-    }
+    // Fresh dictation: anchored at the caret, with separators added only once so the span later
+    // replaced never includes surrounding text (on an unfocused box `selectionStart` is the caret
+    // it last had, which is the right spot). A later draft, or the final result, swaps the
+    // remembered span. Where the words go and whose the caret is: dictation-landing.ts.
+    const landed = landDictation(
+      { text: cur, from: el?.selectionStart ?? cur.length, to: el?.selectionEnd ?? cur.length },
+      dictationSpanRef.current, text, typedInTakeRef.current,
+    );
     if (isDraft) {
-      handleChange(next);
-      dictationSpanRef.current = { start, length: text.length };
+      handleChange(landed.text);
+      dictationSpanRef.current = { start: landed.start, length: text.length };
+      typedInTakeRef.current = landed.typed;
+      // The write put the engine's caret at the end of the box. Someone typing in the box gets
+      // theirs back at once; nobody else's is touched, and the focus never moves (above).
+      if (el && landed.theirs && document.activeElement === el) el.setSelectionRange(landed.theirs.from, landed.theirs.to);
       return;
     }
     // Last moment the page's selection still exists: the focus move below collapses
     // it. The host gets to keep the passage the user was dictating about before it
     // goes (idempotent — a stop can deliver twice, provisional then refined).
     onDictationInsert?.();
-    handleChange(next);
+    handleChange(landed.text);
     dictationSpanRef.current = null;
-    lastDictationRef.current = { start, text };
-    const caret = start + text.length;
-    requestAnimationFrame(() => { el?.setSelectionRange(caret, caret); el?.focus(); });
+    lastDictationRef.current = { start: landed.start, text };
+    typedInTakeRef.current = null;
+    // In the same task as the write: a frame later, a letter typed in between was left behind
+    // the caret and the rest of its word went in front of it (2026-12-18). The box writes its own
+    // value (applyText), so the text is in it now.
+    const caret = landed.start + text.length;
+    const select = landed.theirs ?? { from: caret, to: caret };
+    el?.setSelectionRange(select.from, select.to);
+    el?.focus();
+  };
+
+  /**
+   * An edit of the box that is the person's own (its input event), read before the text is taken
+   * in. It is what says they typed during a take (noteTyped), and the places a dictation holds in
+   * the text move with an edit in front of them: a letter typed in front of a draft's words used
+   * to leave the next draft swapping the wrong stretch.
+   */
+  const noteOwnEdit = (el: HTMLTextAreaElement) => {
+    const edit = editBetween(shownTextRef.current, el.value, el.selectionStart);
+    if (!edit) return;
+    typedInTakeRef.current = noteTyped(typedInTakeRef.current, edit, el.value, !!micControlRef.current?.busy?.());
+    const span = dictationSpanRef.current;
+    if (span) dictationSpanRef.current = spanAfterEdit(span, span.length, edit);
+    const last = lastDictationRef.current;
+    if (last) lastDictationRef.current = spanAfterEdit(last, last.text.length, edit);
   };
 
   /**
@@ -1997,12 +2027,22 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     if (dictationSpanRef.current) return false;
     if (finalText === provisional) return true;
     const el = textareaRef.current;
-    const caretWasAtEnd = el?.selectionStart === at.start + provisional.length;
+    // Read before the write: a new value puts the engine's caret at the end of the box.
+    const inBox = !!el && document.activeElement === el;
+    const from = el?.selectionStart ?? cur.length;
+    const to = el?.selectionEnd ?? cur.length;
+    const carry = (pos: number) => shiftCaret(pos, at.start, provisional.length, finalText.length);
     handleChange(cur.slice(0, at.start) + finalText + cur.slice(at.start + provisional.length));
     lastDictationRef.current = { start: at.start, text: finalText };
-    if (!caretWasAtEnd) return true;
-    const caret = at.start + finalText.length;
-    requestAnimationFrame(() => { el?.setSelectionRange(caret, caret); });
+    const typed = typedInTakeRef.current;
+    if (typed) typedInTakeRef.current = { from: carry(typed.from) };
+    if (!el) return true;
+    // In the same task as the write (writeDictation says why). In the box the person is in, their
+    // selection is carried through the swap: a caret at the end of the provisional words goes to
+    // the end of the refined ones, any other stays where they have it. A box they are not in
+    // gets the caret only when it sat at the end of the provisional words, as before.
+    if (inBox) el.setSelectionRange(carry(from), carry(to));
+    else if (from === at.start + provisional.length) el.setSelectionRange(carry(from), carry(from));
     return true;
   };
 
@@ -2359,7 +2399,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
             {...(inputTestId ? { 'data-testid': inputTestId } : {})}
             defaultValue={initialDraft.body}
             style={keptBox}
-            onChange={(e) => handleChange(e.target.value)}
+            onChange={(e) => { noteOwnEdit(e.currentTarget); handleChange(e.target.value); }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             onBlur={(e) => { caretLeft.current = e.currentTarget.value.length > 0; }}
@@ -2611,6 +2651,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
           onDraft={(text) => writeDictation(text, true)}
           onRefine={refineDictation}
           onTake={(id, words) => noteDictatedTake(draftKeyRef.current, id, words)}
+          // The take is over, with words or without: nothing typed from here on is typed during it.
+          onSettled={() => { typedInTakeRef.current = null; }}
           controlRef={micControlRef}
           disabled={disabled || camera.micHeld}
           // A light box (one of many: an ask card's) is the Voice panel's Insert target only once

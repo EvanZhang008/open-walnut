@@ -151,6 +151,16 @@ show inline after the open ones, other completed hits that show the query fold i
   `tests/web/selection-release.test.ts`, which reads the sources and fails on a new place;
   `tests/e2e/browser/mic-typing-caret*.spec.ts` and `press-clears-selection*.spec.ts` hold it in
   the engines.
+- Dictated words never split a word being typed, and never take the caret of someone typing in
+  the box (`utils/dictation-landing.ts`, 2026-12-18): the caret is placed in the task of the write
+  (or the commit that shows the text), a person who typed in the box during the take keeps their
+  caret, and words that go in at the caret go in behind the word being typed there. `noteTyped`
+  is the one place that says whether they typed. The composer follows all three rules; a plain
+  box (`useBoxDictation`) follows the first, and the notes editor (`useEditorDictation`) and the
+  session note still land words at the caret whoever is typing. A new place that is handed
+  dictated words is listed in `tests/web/dictation-landing.test.ts`, which also reads the writers
+  for a caret placed later than its write; `tests/web/box-dictation-caret.test.ts` runs the plain
+  box's hook, and `tests/e2e/browser/dictation-typing*.spec.ts` hold the composer in the engines.
 - Optimistic bubble dedup is two-tier (`optimistic-dedup.ts`): non-committed messages only dedup
   against history since the turn watermark; committed against all. Id-first
   (`walnutMessageId`), then count-based multiset text matching.
