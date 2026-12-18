@@ -11,6 +11,7 @@ import { quietRetryDelays, quietlyRetryable } from './background-retry';
 import { deadlineSignal } from '../utils/deadline-signal';
 import { errorBodyCode, isComingBackAnswer } from './coming-back-codes';
 import { noteComingBack, noteRouteAnswered } from './coming-back-repeats';
+import { fitsUtf8Bytes } from '../utils/utf8-bytes';
 
 
 // ── Fetch admission control ────────────────────────────────────────────────
@@ -349,9 +350,7 @@ function writeMayOutlivePage(): boolean {
 const KEEPALIVE_MAX_BODY = 60_000;
 function fitsKeepalive(body: BodyInit | null | undefined): boolean {
   if (typeof body !== 'string') return !body;
-  // Most characters are one byte; count bytes only when the length alone does not settle it.
-  if (body.length * 3 <= KEEPALIVE_MAX_BODY) return true;
-  return body.length <= KEEPALIVE_MAX_BODY && new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BODY;
+  return fitsUtf8Bytes(body, KEEPALIVE_MAX_BODY);
 }
 
 interface RequestExtra {

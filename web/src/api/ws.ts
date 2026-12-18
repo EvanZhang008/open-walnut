@@ -15,6 +15,7 @@ import { AUTOMATED_PARAM, automatedWindow } from './test-run';
 import { runningBundleId } from '../utils/running-bundle';
 import { leaderErrorMessage, WS_LEADER_AWAY, WS_LEADER_BACK } from './leader-presence';
 import { demoPageGeneration, initDemoGeneration, isDemoOrigin } from '../utils/demo-generation';
+import { fitsUtf8Bytes, utf8ByteLength } from '../utils/utf8-bytes';
 
 /** WebSocket frame types matching the server protocol. */
 export interface WsEventFrame {
@@ -440,10 +441,11 @@ class WsClient {
     const id = nextReqId();
     const frame: WsReqFrame = { type: 'req', id, method, payload, opId: mintOpId() };
     const body = JSON.stringify(frame);
-    // Oversized frame guard — see MAX_RPC_FRAME_BYTES. Measure encoded bytes,
-    // not string length: non-ASCII text (e.g. Chinese) is up to 3 bytes/char.
-    const frameBytes = new Blob([body]).size;
-    if (frameBytes > MAX_RPC_FRAME_BYTES) {
+    // Oversized frame guard — see MAX_RPC_FRAME_BYTES. The limit is in encoded
+    // bytes, not string length: non-ASCII text (e.g. Chinese) is up to 3 bytes/char.
+    // Every RPC passes here, so nothing is made to measure it (utils/utf8-bytes.ts).
+    if (!fitsUtf8Bytes(body, MAX_RPC_FRAME_BYTES)) {
+      const frameBytes = utf8ByteLength(body);
       log.error('ws', 'RPC too large — refusing to send', { method, frameBytes, cap: MAX_RPC_FRAME_BYTES });
       reject(new Error(
         `Message too large for the live connection (${Math.round(frameBytes / 1024 / 1024 * 10) / 10}MB). `
