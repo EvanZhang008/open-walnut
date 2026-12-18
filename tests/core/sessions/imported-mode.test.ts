@@ -140,7 +140,7 @@ describe('every resume and every mode pick goes through the one rule', () => {
 
   it('each write of a chosen mode writes the pick beside it', () => {
     // Every place a person or Walnut sets a record's mode (not one the CLI reports): a new one joins the list.
-    const files = ['src/core/sessions/session-lifecycle.ts', 'src/web/routes/session-chat.ts', 'src/core/sessions/session-extras.ts'];
+    const files = ['src/core/sessions/session-lifecycle.ts', 'src/web/routes/session-chat.ts', 'src/core/sessions/session-extras.ts', 'src/core/sessions/adopt-search-session.ts'];
     let writes = 0;
     for (const file of files) {
       const lines = src(file).split('\n');
@@ -150,6 +150,6 @@ describe('every resume and every mode pick goes through the one rule', () => {
         expect(lines.slice(Math.max(0, i - 2), i + 1).join('\n'), `${file}:${i + 1}`).toMatch(/pickedModeFields|\.\.\.picked\b/);
       });
     }
-    expect(writes).toBe(4);
+    expect(writes).toBe(5);
   });
 });

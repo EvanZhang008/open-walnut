@@ -105,8 +105,8 @@ export async function tellWakersOfPrompt(input: {
   telling.add(input.requestId);
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
-    const record = await getSessionByClaudeId(input.sessionId).catch(() => undefined);
-    const taskId = input.taskId || record?.taskId;
+    // A failed read throws to the catch below: the next re-ask tries again (never settled as "no task").
+    const taskId = input.taskId || (await getSessionByClaudeId(input.sessionId))?.taskId;
     if (!taskId) return settled(input.requestId, []);
     const opener = await openingLine(input.sessionId);
     if (opener === null) return { told: [] };

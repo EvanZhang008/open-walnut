@@ -1050,13 +1050,17 @@ export async function resumeModeFor(
   if (!importedModeUnchosen(record)) return { mode: recordedModeToResume(record), unnamed: false }
   // A row imported before the mark existed is known by its placeholder 'default', which this
   // resume replaces with the mode its CLI reports: the mark keeps it unchosen after that.
+  // Awaited: a lost mark would leave the mode the CLI reports pinned as if someone chose it.
   if (record.modeFromImport == null && record.claudeSessionId) {
     const sid = record.claudeSessionId
-    void trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, { modeFromImport: true }))
+    await trackerLater(({ updateSessionRecord }) => updateSessionRecord(sid, { modeFromImport: true }))
       .catch((err) => log.session.warn('the imported mode mark was not saved', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
   }
   const { resolveClaudeLaunchMode } = await import('./claude-launch-mode.js')
-  const choice = await resolveClaudeLaunchMode(execHostOf(record) ?? undefined, record.cwd ?? undefined).catch(() => null)
+  // The host a spawn would start on: a row naming this machine's own host row reads here (this-machine-row.ts).
+  const { getConfig } = await sessionPort().config.loadConfigManager()
+  const host = startHostOf(await getConfig(), execHostOf(record))
+  const choice = await resolveClaudeLaunchMode(host, record.cwd ?? undefined).catch(() => null)
   if (!choice || choice.degraded || choice.source === 'fallback') return { mode: 'default', unnamed: false }
   return { unnamed: true }
 }

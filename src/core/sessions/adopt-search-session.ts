@@ -356,7 +356,8 @@ async function ensureBypassMode(sessionId: string, known?: SessionRecord | null)
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
   const record = known ?? await getSessionByClaudeId(sessionId).catch(() => null);
   if (!record || record.mode === 'bypass') return;
-  await updateSessionRecord(sessionId, { mode: 'bypass' }).catch(() => undefined);
+  const { pickedModeFields } = await import('./imported-mode.js');
+  await updateSessionRecord(sessionId, { mode: 'bypass', ...pickedModeFields(record) }).catch(() => undefined);
 }
 
 /**
