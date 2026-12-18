@@ -44,7 +44,10 @@ export const shellReady: Promise<ComponentType> = (() => {
       // The view's own chunk first (its styles before the shell's, as in one bundle), then the shell.
       const view = loadPopoutView(popoutViewOf(window.location.search));
       const shell = import('./popout/PopoutShell').then((m) => m.PopoutShell as ComponentType);
-      return view ? Promise.all([shell, view.catch(() => null)]).then(([s]) => s) : shell;
+      // A view whose files did not load fails the start (the guard reloads): drawn later, its
+      // import would fail again in this page, which keeps a failed module failed.
+      const viewIn = view?.catch((error: unknown) => { if (bootGuard().isLoadError(error)) throw error; return null; });
+      return viewIn ? Promise.all([shell, viewIn]).then(([s]) => s) : shell;
     })()
     : import('./App').then((m) => m.App as ComponentType);
   // The console's plugin loader rides with App (its styles before the global ones, as in one

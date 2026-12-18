@@ -13,10 +13,11 @@
  *                          the console comes up styled, the page never reloads
  *   script at start        the first ask for the App chunk fails: the page loads again once and comes up
  *   the page's entry       the first ask for index.html's own module script fails: the same
- *   stylesheet on demand   after the start, the first two asks for the stylesheet of the file viewer
- *                          (a file link clicked in a session) fail: the file opens, styled, no reload
- *   script on demand       after the start, the first ask for its chunk fails: the page loads again
- *                          (nothing typed), and the file opens on the next click
+ *   stylesheet on demand   after the start, the first two asks for KaTeX's stylesheet (loaded the
+ *                          first time a note shows math) fail: it loads, applied, with no reload
+ *   script on demand       after the start, the first ask for the file viewer's chunk (a file link
+ *                          clicked in a session) fails: the page loads again (nothing typed), and
+ *                          the file opens on the next click
  *   never comes            every ask for the global stylesheets fails: after its reloads the page shows
  *                          "Walnut could not finish loading" and Try again; with the file back, Try
  *                          again brings the console up
@@ -45,17 +46,19 @@ async function loseFirst(page: Page, file: RegExp, times: number): Promise<{ ask
   return { asked: () => asked, heal: () => { healed = true } }
 }
 
-/** How many times the page itself was loaded (a reload is one more). */
-function countPageLoads(page: Page): () => number {
-  let loads = 0
-  page.on('request', (r) => { if (r.resourceType() === 'document' && r.frame() === page.mainFrame()) loads++ })
-  return () => loads
+/** How many times the page itself was loaded (a reload is one more); `at` holds when each was asked for. */
+function countPageLoads(page: Page): (() => number) & { at: number[] } {
+  const at: number[] = []
+  page.on('request', (r) => { if (r.resourceType() === 'document' && r.frame() === page.mainFrame()) at.push(Date.now()) })
+  return Object.assign(() => at.length, { at })
 }
 
 /** The page's own module script (index.html's entry), exactly; skips on the dev server, which has no hashed chunks. */
 async function builtOrSkip(page: Page): Promise<RegExp> {
   const html = await (await page.request.get('/')).text()
   const entry = /<script type="module"[^>]*src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1]
+  // The specs run on a build unless PW_DEV_SPA=1 (test-spa.ts): there, no entry is a broken fixture, never a skip.
+  if (process.env.PW_DEV_SPA !== '1') expect(entry, 'the built page names its entry script').toBeTruthy()
   test.skip(!entry, 'needs the built SPA: the dev server has no hashed chunks')
   return new RegExp(`${entry!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
 }
@@ -67,20 +70,35 @@ async function globalStylesApplied(page: Page): Promise<boolean> {
   }))
 }
 
-test('a start whose global stylesheet is lost twice asks again in place and comes up styled, with no reload', async ({ page }) => {
+/** The page's stylesheet links in document order, by their names before the hash. */
+async function stylesheetOrder(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')]
+    .map((l) => /\/assets\/(.+)-[A-Za-z0-9_-]{8}\.css/.exec(l.href)?.[1] ?? l.href))
+}
+
+test('a start whose global and App stylesheets are lost twice asks again in place and comes up styled, in the same order, with no reload', async ({ page, browser, baseURL }) => {
   await builtOrSkip(page)
+  // The order a start with nothing lost gives its stylesheets (the cascade's), from a page of its own.
+  const context = await browser.newContext({ baseURL })
+  const healthy = await context.newPage()
+  await healthy.goto('/')
+  await expect(healthy.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
+  const expected = await stylesheetOrder(healthy)
+  await context.close()
+  expect(expected.indexOf('App')).toBeGreaterThanOrEqual(0)
+  expect(expected.indexOf('global-styles')).toBeGreaterThan(expected.indexOf('App'))
+
   const loads = countPageLoads(page)
-  const lost = await loseFirst(page, asset('global-styles', '.css'), 2)
+  const lostGlobal = await loseFirst(page, asset('global-styles', '.css'), 2)
+  const lostApp = await loseFirst(page, asset('App', '.css'), 2)
   await page.goto('/')
   await expect(page.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
-  expect(lost.asked()).toBeGreaterThanOrEqual(3)
+  expect(lostGlobal.asked()).toBeGreaterThanOrEqual(3)
+  expect(lostApp.asked()).toBeGreaterThanOrEqual(3)
   expect(await globalStylesApplied(page)).toBe(true)
-  // The retry took the failed link's place: the global sheets stay after the app's (the cascade's order).
-  const order = await page.evaluate(() => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((l) => l.href))
-  const globalAt = order.findIndex((h) => /global-styles-/.test(h))
-  const appAt = order.findIndex((h) => /\/App-/.test(h))
-  expect(appAt).toBeGreaterThanOrEqual(0)
-  expect(globalAt).toBeGreaterThan(appAt)
+  // Each retry took its failed link's place: the cascade keeps the order a healthy start has.
+  expect(await stylesheetOrder(page)).toEqual(expected)
+  expect(await page.locator('link[data-walnut-retry]').count()).toBeGreaterThanOrEqual(2)
   expect(loads()).toBe(1)
   await expect(page.getByTestId('boot-failed')).toHaveCount(0)
 })
@@ -93,6 +111,9 @@ test('a start whose App chunk is lost once loads the page again and comes up', a
   await expect(page.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
   expect(lost.asked()).toBeGreaterThanOrEqual(2)
   expect(loads()).toBe(2)
+  // The guard's reload, after its 1 s wait: not the stale-build recovery's at once, which spent
+  // every try of a lossy link within a second.
+  expect(loads.at[1]! - loads.at[0]!).toBeGreaterThanOrEqual(900)
   await expect(page.getByTestId('boot-failed')).toHaveCount(0)
 })
 
@@ -138,8 +159,8 @@ async function filesOfTheClick(browser: Browser, baseURL: string): Promise<{ css
     on = true
     await openTheGoFile(page)
     await page.waitForLoadState('networkidle')
-    const name = (f: string) => f.replace(/-[A-Za-z0-9_-]{8}\.(css|js)$/, '')
-    const out = { css: asked.filter((f) => f.endsWith('.css')).map(name), js: asked.filter((f) => f.endsWith('.js')).map(name) }
+    // Whole file names, hash and all: many chunks share a name (two dozen `index-*.js`).
+    const out = { css: asked.filter((f) => f.endsWith('.css')), js: asked.filter((f) => f.endsWith('.js')) }
     console.log('files asked for at the click', JSON.stringify(out))
     return out
   } finally {
@@ -147,19 +168,22 @@ async function filesOfTheClick(browser: Browser, baseURL: string): Promise<{ css
   }
 }
 
-test('a file opened after the start whose stylesheet is lost twice opens styled, with no reload', async ({ page, browser, baseURL }) => {
+test('a stylesheet asked for after the start and lost twice is asked again in place, with no reload', async ({ page }) => {
+  // KaTeX's stylesheet: a chunk of its own, asked for only when a note first shows math
+  // (components/notes/extensions/math-katex.ts), through the same loader as every lazy chunk.
   await builtOrSkip(page)
-  const { css } = await filesOfTheClick(browser, baseURL!)
-  expect(css.length, 'opening the file asks for a stylesheet of its own').toBeGreaterThan(0)
-  const name = css[0]!
   const loads = countPageLoads(page)
   await page.goto('/')
-  await openSessionFromTaskSearch(page, SESSION_ID, TASK_ID, sessionPanel(page), { readyMs: SHOWN_MS })
-  const lost = await loseFirst(page, asset(name, '.css'), 2)
-  await openTheGoFile(page)
-  await expect.poll(() => page.evaluate((n) => [...document.styleSheets].some((s) => {
-    try { return new RegExp(`/assets/${n}-`).test(s.href ?? '') && s.cssRules.length > 0 } catch { return false }
-  }), name), { timeout: SHOWN_MS, message: `${name}.css applied` }).toBe(true)
+  await expect(page.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
+  const lost = await loseFirst(page, asset('katex', '.css'), 2)
+  const loaded = await page.evaluate(async () => {
+    const math = await window.__walnutPageModules!['/src/components/notes/extensions/math-katex.ts']()
+    return math.loadMath()
+  })
+  expect(loaded).toBe(true)
+  await expect.poll(() => page.evaluate(() => [...document.styleSheets].some((s) => {
+    try { return /\/assets\/katex-/.test(s.href ?? '') && s.cssRules.length > 0 } catch { return false }
+  })), { timeout: SHOWN_MS, message: 'katex.css applied' }).toBe(true)
   expect(lost.asked()).toBeGreaterThanOrEqual(3)
   expect(loads()).toBe(1)
 })
@@ -171,9 +195,16 @@ test('a file opened after the start whose chunk is lost once loads the page agai
   const loads = countPageLoads(page)
   await page.goto('/')
   await openSessionFromTaskSearch(page, SESSION_ID, TASK_ID, sessionPanel(page), { readyMs: SHOWN_MS })
-  const lost = await loseFirst(page, asset(js[0]!, '.js'), 1)
-  // The stale-build recovery loads the page again (nothing typed); the file opens on the next click.
+  const lost = await loseFirst(page, new RegExp(`/assets/${js[0]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), 1)
+  // The file's text shows at once; its Go grammar is the lost chunk. The stale-build recovery then
+  // loads the page again (nothing typed), and the file opens with its grammar on the next click.
   await openTheGoFile(page)
+  await expect.poll(() => loads(), { timeout: SHOWN_MS, message: 'the page loaded again' }).toBe(2)
+  await openTheGoFile(page)
+  // The reloaded page gets the chunk (WebKit keeps a failed one failed across a reload unless it was
+  // asked for past the cache first, boot-guard-inline.ts).
+  const chunk = new URL(`/assets/${js[0]!}`, page.url()).href
+  await expect.poll(() => page.evaluate((u) => import(/* @vite-ignore */ u).then(() => 'loaded', (e: unknown) => String(e)), chunk), { timeout: SHOWN_MS }).toBe('loaded')
   expect(lost.asked()).toBeGreaterThanOrEqual(2)
   expect(loads()).toBe(2)
 })
@@ -187,6 +218,7 @@ test('a start that never gets its stylesheet says so with Try again, which bring
   await expect(failed).toBeVisible({ timeout: 120_000 })
   await expect(failed).toContainText('Walnut could not finish loading.')
   await expect(failed).toContainText('Part of the app did not download. Check the connection, then try again.')
+  await page.screenshot({ path: test.info().outputPath('boot-failed.png') })
   // The start's three reloads, then the screen: never a loop.
   expect(loads()).toBe(4)
   await expect(page.locator(SHELL)).toHaveCount(0)

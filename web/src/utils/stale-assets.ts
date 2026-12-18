@@ -50,6 +50,7 @@
  * `reloadForUpgrade()` is the reload they asked for.
  */
 import { runningBundleId } from './running-bundle';
+import { bootGuard } from './boot-guard';
 import { log } from '@/utils/log';
 import { beaconFlush } from '@/utils/browser-logger';
 import { listUnsavedWork, type UnsavedScope } from '@/utils/unsaved-work';
@@ -125,7 +126,9 @@ export interface StaleAssetDeps {
  */
 function reloadWithLogs(): void {
   try { beaconFlush(); } catch { /* logging must never block recovery */ }
-  window.location.reload();
+  // WebKit keeps a chunk that failed failed across a reload, unless it is asked for past the cache
+  // first (boot-guard-inline.ts): without this the reload met the same failure, never the server.
+  void bootGuard().refreshFailed().finally(() => window.location.reload());
 }
 
 function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
@@ -191,6 +194,9 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
     // A stylesheet the start's guard is asking for again (boot-guard-inline.ts): it cancelled the
     // event, and tells us below (walnut:stylesheet-gone) only if the file never comes.
     if (e.defaultPrevented) return;
+    // During the start the guard owns a chunk that did not load: it reloads after a wait, a few
+    // times, then shows its screen. Reloading here too spent those tries in a second, with no wait.
+    if (!bootGuard().isDone()) return;
     const payload = (e as Event & { payload?: unknown }).payload;
     log.warn('assets', 'chunk from a previous build failed to load (a deploy replaced it)', {
       error: String((payload as Error | undefined)?.message ?? payload ?? ''),

@@ -125,6 +125,22 @@ describe('stale-assets: initStaleAssetRecovery', () => {
     expect(h.target.count('walnut:stylesheet-gone')).toBe(0);
   });
 
+  it('leaves a chunk lost during the start to the start\'s guard, which reloads after a wait', () => {
+    // Reloading at once here too spent the guard's tries in a second (web/src/boot-guard-inline.ts).
+    const g = globalThis as { window?: unknown };
+    const had = 'window' in g;
+    const before = g.window;
+    g.window = { __walnutBoot: { isDone: () => false } };
+    try {
+      const h = harness();
+      h.fire();
+      expect(h.reloads()).toBe(0);
+      h.teardown();
+    } finally {
+      if (had) g.window = before; else delete g.window;
+    }
+  });
+
   it('defers while a message is half-typed, then heals at the next safe moment', () => {
     const h = harness({ unsaved: true });
     h.fire();

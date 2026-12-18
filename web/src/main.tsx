@@ -97,9 +97,21 @@ installOpenLinks();
 // state, until the reload that follows a right one.
 // A code kept from a trade that got no answer before a reload counts too.
 const pairing = hasPendingPairCode();
+/**
+ * The sign-in page is drawn once the app's code and stylesheets are in, as the console is. A file
+ * of the app that did not load goes to the start's guard (it reloads, then offers Try again,
+ * boot-guard-inline.ts) and the page is not drawn; code that threw still draws it.
+ */
+function signInReady(): Promise<unknown> {
+  return shellReady.catch((error: unknown) => {
+    if (!bootGuard().isLoadError(error)) return undefined;
+    bootGuard().failed(error);
+    return new Promise<never>(() => {});
+  });
+}
 const signInRoot = pairing ? createRoot(document.getElementById('root')!) : null;
 // Drawn once the stylesheets are in (they load with the app, shellReady), as before the split.
-if (signInRoot) void shellReady.catch(() => undefined).then(() => { if (!booted && gateRoot === signInRoot) signInRoot.render(<StrictMode><UnpairedNotice /></StrictMode>); });
+if (signInRoot) void signInReady().then(() => { if (!booted && gateRoot === signInRoot) { signInRoot.render(<StrictMode><UnpairedNotice /></StrictMode>); bootGuard().done(); } });
 let gateRoot = signInRoot;
 let booted = false;
 const gate = startSignInGate({
@@ -122,9 +134,10 @@ const gate = startSignInGate({
     if (booted) return;
     gateRoot ??= createRoot(document.getElementById('root')!);
     const root = gateRoot;
-    void shellReady.catch(() => undefined).then(() => {
+    void signInReady().then(() => {
       if (booted || gateRoot !== root) return;
       root.render(<StrictMode><UnpairedNotice probeFailed={probeFailed} onRetryProbe={probeFailed ? gate.retry : undefined} /></StrictMode>);
+      bootGuard().done();
     });
   },
 });

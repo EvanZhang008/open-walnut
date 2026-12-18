@@ -58,6 +58,7 @@ const SESSION_FILES: Record<string, string> = {
   'components/drawing/drawing-store.ts': "the id of this tab, so two open tabs never write over each other's unsaved drawing; the drafts themselves are in localStorage",
   'utils/scroll-debug.ts': 'a debug timer',
   'utils/stale-assets.ts': 'reload bookkeeping of one tab',
+  'boot-guard-inline.ts': "the reloads of this tab's start that lost a file, counted so a lossy link gets the Try again screen instead of a loop",
   'components/quickbar/useQuickReceipts.ts': 'the quick bar receipts of this tab that could still lose words (waiting, failed, held, sending), kept across a reload of this tab only; a relaunch counts them as unsaved work first (utils/unsaved-work.ts)',
   'utils/thread-stack-persist.ts': 'the question stack inside one panel, per tab by spec C69; the panel is in the layout record',
   'utils/ui-prefs-sync.ts': 'the one-boot skip flag crash recovery sets',
@@ -82,6 +83,7 @@ const SESSION_KEYS: Record<string, string> = {
   'open-walnut-crash-log': 'crash log',
   'open_walnut_scroll_debug_t0': 'debug timer',
   'open-walnut-skip-prefs-merge': 'one-boot skip flag',
+  'walnut.bootReloads': "the reloads of this tab's start that lost a file (boot-guard-inline.ts)",
 };
 
 /** Files that draw Home or Org. */

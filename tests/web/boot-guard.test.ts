@@ -7,7 +7,8 @@
  * tests/e2e/browser/boot-lost-file.spec.ts.
  */
 import { describe, it, expect } from 'vitest'
-import { bootGuardScript } from '../../web/boot-guard'
+import { existsSync } from 'node:fs'
+import { BOOT_GUARD_SOURCE, bootGuard as bootGuardPlugin, bootGuardScript } from '../../web/boot-guard'
 import type { BootGuard } from '../../web/src/utils/boot-guard'
 
 type Listener = (e: FakeEvent) => void
@@ -48,9 +49,9 @@ function event(type: string, target?: unknown, payload?: unknown): FakeEvent {
 }
 
 /** One page load: a window and its document, sharing the tab's sessionStorage with the loads before it. */
-function page(store: Map<string, string>, clock = { t: 1_000_000 }) {
+function page(store: Map<string, string> | null, clock = { t: 1_000_000 }, opts: { dark?: boolean } = {}) {
   const listeners: Record<string, { l: Listener; capture: boolean }[]> = {}
-  const timers: { fn: () => void; ms: number }[] = []
+  const timers: { fn: () => void; ms: number; ran?: boolean }[] = []
   let reloads = 0
   const head = new FakeEl('head')
   const body = new FakeEl('body')
@@ -63,14 +64,20 @@ function page(store: Map<string, string>, clock = { t: 1_000_000 }) {
     querySelectorAll: () => head.children.filter((c) => c.tagName === 'LINK' && c.rel === 'stylesheet'),
   }
   const dispatched: FakeEvent[] = []
+  const fetched: { url: string; cache?: string }[] = []
   const w = {
+    fetch: (url: string, init?: { cache?: string }) => { fetched.push({ url, cache: init?.cache }); return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }) },
     document: doc,
-    sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) } },
-    location: { href: 'http://walnut.test/', reload: () => { reloads++ } },
+    // null: storage turned off for the site (every access throws, as Chrome's SecurityError).
+    sessionStorage: store
+      ? { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) } }
+      : { getItem: () => { throw new Error('SecurityError') }, setItem: () => { throw new Error('SecurityError') }, removeItem: () => { throw new Error('SecurityError') } },
+    location: { href: 'http://walnut.test/', origin: 'http://walnut.test', reload: () => { reloads++ } },
     setTimeout: (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length },
+    clearTimeout: (id: number) => { const t = timers[id - 1]; if (t) t.fn = () => {} },
+    matchMedia: () => ({ matches: !!opts.dark }),
     addEventListener: (t: string, l: Listener, capture?: boolean) => { (listeners[t] ??= []).push({ l, capture: !!capture }) },
     dispatchEvent: (e: FakeEvent) => { dispatched.push(e); for (const { l } of listeners[e.type] ?? []) l(e); return !e.defaultPrevented },
-    getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)' }),
   }
   // The guard reaches the clock through Date.now: pin it.
   const realNow = Date.now
@@ -78,14 +85,21 @@ function page(store: Map<string, string>, clock = { t: 1_000_000 }) {
   try { new Function('window', bootGuardScript())(w) } finally { Date.now = realNow }
   const guard = (w as unknown as { __walnutBoot: BootGuard }).__walnutBoot
   return {
-    w, doc, timers, dispatched, guard, clock,
+    w, doc, timers, dispatched, guard, clock, fetched,
     reloads: () => reloads,
-    /** Run the timers due now (the guard's waits), in order. */
-    runTimers: () => { const due = timers.splice(0); for (const t of due) withClock(clock, t.fn) },
+    /** Run the timers set so far whose wait is at most `upTo` ms (the guard's waits), in order; the rest stay. */
+    runTimers: (upTo = 10_000) => {
+      const due = timers.filter((t) => t.ms <= upTo && !t.ran)
+      for (const t of due) { t.ran = true; withClock(clock, t.fn) }
+    },
+    pendingTimers: () => timers.filter((t) => !t.ran),
     emit: (type: string, target?: unknown, payload?: unknown) => { const e = event(type, target, payload); w.dispatchEvent(e); return e },
     screen: () => body.find((e) => e.attrs['data-testid'] === 'boot-failed'),
   }
 }
+
+/** Lets the guard's promise chains (its asks past the cache) run. */
+const tick = () => new Promise((r) => setTimeout(r, 0))
 
 function withClock(clock: { t: number }, fn: () => void) {
   const realNow = Date.now
@@ -104,8 +118,31 @@ describe('boot guard: the text index.html carries', () => {
   })
 })
 
+describe('boot guard: the build knows it read the guard', () => {
+  it('names its source as a file the build read, so the specs\' build is made again when it changes', () => {
+    const watched: string[] = []
+    const plugin = bootGuardPlugin() as unknown as { buildStart: (this: { addWatchFile: (f: string) => void }) => void }
+    plugin.buildStart.call({ addWatchFile: (f) => watched.push(f) })
+    expect(watched).toEqual([BOOT_GUARD_SOURCE])
+    expect(existsSync(BOOT_GUARD_SOURCE)).toBe(true)
+  })
+})
+
+describe('boot guard: where index.html carries it', () => {
+  it('right after the charset, before any file is asked for', () => {
+    const html = '<!DOCTYPE html>\n<html><head>\n<meta charset="UTF-8" />\n<link rel="icon" href="/i.png" /><script type="module" src="/src/boot.ts"></script></head><body></body></html>'
+    const hook = bootGuardPlugin().transformIndexHtml as { handler: (h: string) => string }
+    const out = hook.handler(html)
+    const guardAt = out.indexOf('<script>(function')
+    expect(guardAt).toBeGreaterThan(out.indexOf('<meta charset="UTF-8" />'))
+    expect(guardAt).toBeLessThan(out.indexOf('<link'))
+    expect(out.indexOf('<meta charset')).toBeLessThan(1024)
+    expect(() => hook.handler('<html><head></head></html>')).toThrow(/charset/)
+  })
+})
+
 describe('boot guard: a start whose code did not load', () => {
-  it('loads the page again after 1 s, 3 s, then 8 s, then shows the screen, and Try again starts over', () => {
+  it('loads the page again after 1 s, 3 s, then 8 s, then shows the screen, and Try again starts over', async () => {
     const store = new Map<string, string>()
     const clock = { t: 1_000_000 }
     const waits: number[] = []
@@ -116,6 +153,7 @@ describe('boot guard: a start whose code did not load', () => {
       expect(p.timers).toHaveLength(1)
       waits.push(p.timers[0]!.ms)
       p.runTimers()
+      await tick()
       expect(p.reloads()).toBe(1)
       clock.t += 5_000
     }
@@ -131,12 +169,48 @@ describe('boot guard: a start whose code did not load', () => {
     const again = screen!.find((e) => e.tagName === 'BUTTON')!
     expect(again.textContent).toBe('Try again')
     again.fire('click')
+    await tick()
     expect(last.reloads()).toBe(1)
     // Try again starts a fresh count: the next start that fails reloads again.
     const next = page(store, clock)
     withClock(clock, () => next.guard.failed(LOST_CHUNK))
     expect(next.screen()).toBeNull()
     expect(next.timers[0]!.ms).toBe(1_000)
+  })
+
+  it('before it loads the page again, asks past the cache for every file of the page that failed (WebKit keeps the failure otherwise)', async () => {
+    const p = page(new Map())
+    const pre = new FakeEl('link'); pre.rel = 'modulepreload'; pre.href = 'http://walnut.test/assets/App-abcdefgh.js'
+    p.emit('error', pre)
+    const foreign = new FakeEl('link'); foreign.rel = 'modulepreload'; foreign.href = 'https://elsewhere.test/x.js'
+    p.emit('error', foreign)
+    p.emit('vite:preloadError', undefined, new Error('Failed to fetch dynamically imported module: http://walnut.test/assets/main-abcdefgh.js'))
+    expect(p.timers.map((t) => t.ms)).toEqual([1_000])
+    p.runTimers()
+    expect(p.reloads()).toBe(0)
+    await tick()
+    expect(p.fetched.map((f) => [f.url, f.cache])).toEqual([
+      ['http://walnut.test/assets/App-abcdefgh.js', 'reload'],
+      ['http://walnut.test/assets/main-abcdefgh.js', 'reload'],
+    ])
+    expect(p.reloads()).toBe(1)
+  })
+
+  it('waits for a preload link still loading before it asks past the cache: WebKit rejects the import first, then fails the link', async () => {
+    const p = page(new Map())
+    const pre = new FakeEl('link'); pre.rel = 'modulepreload'; pre.href = 'http://walnut.test/assets/g-abcdefgh.js'
+    p.doc.head.append(pre)
+    // The doc's links, by rel, as the guard asks for them.
+    ;(p.doc as { querySelectorAll: () => FakeEl[] }).querySelectorAll = () => p.doc.head.children.filter((c) => c.tagName === 'LINK')
+    let done = false
+    void p.guard.refreshFailed().then(() => { done = true })
+    await tick()
+    expect(done).toBe(false)
+    p.emit('error', pre)
+    pre.fire('error')
+    await tick()
+    expect(done).toBe(true)
+    expect(p.fetched.map((f) => f.url)).toEqual(['http://walnut.test/assets/g-abcdefgh.js'])
   })
 
   it('forgets reloads older than three minutes', () => {
@@ -159,6 +233,40 @@ describe('boot guard: a start whose code did not load', () => {
     p.guard.failed(new Error('boom: x is not a function'))
     expect(p.timers).toHaveLength(0)
     expect(p.screen()!.text()).toContain('boom: x is not a function')
+  })
+
+  it('with storage turned off, a start that failed shows the screen at once instead of reloading for ever', () => {
+    const p = page(null)
+    p.guard.failed(LOST_CHUNK)
+    expect(p.timers).toHaveLength(0)
+    expect(p.reloads()).toBe(0)
+    expect(p.screen()!.text()).toContain('Walnut could not finish loading.')
+  })
+
+  it('the screen follows the system\'s dark mode when no theme is set (the stylesheets may be missing)', () => {
+    const p = page(new Map(), undefined, { dark: true })
+    p.guard.failed(new Error('boom'))
+    expect(p.screen()!.style.cssText).toContain('background:#000')
+  })
+
+  it('a module script of another origin (a browser extension\'s) failing is not the start', () => {
+    const p = page(new Map())
+    const script = new FakeEl('script')
+    Object.assign(script, { type: 'module', src: 'chrome-extension://abc/inject.js' })
+    p.emit('error', script)
+    expect(p.timers).toHaveLength(0)
+    expect(p.screen()).toBeNull()
+  })
+
+  it('a chunk Vite could not load during the start fails the start, wherever it was asked from; after it, it is not the guard\'s', () => {
+    const during = page(new Map())
+    const e = during.emit('vite:preloadError', undefined, LOST_CHUNK)
+    expect(e.defaultPrevented).toBe(false)
+    expect(during.timers.map((t) => t.ms)).toEqual([1_000])
+    const after = page(new Map())
+    after.guard.done()
+    after.emit('vite:preloadError', undefined, LOST_CHUNK)
+    expect(after.timers).toHaveLength(0)
   })
 
   it('the page\'s own module script failing is a lost file too', () => {
@@ -210,6 +318,9 @@ describe('boot guard: a stylesheet that failed', () => {
     void p.guard.settled().then(() => { settled = true })
     expect(p.timers.map((t) => t.ms)).toEqual([500])
     p.runTimers()
+    await tick()
+    // Asked past the cache first: WebKit would hand the new link the old failure.
+    expect(p.fetched).toEqual([{ url: link.href, cache: 'reload' }])
     const fresh = p.doc.head.children[1]!
     expect(fresh).not.toBe(link)
     expect(fresh.href).toBe(link.href)
@@ -238,8 +349,9 @@ describe('boot guard: a stylesheet that failed', () => {
     const outcome = p.guard.settled().then(() => 'loaded', (e: Error) => e)
     const waits: number[] = []
     for (let i = 0; i < 3; i++) {
-      waits.push(p.timers[0]!.ms)
+      waits.push(p.pendingTimers().find((t) => t.ms < 15_000)!.ms)
       p.runTimers()
+      await tick()
       p.doc.head.children.find((c) => c.hasAttribute('data-walnut-retry'))!.fire('error')
     }
     expect(waits).toEqual([500, 1_500, 4_000])
@@ -255,11 +367,41 @@ describe('boot guard: a stylesheet that failed', () => {
     failedLink(p)
     for (let i = 0; i < 3; i++) {
       p.runTimers()
+      await tick()
       p.doc.head.children.find((c) => c.hasAttribute('data-walnut-retry'))!.fire('error')
     }
-    await new Promise((r) => setTimeout(r, 0))
+    await tick()
     const gone = p.dispatched.find((e) => e.type === 'walnut:stylesheet-gone')
     expect(gone).toBeTruthy()
+  })
+
+  it('an ask that neither loads nor fails counts as failed after 15 s, so the start never waits forever', async () => {
+    const p = page(new Map())
+    failedLink(p)
+    const outcome = p.guard.settled().then(() => 'loaded', (e: Error) => e)
+    for (let i = 0; i < 3; i++) {
+      p.runTimers()
+      await tick()
+      // The new ask hangs: only its 15 s limit ends it.
+      p.runTimers(15_000)
+    }
+    expect(await outcome).toBeInstanceOf(Error)
+    expect(p.doc.head.children.some((c) => c.hasAttribute('data-walnut-retry'))).toBe(false)
+  })
+
+  it('a stylesheet of another origin (a browser extension\'s) failing is not asked again and holds up nothing', async () => {
+    const p = page(new Map())
+    const link = new FakeEl('link'); link.rel = 'stylesheet'; link.href = 'chrome-extension://abc/inject.css'
+    p.doc.head.append(link)
+    p.emit('error', link)
+    expect(p.timers).toHaveLength(0)
+    await expect(p.guard.settled()).resolves.toBeUndefined()
+  })
+
+  it('Vite\'s error for a stylesheet nobody is asking for again is left as it is', () => {
+    const p = page(new Map())
+    const e = p.emit('vite:preloadError', undefined, new Error('Unable to preload CSS for /assets/nowhere-abcdefgh.css'))
+    expect(e.defaultPrevented).toBe(false)
   })
 
   it('a preload link or a retry\'s own link failing starts no retry', () => {

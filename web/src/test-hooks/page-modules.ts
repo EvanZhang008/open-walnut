@@ -18,6 +18,7 @@ export const PAGE_MODULES = {
   '/src/stores/session-status-store.ts': () => import('../stores/session-status-store'),
   '/src/utils/file-drafts.ts': () => import('../utils/file-drafts'),
   '/src/utils/stale-assets.ts': () => import('../utils/stale-assets'),
+  '/src/components/notes/extensions/math-katex.ts': () => import('../components/notes/extensions/math-katex'),
   '/src/plugins/plugin-passwords.ts': () => import('../plugins/plugin-passwords'),
   '/src/components/common/ConfirmDialog.tsx': () => import('../components/common/ConfirmDialog'),
   '/src/components/common/Lightbox.tsx': () => import('../components/common/Lightbox'),
