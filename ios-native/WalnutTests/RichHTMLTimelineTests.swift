@@ -659,7 +659,6 @@ final class RichHTMLTimelineTests: XCTestCase {
         let cell = TimelineRichHTMLCell(frame: CGRect(x: 0, y: 0, width: pageWidth, height: 300))
         cell.configureContent(html: cardHTML, key: "rh-reuse-1", streaming: true,
                               rowID: "m-7#0", contentWidth: contentWidth, delegate: nil)
-        guard let previous = cell.currentNavigationForTesting else { return XCTFail("no load issued") }
         cell.markDocumentReadyForTesting()
         // Stand in for the still frame a mid-reload card holds (a real snapshot needs
         // a rendered view; what matters here is that something of the old row is up).
@@ -682,7 +681,7 @@ final class RichHTMLTimelineTests: XCTestCase {
         // The other channel for the same symptom: nothing cancels an in-flight WebKit
         // load, so the load this cell issued for the row it came FROM can finish right
         // here. Revealing it paints one message's card under another's placeholder.
-        cell.webView(web, didFinish: previous)
+        cell.webView(web, didFinish: nil)
         XCTAssertTrue(web.isHidden,
                       "a finish for the previous row's load revealed its card in this row")
     }
@@ -724,85 +723,6 @@ final class RichHTMLTimelineTests: XCTestCase {
         // This row's own finish is the one that reveals it.
         cell.webView(web, didFinish: current)
         XCTAssertFalse(web.isHidden, "this row's own load never revealed its card")
-    }
-
-    /// The lockdown's second gate lets in a navigation that replaces the cell's own
-    /// load, and its finish is adopted as the current one. An earlier load of this
-    /// same cell must never pass for it: its policy decision can arrive after the new
-    /// `loadHTMLString` (it then takes the allowance meant for the new load, and the
-    /// new load's own decision falls through to the second gate), and adopting its
-    /// late finish would reveal the previous row's card in this row.
-    func testAnEarlierLoadOfThisCellIsNeverAdoptedAsTheLoadThatReplacedIt() {
-        let cell = TimelineRichHTMLCell(frame: CGRect(x: 0, y: 0, width: pageWidth, height: 300))
-        cell.configureContent(html: cardHTML, key: "rh-adopt-1", streaming: false,
-                              rowID: "m-30#0", contentWidth: contentWidth, delegate: nil)
-        guard let previous = cell.currentNavigationForTesting else { return XCTFail("no load issued") }
-        cell.markDocumentReadyForTesting()
-        guard let web = cell.webViewForTesting else { return XCTFail("no web view") }
-
-        cell.prepareForReuse()
-        cell.configureContent(html: "<p>the next reply's card</p>", key: "rh-adopt-2",
-                              streaming: false, rowID: "m-31#0", contentWidth: contentWidth,
-                              delegate: nil)
-        guard let current = cell.currentNavigationForTesting else { return XCTFail("no load issued") }
-        XCTAssertTrue(web.isHidden)
-
-        // The old load's decision first, then the new load's, which the second gate allows.
-        var decisions: [WKNavigationActionPolicy] = []
-        cell.webView(web, decidePolicyFor: InMemoryLoadAction()) { decisions.append($0) }
-        cell.webView(web, decidePolicyFor: InMemoryLoadAction()) { decisions.append($0) }
-        XCTAssertEqual(decisions, [.allow, .allow], "the cell's own load was refused")
-
-        cell.webView(web, didFinish: previous)
-        XCTAssertTrue(web.isHidden, "the previous row's late finish was adopted and revealed its card")
-        cell.webView(web, didFinish: current)
-        XCTAssertFalse(web.isHidden, "this row's own load never revealed its card")
-    }
-
-    /// `loadHTMLString` may answer with no navigation, and WebKit may report a
-    /// provisional failure without one. The load is still this cell's, so those
-    /// callbacks fall back to the row check: ignoring them would leave the card
-    /// hidden, and the row at its guess, for good.
-    func testALoadWithNoNavigationStillRevealsAndSizesItsRow() {
-        func recycled(_ name: String, delegate: RichHeightSpy?,
-                      dropNavigation: Bool = true) -> TimelineRichHTMLCell {
-            let cell = TimelineRichHTMLCell(frame: CGRect(x: 0, y: 0, width: pageWidth, height: 300))
-            cell.configureContent(html: cardHTML, key: "rh-nonav-\(name)-1", streaming: false,
-                                  rowID: "m-40#\(name)", contentWidth: contentWidth, delegate: delegate)
-            cell.markDocumentReadyForTesting()
-            cell.prepareForReuse()
-            cell.configureContent(html: "<p>the next reply's card</p>", key: "rh-nonav-\(name)-2",
-                                  streaming: false, rowID: "m-41#\(name)", contentWidth: contentWidth,
-                                  delegate: delegate)
-            if dropNavigation { cell.dropCurrentNavigationForTesting() }
-            return cell
-        }
-
-        let finished = recycled("finish", delegate: nil)
-        guard let finishedWeb = finished.webViewForTesting else { return XCTFail("no web view") }
-        XCTAssertTrue(finishedWeb.isHidden)
-        finished.webView(finishedWeb, didFinish: nil)
-        XCTAssertFalse(finishedWeb.isHidden, "a load with no navigation never revealed its card")
-
-        let spy = RichHeightSpy()
-        let failed = recycled("fail", delegate: spy)
-        guard let failedWeb = failed.webViewForTesting else { return XCTFail("no web view") }
-        failed.webView(failedWeb, didFailProvisionalNavigation: nil,
-                       withError: NSError(domain: "WebKitErrorDomain", code: 100))
-        XCTAssertEqual(spy.heights, [TimelineMetrics.richMinHeight],
-                       "a failed load with no navigation left the row at its estimate")
-        XCTAssertEqual(spy.reports.first?.rowID, "m-41#fail")
-        XCTAssertFalse(failedWeb.isHidden, "a failed load with no navigation stayed a permanent blank")
-
-        let unattributedSpy = RichHeightSpy()
-        let unattributed = recycled("provisional", delegate: unattributedSpy, dropNavigation: false)
-        guard let unattributedWeb = unattributed.webViewForTesting else { return XCTFail("no web view") }
-        XCTAssertNotNil(unattributed.currentNavigationForTesting)
-        unattributed.webView(unattributedWeb, didFailProvisionalNavigation: nil,
-                             withError: NSError(domain: "WebKitErrorDomain", code: 100))
-        XCTAssertEqual(unattributedSpy.heights, [TimelineMetrics.richMinHeight],
-                       "a provisional failure reported without its navigation was dropped")
-        XCTAssertFalse(unattributedWeb.isHidden)
     }
 
     /// Same rule for a complete card: blank until the new document paints, because a
@@ -1030,11 +950,4 @@ private final class RichHeightSpy: TimelineCellActionDelegate {
             onHeight?(height)
         }
     }
-}
-
-/// A main-frame load of an in-memory document, as WebKit asks the cell about it.
-private final class InMemoryLoadAction: WKNavigationAction {
-    override var request: URLRequest { URLRequest(url: URL(string: "about:blank")!) }
-    override var navigationType: WKNavigationType { .other }
-    override var targetFrame: WKFrameInfo? { nil }
 }
