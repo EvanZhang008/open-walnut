@@ -52,7 +52,8 @@ import type { IntegrationRegistry } from './integration-registry.js';
 import { PluginBootSentinel, pluginSafeModeEnabled } from './plugins/boot-sentinel.js';
 import { resolvePluginSourceTree } from './plugins/plugin-source-tree.js';
 import { bundleStem, pruneDeadBundles, removeBundleOf } from './plugins/plugin-bundle-files.js';
-import { bundleWarmUp, bundleWarmUpMs } from './plugins/plugin-bundle-warm.js';
+import { bundleWarmUp } from './plugins/plugin-bundle-gate.js';
+import { bundleWarmUpMs, bundleWarmUpUnderWay } from './plugins/plugin-bundle-warm.js';
 import { PluginContext } from './plugins/plugin-context.js';
 import {
   PluginManager,
@@ -144,7 +145,11 @@ class PluginCodeTimeoutError extends Error {
   }
 }
 
-async function withPluginCodeDeadline<T>(
+/** While a plugin's bundle waits on its packages, its code deadline looks again no sooner than this. */
+export const WARMING_RECHECK_MS = 100;
+
+/** `pending`, or a PluginCodeTimeoutError once the plugin's code had its time (exported for its tests). */
+export async function withPluginCodeDeadline<T>(
   pending: Promise<T>,
   pluginId: string,
   phase: string,
@@ -164,9 +169,20 @@ async function withPluginCodeDeadline<T>(
       new Promise<never>((_, reject) => {
         const due = (): void => {
           const warmedMs = bundleWarmUpMs(pluginId) - warmedAtStart;
-          const moreMs = Math.max(warmedMs - extendedMs, awakeLeftMs(armed, pluginCodeTimeoutMs + warmedMs));
+          // Later by what the bundle waited and this timer has not waited out yet. A wait
+          // still under way moves the deadline as it goes on, and it may have begun a
+          // millisecond ago, or in this one: so it looks again no sooner than a floor (not
+          // once for every millisecond the wait has lasted), and the code is never timed
+          // out while it waits on its packages. What the floor waited too long is taken off
+          // what is waited next; what is left of it once the wait ended makes the deadline
+          // late, by less than the floor for a wait a look met.
+          const moreMs = Math.max(
+            warmedMs - extendedMs,
+            awakeLeftMs(armed, pluginCodeTimeoutMs + warmedMs),
+            bundleWarmUpUnderWay(pluginId) ? WARMING_RECHECK_MS : 0,
+          );
           if (moreMs > 0) {
-            extendedMs = warmedMs;
+            extendedMs += moreMs;
             timer = setTimeout(due, moreMs);
             return;
           }
@@ -863,8 +879,8 @@ async function bundleExternalPlugin(
     // was whack-a-mole: one native module, then the next, broke it). src/, not dist/:
     // tsup bundles everything, so dist/ lacks individual module files. Split at every
     // dynamic import, so a load parses only what it runs (plugins/plugin-bundle-files.ts),
-    // and each of those imports first asks the bundle's gate, which evaluates the packages
-    // behind it one per turn (plugins/plugin-bundle-warm.ts).
+    // and each of those imports first asks the bundle's gate (plugins/plugin-bundle-gate.ts),
+    // which evaluates the packages behind it one per turn (plugins/plugin-bundle-warm.ts).
     const warmUp = bundleWarmUp(outfile);
     try {
       const files = await bundleEsm({

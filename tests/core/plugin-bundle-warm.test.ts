@@ -1,5 +1,6 @@
 /**
- * When the npm packages of a plugin's bundle are evaluated (src/core/plugins/plugin-bundle-warm.ts).
+ * When the npm packages of a plugin's bundle are evaluated (src/core/plugins/plugin-bundle-warm.ts;
+ * what its files import and its gate file: plugin-bundle-gate.test.ts).
  *
  * 2026-11-29: a server's stall after each start was one turn that evaluated every package
  * a plugin's private copy of the core imports, so each is evaluated in a turn of its own
@@ -47,19 +48,15 @@ import {
   BACKGROUND_GAP_MS,
   SLOW_PACKAGE_MS,
   WARM_BUDGET_MS,
-  bundleFileImports,
-  bundleWarmUp,
   bundleWarmUpMs,
-  gateDynamicImports,
   openBundlesForTesting,
-  packagesBehind,
   resetBundleWarmForTesting,
   stopBundleWarm,
   warmBundlePackages,
   warmBundleRest,
-  type BundleGraph,
 } from '../../src/core/plugins/plugin-bundle-warm.js'
-import { __resetBackgroundTurnsForTest, disableWakeTurns, wakeWindowOpen } from '../../src/core/background-turns.js'
+import { bundleWarmUp, type BundleGraph } from '../../src/core/plugins/plugin-bundle-gate.js'
+import { APP_IDLE_MS, __resetBackgroundTurnsForTest, disableWakeTurns, noteAppRequest, wakeWindowOpen } from '../../src/core/background-turns.js'
 import { resumeLeaderClocks, stopLeaderClocks } from '../../src/lib/leader-clocks.js'
 import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 import { SLOW_ENTRY_MS, noteSlowEvaluation } from '../../src/core/plugins/plugin-module.js'
@@ -100,6 +97,7 @@ afterEach(async () => {
   delete (globalThis as { __bundleWarm?: Record }).__bundleWarm
   delete (globalThis as { __bundleSpend?: unknown }).__bundleSpend
   delete (globalThis as { __bundleHeld?: unknown }).__bundleHeld
+  delete (globalThis as { __bundlePolyfilled?: unknown }).__bundlePolyfilled
   wake.ask = null
   await fsp.rm(dir, { recursive: true, force: true })
 })
@@ -126,6 +124,18 @@ async function heldPackage(name: string): Promise<void> {
   ].join('\n'))
 }
 const release = (name: string): void => { (globalThis as { __bundleHeld?: { [name: string]: () => void } }).__bundleHeld![name]!() }
+
+/**
+ * `pkg-polyfill`, imported for what evaluating it does, and `pkg-needs`, which needs that at its
+ * own evaluation: an ES module, so one evaluated without the polyfill has failed for good.
+ */
+async function polyfillPackages(): Promise<void> {
+  await fakePackage('pkg-polyfill', `${NOTE('pkg-polyfill')}\nglobalThis.__bundlePolyfilled = true;\n`)
+  const pkg = path.join(dir, 'node_modules', 'pkg-needs')
+  await fsp.mkdir(pkg, { recursive: true })
+  await fsp.writeFile(path.join(pkg, 'package.json'), JSON.stringify({ name: 'pkg-needs', type: 'module', main: 'index.js' }))
+  await fsp.writeFile(path.join(pkg, 'index.js'), `${NOTE('pkg-needs')}\nif (!globalThis.__bundlePolyfilled) throw new Error('pkg-needs: the polyfill is not loaded');\nexport default 'pkg-needs';\n`)
+}
 
 /**
  * A bundle as bundleExternalPlugin writes one: each file's text goes through the warm-up's
@@ -167,136 +177,6 @@ function handPause() {
 const linesOf = (start: string) => logged.lines.filter((line) => line.message.startsWith(start))
 const budgetLines = () => linesOf('plugin bundles: a package was still being evaluated at its budget')
 const outOfTimeLines = () => linesOf('plugin bundles: warm-up ran out of time')
-
-describe('bundleFileImports', () => {
-  it('reads the static imports Bun writes, packages and files of the bundle, and only those', () => {
-    const code = [
-      '// @bun',
-      'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);',
-      'import"./plug-p1-x-96xfhyce.mjs";',
-      'import {',
-      '  shared2,',
-      '  deep',
-      '} from "./plug-p1-x-ch21qnb4.mjs";',
-      '',
-      '// src/a.ts',
-      'import"side-effect-pkg";',
-      'import express from "express";',
-      'import {',
-      '  load,',
-      '  dump as dumpYaml',
-      '} from "js-yaml";',
-      'import * as zod from "zod";',
-      'import sub from "@scope/pkg/sub/path.js";',
-      'import fs from "fs";',
-      'import express2 from "express";',
-      'import "spaced-effect-pkg";',
-      'import"both-ways";',
-      'import { one } from "both-ways";',
-      'var later = () => import("./plug-p1-x-fm34ve7m.mjs");',
-      'var lib = __require("required-pkg");',
-      'var dyn = await import("dynamic-pkg");',
-      'const s = `',
-      'import nope from "not-at-line-start-of-code"`;',
-      '  import indented from "indented";',
-      'var url = import.meta.url;',
-      'export {',
-      '  later',
-      '};',
-    ].join('\n')
-    expect(bundleFileImports(code)).toEqual({
-      packages: ['side-effect-pkg', 'express', 'js-yaml', 'zod', '@scope/pkg/sub/path.js', 'spaced-effect-pkg', 'both-ways'],
-      // Imported for what evaluating them does, with or without a space: no statement takes a binding.
-      effectOnly: ['side-effect-pkg', 'spaced-effect-pkg'],
-      files: ['plug-p1-x-96xfhyce.mjs', 'plug-p1-x-ch21qnb4.mjs'],
-    })
-    expect(bundleFileImports('import"first-line-pkg";\nvar x = 1;\n')).toEqual({ packages: ['first-line-pkg'], effectOnly: ['first-line-pkg'], files: [] })
-    expect(bundleFileImports('import "@scope/side-effect";\nimport x from "bound";\n')).toEqual({ packages: ['@scope/side-effect', 'bound'], effectOnly: ['@scope/side-effect'], files: [] })
-    expect(bundleFileImports('var x = 1;\n')).toEqual({ packages: [], effectOnly: [], files: [] })
-  })
-})
-
-describe('gateDynamicImports', () => {
-  const stem = 'plug-p1-1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'
-  const gated = (key: string) => `import("./${stem}-warm.mjs").then((g) => g.before("${key}")).catch(() => {}).then(() => import("./${stem}-${key}.mjs"))`
-
-  it('sends every dynamic import of a file of the bundle through the gate, wherever it stands', () => {
-    const code = [
-      `const b = await import("./${stem}-ch21qnb4.mjs");`,
-      `const [c, d] = await Promise.all([import("./${stem}-fm34ve7m.mjs"), import("./${stem}-1cmy2gyb.mjs")]);`,
-      `var lazy = () => import("./${stem}-ch21qnb4.mjs").then((m) => m.b);`,
-    ].join('\n')
-    expect(gateDynamicImports(code, stem)).toEqual({
-      code: [
-        `const b = await ${gated('ch21qnb4')};`,
-        `const [c, d] = await Promise.all([${gated('fm34ve7m')}, ${gated('1cmy2gyb')}]);`,
-        `var lazy = () => ${gated('ch21qnb4')}.then((m) => m.b);`,
-      ].join('\n'),
-      sites: 4,
-      mentions: 4,
-    })
-  })
-
-  it('leaves everything else as it was', () => {
-    const code = [
-      `import"./${stem}-96xfhyce.mjs";`,
-      `import { a } from "./${stem}-96xfhyce.mjs";`,
-      'var pkg = await import("express");',
-      'var other = import("./other-p1-1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed-ch21qnb4.mjs");',
-      `var own = import("./${stem}.mjs");`,
-      `var gate = import("./${stem}-warm.mjs");`,
-      `var method = loader.import("./${stem}-ch21qnb4.mjs");`,
-      `var text = 'import("./${stem}-not a chunk")';`,
-      // Forms it does not gate: each stays a mention, which the bundle counts as unread.
-      `var asset = import("./${stem}-ch21qnb4.mjs", { with: { type: "json" } });`,
-      `var single = import('./${stem}-ch21qnb4.mjs');`,
-      `var cut = import("./${stem}-`,
-    ].join('\n')
-    expect(gateDynamicImports(code, stem)).toEqual({ code, sites: 0, mentions: 8 })
-  })
-
-  it('reads a name where it stands: a form it does not gate costs no search of the rest of the file', () => {
-    // 2,000 imports with attributes, then one it gates: each looked at once (a search from each for
-    // the next `.mjs")` anywhere would read the file 2,000 times over).
-    const odd = `import("./${stem}-ch21qnb4.mjs", { with: { type: "json" } });\n`.repeat(2_000)
-    const found = gateDynamicImports(`${odd}${'x'.repeat(2_000_000)}\nimport("./${stem}-fm34ve7m.mjs")`, stem)
-    expect([found.sites, found.mentions]).toEqual([1, 2_001])
-    expect(found.code.endsWith(gated('fm34ve7m'))).toBe(true)
-  })
-})
-
-describe('packagesBehind', () => {
-  // 0 (the entry) -> 1 -> 3, 0 -> 2 -> 3; 4 -> 5 -> 4 (a circle) -> 3; 6 imports nothing.
-  const graph: BundleGraph = {
-    names: ['a', 'b', 'c', 'd', 'e', 'f'],
-    keys: ['', 'k1', 'k2', 'k3', 'k4', 'k5', 'k6'],
-    uses: [[0], [1], [2, 1], [3], [4], [5, 0], []],
-    imports: [[1, 2], [3], [3], [], [5, 3], [4], []],
-    unread: 0,
-    effectOnly: [],
-  }
-  const names = (from: number, cleared?: Uint8Array) => packagesBehind(graph, from, cleared).packages.map((n) => graph.names[n])
-
-  it('answers what a file\'s static graph reaches, imported files first, each package once', () => {
-    expect(names(0)).toEqual(['d', 'b', 'c', 'a'])
-    expect(names(3)).toEqual(['d'])
-    expect(names(6)).toEqual([])
-    expect(packagesBehind(graph, 0).files).toEqual([3, 1, 2, 0])
-  })
-
-  it('walks files that import each other in a circle once', () => {
-    expect(names(4)).toEqual(['f', 'a', 'd', 'e'])
-    expect(names(5)).toEqual(['d', 'e', 'f', 'a'])
-  })
-
-  it('does not enter a file whose packages were all evaluated', () => {
-    const cleared = new Uint8Array(graph.keys.length)
-    for (const file of packagesBehind(graph, 1).files) cleared[file] = 1
-    expect(names(0, cleared)).toEqual(['c', 'b', 'a'])
-    expect(names(1, cleared)).toEqual([])
-    expect(packagesBehind(graph, 99).packages).toEqual([])
-  })
-})
 
 describe('warmBundlePackages', () => {
   it('evaluates before the entry only the packages its static graph reaches, each in a turn of its own, once', async () => {
@@ -453,19 +333,30 @@ describe('warmBundlePackages', () => {
     expect((await mod.fine()).default).toBe('pkg-fine')
   })
 
-  it('asks the loop for a turn before each package, and before the file, when it is given no turn of its own', async () => {
-    record()
+  it('takes a turn of the loop before each package, and before the file, when it is given no turn of its own', async () => {
+    const made = record()
     for (const name of ['pkg-a', 'pkg-b', 'pkg-c']) await fakePackage(name)
     const bundle = await writeBundle({ '': 'import a from "pkg-a";\nimport b from "pkg-b";\nimport c from "pkg-c";\nexport default [a, b, c];\n' })
-    // An import takes turns of its own for its files, so the turn it is given cannot be told from
-    // none by when a package is evaluated: what is asked of the loop is counted instead.
-    const asked = vi.spyOn(globalThis, 'setImmediate')
+    // A real import takes turns of its own for its files, so here a package's evaluation takes
+    // none: it only notes the turn it is asked for in. Then two in one turn show a warm-up that
+    // took no turn between them.
+    const gate = await import(bundle.gate) as { graph: BundleGraph; packages: Array<() => Promise<unknown>> }
+    gate.packages.forEach((_, n) => { gate.packages[n] = async () => { made.evaluated.push([gate.graph.names[n]!, made.turn]) } })
+    // The loop's turns: one that counts itself and asks for the next.
+    let counting = true
+    const count = (): void => { made.turn++; if (counting) setImmediate(count) }
+    setImmediate(count)
     try {
-      // (On a loaded host one of them may take long enough to be named as slow.)
-      expect(await warmBundlePackages(bundle.gate)).toMatchObject({ packages: 3, failed: 0, skipped: 0 })
-      expect(asked.mock.calls.length).toBeGreaterThanOrEqual(4)
+      expect(await warmBundlePackages(bundle.gate)).toEqual({ packages: 3, failed: 0, skipped: 0 })
+      const turnOfTheFile = made.turn
+      expect(names(made)).toEqual(['pkg-a', 'pkg-b', 'pkg-c'])
+      const [a, b, c] = made.evaluated.map(([, turn]) => turn) as [number, number, number]
+      expect(a).toBeGreaterThan(0)
+      expect(b).toBeGreaterThan(a)
+      expect(c).toBeGreaterThan(b)
+      expect(turnOfTheFile).toBeGreaterThan(c)
     } finally {
-      asked.mockRestore()
+      counting = false
     }
   })
 
@@ -527,22 +418,50 @@ describe('warmBundlePackages', () => {
     expect(names(made)).toEqual(['pkg-a', 'later'])
   })
 
-  // A package no file imports a binding of is imported for what evaluating it does (a polyfill,
-  // a loader of the environment). Ahead of an import, in the fallback, it is left alone, as it
-  // always was: only the import of a file that reaches it evaluates it.
-  it('a bundle that falls back to every package before the entry leaves out the ones imported only for their effect, but for the entry\'s own', async () => {
+  // A package a file imports only for its effect is imported for what evaluating it does (a
+  // polyfill, a loader of the environment), and another package may need that at its own
+  // evaluation. So the fallback keeps the import's order where it knows it (the entry's own
+  // first), and with such a package behind a chunk it evaluates no other package ahead.
+  it('a bundle that falls back to every package before the entry takes the entry\'s own first, in its import\'s order', async () => {
     const made = record()
-    for (const name of ['pkg-a', 'pkg-b', 'pkg-effect', 'pkg-effect-entry']) await fakePackage(name)
+    await polyfillPackages()
+    await fakePackage('pkg-b')
+    // The chunk is read first, so the package that needs the polyfill is the first one found.
     const bundle = await writeBundle({
-      '': `import"pkg-effect-entry";\nimport a from "pkg-a";\n${NOTE('entry')}\nexport const later = () => import('./{stem}-later001.mjs');\n`,
-      later001: `import"pkg-effect";\nimport b from "pkg-b";\n${NOTE('later')}\nexport default b;\n`,
+      later001: `import needs from "pkg-needs";\nimport b from "pkg-b";\n${NOTE('later')}\nexport default [needs, b];\n`,
+      '': `import"pkg-polyfill";\nimport needs from "pkg-needs";\n${NOTE('entry')}\nexport const later = () => import('./{stem}-later001.mjs');\nexport default needs;\n`,
     })
 
     expect(await warmBundlePackages(bundle.gate, turns(made))).toEqual({ packages: 3, failed: 0, skipped: 0 })
 
-    expect(names(made).sort()).toEqual(['pkg-a', 'pkg-b', 'pkg-effect-entry'])
-    expect((await (await import(bundle.entry)).later()).default).toBe('pkg-b')
-    expect(names(made).slice(3)).toEqual(['entry', 'pkg-effect', 'later'])
+    expect(names(made)).toEqual(['pkg-polyfill', 'pkg-needs', 'pkg-b'])
+    expect(new Set(made.evaluated.map(([, turn]) => turn)).size).toBe(3)
+    const mod = await import(bundle.entry)
+    expect(mod.default).toBe('pkg-needs')
+    expect((await mod.later()).default).toEqual(['pkg-needs', 'pkg-b'])
+    expect(names(made).slice(3)).toEqual(['entry', 'later'])
+  })
+
+  it('with a package imported only for its effect behind a chunk, a bundle that cannot be read whole evaluates only the entry\'s own before the entry', async () => {
+    const made = record()
+    await polyfillPackages()
+    for (const name of ['pkg-a', 'pkg-effect-entry']) await fakePackage(name)
+    const bundle = await writeBundle({
+      '': `import"pkg-effect-entry";\nimport a from "pkg-a";\n${NOTE('entry')}\nexport const later = () => import('./{stem}-later001.mjs');\n`,
+      later001: `import"pkg-polyfill";\nimport needs from "pkg-needs";\n${NOTE('later')}\nexport default needs;\n`,
+    })
+
+    expect(await warmBundlePackages(bundle.gate, turns(made))).toEqual({ packages: 2, failed: 0, skipped: 0 })
+
+    expect(names(made)).toEqual(['pkg-effect-entry', 'pkg-a'])
+    expect(logged.lines).toContainEqual({
+      level: 'warn',
+      message: 'plugin bundles: the bundle names its own files in a form the warm-up does not read and imports a package only for its effect, so a package may be evaluated with the file that imports it',
+      meta: { entry: path.basename(bundle.entry), unread: 1, packages: 4 },
+    })
+    // The import nothing gated takes its packages itself, in its own order: the one that needs the polyfill finds it.
+    expect((await (await import(bundle.entry)).later()).default).toBe('pkg-needs')
+    expect(names(made).slice(2)).toEqual(['entry', 'pkg-polyfill', 'pkg-needs', 'later'])
   })
 
   // The imports are read in the text Bun writes. One in a form this does not know could
@@ -711,6 +630,11 @@ describe('warmBundleRest: the packages no import asked for yet, in the backgroun
     } finally {
       resumeLeaderClocks()
     }
+    // The switch undone: stopped is stopped. What is left is the imports' until the next start.
+    await warmBundleRest(handedOver.gate)
+    await loopTurns()
+    expect(second.asked).toBe(1)
+    expect(names(made)).toEqual(['pkg-a', 'pkg-b'])
     expect((await other.x()).default).toBe('pkg-c')
     // The stop said nothing of time running out: nobody waited for these.
     expect(logged.lines.filter((line) => line.message.includes('ran out of time'))).toEqual([])
@@ -745,46 +669,63 @@ describe('warmBundleRest: the packages no import asked for yet, in the backgroun
     expect((await x).default).toBe('pkg-held')
   })
 
-  it('leaves a package imported only for its effect to the import of a file that reaches it, which gets it in a turn of its own', async () => {
+  // The background takes the files in the bundle's order, which is no import's: a package that
+  // needs what another one does at its evaluation (a polyfill, a loader of the environment)
+  // would be evaluated without it, and an ES module that failed stays failed. A package a file
+  // imports only for its effect is the sign of that, so such a bundle has no background.
+  it('a bundle in which a file imports a package only for its effect has no background: its packages come before the file an import asks for, in that import\'s order', async () => {
     const made = record()
-    for (const name of ['pkg-a', 'pkg-b', 'pkg-effect', 'pkg-effect-entry', 'pkg-polyfill', 'pkg-both']) await fakePackage(name)
+    await polyfillPackages()
+    for (const name of ['pkg-a', 'pkg-b', 'pkg-effect-entry', 'pkg-never']) await fakePackage(name)
     const bundle = await writeBundle({
       '': `import"pkg-effect-entry";\n${NOTE('entry')}\nexport const x = () => import("./{stem}-chunkx01.mjs");\nexport const y = () => import("./{stem}-chunky01.mjs");\nexport const never = () => import("./{stem}-never001.mjs");\n`,
-      chunkx01: `import"pkg-effect";\nimport"pkg-both";\nimport a from "pkg-a";\n${NOTE('x')}\nexport default a;\n`,
-      chunky01: `import"pkg-effect";\nimport both from "pkg-both";\nimport b from "pkg-b";\n${NOTE('y')}\nexport default [both, b];\n`,
-      never001: 'import"pkg-polyfill";\nexport default 1;\n',
+      // The other chunk comes first in the bundle, and takes the package without the polyfill.
+      chunky01: `import needs from "pkg-needs";\nimport b from "pkg-b";\n${NOTE('y')}\nexport default [needs, b];\n`,
+      chunkx01: `import"pkg-polyfill";\nimport needs from "pkg-needs";\nimport a from "pkg-a";\n${NOTE('x')}\nexport default [needs, a];\n`,
+      never001: 'import"pkg-never";\nexport default 1;\n',
     })
-    // What the gate holds: the ones no file of the bundle imports a binding of.
-    const { graph } = await import(bundle.gate) as { graph: BundleGraph }
-    expect(graph.effectOnly.map((n) => graph.names[n])).toEqual(['pkg-effect-entry', 'pkg-effect', 'pkg-polyfill'])
     const hand = handPause()
     // The entry's own is its import's to evaluate, in a turn of its own, as before.
     expect(await warmBundlePackages(bundle.gate, { ...turns(made), pause: hand.pause })).toEqual({ packages: 1, failed: 0, skipped: 0 })
     const mod = await import(bundle.entry)
     expect(names(made)).toEqual(['pkg-effect-entry', 'entry'])
 
+    await hand.over(warmBundleRest(bundle.gate))
+
+    expect(hand.asked).toBe(0)
+    expect(names(made)).toEqual(['pkg-effect-entry', 'entry'])
+    expect(linesOf('plugin bundles: a file imports a package only for its effect').map((line) => line.meta)).toEqual([
+      { entry: path.basename(bundle.entry), effectOnly: ['pkg-polyfill', 'pkg-never'], of: 6 },
+    ])
+    // The plugin imports the chunk with the polyfill first: the package that needs it finds it, each in a turn of its own.
+    expect((await mod.x()).default).toEqual(['pkg-needs', 'pkg-a'])
+    expect(names(made).slice(2)).toEqual(['pkg-polyfill', 'pkg-needs', 'pkg-a', 'x'])
+    expect(new Set(made.evaluated.slice(2).map(([, turn]) => turn)).size).toBe(4)
+    expect((await mod.y()).default).toEqual(['pkg-needs', 'pkg-b'])
+    expect(names(made).slice(6)).toEqual(['pkg-b', 'y'])
+    // The chunk nothing imported: its package was never evaluated.
+    expect(names(made)).not.toContain('pkg-never')
+  })
+
+  it('a bundle whose only packages imported for their effect were the entry\'s own has its background', async () => {
+    const made = record()
+    await polyfillPackages()
+    await fakePackage('pkg-a')
+    const bundle = await writeBundle({
+      '': `import"pkg-polyfill";\n${NOTE('entry')}\nexport const x = () => import("./{stem}-chunkx01.mjs");\n`,
+      chunkx01: `import needs from "pkg-needs";\nimport a from "pkg-a";\n${NOTE('x')}\nexport default [needs, a];\n`,
+    })
+    const hand = handPause()
+    await warmBundlePackages(bundle.gate, { ...turns(made), pause: hand.pause })
+    const mod = await import(bundle.entry)
+
     const rest = warmBundleRest(bundle.gate)
-    for (const n of [1, 2, 3]) { await hand.reached(n); hand.end() }
+    for (const n of [1, 2]) { await hand.reached(n); hand.end() }
     await hand.over(rest)
 
-    // The background evaluated every package some file takes a binding of, and no other.
-    expect(names(made).slice(2)).toEqual(['pkg-both', 'pkg-a', 'pkg-b'])
-    expect(hand.asked).toBe(3)
-    expect(linesOf('plugin bundles: the packages no import had asked for yet').map((line) => line.meta)).toEqual([
-      expect.objectContaining({ packages: 3, of: 6 }),
-    ])
-    // The chunk's import gets the one left, in a turn of its own, before the chunk's code.
-    expect((await mod.x()).default).toBe('pkg-a')
-    expect(names(made).slice(5)).toEqual(['pkg-effect', 'x'])
-    expect(made.evaluated[6]![1]).toBeGreaterThan(made.evaluated[5]![1])
-    // Evaluated now: the other chunk that reaches it waits for nothing, and neither does a second import.
-    const turnsSoFar = made.turn
-    expect((await mod.y()).default).toEqual(['pkg-both', 'pkg-b'])
-    expect((await mod.x()).default).toBe('pkg-a')
-    expect(made.turn).toBe(turnsSoFar)
-    expect(names(made).slice(7)).toEqual(['y'])
-    // The chunk nothing imported: its package was never evaluated.
-    expect(names(made)).not.toContain('pkg-polyfill')
+    expect(names(made)).toEqual(['pkg-polyfill', 'entry', 'pkg-needs', 'pkg-a'])
+    expect(linesOf('plugin bundles: a file imports a package only for its effect')).toEqual([])
+    expect((await mod.x()).default).toEqual(['pkg-needs', 'pkg-a'])
   })
 
   it('names a slow package with `background` and its chunk, and counts the evaluation, not the pauses, as warm-up time', async () => {
@@ -989,6 +930,48 @@ describe('a package still being evaluated at its budget', () => {
     expect(logged.lines).toEqual([])
   })
 
+  // What a request can meet, as it is (pinned so that a change of it shows): one package at a
+  // time means an import's package waits its turn. Behind a package that holds the loop that
+  // is one hold, as before any import. Behind one of the background's whose top level is
+  // waiting (a read, a network call: the loop is free) it is as long as that wait, at most to
+  // that package's budget. The request that imports the chunk hangs until then, with the
+  // server answering everything else; then it is answered, and one line names the package.
+  it('an import waits behind a package of the background whose top level is still waiting, at most to that package\'s budget', async () => {
+    const made = record()
+    await heldPackage('pkg-held')
+    await fakePackage('pkg-b')
+    const bundle = await writeBundle({
+      '': 'export const x = () => import("./{stem}-chunkx01.mjs");\nexport const y = () => import("./{stem}-chunky01.mjs");\n',
+      chunkx01: 'import held from "pkg-held";\nexport default held;\n',
+      chunky01: `import b from "pkg-b";\n${NOTE('y')}\nexport default b;\n`,
+    })
+    const hand = handPause()
+    await warmBundlePackages(bundle.gate, { ...turns(made), pause: hand.pause })
+    const mod = await import(bundle.entry)
+    const rest = warmBundleRest(bundle.gate)
+    await hand.reached(1)
+    hand.end()
+    await until(() => expect(names(made)).toEqual(['pkg-held:start']))
+
+    // Ten seconds on, a request imports the other chunk: its package is next in the line.
+    await vi.advanceTimersByTimeAsync(10_000)
+    let got: unknown
+    const asked = (mod.y() as Promise<{ default: string }>).then((chunk) => { got = chunk.default })
+    await vi.advanceTimersByTimeAsync(WARM_BUDGET_MS - 10_000 - 1)
+    await loopTurns()
+    expect(got).toBeUndefined()
+    expect(names(made)).toEqual(['pkg-held:start'])
+
+    // At the waiting package's budget the line moves on: the import gets its package, then its chunk.
+    await vi.advanceTimersByTimeAsync(1)
+    await asked
+    expect(got).toBe('pkg-b')
+    expect(names(made)).toEqual(['pkg-held:start', 'pkg-b', 'y'])
+    expect(budgetLines().map((line) => line.meta)).toEqual([{ entry: path.basename(bundle.entry), package: 'pkg-held', budgetMs: WARM_BUDGET_MS }])
+    expect(outOfTimeLines()).toEqual([])
+    await hand.over(rest)
+  })
+
   it('a package asked for again waits as long as its latest asker: a warm-up that gave up before its turn does not end it', async () => {
     const made = record()
     await heldPackage('pkg-held')
@@ -1151,9 +1134,10 @@ describe('warmBundleRest: its own pause, when it is given none', () => {
     try {
       const rest = warmBundleRest(bundle.gate)
 
-      // Its pause is the one timer there is: the gap, and nothing a process waits for.
-      expect(armed.mock.calls.map(([, ms]) => ms)).toEqual([BACKGROUND_GAP_MS])
-      expect((armed.mock.results[0]!.value as unknown as { hasRef(): boolean }).hasRef()).toBe(false)
+      // Its pause is a timer of the gap, one, and nothing a process waits for.
+      const pauses = armed.mock.calls.flatMap(([, ms], call) => (ms === BACKGROUND_GAP_MS ? [armed.mock.results[call]!.value as unknown as { hasRef(): boolean }] : []))
+      expect(pauses).toHaveLength(1)
+      expect(pauses[0]!.hasRef()).toBe(false)
       await vi.advanceTimersByTimeAsync(BACKGROUND_GAP_MS - 1)
       await loopTurns()
       expect(names(made)).toEqual([])
@@ -1164,6 +1148,145 @@ describe('warmBundleRest: its own pause, when it is given none', () => {
       armed.mockRestore()
       vi.useRealTimers()
     }
+  })
+})
+
+// A package holds the loop while it is evaluated, and the background's come in the seconds
+// after a start: a request of the person's that meets one waits it out. So the background
+// evaluates a package only with the app quiet (core/background-turns.ts appRequestQuietMs:
+// no request of it in flight, none started or ended for APP_IDLE_MS), and waits for that as
+// long as it takes: it has no deadline, and a chunk imported meanwhile asks its own gate.
+describe('warmBundleRest: while the app is in use', () => {
+  let at = 0
+  beforeEach(() => {
+    at = 0
+    __resetSleepLedgerForTest({ now: () => 1_800_000_000_000 + at, monoNow: () => 5_000 + at })
+    __resetBackgroundTurnsForTest()
+  })
+  afterEach(() => {
+    __resetBackgroundTurnsForTest()
+    __resetSleepLedgerForTest(null)
+  })
+
+  /** A bundle with two chunks, a package each, its entry imported and its background in its first pause. */
+  async function inFirstPause() {
+    const made = record()
+    for (const name of ['pkg-a', 'pkg-b']) await fakePackage(name)
+    const bundle = await writeBundle({
+      '': 'export const x = () => import("./{stem}-chunkx01.mjs");\nexport const y = () => import("./{stem}-chunky01.mjs");\n',
+      chunkx01: 'import a from "pkg-a";\nexport default a;\n',
+      chunky01: 'import b from "pkg-b";\nexport default b;\n',
+    })
+    const hand = handPause()
+    await warmBundlePackages(bundle.gate, { ...turns(made), pause: hand.pause })
+    const mod = await import(bundle.entry)
+    const rest = warmBundleRest(bundle.gate)
+    await hand.reached(1)
+    return { made, hand, mod, rest, bundle }
+  }
+
+  it('evaluates no package while a request of the app is in flight or one started or ended less than APP_IDLE_MS ago, and one once it was quiet that long', async () => {
+    const { made, hand, rest } = await inFirstPause()
+    // It asks for its turn after a wake only with the app quiet: a turn is not taken to be given back.
+    let turnsAsked = 0
+    wake.ask = () => { turnsAsked++; return () => {} }
+    // A request in flight, however long: the app is in use.
+    const ended = noteAppRequest()
+    hand.end()
+    await hand.reached(2)
+    at += 5_000
+    hand.end()
+    await hand.reached(3)
+    expect(names(made)).toEqual([])
+    // It ended: quiet from here, and not yet for long enough.
+    ended()
+    at += APP_IDLE_MS - 1
+    hand.end()
+    await hand.reached(4)
+    expect(names(made)).toEqual([])
+    // One ms more and it would have been: another request starts and ends.
+    at += 1
+    noteAppRequest()()
+    at += APP_IDLE_MS - 1
+    hand.end()
+    await hand.reached(5)
+    expect(names(made)).toEqual([])
+    expect(turnsAsked).toBe(0)
+
+    // Quiet for the whole of it: one package.
+    at += 1
+    hand.end()
+    await hand.reached(6)
+    expect(names(made)).toEqual(['pkg-a'])
+    // The person is back: it stops before the next one.
+    noteAppRequest()()
+    hand.end()
+    await hand.reached(7)
+    expect(names(made)).toEqual(['pkg-a'])
+    at += APP_IDLE_MS
+    hand.end()
+    await hand.over(rest)
+    expect(names(made)).toEqual(['pkg-a', 'pkg-b'])
+    expect(turnsAsked).toBe(2)
+    expect(APP_IDLE_MS).toBe(1_000)
+    // Its line says how many of its pauses the app was in use.
+    expect(linesOf('plugin bundles: the packages no import had asked for yet').map((line) => line.meta)).toEqual([
+      expect.objectContaining({ packages: 2, of: 2, pausesWithTheAppInUse: 5 }),
+    ])
+  })
+
+  it('has no deadline: an app never quiet for a second leaves every package to the imports, which get theirs at once', async () => {
+    const { made, hand, mod, rest, bundle } = await inFirstPause()
+    // An hour in which a request ended half a second before each of its looks: it takes no package.
+    for (let pause = 1; pause <= 40; pause++) {
+      at += 90_000
+      noteAppRequest()()
+      at += 500
+      hand.end()
+      await hand.reached(pause + 1)
+    }
+    expect(names(made)).toEqual([])
+    expect(outOfTimeLines()).toEqual([])
+
+    // A chunk imported meanwhile does not wait for the app, nor for the background's pause.
+    const inFlight = noteAppRequest()
+    expect((await mod.y()).default).toBe('pkg-b')
+    expect(names(made)).toEqual(['pkg-b'])
+    expect(hand.asked).toBe(41)
+    inFlight()
+
+    stopBundleWarm(bundle.gate)
+    hand.end()
+    await hand.over(rest)
+    expect(names(made)).toEqual(['pkg-b'])
+    expect((await mod.x()).default).toBe('pkg-a')
+  })
+
+  it('a request that came while it waited for its turn after a wake: the turn goes back, and it pauses again', async () => {
+    const grants: Array<(release: (() => void) | null) => void> = []
+    wake.ask = () => new Promise((grant) => { grants.push(grant) })
+    const { made, hand, rest } = await inFirstPause()
+    hand.end()
+    await until(() => expect(grants).toHaveLength(1))
+    noteAppRequest()()
+    const giveBack = vi.fn()
+    grants[0]!(giveBack)
+    await hand.reached(2)
+    expect(giveBack).toHaveBeenCalledTimes(1)
+    expect(names(made)).toEqual([])
+
+    at += APP_IDLE_MS
+    hand.end()
+    await until(() => expect(grants).toHaveLength(2))
+    grants[1]!(giveBack)
+    await hand.reached(3)
+    expect(names(made)).toEqual(['pkg-a'])
+    hand.end()
+    await until(() => expect(grants).toHaveLength(3))
+    grants[2]!(giveBack)
+    await hand.over(rest)
+    expect(names(made)).toEqual(['pkg-a', 'pkg-b'])
+    expect(giveBack).toHaveBeenCalledTimes(3)
   })
 })
 

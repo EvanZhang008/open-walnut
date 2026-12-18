@@ -21,10 +21,21 @@
  *     packages are still ahead of it. A fifth is the plain bundle with the same package
  *     throwing.
  *     Then: every import ends as it does with no warm-up (the first import of a module fails
- *     exactly when the graph says so; a later import of a module that failed gives no value,
- *     in whichever of its two ways the runtime then has), every package an import reached
- *     was evaluated by the warm-up first, one at a time, none twice, and after the stop the
- *     background evaluates nothing it had not already asked for.
+ *     exactly when the graph says so; a later import of a module that failed fails the same
+ *     way, but where the runtime itself does not: made together with the import that failed
+ *     it may get a module with nothing set instead, see `ends`, and so may a later one in
+ *     the run with no warm-up, see `asTheLanguageSays`), every package an import reached was
+ *     evaluated by the warm-up first, one at a time, none twice (none asked of the gate
+ *     twice either), and after the stop the background evaluates nothing it had not already
+ *     asked for.
+ *     A sixth and a seventh, with the background and plain, hold two packages that are not
+ *     independent: one is imported only for its effect (a polyfill: it leaves a mark), the
+ *     other is an ES module that throws when it is evaluated without the mark, and its
+ *     failed evaluation is kept. A module the walk imports holds both, the polyfill first;
+ *     another may hold the needing one alone, and the entry may hold the polyfill. Three
+ *     times in four the background is given all the time it wants before the first import.
+ *     Then: every import ends as it does with no warm-up. A warm-up that evaluates the
+ *     needing package ahead of the polyfill breaks a module that loads without it.
  *  2. The forms Bun writes imports in. The warm-up reads the bundle's text, so an import
  *     form it does not know (a new Bun) would put packages back into the turn of the file
  *     that imports them: every mention of a file of the bundle must be one it understands.
@@ -34,11 +45,14 @@
  * package asked for while the background waits for its turn after a wake, the background's
  * own timer and the default turn of the loop (both are given here). Reached by no test: a
  * reload of the same plugin while its old bundle's chunks are still imported, and a package
- * that itself imports another package or a file of the bundle.
+ * that itself imports another package (one that needs another's effect is) or a file of
+ * the bundle.
  *
  * Randomness is a hand-rolled mulberry32 (no new dependency); every failure message
  * carries `seed=<n>`. WARM_RANDOM_SEEDS=<count> runs that many (the default keeps this
- * file in the quick tier; 400 passed on 2026-12-18), WARM_RANDOM_SEEDS=<n>,<m> those.
+ * file in the quick tier), WARM_RANDOM_SEEDS=<n>,<m> those, WARM_RANDOM_SEEDS=<from>-<to>
+ * that range. 400 passed on 2026-12-18, as 1-200 and 201-400: at once they pass too, and
+ * the file is then over the quick tier's CPU budget for one file (tests/setup/file-time-budget.ts).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -46,11 +60,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { bundleEsm } from '../../src/lib/transpile.js'
-import { bundleWarmUp, resetBundleWarmForTesting, stopBundleWarm, warmBundlePackages, warmBundleRest, type BundleGraph } from '../../src/core/plugins/plugin-bundle-warm.js'
+import { bundleWarmUp, type BundleGraph } from '../../src/core/plugins/plugin-bundle-gate.js'
+import { resetBundleWarmForTesting, stopBundleWarm, warmBundlePackages, warmBundleRest } from '../../src/core/plugins/plugin-bundle-warm.js'
 import { resumeLeaderClocks, stopLeaderClocks } from '../../src/lib/leader-clocks.js'
 
 const ASKED = process.env.WARM_RANDOM_SEEDS ?? ''
-const SEEDS = ASKED.includes(',') ? ASKED.split(',').map(Number) : Array.from({ length: Number(ASKED) || 8 }, (_, i) => i + 1)
+const RANGE = /^(\d+)-(\d+)$/.exec(ASKED)
+const SEEDS = ASKED.includes(',') ? ASKED.split(',').map(Number)
+  : RANGE ? Array.from({ length: Number(RANGE[2]) - Number(RANGE[1]) + 1 }, (_, i) => Number(RANGE[1]) + i)
+    : Array.from({ length: Number(ASKED) || 8 }, (_, i) => i + 1)
 const BANNER = 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);'
 /** Package names are new each run: a module is evaluated once a process. */
 const RUN = randomUUID().slice(0, 8)
@@ -66,6 +84,8 @@ afterAll(async () => {
   resetBundleWarmForTesting()
   delete (globalThis as { __warmRandom?: unknown }).__warmRandom
   await fsp.rm(root, { recursive: true, force: true })
+  // Said, so that a seed where the runtime does this at every run shows up.
+  if (emptyWithNoWarmUp.length > 0) console.info(`[plugin-bundle-warm-random] with no warm-up, a later import of a failed module got a module with nothing set: ${emptyWithNoWarmUp.join('; ')}`)
 })
 
 /** mulberry32: a 32-bit seeded PRNG, deterministic across platforms. */
@@ -148,7 +168,15 @@ function staticPackages(model: Model, from: number, into = new Set<number>(), se
  * stop. Half of the stops come before the first step: one that comes after the background's
  * last package shows nothing. Drawn from a stream of its own, so the models stay what they were.
  */
-interface Eventful { throwing: number; stopBefore: number; stop: 'dispose' | 'handover' }
+interface Eventful {
+  throwing: number; stopBefore: number; stop: 'dispose' | 'handover'
+  /** Two packages of the model: `polyfill` is imported only for its effect, `needing` throws when evaluated before it. */
+  needs?: { polyfill: number; needing: number }
+  /** The walk's imports one after another: which of two made together is evaluated first is the runtime's. */
+  oneByOne?: boolean
+  /** The background has all the time it wants before the first import. */
+  ahead?: boolean
+}
 
 function eventsOf(model: Model, seed: number): Eventful {
   const rng = mulberry32(seed ^ 0x2545f491)
@@ -159,6 +187,53 @@ function eventsOf(model: Model, seed: number): Eventful {
   const stopBefore = rng() < 0.8 ? (rng() < 0.5 ? 0 : Math.floor(rng() * model.steps.length)) : -1
   return { throwing, stopBefore, stop: rng() < 0.5 ? 'dispose' : 'handover' }
 }
+
+/** The modules importing module `from` evaluates: itself and what its static imports reach. */
+function staticModules(model: Model, from: number, into = new Set<number>()): Set<number> {
+  if (into.has(from)) return into
+  into.add(from)
+  for (const one of model.modules[from]!.imports) if ('module' in one) staticModules(model, one.module, into)
+  return into
+}
+
+/**
+ * A model with a package that needs another one's effect, and what its runs are given. Two
+ * packages are added: a module the walk imports (`home`) holds the polyfill, then the
+ * needing one; another the walk imports may hold the needing one alone (`alone`, -1: none),
+ * and the entry may hold the polyfill (`atEntry`: then every later package has it). Null: the
+ * walk imports no module to put them in.
+ */
+interface Needing { model: Model; happens: Eventful; home: number; alone: number; atEntry: boolean }
+
+function withNeeds(model: Model, seed: number): Needing | null {
+  const rng = mulberry32(seed ^ 0x9e3779b9)
+  const int = (n: number) => Math.floor(rng() * n)
+  const imported = [...new Set(model.steps.flat().map(([, to]) => to))].filter((m) => m !== 0)
+  // Not one the entry reaches statically, when there is another: those two would be the entry's own.
+  const fromEntry = staticModules(model, 0)
+  const behind = imported.filter((m) => !fromEntry.has(m))
+  const homes = behind.length > 0 ? behind : imported
+  if (homes.length === 0) return null
+  const home = homes[int(homes.length)]!
+  const polyfill = model.packages
+  const needing = model.packages + 1
+  const modules = model.modules.map((module) => ({ imports: [...module.imports], dynamics: [...module.dynamics] }))
+  modules[home]!.imports.push({ package: polyfill }, { package: needing })
+  // A module that relies on the polyfill another one imported: on its own it fails, with and without the warm-up.
+  const others = imported.filter((m) => m !== home && !fromEntry.has(m) && !staticModules(model, m).has(home))
+  const alone = others.length > 0 && rng() < 0.6 ? others[int(others.length)]! : -1
+  if (alone >= 0) modules[alone]!.imports.push({ package: needing })
+  const atEntry = rng() < 0.25
+  if (atEntry) modules[0]!.imports.push({ package: polyfill })
+  return {
+    model: { modules, packages: model.packages + 2, steps: model.steps },
+    happens: { throwing: -1, stopBefore: -1, stop: 'dispose', needs: { polyfill, needing }, oneByOne: true, ahead: rng() < 0.75 },
+    home, alone, atEntry,
+  }
+}
+
+/** One import of the eventful walk: the module it named, how it ended (its value, `failed: ...` or `nothing set`), and its step. */
+type Outcome = [to: number, outcome: string, step: number]
 
 interface Trace {
   /** Packages and module bodies, as they were evaluated. */
@@ -178,11 +253,11 @@ interface Trace {
   /** The pauses' two ends, each package's start and end and the stop, in order; and where in it the background's own packages started. */
   events: string[]
   backgroundStarts: number[]
-  /** The eventful walk: each import it made, the module it named and how it ended (its value, or `failed: ...`). */
-  outcomes: Array<[number, string]>
+  /** The eventful walk: each import it made. */
+  outcomes: Outcome[]
 }
 
-interface Live { ran: string[]; turn: number; warming: string | null; byWarmUp: boolean[] }
+interface Live { ran: string[]; turn: number; warming: string | null; byWarmUp: boolean[]; polyfilled?: boolean }
 
 const loopTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
@@ -205,21 +280,28 @@ async function run(model: Model, id: string, mode: 'plain' | 'gated' | 'backgrou
   for (let k = 0; k < model.packages; k++) {
     const at = path.join(out, 'node_modules', pkg(k))
     // The one that throws is an ES module: its failed evaluation is kept, as the language says, and
-    // an import of it fails again without running it again.
+    // an import of it fails again without running it again. So is the one that needs the polyfill.
     const throws = eventful?.throwing === k
+    const needsMark = eventful?.needs?.needing === k
     await fsp.mkdir(at, { recursive: true })
-    await fsp.writeFile(path.join(at, 'package.json'), JSON.stringify({ name: pkg(k), main: 'index.js', ...(throws ? { type: 'module' } : {}) }))
+    await fsp.writeFile(path.join(at, 'package.json'), JSON.stringify({ name: pkg(k), main: 'index.js', ...(throws || needsMark ? { type: 'module' } : {}) }))
     await fsp.writeFile(path.join(at, 'index.js'), [
       `const live = globalThis.__warmRandom[${JSON.stringify(id)}];`,
       `live.ran.push('pk${k}');`,
       `live.byWarmUp.push(live.warming === ${JSON.stringify(pkg(k))});`,
-      throws ? `throw new Error('pk${k} threw');\nexport default 'pk${k}';` : `module.exports = 'pk${k}';`,
+      throws ? `throw new Error('pk${k} threw');\nexport default 'pk${k}';`
+        : needsMark ? `if (!live.polyfilled) throw new Error('pk${k} needs the polyfill');\nexport default 'pk${k}';`
+          : eventful?.needs?.polyfill === k ? 'live.polyfilled = true;'
+            : `module.exports = 'pk${k}';`,
     ].join('\n'))
   }
+  // The polyfill is imported for its effect alone: no binding, and no part of a module's value.
+  const bound = (one: Import): boolean => !('package' in one) || one.package !== eventful?.needs?.polyfill
   for (const [i, module] of model.modules.entries()) {
-    const parts = module.imports.map((one) => ('package' in one ? `pk${one.package}` : `m${one.module}`))
+    const parts = module.imports.filter(bound).map((one) => ('package' in one ? `pk${one.package}` : `m${one.module}`))
     await fsp.writeFile(path.join(dir, 'src', `m${i}.ts`), [
-      ...module.imports.map((one) => ('package' in one ? `import pk${one.package} from '${pkg(one.package)}'` : `import { value as m${one.module} } from './m${one.module}.ts'`)),
+      ...module.imports.map((one) => (!bound(one) ? `import '${pkg((one as { package: number }).package)}'`
+        : 'package' in one ? `import pk${one.package} from '${pkg(one.package)}'` : `import { value as m${one.module} } from './m${one.module}.ts'`)),
       `;(globalThis as any).__warmRandom[${JSON.stringify(id)}].ran.push('m${i}')`,
       `export const value: string = 'm${i}(' + [${parts.join(', ')}].join(',') + ')'`,
       `export const dynamic: Record<string, () => Promise<unknown>> = { ${module.dynamics.map((j) => `m${j}: () => import('./m${j}.ts')`).join(', ')} }`,
@@ -280,9 +362,11 @@ async function run(model: Model, id: string, mode: 'plain' | 'gated' | 'backgrou
   // Once the entry is in, as the loader starts it.
   const rest = withBackground && gate ? warmBundleRest(gate) : Promise.resolve()
   const values = [held.get(0)!.value]
-  const outcomes: Array<[number, string]> = []
+  const outcomes: Outcome[] = []
+  const steps = eventful?.oneByOne ? model.steps.flat().map((one) => [one]) : model.steps
   try {
-    for (const [step, group] of model.steps.entries()) {
+    if (eventful?.ahead) await rest
+    for (const [step, group] of steps.entries()) {
       // The background gets a random few turns ahead of each step: sometimes it came to the chunk first.
       if (withBackground) for (let n = turns(6); n > 0; n--) await loopTurn()
       if (!eventful) {
@@ -307,12 +391,12 @@ async function run(model: Model, id: string, mode: 'plain' | 'gated' | 'backgrou
       const got = await Promise.allSettled(taken.map(([from, to]) => held.get(from)!.dynamic[`m${to}`]!()))
       for (const [n, [, to]] of taken.entries()) {
         const one = got[n]!
-        if (one.status === 'rejected') { outcomes.push([to, `failed: ${one.reason instanceof Error ? one.reason.message : String(one.reason)}`]); continue }
+        if (one.status === 'rejected') { outcomes.push([to, `failed: ${one.reason instanceof Error ? one.reason.message : String(one.reason)}`, step]); continue }
         const module = one.value as { value?: string; dynamic: { [name: string]: () => Promise<unknown> } }
         // A module whose evaluation failed once can be handed out again with nothing set in it.
-        if (typeof module.value !== 'string') { outcomes.push([to, 'nothing set']); continue }
+        if (typeof module.value !== 'string') { outcomes.push([to, 'nothing set', step]); continue }
         held.set(to, module as { value: string; dynamic: { [name: string]: () => Promise<unknown> } })
-        outcomes.push([to, module.value])
+        outcomes.push([to, module.value, step])
       }
       marks.push(live.ran.length)
     }
@@ -335,18 +419,76 @@ async function run(model: Model, id: string, mode: 'plain' | 'gated' | 'backgrou
 }
 
 const isPackage = (name: string) => name.startsWith('pk')
-/** How each import ended, every later import of a module that failed read as one thing when it gave no value. */
-function ends(outcomes: Array<[number, string]>): Array<[number, string]> {
-  const failed = new Set<number>()
-  const noValue = (outcome: string) => outcome === 'nothing set' || outcome.startsWith('failed: ')
-  return outcomes.map(([to, outcome]) => {
-    if (failed.has(to) && noValue(outcome)) return [to, 'no value']
-    if (noValue(outcome)) failed.add(to)
-    return [to, outcome]
+const noValue = (outcome: string) => outcome === 'nothing set' || outcome.startsWith('failed: ')
+/**
+ * How each import ended, as two runs are compared: as it ended, but for an import of a module
+ * that had failed, made in the same group of imports as that failure. Imports of one module
+ * started together meet its failing evaluation under way, and the warm-up moves that timing.
+ * Whether the runtime's module with nothing set (asTheLanguageSays) comes of that is not
+ * known, so there the two answers read as one thing, 'no value', and only when they failed
+ * as the first one did or had nothing set: another failure stays what it is, and so does
+ * every import made in a later group.
+ */
+function ends(outcomes: Outcome[]): Array<[number, string]> {
+  const failures = new Map<number, { outcome: string; step: number }>()
+  return outcomes.map(([to, outcome, step]) => {
+    const failed = failures.get(to)
+    if (!failed) {
+      if (noValue(outcome)) failures.set(to, { outcome, step })
+      return [to, outcome]
+    }
+    return [to, failed.step === step && (outcome === 'nothing set' || outcome === failed.outcome) ? 'no value' : outcome]
   })
 }
-/** The stops that would show a background ignoring them: before the first step, with two or more packages nobody had evaluated. */
-const telling = { dispose: 0, handover: 0 }
+/** Where the run with no warm-up got a module with nothing set from a later import of a failed module (seed and module). */
+const emptyWithNoWarmUp: string[] = []
+/**
+ * The outcomes of the run with no warm-up, put right in one place before the two runs are
+ * compared: a later import of a module that had failed must fail again the same way (a failed
+ * evaluation is kept), and this runtime sometimes hands out a module with nothing set
+ * instead, in a process that holds no warm-up at all and not at every run (seed 312: the
+ * plain run did, the warmed run failed as the language says). Where the plain run did that
+ * and the warmed run failed as the first time, the plain run's answer is read as that
+ * failure, and noted. The other way round is not: a warm-up that turns a failure into a
+ * module with nothing set stays a difference.
+ */
+function asTheLanguageSays(plain: Outcome[], warmed: Outcome[], at: string): Outcome[] {
+  const first = new Map<number, string>()
+  return plain.map(([to, outcome, step], position): Outcome => {
+    const failed = first.get(to)
+    if (failed === undefined) {
+      if (noValue(outcome)) first.set(to, outcome)
+      return [to, outcome, step]
+    }
+    const there = warmed[position]
+    if (outcome !== 'nothing set' || !failed.startsWith('failed: ') || there?.[0] !== to || there[1] !== failed) return [to, outcome, step]
+    emptyWithNoWarmUp.push(`${at} m${to}`)
+    return [to, failed, step]
+  })
+}
+/** The imports of a module that had failed which failed again another way than the first time: none should. */
+function failedAnotherWay(outcomes: Outcome[]): string[] {
+  const first = new Map<number, string>()
+  const other: string[] = []
+  for (const [to, outcome] of outcomes) {
+    const failed = first.get(to)
+    if (failed === undefined) { if (noValue(outcome)) first.set(to, outcome) } else if (outcome.startsWith('failed: ') && failed.startsWith('failed: ') && outcome !== failed) other.push(`m${to}: ${outcome} after ${failed}`)
+  }
+  return other
+}
+/** The packages the gate was asked to import more than once (the module cache would hide a second evaluation). */
+const startedTwice = (trace: Trace): string[] => {
+  const starts = trace.events.filter((event) => event.startsWith('start '))
+  return starts.filter((event, at) => starts.indexOf(event) !== at)
+}
+/**
+ * What the seeds run must hold to show anything. The stops that would show a background
+ * ignoring them: before the first step, with two or more packages nobody had evaluated. And
+ * `needs`: a module that holds the polyfill, then the package that needs it, loaded with no
+ * warm-up, in a bundle whose entry does not hold the polyfill, with the background given its
+ * time first (a warm-up that takes the needing package ahead breaks exactly that one).
+ */
+const telling = { dispose: 0, handover: 0, needs: 0 }
 const sorted = (names: Iterable<string>) => [...names].sort()
 
 describe('the bundle warm-up on random import graphs', () => {
@@ -383,6 +525,7 @@ describe('the bundle warm-up on random import graphs', () => {
     expect(gated.byWarmUp.every(Boolean), at).toBe(true)
     expect(gated.byWarmUp.length, at).toBe(gated.ran.filter(isPackage).length)
     expect(gated.violations, at).toEqual([])
+    expect(startedTwice(gated), at).toEqual([])
     expect(plain.byWarmUp.some(Boolean), at).toBe(false)
 
     // The packages come in the order the imports themselves take them, when no two imports ran at once.
@@ -406,15 +549,15 @@ describe('the bundle warm-up on random import graphs', () => {
     expect(background.byWarmUp.every(Boolean), at).toBe(true)
     expect(background.byWarmUp.length, at).toBe(background.bundled.length)
     expect(background.violations, at).toEqual([])
+    expect(startedTwice(background), at).toEqual([])
     // The ones no import had reached are the background's: each after a pause in which no package was evaluated.
     for (const name of background.byBackground) expect(background.quietBefore(name), `${at}: a quiet pause before ${name}`).toBe(true)
     expect(background.pauses, at).toBeGreaterThanOrEqual(background.byBackground.length)
 
     // With a package that throws and a stop of the background: every import ends as it does
     // with no warm-up, and the first import of a module fails exactly when its static graph
-    // reaches that package. What a later import of a module that failed gives is the runtime's
-    // own, and not the same every time (a module with nothing set, or the failure again; seed
-    // 312 gave one with the warm-up and the other without, in one run of two): no value, either way.
+    // reaches that package. A later import of a module that failed fails the same way; made
+    // together with the one that failed, it may get a module with nothing set instead (`ends`).
     const happens = eventsOf(model, seed)
     const eventful = await run(model, `s${seed}e`, 'background', seed, happens)
     const untouched = await run(model, `s${seed}t`, 'plain', seed, happens)
@@ -423,7 +566,8 @@ describe('the bundle warm-up on random import graphs', () => {
     const stopAt = eventful.events.indexOf('stop')
     const left = eventful.bundled.length - eventful.events.slice(0, Math.max(stopAt, 0)).filter((event) => event.startsWith('start ')).length
     if (stopAt >= 0 && happens.stopBefore === 0 && left >= 2) telling[happens.stop]++
-    expect(ends(eventful.outcomes), what).toEqual(ends(untouched.outcomes))
+    expect(ends(eventful.outcomes), what).toEqual(ends(asTheLanguageSays(untouched.outcomes, eventful.outcomes, at)))
+    expect(failedAnotherWay(eventful.outcomes), what).toEqual([])
     const reachedThere = staticPackages(model, 0)
     const met = new Set<number>()
     for (const [to, outcome] of eventful.outcomes) {
@@ -440,6 +584,7 @@ describe('the bundle warm-up on random import graphs', () => {
     expect(eventful.byWarmUp.every(Boolean), what).toBe(true)
     expect(eventful.byWarmUp.length, what).toBe(evaluated.length)
     expect(eventful.violations, what).toEqual([])
+    expect(startedTwice(eventful), what).toEqual([])
     // The packages a module's static graph reaches came before its code.
     for (const [position, name] of eventful.ran.entries()) {
       if (isPackage(name)) continue
@@ -460,13 +605,41 @@ describe('the bundle warm-up on random import graphs', () => {
       // Never stopped: it went through every package of the bundle.
       expect(sorted(evaluated), what).toEqual(sorted(eventful.bundled))
     }
+
+    // With a package that needs another one's effect: every import ends as it does with no
+    // warm-up, whatever time the background had. The polyfill's order is the plugin's own.
+    const needing = withNeeds(model, seed)
+    if (!needing) return
+    const { needs } = needing.happens
+    const warmed = await run(needing.model, `s${seed}n`, 'background', seed, needing.happens)
+    const unwarmed = await run(needing.model, `s${seed}u`, 'plain', seed, needing.happens)
+    const which = `${at} polyfill=pk${needs!.polyfill} needing=pk${needs!.needing} in m${needing.home}${needing.alone >= 0 ? `, alone in m${needing.alone}` : ''}${needing.atEntry ? ', polyfill at the entry' : ''}${needing.happens.ahead ? ', background first' : ''}`
+    const loaded = unwarmed.outcomes.find(([to]) => to === needing.home)
+    if (loaded && !noValue(loaded[1]) && !needing.atEntry && needing.happens.ahead) telling.needs++
+    expect(warmed.outcomes, which).toEqual(asTheLanguageSays(unwarmed.outcomes, warmed.outcomes, at))
+    // The packages a module's static graph reaches came before its code, the polyfill before the one that needs it there.
+    for (const [position, name] of warmed.ran.entries()) {
+      if (isPackage(name)) continue
+      for (const k of staticPackages(needing.model, Number(name.slice(1)))) {
+        const evaluatedAt = warmed.ran.indexOf(`pk${k}`)
+        expect(evaluatedAt >= 0 && evaluatedAt < position, `${which}: pk${k} before ${name}`).toBe(true)
+      }
+    }
+    const evaluatedThere = warmed.ran.filter(isPackage)
+    expect(new Set(evaluatedThere).size, which).toBe(evaluatedThere.length)
+    expect(warmed.byWarmUp.every(Boolean), which).toBe(true)
+    expect(warmed.violations, which).toEqual([])
+    expect(startedTwice(warmed), which).toEqual([])
+    for (const name of warmed.byBackground) expect(warmed.quietBefore(name), `${which}: a quiet pause before ${name}`).toBe(true)
   })
 
   // A stop shows a background that ignores it only while packages are left for it to evaluate:
-  // the seeds run must hold such a stop of each kind (seeds 4 and 5 of the default 8).
-  it.skipIf(ASKED.includes(',') || SEEDS.length < 8)('the seeds run stop the background both ways while it still has packages to evaluate', () => {
+  // the seeds run must hold such a stop of each kind (seeds 4 and 5 of the default 8), and the
+  // dependent packages' case with the background first (seeds 4, 5 and 7).
+  it.skipIf(ASKED.includes(',') || SEEDS.length < 8)('the seeds run hold the cases that tell: a stop of each kind while the background still has packages to evaluate, and the dependent packages with the background first', () => {
     expect(telling.dispose, 'a dispose before the first step with two or more packages left').toBeGreaterThan(0)
     expect(telling.handover, 'a switch stop before the first step with two or more packages left').toBeGreaterThan(0)
+    expect(telling.needs, 'a module with the polyfill and the package that needs it, loaded with no warm-up, the background first').toBeGreaterThan(0)
   })
 })
 
@@ -546,7 +719,7 @@ describe('the import forms Bun writes', () => {
     expect(mentions).toBe(staticImports + 2 * gatedSites)
     for (const text of texts) expect(count(text, `import("./${stem}-`)).toBe(2 * count(text, gatedSite))
     // A side-effect import of a package keeps no binding in what Bun writes: those two are the
-    // packages no file imports a binding of.
+    // packages some file imports only for its effect.
     expect(sorted(graph.effectOnly.map((n) => graph.names[n]!))).toEqual(['b-side-effect', 'side-effect-pkg'])
     // The order the warm-up evaluates in (a file's imported files first, then its own packages)
     // is the order an import takes them only because Bun writes a file's imports of the bundle's

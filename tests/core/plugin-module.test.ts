@@ -5,7 +5,8 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { preparePluginModule } from '../../src/core/plugins/plugin-module.js'
 import { bundleStem, keptBundles, removeKeptBundlesNow, resetBundleFilesForTesting, touchKeptBundles } from '../../src/core/plugins/plugin-bundle-files.js'
-import { bundleWarmUp, openBundlesForTesting, resetBundleWarmForTesting, warmBundleRest } from '../../src/core/plugins/plugin-bundle-warm.js'
+import { bundleWarmUp } from '../../src/core/plugins/plugin-bundle-gate.js'
+import { openBundlesForTesting, resetBundleWarmForTesting, warmBundleRest } from '../../src/core/plugins/plugin-bundle-warm.js'
 import { createPluginGeneration, resetGenerationStateForTesting, setCopyRetryDelayForTesting } from '../../src/core/plugins/plugin-module-snapshot.js'
 import type { PluginManifest } from '../../src/core/integration-types.js'
 
@@ -398,6 +399,7 @@ describe('preparePluginModule:what it never touches', () => {
       resetBundleFilesForTesting()
       resetBundleWarmForTesting()
       delete (globalThis as { __gateSeen?: string[] }).__gateSeen
+      delete (globalThis as { __gatePolyfilled?: boolean }).__gatePolyfilled
     })
 
     const note = (what: string) => `globalThis.__gateSeen.push(${JSON.stringify(what)});`
@@ -491,6 +493,42 @@ describe('preparePluginModule:what it never touches', () => {
       expect(seen).toEqual(['entry', 'pkg-first'])
       expect(pauses).toEqual([])
       expect(openBundlesForTesting()).toEqual([])
+    })
+
+    // A package evaluated ahead of the polyfill its file imports first fails, and an ES module's
+    // failed evaluation is kept: the chunk could then never be imported in this process.
+    it('a chunk that imports a polyfill for its effect, then a package that needs it, loads as it does with no warm-up, whatever time the background had', async () => {
+      // Every pause ends in a turn: whatever the background evaluates ahead of the chunk, it has.
+      resetBundleWarmForTesting({ pause: () => new Promise<void>((resolve) => setImmediate(resolve)) })
+      const seen: string[] = []
+      ;(globalThis as { __gateSeen?: string[] }).__gateSeen = seen
+      const polyfill = `pkg-polyfill-${randomUUID().slice(0, 8)}`
+      const needs = `pkg-needs-${randomUUID().slice(0, 8)}`
+      const beside = path.join(bundleDir, 'node_modules')
+      await fsp.mkdir(path.join(beside, polyfill), { recursive: true })
+      await fsp.writeFile(path.join(beside, polyfill, 'package.json'), JSON.stringify({ name: polyfill, main: 'index.js' }))
+      await fsp.writeFile(path.join(beside, polyfill, 'index.js'), `${note('pkg-polyfill')}\nglobalThis.__gatePolyfilled = true;\n`)
+      await fsp.mkdir(path.join(beside, needs), { recursive: true })
+      await fsp.writeFile(path.join(beside, needs, 'package.json'), JSON.stringify({ name: needs, main: 'index.js', type: 'module' }))
+      await fsp.writeFile(path.join(beside, needs, 'index.js'), `${note('pkg-needs')}\nif (!globalThis.__gatePolyfilled) throw new Error('pkg-needs: the polyfill is not loaded');\nexport default 'pkg-needs';\n`)
+      const other = await fakePackage('pkg-other')
+      const dir = await writePlugin('gated-plugin', { 'index.ts': 'export function activate() {}\n' })
+      bundle = gatedBundler((stem) => ({
+        '': `${note('entry')}\nexport const other = () => import("./${stem}-chunkot1.mjs");\nexport async function activate() { return (await import("./${stem}-chunkdi1.mjs")).x }\n`,
+        // The file without the polyfill comes first in the bundle: a walk that starts there meets the needing package alone.
+        chunkot1: `import x from ${JSON.stringify(needs)};\nimport p from ${JSON.stringify(other)};\nexport { p, x };\n`,
+        chunkdi1: `import${JSON.stringify(polyfill)};\nimport x from ${JSON.stringify(needs)};\nexport { x };\n`,
+      }))
+
+      const module = await prepare(dir, { id: 'gated-plugin', apiVersion: 1, server: 'index.ts' })
+      const { gate } = await bundle.mock.results[0]!.value as { gate: string }
+      await warmBundleRest(gate)
+      await loopTurns()
+
+      // Nothing was evaluated ahead of an import: the order of these packages is the plugin's own.
+      expect(seen).toEqual(['entry'])
+      expect(await module.activate!({})).toBe('pkg-needs')
+      expect(seen).toEqual(['entry', 'pkg-polyfill', 'pkg-needs'])
     })
 
     it('a bundle whose entry throws gets no background: none of the packages behind its chunks is evaluated, and nothing of it is kept', async () => {

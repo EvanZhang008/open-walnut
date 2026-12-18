@@ -64,10 +64,11 @@ vi.mock('../../src/core/config-manager.js', () => ({
 
 import { WALNUT_HOME, TASKS_FILE } from '../../src/constants.js';
 import { IntegrationRegistry } from '../../src/core/integration-registry.js';
-import { clearPluginQuarantine, disableLoadedPlugin, disposeLoadedPlugins, loadNewPlugins, loadPlugins, reloadLoadedPlugin, getPluginLifecycleRecords, getRunningPackageRoot, getUnconfiguredPlugins, getUnsupportedPlugins, pluginStarting, resolvePluginBundleDir, setPluginCodeTimeoutForTesting, setPluginPackageWritableForTesting } from '../../src/core/integration-loader.js';
+import { clearPluginQuarantine, disableLoadedPlugin, disposeLoadedPlugins, loadNewPlugins, loadPlugins, reloadLoadedPlugin, getPluginLifecycleRecords, getRunningPackageRoot, getUnconfiguredPlugins, getUnsupportedPlugins, pluginStarting, resolvePluginBundleDir, setPluginCodeTimeoutForTesting, setPluginPackageWritableForTesting, withPluginCodeDeadline, WARMING_RECHECK_MS } from '../../src/core/integration-loader.js';
 import { getConfig, updatePluginConfig } from '../../src/core/config-manager.js';
 import { REAL_SLEEP_CLOCKS, __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js';
-import { resetBundleWarmForTesting } from '../../src/core/plugins/plugin-bundle-warm.js';
+import { bundleWarmUp } from '../../src/core/plugins/plugin-bundle-gate.js';
+import { resetBundleWarmForTesting, warmBundlePackages } from '../../src/core/plugins/plugin-bundle-warm.js';
 import { createPluginRouteDispatcher } from '../../src/web/plugin-route-dispatcher.js';
 import { readPluginWebModule } from '../../src/core/plugins/plugin-web-module.js';
 import { setErrorNotificationSink, type ErrorNotifyPayload } from '../../src/logging/subsystem.js';
@@ -1349,6 +1350,121 @@ export async function activate() {
       clearTimeout(giveUp);
       setPluginPackageWritableForTesting(null);
     }
+  });
+
+  // The deadline is asked again when it comes due, and a wait on packages may have begun a
+  // moment before: on the clock, with a package that stays in evaluation until it is released.
+  describe('the Plugin code deadline while the code waits on the packages of a chunk', () => {
+    let clockMs = 0;
+    let failure: Error | undefined;
+    let failedAtMs = -1;
+    const loopTurns = async (count = 10): Promise<void> => { for (let n = 0; n < count; n++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+    /** One millisecond at a time, on the timers and on the clock of the sleep ledger and of the warm-up. */
+    const tick = async (ms: number): Promise<void> => {
+      for (let n = 0; n < ms && !failure; n++) { clockMs++; vi.advanceTimersByTime(1); await loopTurns(1); }
+    };
+
+    beforeEach(() => {
+      clockMs = 0;
+      failure = undefined;
+      failedAtMs = -1;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      __resetSleepLedgerForTest({ now: () => 1_700_000_000_000 + clockMs, monoNow: () => clockMs });
+      setPluginCodeTimeoutForTesting(500);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      __resetSleepLedgerForTest(null);
+    });
+
+    /** A bundle of `plugin` whose chunk imports one package, and code of the plugin that never ends under the deadline. */
+    async function codeThatImportsAHeldChunk(plugin: string) {
+      const stem = `held-p1-${randomUUID()}`;
+      const dir = path.join(tmpDir, 'held-bundle');
+      await fsp.mkdir(dir, { recursive: true });
+      const file = (key: string) => path.join(dir, key ? `${stem}-${key}.mjs` : `${stem}.mjs`);
+      const warmUp = bundleWarmUp(file(''));
+      warmUp.transform(`export const later = () => import("./${stem}-chunk001.mjs");\n`, file(''));
+      warmUp.transform('import x from "pkg-held";\nexport { x };\n', file('chunk001'));
+      const gate = (await warmUp.finish())!;
+      const module = await import(gate) as { packages: Array<() => Promise<unknown>>; before(key: string): Promise<void> | undefined };
+      let release: (() => void) | undefined;
+      module.packages[0] = () => new Promise<void>((resolve) => { release = resolve; });
+      await warmBundlePackages(gate, { plugin, now: () => clockMs });
+      void withPluginCodeDeadline(new Promise(() => {}), plugin, 'activation').catch((err: Error) => { failure = err; failedAtMs = clockMs; });
+      return {
+        /** The code imports the chunk: its import asks the gate, which evaluates the package first. */
+        importChunk: () => { void module.before('chunk001'); },
+        /** The package's evaluation ends. */
+        release: async () => { await loopTurns(); release!(); await loopTurns(); },
+      };
+    }
+
+    it('looks again no sooner than a floor, not once for every millisecond the wait has lasted, and is late by less than the floor', async () => {
+      const code = await codeThatImportsAHeldChunk('waits-on-packages');
+      await tick(499);
+      const armed = vi.spyOn(globalThis, 'setTimeout');
+      try {
+        // A millisecond before the deadline the code imports a chunk, whose package takes 251 ms.
+        code.importChunk();
+        await tick(251);
+
+        expect(failure).toBeUndefined();
+        // The deadline's own timers (the warm-up's are its 30 s budgets): due at 500, 600 and 700.
+        const again = armed.mock.calls.filter(([, ms]) => typeof ms === 'number' && ms <= WARMING_RECHECK_MS);
+        expect(again.length).toBeGreaterThanOrEqual(1);
+        expect(again.length).toBeLessThanOrEqual(4);
+
+        // The code had 499 ms; once the package is evaluated it has its last one, then the floor at most.
+        await code.release();
+        expect(failure).toBeUndefined();
+        await tick(2 * WARMING_RECHECK_MS);
+        expect(failure?.message).toBe('Plugin "waits-on-packages" activation timed out after 500ms');
+        expect(failedAtMs).toBeGreaterThanOrEqual(751);
+        expect(failedAtMs).toBeLessThan(751 + WARMING_RECHECK_MS);
+      } finally {
+        armed.mockRestore();
+      }
+    });
+
+    // The floor carries the code through a wait that is under way; what the wait took still
+    // counts once it is over (a deadline that only looked at "under way" would come at 700).
+    it('is later by all the time the code waited on its packages, also once that wait is over', async () => {
+      const code = await codeThatImportsAHeldChunk('waited-early');
+      // The code runs 100 ms, imports a chunk whose package takes 590 ms, then runs on.
+      await tick(100);
+      code.importChunk();
+      await tick(590);
+      await code.release();
+      // It had 100 ms of its 500: the other 400 run from 690.
+      await tick(399);
+      expect(failure).toBeUndefined();
+      await tick(2 * WARMING_RECHECK_MS);
+      expect(failure?.message).toBe('Plugin "waited-early" activation timed out after 500ms');
+      expect(failedAtMs).toBeGreaterThanOrEqual(1_090);
+      expect(failedAtMs).toBeLessThan(1_090 + WARMING_RECHECK_MS);
+    });
+
+    it('does not time the code out when its wait on a chunk\'s packages began in the millisecond the deadline came due', async () => {
+      const code = await codeThatImportsAHeldChunk('waits-at-the-deadline');
+      await tick(499);
+      // The 500th millisecond: the code imports a chunk, and the deadline comes due.
+      clockMs++;
+      code.importChunk();
+      vi.advanceTimersByTime(1);
+      await loopTurns();
+
+      expect(failure).toBeUndefined();
+      await tick(60);
+      expect(failure).toBeUndefined();
+      // The package took 60 ms, in which the code could not run: it is timed out once those passed again.
+      await code.release();
+      await tick(2 * WARMING_RECHECK_MS);
+      expect(failure?.message).toBe('Plugin "waits-at-the-deadline" activation timed out after 500ms');
+      expect(failedAtMs).toBeGreaterThanOrEqual(560);
+      expect(failedAtMs).toBeLessThan(560 + WARMING_RECHECK_MS);
+    });
   });
 
   // The deadline waits again when it comes due (for a chunk's packages), so it is a timeout

@@ -48,7 +48,8 @@ interface LoadOptions {
   /**
    * `files`: every file of the bundle, entry first (a split bundle's chunks, its gate); absent =
    * the entry alone. `gate`: the file that says when the npm packages its code imports are
-   * evaluated, one per turn (plugin-bundle-warm.ts); absent = with the files that import them.
+   * evaluated, one per turn (written by plugin-bundle-gate.ts, attached by plugin-bundle-warm.ts);
+   * absent = with the files that import them.
    */
   bundle(dir: string, entry: string): Promise<{ outfile?: string; files?: string[]; gate?: string; error?: string }>
   deadline<T>(pending: Promise<T>, id: string, phase: string): Promise<T>

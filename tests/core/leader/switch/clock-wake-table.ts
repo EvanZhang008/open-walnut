@@ -283,5 +283,5 @@ export const WAKE_ASKERS: Record<string, [string, string]> = {
   'src/core/offline-merge/ledger.ts': ['applied-ops-prune', 'each batch of the applied-ops prune (a setTimeout re-armed from its step\'s answer)'],
   'src/core/session-channel/handed-sessions.ts': ['handed-lines-prune', 'the hourly prune of the handed queue rows (a setTimeout re-armed when the pass ends)'],
   'src/core/org/thread-benchmark.ts': ['thread-benchmark', 'the Threads benchmark\'s tick (a setTimeout and a setInterval on one tick)'],
-  'src/core/plugins/plugin-bundle-warm.ts': ['plugin-packages', 'each package a plugin bundle\'s background evaluates ahead of its first use (a pause awaited in a loop, once after each start until none is left)'],
+  'src/core/plugins/plugin-bundle-warm.ts': ['plugin-packages', 'each package a plugin bundle\'s background evaluates ahead of its first use (a pause awaited in a loop, once after each start until none is left, each package only with the app quiet)'],
 }

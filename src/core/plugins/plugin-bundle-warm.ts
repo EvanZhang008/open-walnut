@@ -1,6 +1,7 @@
 /**
  * When the npm packages of an external .ts plugin's server bundle are evaluated
- * (the bundle: integration-loader.ts bundleExternalPlugin; its files: plugin-bundle-files.ts).
+ * (the bundle: integration-loader.ts bundleExternalPlugin; its files:
+ * plugin-bundle-files.ts; what its files import, and its gate file: plugin-bundle-gate.ts).
  *
  * Evaluating a package holds the loop for the package's whole module graph, and a file
  * that imports twenty of them evaluates them in one turn (the stall of 2026-11-29). So no
@@ -8,12 +9,7 @@
  * evaluated, one per turn:
  *  - before the entry: the packages the entry's static graph imports;
  *  - before a file a dynamic import names: the packages that file's static graph imports
- *    and nothing evaluated yet. Every dynamic import of one of the bundle's own files is
- *    rewritten to ask the bundle's gate file first (`<stem>-warm.mjs`, written here).
- * Their order is each file's imported files first, then its own packages. That is the
- * order an import of the file takes them in what Bun writes: a file's imports of the
- * bundle's files come before its imports of packages, whatever order the source had
- * (pinned by tests/core/plugin-bundle-warm-random.test.ts, 'the import forms Bun writes').
+ *    and nothing evaluated yet (the import asks the bundle's gate first).
  *
  * Until 2026-12-17 every package any file imported was evaluated before the entry. A
  * plugin that imports Walnut's core carries most of src/ behind dynamic imports its start
@@ -35,265 +31,52 @@
  * file, the packages an import of that file would wait for. Left to the first use, a
  * chunk's packages hold the loop while someone waits on that use (on the dev-host fixture
  * a model SDK: about 0.2 s before the first model call). The background evaluates one
- * package after a pause in which no package was being evaluated, so the loop is free
- * between two and an import's packages always go first: a chunk imported before the
- * background came to it asks the gate as before. It stops for good when the plugin is
- * disposed, when a leader switch's stop began and when the server stopped while it waited
- * for its turn after a wake (core/background-turns.ts), and its pauses keep no process
- * alive. A package no file imports a binding of (`import"pkg";`: imported for what
- * evaluating it does, a polyfill, a loader of the environment) is not the background's to
- * evaluate: it comes before a file that reaches it once an import asks for that file, and
- * never for a chunk nothing imports, as before the background existed.
+ * package at a time, each after a pause in which no package was being evaluated and with
+ * the app quiet: no request of it in flight, none started or ended for APP_IDLE_MS
+ * (core/background-turns.ts). Its holds come in the seconds after a start, when the person
+ * may well be clicking (the dev-host fixture: 27 packages, the longest 0.18 s), and a
+ * request that arrives in one waits it out. It has no deadline: while the app is never
+ * quiet that long it evaluates nothing, and a chunk imported first asks the gate and gets
+ * its packages at once, as before the background existed. It stops for good when the
+ * plugin is disposed, when a leader switch's stop began (also when the switch is then
+ * undone: the rest are left to the imports until the next start) and when the server
+ * stopped while it waited for its turn after a wake, and its pauses keep no process alive.
  *
- * What the code of a plugin can notice: a dynamic import of a file starts after the
- * packages still to be evaluated before it, so of two imports nothing awaits
- * (`void import(a); void import(b)`) the one with none left can run first.
+ * A bundle in which some file imports a package only for its effect (`import"pkg";`: a
+ * polyfill, a loader of the environment) has a background only if every such package was
+ * asked for by the time the entry is imported (the entry's own are, before the entry).
+ * Another package may need what that one does, and a package evaluated without it can
+ * fail for good (an ES module's failed evaluation is kept): the background would take them
+ * in an order no import of the plugin's takes. So that bundle's packages come only before
+ * a file an import asks for, in the import's own order, and the one imported for its
+ * effect never for a chunk nothing imports.
  *
- * The imports are read and rewritten in the text Bun writes, not in a syntax tree (parsing
- * 30 MB on the loop is the hold this exists to avoid). So every mention of one of the
- * bundle's own files is counted: one that is neither a static import this reads nor a
- * dynamic import it gates (a Bun that writes them another way) makes the whole bundle
- * fall back to evaluating every package before the entry, as before, and says so.
+ * What the code of a plugin can notice:
+ *  - the packages before a file come in the order of its statements. Bun alone takes a
+ *    CommonJS package ahead of an ES module package the file names before it
+ *    (plugin-bundle-gate.ts): here a package that needs at load what an earlier-named
+ *    one does finds it done;
+ *  - a dynamic import of a file starts after the packages still to be evaluated before it,
+ *    so of two imports nothing awaits (`void import(a); void import(b)`) the one with none
+ *    left can run first;
+ *  - a package the background evaluates is evaluated before the plugin's code imported the
+ *    file that names it, after the entry's own. One that reads at load what the plugin's
+ *    code sets later sees it unset (so did every package before 2026-12-17: all of them
+ *    were evaluated before the entry);
+ *  - an import that needs a package waits in the one line. Behind a package of the
+ *    background whose top level is waiting (a read, a request: the loop is free), it waits
+ *    until that one ends, at most to its budget (WARM_BUDGET_MS), then goes on.
  */
 
-import fsp from 'node:fs/promises'
-import { isBuiltin } from 'node:module'
 import path from 'node:path'
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { sleepLedgerMonoNow } from '../../lib/sleep-ledger.js'
 import { createSubsystemLogger } from '../../logging/index.js'
-import { backgroundTurn, type ReleaseTurn } from '../background-turns.js'
+import { APP_IDLE_MS, appRequestQuietMs, backgroundTurn, type ReleaseTurn } from '../background-turns.js'
+import { GATE_SUFFIX, packagesBehind, type BundleGraph, type GateModule } from './plugin-bundle-gate.js'
 
 const log = createSubsystemLogger('plugin-loader')
-
-/**
- * Bun writes a bundle's static imports as statements at the start of a line, anywhere in
- * the file: `import x from "pkg";`, `import { a,\n b } from "pkg";`, `import"pkg";`, and
- * for a file of the bundle `import"./<stem>-<hash>.mjs";` (it writes no `export ... from`:
- * a re-export becomes an import and an export list). Found by a search for the line start
- * and a match there, not Bun.Transpiler.scanImports, which took 0.5 s on the loop for a
- * 19 MB file (a dev host). A miss only means that package is evaluated with the file that
- * imports it. The first group is the statement's bindings: none, an import for its effect.
- */
-const IMPORT_FROM = /import\s*([^;"'`]*?\bfrom\s*)?["']([^"'\n]+)["'];?[ \t]*\r?$/my
-
-export interface BundleFileImports {
-  /** The npm packages (bare specifiers, no builtins), in order, each once. */
-  packages: string[]
-  /** Those of them no statement of this file imports a binding of (`import"pkg";`). */
-  effectOnly: string[]
-  /** The files beside it (`./name`), by name: one per import statement. */
-  files: string[]
-}
-
-/** What `code` imports statically. */
-export function bundleFileImports(code: string): BundleFileImports {
-  /** Package -> a statement of this file imports a binding of it. */
-  const packages = new Map<string, boolean>()
-  const files: string[] = []
-  let at = code.startsWith('import') ? 0 : code.indexOf('\nimport') + 1
-  while (at > 0 || code.startsWith('import', at)) {
-    let spec: string | undefined
-    let bound = false
-    if (code.charCodeAt(at + 6) === 34) {
-      // `import"x";`: most of a split bundle's statements, read without a regex.
-      const end = code.indexOf('"', at + 7)
-      if (end > 0) spec = code.slice(at + 7, end)
-    } else {
-      IMPORT_FROM.lastIndex = at
-      const found = IMPORT_FROM.exec(code)
-      spec = found?.[2]
-      bound = found?.[1] !== undefined
-    }
-    if (spec?.startsWith('./')) files.push(spec.slice(2))
-    else if (spec && !spec.startsWith('.') && !spec.startsWith('/') && !spec.includes(':') && !spec.includes('\n') && !isBuiltin(spec)) packages.set(spec, bound || packages.get(spec) === true)
-    at = code.indexOf('\nimport', at) + 1
-    if (at === 0) break
-  }
-  return { packages: [...packages.keys()], effectOnly: [...packages].filter(([, bound]) => !bound).map(([name]) => name), files }
-}
-
-const GATE_SUFFIX = '-warm.mjs'
-const DYNAMIC_IMPORT = 'import("./'
-const CHUNK_END = '.mjs")'
-const IDENTIFIER_PART = /[\w$.]/
-/** A character of a chunk's key: a letter, a digit or `_`. */
-const isKeyCode = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || c === 95 || (c >= 97 && c <= 122)
-
-/**
- * `code` with every dynamic import of a file of the bundle `stem` asking the bundle's gate
- * first: Bun writes one as `import("./<stem>-<hash>.mjs")`. The import itself stays where
- * it was and runs whatever the gate does (a gate that cannot be loaded, a warm-up that
- * fails), so a chunk can always be loaded. `sites`: how many it gated. `mentions`: how
- * many times the code names a file of the bundle other than its entry (`<stem>-...`), in
- * any form. One pass over those names: each is looked at where it stands.
- */
-export function gateDynamicImports(code: string, stem: string): { code: string; sites: number; mentions: number } {
-  const name = `${stem}-`
-  const out: string[] = []
-  let from = 0
-  let sites = 0
-  let mentions = 0
-  for (let at = code.indexOf(name); at >= 0; at = code.indexOf(name, at + name.length)) {
-    mentions++
-    const start = at - DYNAMIC_IMPORT.length
-    if (start < 0 || !code.startsWith(DYNAMIC_IMPORT, start)) continue
-    let end = at + name.length
-    while (isKeyCode(code.charCodeAt(end))) end++
-    const key = code.slice(at + name.length, end)
-    // A chunk's name only (the gate's own key is `warm`), and not `x.import(...)`.
-    if (key === '' || key === 'warm' || !code.startsWith(CHUNK_END, end) || (start > 0 && IDENTIFIER_PART.test(code[start - 1]!))) continue
-    out.push(
-      code.slice(from, start),
-      `import("./${stem}${GATE_SUFFIX}").then((g) => g.before("${key}")).catch(() => {}).then(() => import("./${stem}-${key}.mjs"))`,
-    )
-    from = end + CHUNK_END.length
-    sites++
-  }
-  if (sites === 0) return { code, sites, mentions }
-  out.push(code.slice(from))
-  return { code: out.join(''), sites, mentions }
-}
-
-/** What the files of one bundle import statically. */
-export interface BundleGraph {
-  /** Every package a file of the bundle imports statically. */
-  names: string[]
-  /** The files: '' is the entry, a chunk `<stem>-<key>.mjs` is its `<key>`. */
-  keys: string[]
-  /** Per file, the packages it imports (indices into names), in order. */
-  uses: number[][]
-  /** Per file, the files it imports (indices into keys), in order. */
-  imports: number[][]
-  /**
-   * How many mentions of the bundle's own files are neither a static import read into
-   * `imports` nor a dynamic import that asks the gate. Not 0: an import may reach a file
-   * without its packages, so every package is evaluated before the entry.
-   */
-  unread: number
-  /**
-   * The packages no file imports a binding of (indices into names): evaluated only before
-   * a file an import asked for, never ahead of one.
-   */
-  effectOnly: number[]
-}
-
-/**
- * The packages the static graph of file `from` reaches (indices into names), in the order
- * importing the file evaluates them: each file's imported files first, then its own
- * packages. A dynamic import leads nowhere until it runs. `cleared` marks the files whose
- * packages were all evaluated already: they are not entered. Also the files walked.
- */
-export function packagesBehind(graph: BundleGraph, from: number, cleared?: Uint8Array): { packages: number[]; files: number[] } {
-  const packages: number[] = []
-  const files: number[] = []
-  if (from < 0 || from >= graph.keys.length || cleared?.[from]) return { packages, files }
-  const taken = new Uint8Array(graph.names.length)
-  // Per file: 0 not met, else one more than how many of its imports were entered.
-  const next = new Uint32Array(graph.keys.length)
-  const stack = [from]
-  next[from] = 1
-  while (stack.length > 0) {
-    const file = stack[stack.length - 1]!
-    const to = graph.imports[file]![next[file]!++ - 1]
-    if (to === undefined) {
-      stack.pop()
-      files.push(file)
-      for (const n of graph.uses[file]!) if (!taken[n]) { taken[n] = 1; packages.push(n) }
-    } else if (next[to] === 0 && !cleared?.[to]) {
-      next[to] = 1
-      stack.push(to)
-    }
-  }
-  return { packages, files }
-}
-
-/** The gate file's text: the bundle's graph, and its packages imported from beside the bundle, so each resolves as the bundle's own import of it does. */
-export function gateSource(graph: BundleGraph): string {
-  return [
-    '// Written by Walnut (src/core/plugins/plugin-bundle-warm.ts): when this bundle\'s npm packages are evaluated.',
-    `export const graph = JSON.parse(${JSON.stringify(JSON.stringify(graph))})`,
-    `export const packages = [\n${graph.names.map((name) => `  () => import(${JSON.stringify(name)}),`).join('\n')}\n]`,
-    'let ask',
-    'const done = new Set()',
-    'export function attach(fn) { ask = fn }',
-    '// What a dynamic import of the file `<stem>-<key>.mjs` waits for: nothing in a process that attached',
-    '// no warm-up, and nothing once the packages behind that file were evaluated.',
-    'export function before(key) {',
-    '  if (!ask || done.has(key)) return undefined',
-    '  return ask(key).then((noneLeft) => { if (noneLeft) done.add(key) })',
-    '}',
-    '',
-  ].join('\n')
-}
-
-/**
- * The warm-up of one bundle as it is built: `transform` is bundleEsm's (it reads each
- * output's static imports and gates its dynamic ones), `finish` writes the gate file once
- * every output went through it, and answers its path. Null: the gate could not be written.
- * The bundle then loads with no warm-up, each package evaluated with the file that imports
- * it (every gated import falls to the import it was, the gate's own failing first).
- */
-export function bundleWarmUp(outfile: string): { transform(code: string, file: string): string; finish(): Promise<string | null> } {
-  const stem = path.basename(outfile).replace(/\.m?js$/, '')
-  const graph: BundleGraph = { names: [], keys: [], uses: [], imports: [], unread: 0, effectOnly: [] }
-  const nameAt = new Map<string, number>()
-  const keyAt = new Map<string, number>()
-  /** The packages some file imports a binding of. */
-  const bound = new Set<number>()
-  const keyOf = (name: string): string | null => {
-    if (name === `${stem}.mjs`) return ''
-    return name.startsWith(`${stem}-`) && name.endsWith('.mjs') ? name.slice(stem.length + 1, -'.mjs'.length) : null
-  }
-  const fileAt = (key: string): number => {
-    let at = keyAt.get(key)
-    if (at === undefined) {
-      at = graph.keys.push(key) - 1
-      keyAt.set(key, at)
-      graph.uses.push([])
-      graph.imports.push([])
-    }
-    return at
-  }
-  const packageAt = (name: string): number => {
-    let at = nameAt.get(name)
-    if (at === undefined) { at = graph.names.push(name) - 1; nameAt.set(name, at) }
-    return at
-  }
-  fileAt('')
-  return {
-    transform(code, file) {
-      const key = keyOf(path.basename(file))
-      if (key === null) return code
-      const found = bundleFileImports(code)
-      const gated = gateDynamicImports(code, stem)
-      const at = fileAt(key)
-      const chunks = found.files.map(keyOf).filter((to): to is string => to !== null && to !== '')
-      const effectOnly = new Set(found.effectOnly)
-      graph.uses[at] = found.packages.map(packageAt)
-      for (const name of found.packages) if (!effectOnly.has(name)) bound.add(packageAt(name))
-      graph.imports[at] = [...new Set(chunks.map(fileAt))]
-      graph.unread += gated.mentions - chunks.length - gated.sites
-      return gated.code
-    },
-    async finish() {
-      graph.effectOnly = graph.names.map((_, n) => n).filter((n) => !bound.has(n))
-      const gate = outfile.replace(/\.m?js$/, '') + GATE_SUFFIX
-      try {
-        await fsp.writeFile(gate, gateSource(graph))
-        return gate
-      } catch (err) {
-        log.warn('plugin bundles: the gate file could not be written, so each package of this bundle is evaluated with the file that imports it', {
-          entry: path.basename(outfile), error: err instanceof Error ? err.message : String(err),
-        })
-        // What was written of it, if anything, is no gate.
-        await fsp.rm(gate, { force: true }).catch(() => undefined)
-        return null
-      }
-    },
-  }
-}
 
 /** A package whose evaluation took this long or longer is named in the warm-up's result and log line. */
 export const SLOW_PACKAGE_MS = 100
@@ -369,7 +152,12 @@ export interface WarmOptions {
   pause?: () => Promise<void>
 }
 
-/** A bundle whose gate this process attached. */
+/**
+ * A bundle whose gate this process attached: what its warm-ups know of it. The gate's `ask`
+ * holds it for as long as the runtime keeps the gate module, which is the life of the
+ * process (so one per load of a split bundle, as the module cache keeps the gate's own
+ * graph and every chunk that was imported): a chunk of an old load still asks its gate.
+ */
 interface OpenBundle {
   stem: string
   plugin: string
@@ -378,17 +166,10 @@ interface OpenBundle {
   graph: BundleGraph
   packages: Array<() => Promise<unknown>>
   keyAt: Map<string, number>
-  /** Per package: 1 when no file imports a binding of it (graph.effectOnly). */
-  effectOnly: Uint8Array
   /** Per file: 1 once every package its static graph reaches was evaluated (or threw): an import of it has nothing to wait for. */
   cleared: Uint8Array
-  /**
-   * Per file: 1 once a warm-up ahead of any import went through it (the background, or
-   * every package before the entry). The same as `cleared` until one of them left a
-   * package to the imports (`leftToImports`); from then on they mark only this.
-   */
-  passed: Uint8Array
-  leftToImports: boolean
+  /** The fallback of a bundle whose imports could not all be read: every package before the entry. */
+  everything: boolean
   yieldTurn: () => Promise<void>
   now: () => number
   budgetMs: number
@@ -396,6 +177,8 @@ interface OpenBundle {
   /** The background of this bundle, once started; `stopped`: it evaluates no further package. */
   rest?: Promise<void>
   stopped: boolean
+  /** How many of the background's pauses ended with the app in use (so with no package). */
+  appBusy: number
 }
 
 /**
@@ -485,12 +268,23 @@ export function bundleWarmUpMs(plugin: string): number {
   return wait ? wait.ms + (wait.waiting > 0 ? wait.now() - wait.since : 0) : 0
 }
 
+/** True while bundleWarmUpMs(plugin) is growing: an import of the plugin's waits on its packages, or its background evaluates one. */
+export function bundleWarmUpUnderWay(plugin: string): boolean {
+  return (waited.get(plugin)?.waiting ?? 0) > 0
+}
+
+/** The app asked nothing of the server for APP_IDLE_MS: no request of it in flight, none started or ended. */
+const appQuiet = (): boolean => appRequestQuietMs() >= APP_IDLE_MS
+
 /**
  * Before a package the background evaluates: a pause in which no package was being
- * evaluated (an import's packages go first, and the loop is free between two), then its
- * turn after a wake, taken only if nothing was asked for while it waited for that either.
- * Null: the background is over (the plugin was disposed, a leader switch's stop began, the
- * server stopped while it waited for its turn).
+ * evaluated (an import's packages go first, and the loop is free between two) and at whose
+ * end the app is quiet (a package holds the loop, and a request of the person's that meets
+ * the hold waits it out), then its turn after a wake, taken only if both still hold once
+ * it is granted. It waits for the quiet as long as it takes, a pause at a time: nobody
+ * waits for the background, and a chunk imported meanwhile gets its packages from its own
+ * import. Null: the background is over (the plugin was disposed, a leader switch's stop
+ * began, the server stopped while it waited for its turn).
  */
 async function backgroundGo(open: OpenBundle): Promise<ReleaseTurn | null> {
   for (;;) {
@@ -498,12 +292,14 @@ async function backgroundGo(open: OpenBundle): Promise<ReleaseTurn | null> {
     await open.pause()
     if (open.stopped || homeWritesStopped()) return null
     if (pending === 0 && moves === seen) {
+      if (!appQuiet()) { open.appBusy++; continue }
       const turn = backgroundTurn('plugin-packages')
       const release = typeof turn === 'function' ? turn : await turn
       if (!release || open.stopped || homeWritesStopped()) { release?.(); return null }
-      if (pending === 0 && moves === seen) return release
-      // An import asked for a package while this waited in a wake window: its turn goes back.
+      if (pending === 0 && moves === seen && appQuiet()) return release
+      // An import asked for a package, or the app a request, while this waited in a wake window: its turn goes back.
       release()
+      if (pending === 0 && moves === seen) open.appBusy++
     }
     // A package was evaluated meanwhile, or still is: another pause, once none is.
     await last
@@ -518,22 +314,17 @@ async function backgroundGo(open: OpenBundle): Promise<ReleaseTurn | null> {
  */
 async function warm(open: OpenBundle, key: string, background?: { evaluated: number }): Promise<WarmResult> {
   const file = open.keyAt.get(key)
-  // A bundle with imports this could not read: every package before the entry, as before the gate.
-  const everything = key === '' && open.graph.unread > 0
-  const behind = file === undefined ? { packages: [], files: [] }
-    : everything ? { packages: open.graph.names.map((_, n) => n), files: open.graph.keys.map((_, at) => at) }
-      : packagesBehind(open.graph, file, background ? open.passed : open.cleared)
-  // Ahead of any import, a package imported only for its effect is evaluated only when an import
-  // already asked for it (the entry's own, in the fallback): the rest stay for a file's import.
-  const ahead = background !== undefined || everything
-  const entrys = everything && file !== undefined ? new Set(packagesBehind(open.graph, file).packages) : undefined
-  const indices = !ahead ? behind.packages
-    : behind.packages.filter((n) => !open.effectOnly[n] || entrys?.has(n) || attempts.has(attemptKey(open, n)))
-  if (indices.length < behind.packages.length) open.leftToImports = true
-  const mark = (): void => {
-    const clear = !ahead || !open.leftToImports
-    for (const walked of behind.files) { open.passed[walked] = 1; if (clear) open.cleared[walked] = 1 }
+  // A bundle with imports this could not read: every package before the entry, as before the
+  // gate. The entry's own come first and in its import's order, the others as they were found.
+  const everything = key === '' && open.everything
+  const behind: { packages: number[]; files: number[] } = file === undefined ? { packages: [], files: [] } : packagesBehind(open.graph, file, open.cleared)
+  if (everything) {
+    const own = new Set(behind.packages)
+    behind.packages.push(...open.graph.names.map((_, n) => n).filter((n) => !own.has(n)))
+    behind.files = open.graph.keys.map((_, at) => at)
   }
+  const indices = behind.packages
+  const mark = (): void => { for (const walked of behind.files) open.cleared[walked] = 1 }
   if (indices.length === 0) {
     mark()
     return { packages: 0, failed: 0, skipped: 0 }
@@ -595,36 +386,38 @@ async function warm(open: OpenBundle, key: string, background?: { evaluated: num
   return { packages: indices.length, failed, skipped, ...(slow.length > 0 ? { slow } : {}) }
 }
 
-/** `<gate path>` -> the bundle whose gate this process attached, until its load ends without a background or its plugin is disposed. */
+/**
+ * `<gate path>` -> the bundle whose background may still run: from the moment its gate is
+ * attached until its load ends without a background or its plugin is disposed. (Not what
+ * keeps a bundle alive: its gate does, see OpenBundle.)
+ */
 const opened = new Map<string, OpenBundle>()
 
-interface GateModule {
-  graph: BundleGraph
-  packages: Array<() => Promise<unknown>>
-  /** `ask(key)` answers whether nothing is left to evaluate before that file, ever. */
-  attach(ask: (key: string) => Promise<boolean>): void
-}
+/** The packages some file of the bundle imports only for its effect and no warm-up asked for yet. */
+const effectsNotAskedFor = (open: OpenBundle): number[] => (open.graph.effectOnly ?? []).filter((n) => !attempts.has(attemptKey(open, n)))
 
 /**
  * Before a bundle's entry is imported: evaluate the packages the entry's static graph
  * imports, one per turn, so no turn evaluates them all; and from then on the packages
  * behind each dynamic import of one of the bundle's files, the same way, before that file
- * (`gate` is bundleWarmUp's file). Never throws: a bundle whose gate cannot be loaded
- * evaluates its packages with the files that import them.
+ * (`gate` is bundleWarmUp's file, plugin-bundle-gate.ts). Never throws: a bundle whose
+ * gate cannot be loaded evaluates its packages with the files that import them.
  */
 export async function warmBundlePackages(gate: string, options: WarmOptions = {}): Promise<WarmResult> {
   const stem = path.basename(gate).slice(0, -GATE_SUFFIX.length)
   let open: OpenBundle
   try {
     const module = await import(gate) as GateModule
-    const effectOnly = new Uint8Array(module.graph.names.length)
-    for (const n of module.graph.effectOnly ?? []) effectOnly[n] = 1
+    const keyAt = new Map(module.graph.keys.map((key, at) => [key, at]))
+    // Every package before the entry is no order any import takes: only for a bundle in which
+    // no package imported for its effect would come before the file that imports it.
+    const entrys = new Set(module.graph.unread > 0 ? packagesBehind(module.graph, keyAt.get('') ?? -1).packages : [])
     open = {
       stem, plugin: options.plugin ?? '', dir: path.dirname(path.resolve(gate)), graph: module.graph, packages: module.packages,
-      keyAt: new Map(module.graph.keys.map((key, at) => [key, at])), effectOnly,
-      cleared: new Uint8Array(module.graph.keys.length), passed: new Uint8Array(module.graph.keys.length), leftToImports: false,
+      keyAt, cleared: new Uint8Array(module.graph.keys.length),
+      everything: module.graph.unread > 0 && (module.graph.effectOnly ?? []).every((n) => entrys.has(n)),
       yieldTurn: options.yieldTurn ?? nextTurn, now: options.now ?? sleepLedgerMonoNow, budgetMs: options.budgetMs ?? WARM_BUDGET_MS,
-      pause: options.pause ?? pauseOfNewBundles, stopped: false,
+      pause: options.pause ?? pauseOfNewBundles, stopped: false, appBusy: 0,
     }
     module.attach((key) => warm(open, key).then((result) => result.skipped === 0, () => false))
     opened.set(path.resolve(gate), open)
@@ -632,8 +425,12 @@ export async function warmBundlePackages(gate: string, options: WarmOptions = {}
     log.debug('plugin bundles: packages not warmed', { entry: `${stem}.mjs`, error: err instanceof Error ? err.message : String(err) })
     return { packages: 0, failed: 0, skipped: 0 }
   }
-  if (open.graph.unread > 0) {
+  if (open.everything) {
     log.warn('plugin bundles: the bundle names its own files in a form the warm-up does not read, so every package is evaluated before the entry', {
+      entry: `${stem}.mjs`, unread: open.graph.unread, packages: open.graph.names.length,
+    })
+  } else if (open.graph.unread > 0) {
+    log.warn('plugin bundles: the bundle names its own files in a form the warm-up does not read and imports a package only for its effect, so a package may be evaluated with the file that imports it', {
       entry: `${stem}.mjs`, unread: open.graph.unread, packages: open.graph.names.length,
     })
   }
@@ -650,6 +447,15 @@ export function warmBundleRest(gate: string): Promise<void> {
   const open = opened.get(path.resolve(gate))
   if (!open) return Promise.resolve()
   open.rest ??= (async () => {
+    // The background's order is no import's: with a package imported for what evaluating it
+    // does still to come, one that needs it would be evaluated without it.
+    const effects = effectsNotAskedFor(open)
+    if (effects.length > 0) {
+      log.info('plugin bundles: a file imports a package only for its effect, so this bundle\'s packages are evaluated only before a file an import asks for', {
+        entry: `${open.stem}.mjs`, effectOnly: effects.slice(0, 5).map((n) => open.graph.names[n]), of: open.graph.names.length,
+      })
+      return
+    }
     const tally = { evaluated: 0 }
     const from = open.now()
     const over = (): boolean => open.stopped || homeWritesStopped()
@@ -664,7 +470,8 @@ export function warmBundleRest(gate: string): Promise<void> {
     }
     if (tally.evaluated === 0) return
     log.info('plugin bundles: the packages no import had asked for yet were evaluated in the background', {
-      entry: `${open.stem}.mjs`, packages: tally.evaluated, of: open.graph.names.length, ms: Math.round(open.now() - from), ...(over() ? { stopped: true } : {}),
+      entry: `${open.stem}.mjs`, packages: tally.evaluated, of: open.graph.names.length, ms: Math.round(open.now() - from),
+      ...(open.appBusy > 0 ? { pausesWithTheAppInUse: open.appBusy } : {}), ...(over() ? { stopped: true } : {}),
     })
   })().catch(() => undefined)
   return open.rest
@@ -672,8 +479,8 @@ export function warmBundleRest(gate: string): Promise<void> {
 
 /**
  * The bundle's load is over with nothing more to warm ahead (it failed, or it is one file),
- * or its plugin is disposed: its background evaluates no further package, and this module
- * keeps nothing of it (a chunk still imported asks the gate as before).
+ * or its plugin is disposed: its background evaluates no further package. A chunk still
+ * imported asks the gate as before, so the gate keeps what a warm-up needs (OpenBundle).
  */
 export function stopBundleWarm(gate: string): void {
   const open = opened.get(path.resolve(gate))
@@ -695,7 +502,7 @@ export function resetBundleWarmForTesting(options: { pause?: () => Promise<void>
   pauseOfNewBundles = options.pause ?? backgroundGap
 }
 
-/** Tests: the gates of the bundles this module still keeps. */
+/** Tests: the gates of the bundles whose background may still run. */
 export function openBundlesForTesting(): string[] {
   return [...opened.keys()]
 }
