@@ -18,7 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
-import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, NUMBER_CHECKED_OPS, HELD_NOTE, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
+import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, FACT_CHECKED_OPS, HELD_NOTE, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import { SHELLS, ROOT, removeReadbackRoot, session, feedback, heldIsHidden, settles } from './readback-session.js'
 import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX, HELD_REPLY_MIN_BYTES, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE } from '../../src/lib/readback-kinds.js'
 import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat, sentBackForReadback, sentBackReply } from '../../src/lib/hidden-from-chat.js'
@@ -1456,26 +1456,26 @@ describe('readback check: tools and Walnut ops', () => {
     const hooks = readbackGuardHooks({})!
     const matcher = new RegExp(`^(${(hooks.PreToolUse as Array<{ matcher: string }>)[0].matcher})$`)
     expect(REPORT_OPS).toEqual(Object.keys(USER_TEXT_OPS).sort())
-    // An op whose numbers the server checks at their source (numbersChecked) leaves them to that
-    // check, and only them: a new one is reviewed here. thread_compact: the route checks the combined
-    // words against the thread's replies (thread-compact-facts.ts compactWordsMiss).
-    expect(NUMBER_CHECKED_OPS).toEqual(['thread_compact'])
-    for (const op of NUMBER_CHECKED_OPS) {
-      // 2026-12-17: a combined reply with the numbers the note quoted from the replies was refused.
+    // An op whose causes and numbers the server checks at their source (factsChecked) leaves them to
+    // that check, and only them: a new one is reviewed here. thread_compact: the route checks the
+    // combined words against the thread's replies (thread-compact-facts.ts compactWordsMiss,
+    // thread-compact-causes.ts causesNoReplyGave).
+    expect(FACT_CHECKED_OPS).toEqual(['thread_compact'])
+    for (const op of FACT_CHECKED_OPS) {
+      // 2026-12-17: a combined reply with the numbers the note quoted from the replies was refused;
+      // 2026-12-18: causes the replies gave were held, and a date ("due to arrive") was read as one.
       const s = session()
       s.bash('git push origin x')
-      expect(s.pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'The drip kit cost 64 dollars and came on 9 May; it is laid out.' }), op).toBeUndefined()
-      // Every other claim is still held: a done word with a write not read back, a cause.
+      for (const text of [
+        'The drip kit cost 64 dollars and came on 9 May; it is laid out.',
+        'The pump stopped because its filter was clogged with leaves, and I cleaned the filter.',
+        'The new hose is due to arrive on 9 May.',
+        'The rose wilted for two reasons: dry soil and aphids.',
+      ]) expect(s.pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text }), text).toBeUndefined()
+      // A done word with a write not read back is still held.
       expect(s.pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'It is pushed and merged.' })?.permissionDecision, op).toBe('deny')
-      const cause = session().pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'The pump stopped because the fuse blew.' })
-      expect(cause?.permissionDecision, op).toBe('deny')
-      // 2026-12-17: a cause the thread's own replies gave goes on with one line naming them (Walnut takes
-      // the line off his card: thread-compact-run.ts withoutThreadSourceLine); the refusal says which line.
-      expect(cause?.permissionDecisionReason).toContain('Source: this thread\'s replies; not checked by me')
-      const named = session()
-      expect(named.pre(`mcp__walnut__${op}`, { thread: 'th-0000000c0d01', keep: 'combined', text: 'The pump stopped because the fuse blew; a new fuse is in.\n\nSource: this thread\'s replies; not checked by me.' }), op).toBeUndefined()
     }
-    // Any other op: that line names no task it heard from, and the cause is still held.
+    // Any other op: a cause is still held, and a line naming a thread's replies names no task it heard from.
     expect(session().pre('mcp__walnut__task_send', { text: 'The pump stopped because the fuse blew.\n\nSource: this thread\'s replies; not checked by me.' })?.permissionDecision).toBe('deny')
     for (const op of REPORT_OPS) {
       expect(matcher.test(`mcp__walnut__${op}`), op).toBe(true)

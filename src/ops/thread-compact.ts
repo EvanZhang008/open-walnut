@@ -24,7 +24,7 @@ function missWords(m: Miss | undefined): string {
   switch (m?.why) {
     case 'lost': return `your text leaves out ${facts || 'a number, path or link'} of the newest reply; nothing was written. Call it again with ${facts ? 'them' : 'it'} in your text`
     case 'made': return `your text names ${facts || 'a number, path or link'} that no reply on the thread gave; nothing was written. Call it again with only what the replies say (no ids or source lines of your own)`
-    case 'cause': return `your text gives a cause no reply on the thread gave (${facts}), under the line that says the replies gave it; nothing was written. Call it again with each cause as a reply said it, or without it`
+    case 'cause': return `your text gives a cause no reply on the thread gave (${facts}); nothing was written. Call it again with each cause as a reply gave it, or without it`
     case 'long': return 'your text is too long; nothing was written. Call it again shorter'
     default: return 'your text is empty; nothing was written'
   }

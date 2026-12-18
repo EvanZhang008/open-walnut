@@ -61,7 +61,7 @@ import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
   NUMBER_SOURCE_ID, NUMBER_SOURCE_READER, NUMBER_SOURCE_READER_SAYS, NUMBER_SOURCE_PLACE, NUMBER_SOURCE_ALL, NUMBER_SOURCE_OPENS, NUMBER_SOURCE_ASK,
   NOTICE_NUMBER_KEYS_MAX, NOTICE_CLAIM_NUMBERS_MAX, NOTICE_CLAIM_READS_MAX, NOTICE_BARE_NUMBERS_MAX,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, THREAD_SOURCE_LINE, THREAD_SOURCE_LINE_ASK, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD_STATE, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_HIS_WORDS, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_PUTS_READ, DECISION_DECIDES_READ, CHECKED_LINE, NOT_CHECKED_LINE, NOTHING_TO_CHECK, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, PLACES_A_TURN_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD_STATE, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_HIS_WORDS, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_PUTS_READ, DECISION_DECIDES_READ, CHECKED_LINE, NOT_CHECKED_LINE, NOTHING_TO_CHECK, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, PLACES_A_TURN_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 import { CANT_READ, CANT_READ_NOT, CANT_READ_FAILED, CANT_READ_ASK, CANT_READ_SENTENCE_END, OUTSIDE_READ_TOOLS, OUTSIDE_READ_COMMAND } from '../lib/readback-cant-read.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
@@ -91,8 +91,8 @@ export const QUIET_NOTE = `${HELD_HEAD}. `
 
 /** The Walnut ops whose words reach someone: the refusal site and no source read. */
 export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).sort()
-/** Of them, the ops whose numbers the server checks at their source itself (`numbersChecked`): their numbers are left to that check. */
-export const NUMBER_CHECKED_OPS: readonly string[] = REPORT_OPS.filter((op) => USER_TEXT_OPS[op]!.numbersChecked)
+/** Of them, the ops whose causes and numbers the server checks at their source itself (`factsChecked`): both are left to that check. */
+export const FACT_CHECKED_OPS: readonly string[] = REPORT_OPS.filter((op) => USER_TEXT_OPS[op]!.factsChecked)
 
 /** The prefixes every pattern repeats, kept once as awk strings: the program rides an older daemon's one argv string. */
 const PARTS: Array<[string, string]> = ([['GIT', GIT], ['AWS', AWS], ['PROG', PROG], ['W', W], ['E', E]] as Array<[string, string]>)
@@ -745,8 +745,8 @@ function cantread(t,   o, a, b, m, x, q, y, nx, z, li) {
 function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl, slc, sln, cr) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
   low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
-  # (An op written from the thread's own replies, NC, takes a source line naming them: THREAD_SOURCE_LINE.)
-  w = ""; un = low ~ ${re(UNREAD_MARK)}; sl = srcline(low); if (NC && low ~ THSRCRE) sl = sl "cn"; slc = index(sl, "c") > 0; sln = index(sl, "n") > 0
+  # (An op whose causes and numbers the server checks against their source, NC, leaves both to that check.)
+  w = ""; un = low ~ ${re(UNREAD_MARK)}; sl = srcline(low); if (NC) sl = sl "cn"; slc = index(sl, "c") > 0; sln = index(sl, "n") > 0
   if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
   else if (match(low, ${re(DONE_ZH)})) w = substr(low, RSTART, RLENGTH)
   dn = w != ""
@@ -835,7 +835,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     if (i || HC[site] >= HOLDMAX) { if (site == "s" || RH[site] || !i) { print "g\t" site >> F; HS[site] = 1 } }
     else {
       HC[site]++; print "h\t" site "\t" NOW "\t" HC[site] "\t" RH[site] "\t0\t" HW[site] >> F
-      if (site == "p") return "Walnut readback: " who " still gives a cause (\"" m "\"), and nothing was read at the source since it was refused. Read the source now (log, code, the service's own state) and " again ", or call it again without the cause, or saying only that the cause is not known yet; or, " (NC ? THSRCASK : SRCLINEASK) ". Refused " HC[site] " of " HOLDMAX "."
+      if (site == "p") return "Walnut readback: " who " still gives a cause (\"" m "\"), and nothing was read at the source since it was refused. Read the source now (log, code, the service's own state) and " again ", or call it again without the cause, or saying only that the cause is not known yet; or, " SRCLINEASK ". Refused " HC[site] " of " HOLDMAX "."
       return "Walnut readback: the words \"" HW[site] "\" of an earlier reply read as a cause nothing backs. That reply is not shown to " (PA || !PK ? "the person" : "whoever reads this") ", who reads only the reply you write next. " (RH[site] ? "This reply is not that one written again: write your reply again, whole, from what you read since" : "Nothing was read at the source since. Read it now (log, code, the service's own state) and write your reply again, whole, from what you read; or write it again, whole, without that cause, saying it was not checked and the cause is not known yet; or, " SRCLINEASK) ". A thread line or a note about something else is no answer. Held " HC[site] " of " HOLDMAX "."
     }
   }
@@ -845,10 +845,9 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
       # (In a notice's turn the hold itself is the once per turn: a number the notice did not carry is still asked once.)
       if (b) { print "c\t" site >> F; CT[site] = 1 }
       HC[site] = 1; HW[site] = m; print "h\t" site "\t" NOW "\t1\t0\t0\t" m >> F
-      return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? (PA ? "since the person's last message" : "since the message that started this turn") : "for " int(READSECS / 60) " min") ". " (PA || !PK ? "The person reads" : "Whoever reads it takes") " it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read; or write it again without that cause, saying the cause is not known yet and who looks into it" : again ", or call it again without the cause, or saying only that the cause is not known yet") "; or, " (NC ? THSRCASK : SRCLINEASK) ". It is sent back until one of them, at most " HOLDMAX " times."
+      return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? (PA ? "since the person's last message" : "since the message that started this turn") : "for " int(READSECS / 60) " min") ". " (PA || !PK ? "The person reads" : "Whoever reads it takes") " it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read; or write it again without that cause, saying the cause is not known yet and who looks into it" : again ", or call it again without the cause, or saying only that the cause is not known yet") "; or, " SRCLINEASK ". It is sent back until one of them, at most " HOLDMAX " times."
     }
     # (A number whose source one sentence names is passed on, not told from memory: lib/readback-kinds.ts NUMBER_SOURCE_WHO.)
-    # (An op whose numbers the server checks against their source, NUMCHECKED, leaves them to that check.)
     else if (!NC && match((x = sln ? "" : unsourced(low)), NUMRE)) why = "gives a number (\"" numtext(x, RSTART, RLENGTH) "\")"
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
     if (why != "") {
@@ -990,7 +989,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     if (tn == "Bash") { ti = dec(rawval(ti, "command")); if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); DQ = decop(ti); gsub(HISWORDS, " ", ti) }
     else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; DQ = decop(ti); gsub(HISWORDS, " ", ti); ti = dec(cut(ti, Q, Q, 1)) }
     else exit 0
-    NC = op ~ NUMCHECKED
+    NC = op ~ FACTCHECKED
     r = claim("p", ti, "Your " op " message", "then call " op " again with what you read")
     if (r != "") printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\"}}\n", jesc(r)
     exit 0
@@ -1094,8 +1093,6 @@ ${PATTERNS}
   HEARDRE = ${str(`(${SOURCE_LINE_HEARD.join("|")})="[^"]+"`)}
   KINDRE = ${str(`kind="(${SOURCE_LINE_KINDS.join("|")})"`)}
   SRCLINEASK = ${str(SOURCE_LINE_ASK)}
-  THSRCRE = ${str(THREAD_SOURCE_LINE)}
-  THSRCASK = ${str(THREAD_SOURCE_LINE_ASK)}
   SRCIDSMAX = ${SOURCE_LINE_IDS_MAX}
   DECCARDRE = ${str(DECISION_CARD_STATE)}
   DECHISRE = ${str(DECISION_HIS_WORDS)}
@@ -1146,7 +1143,7 @@ ${PATTERNS}
   WACT = ${str(`^(${Object.entries(WALNUT_READ_ACTIONS).map(([op, acts]) => `${op} (${acts.join('|')})`).join('|')})$`)}
   NOSRCTOOL = ${str(names(NOT_A_SOURCE_TOOLS))}
   REPORTOP = "^(" OPS ")$"
-  NUMCHECKED = ${str(NUMBER_CHECKED_OPS.length ? names(NUMBER_CHECKED_OPS) : '^$')}
+  FACTCHECKED = ${str(FACT_CHECKED_OPS.length ? names(FACT_CHECKED_OPS) : '^$')}
   REPORTCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +(" OPS ")( |$)"
   HISWORDS = ${str(`"(${HIS_WORDS_KEYS.join('|')})"[ \t]*:[ \t]*"([^"\\\\]|\\\\.)*"`)}
 }
