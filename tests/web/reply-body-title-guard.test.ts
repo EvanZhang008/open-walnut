@@ -1,6 +1,7 @@
 /**
  * A card's reply body never says the card's title again (web/src/components/org/thread-tldr.ts
- * bodyWithoutTitle, on tldrSaid's whole-word title rule, the one the head's line keeps). 2026-12-18,
+ * bodyWithoutTitle: a block is left out only when its words ARE the title's, stricter than the head
+ * line's tldrSaid, review r1: that rule cut real answers to a question title). 2026-12-18,
  * QA on the user's data: three threads a task opened (answered, pending, closed) drew their title in
  * the head and then again as the first paragraph of the reply, the opener having started with it.
  * The user's rule: the title is never shown twice on a card; nothing is read twice.
@@ -15,7 +16,8 @@
  *
  * Fails when the rule draws the title again (a first paragraph that is the title, a heading equal to
  * it, one reworded only in case and punctuation, a bold first line), when it takes out a body that
- * only names the title in a longer sentence, a list, a quote or code, when a body that was only the
+ * only names the title in a longer sentence, a list, a quote or code, an answer that rewords a question
+ * title, a paragraph that goes on past a cut title, or a soft-wrapped first line, when a body that was only the
  * title leaves anything to draw; and when a surface draws its body without the rule (the wiring
  * below). Invented garden data.
  */
@@ -96,6 +98,26 @@ describe('the rule: a reply body never says its title again', () => {
   })
   it('a title cut short says the words before its cut', () => {
     expect(bodyWithoutTitle(`Mulch the rose beds\n\n${REST}`, 'Mulch the rose beds befo…')).toBe(REST)
+    expect(bodyWithoutTitle(`Mulch the rose beds before\n\n${REST}`, 'Mulch the rose beds befo…')).toBe(REST)
+  })
+  // Review r1 of 2026-12-18: the head line's looser rule (a reworded question, a cut title's prefix, a
+  // soft-wrapped first line) cut real answers. Each keeps every word under its own title.
+  const QUESTION = 'Should we move the tomatoes to the south bed?'
+  const CUT = 'Order compost for the raised bed…'
+  const MORE: { kind: string; title: string; body: string }[] = [
+    { kind: 'a No answer that rewords a question title', title: QUESTION, body: 'No, do not move the tomatoes to the south bed.\n\nThe north bed gets more sun.' },
+    { kind: 'a Yes answer that rewords a question title', title: QUESTION, body: 'Yes, move the tomatoes to the south bed this week.' },
+    { kind: 'a paragraph that goes on past a cut title', title: CUT, body: 'Order compost for the raised bed before Friday and cancel the mulch delivery.' },
+    { kind: 'a first line soft-wrapped into a longer sentence', title: 'Order compost for the raised bed', body: 'Order compost for the raised bed\nbecause the soil is thin.' },
+  ]
+  for (const c of MORE) {
+    it(`${c.kind}: kept whole`, () => {
+      expect(bodyWithoutTitle(c.body, c.title)).toBe(c.body)
+    })
+  }
+  it('the question title itself, and the cut title itself, are still left out', () => {
+    expect(bodyWithoutTitle(`${QUESTION}\n\nThe north bed gets more sun.`, QUESTION)).toBe('The north bed gets more sun.')
+    expect(bodyWithoutTitle('Order compost for the raised bed\n\nTwo bags by Friday.', CUT)).toBe('Two bags by Friday.')
   })
 })
 

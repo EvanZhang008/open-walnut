@@ -116,9 +116,14 @@ const FILLER_AROUND = 2;
 function titleHeld(tldr: readonly string[], named: readonly string[], cut: boolean): boolean {
   if (weight(named) < HELD_WORDS) return false;
   if (cut && runAt(tldr, named) === 0) return true;
-  const at = runAt(tldr, named);
+  return fillerAround(tldr, named);
+}
+
+/** `named` stands inside `x` with at most FILLER_AROUND filler words around it, and nothing else. */
+function fillerAround(x: readonly string[], named: readonly string[]): boolean {
+  const at = runAt(x, named);
   if (at < 0) return false;
-  const around = [...tldr.slice(0, at), ...tldr.slice(at + named.length)];
+  const around = [...x.slice(0, at), ...x.slice(at + named.length)];
   return around.length <= FILLER_AROUND && around.every((w) => FILLER.has(w));
 }
 
@@ -149,12 +154,43 @@ const HEADING = /^\s{0,3}#{1,6}(\s|$)/;
 const NOT_PROSE = /^(\s{0,3}([-*+]\s|\d+[.)]\s|>|\||<)|\s{4,}|\t)/;
 
 /**
- * A reply's body as a card draws it under its title: each paragraph or heading that says the title
- * (tldrSaid's whole-word title rule, the one the head's line keeps) left out, and so is the body's lone
- * first line when it says it (a bold line over its words). The rest is the text as it was; a body that
- * was only its title is ''. Code, lists and quotes stay whole, and a longer sentence that only names
- * the title keeps it. 2026-12-18 (QA, three task-opened cards): the opener's first paragraph was the
- * title, drawn a second time in the reply. Guard: tests/web/reply-body-title-guard.test.ts. Pure.
+ * A block of a reply's body IS the title, stricter than tldrSaid (the head line's rule, which also
+ * reads a reworded question and a text the title only starts as its own): its words are the title's
+ * words (sameWords: case, punctuation and Markdown marks aside), or the title with at most a few filler
+ * words around it ("So, mulch the beds?"). A title cut short (an ellipsis) is its whole words before
+ * the cut, the last one maybe cut in half; a block that goes on past the cut says more than the head
+ * drew and stays. An answer that rewords the question ("No, do not move the tomatoes") always stays.
+ */
+function blockIsTitle(block: string, title: string): boolean {
+  const x = wordsIn(block);
+  const cut = ELLIPSIS.test(title);
+  const named = wordsIn(title.replace(ELLIPSIS, ''));
+  if (!x.length || !named.length) return false;
+  if (same(x, named)) return true;
+  if (!cut) return weight(named) >= HELD_WORDS && fillerAround(x, named);
+  const whole = named.slice(0, -1), half = named[named.length - 1]!;
+  if (weight(whole) >= HELD_WORDS && same(x, whole)) return true;
+  return x.length === named.length && same(x.slice(0, -1), whole) && x[x.length - 1]!.startsWith(half);
+}
+
+/**
+ * A first line that is a line of its own (the renderer draws a newline as a break): a whole bold line,
+ * or one that ends its sentence. A line that runs on into the next is part of a longer sentence.
+ */
+const lineOfItsOwn = (line: string): boolean => {
+  const t = line.trim();
+  return /^(\*\*|__)[^*_]+(\*\*|__)$/.test(t) || /[.!?\u3002\uff01\uff1f]$/u.test(t.replace(/(\*\*|__|`)+$/, ''));
+};
+
+/**
+ * A reply's body as a card draws it under its title: each paragraph or heading that IS the title
+ * (blockIsTitle) left out, and so is the body's first line when it is the title and a line of its own
+ * (a bold line, or a sentence, over its words). The rest is the text as it was; a body that was only
+ * its title is ''. Code, lists and quotes stay whole; a longer sentence, a reworded answer to a question
+ * title, a paragraph that goes on past a cut title and a soft-wrapped first line keep every word.
+ * 2026-12-18 (QA, three task-opened cards): the opener's first paragraph was the title, drawn a second
+ * time in the reply; review r1: the head's looser rule cut real answers. Guard:
+ * tests/web/reply-body-title-guard.test.ts. Pure.
  */
 export function bodyWithoutTitle(text: string, title: string | null | undefined): string {
   if (!text) return '';
@@ -174,15 +210,15 @@ export function bodyWithoutTitle(text: string, title: string | null | undefined)
       i = j + 1; first = false; continue;
     }
     if (HEADING.test(line)) {
-      if (tldrSaid(line, title)) changed = true; else out.push(line);
+      if (blockIsTitle(line, title)) changed = true; else out.push(line);
       i++; first = false; continue;
     }
     let j = i + 1;
     while (j < lines.length && lines[j]!.trim() && !HEADING.test(lines[j]!) && !FENCE.test(lines[j]!)) j++;
     const block = lines.slice(i, j);
     if (NOT_PROSE.test(line)) out.push(...block);
-    else if (tldrSaid(block.join('\n'), title)) changed = true;
-    else if (first && block.length > 1 && tldrSaid(line, title)) { out.push(...block.slice(1)); changed = true; }
+    else if (blockIsTitle(block.join('\n'), title)) changed = true;
+    else if (first && block.length > 1 && lineOfItsOwn(line) && blockIsTitle(line, title)) { out.push(...block.slice(1)); changed = true; }
     else out.push(...block);
     i = j; first = false;
   }
