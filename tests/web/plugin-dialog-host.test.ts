@@ -11,10 +11,12 @@ vi.mock('@/api/ws', () => ({ wsClient: { onEvent: (_name: string, callback: (dat
 } } }))
 const routeNavigate = vi.fn()
 const navigator = { createHref: () => '/', go: vi.fn(), push: routeNavigate, replace: routeNavigate }
+// The layers' one walk (its own tests: filter-bar-fixes.test.ts). Here: what the dialog asks of it.
+const moveOverlayFocus = vi.hoisted(() => vi.fn<(root: HTMLElement, back: boolean) => Element | null>())
 vi.mock('@/hooks/useOverlayLayer', () => ({
   useOverlayLayer: () => {},
   registerModalOrder: () => () => {},
-  overlayTabStops: (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('button,input')).filter(el => !(el as HTMLButtonElement).disabled),
+  moveOverlayFocus,
 }))
 vi.mock('@/utils/log', () => ({ log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }))
 import { PluginDialogHost } from '../../web/src/plugins/PluginDialogHost'
@@ -150,18 +152,32 @@ describe('plugin dialog host boundaries', () => {
     } finally { opener.remove() }
   })
 
-  it('cycles Tab inside the dialog while leaving child body-portal Tab untouched', async () => {
+  it('hands Tab and Shift+Tab to the one walk on the dialog, takes the focus itself when no stop can, and leaves a child body-portal Tab untouched', async () => {
     await act(async () => { slot(); openPluginDialog('sample', 'record') })
     const dialog = document.querySelector<HTMLElement>('[data-testid="plugin-dialog"]')!
     const first = dialog.querySelector<HTMLElement>('button')!
+    const press = async (from: HTMLElement, shiftKey: boolean) => {
+      const tab = new window.Event('keydown', { bubbles: true, cancelable: true }); Object.assign(tab, { key: 'Tab', shiftKey })
+      await act(async () => { from.dispatchEvent(tab) })
+      return tab
+    }
+    moveOverlayFocus.mockReset()
+    moveOverlayFocus.mockImplementation(() => first)
     first.focus()
-    const tab = new window.Event('keydown', { bubbles: true, cancelable: true }); Object.assign(tab, { key: 'Tab' })
-    await act(async () => { first.dispatchEvent(tab) })
-    expect(tab.defaultPrevented).toBe(true); expect(document.activeElement).toBe(first)
+    expect((await press(first, false)).defaultPrevented).toBe(true)
+    expect(moveOverlayFocus).toHaveBeenLastCalledWith(dialog, false)
+    expect((await press(first, true)).defaultPrevented).toBe(true)
+    expect(moveOverlayFocus).toHaveBeenLastCalledWith(dialog, true)
+    expect(document.activeElement).toBe(first)
+    // No stop of the dialog can take the focus: the dialog itself does, so Tab never leaves it.
+    moveOverlayFocus.mockImplementation(() => null)
+    expect((await press(first, false)).defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(dialog)
+    const calls = moveOverlayFocus.mock.calls.length
     const portal = document.createElement('input'); document.body.append(portal); portal.focus()
-    const outside = new window.Event('keydown', { bubbles: true, cancelable: true }); Object.assign(outside, { key: 'Tab' })
-    await act(async () => { portal.dispatchEvent(outside) })
+    const outside = await press(portal, false)
     expect(outside.defaultPrevented).toBe(false); expect(document.activeElement).toBe(portal)
+    expect(moveOverlayFocus.mock.calls.length).toBe(calls)
     portal.remove()
   })
 

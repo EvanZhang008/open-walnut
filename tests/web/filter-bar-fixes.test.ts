@@ -110,6 +110,76 @@ describe('Tab stays inside the topmost overlay (F09)', () => {
     expect(doc.activeElement?.name).toBe('All');
   });
 
+  // 2026-12-18: a row's action keys hidden by `visibility` until the row holds the focus keep their
+  // box, so they are stops, and focus() on one does nothing: the walk stayed before it for good.
+  it('passes over a stop that cannot take the focus, forward and back, and round the ends', () => {
+    g.document = doc;
+    const hidden = (name: string) => { const e = el(name); e.focus = () => {}; return e; };
+    const stops = [el('subject'), hidden('Pin'), hidden('Archive'), el('next subject'), hidden('last key')];
+    const root = { querySelectorAll: () => stops };
+    off = registerOverlayLayer({ current: { open: true, onClose: () => {}, refs: [{ current: root as unknown as HTMLElement }] } });
+    stops[0].focus();
+    expect(tab().prevented).toBe(true);
+    expect(doc.activeElement?.name).toBe('next subject');
+    tab(); // the last stop cannot take it either: round the end to the first
+    expect(doc.activeElement?.name).toBe('subject');
+    tab(true); // back round the start, over the hidden last key
+    expect(doc.activeElement?.name).toBe('next subject');
+    tab(true); // back over the two hidden keys
+    expect(doc.activeElement?.name).toBe('subject');
+  });
+
+  it('from outside the list, Shift+Tab takes the last stop that can take the focus, Tab the first', () => {
+    g.document = doc;
+    const hidden = (name: string) => { const e = el(name); e.focus = () => {}; return e; };
+    const stops = [hidden('first key'), el('subject'), el('next subject'), hidden('last key')];
+    const root = { querySelectorAll: () => stops };
+    off = registerOverlayLayer({ current: { open: true, onClose: () => {}, refs: [{ current: root as unknown as HTMLElement }] } });
+    const trigger = el('Display button');
+    doc.activeElement = trigger;
+    tab(true);
+    expect(doc.activeElement?.name).toBe('next subject');
+    doc.activeElement = trigger;
+    tab();
+    expect(doc.activeElement?.name).toBe('subject');
+  });
+
+  it('stays on the one stop that can take the focus, both ways', () => {
+    g.document = doc;
+    const hidden = (name: string) => { const e = el(name); e.focus = () => {}; return e; };
+    const stops = [hidden('Pin'), el('subject'), hidden('Archive')];
+    const root = { querySelectorAll: () => stops };
+    off = registerOverlayLayer({ current: { open: true, onClose: () => {}, refs: [{ current: root as unknown as HTMLElement }] } });
+    stops[1].focus();
+    expect(tab().prevented).toBe(true);
+    expect(doc.activeElement?.name).toBe('subject');
+    expect(tab(true).prevented).toBe(true);
+    expect(doc.activeElement?.name).toBe('subject');
+  });
+
+  it('keeps Tab in the layer and the focus where it is when no stop can take it', () => {
+    g.document = doc;
+    const dead = el('hidden key'); dead.focus = () => {};
+    const root = { querySelectorAll: () => [dead] };
+    off = registerOverlayLayer({ current: { open: true, onClose: () => {}, refs: [{ current: root as unknown as HTMLElement }] } });
+    const trigger = el('Display button');
+    doc.activeElement = trigger;
+    expect(tab().prevented).toBe(true);
+    expect(doc.activeElement).toBe(trigger);
+  });
+
+  it('takes a stop whose own focus handler hands the focus on as taken', () => {
+    g.document = doc;
+    const field = el('field');
+    const proxy = el('proxy'); proxy.focus = () => { doc.activeElement = field; };
+    const stops = [el('first'), proxy, el('never reached')];
+    const root = { querySelectorAll: () => stops };
+    off = registerOverlayLayer({ current: { open: true, onClose: () => {}, refs: [{ current: root as unknown as HTMLElement }] } });
+    stops[0].focus();
+    tab();
+    expect(doc.activeElement?.name).toBe('field');
+  });
+
   it('leaves Tab alone with no layer open, or when the layer opts out', () => {
     g.document = doc;
     expect(tab().prevented).toBe(false);

@@ -123,12 +123,46 @@ function armSwallow(): void {
 const FOCUSABLE = 'button, input, textarea, select, a[href], [tabindex]';
 
 /** Tab stops inside a popover, in DOM order (visible, enabled, tabIndex >= 0). */
-export function overlayTabStops(root: HTMLElement): HTMLElement[] {
+function overlayTabStops(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => {
     if (el.tabIndex < 0 || (el as HTMLButtonElement).disabled) return false;
     if (el.closest('[hidden], [inert]')) return false;
     return el.getClientRects().length > 0;
   });
+}
+
+/**
+ * Moves the focus to the next of `stops` (the one before, with `back`), round the ends, and returns
+ * the element that holds the focus then; null when none of them can take it. A stop that cannot
+ * take the focus is passed over: a key hidden by `visibility` (a row's action keys until the row
+ * holds the focus or the pointer) keeps its box, so it is a stop, yet focus() on it does nothing,
+ * and the walk used to stay before it for good (2026-12-18).
+ */
+function walkStops(stops: HTMLElement[], back: boolean): Element | null {
+  const hasDocument = typeof document !== 'undefined';
+  const active = (): Element | null => (hasDocument ? document.activeElement : null);
+  const n = stops.length;
+  let i = stops.indexOf(active() as HTMLElement);
+  // From outside the list (the layer's trigger): Tab takes the first stop, Shift+Tab the last.
+  if (i < 0) i = back ? n : -1;
+  for (let tried = 0; tried < n; tried += 1) {
+    i = back ? (i <= 0 ? n - 1 : i - 1) : (i >= n - 1 ? 0 : i + 1);
+    const stop = stops[i];
+    const before = active();
+    stop.focus({ preventScroll: true });
+    // Taken, or handed on by the stop's own focus handler: either way the focus moved.
+    if (!hasDocument || active() === stop || active() !== before) {
+      const held = (hasDocument ? active() : stop) as HTMLElement | null;
+      held?.scrollIntoView?.({ block: 'nearest' });
+      return held;
+    }
+  }
+  return null;
+}
+
+/** The Tab walk of a layer whose keys a component handles itself (the plugin dialog): the same walk, on `root`. */
+export function moveOverlayFocus(root: HTMLElement, back: boolean): Element | null {
+  return walkStops(overlayTabStops(root), back);
 }
 
 function cycleTab(e: KeyboardEvent): void {
@@ -139,14 +173,10 @@ function cycleTab(e: KeyboardEvent): void {
   const root = top.opts.current.refs[0]?.current;
   if (!root || typeof root.querySelectorAll !== 'function') return;
   const stops = overlayTabStops(root);
+  // A layer that lists no stop is not a trap: Tab stays the page's. One whose stops all refuse still holds Tab.
   if (stops.length === 0) return;
-  const active = typeof document !== 'undefined' ? document.activeElement : null;
-  const i = stops.indexOf(active as HTMLElement);
-  const last = stops.length - 1;
-  const next = e.shiftKey ? (i <= 0 ? last : i - 1) : (i < 0 || i === last ? 0 : i + 1);
   e.preventDefault();
-  stops[next].focus({ preventScroll: true });
-  stops[next].scrollIntoView?.({ block: 'nearest' });
+  walkStops(stops, e.shiftKey);
 }
 
 function onKeyDownCapture(e: KeyboardEvent): void {

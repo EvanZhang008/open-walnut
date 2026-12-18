@@ -53,7 +53,7 @@ const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/components/sessions/ThreadReviewSidebar.tsx: body.scrollTop = body.scrollHeight;': { role: 'own box', why: 'the review sidebar' },
   'web/src/components/sessions/ThreadTreeRows.tsx: if (r.top < b.top) box.scrollTop -= b.top - r.top;': { role: 'own box', why: 'the thread tree\'s own box' },
   'web/src/components/sessions/ThreadTreeRows.tsx: else if (r.bottom > b.bottom) box.scrollTop += Math.min(r.bottom - b.bottom, r.top - b.top);': { role: 'own box', why: 'the thread tree\'s own box' },
-  'web/src/hooks/useOverlayLayer.ts: stops[next].scrollIntoView?.({ block: \'nearest\' });': { role: 'own box', why: 'Tab inside a menu or dialog layer: its own box' },
+  'web/src/hooks/useOverlayLayer.ts: held?.scrollIntoView?.({ block: \'nearest\' });': { role: 'own box', why: 'Tab inside a menu or dialog layer: its own box' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop = top;': { role: 'own box', why: 'a chat timeline\'s stack page (the compact card\'s boxes above a chat)' },
   'web/src/hooks/useThreadLanding.ts: if (rec) el.scrollTop = rec.scrollTop;': { role: 'own box', why: 'a chat timeline\'s stack page' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - visibleTopOf(el);': { role: 'own box', why: 'a chat timeline\'s stack page' },

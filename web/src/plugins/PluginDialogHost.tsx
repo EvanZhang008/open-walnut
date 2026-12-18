@@ -5,7 +5,7 @@ import { wsClient } from '@/api/ws'
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState'
 import { PluginBoundary } from '@/components/common/PluginBoundary'
 import { closeModalOverlays, ModalOverlayOwner, useModalOverlay } from '@/hooks/useModalOverlay'
-import { overlayTabStops, useOverlayLayer } from '@/hooks/useOverlayLayer'
+import { moveOverlayFocus, useOverlayLayer } from '@/hooks/useOverlayLayer'
 import { usePhoneLayout } from '@/hooks/usePhoneLayout'
 import { usePhoneOverlay } from '@/hooks/usePhoneOverlayHistory'
 import { isPopoutPath } from '@/popout/openPopout'
@@ -104,13 +104,9 @@ function PluginDialog({ request }: { request: PluginDialogRequest }) {
     <div ref={overlayRef} className={`plugin-dialog-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={event => event.stopPropagation()} onKeyDown={event => {
       const root = ref.current
       if (event.key !== 'Tab' || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || !root?.contains(event.target as Node)) return
-      const stops = overlayTabStops(root)
       event.preventDefault()
-      if (!stops.length) { root.focus({ preventScroll: true }); return }
-      const index = stops.indexOf(document.activeElement as HTMLElement)
-      const next = event.shiftKey ? (index <= 0 ? stops.length - 1 : index - 1) : (index < 0 || index === stops.length - 1 ? 0 : index + 1)
-      stops[next].focus({ preventScroll: true })
-      stops[next].scrollIntoView?.({ block: 'nearest' })
+      // The layers' one walk (a stop that cannot take the focus is passed over); with no stop, the dialog itself.
+      if (!moveOverlayFocus(root, event.shiftKey)) root.focus({ preventScroll: true })
     }}>
       <div ref={ref} className="plugin-dialog wn-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-testid="plugin-dialog">
         <header className="plugin-dialog-header wn-dialog-head" data-fit-header="">

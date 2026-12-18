@@ -305,3 +305,42 @@ test('chip menu: plain clicks toggle; it stays open over the panel menu; the las
   await expect(filterChip(page, 'project')).toHaveCount(0)
   await expect(cm).toHaveCount(0)
 })
+
+// 2026-12-18: a popover's Tab is walked by the overlay layer itself. A stop hidden by `visibility`
+// (the way a row hides its action keys until it holds the focus) keeps its box and takes no focus:
+// the walk stayed before it for good (Tab 0 > 1 > 1 > 1, Shift+Tab 4 > 3 > 3 > 3).
+test('Tab and Shift+Tab pass over a stop that cannot take the focus and go round, never staying in one place', async ({ page }) => {
+  await openFilterMenu(page)
+  const menu = filterMenu(page)
+  // Number the stops as the layer's walk counts them.
+  const count = await menu.evaluate((root) => {
+    const stops = Array.from(root.querySelectorAll<HTMLElement>('button, input, textarea, select, a[href], [tabindex]'))
+      .filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && !el.closest('[hidden], [inert]') && el.getClientRects().length > 0)
+    stops.forEach((el, i) => el.setAttribute('data-tab-stop', String(i)))
+    return stops.length
+  })
+  expect(count).toBeGreaterThan(4)
+  const at = () => page.evaluate(() => document.activeElement?.getAttribute('data-tab-stop') ?? 'outside')
+  /** One round from stop 0: the stops the focus lands on, until it is back on stop 0. */
+  const round = async (key: 'Tab' | 'Shift+Tab'): Promise<string[]> => {
+    await menu.locator('[data-tab-stop="0"]').focus()
+    const seen: string[] = []
+    for (let i = 0; i < count + 2; i++) {
+      await page.keyboard.press(key)
+      seen.push(await at())
+      if (seen[seen.length - 1] === '0') break
+    }
+    return seen
+  }
+  const forward = await round('Tab')
+  const backward = await round('Shift+Tab')
+  expect(forward[forward.length - 1], 'a round of Tab ends where it began').toBe('0')
+  expect(new Set(forward).size, 'every stop once').toBe(forward.length)
+  expect(backward).toEqual([...forward.slice(0, -1)].reverse().concat('0'))
+
+  // Hide the second stop of the round: it keeps its box, and it cannot take the focus.
+  const gone = forward[1]!
+  await menu.locator(`[data-tab-stop="${gone}"]`).evaluate((el) => { (el as HTMLElement).style.visibility = 'hidden' })
+  expect(await round('Tab'), 'Tab passes over the hidden stop and goes round').toEqual(forward.filter((s) => s !== gone))
+  expect(await round('Shift+Tab'), 'Shift+Tab passes over it too').toEqual(backward.filter((s) => s !== gone))
+})
