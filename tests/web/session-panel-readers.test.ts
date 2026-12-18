@@ -131,7 +131,7 @@ const PANEL_ROUTER: Record<string, string> = {
   'contexts/RoutePathname.tsx': 'useLocation 1',
   'hooks/useFullscreen.tsx': 'UNSAFE_LocationContext 1',
   'hooks/useStableNavigate.ts': 'UNSAFE_NavigationContext 1',
-  'hooks/useRouteNavigate.tsx': 'useNavigate 1',
+  'hooks/useRouteNavigate.tsx': 'useResolvedPath 1',
   'components/chat/AskObjectDrawer.tsx': 'useNavigate 1',
   'components/org/AgentMemoryPanel.tsx': 'useNavigate 1',
   'components/sessions/HostGateErrorBar.tsx': 'useNavigate 1',

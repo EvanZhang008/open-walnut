@@ -32,8 +32,10 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-// The four hooks, and the context they read taken by hand (`use`, `useContext`).
-const READER = /\buse(Location|SearchParams|NavigationType|Match)\(|\buse(Context)?\(\s*UNSAFE_LocationContext\s*\)/
+// The four hooks, the context they read taken by hand (`use`, `useContext`), and any of the five
+// imported under another name (`UNSAFE_LocationContext as Where`): the name it is then read by is
+// not one this test knows.
+const READER = /\buse(Location|SearchParams|NavigationType|Match)\(|\buse(Context)?\(\s*UNSAFE_LocationContext\s*\)|\b(useLocation|useSearchParams|useNavigationType|useMatch|UNSAFE_LocationContext)\s+as\s+\w/
 const reads = (rel: string) => fs.readFileSync(path.join(WEB, rel), 'utf-8').split('\n')
   .some((line) => { const t = line.trim(); return !t.startsWith('*') && !t.startsWith('//') && !t.startsWith('/*') && READER.test(t) })
 
@@ -67,6 +69,16 @@ const READERS: Record<string, string> = {
 }
 
 describe('router location readers', () => {
+  it('a reader is known by the hook it calls, the context it reads, or either imported under another name', () => {
+    for (const line of [
+      'const location = useLocation()', 'const [params] = useSearchParams()', 'const at = use(UNSAFE_LocationContext).location.pathname', 'const live = useContext(UNSAFE_LocationContext)',
+      'import { UNSAFE_LocationContext as Where } from \'react-router-dom\'', 'import { useLocation as useWhere, useNavigate } from \'react-router-dom\'',
+    ]) expect(READER.test(line), line).toBe(true)
+    for (const line of ['import { UNSAFE_NavigationContext, type Location } from \'react-router-dom\'', 'const navigate = useStableNavigate()', 'const page = use(RoutePathnameContext)']) {
+      expect(READER.test(line), line).toBe(false)
+    }
+  })
+
   it('are all listed with where they mount', () => {
     const found = walk(WEB).filter(reads).sort()
     expect(found, 'a new reader: if it mounts under Home (MainPage), it must not ask the pathname whether Home is on show (RouteShownContext says); then list it here').toEqual(Object.keys(READERS).sort())

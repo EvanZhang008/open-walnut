@@ -335,6 +335,26 @@ describe('the slow-tier guards of a changed source file', () => {
     expect(layers.localLayer(['src/core/session-db.ts'], opts).slowFiles).toEqual([])
   })
 
+  it('the chat panel draw guards run for a change to any module a mounted panel reaches, or their rig loads', async () => {
+    const draws = ['tests/web/session-panel-draws-random.test.ts', 'tests/web/session-panel-draws.test.ts']
+    const guardsOf = (file: string) => [...layers.slowGuardsOf([file]).keys()].filter((f) => draws.includes(f)).sort()
+    for (const file of [
+      // The panel and its history, a message row, the phone layout's store, the counter the guards read.
+      'web/src/components/sessions/SessionPanel.tsx', 'web/src/components/sessions/SessionChatHistory.tsx', 'web/src/components/sessions/SessionMessage.tsx',
+      'web/src/hooks/useSessionHistory.ts', 'web/src/hooks/usePhoneLayout.ts', 'web/src/utils/render-count.ts', 'web/src/hooks/useMenuPlacement.ts',
+      // What stands above the panels in the rig: the providers and the stores a page starts.
+      'web/src/contexts/TasksContext.tsx', 'web/src/contexts/notifications/NotificationProvider.tsx', 'web/src/utils/drafts.ts', 'web/src/utils/view-memory.ts',
+      // The rig itself.
+      'tests/web/helpers/panel-rig.ts', 'tests/web/helpers/panel-actions.ts', 'tests/web/helpers/panel-clock.ts', 'tests/web/helpers/draw-cause.ts',
+    ]) expect(guardsOf(file), file).toEqual(draws)
+    // Not for the server's files, nor for a page no panel reaches.
+    for (const file of ['src/core/session-db.ts', 'web/src/main.tsx']) expect(guardsOf(file), file).toEqual([])
+    // Read from the imports: as many as the readers ratchet walks, and more (the rig's side).
+    const { SLOW_GUARD_SOURCES } = await import('../setup/slow-tests.js')
+    expect(SLOW_GUARD_SOURCES[draws[0]!]!.length).toBeGreaterThan(1_000)
+    expect(SLOW_GUARD_SOURCES[draws[0]!]).toBe(SLOW_GUARD_SOURCES[draws[1]!])
+  })
+
   it('each guard listed is a slow-tier file, and each source it lists exists', async () => {
     const { SLOW_GUARD_SOURCES } = await import('../setup/slow-tests.js')
     const slow = new Set(layers.slowUniverse())

@@ -54,7 +54,7 @@ export function PluginSlots<T extends SurfaceSlotTarget>({ target, props, wrap, 
   // Not useNavigate(): slots sit in every chat panel's header, and it ran each of them again on
   // every move of the URL. A slot's path is resolved as the router's own navigate resolves it
   // from here, a relative one included (hooks/useRouteNavigate.tsx).
-  const { navigate: routerNavigate, outlet: routeNavigateOutlet } = useRouteNavigate()
+  const { navigate: routerNavigate, resolve: resolveRoute, outlet: routeNavigateOutlet } = useRouteNavigate()
   const navigate = useCallback((path: string) => {
     // A pop-out tab is one task or one session on its own; leaving it would lose it.
     // Open the destination in a tab of its own instead.
@@ -62,10 +62,14 @@ export function PluginSlots<T extends SurfaceSlotTarget>({ target, props, wrap, 
       window.open(path, '_blank')
       return
     }
+    // Read into its address now, while the slot is here: the host's close below takes the slot
+    // away (and on a phone the move waits for that close), and a relative path can be read only
+    // from where the slot sits.
+    const to = resolveRoute(path)
     onNavigate?.()
     // On a phone the host's close is a history back; a push made before it lands is undone.
-    afterPhoneOverlayBacks(() => routerNavigate(path))
-  }, [routerNavigate, onNavigate])
+    afterPhoneOverlayBacks(() => routerNavigate(to))
+  }, [routerNavigate, resolveRoute, onNavigate])
   const entries = useMemo(
     () => ui.slots
       .filter((entry) => entry.value.target === target && (!include || include(entry)))
@@ -91,7 +95,7 @@ export function PluginSlots<T extends SurfaceSlotTarget>({ target, props, wrap, 
     )
     return wrap ? <Fragment key={entry.key}>{wrap(entry, node)}</Fragment> : node
   })
-  // The outlet draws nothing: it is where a slot's relative path is moved to (useRouteNavigate).
+  // The outlet draws nothing: it is where a slot's relative path is read (useRouteNavigate).
   return className ? <div className={className}>{nodes}{routeNavigateOutlet}</div> : <>{nodes}{routeNavigateOutlet}</>
 }
 

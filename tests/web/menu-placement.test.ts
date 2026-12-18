@@ -16,8 +16,14 @@
  *       height — i.e. it is told to scroll instead of overflow.
  */
 
-import { describe, it, expect } from 'vitest';
-import { computePlacement, flyoutBesideHost, type PlacementInput } from '../../web/src/hooks/useMenuPlacement';
+import { describe, it, expect, beforeAll, afterEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { act, createElement, useRef, useState } from '../../web/node_modules/react/index.js';
+import { createRoot } from '../../web/node_modules/react-dom/client.js';
+import { computePlacement, flyoutBesideHost, useMenuPlacement, type MenuPlacement, type PlacementInput } from '../../web/src/hooks/useMenuPlacement';
+import { PHONE_LAYOUT_QUERY } from '../../web/src/hooks/usePhoneLayout';
+import { installPanelDom, setBox, setMedia } from './helpers/panel-dom';
 
 const GAP = 2;
 const MARGIN = 8;
@@ -445,5 +451,129 @@ describe('heightCap: a long list stops at its cap and still hangs against its an
     const { out } = place({ naturalHeight: 150, heightCap: 292 });
     expect(out.maxHeight).toBeLessThanOrEqual(292);
     expect(out.top).toBe(120 + GAP);
+  });
+});
+
+/**
+ * The hook's own state, mounted with real React over linkedom (no layout: the menu's box is given).
+ *
+ * The placement effect runs for a menu that is closed too: as its owner mounts, and when the window
+ * turns as narrow as a phone or wide again (the bounds it places in change). It used to set "no
+ * placement" each time, which a closed menu already held. React keeps such a set in the hook's
+ * queue with its lane, and the owner's next draw in another lane passes over it and then runs the
+ * owner's body once more for it alone: every closed menu cost its owner a second run on the first
+ * draw after it mounted and after each such turn of the window (2026-12-18: the task menu's owner
+ * in every chat header, on the first task update after the window turned narrow). So a closed
+ * menu that holds no placement is not set to none again; the ref that says so is written with
+ * every set of the placement, which the last test here holds in the source.
+ */
+describe('useMenuPlacement: what it sets, and when', () => {
+  interface Owner {
+    /** How often the owner's body ran. */
+    runs: number;
+    placement: MenuPlacement | null;
+    /** Opens the menu at a point of the window (a right-click), or closes it. */
+    menu: (at: { x: number; y: number } | null) => void;
+    /** A draw of the owner for a reason of its own. */
+    draw: () => void;
+  }
+  const MENU = { width: 260, height: 300 };
+  let unmount: (() => void) | undefined;
+
+  function MenuOwner({ owner }: { owner: Owner }) {
+    owner.runs += 1;
+    const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+    const [, setN] = useState(0);
+    const trigger = useRef<HTMLButtonElement | null>(null);
+    const menu = useRef<HTMLDivElement | null>(null);
+    owner.menu = setAt;
+    owner.draw = () => setN((n) => n + 1);
+    owner.placement = useMenuPlacement(at !== null, trigger, menu, { anchorPoint: at });
+    return createElement('div', null,
+      createElement('button', { ref: trigger }),
+      at !== null ? createElement('div', { ref: (el: HTMLDivElement | null) => { menu.current = el; if (el) setBox(el, MENU.width, MENU.height); } }) : null);
+  }
+
+  async function mountOwner(): Promise<Owner> {
+    const owner: Owner = { runs: 0, placement: null, menu: () => {}, draw: () => {} };
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    unmount = () => root.unmount();
+    await act(async () => { root.render(createElement(MenuOwner, { owner })); });
+    return owner;
+  }
+  /** One draw the owner asks for: how often its body ran for it. */
+  async function runsOfOneDraw(owner: Owner): Promise<number> {
+    const before = owner.runs;
+    await act(async () => { owner.draw(); });
+    return owner.runs - before;
+  }
+
+  beforeAll(() => { installPanelDom(); });
+  afterEach(async () => {
+    await act(async () => { unmount?.(); });
+    unmount = undefined;
+    setMedia(PHONE_LAYOUT_QUERY, false);
+    document.body.innerHTML = '';
+  });
+
+  it('a menu that never opened sets nothing: its owner runs once a draw, after it mounts and after the window turns narrow and wide', async () => {
+    const owner = await mountOwner();
+    expect(owner.runs, 'runs of the owner as it mounts').toBe(1);
+    expect(await runsOfOneDraw(owner), 'the first draw after it mounted').toBe(1);
+    for (const narrow of [true, false, true]) {
+      setMedia(PHONE_LAYOUT_QUERY, narrow);
+      const turn = narrow ? 'as narrow as a phone' : 'wide again';
+      expect(await runsOfOneDraw(owner), `the draw in which the window is ${turn}`).toBe(1);
+      expect(await runsOfOneDraw(owner), `the draw after the window turned ${turn}`).toBe(1);
+    }
+    expect(owner.placement).toBeNull();
+  });
+
+  it('opened it is placed against its point, closed it holds no placement, and a new point is placed anew: no side kept from the last', async () => {
+    const owner = await mountOwner();
+    const low = { x: 900, y: 880 };
+    const high = { x: 900, y: 120 };
+    const want = (at: { x: number; y: number }) => {
+      const out = computePlacement({
+        anchor: { top: at.y, bottom: at.y, right: at.x }, naturalHeight: MENU.height, menuWidth: MENU.width,
+        viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, gap: GAP, margin: MARGIN, minHeight: MIN_HEIGHT,
+      });
+      return { top: out.top, right: out.right, maxHeight: out.maxHeight, side: out.side };
+    };
+    expect([want(low).side, want(high).side], 'the two points open to different sides').toEqual(['up', 'down']);
+    const rounds: string[] = [];
+    for (let round = 0; round < 4; round++) {
+      const seen: Array<MenuPlacement | null> = [];
+      for (const at of [low, null, high, null]) {
+        await act(async () => { owner.menu(at); });
+        seen.push(owner.placement);
+      }
+      expect(seen, `round ${round}: placed low, closed, placed high, closed`).toEqual([want(low), null, want(high), null]);
+      rounds.push(JSON.stringify(seen));
+    }
+    expect(new Set(rounds).size, 'every round gives the same').toBe(1);
+    // A point changed while the menu stays open (a second right-click): placed anew too.
+    await act(async () => { owner.menu(low); });
+    await act(async () => { owner.menu(high); });
+    expect(owner.placement).toEqual(want(high));
+    await act(async () => { owner.menu(null); });
+    expect(owner.placement).toBeNull();
+    // Closed again, it costs its owner no second run on the next draw.
+    expect(await runsOfOneDraw(owner), 'the first draw after it closed').toBe(1);
+  });
+
+  it('every set of the placement is written beside the ref that says one is held', () => {
+    const lines = fs.readFileSync(path.resolve('web/src/hooks/useMenuPlacement.ts'), 'utf-8').split('\n');
+    const sets = lines.map((line, i) => ({ line, i })).filter(({ line }) => /\bsetPlacement\(/.test(line));
+    expect(sets.length, 'the places that set the placement: to none as the menu closes, and where it is measured').toBe(2);
+    for (const { line, i } of sets) {
+      // On the same line, or the one before it.
+      const beside = `${lines[i - 1] ?? ''}\n${line}`;
+      expect(beside, `line ${i + 1}: a set of the placement with no write of placedRef beside it: a closed menu would be set to none again, or never`).toMatch(/placedRef\.current = (true|false);/);
+    }
+    // Set to none only where the ref said a placement was held.
+    expect(lines.join('\n')).toMatch(/if \(placedRef\.current\) \{ placedRef\.current = false; setPlacement\(null\); \}/);
   });
 });

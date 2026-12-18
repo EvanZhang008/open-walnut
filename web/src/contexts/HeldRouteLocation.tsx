@@ -31,7 +31,7 @@ interface Held { value: LocationValue; covers: LocationValue; shown: boolean }
  * While away, the router's own `useNavigate` and `useHref` under Home resolve a relative path
  * against the held address. `useStableNavigate` (hooks/useStableNavigate.ts) reads no location:
  * it resolves a path against the address in the bar, so it is for absolute paths, and a path that
- * may be relative goes through `useRouteNavigate` (the router's own, from where it is called).
+ * may be relative goes through `useRouteNavigate` (read as the router's own, from where it is called).
  * A part of Home that must know it is away reads `RouteShownContext`, never the pathname
  * (useFullscreen, HomeCompanionPanel; tests/web/route-location-readers-ratchet.test.ts lists
  * every reader). Guards: tests/web/held-route-location.test.ts,

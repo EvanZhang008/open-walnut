@@ -20,9 +20,22 @@
  * Here real panels are mounted with real React under the app's own providers and the home page's
  * own wrapping (helpers/panel-rig.ts), and each kind of change is made in turn
  * (helpers/panel-actions.ts). The rule: a panel the change is not about runs neither its body nor
- * its chat history's, and nothing under it draws but what the step says (a child that shows the
- * thing that changed). The last test pins every context and every external store the two bodies
- * listen to: a new one fails it until it is said why it cannot run a panel for another's change.
+ * its chat history's, and nothing under it runs but the parts the step names (a child that shows
+ * the thing that changed), each no more often than the step says. Every such allowance is held
+ * from both sides: one run more fails the step, and a part that no longer runs as often as
+ * allowed fails the test that reads the allowances back (`allowancesKept`), so none outlives
+ * its reason.
+ *
+ * A step is read once, with all it set off. The app's timers are the rig's own
+ * (helpers/panel-clock.ts): each step is given a span of the app's time longer than any hold or
+ * poll a panel sets (panel-rig.ts STEP_SPAN_MS, with the timers it was read from), so a draw
+ * that comes three seconds after a click is in that click's count, and no real time is waited.
+ * A timer set for longer waits apart and runs in a step of its own; the last test of the first
+ * group lists each one, so a new long timer in a panel is seen.
+ *
+ * The last test pins every context and every external store the panel's parts listen to (its
+ * wrapper, its body, the chat history's shell and body): a new one fails it until it is said why
+ * it cannot run a panel for another's change.
  *
  * linkedom lays nothing out, so a draw that follows a real resize (a header folding as its column
  * narrows) is not seen here: that takes a browser, on a page as heavy as the user's.
@@ -38,9 +51,10 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 
 import { installPanelDom } from './helpers/panel-dom'
 import { addSession, net, resetNet } from './helpers/panel-net'
-import { causesSince, drawMark, forgetDraws, propsChanged, readsOf, resetDraws, resetSets, setsMade, stopWatchingDraws, takeDrawers, takePasses, traceDrawers, traceSets, watchDraws } from './helpers/draw-cause'
-import type { PanelRig } from './helpers/panel-rig'
-import { drawsLine, judge, newWorld, panelKey, STEPS, type Step, type World } from './helpers/panel-actions'
+import { causesSince, drawMark, forgetDraws, propsChanged, readsOf, resetDraws, resetSets, setsMade, stopWatchingDraws, takeDrawers, takePasses, takeRan, traceDrawers, traceSets, watchDraws } from './helpers/draw-cause'
+import { holdTimers, longTimers, releaseTimers } from './helpers/panel-clock'
+import { STEP_SPAN_MS, type PanelRig } from './helpers/panel-rig'
+import { allowancesKept, drawsLine, judge, newWorld, panelKey, STEPS, type Step, type World } from './helpers/panel-actions'
 
 const A = 'sess-garden-a'
 const B = 'sess-garden-b'
@@ -53,10 +67,21 @@ const HOME_A = panelKey('home', A)
 const HOME_B = panelKey('home', B)
 
 /**
- * A test's limit: the slowest takes 13 s on a host with room and 32 s with every cause traced on
- * a host at twice its cores in load (2026-12-18), so a test that is still going after this is stuck.
+ * The timers a page of chats sets for longer than a step's span (panel-rig.ts STEP_SPAN_MS), by
+ * where each is set, with the longest it sets there and why no step waits for it. Any other, or
+ * one of these grown longer, fails the file's last test.
  */
-const STEP_TEST_MS = 120_000
+const LONG_TIMERS: Record<string, { ms: number; why: string }> = {
+  'SubscriptionLimitReadout.tsx': { ms: 3_600_000, why: 'the mark of a subscription limit looks at the server\'s clock again when its frame next changes, an hour on at most (useLimitClock); what it draws is held by the step that runs these timers (panel-actions.ts LONG_TIMER_RUNS)' },
+  'client.ts': { ms: 60_000, why: 'how long a request of low priority may wait for a connection before it is given up (MAX_LOW_QUEUE_WAIT_MS): cleared when the request starts, and the rig answers every request at once' },
+  'deadline-signal.ts deadlineSignal': { ms: 90_000, why: 'a request\'s own deadline (an abort of its signal): nothing hears it once the request is answered' },
+}
+
+/**
+ * A test's limit: on the rig's clock the slowest takes 2 s, and 7 s with every cause traced, on a
+ * host at twice its cores in load (2026-12-18), so a test that is still going after this is stuck.
+ */
+const STEP_TEST_MS = 60_000
 
 let rig: PanelRig
 let world: World
@@ -68,8 +93,11 @@ let mounted: Record<string, Record<string, number>> = {}
 // first reading as it loads): a new minute draws the parts of every panel that show a time (the
 // cron card), in whichever step it happens to fall. The last test moves the clock by hand.
 // It is held two seconds before a wall minute: the app's minute clock arms its timer to the next
-// minute by the date, so here it ticks every two seconds of real time and reads the same date.
+// minute by the date, so here it ticks every two seconds of the app's time and reads the same date.
 vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-17T10:29:58.000Z') })
+// The app's timers are the rig's from before its modules load (helpers/panel-clock.ts): a step is
+// given a span of the app's time, and what it set off runs inside it.
+holdTimers(STEP_SPAN_MS)
 // The document, then the app's modules, here where the file is collected: no hook limit applies
 // to their first import. (React itself is loaded before both, by the imports above; the helpers
 // import no module of the app but through `loadPanelModules`, which the first test holds.)
@@ -78,6 +106,8 @@ const { loadPanelModules, mountPanelRig } = await import('./helpers/panel-rig')
 const leaveFullscreen: (reason: string) => void = (await loadPanelModules()).yieldFullscreen
 const { PHONE_LAYOUT_QUERY } = await import('../../web/src/hooks/usePhoneLayout')
 const { minuteNow } = await import('../../web/src/utils/minute-clock')
+const { viewKey } = await import('../../web/src/utils/view-memory')
+const { draftKey } = await import('../../web/src/utils/drafts')
 
 beforeAll(async () => {
   resetNet()
@@ -94,6 +124,7 @@ afterAll(async () => {
   traceDrawers(false)
   stopWatchingDraws()
   await rig?.unmount()
+  releaseTimers()
   vi.useRealTimers()
   console.log(`\n=====PANEL-DRAWS=====\n${log.join('\n')}\n=====END=====`)
 })
@@ -107,21 +138,7 @@ const WHY = !!process.env.PANEL_DRAWS_WHY
 // PANEL_DRAWS_WATCH names the components to read that way, when not the two bodies (names, comma separated).
 if (WHY) { watchDraws(new RegExp(`^(${(process.env.PANEL_DRAWS_WATCH ?? 'SessionPanelBody,SessionChatHistory').split(',').join('|')})\\d*$`)); traceSets(true) }
 
-/** The step whose draws are not all read yet: what lands after it came to rest is read against it. */
-let last: Step | null = null
-
-let lateMark = 0
-
-/** What drew since the last step came to rest, read against that step (nothing, before the first). */
-function readLate(): string[] {
-  const draws = rig.take()
-  const ran = takeDrawers()
-  if (!last) return []
-  const said = judge(last, draws, rig, ran, 'after')
-  if (said.length || Object.keys(draws.bodies).length) log.push(`  after ${drawsLine(last, draws, rig)}`)
-  if (WHY) logWhy(lateMark)
-  return said
-}
+let whyMark = 0
 
 /** PANEL_DRAWS_WHY: why each body ran since `mark`, the props its memo saw change, the state setters called. */
 function logWhy(mark: number): void {
@@ -130,15 +147,18 @@ function logWhy(mark: number): void {
   for (const c of setsMade()) log.push(`  set ${c.where} same=${c.same} from ${c.from}`)
   resetDraws()
   resetSets()
-  lateMark = drawMark()
+  whyMark = drawMark()
 }
 
 /**
  * The page as every test finds it, whatever the test before left (one that failed half way, or
  * none: a test run alone): Home on show with its first two columns, nothing full screen, the
- * window wide. What it takes to get there is no step of the test and is not read.
+ * window wide. What it takes to get there is no step of the test and is not read. What drew since
+ * the last step was judged is: every step ends with its whole span, so nothing may.
  */
 async function atRest(): Promise<void> {
+  const stray = rig.take()
+  expect({ bodies: stray.bodies, commits: stray.commits }, 'what drew between two tests, with no step made').toEqual({ bodies: {}, commits: {} })
   if (world.page !== 'home') await STEPS.goHome(rig, world)!.run()
   await STEPS.backdrop(rig)?.run()
   while (world.columns.length > 2) await STEPS.closeColumn(rig, world)!.run()
@@ -146,43 +166,38 @@ async function atRest(): Promise<void> {
   await STEPS.confirmCancel(rig)?.run()
   await STEPS.clearToasts(rig, world)?.run()
   for (const key of rig.panels()) await STEPS.headerMenu(rig, world, key, 'closed')?.run()
-  await rig.longRest()
   rig.take()
+  takeRan()
   takeDrawers()
-  last = null
+  takePasses()
 }
 
 /**
  * Runs the steps in turn; what each broke of the rule. A step that does not apply now is a fault
- * of the test. Every component that runs is noted from the first step to the end of the test
- * (draw-cause.ts traceDrawers), and the walk ends on a long rest: what a step set off late is
- * still read against it.
+ * of the test. A step's `run` ends with its span of the app's time (panel-rig.ts STEP_SPAN_MS),
+ * so the draws read after it are all it set off, and it is judged once with them.
  */
 async function walk(steps: Array<() => Step | null>): Promise<string[]> {
   const broken: string[] = []
   for (const make of steps) {
     const step = make()
     if (!step) { broken.push('a step of this test does not apply to the page as it is'); continue }
-    broken.push(...readLate())
     await step.run()
     const draws = rig.take()
-    const ran = takeDrawers()
-    last = step
+    const ran = takeRan()
+    const started = takeDrawers()
     log.push(drawsLine(step, draws, rig))
-    if (WHY) logWhy(lateMark)
-    const said = judge(step, draws, rig, ran)
+    if (WHY) logWhy(whyMark)
     // Named in the log whenever a bystander drew at all.
     const passes = takePasses()
+    const line = (of: Record<string, number> | undefined) => Object.entries(of ?? {}).sort().map(([k, n]) => `${k} ${n}`).join(', ')
     for (const key of rig.panels()) {
-      const names = Object.entries(ran[key] ?? {}).sort()
-      if (!step.own.includes(key) && names.length) log.push(`  ran under ${key}: ${names.map(([k, n]) => `${k} ${n}`).join(', ')}`)
-      const passed = Object.entries(passes[key] ?? {}).sort()
-      if (!step.own.includes(key) && passed.length) log.push(`  React passed through ${key} with no component to run: ${passed.map(([k, n]) => `${k} ${n}`).join(', ')}`)
+      if (step.own.includes(key)) continue
+      if (line(ran[key])) log.push(`  ran under ${key}: ${line(ran[key])} | started by: ${line(started[key]) || '(a parent outside the panel)'}`)
+      if (line(passes[key])) log.push(`  React passed through ${key} with no component to run: ${line(passes[key])}`)
     }
-    broken.push(...said)
+    broken.push(...judge(step, draws, rig, ran))
   }
-  await rig.longRest()
-  broken.push(...readLate())
   return broken
 }
 
@@ -195,9 +210,19 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
   it('the helpers load no module of the app before the clock is held and the document is there', () => {
     // A static import of web/src in a helper would run before this file's body: with the real
     // clock, and with no document.
-    for (const helper of ['panel-rig.ts', 'panel-actions.ts', 'panel-net.ts', 'panel-dom.ts', 'draw-cause.ts']) {
+    // By its path or by the `@/` alias, with names or for its side effects alone, imported or
+    // exported onward: each loads the module as the helper loads.
+    const APP_IMPORT = /^\s*(?:import|export)\s(?!type\s)(?:[^'"]*?from\s+)?['"](?:@\/|[^'"]*web\/src\/)[^'"]*['"]/gm
+    for (const line of [
+      'import { minuteNow } from \'@/utils/minute-clock\'', 'import \'@/stores/entity-label-store\'', 'import \'../../../web/src/utils/drafts\'',
+      'import { viewKey } from "../../../web/src/utils/view-memory"', 'export { minuteNow } from \'@/utils/minute-clock\'', 'import x, { y } from \'@/a\'',
+    ]) expect(line.match(APP_IMPORT), `the guard's own reading of: ${line}`).not.toBeNull()
+    for (const line of ['import type { Task } from \'@/types\'', 'import { act } from \'../../../web/node_modules/react/index.js\'', 'const m = await import(\'../../../web/src/utils/drafts\')']) {
+      expect(line.match(APP_IMPORT), `the guard's own reading of: ${line}`).toBeNull()
+    }
+    for (const helper of ['panel-rig.ts', 'panel-actions.ts', 'panel-net.ts', 'panel-dom.ts', 'panel-clock.ts', 'draw-cause.ts']) {
       const text = fs.readFileSync(path.resolve('tests/web/helpers', helper), 'utf-8')
-      expect(text.match(/^import\s(?!type\s)[^'"]*from\s+['"][^'"]*web\/src\/[^'"]*['"]/gm) ?? [], `${helper}: a static import of the app`).toEqual([])
+      expect(text.match(APP_IMPORT) ?? [], `${helper}: a static import of the app`).toEqual([])
     }
   })
 
@@ -341,7 +366,13 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
       () => STEPS.toast(rig, world),
       () => STEPS.clearToasts(rig, world),
       () => STEPS.elsewhereStatus(rig),
+      // A task update right after the window turned, and one more: the same parts, as often
+      // (a closed menu's placement once left its owner a second run for the first of the two).
+      () => STEPS.pinElsewhere(rig, world),
+      () => STEPS.pinElsewhere(rig, world),
       () => STEPS.phoneLayout(rig, world, PHONE_LAYOUT_QUERY),
+      () => STEPS.pinElsewhere(rig, world),
+      () => STEPS.pinElsewhere(rig, world),
     ])).toEqual([])
   }, STEP_TEST_MS)
 
@@ -362,9 +393,9 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
       () => STEPS.openOrg(rig, world),
       someNode,
       () => STEPS.goHome(rig, world),
+      // Whether the trip closed the menu is the menu's own business: it is closed here if it stayed.
+      () => STEPS.headerMenu(rig, world, HOME_A, 'closed') ?? STEPS.searchOnly(rig, world),
     ])).toEqual([])
-    // Whether the trip closed the menu is the menu's own business: it is closed here if it stayed.
-    await STEPS.headerMenu(rig, world, HOME_A, 'closed')?.run()
   }, STEP_TEST_MS)
 
   it('text typed in an Org node\'s panel, then a column of Home opened and closed behind it', async () => {
@@ -388,6 +419,11 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
     // time passes, which is its own.
     const before = minuteNow()
     expect(await walk([() => STEPS.minuteTurns(rig, () => { vi.setSystemTime(Date.now() + 60_000) }, () => minuteNow() - before >= 60_000)])).toEqual([])
+  }, STEP_TEST_MS)
+
+  it('the timers longer than a step fall due (an hour passes, a request\'s deadline comes): the limit mark under each composer, and no body', async () => {
+    await atRest()
+    expect(await walk([() => STEPS.longTimers(rig), () => STEPS.searchOnly(rig, world), () => STEPS.longTimers(rig)])).toEqual([])
   }, STEP_TEST_MS)
 
   it('typing and sending in one panel', async () => {
@@ -423,6 +459,83 @@ describe('a change that is not a chat panel\'s own draws nothing in it', () => {
     ])).toEqual([])
     expect(world.page).toBe('home')
   }, STEP_TEST_MS)
+
+  it('a session opened from the task bar: its column and the move to Home in one click, on Home and from the Org page', async () => {
+    await atRest()
+    expect(await walk([
+      () => STEPS.taskbarOpen(rig, world, C),
+      () => STEPS.closeColumn(rig, world, C),
+      () => STEPS.openOrg(rig, world),
+      someNode,
+      () => STEPS.taskbarOpen(rig, world, C),
+      () => STEPS.closeColumn(rig, world, C),
+    ])).toEqual([])
+    expect(world.page).toBe('home')
+  }, STEP_TEST_MS)
+
+  it('another window\'s write of a key the chats read, for a chat no panel here shows: a kept view, a draft', async () => {
+    await atRest()
+    // A popout or another tab shares this window's store. One text holds every panel's kept
+    // view, so a write for any chat changes the key each panel reads its own view from.
+    const withView = (was: string | null) => {
+      let pairs: unknown[] = []
+      try { const held = JSON.parse(was ?? '[]'); if (Array.isArray(held)) pairs = held } catch { /* a text that is no list holds no pair */ }
+      return JSON.stringify([...pairs, [`popout:sess-garden-far-${++world.seq}`, { view: 'files' }]])
+    }
+    expect(await walk([
+      // With a view of its own kept under the same key: the panel reads its pair, not the text.
+      () => STEPS.filesChip(rig, world, HOME_A),
+      () => STEPS.otherWindow(rig, 'the kept view', viewKey('panel', 'view'), withView),
+      () => STEPS.otherWindow(rig, 'the kept view', viewKey('panel', 'view'), withView),
+      () => STEPS.backdrop(rig),
+      () => STEPS.otherWindow(rig, 'a draft', draftKey('session', 'sess-garden-far'), () => `Prune the plum (${++world.seq})`),
+      () => STEPS.otherWindow(rig, 'a draft', draftKey('session', 'sess-garden-far'), () => `Prune the plum (${++world.seq})`),
+    ])).toEqual([])
+  }, STEP_TEST_MS)
+
+  it('text typed in a chat that is a column of Home and the Org page\'s node: both boxes hold it, and no other composer runs', async () => {
+    await atRest()
+    expect(await walk([
+      () => STEPS.type(rig, world, HOME_B, 'Net the cabbages'),
+      () => STEPS.openOrg(rig, world),
+      () => STEPS.pickNode(rig, world, A) ?? STEPS.searchOnly(rig, world),
+      () => STEPS.type(rig, world, panelKey('org', A), 'Stake the beans before Friday'),
+      () => STEPS.goHome(rig, world),
+      () => STEPS.type(rig, world, HOME_A, 'Stake the beans before Friday, and the peas'),
+    ])).toEqual([])
+    // The draft sync is on (the rig starts it as the app does): a box of the same chat follows.
+    const box = (key: string) => (rig.panel(key)?.querySelector('textarea.chat-input-textarea') as HTMLTextAreaElement | null)?.value
+    expect(box(HOME_A)).toBe('Stake the beans before Friday, and the peas')
+    expect(box(HOME_B)).toBe('Net the cabbages')
+  }, STEP_TEST_MS)
+
+  it('every allowance is used in full: a part allowed to draw for a change still does, as often as allowed', async () => {
+    await atRest()
+    // Each kind of step that allows a bystander anything, made here so the test stands alone.
+    expect(await walk([
+      () => STEPS.taskElsewhere(rig, world),
+      () => STEPS.pinElsewhere(rig, world),
+      () => STEPS.pinElsewhere(rig, world),
+      () => STEPS.linkedTaskRenamed(rig, world),
+      () => STEPS.openOrg(rig, world),
+      someNode,
+      // The window turns as narrow as a phone behind Home, and Home comes back to it.
+      () => STEPS.phoneLayout(rig, world, PHONE_LAYOUT_QUERY),
+      () => STEPS.goHome(rig, world),
+      () => STEPS.phoneLayout(rig, world, PHONE_LAYOUT_QUERY),
+      () => STEPS.openOrg(rig, world),
+      () => STEPS.goHome(rig, world),
+      () => STEPS.longTimers(rig),
+    ])).toEqual([])
+    expect(allowancesKept()).toEqual([])
+  }, STEP_TEST_MS)
+
+  it('no timer a panel sets outlasts a step\'s span, but those listed', () => {
+    log.push(`LONG_TIMERS ${JSON.stringify(longTimers())}`)
+    // Those seen in whatever part of this file ran: a test run alone sets fewer.
+    const unlisted = Object.fromEntries(Object.entries(longTimers()).filter(([from, ms]) => !((LONG_TIMERS[from]?.ms ?? 0) >= ms)))
+    expect(unlisted, 'a timer set for longer than a step\'s span (panel-rig.ts STEP_SPAN_MS) runs in some later step, and what it draws is read against that one: say why no step need wait for it and list it with its length, or lengthen the span').toEqual({})
+  })
 })
 
 /**
@@ -519,13 +632,24 @@ const HISTORY_STORES: Record<string, number> = {
   'useWrittenReplies>useChatCardsOn>useChatCardsView>useView': 1,
 }
 
-describe('what the two bodies listen to', () => {
+/**
+ * The panel's own wrapper (the memo the page mounts) and the chat history's shell (around its
+ * body): what each listens to runs it, and with it the compare of everything it hands its body.
+ * Each reads no context, and one store: the experiments' flags, for whether a chat's scroll box
+ * is kept across a switch (useKeptChatScrollers): one answer for every panel, changed in Settings.
+ */
+const PANEL_CONTEXTS: Record<string, { reads: number; why: string }> = {}
+const PANEL_STORES: Record<string, number> = { '(body)': 1 }
+const SHELL_CONTEXTS: Record<string, { reads: number; why: string }> = {}
+const SHELL_STORES: Record<string, number> = { '(body)': 1 }
+
+describe('what a panel\'s parts listen to', () => {
   it('is all listed: a new context or store is said here before it ships', async () => {
     await atRest()
     // This test's own draws alone, whatever ran before it (a run with PANEL_DRAWS_WHY watches from the start).
     forgetDraws()
-    watchDraws(/^(SessionPanelBody|SessionChatHistory)\d*$/)
-    const redraw = async () => { await rig.redrawAll(); takeDrawers() }
+    watchDraws(/^(SessionPanel|SessionPanelBody|SessionChatHistoryShell|SessionChatHistory)\d*$/)
+    const redraw = async () => { await rig.redrawAll(); takeRan(); takeDrawers() }
     try {
       // Every body once as the page rests, then on the branches that read more: a panel full
       // screen, and that panel behind the Org page with a node of its own on show.
@@ -540,7 +664,13 @@ describe('what the two bodies listen to', () => {
     }
     const body = readsOf('SessionPanelBody')
     const history = readsOf('SessionChatHistory')
-    log.push(`\nBODY_CONTEXTS ${JSON.stringify(Object.fromEntries(Object.entries(body.contexts).sort()))}`)
+    const panel = readsOf('SessionPanel')
+    const shell = readsOf('SessionChatHistoryShell')
+    log.push(`\nPANEL_CONTEXTS ${JSON.stringify(Object.fromEntries(Object.entries(panel.contexts).sort()))}`)
+    log.push(`PANEL_STORES ${JSON.stringify(Object.fromEntries(Object.entries(panel.stores).sort()))}`)
+    log.push(`SHELL_CONTEXTS ${JSON.stringify(Object.fromEntries(Object.entries(shell.contexts).sort()))}`)
+    log.push(`SHELL_STORES ${JSON.stringify(Object.fromEntries(Object.entries(shell.stores).sort()))}`)
+    log.push(`BODY_CONTEXTS ${JSON.stringify(Object.fromEntries(Object.entries(body.contexts).sort()))}`)
     log.push(`HISTORY_CONTEXTS ${JSON.stringify(Object.fromEntries(Object.entries(history.contexts).sort()))}`)
     log.push(`BODY_STORES ${JSON.stringify(Object.fromEntries(Object.entries(body.stores).sort()))}`)
     log.push(`HISTORY_STORES ${JSON.stringify(Object.fromEntries(Object.entries(history.stores).sort()))}`)
@@ -550,5 +680,9 @@ describe('what the two bodies listen to', () => {
     expect(history.contexts, `the chat history's contexts, with the reads one draw makes of each at most: ${hint}`).toEqual(readsIn(HISTORY_CONTEXTS))
     expect(body.stores, `the panel body's stores: ${hint}`).toEqual(BODY_STORES)
     expect(history.stores, `the chat history's stores: ${hint}`).toEqual(HISTORY_STORES)
+    expect(panel.contexts, `the panel wrapper's contexts: ${hint}`).toEqual(readsIn(PANEL_CONTEXTS))
+    expect(panel.stores, `the panel wrapper's stores: ${hint}`).toEqual(PANEL_STORES)
+    expect(shell.contexts, `the chat history shell's contexts: ${hint}`).toEqual(readsIn(SHELL_CONTEXTS))
+    expect(shell.stores, `the chat history shell's stores: ${hint}`).toEqual(SHELL_STORES)
   }, STEP_TEST_MS)
 })

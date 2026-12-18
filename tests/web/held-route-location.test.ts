@@ -8,12 +8,13 @@
  */
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
 import { parseHTML } from 'linkedom';
-import { createElement, act, memo } from '../../web/node_modules/react/index.js';
+import { createElement, act, memo, useContext } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 
 const { MemoryRouter, useLocation, useNavigate } = await import('../../web/node_modules/react-router-dom');
 const { RouteShownContext } = await import('../../web/src/contexts/RouteShownContext');
 const { HeldRouteLocation } = await import('../../web/src/contexts/HeldRouteLocation');
+const { RoutePathname, RoutePathnameContext, RoutePathnameNowContext } = await import('../../web/src/contexts/RoutePathname');
 
 let doc: Document;
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null;
@@ -117,5 +118,44 @@ describe('HeldRouteLocation', () => {
     await go('/org');
     await go('/');
     expect(seen.draws).toBe(before + 1);
+  });
+
+  it('the pathname alone is held with it: a reader under hidden Home reads Home\'s page, a reader outside it the page on show', async () => {
+    // As main.tsx and App.tsx stand: the router gives its pathname, Home holds its own under it.
+    interface Read { page: string | null; now: string | null; draws: number }
+    const under: Read = { page: null, now: null, draws: 0 };
+    const outside: Read = { page: null, now: null, draws: 0 };
+    function Reader({ into }: { into: Read }) {
+      into.page = useContext(RoutePathnameContext);
+      const now = useContext(RoutePathnameNowContext);
+      into.now = now ? now.current : null;
+      into.draws += 1;
+      return null;
+    }
+    const go = { to: (_p: string) => {} };
+    function Shell() {
+      const location = useLocation();
+      const navigate = useNavigate();
+      go.to = (p) => navigate(p);
+      return createElement('div', null,
+        createElement(Reader, { into: outside }),
+        createElement(RouteShownContext.Provider, { value: location.pathname === '/' }, createElement(HeldRouteLocation, null, createElement(Reader, { into: under }))));
+    }
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(createElement(MemoryRouter, { initialEntries: ['/'] }, createElement(RoutePathname, null, createElement(Shell)))); });
+    expect([under.page, outside.page]).toEqual(['/', '/']);
+    await act(async () => { go.to('/org?node=main'); });
+    expect(under.page, 'under hidden Home: the page Home holds').toBe('/');
+    expect(outside.page, 'outside Home: the page on show').toBe('/org');
+    await act(async () => { go.to('/memory'); });
+    expect([under.page, outside.page]).toEqual(['/', '/memory']);
+    // The pathname "as last committed" is the router's own everywhere, under Home too: Home holds
+    // the page it shows, not this (a reader under Home asks first whether Home is on show).
+    await act(async () => { go.to('/memory?x=1'); });
+    expect([under.now, outside.now]).toEqual(['/memory', '/memory']);
+    await act(async () => { go.to('/?task=abc'); });
+    expect([under.page, outside.page]).toEqual(['/', '/']);
   });
 });

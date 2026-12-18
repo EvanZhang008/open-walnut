@@ -28,6 +28,8 @@
  * another agent. If this file creeps back to 60s, that guard was lost.
  */
 
+import { panelDrawSources } from './panel-draw-sources.js'
+
 /** Files measured >2s. Paths are repo-root-relative, matching vitest's include/exclude. */
 export const SLOW_TEST_FILES = [
   // ── Spawns a real `claude` CLI / local daemon (the heavyweights) ────────────
@@ -218,28 +220,8 @@ export const SLOW_TEST_FILES = [
   // The cases of host-script-gate.test.ts that need a process manager to die: each starts one or two.
   'tests/providers/host-script-gate-killed.test.ts',
   // Real chat panels mounted with real React under the app's providers, on a DOM: each loads most of the web app once.
-  'tests/web/session-panel-draws.test.ts', // ~160s of tests on a host at twice its cores in load, 17 to 21s of its own CPU: every kind of click that is not a chat's own, each read for what it draws in every panel, waiting out the app's own timers after each
-  'tests/web/session-panel-draws-random.test.ts', // ~140s there, 18 to 21s of its own CPU: three seeds of 40 random steps on a page of its own each, the same rule after every step
-] as const
-
-/**
- * What the chat panel draw guards judge (tests/web/session-panel-draws.test.ts and its random walk):
- * the panel's two bodies, the providers above every page whose values they read, the hooks through
- * which a panel hears its page, the router and full screen, the parts of every panel that still
- * draw for a change that is not theirs, and the guards' own rig. 2026-12-18: a click on the rail
- * ran the body of every open chat because of a read in one of these.
- */
-const PANEL_DRAW_SOURCES = [
-  'web/src/components/sessions/SessionPanel.tsx', 'web/src/components/sessions/SessionChatHistory.tsx', 'web/src/components/sessions/SessionSupervisionBar.tsx',
-  'web/src/components/sessions/CronJobsCard.tsx', 'web/src/components/sessions/EditableSessionTitle.tsx', 'web/src/components/sessions/TaskQuickActions.tsx',
-  'web/src/components/chat/ComposerControlsBar.tsx', 'web/src/hooks/useFullscreen.tsx', 'web/src/hooks/fullscreen-owner.ts', 'web/src/hooks/usePhoneOverlayHistory.ts',
-  'web/src/hooks/useStableNavigate.ts', 'web/src/hooks/useRouteNavigate.tsx', 'web/src/hooks/useSessionServers.ts', 'web/src/hooks/useShownReadLane.ts', 'web/src/hooks/useConfirm.tsx',
-  'web/src/hooks/useSessionControls.ts', 'web/src/contexts/RouteShownContext.ts', 'web/src/contexts/RoutePathname.tsx', 'web/src/contexts/HeldRouteLocation.tsx',
-  'web/src/contexts/FocusBarContext.tsx', 'web/src/contexts/TasksContext.tsx', 'web/src/contexts/notifications/NotificationProvider.tsx', 'web/src/contexts/notifications/notification-context.ts',
-  'web/src/undo/TaskUndoContext.tsx', 'web/src/utils/view-memory.ts', 'web/src/utils/minute-clock.ts', 'web/src/plugins/PluginSlots.tsx', 'web/src/components/inbox/SessionInboxPane.tsx',
-  'web/src/hooks/useSlashCommands.ts', 'web/src/hooks/useEntityLabels.ts', 'web/src/stores/entity-label-store.ts',
-  'web/src/hooks/useSendAfterDictation.ts', 'web/src/components/common/MicButton.tsx', 'web/src/components/tasks/QuoteInSessionItem.tsx',
-  'tests/web/helpers/panel-rig.ts', 'tests/web/helpers/panel-actions.ts', 'tests/web/helpers/panel-net.ts', 'tests/web/helpers/panel-dom.ts', 'tests/web/helpers/draw-cause.ts',
+  'tests/web/session-panel-draws.test.ts', // ~25s of tests on a host at twice its cores in load (2026-12-18, on the rig's own clock; ~160s while it waited out each hold on the real one): every kind of click that is not a chat's own, each read for what it draws in every panel
+  'tests/web/session-panel-draws-random.test.ts', // ~18s there (~140s on the real clock): three seeds of 40 random steps on a page of its own each, the same rule after every step
 ] as const
 
 /**
@@ -329,8 +311,12 @@ export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
     'src/core/session-channel/record-text.ts', 'src/core/session-db.ts', 'src/providers/loop-budget.ts',
     'tests/helpers/rows-parts-far-side.ts', 'tests/helpers/real-size-home.ts', 'tests/helpers/loop-sqlite-verdict.ts', 'tests/helpers/turn-diag.ts', 'tests/helpers/thread-cpu.ts',
   ],
-  'tests/web/session-panel-draws.test.ts': PANEL_DRAW_SOURCES,
-  'tests/web/session-panel-draws-random.test.ts': PANEL_DRAW_SOURCES,
+  // What the chat panel draw guards judge: every module a mounted panel reaches and every one
+  // their rig loads above it, read from the imports when asked for (panel-draw-sources.ts; some
+  // 1,700 files, so not written out here). 2026-12-18: a click on the rail ran the body of every
+  // open chat because of a read in one of these.
+  get 'tests/web/session-panel-draws.test.ts'() { return panelDrawSources() },
+  get 'tests/web/session-panel-draws-random.test.ts'() { return panelDrawSources() },
 }
 
 /**

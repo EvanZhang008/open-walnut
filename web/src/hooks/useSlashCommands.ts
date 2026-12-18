@@ -82,11 +82,14 @@ export function useSlashCommands(cwd?: string, host?: string, sessionId?: string
     }
   }, []);
 
-  // What the hook holds, for `applyResult` to compare an answer with.
+  // The last list and status the hook asked React to hold, for `applyResult` to compare an answer
+  // with. Written there alone, with the set: a draw that passes over a set still waiting (a
+  // transition already under way goes on with the state as it was) reads the value before, and
+  // written from a draw the refs went back to it, so the next answer was compared with a list the
+  // hook no longer held and one equal to it was dropped (2026-12-18, review;
+  // tests/web/slash-commands-same-answer.test.ts).
   const itemsRef = useRef(items);
-  itemsRef.current = items;
   const statusRef = useRef(status);
-  statusRef.current = status;
 
   const applyResult = useCallback((key: string, result: SlashCommandsResult) => {
     if (keyRef.current !== key) return;

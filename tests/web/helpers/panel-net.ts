@@ -88,6 +88,8 @@ const TABLE: Record<string, () => unknown> = {
   '/api/tasks': () => ({ tasks: [...net.sessions.values()].map(taskOf), completedHidden: 0 }),
   '/api/subscription-limits': () => ({ hosts: [] }),
   '/api/config': () => ({}),
+  // The drafts the server holds, asked for as the draft sync starts: none.
+  '/api/drafts': () => ({ drafts: {} }),
   '/api/quiet': () => ({}),
   '/api/stt/status': () => ({}),
   '/api/v1/me/reply-language': () => ({}),

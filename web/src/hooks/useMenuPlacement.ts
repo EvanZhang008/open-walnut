@@ -395,6 +395,14 @@ export function useMenuPlacement(
   onAnchorLostRef.current = onAnchorLost;
   /** When the trigger first measured 0x0 while still in the document; null while it has a box. */
   const lostSinceRef = useRef<number | null>(null);
+  /**
+   * Whether a placement was set since the menu last closed. A closed menu that holds none is not
+   * set to none again: this effect also runs for a menu that never opened (as it mounts, and when
+   * the window turns as narrow as a phone or wide again), and a set to the value already held is
+   * not dropped by React, it waits in the queue with its lane. The owner's next draw in another
+   * lane (a task update) passed over it and then ran the owner's body a second time for it.
+   */
+  const placedRef = useRef(false);
 
   useLayoutEffect(() => {
     // Reset the latch on close AND on a new anchor: a second right-click at a
@@ -403,7 +411,10 @@ export function useMenuPlacement(
     // badly wrong (measured: 'down' latched for a cursor at y=660 in a 700px
     // window placed the menu 148px ABOVE the cursor, squeezed to minHeight).
     sideRef.current = null;
-    if (!open) { setPlacement(null); return; }
+    if (!open) {
+      if (placedRef.current) { placedRef.current = false; setPlacement(null); }
+      return;
+    }
 
     let lostTimer: ReturnType<typeof setTimeout> | undefined;
     const place = () => {
@@ -554,6 +565,7 @@ export function useMenuPlacement(
       // reading `scrollHeight` (independent of our cap, see above) makes the
       // computed result identical, and this identity bail-out then stops the
       // state update. Remove it and you get an infinite render loop.
+      placedRef.current = true;
       setPlacement((prev) =>
         prev && prev.top === next.top && prev.right === next.right && prev.maxHeight === next.maxHeight
           && prev.maxWidth === next.maxWidth && sameArrow(prev.arrow, next.arrow)

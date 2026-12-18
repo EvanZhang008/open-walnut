@@ -8,11 +8,17 @@
  * A step names its own panels (`own`): the one clicked, the one that was full screen before and
  * loses it, a panel that mounts, a panel of Home that mounted while Home was away and reads its
  * chat once Home is on show. Every other mounted panel is a bystander: its body and its chat
- * history's must not run at all, and no other component under it but those the step names
- * (`bystanderRuns`: a child that shows something the step did change, kept as few as measured).
+ * history's must not run at all, and no other component under it but those the step names, each
+ * no more often than the step says (`bystanderRuns`: a part that shows something the step did
+ * change, and each part that one draws in turn, as few and as seldom as measured).
+ *
+ * A step is judged once, with all it set off: `run` gives the page a span of the app's time on
+ * the rig's clock (panel-rig.ts STEP_SPAN_MS), so a draw that comes a hold or a poll later is in
+ * the step's own count, and one budget covers the click and what follows it.
  */
 import { RAN_FOR_NOTHING } from './draw-cause'
-import { click, reactProps, setMedia } from './panel-dom'
+import { click, otherWindowWrote, reactProps, setMedia } from './panel-dom'
+import { runLong } from './panel-clock'
 import { emit, net, taskOf } from './panel-net'
 import { bodyRuns, type Draws, type PanelRig } from './panel-rig'
 
@@ -22,9 +28,8 @@ export interface World {
   /** The Org page's node (a session) as its address last named it; kept while Home is on show, where the rail's Org entry goes back to it. */
   node: string | null
   columns: string[]
-  /** What was typed into each session's composer and not sent, and the panel it was last typed in (a session may have two). */
+  /** What was typed into each session's composer and not sent: every panel of the session holds it (a session may have two). */
   drafts: Map<string, string>
-  typedIn: Map<string, string>
   /** Sessions the fixture holds: for Home's columns, and for the Org page's nodes. A session may be in both. */
   homeSessions: readonly string[]
   orgSessions: readonly string[]
@@ -42,27 +47,28 @@ export interface World {
   seq: number
 }
 
+/** How often each component may run under a bystander in one step, by name; `'each row'`: once for each message row the panel shows. */
+export type Allowance = Readonly<Record<string, number | 'each row'>>
+
 export interface Step {
+  /** The kind of step, whatever panel or address it is made on: allowances are kept by it (`allowancesKept`). */
+  kind: string
   name: string
   /** The panels the step is about (their keys as mounted after it). A panel of the same session as one of them is about it too. */
   own: string[]
   /** Runs of an own panel's body and its history's together, at most. */
   ownRuns(key: string): number
-  /** Commits a bystander may make (a child of it, never its body). */
-  bystanderCommits: number
-  /** The components that may run under a bystander, by name: a child that shows what the step changed. Any other name is a fault. */
-  bystanderRuns: readonly string[]
-  /** Message rows a bystander may draw: 0, or 'each once' where every row shows what the step changed. */
-  bystanderRows: 0 | 'each once'
+  /** The components that may run under a bystander, with how often at most: a part that shows what the step changed. Any other name, or one run more, is a fault. */
+  bystanderRuns: Allowance
   run(): Promise<void>
   /** Null when the step did what it says; else what is missing (a step that did nothing proves nothing). */
   effect(): string | null
 }
 
 /**
- * How often a panel a step is about may run its body and its history's together: what was measured
- * (2026-12-18, both test files) and a small margin, so a panel that starts running its body six
- * times for a click fails here.
+ * How often a panel a step is about may run its body and its history's together, from the click
+ * to the end of the step's span: what was measured (2026-12-18, both test files) and a small
+ * margin, so a panel that starts running its body six times for a click fails here.
  */
 /** A panel mounting, or reading its chat as its page first shows it: 11 to 15 measured. */
 const MOUNT_RUNS = 18
@@ -77,40 +83,68 @@ const LAYOUT_RUNS = 2
 /** The tab back from the background: a panel may read its chat again (0 measured). */
 const TAB_BACK_RUNS = 1
 
-const NONE: readonly string[] = []
+const NONE: Allowance = {}
 /**
  * Home going away or coming back: a home panel's body does not run, and the composer's controls
- * row under it draws (it reads its page's show, to measure itself again when the page returns).
+ * row under it draws once (it reads its page's show, to measure itself again when the page
+ * returns).
  */
-const HOME_FLIP_COMMITS = 1
-const HOME_FLIP_RUNS: readonly string[] = ['ComposerControlsBarBody']
+const HOME_FLIP_RUNS: Allowance = { ComposerControlsBarBody: 1 }
 /**
- * A task updated by the server, any task: two parts of every panel's header still read the whole
- * task list and draw for it (TaskQuickActions and EditableSessionTitle, through
- * useTasksContextSafe), once for the list and once more when the pins move with it. Known, not
- * fixed here: the bodies do not run. Lower this when those two read their own row.
+ * Home back on show after the window's layout changed behind it (as narrow as a phone, or wide
+ * again, while another page was on show): the controls row measures itself again and lays itself
+ * out for what it finds, one draw more.
  */
-const TASK_UPDATE_COMMITS = 2
-const TASK_UPDATE_RUNS: readonly string[] = ['EditableSessionTitle', 'TaskQuickActions']
+const HOME_FLIP_AFTER_LAYOUT_RUNS: Allowance = { ComposerControlsBarBody: 2 }
+/**
+ * A task updated by the server, any task: three parts of every panel's header still read the
+ * whole task list and draw for it, once each (through useTasksContextSafe): its title
+ * (EditableSessionTitle), and the two TaskQuickActions a panel mounts, its phase key and its
+ * menu. Known, not fixed here: the bodies do not run. Lower this when those read their own row.
+ * (4 runs of TaskQuickActions were read on the first update after the window turned narrow or
+ * wide, and with a menu open: each closed menu's placement left a set waiting that ran its owner
+ * a second time, hooks/useMenuPlacement.ts; fixed 2026-12-18.)
+ */
+const TASK_UPDATE_RUNS: Allowance = { EditableSessionTitle: 1, TaskQuickActions: 2 }
+/**
+ * The same with a panel's task menu open: the menu is TaskQuickActions' own tree, so all of it
+ * draws with it, each part as listed. Goes with TASK_UPDATE_RUNS when that part reads its own row.
+ */
+const TASK_UPDATE_MENU_OPEN_RUNS: Allowance = {
+  EditableSessionTitle: 1, TaskQuickActions: 2,
+  AdoptWorkerFlyout: 1, Chip: 2, DisclosureChevron: 9, Item: 2, KebabDateRow: 1, KebabGroup: 5, MenuHeading: 2, PanelCountRow: 1, PinMoreFlyout: 1,
+  PinShortcutChoices: 1, PinTierButton: 2, QuoteInSessionItem: 1, ReleaseWorkerFlyout: 1, SegmentedControl: 1, SessionKebabSection: 1, SessionMenuOpen: 1,
+  TaskActionMenuItems: 2, TaskMenuRows: 1, TaskSnoozeRow: 1, TaskStatusMenuSection: 1, TaskSyncWarning: 1, TeamMenuItems: 1, ViewsBadge: 1, WalnutPickRow: 1,
+  WorkspaceMenuSection: 1,
+}
 /**
  * The task a message names (a task link) renamed: every message row of every chat draws once,
  * with what a row holds, beside the two header parts above. A row reads the names of the tasks it
  * links to from one store with one version for all names (stores/entity-label-store.ts,
  * `useEntityLabelsVersion` in SessionMessage.tsx): a name some row shows changed, so all rows are
  * asked. The store moves only for a name that is on show somewhere, so a task no chat names costs
- * no row (step `taskElsewhere`). Known, not fixed here: lower `bystanderRows` to the rows that
- * name the task when a row hears its own names alone.
+ * no row (step `taskElsewhere`). Known, not fixed here: lower the rows to those that name the
+ * task when a row hears its own names alone.
  */
-const LINKED_TASK_COMMITS = 2
-const LINKED_TASK_RUNS: readonly string[] = [...TASK_UPDATE_RUNS, 'SessionMessageBubble', 'StableMarkdownBody', 'SubtaskPill', 'SideQuestionDrawerBody']
+const LINKED_TASK_RUNS: Allowance = {
+  ...TASK_UPDATE_RUNS,
+  // A row, and what a row holds: its text, its pictures, the line of a thread filed from it.
+  SessionMessageBubble: 'each row', StableMarkdownBody: 'each row', RichMarkdown: 'each row', ReplyImageStrip: 'each row', FiledThreadLine: 'each row',
+  SubtaskPill: 1, SideQuestionDrawerBody: 1,
+}
 
 /**
  * The wall minute turning (utils/minute-clock.ts): the parts of a panel that show a time relative
  * to now draw to move their label. None is listed yet: a chat at rest in the fixture shows none
  * (a closed cron card drew each minute until 2026-12-18).
  */
-const MINUTE_COMMITS = 0
-const MINUTE_RUNS: readonly string[] = NONE
+const MINUTE_RUNS: Allowance = NONE
+/**
+ * The timers a page sets for longer than a step's span falling due (panel-clock.ts `runLong`):
+ * the mark of a subscription limit under every composer looks at the server's clock again an
+ * hour on at most (SubscriptionLimitReadout.tsx useLimitClock), and draws for it.
+ */
+const LONG_TIMER_RUNS: Allowance = { SubscriptionLimitPillHint: 1 }
 
 export const panelKey = (where: 'home' | 'org', sid: string) => `${where}:${sid}`
 const sidOf = (key: string) => key.slice(key.indexOf(':') + 1)
@@ -129,13 +163,19 @@ const elsewhere = (rig: PanelRig) => {
 }
 /** A message row of a chat, as the history draws it (SessionChatHistory.tsx): one read from the chat, one sent and not yet confirmed, the prompt a session was started with. */
 const MESSAGE_ROW = '[data-msg-role], [data-queue-id], [data-launch-prompt]'
+/** What a task update may draw under a bystander, as the page stands: more where a panel's task menu is open. */
+const taskUpdate = (rig: PanelRig): Pick<Step, 'kind' | 'bystanderRuns'> => (
+  rig.panels().some((k) => rig.panel(k)?.querySelector('button.task-kebab-btn[aria-expanded="true"]'))
+    ? { kind: 'taskUpdateMenuOpen', bystanderRuns: TASK_UPDATE_MENU_OPEN_RUNS }
+    : { kind: 'taskUpdate', bystanderRuns: TASK_UPDATE_RUNS }
+)
 const composerOf = (rig: PanelRig, key: string) => rig.panel(key)?.querySelector('textarea.chat-input-textarea') as (HTMLTextAreaElement | null)
 
 export function newWorld(homeSessions: readonly string[], orgSessions: readonly string[], columns: string[]): World {
-  return { page: 'home', node: null, columns: [...columns], drafts: new Map(), typedIn: new Map(), homeSessions, orgSessions, pinned: new Map(), toasts: 0, mountedAway: new Set(), trail: ['/'], at: 0, phone: false, layoutMovedAway: false, seq: 0 }
+  return { page: 'home', node: null, columns: [...columns], drafts: new Map(), homeSessions, orgSessions, pinned: new Map(), toasts: 0, mountedAway: new Set(), trail: ['/'], at: 0, phone: false, layoutMovedAway: false, seq: 0 }
 }
 
-const base = (name: string, own: string[] = [], runs = CLICK_RUNS): Pick<Step, 'name' | 'own' | 'bystanderCommits' | 'bystanderRuns' | 'bystanderRows' | 'ownRuns'> => ({ name, own, bystanderCommits: 0, bystanderRuns: NONE, bystanderRows: 0, ownRuns: () => runs })
+const base = (kind: string, name: string, own: string[] = [], runs = CLICK_RUNS): Pick<Step, 'kind' | 'name' | 'own' | 'bystanderRuns' | 'ownRuns'> => ({ kind, name, own, bystanderRuns: NONE, ownRuns: () => runs })
 
 /** A new entry of the router's history (a link, `navigate(to)`): what was ahead of it is gone. */
 function pushed(w: World, to: string): void {
@@ -150,30 +190,29 @@ function pushed(w: World, to: string): void {
  * page changes between Home and another, the panels of Home that are full screen (a sheet goes
  * away and comes back with its page) and those that mounted while Home was away (each reads its
  * chat as Home shows). Every other panel is a bystander: on a change of page the composer's
- * controls row under it draws, on any other move nothing does.
+ * controls row under it draws, on any other move nothing does. `column`: a column of Home the
+ * same click opens (a session opened from the task bar).
  */
-function move(rig: PanelRig, w: World, name: string, to: string, how: () => Promise<void>, also: string[] = []): Step {
+function move(rig: PanelRig, w: World, name: string, to: string, how: () => Promise<void>, also: string[] = [], column: string[] = []): Step {
   const page = pageOf(to)
   const node = page === 'org' ? nodeOf(to) : null
   const flips = page !== w.page
-  const mounts = node && !(w.page === 'org' && w.node === node) ? [panelKey('org', node)] : []
+  const mounts = [...(node && !(w.page === 'org' && w.node === node) ? [panelKey('org', node)] : []), ...column]
   const late = flips && page === 'home' ? [...w.mountedAway] : []
   const heavy = new Set([...mounts, ...late])
+  const afterLayout = flips && page === 'home' && w.layoutMovedAway
   return {
+    kind: !flips ? 'move' : afterLayout ? 'homeFlipAfterLayout' : 'homeFlip',
     name, own: [...mounts, ...(flips ? fullscreenKeys(rig) : []), ...late, ...also],
     ownRuns: (key) => (heavy.has(key) ? MOUNT_RUNS : CLICK_RUNS),
-    // Home back on show after the window's layout changed behind it: the controls row measures
-    // itself again and lays itself out for what it finds, one draw more.
-    bystanderCommits: flips ? HOME_FLIP_COMMITS + (page === 'home' && w.layoutMovedAway ? 1 : 0) : 0,
-    bystanderRuns: flips ? HOME_FLIP_RUNS : NONE,
-    bystanderRows: 0,
+    bystanderRuns: !flips ? NONE : afterLayout ? HOME_FLIP_AFTER_LAYOUT_RUNS : HOME_FLIP_RUNS,
     run: async () => {
       await how()
       w.page = page
       if (page === 'org') w.node = node
       else { w.mountedAway.clear(); w.layoutMovedAway = false }
     },
-    effect: () => (rig.address() !== to ? `the address is ${rig.address()}, not ${to}` : mounts.length && !rig.panel(mounts[0]!) ? 'the node\'s panel did not mount' : null),
+    effect: () => (rig.address() !== to ? `the address is ${rig.address()}, not ${to}` : mounts.find((k) => !rig.panel(k)) ? `${mounts.find((k) => !rig.panel(k))} did not mount` : null),
   }
 }
 
@@ -230,7 +269,7 @@ export const STEPS = {
   /** A toast raised by any part of the app. */
   toast(rig: PanelRig, w: World): Step {
     return {
-      ...base('a toast is raised'),
+      ...base('toast', 'a toast is raised'),
       run: async () => { await rig.toast(`The beans are watered (${++w.seq})`); w.toasts += 1 },
       effect: () => (rig.toasts() === w.toasts ? null : `${rig.toasts()} toasts are up, not ${w.toasts}`),
     }
@@ -238,7 +277,7 @@ export const STEPS = {
   clearToasts(rig: PanelRig, w: World): Step | null {
     if (w.toasts === 0) return null
     return {
-      ...base('every toast is dismissed'),
+      ...base('clearToasts', 'every toast is dismissed'),
       run: async () => { await rig.clearToasts(); w.toasts = 0 },
       effect: () => (rig.toasts() === 0 ? null : `${rig.toasts()} toasts are still up`),
     }
@@ -248,7 +287,7 @@ export const STEPS = {
     if (rig.confirmUp()) return null
     let seen = false
     return {
-      ...base('a confirm dialog opens and is cancelled'),
+      ...base('confirm', 'a confirm dialog opens and is cancelled'),
       run: async () => { await rig.confirm(`Clear the compost log? (${++w.seq})`); seen = rig.confirmUp(); await rig.dismissConfirm() },
       effect: () => (!seen ? 'the dialog did not open' : rig.confirmUp() ? 'the dialog is still up' : null),
     }
@@ -257,7 +296,7 @@ export const STEPS = {
   confirmOpen(rig: PanelRig, w: World): Step | null {
     if (rig.confirmUp()) return null
     return {
-      ...base('a confirm dialog opens and stays up'),
+      ...base('confirm', 'a confirm dialog opens and stays up'),
       run: () => rig.confirm(`Empty the water butt? (${++w.seq})`),
       effect: () => (rig.confirmUp() ? null : 'the dialog did not open'),
     }
@@ -265,7 +304,7 @@ export const STEPS = {
   confirmCancel(rig: PanelRig): Step | null {
     if (!rig.confirmUp()) return null
     return {
-      ...base('the confirm dialog is cancelled'),
+      ...base('confirm', 'the confirm dialog is cancelled'),
       run: () => rig.dismissConfirm(),
       effect: () => (rig.confirmUp() ? 'the dialog is still up' : null),
     }
@@ -276,7 +315,7 @@ export const STEPS = {
     if (!chip || !shownPanels(w).includes(key)) return null
     const was = chip.getAttribute('aria-pressed')
     return {
-      ...base(`${key}: the Files chip`, [key, ...fullscreenKeys(rig)]),
+      ...base('filesChip', `${key}: the Files chip`, [key, ...fullscreenKeys(rig)]),
       run: () => rig.run(() => click(chip)),
       effect: () => (rig.panel(key)?.querySelector('[data-header-id="files"]')?.getAttribute('aria-pressed') !== was ? null : 'the Files view did not change'),
     }
@@ -287,7 +326,7 @@ export const STEPS = {
     if (!button || !shownPanels(w).includes(key)) return null
     const was = fullscreenKeys(rig).includes(key)
     return {
-      ...base(`${key}: the expand key`, [key, ...fullscreenKeys(rig)]),
+      ...base('expand', `${key}: the expand key`, [key, ...fullscreenKeys(rig)]),
       run: () => rig.run(() => click(button)),
       effect: () => (fullscreenKeys(rig).includes(key) !== was ? null : 'full screen did not change'),
     }
@@ -298,7 +337,7 @@ export const STEPS = {
     const held = fullscreenKeys(rig)
     if (!backdrop || !held.length) return null
     return {
-      ...base('the full screen backdrop', held),
+      ...base('backdrop', 'the full screen backdrop', held),
       run: () => rig.run(() => click(backdrop)),
       effect: () => (fullscreenKeys(rig).length === 0 ? null : 'a panel is still full screen'),
     }
@@ -308,10 +347,20 @@ export const STEPS = {
     const held = fullscreenKeys(rig)
     if (!held.length) return null
     return {
-      ...base('full screen yields to a column', held),
+      ...base('yieldFullscreen', 'full screen yields to a column', held),
       run: () => rig.run(() => leave('column-open')),
       effect: () => (fullscreenKeys(rig).length === 0 ? null : 'a panel is still full screen'),
     }
+  },
+  /**
+   * A session opened from the task bar: its column joins Home and the router is asked for `/` in
+   * the same click, from whatever page is on show (from the Org page Home comes back with it).
+   */
+  taskbarOpen(rig: PanelRig, w: World, sid?: string): Step | null {
+    const next = sid ?? w.homeSessions.find((s) => !w.columns.includes(s))
+    if (!next || w.columns.includes(next) || w.columns.length >= 4) return null
+    const key = panelKey('home', next)
+    return move(rig, w, `the task bar opens ${next} on Home`, '/', async () => { w.columns.push(next); await rig.openOnHome([...w.columns]); pushed(w, '/') }, [], [key])
   },
   /** Another chat opened in a new column of Home. */
   openColumn(rig: PanelRig, w: World, sid?: string): Step | null {
@@ -319,7 +368,7 @@ export const STEPS = {
     if (!next || w.columns.includes(next) || w.columns.length >= 4) return null
     const key = panelKey('home', next)
     return {
-      ...base(`Home opens a column for ${next}`, [key], MOUNT_RUNS),
+      ...base('openColumn', `Home opens a column for ${next}`, [key], MOUNT_RUNS),
       run: async () => { w.columns.push(next); if (w.page === 'org') w.mountedAway.add(key); await rig.setColumns([...w.columns]) },
       effect: () => (rig.panel(key) ? null : 'the column did not mount'),
     }
@@ -331,7 +380,7 @@ export const STEPS = {
     const key = panelKey('home', gone)
     const held = fullscreenKeys(rig).includes(key)
     return {
-      ...base(`Home closes the column of ${gone}${held ? ' (full screen)' : ''}`),
+      ...base('closeColumn', `Home closes the column of ${gone}${held ? ' (full screen)' : ''}`),
       run: async () => { w.columns = w.columns.filter((s) => s !== gone); w.mountedAway.delete(key); await rig.setColumns([...w.columns]) },
       effect: () => (rig.panel(key) ? 'the column is still mounted' : null),
     }
@@ -341,12 +390,11 @@ export const STEPS = {
     const box = composerOf(rig, key)
     if (!box || !shownPanels(w).includes(key)) return null
     return {
-      ...base(`${key}: typing "${text}"`, [key], TYPE_RUNS),
+      ...base('type', `${key}: typing "${text}"`, [key], TYPE_RUNS),
       run: () => rig.run(() => {
         box.value = text
         ;(reactProps(box).onChange as (e: unknown) => void)({ target: box, currentTarget: box })
         w.drafts.set(sidOf(key), text)
-        w.typedIn.set(sidOf(key), key)
       }),
       effect: () => (composerOf(rig, key)?.value === text ? null : `the composer holds "${composerOf(rig, key)?.value}"`),
     }
@@ -359,15 +407,15 @@ export const STEPS = {
     const sent = () => net.rpcs.filter((r) => r.method === 'session:send').length
     const before = sent()
     return {
-      ...base(`${key}: sending "${text}"`, [key], SEND_RUNS),
-      run: async () => { await rig.run(() => click(button)); w.drafts.set(sidOf(key), ''); w.typedIn.set(sidOf(key), key) },
+      ...base('send', `${key}: sending "${text}"`, [key], SEND_RUNS),
+      run: async () => { await rig.run(() => click(button)); w.drafts.set(sidOf(key), '') },
       effect: () => (sent() > before ? null : 'nothing was sent'),
     }
   },
   /** The server says a session no panel shows changed its status. */
   elsewhereStatus(rig: PanelRig): Step {
     return {
-      ...base('a session shown nowhere changes its status'),
+      ...base('elsewhereStatus', 'a session shown nowhere changes its status'),
       run: () => rig.run(() => emit('session:status-changed', { sessionId: 'sess-elsewhere', process_status: 'running', work_status: 'in_progress' })),
       effect: () => null,
     }
@@ -377,7 +425,7 @@ export const STEPS = {
     const s = elsewhere(rig)
     if (!s) return null
     return {
-      ...base('a task shown in no panel is renamed'), bystanderCommits: TASK_UPDATE_COMMITS, bystanderRuns: TASK_UPDATE_RUNS,
+      ...base('taskUpdate', 'a task shown in no panel is renamed'), ...taskUpdate(rig),
       run: () => rig.run(() => emit('task:updated', { task: { ...taskOf(s), title: `Turn the compost (${++w.seq})`, updated_at: new Date().toISOString() } })),
       effect: () => null,
     }
@@ -391,7 +439,7 @@ export const STEPS = {
     if (!s || rig.panels().some((k) => sidOf(k) === s.id)) return null
     const title = `Net the brassicas (${++w.seq})`
     return {
-      ...base('the task every chat names in a message is renamed'), bystanderCommits: LINKED_TASK_COMMITS, bystanderRuns: LINKED_TASK_RUNS, bystanderRows: 'each once',
+      ...base('linkedTaskRenamed', 'the task every chat names in a message is renamed'), bystanderRuns: LINKED_TASK_RUNS,
       run: () => rig.run(() => emit('task:updated', { task: { ...taskOf(s), title, updated_at: new Date().toISOString() } })),
       effect: () => null,
     }
@@ -402,7 +450,7 @@ export const STEPS = {
     if (!s) return null
     const next = !w.pinned.get(s.taskId)
     return {
-      ...base(`a task shown in no panel is ${next ? 'pinned' : 'unpinned'}`), bystanderCommits: TASK_UPDATE_COMMITS, bystanderRuns: TASK_UPDATE_RUNS,
+      ...base('taskUpdate', `a task shown in no panel is ${next ? 'pinned' : 'unpinned'}`), ...taskUpdate(rig),
       run: async () => {
         w.pinned.set(s.taskId, next)
         await rig.run(() => emit('task:updated', { task: { ...taskOf(s), pinned: next, pin_order: next ? 1 : undefined, focus_tier: next ? 'focus' : undefined, updated_at: new Date().toISOString() } }))
@@ -416,7 +464,7 @@ export const STEPS = {
     if (!s || !rig.panel(key)) return null
     const next = !w.pinned.get(s.taskId)
     return {
-      ...base(`${key}: its task is ${next ? 'pinned' : 'unpinned'}`, [key]), bystanderCommits: TASK_UPDATE_COMMITS, bystanderRuns: TASK_UPDATE_RUNS,
+      ...base('taskUpdate', `${key}: its task is ${next ? 'pinned' : 'unpinned'}`, [key]), ...taskUpdate(rig),
       run: async () => {
         w.pinned.set(s.taskId, next)
         await rig.run(() => emit('task:updated', { task: { ...taskOf(s), pinned: next, pin_order: next ? 1 : undefined, focus_tier: next ? 'focus' : undefined, updated_at: new Date().toISOString() } }))
@@ -439,12 +487,25 @@ export const STEPS = {
    */
   windowWord(rig: PanelRig, word: 'online' | 'offline' | 'focus' | 'blur' | 'resize' | 'storage' | 'pageshow'): Step {
     return {
-      ...base(`the window says "${word}"`),
+      ...base('windowWord', `the window says "${word}"`),
       run: () => rig.run(() => {
         // Another tab wrote a key no chat reads.
         window.dispatchEvent(word === 'storage' ? new StorageEvent('storage', { key: 'garden-shed-light', newValue: 'on', oldValue: null, storageArea: localStorage }) : new Event(word))
       }),
       effect: () => null,
+    }
+  },
+  /**
+   * Another window of the app (a popout, another tab) wrote to the browser's store a key the chats
+   * do read, for a chat no panel here shows: a kept view, a draft. `next`: the key's new text from
+   * the one it holds. Nothing a panel shows changed.
+   */
+  otherWindow(rig: PanelRig, what: string, key: string, next: (was: string | null) => string): Step {
+    let wrote = false
+    return {
+      ...base('otherWindow', `another window writes ${what} of a chat no panel shows`),
+      run: () => rig.run(() => { const was = localStorage.getItem(key); otherWindowWrote(key, next(was)); wrote = localStorage.getItem(key) !== was }),
+      effect: () => (wrote ? null : 'the store holds what it held'),
     }
   },
   /**
@@ -458,7 +519,7 @@ export const STEPS = {
     const was = first.getAttribute('aria-expanded')
     if (want && (was === 'true') === (want === 'open')) return null
     return {
-      ...base(`${key}: its task menu ${was === 'true' ? 'closed' : 'opened'}`, [key]),
+      ...base('headerMenu', `${key}: its task menu ${was === 'true' ? 'closed' : 'opened'}`, [key]),
       run: () => rig.run(() => click(first)),
       effect: () => (button()?.getAttribute('aria-expanded') !== was ? null : 'the menu did not change'),
     }
@@ -467,7 +528,7 @@ export const STEPS = {
   phoneLayout(rig: PanelRig, w: World, query: string): Step {
     const next = !w.phone
     return {
-      ...base(`the window is ${next ? 'as narrow as a phone' : 'wide again'}`, rig.panels(), LAYOUT_RUNS),
+      ...base('phoneLayout', `the window is ${next ? 'as narrow as a phone' : 'wide again'}`, rig.panels(), LAYOUT_RUNS),
       run: async () => { w.phone = next; if (w.page !== 'home') w.layoutMovedAway = true; await rig.run(() => setMedia(query, next)) },
       effect: () => null,
     }
@@ -478,9 +539,21 @@ export const STEPS = {
    */
   minuteTurns(rig: PanelRig, advance: () => void, ticked: () => boolean): Step {
     return {
-      ...base('the minute turns'), bystanderCommits: MINUTE_COMMITS, bystanderRuns: MINUTE_RUNS,
-      run: async () => { await rig.run(advance); await rig.longRest() },
+      ...base('minuteTurns', 'the minute turns'), bystanderRuns: MINUTE_RUNS,
+      run: () => rig.run(advance),
       effect: () => (ticked() ? null : 'the app\'s minute clock did not tick'),
+    }
+  },
+  /**
+   * The timers set for longer than a step's span fall due: an hour passes, a request's deadline
+   * comes. No step sets them off, so they run in this step of their own and nowhere else.
+   */
+  longTimers(rig: PanelRig): Step {
+    let ran = 0
+    return {
+      ...base('longTimers', 'the timers set for longer than a step fall due'), bystanderRuns: LONG_TIMER_RUNS,
+      run: () => rig.run(async () => { ran = await runLong() }),
+      effect: () => (ran > 0 ? null : 'no such timer was waiting'),
     }
   },
   /** The tab goes to the background and comes back: every panel may ask the server again, and none shows anything else. */
@@ -492,33 +565,56 @@ export const STEPS = {
       document.dispatchEvent(new Event('visibilitychange'))
     }
     return {
-      ...base('the tab goes to the background and comes back', rig.panels(), TAB_BACK_RUNS),
+      ...base('tabAway', 'the tab goes to the background and comes back', rig.panels(), TAB_BACK_RUNS),
       run: async () => { await rig.run(() => set('hidden')); await rig.run(() => set('visible')) },
       effect: () => (doc.visibilityState === 'visible' ? null : 'the tab is still in the background'),
     }
   },
 }
 
+/** By step kind and name: the most a step of that kind allowed the name, and the most it ran under one bystander. */
+const kept = new Map<string, Map<string, { cap: number; most: number }>>()
+
+/**
+ * The allowances that are no longer needed, or larger than what runs, as sentences: a name a step
+ * kind allows that ran under no bystander of any step of that kind in this file, or ran less often
+ * than allowed. An allowance is for what does run: when the part is fixed to read its own row
+ * alone, the allowance goes with it, or the same fan-out coming back would pass unseen. For the
+ * file that makes every kind of step in a set order; a random walk may not come to a kind.
+ */
+export function allowancesKept(): string[] {
+  const out: string[] = []
+  for (const [kind, names] of [...kept].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [name, { cap, most }] of [...names].sort(([a], [b]) => a.localeCompare(b))) {
+      if (most === 0) out.push(`${kind}: ${name} is allowed and ran under no bystander: take the allowance away`)
+      else if (most < cap) out.push(`${kind}: ${name} is allowed ${cap} runs and ran ${most} at most: lower the allowance`)
+    }
+  }
+  return out
+}
+
+/** A name as `takeRan` lists it, without the mark of a run that changed nothing. */
+const plain = (name: string) => name.replace(RAN_FOR_NOTHING, '')
+
 /**
  * What a step broke of the rule, as sentences (none: it held).
- *  - `ran`: every component that ran since the step began, by the panel it sits under
- *    (draw-cause.ts `takeDrawers`: each panel is in a React Profiler of its own key).
- *  - `when`: 'after' for what drew once the step had come to rest and before the next began. It is
- *    read against the same step: no window between two steps goes unread.
- * A bystander ran no component but those the step names (`bystanderRuns`): its body and its chat
- * history's are never among them. A component the step names may also have run for nothing (its
- * body ran and kept what it had); any other that did is named as such. A commit in which no
- * component ran under the panel is no draw (React passed through it: draw-cause.ts takePasses).
+ *  - `draws`: the counted bodies and the commits since the step began, to the end of its span.
+ *  - `ran`: every component whose body ran in that time, by the panel it sits under
+ *    (draw-cause.ts `takeRan`: each panel is in a React Profiler of its own key), whoever started
+ *    the draw. A run that changed nothing (`Name (ran for nothing)`) counts as a run of `Name`.
+ * A bystander ran no component but those the step names, each no more often than it says: its
+ * body and its chat history's are never among them, and a part that an allowed part draws in
+ * turn is allowed by its own name or is a fault.
  */
-export function judge(step: Step, draws: Draws, rig: PanelRig, ran: Record<string, Record<string, number>>, when: 'step' | 'after' = 'step'): string[] {
+export function judge(step: Step, draws: Draws, rig: PanelRig, ran: Record<string, Record<string, number>>): string[] {
   const out: string[] = []
-  const name = when === 'step' ? step.name : `${step.name} (after it came to rest)`
-  const why = when === 'step' ? step.effect() : null
+  const name = step.name
+  const why = step.effect()
   if (why) out.push(`${name}: ${why}`)
   const ownSids = new Set(step.own.map(sidOf))
+  let names = kept.get(step.kind)
+  if (!names) kept.set(step.kind, (names = new Map()))
   for (const key of rig.panels()) {
-    const commits = draws.commits[key] ?? 0
-    const names = Object.keys(ran[key] ?? {}).sort()
     if (ownSids.has(sidOf(key))) {
       // A panel of the session the step is about, in whatever place: the history's count is by
       // session, so two panels of one session are held to twice the runs between them.
@@ -528,18 +624,33 @@ export function judge(step: Step, draws: Draws, rig: PanelRig, ran: Record<strin
       if (runs > most) out.push(`${name}: ${key} ran its bodies ${runs} times (at most ${most})`)
       continue
     }
+    // What ran under this panel, a run for nothing with the runs of the same name.
+    const under = new Map<string, number>()
+    for (const [n, count] of Object.entries(ran[key] ?? {})) under.set(plain(n), (under.get(plain(n)) ?? 0) + count)
     // Its own body by its place; its history by its session, or, where another panel shows the
     // same session, by whether the history ran under this panel at all.
     const twin = rig.panels().some((k) => k !== key && sidOf(k) === sidOf(key))
     const runs = (draws.bodies[`SessionPanelBody@${placeOf(key)}/${sidOf(key)}`] ?? 0)
-      + (twin ? (names.includes('SessionChatHistory') ? 1 : 0) : draws.bodies[`SessionChatHistory@${sidOf(key)}`] ?? 0)
+      + (twin ? under.get('SessionChatHistory') ?? 0 : draws.bodies[`SessionChatHistory@${sidOf(key)}`] ?? 0)
     if (runs > 0) out.push(`${name}: ${key} is no part of it and ran its bodies ${runs} times`)
-    const rows = twin ? 0 : draws.bodies[`SessionMessageBubble@${sidOf(key)}`] ?? 0
-    const mostRows = step.bystanderRows === 0 ? 0 : rig.panel(key)?.querySelectorAll(MESSAGE_ROW).length ?? 0
-    if (rows > mostRows) out.push(`${name}: ${key} is no part of it and drew its message rows ${rows} times (at most ${mostRows}${step.bystanderRows === 0 ? '' : ': each row it shows, once'})`)
-    const extra = names.filter((n) => !step.bystanderRuns.includes(n.replace(RAN_FOR_NOTHING, '')))
-    if (extra.length) out.push(`${name}: ${key} is no part of it and these ran under it: ${extra.join(', ')}${step.bystanderRuns.length ? ` (allowed: ${step.bystanderRuns.join(', ')})` : ''}`)
-    if (names.length && commits > step.bystanderCommits) out.push(`${name}: ${key} is no part of it and drew ${commits} times (at most ${step.bystanderCommits}); ran: ${names.join(', ')}`)
+    const rows = rig.panel(key)?.querySelectorAll(MESSAGE_ROW).length ?? 0
+    const over: string[] = []
+    for (const [n, count] of [...under].sort(([a], [b]) => a.localeCompare(b))) {
+      const allowed = step.bystanderRuns[n]
+      const cap = allowed === undefined ? 0 : allowed === 'each row' ? rows : allowed
+      if (count > cap) over.push(allowed === undefined ? `${n} ${count}` : `${n} ${count} (at most ${cap}${allowed === 'each row' ? ': each row it shows, once' : ''})`)
+    }
+    if (over.length) {
+      const allowed = Object.entries(step.bystanderRuns).map(([n, cap]) => `${n} ${cap}`).join(', ')
+      out.push(`${name}: ${key} is no part of it and these ran under it: ${over.join(', ')}${allowed ? `; allowed: ${allowed}` : ''}`)
+    }
+    for (const [n, allowed] of Object.entries(step.bystanderRuns)) {
+      const cap = allowed === 'each row' ? rows : allowed
+      const was = names.get(n) ?? { cap: 0, most: 0 }
+      // A row's allowance is as large as the panel is long, and not every row holds every part: held as used once it ran at all.
+      const count = under.get(n) ?? 0
+      names.set(n, { cap: Math.max(was.cap, allowed === 'each row' ? 1 : cap), most: Math.max(was.most, allowed === 'each row' ? Math.min(count, 1) : count) })
+    }
   }
   return out
 }

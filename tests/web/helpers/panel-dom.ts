@@ -21,8 +21,12 @@ const boxes = new WeakMap<Element, { width: number; height: number }>()
 const mediaListeners = new Map<string, Set<() => void>>()
 const mediaMatches = new Map<string, boolean>()
 
-function memoryStorage() {
+/** The window's local store as it stands, under whatever the page made of its `setItem` (`otherWindowWrote`). */
+let localStore: Map<string, string> | null = null
+
+function memoryStorage(keep?: (m: Map<string, string>) => void) {
   const m = new Map<string, string>()
+  keep?.(m)
   return {
     getItem: (k: string) => m.get(k) ?? null,
     setItem: (k: string, v: string) => { m.set(k, String(v)) },
@@ -119,7 +123,7 @@ export function installPanelDom(): void {
     removeListener: (fn: () => void) => { mediaListeners.get(q)?.delete(fn) },
   })
   const shims: G = {
-    location, history, matchMedia, localStorage: memoryStorage(), sessionStorage: memoryStorage(),
+    location, history, matchMedia, localStorage: memoryStorage((m) => { localStore = m }), sessionStorage: memoryStorage(),
     innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, scrollTo: () => {}, visualViewport: null,
     getSelection: () => selection,
     requestAnimationFrame: (cb: (t: number) => void) => setTimeout(() => cb(performance.now()), 4) as unknown as number,
@@ -160,6 +164,20 @@ export function resize(root: Element): void {
 export function setMedia(query: string, matches: boolean): void {
   mediaMatches.set(query, matches)
   for (const fn of [...(mediaListeners.get(query) ?? [])]) fn()
+}
+
+/**
+ * Another window of the same origin (a popout, another tab) wrote `key`: the store holds the new
+ * text, and this window hears of it by a `storage` event, as a browser tells every window but
+ * the one that wrote. The page's own `setItem` is not called: it did not write.
+ */
+export function otherWindowWrote(key: string, value: string | null): void {
+  if (!localStore) throw new Error('otherWindowWrote: the DOM is not installed')
+  const oldValue = localStore.get(key) ?? null
+  if (value === null) localStore.delete(key)
+  else localStore.set(key, value)
+  const StorageEventNow = (globalThis as unknown as { StorageEvent: new (type: string, init: object) => Event }).StorageEvent
+  window.dispatchEvent(new StorageEventNow('storage', { key, newValue: value, oldValue, storageArea: localStorage }))
 }
 
 /** A click as the browser sends it: bubbling, cancelable, on the element. */

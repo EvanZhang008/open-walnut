@@ -18,6 +18,7 @@ import { act, createElement, memo, Profiler, useState, type ReactNode } from '..
 import { createRoot, type Root } from '../../../web/node_modules/react-dom/client.js'
 import { fakeFetch } from './panel-net'
 import { forceEveryDraw } from './draw-cause'
+import { advance } from './panel-clock'
 
 type Counts = Record<string, number>
 
@@ -54,12 +55,15 @@ export interface PanelRig {
   confirmUp(): boolean
   /** The dialog's Cancel key. */
   dismissConfirm(): Promise<void>
-  /** Run something the person does, inside act, and wait for the page to rest. */
+  /**
+   * A session opened from the task bar: its column joins Home and the router is asked for `/`,
+   * in one click (one commit), from whatever page is on show.
+   */
+  openOnHome(sessions: string[]): Promise<void>
+  /** Run something the person does, inside act, and give the page its span (`rest`). */
   run(what: () => void | Promise<void>): Promise<void>
-  /** Wait until nothing has drawn for three rounds of REST_ROUND_MS. */
+  /** The app's time moves on by a step's span (STEP_SPAN_MS): what a step set off is done when this returns. */
   rest(): Promise<void>
-  /** Wait out LONG_REST_MS, then `rest`: what a step set off through one of the app's short timers has landed. */
-  longRest(): Promise<void>
   /** Draws since the last call. */
   take(): Draws
   /**
@@ -70,8 +74,7 @@ export interface PanelRig {
   /**
    * Every body under the root run again with no memo holding one back (draw-cause.ts
    * forceEveryDraw: the test file must load React through `wrapReact`), then at rest. The counts
-   * it made are dropped, with any that land while it rests: take `longRest` and read the draws
-   * before it, so those are the forced ones alone.
+   * it made are dropped: read a step's draws before it.
    */
   redrawAll(): Promise<void>
   unmount(): Promise<void>
@@ -85,20 +88,31 @@ export function bodyRuns(draws: Draws, key: string): number {
   return (draws.bodies[`SessionPanelBody@${place}/${sid}`] ?? 0) + (draws.bodies[`SessionChatHistory@${sid}`] ?? 0)
 }
 
-const settle = async (ms: number, rounds: number) => { for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
-
 /**
- * One round of `rest`. Three quiet rounds make 450 ms with no draw: longer than the delays a panel
- * answers a click or a server event with (its record reread waits 250 ms, the history's bump and
- * the stream's text flush 150 ms each).
+ * The app's time a step is given after its click, on the rig's own clock (panel-clock.ts: no real
+ * time passes). Longer than every timer through which a panel answers a click or a server's word,
+ * and than every poll of a panel, so what the step set off has run when the step is judged, and
+ * is judged as that step's. The longest, read at their source (2026-12-18):
+ *  - holds: the first check of a chat's place, 3 s and at most 15 s (SessionChatHistory.tsx
+ *    FIRST_CHECK_HOLD_MS, FIRST_CHECK_HOLD_MAX_MS); a draft panel's warm-up, 4 s
+ *    (DraftPanelWarmup.tsx FALLBACK_DELAY_MS); the slash commands asked again 3 s after a composer
+ *    mounts (useSlashCommands.ts RETRY_BACKOFF_MS); an open that never answers given up after 30 s
+ *    (utils/session-open-latency.ts MAX_OPEN_WAIT_MS);
+ *  - polls: a session's servers, 20 s at the slowest (useSessionServers.ts); its supervision, its
+ *    queue and its budget, 15 s each (session-supervision-store.ts, useQueueSync.ts,
+ *    useSessionBudgetUsage.ts); the git status kept alive, 30 s (session-git-store.ts).
+ * A timer set for longer than this is noted where it is set (panel-clock.ts `longTimers`), and
+ * the draw tests list each with why no step waits for it (session-panel-draws.test.ts
+ * LONG_TIMERS): a new one, or one of these grown, fails there.
  */
-const REST_ROUND_MS = 150
+export const STEP_SPAN_MS = 32_000
 /**
- * `longRest`: past the panel's slower timers too (the composer's follow and the ask hold, 700 ms
- * each, and a missing session's retry, 500 ms). A test takes it before it throws counts away
- * (`redrawAll`) and as it ends, so a draw a step set off late is still read against that step.
+ * The app's time moves on by this much between two commits (React commits what the timers of a
+ * slice set when the slice ends): finely while a click's own holds end, then by the second.
  */
-const LONG_REST_MS = 2_100
+const FINE_SLICE_MS = 250
+const FINE_FOR_MS = 5_000
+const SLICE_MS = 1_000
 
 /**
  * The app's modules the rig is made of, loaded once. A test file calls this at its top level
@@ -123,6 +137,10 @@ async function loadModules() {
   // in the step that asks, not whenever the module arrives.
   await Promise.all([import('../../../web/src/components/sessions/SessionFileExplorer'), import('../../../web/src/components/sessions/SessionChangedTab')])
   const { RoutePathname } = await import('../../../web/src/contexts/RoutePathname')
+  // As the app starts it (console-boot.ts): the boxes of one draft follow each other, in this
+  // window and across windows. The server's drafts are asked for in the background.
+  const { initDraftSync } = await import('../../../web/src/utils/drafts')
+  await initDraftSync({ firstRead: 'background' })
   const { FocusBarProvider } = await import('../../../web/src/contexts/FocusBarContext')
   const { TaskUndoProvider } = await import('../../../web/src/undo/TaskUndoContext')
   const { RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter, useRouteShownSignal } = await import('../../../web/src/contexts/RouteShownContext')
@@ -265,17 +283,13 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
   await act(async () => { root.render(makeTree()) })
 
   const counts = () => g.__walnutRenderCounts as Counts
-  const total = () => Object.values(counts()).reduce((a, b) => a + b, 0) + Object.values(commits).reduce((a, b) => a + b, 0)
   const rest = async () => {
-    // Quiet for three rounds in a row: the panel's own reads and their redraws have ended.
-    let quiet = 0
-    for (let i = 0; i < 80 && quiet < 3; i++) {
-      const before = total()
-      await settle(REST_ROUND_MS, 1)
-      quiet = total() === before ? quiet + 1 : 0
+    for (let at = 0; at < STEP_SPAN_MS;) {
+      const slice = Math.min(at < FINE_FOR_MS ? FINE_SLICE_MS : SLICE_MS, STEP_SPAN_MS - at)
+      await act(async () => { await advance(slice) })
+      at += slice
     }
   }
-  const longRest = async () => { await settle(LONG_REST_MS / 7, 7); await rest() }
   await rest()
 
   const take = (): Draws => {
@@ -294,6 +308,7 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
     goBy: async (delta) => { await act(async () => { hooks.navigate!(delta) }); await rest() },
     address: () => hooks.address,
     setColumns: async (next) => { await act(async () => { hooks.setColumns!(next) }); await rest() },
+    openOnHome: async (next) => { await act(async () => { hooks.setColumns!(next); hooks.navigate!('/') }); await rest() },
     toast: async (title) => { await act(async () => { hooks.toast!(title) }); await rest() },
     clearToasts: async () => { await act(async () => { hooks.clearToasts!() }); await rest() },
     toasts: () => hooks.toasts,
@@ -306,7 +321,6 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
     },
     run: async (what) => { await act(async () => { await what() }); await rest() },
     rest,
-    longRest,
     take,
     takeShowWork: () => showWork.splice(0),
     redrawAll: async () => {

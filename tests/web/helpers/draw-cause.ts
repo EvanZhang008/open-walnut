@@ -90,6 +90,8 @@ const probe = {
   /** The first hook read of a component's body: seeing it again starts a new draw. */
   firstChain: new Map<string, string>(),
   instances: new Map<object, Instance>(),
+  /** Every draw recorded of a component, by its name: a body that makes no ref has no instance to keep them under. */
+  drawn: new Map<string, DrawRecord[]>(),
   /** A draw whose instance is not known yet (its first useRef has not run). */
   pending: new Map<DrawRecord, true>(),
   keyOf: new Map<DrawRecord, object>(),
@@ -101,6 +103,8 @@ const probe = {
   madeIn: new Map<string, number>(),
   /** While on: every component that started a draw, by the Profiler it sits under ('' for none) and by name. */
   trace: null as Map<string, Map<string, number>> | null,
+  /** While `trace` is on: every component whose body ran, whoever started the draw, the same way (`takeRan`). */
+  all: new Map<string, Map<string, number>>(),
   /** While `trace` is on: what React worked through with no component to run, by Profiler and by kind (`takePasses`). */
   passes: new Map<string, Map<string, number>>(),
   /** While `trace` is on: the fibers whose body called a hook since the last commit. */
@@ -130,6 +134,7 @@ export function contextName(context: unknown): string {
 /** Start or stop noting every component that starts a draw (`drawers`). */
 export function traceDrawers(on: boolean): void {
   probe.trace = on ? new Map() : null
+  probe.all.clear()
   probe.passes.clear()
   probe.ran.clear()
 }
@@ -158,6 +163,19 @@ export function drawers(): Record<string, Record<string, number>> {
 export function takeDrawers(): Record<string, Record<string, number>> {
   const out = drawers()
   probe.trace?.clear()
+  return out
+}
+
+/**
+ * Every component whose body ran since the last call, with how often, by the React Profiler it
+ * sits under: those that started a draw (`drawers`) and all that ran because a parent did (with
+ * new props, or mounting). This is what a step is judged by: a part allowed to draw for a change
+ * is allowed by name and by count, and so is each part it draws in turn. A component with no
+ * name (an arrow handed straight to `memo` or `forwardRef`) is listed as `(anonymous)`.
+ */
+export function takeRan(): Record<string, Record<string, number>> {
+  const out = Object.fromEntries([...probe.all].map(([scope, names]) => [scope, Object.fromEntries(names)]))
+  probe.all.clear()
   return out
 }
 
@@ -265,11 +283,16 @@ function watchedStore(subscribe: AnyFn, getSnapshot: () => unknown): WatchedStor
 /** How `drawers` names a component whose body ran and changed nothing. */
 export const RAN_FOR_NOTHING = ' (ran for nothing)'
 
-function noteName(scope: string, name: string): void {
-  let names = probe.trace!.get(scope)
-  if (!names) probe.trace!.set(scope, (names = new Map()))
+function noteIn(into: Map<string, Map<string, number>>, scope: string, name: string): void {
+  let names = into.get(scope)
+  if (!names) into.set(scope, (names = new Map()))
   names.set(name, (names.get(name) ?? 0) + 1)
 }
+const noteName = (scope: string, name: string) => noteIn(probe.trace!, scope, name)
+/** How a component with no name of its own is listed. */
+const ANONYMOUS = '(anonymous)'
+/** A memo with a compare of its own: its fiber has no name, and the component it wraps is the fiber under it. */
+const MEMO = 14
 
 /** The React Profiler a fiber sits under, by its id ('' under none). */
 function scopeOf(fiber: Fiber): string {
@@ -295,13 +318,13 @@ const KINDS: Record<number, string> = { 5: 'an element', 9: 'Context.Consumer', 
 function noteCommit(fiber: Fiber, scope: string, above: boolean): void {
   if (fiber.tag === PROFILER && typeof fiber.memoizedProps?.id === 'string') { scope = fiber.memoizedProps.id; above = false }
   const before = fiber.alternate
-  const body = BODY_TAGS.has(fiber.tag)
-  // A memo's own fiber has no name (its component is the fiber under it).
-  const name = body ? nameOfType(fiber.type)?.replace(/\d+$/, '') : undefined
+  const body = BODY_TAGS.has(fiber.tag) && fiber.tag !== MEMO
+  const name = body ? nameOfType(fiber.type)?.replace(/\d+$/, '') || ANONYMOUS : undefined
   const ran = !!name && (fiber.flags & PERFORMED_WORK) !== 0
   if (ran) {
+    noteIn(probe.all, scope, name!)
     if ((before && before.memoizedProps === fiber.memoizedProps) || !above) noteName(scope, name!)
-  } else if (!body && before && (before.lanes & ~fiber.lanes) !== 0 && fiber.tag !== HOST_ROOT) {
+  } else if (!BODY_TAGS.has(fiber.tag) && before && (before.lanes & ~fiber.lanes) !== 0 && fiber.tag !== HOST_ROOT) {
     const kind = KINDS[fiber.tag] ?? `fiber tag ${fiber.tag}`
     let kinds = probe.passes.get(scope)
     if (!kinds) probe.passes.set(scope, (kinds = new Map()))
@@ -328,7 +351,7 @@ function watchCommits(): void {
     // it was asked in off both of its fibers as it bails out, so the tree does not tell).
     for (const fiber of probe.ran) {
       const name = (fiber.flags & PERFORMED_WORK) === 0 ? nameOfType(fiber.type)?.replace(/\d+$/, '') : undefined
-      if (name) noteName(scopeOf(fiber), `${name}${RAN_FOR_NOTHING}`)
+      if (name) { const scope = scopeOf(fiber); noteName(scope, `${name}${RAN_FOR_NOTHING}`); noteIn(probe.all, scope, `${name}${RAN_FOR_NOTHING}`) }
     }
     probe.ran.clear()
   }
@@ -468,6 +491,8 @@ function note(kind: string, value: unknown, context?: unknown): void {
     probe.open.set(component, draw)
     probe.marks.set(draw, ++probe.seq)
     probe.pending.set(draw, true)
+    const drawn = probe.drawn.get(component)
+    if (drawn) drawn.push(draw); else probe.drawn.set(component, [draw])
   }
   const base = `${component}>${names}`
   const nth = draw.hooks.filter((h) => h.name.startsWith(`${base}#`)).length
@@ -656,24 +681,22 @@ export function storesRead(component: string): Array<{ name: string; chain: stri
  * What a watched component's body listens to, over every draw of every instance so far: each
  * context by its name (`contextName`) and each external store by the hooks that read it (`(body)`
  * for one the body reads itself), with how many reads of it one draw makes at most. A read made
- * on a branch counts once it was made in any draw.
+ * on a branch counts once it was made in any draw. Read from the draws by the component's name,
+ * so a body that makes no ref (and so has no instance here) is read as any other.
  */
 export function readsOf(component: string): { contexts: Record<string, number>; stores: Record<string, number> } {
   const contexts: Record<string, number> = {}
   const stores: Record<string, number> = {}
   const most = (into: Record<string, number>, one: Map<string, number>) => { for (const [k, n] of one) into[k] = Math.max(into[k] ?? 0, n) }
-  for (const inst of probe.instances.values()) {
-    if (inst.component !== component) continue
-    for (const draw of inst.draws) {
-      const c = new Map<string, number>()
-      const s = new Map<string, number>()
-      for (const h of draw.hooks) {
-        if (h.kind === 'useContext') { const k = contextName(h.context); c.set(k, (c.get(k) ?? 0) + 1) }
-        if (h.kind === 'useSyncExternalStore') { const k = h.name.replace(/#\d+$/, '').replace(/^[^>]*>/, '') || '(body)'; s.set(k, (s.get(k) ?? 0) + 1) }
-      }
-      most(contexts, c)
-      most(stores, s)
+  for (const draw of probe.drawn.get(component) ?? []) {
+    const c = new Map<string, number>()
+    const s = new Map<string, number>()
+    for (const h of draw.hooks) {
+      if (h.kind === 'useContext') { const k = contextName(h.context); c.set(k, (c.get(k) ?? 0) + 1) }
+      if (h.kind === 'useSyncExternalStore') { const k = h.name.replace(/#\d+$/, '').replace(/^[^>]*>/, '') || '(body)'; s.set(k, (s.get(k) ?? 0) + 1) }
     }
+    most(contexts, c)
+    most(stores, s)
   }
   return { contexts, stores }
 }
@@ -683,6 +706,7 @@ export function forgetDraws(): void {
   probe.open.clear()
   probe.firstChain.clear()
   probe.instances.clear()
+  probe.drawn.clear()
   probe.pending.clear()
   probe.keyOf.clear()
   probe.marks.clear()

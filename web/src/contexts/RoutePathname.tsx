@@ -23,6 +23,12 @@ export const RoutePathnameContext = createContext<string | null>(null);
  * The same pathname as last committed, read with no render: one object for the router's life, so
  * reading the context draws nothing. For code that runs on a click (a sheet going full screen
  * notes the page it was on, hooks/useFullscreen.tsx). Null where no router gives it.
+ *
+ * It is the router's own everywhere, under the home page too: Home holds the pathname it shows
+ * (above), not this, so a reader under Home that wants Home's page asks first whether Home is on
+ * show (useFullscreen's enterFullscreen). And it is written in a layout effect of the part right
+ * under the router, after those of everything below it: a layout effect below that reads it in
+ * the commit of a move still reads the page before. Read it from a click or a later task.
  */
 export const RoutePathnameNowContext = createContext<{ readonly current: string } | null>(null);
 
