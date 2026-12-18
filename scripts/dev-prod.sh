@@ -786,7 +786,10 @@ fi
 # it (build-daemon.sh, bun run) uses the same bun, and --bun runs the build
 # tools that name node in their shebang (tsup, vite) on that bun too, so the
 # build does not change with whether this machine also has a node.
-(cd "$REPO_ROOT" && PATH="$(dirname "$BUN_BIN"):$PATH" "${BUILD_LOW[@]}" "$BUN_BIN" --bun run web:build)
+# WALNUT_WEB_PREBUILT=1: its vite step takes a build another machine made of this exact tree
+# with the same bun, when there is one (scripts/lib/web-prebuilt.sh: the build costs this
+# machine 5.4 to 5.7 GB and minutes of CPU); WALNUT_DEVPROD_WEB_PREBUILT=0 always builds here.
+(cd "$REPO_ROOT" && WALNUT_WEB_PREBUILT="${WALNUT_DEVPROD_WEB_PREBUILT:-1}" PATH="$(dirname "$BUN_BIN"):$PATH" "${BUILD_LOW[@]}" "$BUN_BIN" --bun run web:build)
 
 # Then the compiled files from that dist's web assets
 # (--reuse-web: the file and the dist name the same hashed bundles, so the

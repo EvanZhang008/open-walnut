@@ -1,0 +1,66 @@
+# shellcheck shell=bash
+# A web bundle (the output of `vite build` in web/) another machine already built of the exact tree
+# this checkout holds: a land check on a build host runs that very build of the tree it lands, with
+# the same bun, and its output is byte for byte what the deploy would build (2026-12-18: all 872
+# files of 2d6c828702 alike). The deploy takes it instead of building again: the build costs the
+# machine that serves production 5.4 to 5.7 GB of memory and 3 to 5 minutes of CPU.
+#
+# A bundle is WALNUT_WEB_PREBUILT_DIR/<tree>.tgz (default ~/.cache/open-walnut/web-bundles), a
+# gzipped tar of the build's output folder holding one more file, .walnut-web-prebuilt, with the
+# lines `tree <tree id>` and `bun <version>`. It is taken only while every one of these holds;
+# anything else builds as before:
+#   - the checkout is its HEAD unchanged (no change, no new file that is not ignored), and the
+#     tree of HEAD is the bundle's;
+#   - the bun that would run the build is the bundle's version;
+#   - every entry is a plain file or folder at a relative path inside the output folder.
+walnut_web_prebuilt_dir() { printf '%s\n' "${WALNUT_WEB_PREBUILT_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/open-walnut/web-bundles}"; }
+
+# $1 = the repo root: prints the bundle of its tree and returns 0, or returns 1 (and says why on
+# stderr when there is a bundle it will not take).
+walnut_web_prebuilt_find() {
+  local root=$1 tree f
+  tree=$(git -C "$root" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) || return 1
+  [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || return 1
+  f="$(walnut_web_prebuilt_dir)/$tree.tgz"
+  [[ -f "$f" && ! -L "$f" ]] || return 1
+  if [[ -n "$(git -C "$root" status --porcelain 2>/dev/null)" ]] || ! git -C "$root" diff --quiet HEAD 2>/dev/null; then
+    echo "web bundle: the checkout is not its HEAD unchanged; building here." >&2
+    return 1
+  fi
+  printf '%s\n' "$f"
+}
+
+# $1 = the bundle, $2 = the repo root, $3 = the output folder, $4 = the bun that would build:
+# unpacks it into a fresh output folder; 0 done, 1 not taken (the folder is left as it was).
+walnut_web_prebuilt_take() {
+  local f=$1 root=$2 out=$3 bun=${4:-bun} tree want_bun have_bun list stage line
+  tree=$(git -C "$root" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) || return 1
+  have_bun=$("$bun" --version 2>/dev/null) || { echo "web bundle: cannot read the bun version; building here." >&2; return 1; }
+  # Every entry relative, inside the folder, and a plain file or folder: no link, device or ../.
+  list=$(tar -tvzf "$f" 2>/dev/null) || { echo "web bundle: $f does not read as a tar; building here." >&2; return 1; }
+  while IFS= read -r line; do
+    case ${line:0:1} in -|d) ;; *) echo "web bundle: $f holds an entry that is not a file or folder; building here." >&2; return 1 ;; esac
+  done <<<"$list"
+  while IFS= read -r line; do
+    case $line in
+      /*|..|../*|*/../*|*/..) echo "web bundle: $f holds a path outside its folder ($line); building here." >&2; return 1 ;;
+    esac
+  done < <(tar -tzf "$f")
+  mkdir -p "$(dirname "$out")" && stage=$(mktemp -d "${out%/}.prebuilt.XXXXXX") || return 1
+  if ! tar -xzf "$f" -C "$stage" 2>/dev/null || [[ ! -f "$stage/.walnut-web-prebuilt" ]]; then
+    rm -rf "$stage"; echo "web bundle: $f did not unpack whole; building here." >&2; return 1
+  fi
+  want_bun=$(awk '$1 == "bun" { print $2 }' "$stage/.walnut-web-prebuilt")
+  if [[ "$(awk '$1 == "tree" { print $2 }' "$stage/.walnut-web-prebuilt")" != "$tree" ]]; then
+    rm -rf "$stage"; echo "web bundle: $f names another tree; building here." >&2; return 1
+  fi
+  if [[ "$want_bun" != "$have_bun" ]]; then
+    rm -rf "$stage"; echo "web bundle: built with bun $want_bun, this build runs bun $have_bun; building here." >&2; return 1
+  fi
+  if [[ ! -f "$stage/index.html" ]]; then
+    rm -rf "$stage"; echo "web bundle: $f holds no index.html; building here." >&2; return 1
+  fi
+  rm -f "$stage/.walnut-web-prebuilt"; chmod -R u+rwX,go+rX "$stage"
+  rm -rf "$out" && mv "$stage" "$out" || { rm -rf "$stage"; return 1; }
+  echo "web bundle: took the build of tree ${tree:0:12} made on another machine ($f); vite build skipped."
+}
