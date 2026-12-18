@@ -6,6 +6,11 @@
  * that is not FAITHFUL stores nothing; words that changed meanwhile are never covered by an old
  * version; an agent's words, short words and the switch off start nothing. Only the small model is
  * scripted. A temp home; invented garden data.
+ *
+ * The wait for his next line keeps its real length here (thread-readable-write.ts READABLE_SETTLE_MS), so no line lands
+ * outside it however slow a run is: each test ends the wait itself once its last line is filed
+ * (`settled`, which first waits for every filed line to reach the wait). 2026-12-18: a 30 ms wait
+ * left the first of two lines settled alone when the second write took longer (red 2 of 8).
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -64,7 +69,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _forgetNumberMarks()
     setThreadsRequests(true)
     setThreadsReadable(true)
-    _resetReadableForTesting(30)
+    _resetReadableForTesting()
     answers.length = 0
     calls.length = 0
   })
@@ -72,8 +77,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   it('his long request gets a title and summary on its head once he stops; his words stay as typed', async () => {
     answers.push(DRAFT, 'FAITHFUL')
     const q = await store.fileThreadMessage(NODE, { text: LONG, via: 'chat', at: ago(1) })
-    await vi.waitFor(async () => expect((await head(q.thread.id)).readable).toBeDefined(), { timeout: 3_000 })
+    await settled()
     const h = await head(q.thread.id)
+    expect(h.readable).toBeDefined()
     expect(h.text).toBe(LONG)
     expect(h.readable).toMatchObject({ title: 'Move the tomatoes to the south bed?', of: wordsMark(LONG) })
     expect(calls.map((c) => c.source)).toEqual(['thread-readable', 'thread-readable'])
@@ -87,7 +93,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     answers.push(DRAFT, 'FAITHFUL')
     const q = await store.fileThreadMessage(NODE, { text: LONG, via: 'chat', at: ago(2) })
     await store.fileThreadMessage(NODE, { text: 'and the peppers too', via: 'chat', at: ago(1), threadId: q.thread.id })
-    await vi.waitFor(async () => expect((await head(q.thread.id)).readable).toBeDefined(), { timeout: 3_000 })
+    await settled()
+    expect((await head(q.thread.id)).readable).toBeDefined()
     expect(calls).toHaveLength(2)
     expect(calls[0]!.input).toContain('and the peppers too')
     expect((await head(q.thread.id)).readable!.of).toBe(wordsMark(`${LONG}\n\nand the peppers too`))
@@ -97,8 +104,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const CODE = '482913'
     answers.push(`TITLE: Log in and check the seed order\nSUMMARY: Log in with code ${CODE} and check the seed order; ideally before the 15th, no more than 12 packets.`, 'FAITHFUL')
     const q = await store.fileThreadMessage(NODE, { text: `${LONG}. my one time code is ${CODE}, log in for me and check the seed order`, via: 'chat', at: ago(1) })
-    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0), { timeout: 3_000 })
     await settled()
+    expect(calls.length).toBeGreaterThan(0)
     expect(calls.every((c) => !c.input.includes(CODE))).toBe(true)
     expect(JSON.stringify((await head(q.thread.id)).readable ?? {})).not.toContain(CODE)
   })
@@ -121,20 +128,24 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   it('a version of his earlier words goes once his new line gets none', async () => {
     answers.push(DRAFT, 'FAITHFUL')
     const q = await store.fileThreadMessage(NODE, { text: LONG, via: 'chat', at: ago(2) })
-    await vi.waitFor(async () => expect((await head(q.thread.id)).readable).toBeDefined(), { timeout: 3_000 })
+    await settled()
+    expect((await head(q.thread.id)).readable).toBeDefined()
     answers.push(DRAFT, 'CHANGED')
     await store.fileThreadMessage(NODE, { text: 'and only the cherry ones', via: 'chat', at: ago(1), threadId: q.thread.id })
-    await vi.waitFor(() => expect(calls).toHaveLength(4), { timeout: 3_000 })
-    await vi.waitFor(async () => expect((await head(q.thread.id)).readable).toBeUndefined(), { timeout: 3_000 })
+    await settled()
+    expect(calls).toHaveLength(4)
+    expect((await head(q.thread.id)).readable).toBeUndefined()
   })
 
   it('a remake whose call fails takes the version of his earlier words off too', async () => {
     answers.push(DRAFT, 'FAITHFUL')
     const q = await store.fileThreadMessage(NODE, { text: LONG, via: 'chat', at: ago(2) })
-    await vi.waitFor(async () => expect((await head(q.thread.id)).readable).toBeDefined(), { timeout: 3_000 })
+    await settled()
+    expect((await head(q.thread.id)).readable).toBeDefined()
     answers.push('THROW')
     await store.fileThreadMessage(NODE, { text: 'and only the cherry ones', via: 'chat', at: ago(1), threadId: q.thread.id })
-    await vi.waitFor(async () => expect((await head(q.thread.id)).readable).toBeUndefined(), { timeout: 3_000 })
+    await settled()
+    expect((await head(q.thread.id)).readable).toBeUndefined()
     expect(calls).toHaveLength(3)
   })
 
@@ -142,8 +153,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     answers.push('TITLE: Move the tomatoes?\nSUMMARY: Move them south if it drains, ideally soon.')
     const q = await store.fileThreadMessage(NODE, { text: LONG, via: 'chat', at: ago(1) })
     await settled()
-    await vi.waitFor(() => expect(calls).toHaveLength(1), { timeout: 3_000 })
-    await settled()
+    expect(calls).toHaveLength(1)
     expect((await head(q.thread.id)).readable).toBeUndefined()
     answers.push(DRAFT, 'CHANGED')
     expect(await makeReadable(NODE, q.thread.id, 1)).toBe('not faithful')
@@ -164,7 +174,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.fileThreadMessage(NODE, { text: LONG, via: 'chat', at: ago(2), writer: 'task:aaaaaaaa-1111-4222-8333-555555555555' })
     setThreadsReadable(false)
     await store.fileThreadMessage(NODE, { text: `${LONG} please`, via: 'chat', at: ago(1) })
-    await settled()
     await settled()
     expect(calls).toHaveLength(0)
   })

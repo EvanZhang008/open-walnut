@@ -23,6 +23,7 @@ import { updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, keptStampOf, readJsonFileShaped } from '../../utils/json-kept.js';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
+import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js';
 import type { OrgThreadsChangedEvent } from '../event-types.js';
 import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 // Only the leader keeps Threads: every replica (the companion and a host replica alike) holds none.
@@ -417,8 +418,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   if (heard.length && readable) {
     const reqs = heard.filter((w) => w.req !== undefined);
     // Never fails or slows the write: each request waits for his next line, then is made (thread-readable-write.ts).
-    if (reqs.length) void import('./thread-readable-write.js').then((m) => { for (const w of reqs) m.noteNewWords(taskId, w.threadId, w.req!, w.reqNode, w); })
-      .catch((err) => log.task.warn('readable version: not started', { taskId, error: err instanceof Error ? err.message : String(err) }));
+    if (reqs.length) {
+      void trackInFlight(readableNotices, import('./thread-readable-write.js').then((m) => { for (const w of reqs) m.noteNewWords(taskId, w.threadId, w.req!, w.reqNode, w); })
+        .catch((err) => log.task.warn('readable version: not started', { taskId, error: err instanceof Error ? err.message : String(err) })));
+    }
   }
   if (later.due) reportJoinsDue(taskId, later.due);
   for (const f of folds.ended) {
@@ -429,6 +432,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   if (later.refused) throw new ThreadError(later.refused.err.code, later.refused.err.status, later.refused.words);
   return shownOut(out) as R;
 }
+
+/** His new words on their way to the readable version's wait for his next line, until it holds them. */
+const readableNotices = new Set<Promise<void>>();
+/** Test seam (thread-readable-write.ts _readableSettledForTesting): every filed line has reached its wait. */
+export const _readableNoticesSettledForTesting = (): Promise<void> => inFlightSettled(readableNotices);
 
 /** stampEntered, never failing the write it rides on: on a throw the file goes as it is, its order read as before. */
 function enteredStamped(cur: ThreadsFile, file: ThreadsFile, inputs: EntryInputs): ThreadsFile {

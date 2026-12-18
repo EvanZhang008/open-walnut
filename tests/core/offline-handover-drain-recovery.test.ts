@@ -73,7 +73,7 @@ describe('offline handover: the drain retires the errors its retries raised', ()
     executeOp.mockReset()
     _resetOfflineHandoverForTesting()
     // The retry here comes 20 ms after the failure; the bridge's card write gets 300 ms first.
-    _resetDrainRecoveryForTesting(300)
+    _resetDrainRecoveryForTesting(300) // settle-window-ok: the retry applies only once the card is in the store (cardInStore), so the window bounds a wait for a card already there
     _setHandoverBackoffForTesting([20, 20, 20])
     installLogErrorNotifications()
   })

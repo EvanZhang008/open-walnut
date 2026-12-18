@@ -21,7 +21,7 @@ let byteReads = 0
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'config-kept-text-'))
   file = path.join(dir, 'config.yaml')
-  _forgetKeptConfigTextForTesting(SETTLED_MS)
+  _forgetKeptConfigTextForTesting(SETTLED_MS) // settle-window-ok: a test waits it out (settle()) before it reads a settled file; the one that needs a recent file sets an hour
   byteReads = 0
   const realOpen = fs.open.bind(fs)
   vi.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
@@ -65,6 +65,8 @@ describe('readConfigSnapshot keeps the text of an unchanged file', () => {
   })
 
   it('a file changed in the last moments is read every time', async () => {
+    // A window no run outlasts: every read below comes inside it however slow the machine is.
+    _forgetKeptConfigTextForTesting(60 * 60_000)
     await fs.writeFile(file, 'a: 1\n', 'utf-8')
     for (let i = 0; i < 3; i++) expect((await readConfigSnapshot(file)).doc).toEqual({ a: 1 })
     expect(byteReads).toBe(3)

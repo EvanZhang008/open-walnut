@@ -138,9 +138,11 @@ export function _resetReadableForTesting(settle = READABLE_SETTLE_MS): void {
 
 /**
  * Test seam: ends every wait for his next line now and resolves once every make started so far has
- * finished, so a test waits on the work, not on a clock (call it after the last line is filed).
+ * finished, so a test waits on the work, not on a clock (call it after the last line is filed). The
+ * lines filed reach their wait after the write (threads-store.ts readableNotices): those first.
  */
 export async function _readableSettledForTesting(): Promise<void> {
+  await (await import('./threads-store.js'))._readableNoticesSettledForTesting();
   for (const w of [...waiting.values()]) { clearTimeout(w.timer); w.fire(); }
   await inFlightSettled(running);
 }
