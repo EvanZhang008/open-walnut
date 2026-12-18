@@ -686,6 +686,45 @@ final class RichHTMLTimelineTests: XCTestCase {
                       "a finish for the previous row's load revealed its card in this row")
     }
 
+    /// The class behind the test above, with the row's own load already issued.
+    ///
+    /// A recycled cell loads its new row at once (or 0.3 s later, under the streaming
+    /// throttle), and from that moment the load stamp names the NEW row. A finish or a
+    /// failure for the load the cell issued for the row it came FROM can still arrive
+    /// after it, and a check on the row cannot tell the two apart: on a slow machine
+    /// the test above crossed the throttle and the old finish revealed the previous
+    /// message's card. Only the navigation itself can say which load it belongs to.
+    func testOnlyTheLoadThisCellIssuedLastCanRevealOrSizeTheRow() {
+        let spy = RichHeightSpy()
+        let cell = TimelineRichHTMLCell(frame: CGRect(x: 0, y: 0, width: pageWidth, height: 300))
+        cell.configureContent(html: cardHTML, key: "rh-stale-1", streaming: false,
+                              rowID: "m-20#0", contentWidth: contentWidth, delegate: spy)
+        guard let previous = cell.currentNavigationForTesting else { return XCTFail("no load issued") }
+        cell.markDocumentReadyForTesting()
+        guard let web = cell.webViewForTesting else { return XCTFail("no web view") }
+
+        cell.prepareForReuse()
+        cell.configureContent(html: "<p>the next reply's card</p>", key: "rh-stale-2",
+                              streaming: false, rowID: "m-21#0", contentWidth: contentWidth,
+                              delegate: spy)
+        XCTAssertTrue(web.isHidden, "the previous row's card is visible in this row")
+        guard let current = cell.currentNavigationForTesting else { return XCTFail("no load issued") }
+        XCTAssertFalse(current === previous, "the new row's load was never issued")
+
+        // Every per-load callback of the earlier load, arriving late.
+        cell.webView(web, didFinish: previous)
+        XCTAssertTrue(web.isHidden, "a finish for the previous row's load revealed its card in this row")
+        let failure = NSError(domain: "WebKitErrorDomain", code: 100)
+        cell.webView(web, didFail: previous, withError: failure)
+        cell.webView(web, didFailProvisionalNavigation: previous, withError: failure)
+        XCTAssertTrue(web.isHidden, "a failure of the previous row's load revealed this row's blank")
+        XCTAssertEqual(spy.heights, [], "a failure of the previous row's load sized this row")
+
+        // This row's own finish is the one that reveals it.
+        cell.webView(web, didFinish: current)
+        XCTAssertFalse(web.isHidden, "this row's own load never revealed its card")
+    }
+
     /// Same rule for a complete card: blank until the new document paints, because a
     /// reader saw one reply's "Conclusion" card painted into another reply's
     /// streaming tail.
@@ -758,18 +797,19 @@ final class RichHTMLTimelineTests: XCTestCase {
                               streaming: false, rowID: "m-10#0", contentWidth: contentWidth,
                               delegate: spy)
         XCTAssertTrue(web.isHidden)
+        guard let load = cell.currentNavigationForTesting else { return XCTFail("no load issued") }
 
         // A load THIS cell superseded is not a failure — a streaming tick cancels the
         // one in flight, and 102 ("frame load interrupted") is what the navigation
         // lockdown's own `.cancel` looks like from here.
-        cell.webView(web, didFailProvisionalNavigation: nil,
+        cell.webView(web, didFailProvisionalNavigation: load,
                      withError: NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled))
-        cell.webView(web, didFailProvisionalNavigation: nil,
+        cell.webView(web, didFailProvisionalNavigation: load,
                      withError: NSError(domain: "WebKitErrorDomain", code: 102))
         XCTAssertEqual(spy.heights, [], "a load this cell superseded collapsed the card")
         XCTAssertTrue(web.isHidden, "a superseded load revealed an empty web view")
 
-        cell.webView(web, didFail: nil,
+        cell.webView(web, didFail: load,
                      withError: NSError(domain: "WebKitErrorDomain", code: 100))
         XCTAssertEqual(spy.heights, [TimelineMetrics.richMinHeight],
                        "a failed load left the row sitting at its estimate with nothing in it")
