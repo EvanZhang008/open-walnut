@@ -68,7 +68,7 @@ export { HostExecError, callerOf, hostAwayError, hostLostError, hostName, sameMa
 export { assertStillGranted, grantFor, isOwnHost }
 
 // The places the caps count (host-exec-slots.ts): a run that only waits takes none of its host's.
-import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, placeFor, type Place, capRefusalTail, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, slotFreed, wakeWaiters, type Slot } from './host-exec-slots.js'
+import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, placeFor, type Place, capRefusalTail, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, slotFreed, wakeWaiters, type Slot } from './host-exec-slots.js'
 export { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST }
 /** The longest a call waits at a cap for a slot (less for a relayed call, budgetLeft). */
 const SLOT_WAIT_MAX_MS = 20_000
@@ -688,7 +688,7 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   // Decided on entry: this call's own send writes the id down, and must not make it a resend.
   const asked = typeof params.job_id === 'string' && JOB_ID_RE.test(params.job_id) ? params.job_id : ''
   const resend = asked ? !!((await import('./host-exec-jobs.js')).startedRun(asked) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(asked)) : false
-  const call: { jobId?: string; first?: true } = {}
+  const call: Call = {}
   try {
     return await execOnHostOnce(params, callerSid, t0, call)
   } catch (err) {
@@ -700,14 +700,19 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
     // place beside a full cap stays taken until the run ends, so those places stay bounded (host-exec-slots.ts).
     const slot = call.jobId ? running.get(call.jobId) : undefined
     if (slot) slot.inCall = false
+    call.over?.()
   }
 }
 
 /**
- * `call.jobId`: the run this call sent, once sent, so execOnHost marks it as no longer waited on.
- * `call.first`: the id was sent before, and the host said that run never started, so this call is its first run.
+ * What execOnHost keeps of one call.
+ * `jobId`: the run this call sent, once sent, so execOnHost marks it as no longer waited on.
+ * `first`: the id was sent before, and the host said that run never started, so this call is its first run.
+ * `over`: the call is sending its id (host-exec-slots.ts sendBegins); called when the call is over.
  */
-async function execOnHostOnce(params: ExecParams, callerSid: string | undefined, t0: number, call: { jobId?: string; first?: true }): Promise<Record<string, unknown>> {
+interface Call { jobId?: string; first?: true; over?: () => void }
+
+async function execOnHostOnce(params: ExecParams, callerSid: string | undefined, t0: number, call: Call): Promise<Record<string, unknown>> {
   const hasCommand = typeof params.command === 'string' && params.command.trim() !== ''
   const hasArgv = Array.isArray(params.argv) && params.argv.length > 0
   if (hasCommand === hasArgv) throw new HostExecError('Give exactly one of command (a shell line) or argv (a program and its arguments)', 400, 'bad_request')
@@ -748,14 +753,18 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   // Why the run an earlier call sent under this id never started, when the host says so (sameJob).
   let neverStarted: string | undefined
   if (known || ran) {
+    const askedAt = Date.now()
     const same = await sameJob(caller, host, jobId, t0, known ? again : { ...again, ranAt: ran!.startedAt })
     if (!(same instanceof NeverStarted)) return same
     // Nothing ran, so there is no run to keep from running twice: what Walnut wrote down of that send
     // goes, and this call runs the command under the id, as the host runs an id whose run never started.
-    await jobs.forgetNeverStarted(jobId)
+    await jobs.forgetNeverStarted(jobId, { taskId: caller.taskId, host }, askedAt)
     neverStarted = same.why
     call.first = true
   }
+  // From here this call is a send of the id: what it writes down under it (its place, the id, the run)
+  // is its own, whatever an answer asked before it says of an earlier run of the id.
+  call.over = sendBegins(jobId)
   const waitOnly = params.resumable === true
   const background = params.background === true
   const cap = background ? BACKGROUND_MAX_MS : FOREGROUND_MAX_MS
@@ -899,10 +908,14 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
     }
   }
   if (!reply.ok) {
-    release(jobId)
-    // The host started nothing: the id was never sent, as far as a resend is concerned. (A job it
-    // still has by this id, after the look above, is one a call at the same moment started: its id stays.)
-    if (asked && !existsThere(reply)) await (await import('./host-exec-sent-ids.js')).forgetSentId(jobId)
+    // The host started nothing: the place is free and the id was never sent, as far as a resend is
+    // concerned. (A job it still has by this id, after the look above, is one a call at the same
+    // moment started: its id stays, and so does the place, which goes by the job id and is that
+    // run's too. Freed here, that run would count in no cap.)
+    if (!existsThere(reply)) {
+      release(jobId)
+      if (asked) await (await import('./host-exec-sent-ids.js')).forgetSentId(jobId)
+    }
     const refused = daemonError(reply, 'the host refused the command')
     throw keep ? keepMod.keepRefusal(refused, await hostName(host), gone ? null : keptDir) : refused
   }

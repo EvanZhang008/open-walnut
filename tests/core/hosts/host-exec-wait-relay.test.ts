@@ -269,6 +269,40 @@ describe('a revoke while a wait reads', () => {
   })
 })
 
+describe('a run the host says never started while a wait reads it', () => {
+  const NEVER = 'the process manager that started it ended before it told its wrapper to go'
+  /** A host that shows the job running to the first read, and answers the second with `second`. */
+  const host = (second: Record<string, unknown>) => {
+    const seen = { reads: 0 }
+    const conn = {
+      hasCapability: () => true,
+      send: async () => {
+        seen.reads += 1
+        return seen.reads === 1 ? { ok: true, running: true, output: '', offset: 0, nextOffset: 0, waitedFor: { matched: null, ms: 5, scanned: 0 } } : second
+      },
+    }
+    return { conn, seen }
+  }
+
+  // 2026-12-18 review: a later read's error is told as a wait that stopped, with the job as the last
+  // read showed it. Of a run that never started that is a job that goes, and the same call sent
+  // again was answered with it ("did not run again").
+  it('ends the wait with the host\'s answer, never with what an earlier read showed of the job', async () => {
+    const { conn, seen } = host({ ok: false, code: 'unknown_job', error: `exec.read failed: no job hx-never-0001 on this host: it never started (${NEVER}), so nothing ran and it may be run again`, neverStarted: NEVER })
+    const err = await waitOnJob(conn as never, 'clouddev', local, 'hx-never-0001', { output: 'ready' }, { since: Date.now(), within: 2_000 }).catch((e) => e)
+    expect(err).toMatchObject({ status: 404, code: 'unknown_job', data: { neverStarted: NEVER } })
+    expect(seen.reads).toBe(2)
+  })
+
+  it('any other error of a later read is still a wait that stopped, with the job as the last read showed it', async () => {
+    const { conn, seen } = host({ ok: false, code: 'unknown_job', error: 'exec.read failed: no job hx-never-0002 on this host' })
+    const r = await waitOnJob(conn as never, 'clouddev', local, 'hx-never-0002', { output: 'ready' }, { since: Date.now(), within: 2_000 })
+    expect(r.reply).toMatchObject({ running: true })
+    expect(r.waitedFor).toMatchObject({ matched: null, error: 'no job hx-never-0002 on this host' })
+    expect(seen.reads).toBe(2)
+  })
+})
+
 describe('a budget across a sleep', () => {
   // 2026-11-28 review: the dial of a host call (host-mcp.ts, host-exec-jobs.ts, host-http.ts) takes
   // its time from budgetLeft, on the wall clock; after a sleep longer than the call's deadline it got

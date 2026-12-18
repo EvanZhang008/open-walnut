@@ -43,10 +43,11 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
 import { ownGroups } from '../helpers/own-process-group.js'
 import { TIMEOUT_LATE_TOLD_MS, createHostExec, type HostExecDeps } from '../../src/providers/host-exec-core.js'
+import { NEVER_TOLD, exitFileOf } from '../../src/providers/detached-run.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-end-line-')))
 const home = path.join(root, 'home')
@@ -232,6 +233,111 @@ describe('the end line\'s append is never the run\'s fate', () => {
     expect(warned).toHaveLength(1)
     expect(warned[0].fields).toMatchObject({ jobId: 'hx-end-hangs-01', why: 'not appended within 100 ms' })
   }, 60_000)
+})
+
+/**
+ * 2026-12-18 review: a run found never told to go was marked so before its end line was in the
+ * audit, and a read in between asked the audit why. It told of a start with a pid and no end, so
+ * the answer was `no job ... on this host` with no reason: the server took the run for one that
+ * had run and was gone ("already ran ... Nothing ran again"), and the command was never run. With
+ * the append failing the same held for good, and the run, an orphan to every look, was adopted and
+ * ended again every look.
+ */
+describe('a run found never told to go reads never started from the turn that is decided in, whatever becomes of its end line', () => {
+  /** The pid of a process of this test that ended and was reaped: nobody's now. */
+  const deadPid = (): Promise<number> => new Promise((resolve, reject) => {
+    const p = spawn('/bin/sh', ['-c', ':'], { stdio: 'ignore' })
+    p.once('error', reject)
+    p.once('exit', () => resolve(p.pid!))
+  })
+  /** As its process manager, killed before the word, and its wrapper left it: a start line, its pid on record, and the wrapper's own word beside its exit file. */
+  async function neverTold(stateDir: string, id: string): Promise<void> {
+    const dir = path.join(taskDirRoot, TASK, 'host-exec')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.mkdirSync(stateDir, { recursive: true })
+    const logFile = path.join(dir, `${id}.log`)
+    fs.writeFileSync(logFile, '')
+    const [wrapper, starter] = [await deadPid(), await deadPid()]
+    const now = Date.now()
+    const at = new Date(now).toISOString()
+    fs.writeFileSync(`${exitFileOf(logFile)}.refused`, `${wrapper}\n`)
+    fs.writeFileSync(path.join(stateDir, 'host-exec-audit.jsonl'), [
+      { at, event: 'start', jobId: id, task: TASK, host: 'x', taskId: TASK, startedAt: now, daemonPid: starter, cwd: root, command: 'make deploy', background: true, timeoutMs: 7_200_000, shell: 'bash', logFile, taskDir: path.join(taskDirRoot, TASK), detach: true, exitFile: exitFileOf(logFile) },
+      { at, event: 'spawned', jobId: id, pid: wrapper, daemonPid: starter },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+  }
+  type Said = { running?: boolean; code?: string; message?: string; neverStarted?: unknown }
+  const said = (answer: Promise<{ running: boolean }>): Promise<Said> => answer.then(
+    (v) => ({ running: v.running }),
+    (err: Error & { code?: string; data?: { neverStarted?: unknown } }) => ({ code: err.code, message: err.message, neverStarted: err.data?.neverStarted }),
+  )
+  const read = (c: Core, id: string, wait?: number, taskId = TASK) => said(c.read({ jobId: id, taskId, ...(wait ? { wait } : {}) }))
+  // Why is in the words and, for the server, in a field of the answer.
+  const never = (id: string): Said => ({ code: 'unknown_job', message: `no job ${id} on this host: it never started (${NEVER_TOLD}), so nothing ran and it may be run again`, neverStarted: NEVER_TOLD })
+  const adoptions = (stateDir: string, id: string): Line[] => auditOf(stateDir).filter((l) => l.jobId === id && l.event === 'adopted')
+
+  it('while its end line is on its way: a read that does not wait says it never started and why, it is in no list, and a stop is answered the same once the line is there', async () => {
+    const stateDir = path.join(root, 'never-told-held')
+    const id = 'hx-end-never-told-held-01'
+    await neverTold(stateDir, id)
+    const appends = endLineAppends(stateDir, 'held')
+    const c = core(stateDir)
+    // Adopted at its first look and found never told: that is decided, and its end line is not on disk.
+    await appends.asked(id)
+    expect(endLines(stateDir, id)).toEqual([])
+    for (let i = 0; i < 4; i++) expect(await read(c, id), `read ${i}`).toEqual(never(id))
+    expect(await read(c, id, 5_000)).toEqual(never(id))
+    expect((await c.list({ taskId: TASK })).jobs.map((j) => j.jobId)).not.toContain(id)
+    // Another task's read says none of it, as of any id that is not its job.
+    expect(await read(c, id, undefined, 'another-task-1')).toEqual({ code: 'unknown_job', message: expect.stringMatching(new RegExp(`^no job ${id} on this host \\(a finished job `)), neverStarted: undefined })
+    // A stop waits for the end, as of any run whose end is decided, and is answered what the reads are.
+    let stopAnswered = false
+    const stopped = said(c.kill({ jobId: id, taskId: TASK })).then((v) => { stopAnswered = true; return v })
+    await expect(c.kill({ jobId: 'hx-end-nobody-02', taskId: TASK })).rejects.toThrow(/no job hx-end-nobody-02/)
+    expect(stopAnswered).toBe(false)
+
+    appends.open()
+    expect(await stopped).toEqual(never(id))
+    expect(await read(c, id)).toEqual(never(id))
+    const end = endLines(stateDir, id)
+    expect(end).toHaveLength(1)
+    expect(end[0]).toMatchObject({ error: NEVER_TOLD })
+    expect('ms' in end[0]!).toBe(false)
+    expect(adoptions(stateDir, id)).toHaveLength(1)
+  }, 60_000)
+
+  for (const kind of [
+    { then: 'fails' as const, name: 'fails (a full disk)', dir: 'never-told-fails', id: 'hx-end-never-told-fails-01', extra: {}, why: expect.stringContaining('ENOSPC') as unknown, again: ', and its id runs again once the audit takes lines' },
+    // The audit's lines go one after another: with one that never comes back no later line is written, so no run starts here after it.
+    { then: 'hangs' as const, name: 'never comes back (the file pool is not answering)', dir: 'never-told-hangs', id: 'hx-end-never-told-hangs-01', extra: { endLineWaitMs: 100 }, why: 'not appended within 100 ms' as unknown, again: '' },
+  ]) {
+    it(`its end line's append ${kind.name}: every read and a stop still say it never started, with one warning, and it is adopted once${kind.again}`, async () => {
+      const stateDir = path.join(root, kind.dir)
+      const { id } = kind
+      await neverTold(stateDir, id)
+      const warned: Array<{ message: string; fields?: Record<string, unknown> }> = []
+      const appends = endLineAppends(stateDir, kind.then)
+      const c = core(stateDir, { ...kind.extra, warn: (message, fields) => { warned.push({ message, fields }) } })
+      // A read that waits for its end is answered when that is decided, line or no line.
+      expect(await read(c, id, 60_000)).toEqual(never(id))
+      await appends.asked(id)
+      // Every read after it, each of which looks for runs to adopt first: never a job of no kind, never a run that goes.
+      for (let i = 0; i < 8; i++) expect(await read(c, id), `read ${i}`).toEqual(never(id))
+      expect(await said(c.kill({ jobId: id, taskId: TASK }))).toEqual(never(id))
+      expect((await c.list({ taskId: TASK })).jobs.map((j) => j.jobId)).not.toContain(id)
+      expect(await read(c, id, undefined, 'another-task-1')).toEqual({ code: 'unknown_job', message: expect.stringMatching(new RegExp(`^no job ${id} on this host \\(a finished job `)), neverStarted: undefined })
+      expect(endLines(stateDir, id)).toEqual([])
+      expect(warned.map((w) => w.fields)).toEqual([{ jobId: id, why: kind.why }])
+      expect(warned[0]!.message).toContain('never started')
+      // Not an orphan to the looks since: adopted once, ended once.
+      expect(adoptions(stateDir, id)).toHaveLength(1)
+      if (!kind.again) return
+      // What the answer says holds: the id runs again, here.
+      vi.restoreAllMocks()
+      await c.run({ jobId: id, taskId: TASK, command: 'echo again', background: true })
+      expect(await c.read({ jobId: id, taskId: TASK, wait: 60_000 })).toMatchObject({ running: false, exitCode: 0, output: 'again\n' })
+    }, 60_000)
+  }
 })
 
 describe('why a detached run is stopped is on disk before the run is signalled and before any answer says so', () => {

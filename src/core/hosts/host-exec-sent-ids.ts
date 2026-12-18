@@ -90,9 +90,13 @@ export async function noteSentId(run: SentId): Promise<void> {
   else await append(row)
 }
 
-/** The host refused the run (busy, could not start it, nothing reached it), or says it never started: nothing ran, so the id was never sent. */
-export async function forgetSentId(jobId: string): Promise<void> {
+/**
+ * The host refused the run (busy, could not start it, nothing reached it), or says it never started: nothing ran, so the id was never sent.
+ * With `only` (a row sentIdOf gave): that row alone, never one a later send of the id wrote since.
+ */
+export async function forgetSentId(jobId: string, only?: SentId): Promise<void> {
   const rows = await load()
+  if (only && rows.get(jobId) !== only) return
   if (rows.delete(jobId)) await append({ jobId, removed: true })
 }
 

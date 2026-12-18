@@ -82,6 +82,30 @@ export function release(jobId: string): void {
   if (running.delete(jobId)) wakeWaiters()
 }
 
+/**
+ * The calls that are sending a job id to its host now, by id (host-exec.ts: from before the call
+ * takes its place until the call is over). What Walnut holds under such an id is that send's: an
+ * answer about an earlier run of the id takes none of it away (host-exec-jobs.ts forgetNeverStarted).
+ */
+const sending = new Map<string, Set<symbol>>()
+
+/** A call starts sending `jobId`; what it returns says the call is over (a second time says nothing). */
+export function sendBegins(jobId: string): () => void {
+  const calls = sending.get(jobId) ?? new Set<symbol>()
+  sending.set(jobId, calls)
+  const call = Symbol(jobId)
+  calls.add(call)
+  return () => {
+    calls.delete(call)
+    if (!calls.size && sending.get(jobId) === calls) sending.delete(jobId)
+  }
+}
+
+/** Whether a call is sending `jobId` to its host now. */
+export function sendUnderWay(jobId: string): boolean {
+  return sending.has(jobId)
+}
+
 export function wakeWaiters(): void {
   for (const wake of [...slotWaiters]) wake()
 }

@@ -16,6 +16,12 @@
  *     tests/core/hosts/host-exec-resend.test.ts.)
  *   - only a run that started is kept from running twice: once it ran, the same id again is that
  *     run (`sameJob`), and runs nothing;
+ *   - a read of it and the same job_id sent again at once: the host answers the read first (never
+ *     started, as the id then was) and runs the second send, and the run that send started keeps
+ *     its place and Walnut's record of it, whether the read's answer gets back while the send is
+ *     still on its way or after it (2026-12-18 review: the read's answer took both away, so the
+ *     run counted in no cap, and after a restart of the server the same id sent again, past the
+ *     hour the host itself refuses an ended run's id, ran the command a second time);
  *   - another task reads none of it: that id is not its job, as before.
  *
  * Real: the server, the op executor, the grants, the record of sent ids, and the host's side: a
@@ -23,10 +29,12 @@
  * at a named moment of a run's start, and the next one on the same state dir. Fake: only the
  * transport to that host, which hands each exec.* command to the process manager alive there and
  * frames its answer as its daemon does (execFrame); a process manager that is gone is a dropped link.
+ * It can hold one answer back on its way from the host until the test lets it go (holdAnswer): the
+ * order two answers get back in is set that way, never by a sleep.
  *
- * MACHINE SAFETY: every path is a temp dir; the commands are sh builtins; the only signals are a
- * helper process's SIGKILL of itself and this file's of the helper processes it started (by their
- * handles).
+ * MACHINE SAFETY: every path is a temp dir; the commands are sh builtins and sleep, each ending by
+ * itself (a run that waits for a file gives up after a minute); the only signals are a helper
+ * process's SIGKILL of itself and this file's of the helper processes it started (by their handles).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -49,10 +57,13 @@ import { NEVER_TOLD } from '../../src/providers/detached-run.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { resetHostExecForTest } from '../../src/core/hosts/host-exec.js'
-import { resetHostJobsForTest } from '../../src/core/hosts/host-exec-jobs.js'
+import { resetHostJobsForTest, startedRun } from '../../src/core/hosts/host-exec-jobs.js'
 import { resetSentIdsForTest, sentIdOf } from '../../src/core/hosts/host-exec-sent-ids.js'
+import { running } from '../../src/core/hosts/host-exec-slots.js'
 import * as sendCore from '../../src/core/sessions/session-send-core.js'
 
+/** How long a host's process manager refuses the id of a run that ended (host-exec-core.ts KEEP_FINISHED_MS). */
+const HOST_KEEPS_ENDED_MS = 60 * 60_000
 const SID = 'host-exec-never-started-session'
 const OTHER_SID = 'host-exec-never-started-other'
 const HOST = 'Gate box'
@@ -69,6 +80,20 @@ const procs: ChildProcess[] = []
 /** The process manager on the host now: every exec.* command goes to it. */
 let pm: CoreProc | null = null
 const sent: Array<{ cmd: string; params: Record<string, unknown> }> = []
+/** Answers the link holds back on their way from the host (holdAnswer). */
+const holds: Array<{ cmd: string; jobId: string; tellCame: () => void; released: Promise<void> }> = []
+/**
+ * The next `cmd` about `jobId` that goes to the host is answered by it as ever, and its answer
+ * waits at the link: `came` settles once the host gave it, and `release()` lets it through.
+ */
+function holdAnswer(cmd: string, jobId: string): { came: Promise<void>; release: () => void } {
+  let tellCame = () => {}
+  const came = new Promise<void>((r) => { tellCame = r })
+  let release = () => {}
+  const released = new Promise<void>((r) => { release = r })
+  holds.push({ cmd, jobId, tellCame, released })
+  return { came, release }
+}
 
 type Answer = { status: number; body: Record<string, unknown> }
 async function api(method: string, p: string, body?: unknown, sid = SID): Promise<Answer> {
@@ -107,9 +132,9 @@ const neverStartedSaid = (id: string, verb: 'read' | 'stop' = 'read') => `Job ${
  * A call whose process manager dies before it tells the run to go: the link drops under the call,
  * the wrapper ends at its gate, and nothing ran. Then the next process manager is there.
  */
-async function sendToOneThatDies(id: string, counter: string, said: string, env: Record<string, string>): Promise<void> {
+async function sendToOneThatDies(id: string, counter: string, said: string, env: Record<string, string>, command = commandOf(counter, said)): Promise<void> {
   const dying = await processManager(env)
-  const first = await api('POST', '/hosts/gatebox/exec', { command: commandOf(counter, said), job_id: id, background: true })
+  const first = await api('POST', '/hosts/gatebox/exec', { command, job_id: id, background: true })
   expect(first, `the call whose process manager died: ${JSON.stringify(first.body)}`).toMatchObject({ status: 503, body: { code: 'host_offline', mayHaveStarted: true, jobId: id } })
   await dying.exited
   await wrapperGone(id)
@@ -129,7 +154,11 @@ beforeAll(async () => {
       sent.push({ cmd, params })
       if (!cmd.startsWith('exec.')) return { ok: false, error: `${cmd} failed: not in this fake` }
       if (!pm) throw new Error('socket closed')
-      return execFrame(pm, cmd, params)
+      const i = holds.findIndex((h) => h.cmd === cmd && h.jobId === params.jobId)
+      const hold = i === -1 ? null : holds.splice(i, 1)[0]!
+      const answer = await execFrame(pm, cmd, params)
+      if (hold) { hold.tellCame(); await hold.released }
+      return answer
     },
   }
   // The callers' own host answers nothing.
@@ -243,4 +272,116 @@ describe('a host_exec run whose process manager was gone before it told the run 
     expect(fs.readFileSync(restartedRuns, 'utf8')).toBe('run\n')
     expect(runsOf(restarted)).toHaveLength(2)
   }, 180_000)
+
+  /**
+   * A run that never started, then a read of it and the same call sent again at once. The host
+   * answers the read first (never started, as the id then was), and runs the second send. The
+   * read's answer gets back last: `late`, after the send was answered; else while the send's own
+   * answer is still on its way. The run goes on until `gate` is there (a minute at most), so what
+   * Walnut holds of it is looked at while it runs (`look`; without it only the answers are). Returns
+   * the call's command.
+   */
+  async function readAndSentAgainAtOnce(id: string, counter: string, gate: string, said: string, late: boolean, look = true): Promise<string> {
+    const command = `echo run >> '${counter}'; i=0; while [ ! -e '${gate}' ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; echo ${said}`
+    await sendToOneThatDies(id, counter, said, { HOST_EXEC_PROC_DIE_AT: 'spawned-after' }, command)
+    const held = { place: () => running.get(id), run: () => startedRun(id), sent: () => sentIdOf(id) }
+    // What the lost call left: its place (the run may have started, for all Walnut knows), the run among the task's, the id on disk.
+    expect(held.place(), 'the lost call\'s place').toMatchObject({ taskId })
+    expect(await held.sent()).toMatchObject({ jobId: id, taskId })
+    // The host has found it never told by now: asked of its process manager itself, with a wait, past
+    // the server. (For the moment between its adoption there and its wrapper's word being read, a
+    // read that does not wait is answered with a run that goes.)
+    await expect(pm!.ask('read', { jobId: id, taskId, wait: 20_000 })).rejects.toMatchObject({ code: 'unknown_job', data: { neverStarted: NEVER_TOLD } })
+
+    const readAnswer = holdAnswer('exec.read', id)
+    const reading = api('GET', `/hosts/gatebox/exec/${id}`)
+    await readAnswer.came
+    const runAnswer = late ? null : holdAnswer('exec.run', id)
+    const sending = api('POST', '/hosts/gatebox/exec', { command, job_id: id, background: true })
+    // The run is on the host: started by it (its answer on its way back), or answered.
+    if (runAnswer) await runAnswer.came
+    else expect(await sending, 'the same call sent again').toMatchObject({ status: 200, body: { jobId: id, running: true, earlierNeverStarted: NEVER_TOLD } })
+    await vi.waitFor(() => expect(fs.readFileSync(counter, 'utf8')).toBe('run\n'), { timeout: 30_000, interval: 20 })
+
+    // The read's answer gets back now. It was true of the id when the host gave it, and it is said as given.
+    readAnswer.release()
+    const read = await reading
+    expect(read).toMatchObject({ status: 404, body: { code: 'unknown_job', final: true, jobId: id, neverStarted: NEVER_TOLD } })
+    expect(read.body.error).toBe(neverStartedSaid(id))
+    // It took nothing of the run that goes: its place in the caps and the id on disk are that run's.
+    if (look) {
+      expect(held.place(), 'the place of the run that goes, after the read was answered').toMatchObject({ taskId })
+      expect(await held.sent(), 'the id on disk, after the read was answered').toMatchObject({ jobId: id, taskId })
+    }
+    if (runAnswer) {
+      runAnswer.release()
+      expect(await sending, 'the same call sent again').toMatchObject({ status: 200, body: { jobId: id, running: true, earlierNeverStarted: NEVER_TOLD } })
+    }
+    if (look) {
+      expect(held.place(), 'the place of the run that goes').toMatchObject({ taskId })
+      expect(held.run(), 'the run among its task\'s').toMatchObject({ jobId: id, taskId })
+      expect(await held.sent(), 'the id on disk').toMatchObject({ jobId: id, taskId })
+    }
+    return command
+  }
+  /** The run that waits for `gate` ends, and its read says so. */
+  async function letEnd(id: string, gate: string, said: string): Promise<void> {
+    fs.writeFileSync(gate, '')
+    expect(await api('GET', `/hosts/gatebox/exec/${id}?wait_ms=30000`)).toMatchObject({ status: 200, body: { jobId: id, running: false, exitCode: 0, output: `${said}\n` } })
+  }
+
+  it('a read of it and the same job_id sent again at once: the run the second call starts keeps its place and its record, whether the read is answered while that send is on its way or after it', async () => {
+    for (const [n, late] of [false, true].entries()) {
+      const id = `hx-e2e-never-told-both-0${n + 1}`
+      const counter = path.join(hostRoot, `both-${n + 1}.runs`)
+      const gate = path.join(hostRoot, `both-${n + 1}.gate`)
+      try {
+        const command = await readAndSentAgainAtOnce(id, counter, gate, `both-${n + 1}`, late)
+        // While it runs, the id again is that run, and runs nothing.
+        expect(await api('POST', '/hosts/gatebox/exec', { command, job_id: id, background: true })).toMatchObject({ status: 200, body: { jobId: id, sameJob: true, running: true } })
+      } finally {
+        fs.writeFileSync(gate, '')
+      }
+      await letEnd(id, gate, `both-${n + 1}`)
+      expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
+      expect(runsOf(id)).toHaveLength(2)
+    }
+  }, 240_000)
+
+  it('after that, the server restarted and the host an hour past the run\'s end, the same job_id sent again is that run: the command does not run a second time', async () => {
+    const id = 'hx-e2e-never-told-kept-01'
+    const counter = path.join(hostRoot, 'kept.runs')
+    const gate = path.join(hostRoot, 'kept.gate')
+    // What the host does by itself with an id whose run ended over an hour ago: one it ran with no call of the server's.
+    const hostOnly = { jobId: 'hx-e2e-never-told-host-01', taskId, command: `echo run >> '${path.join(hostRoot, 'host-only.runs')}'`, background: true }
+    let command = ''
+    try {
+      // What Walnut holds of the run is the case above's to look at: here, what its task sees of it afterwards.
+      command = await readAndSentAgainAtOnce(id, counter, gate, 'kept-case', true, false)
+    } finally {
+      fs.writeFileSync(gate, '')
+    }
+    await letEnd(id, gate, 'kept-case')
+    await pm!.ask('run', hostOnly)
+    expect(await pm!.ask('read', { jobId: hostOnly.jobId, taskId, wait: 30_000 })).toMatchObject({ running: false, exitCode: 0 })
+
+    // The server restarts: of the run it has only the id it wrote down before it sent it.
+    resetHostExecForTest()
+    resetHostJobsForTest()
+    resetSentIdsForTest()
+    // The host, an hour and a minute later: its process manager refuses the id of a run it holds or
+    // that ended within the hour, and from then on takes the id for a new run.
+    const later = await processManager({ HOST_EXEC_PROC_CLOCK_OFFSET: String(HOST_KEEPS_ENDED_MS + 60_000) })
+    await later.ask('run', hostOnly)
+    expect(await later.ask('read', { jobId: hostOnly.jobId, taskId, wait: 30_000 })).toMatchObject({ running: false, exitCode: 0 })
+    expect(fs.readFileSync(path.join(hostRoot, 'host-only.runs'), 'utf8'), 'the host alone runs an id again once its run ended over an hour ago').toBe('run\nrun\n')
+
+    // So it is Walnut's record that keeps this command from running twice (2026-12-18 review: the read's
+    // answer had taken the id off that record, and this call ran the command again).
+    const again = await api('POST', '/hosts/gatebox/exec', { command, job_id: id })
+    expect(fs.readFileSync(counter, 'utf8'), `the command's runs, the same call sent again being answered ${JSON.stringify(again.body)}`).toBe('run\n')
+    expect(again, JSON.stringify(again.body)).toMatchObject({ status: 200, body: { jobId: id, sameJob: true, running: false, exitCode: 0, output: 'kept-case\n' } })
+    expect(runsOf(id)).toHaveLength(2)
+    expect(await sentIdOf(id), 'the id of the run that ran, on disk').toMatchObject({ jobId: id, taskId })
+  }, 240_000)
 })

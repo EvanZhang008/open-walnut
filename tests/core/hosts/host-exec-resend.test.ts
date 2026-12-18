@@ -86,7 +86,7 @@ vi.mock('../../../src/core/hosts/host-exec-grant.js', async () => {
   return { ...real, GRANT_ID_RE: /^xg-[A-Za-z0-9-]{4,64}$/, grantFor: letter, pinnedGrant: letter, assertStillGranted: late, isOwnHost: async () => false, assertMayRead: mayRead, readStopWatch: watch }
 })
 
-import { execOnHost, HostExecError, resetHostExecForTest } from '../../../src/core/hosts/host-exec.js'
+import { execOnHost, HostExecError, hostExecSlotsForTest, resetHostExecForTest } from '../../../src/core/hosts/host-exec.js'
 import { resetSentIdsForTest, sentIdOf } from '../../../src/core/hosts/host-exec-sent-ids.js'
 import { refusedBeforeSend, withHeldJobLineIfRefused } from '../../../src/core/hosts/host-exec-resend.js'
 
@@ -255,6 +255,8 @@ describe('a run the host says never started is no run: only one that started is 
     expect(refused).toMatchObject({ code: 'job_exists', status: 409 })
     expect(stand.sent).toEqual(['exec.run', 'exec.read', 'exec.run'])
     expect(await sentIdOf(taken)).toMatchObject({ jobId: taken })
+    // And so does the place: it goes by the job id, so it is that run's too (2026-12-18 review: freed here, that run counted in no cap).
+    expect(hostExecSlotsForTest()).toBe(1)
   })
 })
 

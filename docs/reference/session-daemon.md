@@ -880,12 +880,23 @@ the safer side or says it does not know:
   next daemon reads that as a run that never started (an end line with only the reason, as a start
   that failed): it answers a read or a stop of it `unknown_job` with that reason, in its words and
   as a field (`neverStarted`), to the task whose run it was and to no other, and the same job id
-  may run again there. The server hands that fact on (`neverStartedOf` in
+  may run again there. It answers so from the turn it finds that out, by itself, before the end line
+  is in the audit (`endNeverStarted` in `host-exec-core.ts`; 2026-12-18 review: a read in between
+  asked the audit, and was answered a job of no kind). When that line cannot be appended it warns
+  and holds what the line says where it reads the audit (`neverStarted` in `host-exec-recall.ts`),
+  so its answers stay the same and the run is not adopted again. The server hands that fact on (`neverStartedOf` in
   `src/core/hosts/host-exec.ts`; 2026-12-18: it knew only `unknown_job`, and answered the same
   `job_id` sent again "already ran ... Nothing ran again", so a caller took a command that never
   ran for run). A read or a stop of the job answers `unknown_job` with `neverStarted`: the run never
   started, why, nothing ran, and it may be run again (`unknownJob` in `host-exec-jobs.ts`), and the
-  server drops its own record of that send. The same `job_id` sent again then runs the command, and
+  server drops its own record of that send: only what a send that was over before the host was
+  asked wrote down, of the asking task on that host (`forgetNeverStarted`). A call sending the id
+  at that moment, or one that ended since the question went, may be the run the host started after
+  it answered (a read and the same call sent again at once), and what is under the id then stays:
+  the run's place in the caps, and the id on disk that tells a resend from a first call. The host
+  itself refuses an id only while it holds the run and for an hour after its end, so without that
+  record the same id sent again after a server restart, past that hour, would run the command a
+  second time. The same `job_id` sent again then runs the command, and
   so does one sent again with no read between (`sameJob` in `host-exec.ts`), its answer carrying
   `earlierNeverStarted`. Only a run that started is kept from running twice (`sameJob: true`, and
   `job_gone` once its host no longer holds it). A daemon from before the field is answered as
@@ -902,14 +913,17 @@ the safer side or says it does not know:
   (`tests/providers/host-script-gate-killed.test.ts`). No test runs on a Mac; there it was run by
   hand on 2026-12-18, and all 40 checks passed on Darwin 25.6.0 arm64 with bun 1.4.4 (/bin/sh, bash,
   zsh as sh and dash; bun's main thread and a Worker's).
-  Three limits are known and left as they are. A stop (a deadline, a rollback, a stop asked for) that
+  Four limits are known and left as they are. A stop (a deadline, a rollback, a stop asked for) that
   comes between a wrapper's exit and the daemon's read of its exit file still signals by the
   wrapper's pid: a window one file read wide. The `.refused` file of a host_exec run that never
   started is not removed: it stays beside the run's log, so every daemon that follows the run reads
   the same from it. And a run whose daemon died with neither record of its pid on disk is read by
   the next daemon as ended with its daemon until its wrapper has written that file, which it does as
   it reads the pipe's end; from then on it reads as never started (`jobFor` in
-  `host-exec-recall.ts`: with no pid there is no wrapper to wait for).
+  `host-exec-recall.ts`: with no pid there is no wrapper to wait for). And a run with its pid on
+  record is adopted by the next daemon before that daemon has read its wrapper's word: for that
+  moment a read that does not wait is answered with a run that goes, and the next read says it
+  never started (a read that waits is answered only then).
 - **Plugin scripts** (`host-script-detach-v1`): the server asks again with the same `scriptId` after a
   lost link and gets that run's result (`host-script-detached.ts`, `src/core/hosts/host-script.ts`).
   A run's files are never there half written (`writeWhole` in `detached-registry.ts`: a temp file, then

@@ -52,6 +52,12 @@
  *      manager started is gone.
  *   8. A script two process managers were asked for at once ran once, and every answer of it is
  *      that run's.
+ *   9. A detached run that never started, read by its task and its call sent again at once (the
+ *      server's real readHostJob and execOnHost, in the order the seed sets: the read answered
+ *      while the send is on its way, after the send was answered, or as the machine has it): the
+ *      call runs the command, once; a read answered "never started" takes nothing of the run that
+ *      call started (its place in the caps, the run among its task's, its id on disk); the same
+ *      id once more is that run; and its place is free once a read of its task saw it ended.
  *
  * A failure names its seed and plan. HOST_EXEC_FUZZ_SEEDS=7,31 runs those seeds again;
  * HOST_EXEC_FUZZ_COUNT=200 runs seeds 1 to 200 (the default is the first DEFAULT_COUNT). A seed is
@@ -61,9 +67,9 @@
  *
  * MACHINE SAFETY: every path is a temp dir; the commands are sh builtins and sleep, each ending by
  * itself within 3 s; the only signals are a helper process's SIGKILL of itself and this file's of
- * the helper processes it started (by their handles). The server's read is the real function in
- * this process: its link, its caller's session, its grant and its config are stand-ins, and it
- * opens no socket.
+ * the helper processes it started (by their handles). The server's read and host_exec are the real
+ * functions in this process: their link, their caller's session, their grant and their config are
+ * stand-ins, and they open no socket.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -80,12 +86,20 @@ const serverSide = vi.hoisted(() => ({
   TASK: 'kill-fuzz-task-1',
   hosts: { devbox: {} } as Record<string, object>,
   managers: new Map<string, unknown>(),
+  /** Answers a host's link holds back on their way from its process manager (holdAnswer). */
+  holds: [] as Array<{ host: string; cmd: string; jobId: string; tellCame: () => void; released: Promise<void> }>,
 }))
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-exec-kill-fuzz'))
 vi.mock('../../src/core/hosts/link.js', () => ({
   link: async (host: string) => ({
     hasCapability: () => true,
-    send: (cmd: string, params: Record<string, unknown> = {}) => execFrame(serverSide.managers.get(host) as CoreProc, cmd, params),
+    send: async (cmd: string, params: Record<string, unknown> = {}) => {
+      const i = serverSide.holds.findIndex((h) => h.host === host && h.cmd === cmd && h.jobId === params.jobId)
+      const hold = i === -1 ? null : serverSide.holds.splice(i, 1)[0]!
+      const answer = await execFrame(serverSide.managers.get(host) as CoreProc, cmd, params)
+      if (hold) { hold.tellCame(); await hold.released }
+      return answer
+    },
     recheckQuiet: () => Promise.resolve('heard'),
   }),
 }))
@@ -94,13 +108,17 @@ vi.mock('../../src/core/sessions/session-send-core.js', () => ({ resolveCaller: 
 vi.mock('../../src/core/task-manager.js', () => ({ getTask: async () => ({ title: 'Kill fuzz' }) }))
 vi.mock('../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: serverSide.hosts }) }))
 vi.mock('../../src/core/hosts/joined-twins.js', () => ({ joinedAliasOf: () => () => null, foundTwinAliasOf: () => () => null }))
+vi.mock('../../src/core/hosts/host-exec-prompts.js', () => ({ promptRefusal: async () => null }))
 vi.mock('../../src/core/hosts/host-exec-grant.js', async () => ({
   ...(await vi.importActual<object>('../../src/core/hosts/host-exec-grant.js')),
-  grantFor: async () => 'xg-kill-fuzz', assertMayRead: async () => {}, readStopWatch: async () => ({ stopped: new Promise<never>(() => {}), off: () => {} }),
+  grantFor: async () => 'xg-kill-fuzz', assertStillGranted: async () => 'xg-kill-fuzz', isOwnHost: async () => false,
+  assertMayRead: async () => {}, readStopWatch: async () => ({ stopped: new Promise<never>(() => {}), off: () => {} }),
 }))
 
-import { HostExecError } from '../../src/core/hosts/host-exec.js'
-import { readHostJob } from '../../src/core/hosts/host-exec-jobs.js'
+import { execOnHost, HostExecError } from '../../src/core/hosts/host-exec.js'
+import { readHostJob, startedRun } from '../../src/core/hosts/host-exec-jobs.js'
+import { sentIdOf } from '../../src/core/hosts/host-exec-sent-ids.js'
+import { running } from '../../src/core/hosts/host-exec-slots.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-kill-fuzz-')))
 const home = path.join(root, 'home')
@@ -177,6 +195,79 @@ async function serverRead(host: string, d: CoreProc, jobId: string): Promise<unk
   serverSide.hosts[host] = {}
   serverSide.managers.set(host, d)
   return readHostJob({ host, job_id: jobId }, 'kill-fuzz-session').catch((err: unknown) => err)
+}
+
+/** The orders a read of a run that never started and its call sent again at once are answered in: a seed's is its own, by its number. */
+const BOTH_ORDERS = ['the read answered while the send is on its way', 'the read answered after the send', 'answered in the machine\'s order'] as const
+
+/**
+ * The next `cmd` about `jobId` that goes to `host` is answered by its process manager as ever, and
+ * the answer waits at the link: `came` settles once it was given, `release()` lets it through, and
+ * `drop()` takes the hold away when no such command went.
+ */
+function holdAnswer(host: string, cmd: string, jobId: string): { came: Promise<void>; release: () => void; drop: () => void } {
+  let tellCame = () => {}
+  const came = new Promise<void>((r) => { tellCame = r })
+  let release = () => {}
+  const released = new Promise<void>((r) => { release = r })
+  const hold = { host, cmd, jobId, tellCame, released }
+  serverSide.holds.push(hold)
+  return { came, release, drop: () => { const i = serverSide.holds.indexOf(hold); if (i !== -1) serverSide.holds.splice(i, 1) } }
+}
+
+/**
+ * 9. The task reads `jobId`, a run that never started on the host whose process manager is `d`, and
+ * sends its call again at once: the server's real read and host_exec, in `order`. The call's
+ * command says it ran (one line per run in `counter`) and ends at once.
+ */
+async function readAndSentAgainAtOnce(why: string, host: string, d: CoreProc, jobId: string, counter: string, order: (typeof BOTH_ORDERS)[number]): Promise<void> {
+  serverSide.hosts[host] = {}
+  serverSide.managers.set(host, d)
+  const send = (): Promise<unknown> => execOnHost({ host, command: `echo run >> '${counter}'; echo again`, job_id: jobId, background: true } as never, 'kill-fuzz-session').catch((err: unknown) => err)
+  const kept = async () => ({ place: running.get(jobId)?.taskId, run: startedRun(jobId)?.taskId, id: (await sentIdOf(jobId))?.taskId })
+  const said = (v: unknown): string => (v instanceof Error ? `${v.constructor.name}: ${v.message}` : JSON.stringify(v))
+
+  const readAnswer = order === BOTH_ORDERS[2] ? null : holdAnswer(host, 'exec.read', jobId)
+  const reading = readHostJob({ host, job_id: jobId }, 'kill-fuzz-session').catch((err: unknown) => err)
+  // The host answered the read (never started, as the id is), and that answer is on its way back.
+  if (readAnswer) await readAnswer.came
+  const runAnswer = order === BOTH_ORDERS[0] ? holdAnswer(host, 'exec.run', jobId) : null
+  const sending = send()
+  // The run is on the host before the read's answer gets back: started there, its own answer on its way; or answered.
+  let onItsWay = false
+  if (runAnswer) onItsWay = await Promise.race([runAnswer.came.then(() => true), sending.then(() => false)])
+  else if (readAnswer) await sending
+  readAnswer?.release()
+  const read = await reading
+  const never = read instanceof HostExecError && read.code === 'unknown_job' && typeof read.data.neverStarted === 'string'
+  if (readAnswer) expect(never, `${why}\n${jobId}, read and sent again at once (${order}): the read, asked first, answered ${said(read)}`).toBe(true)
+  if (onItsWay) {
+    // The read's answer got back while the send's own was on its way: what the send wrote down before it went is still there.
+    expect({ ...(await kept()), run: undefined }, `${why}\n${jobId}, read and sent again at once (${order}): what Walnut holds of the run that call started, once the read was answered never started`).toEqual({ place: TASK, run: undefined, id: TASK })
+  }
+  runAnswer?.release()
+  runAnswer?.drop()
+  const sentAgain = await sending
+  expect(sentAgain instanceof Error ? said(sentAgain) : sentAgain, `${why}\n${jobId}, read and sent again at once (${order}): the call`).toMatchObject({ jobId })
+  if (never) {
+    // A read answered that it never started took nothing of the run that goes.
+    expect(await kept(), `${why}\n${jobId}, read and sent again at once (${order}): what Walnut holds of the run that call started, after a read answered never started`).toEqual({ place: TASK, run: TASK, id: TASK })
+  } else {
+    // Only where the machine set the order: the read was answered with the run the call started.
+    expect(read instanceof Error ? said(read) : read, `${why}\n${jobId}, read and sent again at once (${order}): the read`).toMatchObject({ jobId })
+    expect((await kept()).id, `${why}\n${jobId}, read and sent again at once (${order}): its id on disk`).toBe(TASK)
+  }
+  // It ran, once; and the same id once more is that run.
+  await vi.waitFor(() => expect(fs.existsSync(counter) ? fs.readFileSync(counter, 'utf8') : '', `${why}\n${jobId}, sent again: its runs`).toBe('run\n'), { timeout: 20_000, interval: 20 })
+  const once = await send()
+  expect(once instanceof Error ? said(once) : once, `${why}\n${jobId}, sent once more`).toMatchObject({ jobId, sameJob: true })
+  // Ended and read by its task: its place is free again.
+  await vi.waitFor(async () => {
+    const v = await readHostJob({ host, job_id: jobId, wait_ms: 2_000 }, 'kill-fuzz-session')
+    expect(v.running, `${why}\n${jobId}, sent again, still reads running: ${JSON.stringify(v)}`).toBe(false)
+  }, { timeout: 40_000, interval: 100 })
+  expect(fs.readFileSync(counter, 'utf8'), `${why}\n${jobId}, sent again and once more: its runs`).toBe('run\n')
+  expect(running.has(jobId), `${why}\n${jobId} ended and was read: its place`).toBe(false)
 }
 
 /** What a seed's line in HOST_EXEC_FUZZ_LOG says beside its plan: how the first process manager went, and the windows it landed in. */
@@ -384,6 +475,12 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
       }
       expect(fs.existsSync(counter(o)), `${why}\n${o.id} ran, though it was never told to go`).toBe(false)
       if (w) out.landed.push(`${o.id}: a detached run killed before it was told to go`)
+      // 9. Answered as never started: its task reads it and sends its call again at once.
+      if (w && 'err' in read) {
+        const order = BOTH_ORDERS[seed % BOTH_ORDERS.length]!
+        await readAndSentAgainAtOnce(why, `fuzz-s${seed}`, b, o.id, counter(o), order)
+        out.landed.push(`${o.id}: read and sent again at once (${order})`)
+      }
       continue
     }
     if (!s.acknowledged && !line && !detached) {

@@ -232,6 +232,8 @@ export function createRecall(d: RecallDeps) {
     next ??= looking.then(() => { next = null; return take() })
     return next
   }
+  /** A detached run the audit's tail names with no pid and no end: its `spawned` line never got there, so the tail cannot tell whether it was told to go. */
+  const noPidNoEnd = (r: Run): boolean => !r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined
   /** The run as a job: one that ended is built once; one with no end line again, as its log grows. */
   async function jobFor(id: string, r: Run): Promise<Job | null> {
     if (r.job !== undefined) return r.job
@@ -245,7 +247,7 @@ export function createRecall(d: RecallDeps) {
     // A detached run whose daemon went between its start and its 'spawned' line: it may have run,
     // and its wrapper's exit file says how it ended. Never "ended by its daemon" then (its caller
     // would run it again).
-    if (!r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined) {
+    if (noPidNoEnd(r)) {
       const ran = await endedByItself(id, r)
       if (ran) return ran
       // Its wrapper said it ended at its gate: nothing ran, and there is no run to read.
@@ -275,7 +277,7 @@ export function createRecall(d: RecallDeps) {
    */
   async function neverTold(r: Run): Promise<boolean> {
     const exitFile = str(r.start.exitFile)
-    return !r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined && exitFile !== null && (await refusedAt(exitFile, null))
+    return noPidNoEnd(r) && exitFile !== null && (await refusedAt(exitFile, null))
   }
   /** A detached run still going that this daemon does not follow (yet): read from its log, no pid to signal. */
   async function runningOf(id: string, r: Run): Promise<Job | null> {
@@ -308,7 +310,7 @@ export function createRecall(d: RecallDeps) {
     async leftToRegistry(jobId: string): Promise<boolean> {
       await take()
       const r = runs.get(jobId)
-      return !r || (!r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined)
+      return !r || noPidNoEnd(r)
     },
     /**
      * Whether the run the audit's tail names for `jobId` is still the one that started at
@@ -336,6 +338,20 @@ export function createRecall(d: RecallDeps) {
       if (typeof taskId === 'string' && taskId && r.start.taskId !== taskId) return null
       if (r.end) return !('ms' in r.end) && typeof r.end.error === 'string' ? r.end.error : null
       return (await neverTold(r)) ? NEVER_TOLD : null
+    },
+    /**
+     * The run `jobId` never started, and the process manager that decided it could not put its end
+     * line in the audit (the core's endNeverStarted: a full disk, a file pool that is not
+     * answering). What that line says is held here as if it had been read, so this process manager
+     * goes on telling the run as the audit would: why it never started (notStarted), and no job to
+     * get, to list or to adopt again. A line that is appended after all changes nothing (a run has
+     * one end); the audit read anew (a new file) tells only what is in it.
+     */
+    neverStarted(jobId: string, why: string): void {
+      const r = runs.get(jobId)
+      if (!r || r.end) return
+      r.end = { jobId, error: why }
+      r.job = undefined
     },
     /**
      * Detached runs with no end line that no live daemon follows (its owner is gone, or is this

@@ -876,11 +876,27 @@ export function createHostExec(deps: HostExecDeps) {
    * run is kept: another process manager that follows the run too reads the same from it, never
    * "killed" (2026-12-18: removed here, the second of two that followed one such run answered it
    * as ended by SIGKILL). A later start of the id has a log, and so an exit file, of its own.
+   *
+   * That it never started is decided here, in one turn (`neverStarted`), and every answer of this
+   * job says so from that turn on, by itself (read, stopJob): the audit tells it only once the line
+   * is appended. 2026-12-18 review: a read in between asked the audit, which told of a run with a
+   * pid and no end, so the answer was a job of no kind, and the server took the run for one that
+   * had run.
+   *
+   * The append is never the answer, as with endJob's. It failed (a full disk), or does not come
+   * back within END_LINE_WAIT_MS awake: a warning, and what the line says is held where the audit
+   * is read (recall.neverStarted), so this process manager goes on answering as if it were there.
+   * Without it the run, a start with a pid and no end, was an orphan to the next look: adopted and
+   * ended again every look, and read as running in between.
    */
   async function endNeverStarted(job: Job, who: { task: string | null; host: string | null }): Promise<void> {
     job.ending = true
     job.neverStarted = true
-    await endLineWritten(audit({ event: 'end', jobId: job.id, ...who, error: NEVER_TOLD }))
+    await endLineWritten(audit({ event: 'end', jobId: job.id, ...who, error: NEVER_TOLD })).then((failed) => {
+      if (!failed) return
+      recall.neverStarted(job.id, NEVER_TOLD)
+      try { deps.warn?.("the end line of a host_exec run that never started is not in the audit: this process manager goes on answering that it never started, and another one here has to follow the run itself to tell", { jobId: job.id, why: failed === 'late' ? `not appended within ${deps.endLineWaitMs ?? END_LINE_WAIT_MS} ms` : failed.message }) } catch { /* the logger's own */ }
+    })
     job.endedAt = now()
     if (jobs.get(job.id) === job) jobs.delete(job.id)
     adopter.ended(job.id)
@@ -895,7 +911,12 @@ export function createHostExec(deps: HostExecDeps) {
   async function noJob(jobId: unknown, taskId: unknown, kept = ''): Promise<ExecError> {
     const why = typeof jobId === 'string' ? await recall.notStarted(jobId, taskId).catch(() => null) : null
     if (why === null) return bad(`no job ${String(jobId)} on this host${kept}`, 'unknown_job')
-    return { ...bad(`no job ${String(jobId)} on this host: it never started (${why}), so nothing ran and it may be run again`, 'unknown_job'), neverStarted: why }
+    return neverStartedAnswer(String(jobId), why)
+  }
+
+  /** noJob's answer for a run that never started, `why` known: of one this process manager ended as that (endNeverStarted), said without asking the audit. */
+  function neverStartedAnswer(jobId: string, why: string): ExecError {
+    return { ...bad(`no job ${jobId} on this host: it never started (${why}), so nothing ran and it may be run again`, 'unknown_job'), neverStarted: why }
   }
 
   /**
@@ -934,6 +955,8 @@ export function createHostExec(deps: HostExecDeps) {
     await started(req.jobId)
     const j = await own(req.jobId, req.taskId)
     if (!j) return noJob(req.jobId, req.taskId, ' (a finished job is answered for up to a day after it ended; its log file stays where the run wrote it)')
+    // Its own task's run that never started (endNeverStarted): no job, and nothing to wait for.
+    if (j.neverStarted) return neverStartedAnswer(j.id, NEVER_TOLD)
     const wait = typeof req.wait === 'number' && req.wait > 0 ? Math.min(req.wait, 60_000) : 0
     // An offset past the log's end is its end (2026-11-04 usability review: offset 999999 on a 5-byte log said scanned 999999).
     const offset = typeof req.offset === 'number' && req.offset >= 0 ? Math.min(req.offset, await logSize(j.logFile)) : null
@@ -970,7 +993,7 @@ export function createHostExec(deps: HostExecDeps) {
     // A match on the line still being written: the output shows it (2026-11-04 usability review: a
     // partial match on `Password: ` answered output "hi\n", as if the line had never been seen).
     // It turned out never to have started while this waited (endNeverStarted).
-    if (j.neverStarted) return noJob(j.id, req.taskId)
+    if (j.neverStarted) return neverStartedAnswer(j.id, NEVER_TOLD)
     const partialHit = waitedFor?.matched === 'output' && waitedFor.unfinished === true
     const after = typeof req.afterBytes === 'number' && req.afterBytes > 0 ? req.afterBytes : undefined
     const lines = readLogLines(j.logFile, offset, max, j.endedAt === null && !partialHit, after)
@@ -985,7 +1008,7 @@ export function createHostExec(deps: HostExecDeps) {
     if (!j) return noJob(req.jobId, req.taskId)
     // A detached run's stop is on disk before this answers it (stop).
     await stop(j, 'asked')
-    if (j.neverStarted) return noJob(j.id, req.taskId)
+    if (j.neverStarted) return neverStartedAnswer(j.id, NEVER_TOLD)
     return await view(j)
   }
 
@@ -997,7 +1020,8 @@ export function createHostExec(deps: HostExecDeps) {
     const ours = (id: string) => jobs.has(id) || [...pendingRuns].some((p) => p.id === id)
     // Filtered again after the read: a run recorded while it ran is listed once, as this daemon's.
     const earlier = (await recall.list(ours)).filter((j) => !ours(j.id))
-    return Promise.all([...jobs.values(), ...earlier].filter((j) => task === null || j.taskId === task).sort((a, b) => b.startedAt - a.startedAt).map(view))
+    // A run that never started is no job, from the turn that was decided in (endNeverStarted).
+    return Promise.all([...jobs.values(), ...earlier].filter((j) => !j.neverStarted && (task === null || j.taskId === task)).sort((a, b) => b.startedAt - a.startedAt).map(view))
   }
 
   /**

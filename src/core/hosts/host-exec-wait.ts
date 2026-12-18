@@ -17,7 +17,7 @@
 import { answerMarginMs } from './host-answer-margin.js'
 import { parseWaitFor, type WaitFor, type WaitedFor } from '../../providers/host-exec-wait.js'
 import { stripAnsi } from '../../providers/host-exec-matcher.js'
-import { HOST_WAIT_MAX_MS, HostExecError, REPLY_MARGIN_MS, budgetLeft, daemonError, hostName, readJob, redact, type Caller, type HostLink } from './host-exec.js'
+import { HOST_WAIT_MAX_MS, HostExecError, REPLY_MARGIN_MS, budgetLeft, daemonError, hostName, neverStartedOf, readJob, redact, type Caller, type HostLink } from './host-exec.js'
 import { isReadStop } from './host-exec-grant.js'
 import { clause } from '../../utils/format.js'
 
@@ -163,8 +163,9 @@ export async function waitOnJob(conn: Conn, host: string, caller: Caller, jobId:
       if (typeof w?.scanned === 'number') scanFrom = w.scanned
     }
   } catch (err) {
-    // A revoke or a closed host while it waited ends the call, never a wait that "stopped".
-    if (!last || isReadStop(err)) throw err
+    // A revoke or a closed host while it waited ends the call, never a wait that "stopped". Nor a run the
+    // host now says never started: what an earlier read showed of it is no run to go on waiting for.
+    if (!last || isReadStop(err) || (err instanceof HostExecError && neverStartedOf(err.data) !== undefined)) throw err
     const error = err instanceof Error ? err.message : String(err)
     // Where the output was tested up to stays known, so the next step goes on from there.
     return { reply: last, waitedFor: withLong({ matched: null, ms: Date.now() - t0, ...(seen.scanned !== undefined ? { scanned: seen.scanned } : {}), error }) }
@@ -192,7 +193,10 @@ export async function readAgain(conn: Conn, host: string, caller: Caller, jobId:
     return { reply: { ok: true, ...reply }, waitedFor }
   } catch (err) {
     // With why it never started, when the host said so (host-exec.ts neverStartedOf).
-    if (err instanceof HostExecError && err.code === 'unknown_job') return { reply: { ok: false, code: err.code, error: err.message, ...(typeof err.data.neverStarted === 'string' ? { neverStarted: err.data.neverStarted } : {}) } }
+    if (err instanceof HostExecError && err.code === 'unknown_job') {
+      const never = neverStartedOf(err.data)
+      return { reply: { ok: false, code: err.code, error: err.message, ...(never !== undefined ? { neverStarted: never } : {}) } }
+    }
     throw err
   }
 }
