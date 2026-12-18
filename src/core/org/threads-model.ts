@@ -52,6 +52,7 @@
  * Pure: every function takes the file and returns the next one, or throws ThreadError. The
  * store (threads-store.ts) runs them under the file lock.
  */
+import { tldrRefusal } from './thread-tldr-check.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites, type TurnWrite } from './turn-write-mark.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
@@ -2260,6 +2261,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   file = stampLegacyReplyAt(file);
   const cur = find(file, id);
+  // threads_explicit_open: a node's TL;DR that says its title again or names nothing of the thread is not written: a call
+  // is refused in words, a card line's goes (the Stop check sent it back in its turn: reply-card-stop.ts) (thread-tldr-check.ts).
+  const tldrWhy = by !== 'human' && isStr(patch.latest) ? tldrRefusal({ id, title: isStr(patch.title) ? patch.title : cur.title, description: isStr(patch.description) ? patch.description : cur.description }, patch.latest) : null;
+  if (tldrWhy && !opts.line) throw new ThreadError('bad_input', 422, tldrWhy);
+  if (tldrWhy) { patch = { ...patch }; delete patch.latest; }
   // threads_explicit_open: a closed thread's own TL;DR and description, written on it as its label (thread-latest-write.ts).
   if (closedLabelOnly(cur, patch as Record<string, unknown>, by)) {
     const next = writeClosedLabel(cur, patch as { latest?: string; description?: string }, at);

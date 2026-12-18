@@ -133,7 +133,7 @@ export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): 
   const maxBytes = tldr ? THREADS_HELD_TLDR_MAX_BYTES : THREADS_HELD_MAX_BYTES;
   const counts = GROUPS.map((g) => all.filter((r) => g.has(r.state)).length);
   const head = `Your ${all.length} open threads (thread_get reads one): ${counts[0]} waiting on him, ${counts[1]} answered, ${counts[2]} working or waiting`
-    + `${s.below.length ? ` (${s.below.length} held by tasks below)` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own, tldr)}`;
+    + `${s.below.length ? ` (${s.below.length} held by tasks below, each marked with its task: not yours to write; his words on one go to that task by task_send with its thread)` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own, tldr)}`;
   const pile = s.stale?.() ?? null;
   const lines = GROUPS.flatMap((g) => {
     const rows = all.filter((r) => g.has(r.state)).sort(newestFirst);

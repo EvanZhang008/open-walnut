@@ -76,6 +76,7 @@ import { forNowAtStop } from './thread-for-now.js';
 import { underHisClose, underNow, underRefusal } from './thread-under.js';
 import { joinWords, mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { forNowStopLine } from './card-stop-for-now.js';
+import { tldrRefusalOn } from './thread-tldr-check.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { saidRefusedNow, type SaidRefusal } from './thread-requests-said.js';
@@ -206,6 +207,8 @@ export const CARD_STOP_LINES = {
   missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (working, waiting, answered or done).`,
   /** A thread Walnut opened for his message that the reply neither joined nor kept apart saying why (card-stop-for-now.ts). */
   forNow: forNowStopLine,
+  /** threads_explicit_open: a line's latest= that is no TL;DR of its thread (thread-tldr-check.ts): give the line again with one. */
+  tldr: (why: string) => `${why} Give the line again with latest="<what it is; where it stands>".`,
   /** A line's under="..." the store would refuse (thread-under.ts underRefusal: the switch, or the layer's own rules). */
   under: (thread: string, why: string) => `${thread} was not put under another thread: ${period(why)} Give it a line with its own state, or under="th-..." naming an open thread.`,
   /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
@@ -341,6 +344,9 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // Held for its split: tried where the turn's end writes it (the new card, or this one when the split is refused), never written here.
     const apartHeld = apartDue.has(c);
     const tried = apartDue.get(c) ?? { file, card: c };
+    // threads_explicit_open: a TL;DR that says its title again or names nothing of the thread goes back now (thread-tldr-check.ts).
+    const tldrWhy = !c.merge && c.latest ? tldrRefusalOn(tried.file, tried.card.thread, c.latest) : null;
+    if (tldrWhy) { things.push({ key: `tldr:${c.thread}`, kind: 'tldr', thread: c.thread, line: CARD_STOP_LINES.tldr(tldrWhy) }); continue; }
     // He asked to close it, in his own words on the line: closed here, by the store's own rules.
     if (closesNow(c)) {
       // Held for its place: written at the turn's end (its closeKey stays out of `asked`), which refuses the place and tells it.

@@ -36,7 +36,7 @@ describe('the inventory text', () => {
       thread(5, { closed: { how: 'acked', at: at(60), by: 'human' } }), thread(6, { closed: { how: 'acked', at: at(3000), by: 'human' } }),
     ], [below(7)], NOW)
     const text = threadsHeldText(s)!
-    expect(text.split('\n')[0]).toBe('Your 5 open threads (thread_get reads one): 2 waiting on him, 1 answered, 2 working or waiting (1 held by tasks below); '
+    expect(text.split('\n')[0]).toBe('Your 5 open threads (thread_get reads one): 2 waiting on him, 1 answered, 2 working or waiting (1 held by tasks below, each marked with its task: not yours to write; his words on one go to that task by task_send with its thread); '
       + '1 closed in the last 24 hours. Check a new subject against them.')
     expect(text.split('\n').slice(1)).toEqual([
       'Waiting on him (his Needs you):',

@@ -110,7 +110,9 @@ export function turnLinesNow(file: ThreadsFile, reads: readonly Pick<CardRead, '
 /** Why a line names no thread a line can write here, or null. Pure but for the clock (`now`). */
 export function notOpenReason(file: ThreadsFile, id: string, now: number = Date.now()): string | null {
   const t = file.threads.find((x) => x.id === id);
-  if (!t) return `${id} is no thread of this task: a card line names one of your own open threads`;
+  // 2026-12-18 (a lead's line for a thread of a task below was refused, and its words went on another thread
+  // the hint had named, which then took his next messages): say where such words go, and where they never do.
+  if (!t) return `${id} is no thread of this task: a card line names one of your own open threads (a task below may hold it: his words for it go to that task by task_send with its thread, never on another thread's line)`;
   if (t.movedTo) return `${id} moved to ${t.movedTo.title} (${t.movedTo.task}) with its work: it is not yours to write`;
   // One Walnut closed by itself within the day takes a line with news: it opens again (thread-closed-by.ts opensForLine).
   if (t.closed && !opensForLine(t, now)) return `${id} is closed${closedByHim(t) ? ' (he closed it himself)' : ''}: a new ask about it is a new thread, which Walnut files and names to you`;

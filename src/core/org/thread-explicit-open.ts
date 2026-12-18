@@ -21,6 +21,7 @@
  *    state working (out of his sight until the reply's line gives its state, as a provisional thread is).
  * The reply then writes its words between the thread's open and end lines, as for any thread.
  */
+import { tldrRefusal } from './thread-tldr-check.js';
 import type { OrgThread, ThreadMessage, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo } from './thread-answer-max.js';
 import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from './threads-model-facts.js';
@@ -37,7 +38,9 @@ export interface ChatOpened { thread: OrgThread; took: ThreadMessage[] }
 /** Every field a chat open needs, with the one sentence that says which is missing. Pure. */
 export function chatOpenRefusal(input: Partial<Record<keyof ChatOpenInput, unknown>>): string | null {
   const missing = (['title', 'tldr', 'description'] as const).filter((k) => typeof input[k] !== 'string' || !(input[k] as string).trim());
-  return missing.length ? `A thread for his chat needs ${missing.join(', ')}: title (a few words), tldr (one short line: where it stands), description (what he asked and what it covers).` : null;
+  if (missing.length) return `A thread for his chat needs ${missing.join(', ')}: title (a few words), tldr (one short line: where it stands), description (what he asked and what it covers).`;
+  // Its TL;DR is checked as every node's is (thread-tldr-check.ts).
+  return tldrRefusal({ id: 'the new thread', title: input.title as string, description: input.description as string }, input.tldr as string);
 }
 
 /**
