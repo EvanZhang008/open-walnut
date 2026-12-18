@@ -254,7 +254,7 @@
    {"sites": 2, "key": "no-draw", "what": "a toast of the filters taken down 8 s after his click (Filters cleared, Saved out of sight): the toaster draws. Home and the task list read the notifications' actions only (useNotificationActions), which no toast changes"}
   ],
   "hooks/useProjectRegistry.ts": [
-   {"sites": 1, "key": "left", "what": "the project list read again a moment after a server push about projects: its readers draw when the answer comes. A push, in the header's words: not held for the typing"}
+   {"sites": 1, "key": "no-draw", "what": "the project list read again a moment after a server push about projects: the timer only starts the read (the network); its answer waits for his typing before any reader draws (landAnswer)"}
   ],
   "hooks/useContextInspector.ts": [
    {"sites": 1, "key": "left", "what": "only while the context inspector is open: its numbers read again 2 s after a turn's event, and Home draws when the answer comes"}

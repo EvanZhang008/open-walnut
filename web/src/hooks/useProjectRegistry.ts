@@ -27,6 +27,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
 import { fetchWithRetry } from '@/utils/fetch-retry';
 import { runWhenVisible } from '@/utils/page-visibility';
+import { whenNotTyping } from '@/utils/typing-now';
 import { fetchProjects, type ProjectListResponse, type ProjectSummary, type StartSource } from '@/api/projects';
 import { INBOX_PROJECT, isInboxProject, type SessionEffort, type SessionEngine, type SessionMode } from '@open-walnut/core';
 
@@ -153,6 +154,10 @@ let loadSeq = 0;
 /** Cancels the wait of a load that a newer `fresh` load has superseded. */
 let loadAbort: AbortController | null = null;
 let debounce: ReturnType<typeof setTimeout> | null = null;
+/** The next server answer is one a write of the page's own asked for: it shows at once (landAnswer). */
+let ownAnswerDue = false;
+/** Drops the wait of a server answer held for his typing; null when none waits. */
+let dropHeldAnswer: (() => void) | null = null;
 const listeners = new Set<() => void>();
 const mutationListeners = new Set<(m: ProjectRegistryMutation) => void>();
 /**
@@ -245,6 +250,9 @@ let snapshot: Snapshot = derive([], false);
 let snapshotRows: readonly ProjectRegistryRow[] = [];
 
 function rebuild(): void {
+  // What is drawn from here holds every answer the server gave: none is left waiting.
+  dropHeldAnswer?.();
+  dropHeldAnswer = null;
   const next = pendingOps.reduce<readonly ProjectRegistryRow[]>((rows, op) => op.apply(rows), serverRows);
   if (loadedOnce === snapshot.loaded && rowsEqual(next, snapshotRows)) return;
   snapshotRows = next;
@@ -252,6 +260,24 @@ function rebuild(): void {
   // Copy the set: a subscriber that unsubscribes while notifying must not mutate
   // the set being walked.
   for (const l of [...listeners]) l();
+}
+
+/**
+ * A server answer as the readers see it. Every reader draws when the snapshot changes, Home and
+ * its task list among them, so an answer that came while he types waits for the typing to end
+ * (utils/typing-now.ts), as the task list's server writes do. 2026-12-18, the typing spec's rounds
+ * in a browser: the server pushed `project:created` in the middle of a burst, the read that
+ * follows brought one more row, and Home drew twice and the list twice between two keys. Never
+ * held: the first answer (nothing stands in its place), and one a write of the page's own asked
+ * for. A write of the page's own goes through rebuild() and shows at once, with whatever answer
+ * was waiting.
+ */
+function landAnswer(): void {
+  if (ownAnswerDue || !snapshot.loaded) { ownAnswerDue = false; rebuild(); return; }
+  dropHeldAnswer?.();
+  let landed = false;
+  const drop = whenNotTyping(() => { landed = true; dropHeldAnswer = null; rebuild(); });
+  dropHeldAnswer = landed ? null : drop;
 }
 
 function runLoad(): Promise<void> {
@@ -279,7 +305,7 @@ function runLoad(): Promise<void> {
       pendingOps = pendingOps.filter((op) => op.confirmedAt === 0 || op.confirmedAt > startedAt);
       loadedOnce = true;
       lastLoadedAt = Date.now();
-      rebuild();
+      landAnswer();
     } catch {
       // Logged by fetchWithRetry (an abort is not a failure). Non-critical:
       // callers fall back to task-derived names, and the next mount or WS
@@ -315,6 +341,7 @@ function scheduleRefresh(): void {
 
 /** Re-fetch now (e.g. right after createProject). */
 export function refreshProjectRegistry(): void {
+  ownAnswerDue = true;
   void load(true);
 }
 
@@ -378,6 +405,8 @@ function pushOp(apply: PendingOp['apply']): (ok: boolean) => void {
   pendingOps.push(op);
   rebuild();
   return (ok: boolean) => {
+    // The answer to the page's own write, either way: never held for his typing.
+    ownAnswerDue = true;
     if (!ok) {
       pendingOps = pendingOps.filter((o) => o !== op);
       rebuild();
@@ -550,6 +579,9 @@ export function resetProjectRegistryForTests(): void {
   loadSeq = 0;
   aliases.clear();
   if (debounce) { clearTimeout(debounce); debounce = null; }
+  ownAnswerDue = false;
+  dropHeldAnswer?.();
+  dropHeldAnswer = null;
   snapshotRows = [];
   snapshot = derive([], false);
   for (const l of [...listeners]) l();
