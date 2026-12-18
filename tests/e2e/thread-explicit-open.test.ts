@@ -1,0 +1,115 @@
+/**
+ * A session opens a thread for his chat with one call (experiment threads_explicit_open:
+ * src/core/org/thread-explicit-open.ts), and files what he says next on it by its reply's lines.
+ *
+ *   (a) his question: the note beside it offers no thread id, only its number; the session calls
+ *       thread_create {title, tldr, description}: the answer names the new thread at once, which holds
+ *       his message, its title, its one line (latest) and its description, and no chat-only mark.
+ *   (b) the turn ends on the new thread's lines: the card stays one, his message on it.
+ *   (c) his follow-up: the reply writes that thread's lines only, so the follow-up joins it.
+ *   (d) thread_update writes tldr and description; a create missing one of the three is refused by name.
+ *   (e) a create with no message of his waiting opens a thread of its own, its first post the description.
+ *
+ * What's real: server, routes, stores, the send path, the turn end. Mocked: constants, the daemon file
+ * reader, the CLI and the side question's answer. Made-up garden data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-explicit-open', { IS_EPHEMERAL: true }))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { threadIdNow } from '../../src/core/org/threads-model.js'
+import { explicitOpenNow } from '../../src/core/org/thread-agent-files.js'
+import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
+import { cliTakesAndAnswers, flow, hintOf, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+
+const SID = '5e55104a-0000-4000-8000-00000000e0a1'
+const PROJECT = 'Garden'
+const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)
+const chatOnlyIds = async () => (await readThreads(flow.taskId)).threads.filter((t) => t.chatOnly && !t.closed).map((t) => t.id)
+const line = (id: string, latest: string) => `<walnut-card thread="${id}" state="answered" latest="${latest}"/>`
+
+/** A thread op as the session calls it (its caller header). */
+async function asSession(method: string, path: string, body: unknown): Promise<{ status: number; json: Record<string, any> }> {
+  const res = await fetch(`${flow.base}/api/v1${path}`, { method, headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify(body) })
+  return { status: res.status, json: await res.json().catch(() => ({})) as Record<string, any> }
+}
+const create = (body: Record<string, unknown>) => asSession('POST', `/tasks/${flow.taskId}/threads/open`, body)
+
+beforeAll(async () => {
+  await startFlow({ sid: SID, title: 'Turn the compost', project: PROJECT })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_agent_files: true, threads_chat_first: true, threads_explicit_open: true, threads_reply_is_card: true })
+  await vi.waitFor(() => { expect(explicitOpenNow()).toBe(true) }, { timeout: 5000 })
+  setAuditReadOverride('join', async () => '')
+  flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
+}, 180_000)
+afterAll(async () => {
+  setAuditReadOverride('join', null)
+  await stopFlow()
+})
+
+describe('a thread for his chat is opened by one call', () => {
+  let compost = ''
+
+  it('(a) no id beside his message; thread_create answers the thread, with his message on it', async () => {
+    await say('How often should I turn the compost heap?')
+    const rows = await cliTakesAndAnswers()
+    const hint = hintOf(rows[0]!)
+    expect(hint).toContain('is chat until a thread takes it.')
+    expect(hint, 'no thread id offered').not.toMatch(/th-[0-9a-f]{6,}/)
+    const [provisional] = await chatOnlyIds()
+    expect(provisional, 'Walnut still holds his message on its own while the turn runs').toBeTruthy()
+
+    const r = await create({ title: 'Compost', tldr: 'Turn it every week or two.', description: 'How often to turn the compost heap, and how big it should be.' })
+    expect(r.status, JSON.stringify(r.json)).toBe(201)
+    compost = r.json.thread.id
+    expect(r.json.words).toContain(`Opened thread ${compost} "Compost"`)
+    const t = (await thread(compost))!
+    expect(t.title).toBe('Compost')
+    expect(t.latest).toBe('Turn it every week or two.')
+    expect(t.description).toBe('How often to turn the compost heap, and how big it should be.')
+    expect(t.chatOnly).toBeUndefined()
+    expect(t.forNow).toBeUndefined()
+    expect(t.messages.map((m) => m.text)).toEqual(['How often should I turn the compost heap?'])
+    expect(r.json.took).toHaveLength(1)
+
+    // (b) the turn ends on the thread's lines: one card, his message on it.
+    await questionAfter(await turnEnds(rows, `<walnut-card open="${compost}"/>\nEvery week or two.\n${line(compost, 'Turn it every week or two.')}`))
+    await vi.waitFor(async () => expect((await thread(compost))?.state).toBe('answered'), { timeout: 20_000, interval: 100 })
+    expect(await chatOnlyIds()).toEqual([])
+  }, 90_000)
+
+  it('(c) his follow-up joins the thread the reply writes', async () => {
+    await say('the heap is one metre wide')
+    const rows = await cliTakesAndAnswers()
+    const [follow] = await chatOnlyIds()
+    expect(follow).toBeTruthy()
+    await questionAfter(await turnEnds(rows, `<walnut-card open="${compost}"/>\nOne metre is a good size.\n${line(compost, 'One metre is a good size.')}`))
+    await vi.waitFor(async () => expect(threadIdNow(await readThreads(flow.taskId), follow!)).toBe(compost), { timeout: 20_000, interval: 100 })
+    expect((await thread(compost))!.messages.map((m) => m.text)).toContain('the heap is one metre wide')
+  }, 90_000)
+
+  it('(d) thread_update writes tldr and description; a create without one of them is refused by name', async () => {
+    const u = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${compost}`, { latest: 'Weekly; one metre wide is fine.', description: 'Turning and sizing the compost heap.' })
+    expect(u.status, JSON.stringify(u.json)).toBe(200)
+    const t = (await thread(compost))!
+    expect(t.latest).toBe('Weekly; one metre wide is fine.')
+    expect(t.description).toBe('Turning and sizing the compost heap.')
+    const bad = await create({ title: 'Mulch' })
+    expect(bad.status).toBe(400)
+    expect(bad.json.error?.message ?? JSON.stringify(bad.json)).toContain('tldr, description')
+  }, 30_000)
+
+  it('(e) with no message of his waiting, a create opens a thread of its own', async () => {
+    const r = await create({ title: 'Mulch', tldr: 'Worth trying after the compost.', description: 'Whether to mulch the beds with the finished compost.' })
+    expect(r.status, JSON.stringify(r.json)).toBe(201)
+    const t = (await thread(r.json.thread.id))!
+    expect(t.messages).toEqual([])
+    expect(t.opener?.text).toBe('Whether to mulch the beds with the finished compost.')
+    expect(t.state).toBe('working')
+    expect(r.json.took).toEqual([])
+  }, 30_000)
+})

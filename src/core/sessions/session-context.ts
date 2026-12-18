@@ -101,9 +101,9 @@ import { ownReadbackEnabled } from './own-readback-mark.js'
 import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
 import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, AGENT_FILES_TAG_RULE, ONE_TAG_HEAD_NOTE, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, AGENT_FILES_TAG_RULE, AGENT_OPENS_TAG_RULE, ONE_TAG_HEAD_NOTE, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
 import { cardFullNow } from '../org/card-full-switch.js'
-import { chatFirstNow } from '../org/thread-agent-files-switch.js'
+import { chatFirstNow, explicitOpenNow } from '../org/thread-agent-files-switch.js'
 import { followUpJoinsNow, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
@@ -691,7 +691,8 @@ export const withAgentFiles = (text: string): string => {
   if (!chatFirstNow()) return text
   // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
   const rule = [ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_TAG_RULE].find((r) => text.includes(r))
-  return rule ? text.split(rule).join(AGENT_FILES_TAG_RULE).split(ONE_TAG_HEAD_NOTE).join('') : text
+  // threads_explicit_open: a new matter is opened by one call, and no id is offered beside his message (org/thread-explicit-open.ts).
+  return rule ? text.split(rule).join(explicitOpenNow() ? AGENT_OPENS_TAG_RULE : AGENT_FILES_TAG_RULE).split(ONE_TAG_HEAD_NOTE).join('') : text
 }
 
 /**

@@ -306,6 +306,9 @@ const UPDATE_INPUT = {
   ...ASK_INPUT,
   ask_owner: z.string().max(128).optional().describe('A team task whose Needs you already asks him this decision: the thread reads pending (askedIn) and waits on him again once that task stops asking; "" takes it off'),
   reply: z.string().max(2000).optional().describe('The summary his card shows, latest first: what he must decide, then one or two sentences of background; Markdown ("" clears it)'),
+  // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
+  tldr: z.string().max(400).optional().describe('One line: where it stands'),
+  description: z.string().max(8000).optional().describe('What it is about'),
   since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message (409 returned_ask)'),
   decision: z.enum(['same', 'new']).optional().describe('Back to needs after he wrote, or new options, on a thread that asked before: "same" asks it again; "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
   supersedes: SUPERSEDES_ARG,
@@ -355,6 +358,8 @@ defineOp({
     const { task: _t, id: threadId, ...patch } = args as Record<string, unknown>
     if (patch.known === true) patch.known = 'all'
     if (patch.state === 'waiting') patch.state = 'pending'
+    // The thread's one line is stored as its latest line (core/org/thread-latest-write.ts applyLatest).
+    if (patch.tldr !== undefined) { patch.latest = patch.tldr; delete patch.tldr }
     const given = Object.keys(patch).filter((k) => patch[k] !== undefined)
     // A merge removes this thread: anything else asked of it would be written and then lost.
     // user_words ride a merge: his words asking to combine the threads; decision "same": the two cards
@@ -411,9 +416,11 @@ defineOp({
 /** Thread_create's arguments, named here so a refusal can list them. */
 const CREATE_INPUT = {
   title: THREAD_TITLE.describe('A few words, in the language you write to the user'),
-  text: z.string().min(1).max(16000).describe('The first post: what reached you and what he needs to know or decide, Markdown'),
+  text: z.string().min(1).max(16000).optional().describe('With from: the first post, what reached you and what he needs to know or decide, Markdown'),
   reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and your pick, then the key points and evidence paths. Required with answered; a needs card without it shows the post\'s first line (a long post is refused)'),
-  from: z.enum(['mail', 'task', 'letter', 'trigger', 'node']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding)'),
+  from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).optional().describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding); chat or none: his chat'),
+  tldr: z.string().max(400).optional().describe('His chat: one line, where it stands'),
+  description: z.string().max(8000).optional().describe('His chat: what it is about'),
   ref: z.string().max(120).optional().describe('What it points at: a task id, a letter id (lt-...), a mail subject'),
   state: z.enum(['needs', 'answered']).optional().describe('Default needs (it waits on him)'),
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
@@ -431,7 +438,9 @@ defineOp({
   description: 'Opens one of your Threads yourself, for something that reached you the user must act on or asked to follow (a mail he must answer, '
     + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: its first post is yours, shown as opened by you and where from, and his reply is filed under it. '
     + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","text":"<the post>","from":"mail","reply":"<what he decides and what you recommend>",'
-    + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
+    + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. `
+    + 'For his chat (where your rules say so): {"title":"...","tldr":"...","description":"..."}, no from: it takes his messages of this turn. '
+    + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.
   renamedInput: [{ from: 'summary', to: 'reply' }],
   input: CREATE_INPUT,
@@ -442,6 +451,9 @@ defineOp({
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body
     } catch (err) { withCorrectedCall('thread_create', args as Record<string, unknown>, keysOf(CREATE_INPUT), err) }
+    // threads_explicit_open: a thread for his chat, with what it took (core/org/thread-explicit-open.ts).
+    const chat = (body as { words?: unknown }).words
+    if (typeof chat === 'string') return withOutcome(body, chat, 'No further action is required.')
     // threads_one_matter_open: its words went on the open thread about the same object; nothing was opened.
     if (body.joined) return withOutcome(body, body.joined.words, `Keep it current with thread_update on ${body.joined.into}.`)
     const long = cardNext(body, await summaryLengthHint(typeof open.reply === 'string' ? open.reply : undefined))

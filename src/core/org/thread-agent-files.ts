@@ -33,7 +33,7 @@ import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { summaryReadText, threadReactionAt } from './thread-view.js';
 import { reactedSince } from './thread-reacted.js';
 
-export { agentFilesNow, agentFilesOn, chatFirstNow, chatFirstOn, followAgentFiles, setAgentFiles, setChatFirst } from './thread-agent-files-switch.js';
+export { agentFilesNow, agentFilesOn, chatFirstNow, chatFirstOn, explicitOpenNow, explicitOpenOn, followAgentFiles, setAgentFiles, setChatFirst, setExplicitOpen } from './thread-agent-files-switch.js';
 import { agentFilesNow, chatFirstNow } from './thread-agent-files-switch.js';
 
 /**

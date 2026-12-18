@@ -9,6 +9,8 @@ import { experimentCache } from '../experimental-cache.js';
 const flag = experimentCache('threads_agent_files');
 /** Part 2 (experiment threads_chat_first, thread-chat-first.ts): his chat message is chat until a line of the node's takes it. */
 const chatFlag = experimentCache('threads_chat_first');
+/** Part 3 (experiment threads_explicit_open, thread-explicit-open.ts): a thread for his chat is opened by one call; no id is offered on his messages. */
+const openFlag = experimentCache('threads_explicit_open');
 
 /** The switch as last read. Sync. */
 export const agentFilesNow = (): boolean => flag.now();
@@ -18,14 +20,20 @@ export const agentFilesOn = (): Promise<boolean> => flag.on();
 /** threads_chat_first as last read: in force only with threads_agent_files on too. Sync. */
 export const chatFirstNow = (): boolean => chatFlag.now() && flag.now();
 /** Both switches read from the config now; answers chatFirstNow. */
-export const chatFirstOn = async (): Promise<boolean> => { await Promise.all([flag.on(), chatFlag.on()]); return chatFirstNow(); };
+export const chatFirstOn = async (): Promise<boolean> => { await Promise.all([flag.on(), chatFlag.on(), openFlag.on()]); return chatFirstNow(); };
+/** threads_explicit_open as last read: in force only with threads_chat_first in force. Sync. */
+export const explicitOpenNow = (): boolean => openFlag.now() && chatFirstNow();
+/** All three read from the config now; answers explicitOpenNow. */
+export const explicitOpenOn = async (): Promise<boolean> => { await chatFirstOn(); return explicitOpenNow(); };
 /** Each switch as the config reads it (session prompt-inputs.ts readSwitches), and as a test sets it: one setter per switch. */
 export const setAgentFiles = (on: boolean): void => flag.set(on);
 /** threads_chat_first's own; threads_agent_files is set apart (setAgentFiles). */
 export const setChatFirst = (on: boolean): void => chatFlag.set(on);
+/** threads_explicit_open's own. */
+export const setExplicitOpen = (on: boolean): void => openFlag.set(on);
 
 /**
- * Read both switches now and again on each config change (`follow` subscribes the reader), as server.ts
+ * Read the three switches now and again on each config change (`follow` subscribes the reader), as server.ts
  * starts it. Never throws.
  */
 export async function followAgentFiles(follow: (fn: () => void) => void): Promise<void> {

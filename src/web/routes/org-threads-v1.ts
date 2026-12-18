@@ -65,6 +65,7 @@ import type { Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
+import { explicitOpenOn } from '../../core/org/thread-agent-files-switch.js'
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, threadIdNow, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
@@ -739,6 +740,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   const b = body(req)
   if (askOnly) { await openAskOnly(req, res, task, b); return }
   const { by, source } = await callerOf(req)
+  // threads_explicit_open: a thread for his chat, opened by one call with its title, latest line and description (core/org/thread-explicit-open.ts).
+  if (by !== 'human' && (b.from === undefined || b.from === 'chat') && await explicitOpenOn()) { await openForHisChat(res, task.id, b, by, source, req.headers['x-walnut-op-id']); return }
   // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
   const branchTo = str(b, 'branch_of')
   if (branchTo) await checkBranchTarget(task.id, branchTo, by)
@@ -783,6 +786,18 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
   res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...told })
 }))
+
+/** thread_create for his chat (threads_explicit_open): `tldr` is stored as the thread's `latest` line. */
+async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown): Promise<void> {
+  const { chatOpenRefusal, chatOpenedWords, openChatThread } = await import('../../core/org/thread-explicit-open.js')
+  const input = { title: str(b, 'title'), tldr: str(b, 'tldr') ?? str(b, 'latest'), description: str(b, 'description') }
+  const refused = chatOpenRefusal(input)
+  if (refused) throw new RouteError(400, 'bad_request', refused)
+  const sid = source?.sid ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : undefined
+  const opened = await writtenByTurn(opTurn(source, 'thread_create', opId), () => openChatThread(taskId, input as { title: string; tldr: string; description: string }, by, sid))
+  log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id) })
+  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: chatOpenedWords(opened) })
+}
 
 /**
  * A task that keeps no Threads of its own opens one only for a decision the user must make: stored as
@@ -852,7 +867,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const { by, source } = await callerOf(req)
   const mergeInto = await mergeIntoNow(task.id, str(b, 'merge_into'))
   const patch: ThreadPatch = {}
-  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'close_why', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name'] as const) {
+  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'close_why', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name', 'latest', 'description'] as const) {
     const v = str(b, k)
     if (v !== undefined) (patch as Record<string, unknown>)[k] = v
   }
@@ -960,7 +975,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
   }
   if (!thread && titleKeptNote) thread = (await readThreads(task.id)).threads.find((t) => t.id === id)
-  if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, watch, watch_at or merge_into.')
+  if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
   res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) })

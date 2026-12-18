@@ -26,7 +26,7 @@ import { eachQuestionOn, isQuestionThread } from './thread-question.js';
 import { matterHomeOn } from './thread-matter-home-switch.js';
 import { HOME_WHY, type MatterHome } from './thread-matter-home.js';
 import { oneMatterNow } from './thread-one-matter.js';
-import { chatFirstOn } from './thread-agent-files-switch.js';
+import { chatFirstOn, explicitOpenNow } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerThread } from './card-answer-thread.js';
@@ -457,7 +457,8 @@ export function threadHintText(s: ThreadHintState): string {
     text = `filed as new thread ${s.threadId}${nNew}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.created && s.card && s.chatNote) {
     // threads_chat_first: his message is chat until a line takes it; the id is an offer, never a placement ask (thread-chat-first.ts).
-    text = `his message${nNew} is chat until a thread takes it; ${s.threadId} if you open one for it.`;
+    // threads_explicit_open: a thread for it is opened by thread_create, so no id is offered (thread-explicit-open.ts).
+    text = explicitOpenNow() ? `his message${nNew} is chat until a thread takes it.` : `his message${nNew} is chat until a thread takes it; ${s.threadId} if you open one for it.`;
     // A decision waiting on him: his words may answer it, and only the node's line there says so.
     const waits = s.waits ?? s.open.find((t) => t.state === 'needs')?.id;
     if (waits) text += ` ${waits} waits on him: if this answers it, say so there.`;

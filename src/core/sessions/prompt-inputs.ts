@@ -38,7 +38,7 @@ import { setApartOwnCard } from '../org/reply-card-apart-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
 import { cardFullNow, setCardFull } from '../org/card-full-switch.js'
-import { chatFirstNow, setAgentFiles, setChatFirst } from '../org/thread-agent-files-switch.js'
+import { chatFirstNow, setAgentFiles, setChatFirst, setExplicitOpen } from '../org/thread-agent-files-switch.js'
 import { openParentsGeneration, refreshOpenParents } from '../org/leads-others.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
@@ -95,6 +95,7 @@ async function readSwitches(): Promise<void> {
     // His chat messages stay chat until the node tracks one (org/thread-chat-first.ts): its card rule (session-context.ts withAgentFiles).
     setAgentFiles(experimentalEnabled(flags, 'threads_agent_files'))
     setChatFirst(experimentalEnabled(flags, 'threads_chat_first'))
+    setExplicitOpen(experimentalEnabled(flags, 'threads_explicit_open'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
 }
 

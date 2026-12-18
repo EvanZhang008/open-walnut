@@ -139,6 +139,19 @@ export const AGENT_FILES_TAG_RULE = AGENT_FILES_MARK + ' a note gives each its n
   + 'a new matter: a line on the offered id with title=; with lines for several threads, put a message on one by '
   + 'merge= on its offered id; no line: it stays chat. Never a thread per message; time decides nothing; never his words on a '
   + 'thread waiting on his decision';
+/**
+ * threads_explicit_open (thread-explicit-open.ts): a new matter is opened by one call that answers its
+ * id, never by a line on an id offered beside his message (none is offered); filing what he says next
+ * on an open thread stays the reply's lines (2026-12-18, the user: "the one use of the hidden tag while
+ * chatting is good, the rest a call is clearer"). Stands in for AGENT_FILES_TAG_RULE (session-context.ts
+ * withAgentFiles). It opens with AGENT_OPENS_MARK, the fixed words a prompt from before it lacks
+ * (migration-notes.ts).
+ */
+export const AGENT_OPENS_MARK = 'His messages are chat until a thread takes them;';
+export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its number. Decide once per reply whether they are worth tracking. '
+  + 'A new matter: thread_create {title, tldr, description} (tldr: one line, where it stands, as latest= keeps it), which answers its id and takes his messages of this turn; '
+  + 'more of an open thread: your lines for it, which take his messages of this turn when they write one thread; neither: they stay chat. '
+  + 'Keep tldr and description current (thread_update). Never a thread per message; time decides nothing; never his words on a thread waiting on his decision';
 /** The head's clause that AGENT_FILES_TAG_RULE says otherwise: it leaves with it. */
 export const ONE_TAG_HEAD_NOTE = 'a note on each of his messages names its thread. ';
 

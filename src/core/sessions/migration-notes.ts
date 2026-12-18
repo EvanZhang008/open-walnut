@@ -19,8 +19,8 @@
  * Every flag-gated rewording of the Threads rules in session-context.ts (withAgentFiles and the like)
  * has an entry here or a reason it needs none (tests/core/sessions/migration-notes-guard.test.ts).
  */
-import { AGENT_FILES_MARK, SAID_MARK } from '../org/thread-rules.js';
-import { chatFirstNow } from '../org/thread-agent-files-switch.js';
+import { AGENT_FILES_MARK, AGENT_OPENS_MARK, SAID_MARK } from '../org/thread-rules.js';
+import { chatFirstNow, explicitOpenNow } from '../org/thread-agent-files-switch.js';
 import { threadsRequestsNow } from '../org/thread-requests-switch.js';
 import { replySaidNow } from '../org/reply-said-switch.js';
 import type { ExperimentalFeatureId } from '../experimental.js';
@@ -49,7 +49,8 @@ export const MIGRATION_NOTES: readonly MigrationNote[] = [
   {
     id: 'threads_chat_first',
     flags: ['threads_chat_first', 'threads_agent_files'],
-    inForce: chatFirstNow,
+    // threads_explicit_open says it all in its own note (below): this one's offered ids are gone then.
+    inForce: () => chatFirstNow() && !explicitOpenNow(),
     rule: AGENT_FILES_MARK,
     swapper: 'withAgentFiles',
     text: 'Threads changed: Walnut no longer asks you to place each of his chat messages. A message is chat until '
@@ -59,6 +60,19 @@ export const MIGRATION_NOTES: readonly MigrationNote[] = [
       + 'no line leaves it as chat, and your next message lists once what stayed chat. Your '
       + 'existing threads stay as they are, and an older message still waiting to be placed becomes a card by '
       + 'itself: do not re-file, merge or close old threads.',
+  },
+  {
+    id: 'threads_explicit_open',
+    flags: ['threads_explicit_open', 'threads_chat_first', 'threads_agent_files'],
+    inForce: explicitOpenNow,
+    rule: AGENT_OPENS_MARK,
+    swapper: 'withAgentFiles',
+    text: 'Threads changed: his chat messages are chat until you track them, and Walnut no longer offers a thread id '
+      + 'beside them. A new matter worth tracking: call thread_create with title, tldr (one line: where it stands) and '
+      + 'description; it answers the new id and takes his messages of this turn. Then write its words between its open '
+      + 'and end lines, as for any thread. More of an open thread: your lines for it take his messages of this turn when '
+      + 'they write one thread. No title= or merge= on an offered id any more; merge, split and close with thread_update. '
+      + 'Keep tldr and description current with thread_update. Your existing threads stay as they are: do not re-file them.',
   },
   {
     id: 'threads_requests',

@@ -120,6 +120,7 @@ import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
+import { applyDescription } from './thread-explicit-open.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
@@ -517,6 +518,13 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   titled?: boolean;
   /** One line: what the user wants, in the node's words. */
   ask?: string;
+  /**
+   * What the thread is about, as its node wrote it when it opened it and keeps it (thread_create and
+   * thread_update `description`, experiment threads_explicit_open: thread-explicit-open.ts); folded on
+   * his card under the subject and `latest`. Not the card's "description" a reply makes (`reply`,
+   * thread-reply-view.ts descriptionOf). Additive: an older version keeps it unread.
+   */
+  description?: string;
   state: ThreadState;
   /** The node's latest answer or result, Markdown, one or two lines. */
   reply?: string;
@@ -1084,6 +1092,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.tno !== undefined && !validTno(next.tno)) delete next.tno;
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
+  if (next.description !== undefined && (!isStr(next.description) || !next.description.trim())) delete next.description;
   // The chat-only mark rides on forNow: without it, it goes too.
   if (next.chatOnly !== undefined && (!isStr(next.chatOnly) || next.forNow === undefined)) delete next.chatOnly;
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;
@@ -1903,6 +1912,8 @@ export interface ThreadPatch {
   reply_is?: 'reply';
   /** One short line of what is newest on it (thread-latest-write.ts): written cut to its cap; "" clears it. */
   latest?: string;
+  /** What the thread is about (OrgThread.description): written cut to its cap; "" clears it. */
+  description?: string;
   /** A message of his (tm-...) whose answer Walnut put there wrongly: it comes off and its question waits again (thread-answer-off.ts). */
   answer_off?: string;
   /** A status line's done on his own request (sessions/status-threads.ts): true stores `doneAt`, false ends it; only with `line` (never an op's). */
@@ -2413,6 +2424,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A whole or a note written beside another `reply` (an older version's write, a rollback) goes now.
   if (asideStale(next)) { delete next.replyWhole; delete next.replyEarlier; delete next.replyKey; }
   applyLatest(next, cur, patch.latest, at);
+  applyDescription(next, patch.description);
   if (patch.state !== undefined) next.state = patch.state;
   // Its answer taken off: the question waits again, on the node.
   else if (patch.answer_off !== undefined) next.state = 'working';

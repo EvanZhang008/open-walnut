@@ -364,6 +364,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_explicit_open',
+    name: 'Agents open a thread with one call',
+    description: 'Acts only with "Your chat messages stay chat until the agent tracks them" on too. An agent opens a thread for what you said with one call that names its title, a one-line summary and a description, and Walnut answers with the new thread at once; your messages of that turn go on it. Walnut no longer offers a thread id beside each of your messages. Putting what you say next on an open thread stays part of the agent\'s reply. Every so many messages the agent gets the list of its open threads with their one-line summaries. Off: the agent opens a thread from its reply, on the id Walnut offered beside your message. "Every experiment on" does not turn this on: it changes the rules every agent reads, so it keeps its own switch.',
+    summary: 'An agent opens a thread with one call (title, one-line summary, description); no ids beside your messages.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_reply_tag',
     name: 'A reply is its thread\'s reply',
     description: 'An agent that keeps Threads ends its chat reply to you with one hidden line naming the thread it answers, where it stands (working, waiting, answered, done, or a decision for you) and, when needed, its title or the thread it joins. That reply is then the thread\'s reply: Walnut writes the card from the line, checks it when the turn ends, sends a wrong or missing one back to the agent in the same turn, and no longer asks about that thread after the turn. Off: Walnut asks the agent about each thread after the turn, as before. "Every experiment on" does not turn this on: it changes what every agent writes in its replies, so it keeps its own switch.',

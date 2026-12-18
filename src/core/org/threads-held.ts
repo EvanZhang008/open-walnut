@@ -21,10 +21,11 @@ import { registerMemoryHolder, stringCharsOf } from '../observability/memory-led
 import type { OrgThread, ThreadState, ThreadWriter } from './threads-model.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { nodeClosesNow } from './thread-node-close.js';
+import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
-export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string } }
+export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string }; latest?: string }
 
 export interface ThreadsHeldState {
   node: string;
@@ -50,6 +51,9 @@ export interface ThreadsHeldState {
 /** The inventory: at most this many thread lines and bytes; the rest as a count that points to thread_list. */
 export const HELD_LINES_MAX = 18;
 export const THREADS_HELD_MAX_BYTES = 1_500;
+/** With threads_explicit_open each line carries its thread's one line (2026-12-18, the user: the open threads' titles and TL;DRs as a list every so many turns): room for them. */
+export const THREADS_HELD_TLDR_MAX_BYTES = 3_000;
+const LATEST_CUT = 120;
 /** The create answer: at most this many lines, and the characters they take together (the receipt is 2,000: answer.ts RECEIPT_MAX_CHARS). */
 export const CREATED_LINES_MAX = 12;
 export const CREATED_LINES_MAX_CHARS = 1_000;
@@ -66,7 +70,9 @@ const cut = (s: string, n: number): string => {
 };
 const newestFirst = (a: HeldRow, b: HeldRow): number => b.updatedAt.localeCompare(a.updatedAt);
 const onTask = (r: HeldRow): string => (r.task ? ` (task ${JSON.stringify(cut(r.task.title, TASK_CUT))} ${r.task.id})` : '');
-const rowOf = (t: OrgThread, task?: HeldRow['task']): HeldRow => ({ id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}) });
+const rowOf = (t: OrgThread, task?: HeldRow['task']): HeldRow => ({ id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}) });
+/** A row's one line after its title, with threads_explicit_open on ('' else, or with none). */
+const tldrOf = (r: HeldRow, on: boolean): string => (on && r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : '');
 
 const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> = [
   { head: 'Waiting on him (his Needs you)', has: (s) => s === 'needs' },
@@ -101,9 +107,10 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
 }
 
 /** The inventory text, within THREADS_HELD_MAX_BYTES; null for a node with no open thread. Pure. */
-export function threadsHeldText(s: ThreadsHeldState): string | null {
+export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): string | null {
   const all = [...s.own, ...s.below];
   if (!all.length) return null;
+  const maxBytes = tldr ? THREADS_HELD_TLDR_MAX_BYTES : THREADS_HELD_MAX_BYTES;
   const counts = GROUPS.map((g) => all.filter((r) => g.has(r.state)).length);
   const head = `Your ${all.length} open threads (thread_get reads one): ${counts[0]} waiting on him, ${counts[1]} answered, ${counts[2]} working or waiting`
     + `${s.below.length ? ` (${s.below.length} held by tasks below)` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.`;
@@ -119,7 +126,7 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
       if ('head' in l) { if (shown < n) out.push(l.head); continue; }
       if (shown >= n) continue;
       shown++;
-      out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${onTask(l.row)}`);
+      out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${tldrOf(l.row, tldr)}${onTask(l.row)}`);
     }
     // A group head with no line under it after the cut says nothing.
     const kept = out.filter((x, i) => i === 0 || x.startsWith('- ') || (out[i + 1] ?? '').startsWith('- '));
@@ -128,7 +135,7 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
   };
   for (let n = Math.min(all.length, HELD_LINES_MAX); n >= 0; n--) {
     const text = render(n);
-    if (Buffer.byteLength(text, 'utf8') <= THREADS_HELD_MAX_BYTES) return text;
+    if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
   }
   return render(0);
 }
