@@ -41,6 +41,19 @@
   font-size: var(--font-size-sm);
   line-height: 18px;
 }
+/* The heading of a group in a fold of bookkeeping lines (the lines the model sees, the ones it does
+   not): the about sentence's look in a heavier weight, 4 px more under the group before it. */
+.chat-hidden-group {
+  max-width: 100%;
+  margin: 0;
+  padding: 0 8px;
+  color: var(--hidden-mark);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 18px;
+}
+.chat-hidden-mark + .chat-hidden-group { margin-top: 4px; }
 /* A thread id in a mark is a link in the mark's own colour. */
 .chat-hidden-mark .msg-reply-thread-link[data-bare] { color: inherit; font: inherit; }
 

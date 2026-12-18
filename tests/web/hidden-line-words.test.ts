@@ -158,7 +158,7 @@ describe('every kind of bookkeeping line has a sentence', () => {
   })
 
   it('the lines of the user\'s screenshot each say what they are', () => {
-    expect(stateLineWords('queue-operation:remove', E)).toBe('Claude Code took a waiting message out of its queue: handed to the model in the middle of a turn, or dropped. The message is in "content" when it has text.')
+    expect(stateLineWords('queue-operation:remove', E)).toBe('Claude Code took a waiting message out of its queue: handed to the model in the middle of a turn, or dropped. The message is in "content" when it has text. This line is only the record of it.')
     expect(stateLineWords('queue-operation:dequeue', E)).toMatch(/^Claude Code took the next waiting message/)
     expect(stateLineWords('last-prompt', E)).toMatch(/^Claude Code's bookmark/)
     expect(stateLineWords('mode', E)).toMatch(/^Which mode Claude Code is working in/)
@@ -168,7 +168,11 @@ describe('every kind of bookkeeping line has a sentence', () => {
 
   it('an attachment says what was attached; one of a later version still says whose it is', () => {
     expect(stateLineWords('attachment:output_style', E)).toBe('Something Claude Code attached for the model here: the reply style in effect, repeated to the model each turn.')
-    expect(stateLineWords('attachment:kind_of_a_later_version', E)).toBe('Something Claude Code attached for the model here. Walnut has no description of this kind yet.')
+    expect(stateLineWords('attachment:kind_of_a_later_version', E)).toBe('Something Claude Code attached here. Walnut has no description of this kind yet.')
+    // One the engine keeps for itself never says it was attached for the model (hidden-line-reach.ts).
+    expect(stateLineWords('attachment:prompt_snapshot', E)).toBe('Something Claude Code noted here for itself, not for the model: a copy of the system prompt.')
+    expect(stateLineWords('attachment:hook_success', E, '{"attachment":{"type":"hook_success","hookEvent":"PostToolUse"}}')).toMatch(/^Something Claude Code noted here for itself, not for the model: a hook that ran and passed/)
+    expect(stateLineWords('attachment:hook_success', E, '{"attachment":{"type":"hook_success","hookEvent":"SessionStart","content":"ok"}}')).toMatch(/^Something Claude Code attached for the model here: a hook that ran and passed/)
   })
 
   it('a line of a later version still names its writer, and a queue change of a later version reads as one', () => {

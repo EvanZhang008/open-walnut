@@ -69,7 +69,7 @@ import { FiledThreadLine, HiddenCardLines, HiddenMarks, ReplyOwnLines } from './
 import { finishedLines, ownLinesOf, replyDrawn, tagLinesSoFar } from './hidden-card-lines-model';
 import { liveHiddenLines } from '../../../../src/lib/card-lines-out';
 import { aboutTagLine } from '@open-walnut/message-about';
-import type { AsideItem } from './hidden-asides-model';
+import type { AsideEntry } from './hidden-asides-model';
 import { useWrittenReply } from './written-replies';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { MessageAboutContext, rowAbout } from './message-about';
@@ -420,7 +420,7 @@ export function HiddenPartFold({ label, after, afterIds, about, items, disclosur
   label: string; after?: string; afterIds?: boolean;
   /** What the hidden part is and who wrote it, in one sentence: said first once it is open. */
   about?: string;
-  items: readonly (string | AsideItem)[]; disclosureId?: string; testId: string;
+  items: readonly AsideEntry[]; disclosureId?: string; testId: string;
 }) {
   const [open, setOpen] = useRowDisclosure(disclosureId, false);
   return (

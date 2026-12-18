@@ -4,6 +4,7 @@
  * Pure, so the words have their own test (tests/web/hidden-asides.test.ts).
  */
 import type { AsideLineDetail, HistoryAside } from '@/types/session';
+import { REACH_ORDER, REACH_WORDS, asideReach, stateLineReach, type ModelReach } from './hidden-line-reach';
 import { WALNUT_NAME, asideAbout, cliLineWords, isRunnerLine, isRunnerSubtype, linesAboutWithRunner, stateLineWords } from './hidden-line-words';
 
 /**
@@ -11,6 +12,12 @@ import { WALNUT_NAME, asideAbout, cliLineWords, isRunnerLine, isRunnerSubtype, l
  * kind in a fold: the first of its name), then its text as written.
  */
 export interface AsideItem { name: string; words?: string; text?: string }
+
+/** The heading of one group in a fold of bookkeeping lines: whether the model sees the lines under it, and how many they are. */
+export interface AsideHeading { heading: string; reach: ModelReach }
+
+/** What a fold opens to, one after the other: a text as written, a line with a head of its own, a group's heading. */
+export type AsideEntry = string | AsideItem | AsideHeading;
 
 /**
  * One drawn line: who wrote the hidden line (in its label: the session's engine by name, or
@@ -26,7 +33,9 @@ export interface AsideLine {
   /** What it is and who wrote it, in one sentence: said first in what the line opens to. */
   about?: string;
   /** What the line opens to; none: a plain line. */
-  items?: readonly (string | AsideItem)[];
+  items?: readonly AsideEntry[];
+  /** Whether the model sees it (hidden-line-reach.ts). None for a count of bookkeeping lines: its text and its groups say it of each. */
+  reach?: ModelReach;
 }
 
 /** A fold of state lines opens to at most this many; the rest are counted. */
@@ -65,12 +74,50 @@ function stateLineItem(d: AsideLineDetail, words: string | undefined): AsideItem
   return { ...head, text: d.more ? `${d.text}\n[cut: the first ${d.text.length.toLocaleString('en-US')} characters]` : d.text };
 }
 
+/** A count of state lines as its names and how many of each ("mode \u00d72, last-prompt"), in the order first met. */
+function tallyOf(text: string): Map<string, number> {
+  const tally = new Map<string, number>();
+  for (const part of text.split(', ')) {
+    const m = /^(.*) \u00d7(\d+)$/.exec(part);
+    const name = m ? m[1]! : part;
+    if (name) tally.set(name, (tally.get(name) ?? 0) + (m ? Number(m[2]) : 1));
+  }
+  return tally;
+}
+const tallyText = (tally: Iterable<[string, number]>): string => [...tally].map(([name, n]) => (n > 1 ? `${name} \u00d7${n}` : name)).join(', ');
+
 /**
- * What a count of state lines opens to: each line the parse kept, then how many it only counted.
- * None when the parse kept no line's fields (an older parse, or a host not yet updated): the
- * count stays a plain line.
+ * The text after a count of state lines: its names, grouped by whether the model sees them (what
+ * it sees first). A line the parse kept is told by its own fields (a hook's output is sent or not
+ * by the moment its hook ran), one it only counted by its name.
  */
-function stateLineItems(a: HistoryAside, engine: string): readonly (string | AsideItem)[] | null {
+function stateLinesByReach(a: HistoryAside): string {
+  const kept = new Map<string, AsideLineDetail[]>();
+  for (const d of a.lines ?? []) kept.set(d.name, [...(kept.get(d.name) ?? []), d]);
+  const groups = new Map<ModelReach, Map<string, number>>();
+  const add = (reach: ModelReach, name: string, n: number) => {
+    const group = groups.get(reach) ?? new Map<string, number>();
+    groups.set(reach, group.set(name, (group.get(name) ?? 0) + n));
+  };
+  for (const [name, n] of tallyOf(a.text)) {
+    let left = n;
+    for (const d of kept.get(name) ?? []) {
+      const count = Math.min(d.count ?? 1, left);
+      if (count > 0) add(stateLineReach(name, d.text), name, count);
+      left -= count;
+    }
+    if (left > 0) add(stateLineReach(name), name, left);
+  }
+  return REACH_ORDER.flatMap((reach) => { const group = groups.get(reach); return group ? [`${REACH_WORDS[reach].short}: ${tallyText(group)}`] : []; }).join(' \u00b7 ');
+}
+
+/**
+ * What a count of state lines opens to: each line the parse kept, under the heading of its group
+ * (the lines the model sees, then the ones it does not, then the ones not known), then how many
+ * it only counted. None when the parse kept no line's fields (an older parse, or a host not yet
+ * updated): the count stays a plain line.
+ */
+function stateLineItems(a: HistoryAside, engine: string): readonly AsideEntry[] | null {
   if (!a.lines?.length) return null;
   const shown = a.lines.slice(0, STATE_LINES_SHOWN_MAX);
   const rest = (a.count ?? 1) - shown.reduce((n, d) => n + (d.count ?? 1), 0);
@@ -82,7 +129,13 @@ function stateLineItems(a: HistoryAside, engine: string): readonly (string | Asi
     said.add(words);
     return words;
   };
-  return [...shown.map((d) => stateLineItem(d, wordsOnce(d))), ...(rest > 0 ? [`${plural(rest, 'more line')}: named above, not shown`] : [])];
+  const grouped = REACH_ORDER.flatMap((reach): AsideEntry[] => {
+    const lines = shown.filter((d) => stateLineReach(d.name, d.text) === reach);
+    if (!lines.length) return [];
+    const count = lines.reduce((n, d) => n + (d.count ?? 1), 0);
+    return [{ heading: `${REACH_WORDS[reach].heading} (${count})`, reach }, ...lines.map((d) => stateLineItem(d, wordsOnce(d)))];
+  });
+  return [...grouped, ...(rest > 0 ? [`${plural(rest, 'more line')}: named above, not shown`] : [])];
 }
 
 /**
@@ -93,8 +146,9 @@ function stateLineItems(a: HistoryAside, engine: string): readonly (string | Asi
 export function asideLine(a: HistoryAside, engine: string): AsideLine {
   // A system line of Walnut's own session runner reaches here among the engine's: it is named Walnut's.
   const by = a.who === 'walnut' || (a.kind.startsWith('system:') && isRunnerSubtype(a.kind.slice('system:'.length))) ? WALNUT_NAME : engine;
-  const line = (name: string, detail?: string, items: readonly (string | AsideItem)[] | null | undefined = asideBody(a), about = asideAbout(a.who, a.kind, engine)): AsideLine => ({
-    who: a.who, kind: a.kind, label: `${by}: ${name}`, ...(detail ? { detail } : {}), ...(items ? { about, items } : {}),
+  const reach = asideReach(a);
+  const line = (name: string, detail?: string, items: readonly AsideEntry[] | null | undefined = asideBody(a), about = asideAbout(a.who, a.kind, engine)): AsideLine => ({
+    who: a.who, kind: a.kind, label: `${by}: ${name}`, ...(detail ? { detail } : {}), ...(items ? { about, items } : {}), ...(reach ? { reach } : {}),
   });
   if (a.who === 'walnut') {
     if (a.kind === 'note') return line('note for the agent only');
@@ -107,7 +161,7 @@ export function asideLine(a: HistoryAside, engine: string): AsideLine {
   // The engine's bookkeeping lines at this place: named and counted in the text, opening to what each holds.
   if (a.kind === 'lines') {
     const runner = a.lines?.some((d) => isRunnerLine(d.name, d.text));
-    return line(plural(a.count ?? 1, 'bookkeeping line'), a.text, stateLineItems(a, engine), runner ? linesAboutWithRunner(engine) : undefined);
+    return line(plural(a.count ?? 1, 'bookkeeping line'), stateLinesByReach(a), stateLineItems(a, engine), runner ? linesAboutWithRunner(engine) : undefined);
   }
   // Past the server's cap on one row: counted, not kept.
   if (a.kind === 'more') return line(`${plural(a.count ?? 1, 'more line')} not kept`, undefined, null);
@@ -147,12 +201,7 @@ export function asideLines(rows: ReadonlyArray<{ id: string; asides: readonly Hi
 
 /** Two counts of state lines as one: each name once, its counts added, in the order first met. */
 function joinedStateLines(a: HistoryAside, b: HistoryAside): HistoryAside {
-  const tally = new Map<string, number>();
-  for (const part of `${a.text}, ${b.text}`.split(', ')) {
-    const m = /^(.*) \u00d7(\d+)$/.exec(part);
-    const name = m ? m[1]! : part;
-    if (name) tally.set(name, (tally.get(name) ?? 0) + (m ? Number(m[2]) : 1));
-  }
+  const tally = tallyOf(`${a.text}, ${b.text}`);
   // Their kept lines one after the other; a line written the same as the one before it is counted with it (never one cut short: it may differ past its start).
   const lines: AsideLineDetail[] = [];
   for (const d of [...(a.lines ?? []), ...(b.lines ?? [])]) {
@@ -162,7 +211,7 @@ function joinedStateLines(a: HistoryAside, b: HistoryAside): HistoryAside {
   }
   return {
     ...a,
-    text: [...tally].map(([name, n]) => (n > 1 ? `${name} \u00d7${n}` : name)).join(', '),
+    text: tallyText(tally),
     count: (a.count ?? 1) + (b.count ?? 1),
     ...(lines.length ? { lines } : {}),
   };

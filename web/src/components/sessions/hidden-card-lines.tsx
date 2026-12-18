@@ -11,7 +11,7 @@ import { useContext, useMemo } from 'react';
 import { ThreadIdMark } from '@/components/org/ThreadIdMark';
 import { ReplyThreadContext, ReplyThreadsContext, ThreadOpenLink, useOpenReplyThread } from './reply-thread-line';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
-import type { AsideItem } from './hidden-asides-model';
+import type { AsideEntry } from './hidden-asides-model';
 import { FILED_WORDS, filedRow, foldWords, hiddenPieces, replyDrawn, tagNameRuns, threadNow } from './hidden-card-lines-model';
 import { disclosureIds } from './row-disclosure';
 // Used at render time only, as hidden-asides.tsx does: SessionMessage imports this file too.
@@ -49,7 +49,7 @@ function HiddenPieces({ text, unbroken }: { text: string; unbroken?: boolean }) 
  * the turn-end marker: replyDrawn) are the reply's one closed line instead, after its marks
  * (ReplyOwnLines, kept open or closed by its row `at`).
  */
-export function HiddenMarks({ text, whole, at }: { text?: string; whole?: readonly (string | AsideItem)[]; at?: string }) {
+export function HiddenMarks({ text, whole, at }: { text?: string; whole?: readonly AsideEntry[]; at?: string }) {
   const drawn = useMemo(() => (whole ? null : replyDrawn([{ hidden: true, text: text ?? '' }])), [text, whole]);
   if (drawn) {
     return (
@@ -65,6 +65,8 @@ export function HiddenMarks({ text, whole, at }: { text?: string; whole?: readon
     <div className="chat-hidden-marks" data-testid="hidden-marks" data-find-skip="">
       {items.map((item, i) => (typeof item === 'string'
         ? <div key={i} className="chat-hidden-mark" data-testid="hidden-mark"><HiddenPieces text={item} unbroken /></div>
+        // A group's heading (the lines the model sees, the ones it does not): plain words above its lines, no box of its own.
+        : 'heading' in item ? <p key={i} className="chat-hidden-group" data-testid="hidden-group" data-reach={item.reach}>{item.heading}</p>
         : (
           <div key={i} className="chat-hidden-mark" data-testid="hidden-mark">
             <div className="chat-hidden-mark-head" data-testid="hidden-mark-head">

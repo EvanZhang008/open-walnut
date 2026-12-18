@@ -11,6 +11,7 @@
  */
 
 import type { SentBackKind } from '../../../../src/lib/hidden-from-chat';
+import { stateLineReach, type ModelReach } from './hidden-line-reach';
 
 /** The writer every hidden line of Walnut's own names. */
 export const WALNUT_NAME = 'Walnut';
@@ -23,7 +24,7 @@ const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object
 /** The engine's bookkeeping lines (a `lines` aside), by the engine's own name for each. */
 const STATE_LINE_WORDS: Record<string, string> = {
   'api-request': 'One request {engine} sent to the model: its settings (model, limits), not the messages.',
-  'api-request-blob': "{engine}'s copy of one message exactly as it went to the model.",
+  'api-request-blob': "{engine}'s copy of one message exactly as it went to the model. The model got the message, not this copy.",
   'api-request-shape': "The system prompt and tool list that {engine}'s requests share, saved once.",
   'last-prompt': "{engine}'s bookmark of where the conversation ends now: the id of its newest line, sometimes with the last prompt's first words.",
   mode: 'Which mode {engine} is working in, noted again each turn (for example normal).',
@@ -35,9 +36,9 @@ const STATE_LINE_WORDS: Record<string, string> = {
   'file-history-delta': 'One file {engine} backed up before changing it, kept so the edit can be undone.',
   'queue-operation:enqueue': "A message put in {engine}'s queue to wait for the model: one sent while it was working (by you or by Walnut), or a background task's notice.",
   'queue-operation:dequeue': '{engine} took the next waiting message from its queue to start a turn with it.',
-  'queue-operation:remove': '{engine} took a waiting message out of its queue: handed to the model in the middle of a turn, or dropped. The message is in "content" when it has text.',
+  'queue-operation:remove': '{engine} took a waiting message out of its queue: handed to the model in the middle of a turn, or dropped. The message is in "content" when it has text. This line is only the record of it.',
   'queue-operation': "A change to {engine}'s queue of messages waiting for the model.",
-  attachment: 'Something {engine} attached for the model here.',
+  attachment: 'Something {engine} attached here.',
   summary: 'A short summary {engine} keeps of the conversation.',
   progress: 'A progress update {engine} recorded from a running tool or subagent.',
   'ai-title': 'The session title {engine} generated.',
@@ -58,7 +59,18 @@ const STATE_LINE_WORDS: Record<string, string> = {
   untyped: 'A line with no type: an older format of the session file.',
 };
 
-/** What {engine} attached for the model (an `attachment:<type>` line), by its type. */
+/**
+ * How an `attachment:<type>` line's sentence opens, by whether the model sees it
+ * (hidden-line-reach.ts): the engine keeps some attachments for itself, and the sentence of one
+ * of those must not say it was attached for the model.
+ */
+const ATTACHMENT_OPENS: Record<ModelReach, string> = {
+  seen: 'Something {engine} attached for the model here',
+  unseen: 'Something {engine} noted here for itself, not for the model',
+  unknown: 'Something {engine} attached here',
+};
+
+/** What {engine} attached (an `attachment:<type>` line), by its type. */
 const ATTACHMENT_WORDS: Record<string, string> = {
   output_style: 'the reply style in effect, repeated to the model each turn.',
   output_style_instructions: 'the full instructions of the reply style in effect.',
@@ -121,7 +133,7 @@ export function stateLineWords(name: string, engine: string, text = ''): string 
   if (known) return say(known, engine);
   if (name.startsWith('attachment:')) {
     const what = own(ATTACHMENT_WORDS, name.slice('attachment:'.length));
-    return say(`Something {engine} attached for the model here${what ? `: ${what}` : '. Walnut has no description of this kind yet.'}`, engine);
+    return say(`${ATTACHMENT_OPENS[stateLineReach(name, text)]}${what ? `: ${what}` : '. Walnut has no description of this kind yet.'}`, engine);
   }
   const family = own(STATE_LINE_WORDS, name.split(':')[0]!);
   if (family) return say(family, engine);
@@ -210,14 +222,14 @@ export const sentBackAbout = (engine: string, kind?: SentBackKind): string =>
 
 /** A fold of bookkeeping lines that holds one of the session runner's: the sentence above it says so. */
 export const linesAboutWithRunner = (engine: string): string =>
-  say("Lines from the session's output at this place. {engine} wrote them for its own bookkeeping, except the ones that say Walnut's session runner wrote them. What each kind is stands under its name.", engine);
+  say("Lines from the session's output at this place. {engine} wrote them for its own bookkeeping, except the ones that say Walnut's session runner wrote them. What each kind is stands under its name. They are grouped by whether the model sees the line itself.", engine);
 
 /** What an aside that opens to its own text is, in one sentence: who wrote it and why it is there. */
 export function asideAbout(who: 'walnut' | 'engine', kind: string, engine: string): string {
   if (who === 'walnut') {
     return say(own(WALNUT_ASIDE_WORDS, kind) ?? 'Walnut wrote this line. {engine} did not, and no chat shows it.', engine);
   }
-  if (kind === 'lines') return say("Lines from {engine}'s own session file at this place: its bookkeeping, written by {engine}, not by Walnut. What each kind is stands under its name. Some carry text that came from elsewhere (a queued message, a hook's output).", engine);
+  if (kind === 'lines') return say("Lines from {engine}'s own session file at this place: its bookkeeping, written by {engine}, not by Walnut. What each kind is stands under its name. Some carry text that came from elsewhere (a queued message, a hook's output). They are grouped by whether the model sees the line itself.", engine);
   if (kind === 'rewound') return say("A branch that was rewound: the conversation went on from an earlier point, so the model no longer reads these lines. {engine} keeps them in its session file.", engine);
   if (kind.startsWith('system:')) {
     const sub = kind.slice('system:'.length);

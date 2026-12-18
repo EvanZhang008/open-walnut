@@ -9,17 +9,24 @@
  * the lines were);
  * the engine's lines only while Settings > Experimental keeps them on. 2026-12-05, the user,
  * translated: the bookkeeping lines too, with a setting that picks everything or only Walnut's,
- * everything by default. Nothing with the experiment off.
+ * everything by default. Every line also says whether the model sees it (hidden-line-reach.ts;
+ * 2026-12-18, the user, translated: "categorize them: which ones the model sees and which it does
+ * not"): a line of its own in a few words after it, a count of bookkeeping lines by its names in
+ * groups. Nothing with the experiment off.
  */
 import { Fragment, useMemo } from 'react';
 import { HiddenMarks } from './hidden-card-lines';
-import { asideLines, sentBackPlace } from './hidden-asides-model';
+import { asideLines, sentBackPlace, type AsideLine } from './hidden-asides-model';
+import { REACH_WORDS } from './hidden-line-reach';
 import { replyWithoutCardLines } from '../../../../src/lib/card-lines-out';
 import { WALNUT_NAME, sentBackAbout, sentBackAfter } from './hidden-line-words';
 import type { SentBackKind } from '../../../../src/lib/hidden-from-chat';
 import { disclosureIds } from './row-disclosure';
 import { HiddenPartFold } from './SessionMessage';
 import { useHiddenAsides } from './written-replies';
+
+/** The words after a line's name: its own detail, then whether the model sees it. */
+const afterWords = (line: AsideLine): string | undefined => [line.detail, line.reach && REACH_WORDS[line.reach].tag].filter(Boolean).join(' \u00b7 ') || undefined;
 
 export function HiddenAsides({ ids, after = false, sentBack, sentBackFor }: {
   /** The rows whose lines are drawn here, by message id: one row, or the members of a run. */
@@ -53,10 +60,10 @@ export function HiddenAsides({ ids, after = false, sentBack, sentBackFor }: {
       {lines.map((line, i) => (
         <Fragment key={line.at}>
           {i === sentBackAt && sentBackFold}
-          <div className="chat-hidden-aside" data-testid="hidden-aside" data-who={line.who} data-kind={line.kind}>
+          <div className="chat-hidden-aside" data-testid="hidden-aside" data-who={line.who} data-kind={line.kind} data-reach={line.reach}>
             {line.items
-              ? <HiddenPartFold label={line.label} after={line.detail} about={line.about} items={line.items} disclosureId={disclosureIds.aside(line.at)} testId="hidden-aside-fold" />
-              : <HiddenMarks whole={[line.detail ? `${line.label} \u00b7 ${line.detail}` : line.label]} />}
+              ? <HiddenPartFold label={line.label} after={afterWords(line)} about={line.about} items={line.items} disclosureId={disclosureIds.aside(line.at)} testId="hidden-aside-fold" />
+              : <HiddenMarks whole={[[line.label, afterWords(line)].filter(Boolean).join(' \u00b7 ')]} />}
           </div>
         </Fragment>
       ))}
