@@ -286,6 +286,8 @@ SessionLeaderAwayUITests/testAMessageTheHostKeepsIsSentOrWithdrawnButNotEdited	0
 SessionLeaderAwayUITests/testTheAnswerStaysAndTheMessageIsNotQueuedWhileTheLeaderIsAway	0.1	1
 SessionLongScrollUITests	0.4	1
 SessionLongScrollUITests/testScrollingUpALongSessionWithTheMacAwayLoadsItAllTheWayBack	0.4	1
+SessionOpenSpeedUITests	36.2	1
+SessionOpenSpeedUITests/testASessionOpenedBeforeShowsItsRowsWithinATapsBudget	36.2	1
 SessionMidTurnOrderUITests	0.1	1
 SessionMidTurnOrderUITests/testAMidTurnMessageStaysBelowWhatWasOnScreen	0.1	1
 SessionStreamStormUITests	0.8	7
