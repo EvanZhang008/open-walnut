@@ -285,7 +285,16 @@ for (const seed of SEEDS) {
     }
     const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
     let focused = -1
-    const focus = async (which: number) => { if (focused !== which) { await page.locator(sel).nth(which).click(); focused = which } }
+    // A click on a box that holds words puts the caret where the pointer lands, and the next
+    // words went in there, not at the end (the first run of the seeds, 2026-12-18: every word
+    // was in the box, some in the middle). He types on at the end: the caret is put there.
+    const focus = async (which: number) => {
+      if (focused === which) return
+      const box = page.locator(sel).nth(which)
+      await box.click()
+      await box.evaluate((el) => { const b = el as HTMLTextAreaElement; b.setSelectionRange(b.value.length, b.value.length) })
+      focused = which
+    }
     for (let step = 0; step < 40; step++) {
       const x = r()
       const which = r() < 0.6 ? 0 : 1
