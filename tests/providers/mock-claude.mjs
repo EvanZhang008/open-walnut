@@ -23,7 +23,6 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { OPTIONAL_VALUE_FLAGS, VALUE_FLAGS } from './mock-claude-flags.mjs';
 import { noteUserMessage, sideQuestionAnswer } from './mock-claude-side-answer.mjs';
-import { atStep, takeTurnGates } from './mock-claude-turn-gates.mjs';
 
 const args = process.argv.slice(2);
 let transcriptParent = null;
@@ -556,7 +555,7 @@ if (inputFormat === 'stream-json') {
           let desc = String(parsed.request.description ?? '');
           const envelope = desc.match(/User's first message: ([\s\S]*)$/);
           if (envelope) desc = envelope[1];
-          desc = desc.replace(/^(?:(?:slow|chunk-delay):(?:\d+|gate)\s+)+/, '');
+          desc = desc.replace(/^(?:(?:slow|chunk-delay):\d+\s+)+/, '');
           const words = desc.trim().split(/\s+/).slice(0, 5).join(' ');
           process.stdout.write(JSON.stringify({
             type: 'control_response',
@@ -811,10 +810,6 @@ let tagSwitch = null;
 // ms, then its tag and first words, and its result lands at the slow delay. A
 // mark can then be looked at waiting (no words yet) and answering (words in).
 let speakAtMs = null;
-// `MOCK_GATES:<prefix>`: a step written `gate` instead of ms (`slow:gate`, `MOCK_SPEAK_AT:gate`,
-// `MOCK_TAG_SWITCH:<n>:gate`) waits for the test's file, not the clock (mock-claude-turn-gates.mjs).
-let turnGates = null;
-let slowGated = false;
 // `MOCK_TAKE_MIDTURN` in a slow message's words: a line that arrives while this
 // turn runs is TAKEN mid-turn, as Claude Code hands a queued line to the model at
 // a tool boundary (command_lifecycle queued + started; in the transcript an
@@ -829,24 +824,20 @@ function computeMessageParts() {
   takeMidTurn = /(^|\s)MOCK_TAKE_MIDTURN(\s|$)/.test(decorated);
   const bare = takeMidTurn ? decorated.replace(/\s*MOCK_TAKE_MIDTURN\s*/, ' ').trim() : decorated;
   rawEcho = /(^|\s)echo-input(\s|$)/.test(bare);
-  const gated = takeTurnGates(bare);
-  turnGates = gated.prefix;
-  const sw = /\s*MOCK_TAG_SWITCH:(\d+):(\d+|gate)\s*/.exec(gated.words);
-  tagSwitch = sw ? { seq: Number(sw[1]), ms: sw[2] === 'gate' ? 'gate' : Number(sw[2]) } : null;
-  const sp = /\s*MOCK_SPEAK_AT:(\d+|gate)\s*/.exec(sw ? gated.words.replace(sw[0], ' ') : gated.words);
-  speakAtMs = sp ? (sp[1] === 'gate' ? 'gate' : Number(sp[1])) : null;
-  let words = sw ? gated.words.replace(sw[0], ' ').trim() : gated.words;
-  if (sp) words = words.replace(/\s*MOCK_SPEAK_AT:(?:\d+|gate)\s*/, ' ').trim();
+  const sw = /\s*MOCK_TAG_SWITCH:(\d+):(\d+)\s*/.exec(bare);
+  tagSwitch = sw ? { seq: Number(sw[1]), ms: Number(sw[2]) } : null;
+  const sp = /\s*MOCK_SPEAK_AT:(\d+)\s*/.exec(sw ? bare.replace(sw[0], ' ') : bare);
+  speakAtMs = sp ? Number(sp[1]) : null;
+  let words = sw ? bare.replace(sw[0], ' ').trim() : bare;
+  if (sp) words = words.replace(/\s*MOCK_SPEAK_AT:\d+\s*/, ' ').trim();
   if (/(^|\s)MOCK_PERSIST_TURNS(\s|$)/.test(words)) {
     persistTurnsHere = true;
     words = words.replace(/\s*MOCK_PERSIST_TURNS\s*/, ' ').trim();
   }
   effectiveMessage = words;
-  const slowMatch = words.match(/^slow:(\d+|gate)\s+(.*)/);
-  slowGated = slowMatch?.[1] === 'gate';
+  const slowMatch = words.match(/^slow:(\d+)\s+(.*)/);
   if (slowMatch) {
-    // A gated turn is slow by the same paths; its result waits for `<prefix>-done`.
-    slowDelayMs = slowGated ? 1 : parseInt(slowMatch[1], 10);
+    slowDelayMs = parseInt(slowMatch[1], 10);
     effectiveMessage = slowMatch[2];
   }
 
@@ -935,11 +926,13 @@ function startTagSwitch() {
   // A strict question's words sit inside its answer tag; the old protocol's open with `[Qn]`.
   const own = (words) => (strictAsk ? askAnswerOf(strictAsk, words) : `[Q${questionSeq}]\n${words}`);
   if (speakAtMs !== null && (questionSeq || strictAsk)) {
-    return atStep(speakAtMs, turnGates, 'speak', () => sayMidTurn(own(`Working on it: ${effectiveMessage}`)));
+    const t = setTimeout(() => sayMidTurn(own(`Working on it: ${effectiveMessage}`)), speakAtMs);
+    return () => clearTimeout(t);
   }
   if (!tagSwitch || !(questionSeq || strictAsk)) return () => {};
   sayMidTurn(own(`First, this question: ${effectiveMessage}`));
-  return atStep(tagSwitch.ms, turnGates, 'switch', () => sayMidTurn(`[Q${tagSwitch.seq}]\nNow back to question ${tagSwitch.seq}.`));
+  const t = setTimeout(() => sayMidTurn(`[Q${tagSwitch.seq}]\nNow back to question ${tagSwitch.seq}.`), tagSwitch.ms);
+  return () => clearTimeout(t);
 }
 function sayMidTurn(text) {
   const message = {
@@ -3446,8 +3439,8 @@ if (outputFormat === 'stream-json') {
       if (slowDelayMs > 0) {
         persistPlainUser(outputSessionId, message);
         const stopSwitch = startTagSwitch();
-        const stopResult = atStep(slowGated ? 'gate' : slowDelayMs, turnGates, 'done', () => { onInterrupt = null; emitRemainingEvents(); });
-        onInterrupt = () => { stopResult(); stopSwitch(); emitAbortedTurnTail(); };
+        const pending = setTimeout(() => { onInterrupt = null; emitRemainingEvents(); }, slowDelayMs);
+        onInterrupt = () => { clearTimeout(pending); stopSwitch(); emitAbortedTurnTail(); };
       } else {
         emitRemainingEvents();
       }
@@ -3455,14 +3448,13 @@ if (outputFormat === 'stream-json') {
   } else {
     // For mode-change messages, ensure remaining events fire AFTER the mode-change system event
     const effectiveDelay = modeChangeMatch ? Math.max(slowDelayMs, 200) : slowDelayMs;
-    if (slowGated && modeChangeMatch) process.stderr.write('mock-claude: slow:gate is not held on a mode-change message; it runs on the clock\n');
     if (effectiveDelay > 0) {
       // A slow turn is a turn in flight: an `interrupt` control_request aborts
       // it (real CLI) instead of letting the delayed result land later.
       if (slowDelayMs > 0) persistPlainUser(outputSessionId, message);
       const stopSwitch = slowDelayMs > 0 ? startTagSwitch() : () => {};
-      const stopResult = atStep(slowGated && !modeChangeMatch ? 'gate' : effectiveDelay, turnGates, 'done', () => { onInterrupt = null; emitRemainingEvents(); });
-      onInterrupt = () => { stopResult(); stopSwitch(); emitAbortedTurnTail(); };
+      const pending = setTimeout(() => { onInterrupt = null; emitRemainingEvents(); }, effectiveDelay);
+      onInterrupt = () => { clearTimeout(pending); stopSwitch(); emitAbortedTurnTail(); };
     } else {
       emitRemainingEvents();
     }

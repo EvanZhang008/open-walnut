@@ -780,9 +780,7 @@ show inline after the open ones, other completed hits that show the query fold i
   (`utils/thread-viewed-store.ts`, bounded), so red survives a reload. A question never viewed
   here is not announced. Tree Mode keeps its hue paint. Ratchets:
   `tests/web/thread-mark-state.test.ts`, `tests/e2e/browser/session-ask-mark-states.spec.ts`
-  (the mock CLI's `MOCK_SPEAK_AT:gate` holds a slow turn's first words until the spec opens them,
-  `turnGates` in `tests/e2e/browser/gate-files.ts`). The live layer's bars are drawn once and kept
-  while the marks are derived again (`leaveLayer`, `tests/web/thread-live-bars-kept.test.ts`).
+  (the mock CLI's `MOCK_SPEAK_AT:<ms>` sends a slow turn's first words early).
   Two rules this slice fixed: `useThreadLanding` takes
   `targetOnly` and does nothing on a navigation in Conversation Mode (a target change is not a page
   change; before, every Ask and every sidebar row "landed at the top" and the whole conversation
