@@ -55,7 +55,7 @@ describe('the picture store', () => {
     expect((await fsp.stat(kept)).mode & 0o077).toBe(0)
     // a second start changes nothing
     await keepPictureStore(places())
-    expect((await fsp.readdir(kept)).sort()).toEqual(['mobile', 'remote', P1])
+    expect((await fsp.readdir(kept)).sort()).toEqual([P1, 'mobile', 'remote'])
   })
 
   it('a reboot (the temp dir and its link gone) loses nothing, and the next start makes the link again', async () => {
