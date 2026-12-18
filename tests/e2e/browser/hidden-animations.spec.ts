@@ -36,6 +36,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { seedShortcutBars } from './shortcut-test-fixture'
 import { answerPanelCount, REAL_PANEL, seedColumns } from './draft-helpers'
 import { openWorkingHome, WORKING_COLUMNS } from './heavy-working-home'
 import { keepTaskFramesTo } from './task-list-stub'
@@ -62,9 +63,12 @@ function tasks(n: number): Array<Record<string, unknown>> {
   })
 }
 
-interface Endless { name: string; target: string; state: string; why: string }
+interface Endless { name: string; target: string; state: string; why: string; again: boolean }
 
-/** Animations of infinite iterations, running or paused: each one's target, and why it is hidden ('' if seen). */
+/**
+ * Animations of infinite iterations, running or paused: each one's target, and why it is hidden ('' if seen).
+ * `again`: it ran hidden at the last look at the whole page too (the same animation, not one like it).
+ */
 const infiniteAnimations = (page: Page, within?: string) => page.evaluate((sel) => {
   const desc = (e: Element) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}.${String(e.className).split(' ').filter(Boolean).slice(0, 3).join('.')}`
   const why = (el: Element): string => {
@@ -89,15 +93,22 @@ const infiniteAnimations = (page: Page, within?: string) => page.evaluate((sel) 
     }
     return ''
   }
-  return document.getAnimations()
+  const w = window as unknown as { __ranHidden?: Animation[] }
+  const before = new Set(w.__ranHidden ?? [])
+  const ranHidden: Animation[] = []
+  const all = document.getAnimations()
     .filter((a) => (a.playState === 'running' || a.playState === 'paused') && a.effect?.getComputedTiming().iterations === Infinity)
     .filter((a) => !sel || !!(a.effect as KeyframeEffect | null)?.target?.closest(sel))
     .map((a) => {
       const effect = a.effect as KeyframeEffect | null
       const t = effect?.target ?? null
       const name = (a as CSSAnimation).animationName || a.id || a.constructor.name
-      return { name, target: t ? `${desc(t)}${effect?.pseudoElement ?? ''}` : '?', state: a.playState, why: t ? why(t) : 'no target' }
+      const hidden = t ? why(t) : 'no target'
+      if (a.playState === 'running' && hidden) ranHidden.push(a)
+      return { name, target: t ? `${desc(t)}${effect?.pseudoElement ?? ''}` : '?', state: a.playState, why: hidden, again: before.has(a) }
     })
+  if (!sel) w.__ranHidden = ranHidden
+  return all
 }, within)
 
 async function heavyHome(page: Page, panel: 'shown' | 'collapsed'): Promise<void> {
@@ -185,18 +196,32 @@ async function watchAnimationWrites(page: Page): Promise<void> {
 /** The writes recorded since the last look. */
 const animationWrites = (page: Page) => page.evaluate(() => (window as unknown as { __animationWrites?: string[] }).__animationWrites?.splice(0) ?? ['not watched'])
 
+const threeFrames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r())))))
+
 /**
  * The rule: no hidden one running, and no shown one left stopped, with the full list in the message.
- * Two frames first: an animation that started before them has had its start event (the engine sends
+ * Three frames first: an animation that started before them has had its start event (the engine sends
  * it in the frame's update, before its callbacks), which is when a hold catches a new one; and a
  * hold is taken in a frame's callbacks.
+ * An animation that starts in a hidden box after those frames runs until its own start event, where
+ * the hold catches it. Read on 2026-12-18 in Chromium, three walks of three, each at a chat that
+ * works again while Home is away: at the look its glyph was held already, and the two animations of
+ * its working line (the live dot, the label's scan) ran; three frames on the same two were held. So
+ * what runs hidden at the first look is looked at again three frames on, and the rule is judged on
+ * the same animations: none of them still runs there. Both looks are printed when the first found any.
  */
 async function noHiddenRunning(page: Page, where: string): Promise<void> {
-  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r())))))
-  const all = await infiniteAnimations(page)
+  await threeFrames(page)
+  let all = await infiniteAnimations(page)
   console.log(`HIDDEN-ANIMATIONS ${where} ${JSON.stringify(all)}`)
-  const hidden: Endless[] = all.filter((a) => a.state === 'running' && a.why)
-  expect(hidden, `${where}: infinite animations running where nothing shows them (all of them: ${JSON.stringify(all)})`).toEqual([])
+  const first: Endless[] = all.filter((a) => a.state === 'running' && a.why)
+  if (first.length > 0) {
+    await threeFrames(page)
+    all = await infiniteAnimations(page)
+    console.log(`HIDDEN-ANIMATIONS-SECOND-LOOK ${where}: ${first.length} ran hidden at the first look (${first.map((a) => `${a.name} on ${a.target}`).join(', ')}); three frames on ${JSON.stringify(all)}`)
+  }
+  const hidden: Endless[] = first.length > 0 ? all.filter((a) => a.state === 'running' && a.why && a.again) : []
+  expect(hidden, `${where}: infinite animations running where nothing shows them, at two looks three frames apart (all of them at the second: ${JSON.stringify(all)})`).toEqual([])
   const stopped: Endless[] = all.filter((a) => a.state === 'paused' && !a.why)
   expect(stopped, `${where}: infinite animations on show but stopped (all of them: ${JSON.stringify(all)})`).toEqual([])
   // The mark's own rule. An animation that ended with its rule tells the page in a frame after it: until then, a little.
@@ -392,6 +417,8 @@ const tabDot = (page: Page) => page.evaluate(async ({ TAB_DOT, HELD }) => {
 test('a tab strip\'s slide writes to no CSS animation: a Working dot in a tab ends with its rule after the pick moved, carries one when it works again, and is held by the mark while Home is away', async ({ page }) => {
   // The slide runs only with motion on; under automation it is off (web/src/utils/motion.ts).
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
+  // The task list's tab bar is a bar the person turns on: on, with every tab on it.
+  await seedShortcutBars(page)
   await watchAnimationWrites(page)
   await serveProductionBundle(page)
   await openWorkingHome(page)
