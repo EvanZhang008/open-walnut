@@ -16,6 +16,7 @@ import type { MailHeadline } from './events.js'
 import type { MailboxRow, MailStore, MessageRow } from './store.js'
 import { mailRouterKey, mailRowDeliveryVersion } from './router-source.js'
 import { mailIntakeQueue, type MailIntakeQueue } from './intake-pending.js'
+import { MOVED_COPY_WAIT_MS, type MailMoveStore } from './store-moves.js'
 
 /** Rows per cache query and sources per confirm call. */
 export const ROUTER_INTAKE_BATCH = 200
@@ -54,7 +55,8 @@ const sameDelivery = (a: Identity, b: Identity): boolean =>
   && a.thread_id === b.thread_id && a.attachments_json === b.attachments_json
 
 export interface MailRouterIntakeDeps {
-  store: Pick<MailStore, 'messagesByIds' | 'listMailboxes'> & Partial<Pick<MailStore, 'getAccount'>>
+  store: Pick<MailStore, 'messagesByIds' | 'listMailboxes'> & Partial<Pick<MailStore, 'getAccount' | 'messagesByRfcId'>>
+    & { moves?: Pick<MailMoveStore, 'movedFrom'> }
   home: string
   readAreas?: (home: string) => Promise<RouterAreasFile>
   /** Binds the mailbox to its router, making the Mail router when there is none (core/router/account-intake.ts). */
@@ -104,6 +106,35 @@ interface Arrival {
   id: string
   seenAt: number
   initial?: Identity
+  /** Its RFC Message-ID: a filter's move gives the mail a new id, and the intake follows it by this. */
+  rfc?: string
+}
+
+/** Folders a moved mail's copy is never taken from: the person's own copy of a mail they sent, a draft. */
+const NOT_A_MOVED_COPY = new Set(['sent', 'drafts', 'trash', 'junk'])
+
+/**
+ * Where the arrivals Walnut's own filter moved went: for each one no longer cached under its id, the
+ * copy in its new folder (found by its RFC id) and the folder it left, or `wait` while no copy is
+ * cached yet, at most MOVED_COPY_WAIT_MS after the move. A mail moved by anything else is not followed.
+ */
+async function followMoved(
+  store: MailRouterIntakeDeps['store'], accountId: string, gone: readonly Arrival[], at: number, mailboxes: ReadonlyMap<string, MailboxRow>,
+): Promise<Map<string, { row: MessageRow; from: string } | 'wait'>> {
+  const out = new Map<string, { row: MessageRow; from: string } | 'wait'>()
+  const known = gone.filter((one) => one.rfc)
+  if (known.length === 0 || !store.moves || !store.messagesByRfcId) return out
+  const moved = await store.moves.movedFrom(accountId, known.map((one) => one.id))
+  for (const arrival of known) {
+    const move = moved.get(arrival.id)
+    if (!move) continue
+    const copies = (await store.messagesByRfcId(accountId, arrival.rfc!))
+      .filter((row) => row.message_id !== arrival.id && !NOT_A_MOVED_COPY.has((mailboxes.get(row.mailbox_id)?.role ?? '').toLowerCase()))
+    // A cached copy is followed however long ago the move was; only the wait for one ends.
+    if (copies[0]) out.set(arrival.id, { row: copies[0], from: move.mailbox_id })
+    else if (at - move.at < MOVED_COPY_WAIT_MS) out.set(arrival.id, 'wait')
+  }
+  return out
 }
 
 export function createMailRouterIntake(deps: MailRouterIntakeDeps): MailRouterIntake {
@@ -132,10 +163,17 @@ export function createMailRouterIntake(deps: MailRouterIntakeDeps): MailRouterIn
   }
 
   /** Keeps arrivals for the retry; a failure here is the one way mail is lost, so it is said loudly. */
-  const keep = async (accountId: string, arrivals: readonly Arrival[]): Promise<void> => {
+  const keep = async (accountId: string, kept: readonly Arrival[]): Promise<void> => {
+    let arrivals = kept
     if (arrivals.length === 0) return
+    // An arrival kept with no RFC id yet (a failed tick, a hand-back) gets it now, while its row is cached: a move can come before the retry.
+    const unknown = arrivals.filter((one) => !one.rfc)
+    if (unknown.length) {
+      const rows = await rowsByIds(deps.store, accountId, unknown.map((one) => one.id)).catch(() => new Map<string, MessageRow>())
+      arrivals = arrivals.map((one) => (one.rfc || !rows.get(one.id)?.rfc_message_id ? one : { ...one, rfc: rows.get(one.id)!.rfc_message_id }))
+    }
     try {
-      await pending.add(arrivals.map((one) => ({ account: accountId, message: one.id, at: one.seenAt })))
+      await pending.add(arrivals.map((one) => ({ account: accountId, message: one.id, at: one.seenAt, ...(one.rfc ? { rfc: one.rfc } : {}) })))
     } catch (error) {
       deps.log?.warn('mail router intake could not keep arrivals for a retry; they are lost', { accountId, count: arrivals.length, error: reason(error) })
     }
@@ -186,21 +224,34 @@ export function createMailRouterIntake(deps: MailRouterIntakeDeps): MailRouterIn
     // No folder list is no proof of a folder nobody watches: a failed read throws, and the arrivals are kept.
     const mailboxes = arrivals.length ? new Map((await deps.store.listMailboxes(accountId)).map((one) => [one.mailbox_id, one])) : new Map<string, MailboxRow>()
     const rows = await rowsByIds(deps.store, accountId, arrivals.map((one) => one.id))
+    // A mail Walnut's own filter moved before it entered is followed to its new folder, never lost.
+    const followed = await followMoved(deps.store, accountId, arrivals.filter((one) => !rows.has(one.id)), now(), mailboxes)
     const shown: MailHeadline[] = []
     const routed: Array<{ arrival: Arrival; source: RouterSource }> = []
+    const waiting: Arrival[] = []
     for (const arrival of arrivals) {
-      const row = rows.get(arrival.id)
-      if (!row || (arrival.initial && !sameDelivery(arrival.initial, identityOf(row)))) continue
+      const follow = rows.has(arrival.id) ? undefined : followed.get(arrival.id)
+      if (follow === 'wait') { waiting.push(arrival); continue }
+      const row = rows.get(arrival.id) ?? follow?.row
+      if (!row) continue
+      // The moved copy is another row under another id: the same mail by its RFC id, sender and subject.
+      if (arrival.initial && (follow ? !sameSender(arrival.initial.from_addr, row.from_addr) || arrival.initial.subject !== row.subject : !sameDelivery(arrival.initial, identityOf(row)))) continue
       const version = mailRowDeliveryVersion(row)
-      shown.push({ from: row.from_addr, subject: row.subject, messageId: arrival.id, version, canonicalKey: mailRouterKey(accountId, arrival.id, row.rfc_message_id) })
-      const mailbox = mailboxes.get(row.mailbox_id)
+      shown.push({ from: row.from_addr, subject: row.subject, messageId: row.message_id, version, canonicalKey: mailRouterKey(accountId, row.message_id, row.rfc_message_id) })
+      // A followed mail is judged by the folder it arrived in, not the one the filter filed it into.
+      const mailbox = mailboxes.get(follow ? follow.from : row.mailbox_id)
       if (!watchesFolder(folders, mailbox)) continue
       if (mailbox?.role !== 'inbox' && arrival.seenAt - (row.received_at ?? row.sent_at) > OTHER_FOLDER_NEW_MS) continue
-      routed.push({ arrival, source: { kind: 'mail', account: accountId, message: arrival.id, version } })
+      routed.push({ arrival: { ...arrival, rfc: arrival.rfc ?? (row.rfc_message_id || undefined) }, source: { kind: 'mail', account: accountId, message: row.message_id, version } })
     }
     await notice(accountId, state, routed.length > 0)
     // Every arrival this pass settled: entered, or not for any router (gone from the cache, another folder, too old).
     const settled = new Set(arrivals.map((one) => one.id))
+    // Moved by a filter and its new copy not cached yet: kept, and looked for again next tick.
+    if (waiting.length) {
+      if (!retried) await keep(accountId, waiting)
+      for (const one of waiting) settled.delete(one.id)
+    }
     if (state === 'none') {
       if (!retried) await keep(accountId, routed.map((one) => one.arrival))
       for (const one of routed) settled.delete(one.arrival.id)
@@ -245,7 +296,7 @@ export function createMailRouterIntake(deps: MailRouterIntakeDeps): MailRouterIn
       for (const [id, versions] of wanted) {
         const row = initialRows.get(id)
         const version = row ? mailRowDeliveryVersion(row) : undefined
-        if (row && version && versions.has(version)) captured.push({ id, seenAt, initial: identityOf(row) })
+        if (row && version && versions.has(version)) captured.push({ id, seenAt, initial: identityOf(row), ...(row.rfc_message_id ? { rfc: row.rfc_message_id } : {}) })
       }
       if (captured.length === 0) return async () => []
       // Once, after the prefetch: the same delivery at its final exact version, in a folder its router watches.
@@ -270,7 +321,7 @@ export function createMailRouterIntake(deps: MailRouterIntakeDeps): MailRouterIn
       const mine = file.entries.filter((one) => one.account === accountId)
       if (mine.length === 0 && !file.notices[accountId]) return
       await ensure(accountId)
-      await enter(accountId, mine.map((one) => ({ id: one.message, seenAt: one.at })), true)
+      await enter(accountId, mine.map((one) => ({ id: one.message, seenAt: one.at, ...(one.rfc ? { rfc: one.rfc } : {}) })), true)
     } catch (error) {
       deps.log?.warn('mail router intake retry failed; it runs again next tick', { accountId, error: reason(error) })
     }

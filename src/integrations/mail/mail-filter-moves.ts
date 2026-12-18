@@ -239,8 +239,10 @@ export class MailFilterMover {
           ? [accountId, row.message_id, 'failed', attempts, reason, now]
           : [accountId, row.message_id, 'queued', attempts, reason, now + RETRY_AFTER_MS[Math.min(attempts, RETRY_AFTER_MS.length) - 1]!])
       }
-      await this.dropCached(accountId, movedIds, pairs)
+      // The ledger says "moved" before the cached row goes: a reader that misses the row then knows
+      // to follow the mail to its new folder (router-intake.ts followMoved), never that it is gone.
       await this.deps.store.moves.settle(settled)
+      await this.dropCached(accountId, movedIds, pairs)
       const failed = settled.filter((one) => one[2] === 'failed').length
       if (movedIds.length > 0 || failed > 0) {
         this.deps.log?.info?.(folder ? 'mail filter filed mail into a folder' : 'mail filter moved mail to the archive', { accountId, moved: movedIds.length, failed })

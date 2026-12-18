@@ -532,6 +532,8 @@ describe('mail router source: cache only, no provider', () => {
       '../../core/router/source-registry.js',
       '../../core/router/types.js',
       './bodies.js',
+      // The store's own ledger of filter moves (MailStore.moves): a moved mail is followed, not lost.
+      './store-moves.js',
       './store.js',
       'node:crypto',
     ]);

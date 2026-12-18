@@ -24,6 +24,8 @@ export interface MailIntakePendingEntry {
   at: number
   /** Retries whose own write failed (the rest of its batch went in): one mail that can never enter cannot hold the queue forever. */
   tries?: number
+  /** Its RFC Message-ID, when known: a filter's move gives it a new id, and the retry finds it by this. */
+  rfc?: string
 }
 
 /** One episode of an account no router reads: its letter's op key, and whether the letter went out. */
@@ -71,6 +73,7 @@ function normalize(raw: unknown): MailIntakePendingFile {
       out.entries.push({
         account: e.account, message: e.message, at: Number.isFinite(at) && at > 0 ? at : Date.now(),
         ...(Number.isFinite(tries) && tries > 0 ? { tries: Math.floor(tries) } : {}),
+        ...(typeof e.rfc === 'string' && e.rfc && e.rfc.length <= 1000 ? { rfc: e.rfc } : {}),
       })
     }
   }
@@ -93,7 +96,11 @@ function prune(file: MailIntakePendingFile, now: number, log?: Log): MailIntakeP
     const key = `${one.account}\u0000${one.message}`
     const held = byKey.get(key)
     if (!held) byKey.set(key, one)
-    else byKey.set(key, { ...held, at: Math.min(held.at, one.at), ...((held.tries ?? 0) || (one.tries ?? 0) ? { tries: Math.max(held.tries ?? 0, one.tries ?? 0) } : {}) })
+    else byKey.set(key, {
+      ...held, at: Math.min(held.at, one.at),
+      ...((held.tries ?? 0) || (one.tries ?? 0) ? { tries: Math.max(held.tries ?? 0, one.tries ?? 0) } : {}),
+      ...(held.rfc || one.rfc ? { rfc: held.rfc || one.rfc } : {}),
+    })
   }
   const kept = [...byKey.values()].sort((a, b) => a.at - b.at)
   const fresh = kept.filter((one) => now - one.at <= MAIL_INTAKE_PENDING_MAX_AGE_MS)

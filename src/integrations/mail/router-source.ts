@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { registerRouterSource, RouterSourceError, type RouterItemContent, type RouterNoiseOutcome } from '../../core/router/source-registry.js';
-import type { RouterItem } from '../../core/router/types.js';
+import type { RouterItem, RouterSource } from '../../core/router/types.js';
 import type { MailStore, MessageRow } from './store.js';
+import { MOVED_COPY_WAIT_MS, type MailMoveStore } from './store-moves.js';
 import { MailBodySnapshotError, type MailBodyStore } from './bodies.js';
 
 export function mailDeliveryVersion(sentAt: number, receivedAt?: number | null, bodyRef?: string | null, rfcMessageId = '', metadata?: unknown): string {
@@ -68,7 +69,12 @@ const roleRank = (role: string | undefined) => {
  * when the cache holds no copy of it, undefined when that cannot be told (a mail with no RFC id moved
  * under another id, or its scope changed): the caller keeps the item as it is.
  */
-export async function relocateMailItem(store: Pick<MailStore, 'getMessage' | 'messagesByRfcId' | 'listMailboxes'>, scopeKey: string): Promise<RouterItem | null | undefined> {
+export async function relocateMailItem(
+  store: Pick<MailStore, 'getMessage' | 'messagesByRfcId' | 'listMailboxes'> & { moves?: Pick<MailMoveStore, 'movedFrom'> },
+  scopeKey: string,
+  source?: RouterSource,
+  now: () => number = Date.now,
+): Promise<RouterItem | null | undefined> {
   let parts: unknown;
   try { parts = JSON.parse(scopeKey); } catch { return undefined; }
   if (!Array.isArray(parts) || parts.length !== 4 || parts[0] !== 'mail' || typeof parts[1] !== 'string' || typeof parts[3] !== 'string') return undefined;
@@ -80,7 +86,14 @@ export async function relocateMailItem(store: Pick<MailStore, 'getMessage' | 'me
   }
   if (by !== 'rfc' || !id) return undefined;
   const rows = await store.messagesByRfcId(account, id);
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    // Walnut's own filter moved it lately and its new folder is not cached yet: not gone, look again later.
+    if (source?.kind === 'mail' && source.account === account && store.moves) {
+      const move = (await store.moves.movedFrom(account, [source.message])).get(source.message);
+      if (move && now() - move.at < MOVED_COPY_WAIT_MS) return undefined;
+    }
+    return null;
+  }
   const roles = new Map((await store.listMailboxes(account)).map((box) => [box.mailbox_id, box.role ?? undefined]));
   const best = [...rows].sort((a, b) => roleRank(roles.get(a.mailbox_id)) - roleRank(roles.get(b.mailbox_id)))[0]!;
   const item = itemOf(best);
@@ -173,7 +186,7 @@ export function registerMailRouterSource(store: MailStore, bodies: MailBodyStore
       return sources.filter((one) => one.kind === 'mail' && one.version !== undefined
         && versions.get(JSON.stringify([one.account, one.message])) === one.version);
     },
-    relocate: (_source, scopeKey) => relocateMailItem(store, scopeKey),
+    relocate: (source, scopeKey) => relocateMailItem(store, scopeKey, source),
     ...(opts.noise ? { noise: opts.noise } : {}),
   });
 }

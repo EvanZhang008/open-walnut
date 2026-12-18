@@ -16,6 +16,12 @@ import type { MailDatabase } from './db.js'
 export const REQUEUE_FAILED_AFTER_MS = 60 * 60_000
 export const REMOVE_AFTER_MS = 10 * 60_000
 export const MAX_MOVES = 5
+/**
+ * How long a mail Walnut's own filter moved is followed to its new folder: until a copy there is
+ * cached, a reader that lost it (the router's intake, an open router item) looks again rather than
+ * calling it gone (router-intake.ts, router-source.ts).
+ */
+export const MOVED_COPY_WAIT_MS = 2 * 24 * 60 * 60_000
 
 export interface MoveRow extends Record<string, unknown> {
   account_id: string
@@ -123,6 +129,19 @@ export class MailMoveStore {
       + ' WHERE account_id = ? AND message_id IN (SELECT value FROM json_each(?))',
       [accountId, JSON.stringify(messageIds)],
     )
+  }
+
+  /** Of these messages, the ones a filter moved: the folder each left and when. */
+  async movedFrom(accountId: string, messageIds: ReadonlyArray<string>): Promise<Map<string, { mailbox_id: string; at: number }>> {
+    const out = new Map<string, { mailbox_id: string; at: number }>()
+    if (messageIds.length === 0) return out
+    const rows = await this.db.all<{ message_id: string; mailbox_id: string; at: number }>(
+      "SELECT message_id, mailbox_id, at FROM mail_filter_moves WHERE account_id = ? AND status = 'moved'"
+      + ' AND message_id IN (SELECT value FROM json_each(?))',
+      [accountId, JSON.stringify([...new Set(messageIds)])],
+    )
+    for (const row of rows) out.set(row.message_id, { mailbox_id: row.mailbox_id, at: Number(row.at) })
+    return out
   }
 
   /** Per rule: how many moved and how many failed (the rules list's line). */
