@@ -68,7 +68,13 @@ describe('stale-assets: reload rate limit', () => {
 });
 
 describe('stale-assets: initStaleAssetRecovery', () => {
-  function harness(opts: { unsaved?: boolean } = {}) {
+  /** A refresh that is over at once (no file to ask for), so the reload rules read in order. */
+  const doneAtOnce = (): Promise<void> => {
+    const now: { catch: () => typeof now; then: (f: () => void) => typeof now } = { catch: () => now, then: (f) => { f(); return now; } };
+    return now as unknown as Promise<void>;
+  };
+
+  function harness(opts: { unsaved?: boolean; refresh?: () => Promise<void> } = {}) {
     const target = new FakeTarget();
     const session = new FakeStorage();
     let unsaved = opts.unsaved ?? false;
@@ -82,6 +88,7 @@ describe('stale-assets: initStaleAssetRecovery', () => {
       hasUnsaved: () => unsaved,
       target,
       retry: (check) => { retryCheck = check; return () => { retryCancelled++; retryCheck = null; }; },
+      refresh: opts.refresh ?? doneAtOnce,
     };
     const teardown = initStaleAssetRecovery(deps);
     return {
@@ -113,16 +120,16 @@ describe('stale-assets: initStaleAssetRecovery', () => {
 
   it('leaves a stylesheet the start\'s guard is asking for again alone, and reloads once it never comes', () => {
     // The guard (web/src/boot-guard-inline.ts) cancels Vite's event for a stylesheet it retries in
-    // place, and says walnut:stylesheet-gone only when its retries ran out.
+    // place, and says walnut:file-gone only when its retries ran out.
     const h = harness();
     const listeners = [...(h.target.listeners.get('vite:preloadError') ?? [])];
     const cancelled = { type: 'vite:preloadError', payload: new Error('Unable to preload CSS for /assets/x-abcdefgh.css'), defaultPrevented: true, preventDefault() {} };
     for (const l of listeners) l(cancelled as unknown as Event);
     expect(h.reloads()).toBe(0);
-    h.target.emit('walnut:stylesheet-gone', undefined);
+    h.target.emit('walnut:file-gone', undefined);
     expect(h.reloads()).toBe(1);
     h.teardown();
-    expect(h.target.count('walnut:stylesheet-gone')).toBe(0);
+    expect(h.target.count('walnut:file-gone')).toBe(0);
   });
 
   it('leaves a chunk lost during the start to the start\'s guard, which reloads after a wait', () => {
@@ -139,6 +146,21 @@ describe('stale-assets: initStaleAssetRecovery', () => {
     } finally {
       if (had) g.window = before; else delete g.window;
     }
+  });
+
+  it('asks past the cache for the failed files first, then checks for unsaved text again before it reloads', async () => {
+    // WebKit keeps a failed chunk failed across a reload unless it is asked for again first
+    // (boot-guard-inline.ts refreshFailed). That takes a moment: a message typed meanwhile defers it.
+    let finish: () => void = () => {};
+    const h = harness({ refresh: () => new Promise<void>((r) => { finish = r; }) });
+    h.fire();
+    expect(h.reloads()).toBe(0);
+    h.setUnsaved(true);
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.reloads()).toBe(0);
+    expect(h.hasRetry()).toBe(true);
+    h.teardown();
   });
 
   it('defers while a message is half-typed, then heals at the next safe moment', () => {

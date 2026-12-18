@@ -102,7 +102,12 @@ test('the console and a session page come up over a slow lossy link, round after
           screen = true
           if (tries >= 3) { outcome = 'screen'; break }
           tries++
-          await failed.getByRole('button', { name: 'Try again' }).click({ timeout: 5_000 }).catch(() => {})
+          // Try again must load the page again: one click, then the new load, never a second click on the old screen.
+          const before = loads()
+          await failed.getByRole('button', { name: 'Try again' }).click({ timeout: 5_000 })
+          await expect.poll(() => loads(), { message: `${where}: Try again loaded the page again`, timeout: 30_000 }).toBeGreaterThan(before)
+          await page.waitForLoadState('domcontentloaded')
+          continue
         }
         await page.waitForTimeout(500)
       }

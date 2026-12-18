@@ -116,6 +116,11 @@ export interface StaleAssetDeps {
   target: EventTargetLike;
   /** Schedule the re-check for a deferred reload; returns its canceller. */
   retry: (check: () => void) => () => void;
+  /**
+   * Ask past the cache for the files that failed, before the reload (boot-guard-inline.ts
+   * refreshFailed): WebKit keeps a failed chunk failed across a reload otherwise.
+   */
+  refresh: () => Promise<void>;
 }
 
 /**
@@ -126,9 +131,7 @@ export interface StaleAssetDeps {
  */
 function reloadWithLogs(): void {
   try { beaconFlush(); } catch { /* logging must never block recovery */ }
-  // WebKit keeps a chunk that failed failed across a reload, unless it is asked for past the cache
-  // first (boot-guard-inline.ts): without this the reload met the same failure, never the server.
-  void bootGuard().refreshFailed().finally(() => window.location.reload());
+  window.location.reload();
 }
 
 function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
@@ -138,6 +141,7 @@ function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
     reload: deps?.reload ?? reloadWithLogs,
     hasUnsaved: deps?.hasUnsaved ?? (() => hasUnsavedWork()),
     target: deps?.target ?? window,
+    refresh: deps?.refresh ?? (() => bootGuard().refreshFailed()),
     retry: deps?.retry ?? ((check) => {
       const id = window.setInterval(check, RETRY_MS);
       return () => window.clearInterval(id);
@@ -170,29 +174,38 @@ export function recordStaleReload(deps?: Partial<Pick<StaleAssetDeps, 'session' 
  * the app) can detach it.
  */
 export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => void {
-  const { session, now, reload, hasUnsaved, target, retry } = resolveDeps(deps);
+  const { session, now, reload, hasUnsaved, target, retry, refresh } = resolveDeps(deps);
   let cancelRetry: (() => void) | null = null;
+  let refreshing = false;
 
   const stopRetrying = () => { cancelRetry?.(); cancelRetry = null; };
 
+  const defer = () => {
+    // Deferred, not cancelled: poll for the moment the draft is gone.
+    if (!cancelRetry) cancelRetry = retry(attempt);
+  };
   const attempt = () => {
-    if (hasUnsaved()) {
-      // Deferred, not cancelled: poll for the moment the draft is gone.
-      if (!cancelRetry) cancelRetry = retry(attempt);
-      return;
-    }
+    if (refreshing) return;
+    if (hasUnsaved()) { defer(); return; }
     stopRetrying();
-    if (recordStaleReload({ session, now }) === 'give-up') {
-      log.error('assets', 'stale build assets keep failing — not reloading again', { maxReloads: MAX_RELOADS });
-      return;
-    }
-    log.warn('assets', 'reloading to pick up the current build');
-    reload();
+    // The files that failed are asked for first (they take a moment to come): the unsaved-text
+    // rule is checked again after, so nothing typed meanwhile is lost to the reload.
+    refreshing = true;
+    void refresh().catch(() => undefined).then(() => {
+      refreshing = false;
+      if (hasUnsaved()) { defer(); return; }
+      if (recordStaleReload({ session, now }) === 'give-up') {
+        log.error('assets', 'stale build assets keep failing — not reloading again', { maxReloads: MAX_RELOADS });
+        return;
+      }
+      log.warn('assets', 'reloading to pick up the current build');
+      reload();
+    });
   };
 
   const onPreloadError = (e: Event) => {
     // A stylesheet the start's guard is asking for again (boot-guard-inline.ts): it cancelled the
-    // event, and tells us below (walnut:stylesheet-gone) only if the file never comes.
+    // event, and tells us below (walnut:file-gone) only if the file never comes.
     if (e.defaultPrevented) return;
     // During the start the guard owns a chunk that did not load: it reloads after a wait, a few
     // times, then shows its screen. Reloading here too spent those tries in a second, with no wait.
@@ -205,20 +218,24 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
     attempt();
   };
 
-  const onStylesheetGone = (e: Event) => {
-    log.warn('assets', 'a stylesheet did not load after its retries (a deploy may have replaced it)', {
-      href: String((e as CustomEvent<{ href?: string }>).detail?.href ?? ''),
+  // The start's guard hands over a file that never came: a stylesheet after its retries, or a chunk
+  // that failed while the console still came up (boot-guard-inline.ts).
+  const onFileGone = (e: Event) => {
+    const detail = (e as CustomEvent<{ href?: string; during?: string }>).detail;
+    log.warn('assets', 'a file of the app did not load (a deploy may have replaced it)', {
+      href: String(detail?.href ?? ''),
+      during: detail?.during ?? 'use',
       deferred: hasUnsaved(),
     });
     attempt();
   };
 
   target.addEventListener('vite:preloadError', onPreloadError);
-  target.addEventListener('walnut:stylesheet-gone', onStylesheetGone);
+  target.addEventListener('walnut:file-gone', onFileGone);
   return () => {
     stopRetrying();
     target.removeEventListener('vite:preloadError', onPreloadError);
-    target.removeEventListener('walnut:stylesheet-gone', onStylesheetGone);
+    target.removeEventListener('walnut:file-gone', onFileGone);
   };
 }
 

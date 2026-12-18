@@ -31,7 +31,7 @@
  *     is missing, and React may be too).
  *
  * After the console is up (`done`), a stylesheet that fails is still asked again in place; one that
- * never comes is told to the stale-build recovery (`walnut:stylesheet-gone`, utils/stale-assets.ts),
+ * never comes is told to the stale-build recovery (`walnut:file-gone`, utils/stale-assets.ts),
  * which reloads at a safe moment, as it does for a script chunk a deploy removed.
  *
  * This function is written into the page as its source text (`walnutBootGuard.toString()`), so it
@@ -53,8 +53,8 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
   const RELOAD_WAITS_MS = [1_000, 3_000, 8_000];
   /** The wait before each new ask for a stylesheet that failed, in turn. */
   const STYLESHEET_WAITS_MS = [500, 1_500, 4_000];
-  /** A new ask that neither loads nor fails in this time counts as failed (a request stuck on a lossy link). */
-  const STYLESHEET_ASK_MS = 15_000;
+  /** An ask past the cache, or a new stylesheet link, that neither loads nor fails in this time counts as failed (stuck on a lossy link). */
+  const ASK_MS = 20_000;
   /** Before a reload, how long the page's preload and stylesheet links still loading get to say how they ended. */
   const LINKS_SETTLE_MS = 3_000;
   // Chromium, WebKit and Firefox words for a module that did not load, Vite's for a stylesheet,
@@ -66,6 +66,8 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
   const now = options?.now ?? (() => Date.now());
   let done = false;
   let reloading = false;
+  let reloadTimer: number | null = null;
+  let failedThisStart = false;
   let shown = false;
   const retries = new Map<string, Promise<void>>();
   /** Same-origin files of this page that failed to load (WebKit remembers the failure, above). */
@@ -77,22 +79,34 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     if (!failedUrls.has(url)) console.warn('[boot] a file of the page did not load', { url });
     failedUrls.add(url);
   };
-  /** Asks the server again for one address, past the browser's cache; true when it answered 2xx. */
+  /**
+   * Asks the server again for one address, past the browser's cache: true when it answered 2xx
+   * (or this browser has no fetch to ask with: the caller then just tries). Never rejects, whatever
+   * breaks (no answer, a body cut off half way, the time limit).
+   */
   const askPastCache = (url: string): Promise<boolean> => {
-    if (typeof w.fetch !== 'function') return Promise.resolve(false);
+    if (typeof w.fetch !== 'function') return Promise.resolve(true);
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-    const stop = w.setTimeout(() => ctl?.abort(), STYLESHEET_ASK_MS);
-    return w.fetch(url, { cache: 'reload', credentials: 'same-origin', signal: ctl?.signal })
-      .then((r) => r.arrayBuffer().then(() => r.ok), () => false)
-      .then((ok) => { w.clearTimeout(stop); return ok; });
+    const stop = w.setTimeout(() => ctl?.abort(), ASK_MS);
+    let asked: Promise<boolean>;
+    try {
+      asked = w.fetch(url, { cache: 'reload', credentials: 'same-origin', signal: ctl?.signal })
+        .then((r) => r.arrayBuffer().then(() => r.ok));
+    } catch { asked = Promise.resolve(false); }
+    return asked.catch(() => false).then((ok) => { w.clearTimeout(stop); return ok; });
   };
   // WebKit rejects the import before the failed `<link rel=modulepreload>` fires its error (seen
   // 2026-12-18): a reload asked for at the rejection would refresh nothing. So the links still
   // loading are waited for first, briefly.
   const endedLinks = new WeakSet<Element>();
+  // A link whose file came in has its resource timing entry (a browser that does not know
+  // modulepreload never fires its events, so the entry is how it is told apart from one loading).
+  const loaded = (href: string): boolean => {
+    try { return w.performance?.getEntriesByName?.(href)?.some((x) => (x as PerformanceResourceTiming).responseEnd > 0) ?? false; } catch { return false; }
+  };
   const linksSettled = (): Promise<void> => {
     const open = [...doc.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"], link[rel="stylesheet"]')]
-      .filter((l) => !endedLinks.has(l) && sameOrigin(l.href));
+      .filter((l) => !endedLinks.has(l) && sameOrigin(l.href) && !loaded(l.href));
     if (!open.length) return Promise.resolve();
     const ended = Promise.all(open.map((l) => new Promise<void>((r) => {
       l.addEventListener('load', () => r(), { once: true });
@@ -118,11 +132,12 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
   // The count lives in this tab's sessionStorage. Where it cannot be read or kept (storage turned
   // off for the site), every start would count as the first: no reload at all, then (null).
   const reloadTimes = (): number[] | null => {
-    try {
-      const list: unknown = JSON.parse(w.sessionStorage.getItem(RELOADS_KEY) ?? '[]');
-      const t = now();
-      return Array.isArray(list) ? list.filter((x): x is number => typeof x === 'number' && t - x < RELOADS_WINDOW_MS) : [];
-    } catch { return null; }
+    let kept: string | null;
+    try { kept = w.sessionStorage.getItem(RELOADS_KEY); } catch { return null; }
+    let list: unknown = [];
+    try { list = JSON.parse(kept ?? '[]'); } catch { /* a spoiled value: start the count again */ }
+    const t = now();
+    return Array.isArray(list) ? list.filter((x): x is number => typeof x === 'number' && t - x < RELOADS_WINDOW_MS) : [];
   };
   const keepReloadTimes = (list: number[]): boolean => {
     try {
@@ -143,8 +158,9 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
         }
         w.setTimeout(() => {
           tries++;
-          // Past WebKit's memory of the failure first (above); the new link then finds the answer.
-          void askPastCache(href).then(() => { if (!shown) addLink(); });
+          // Past WebKit's memory of the failure first (above); the new link then finds the answer
+          // in the cache. An ask that got nothing is this try failed.
+          void askPastCache(href).then((ok) => { if (shown) return; if (ok) addLink(); else next(); });
         }, STYLESHEET_WAITS_MS[tries]);
       };
       const addLink = (): void => {
@@ -157,7 +173,7 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
         if (nonce) fresh.setAttribute('nonce', nonce);
         fresh.setAttribute('data-walnut-retry', String(tries));
         let over = false;
-        const stuck = w.setTimeout(() => { if (over) return; over = true; fresh.remove(); next(); }, STYLESHEET_ASK_MS);
+        const stuck = w.setTimeout(() => { if (over) return; over = true; fresh.remove(); next(); }, ASK_MS);
         fresh.addEventListener('load', () => { if (over) return; over = true; w.clearTimeout(stuck); failed.remove(); resolve(); });
         fresh.addEventListener('error', () => { if (over) return; over = true; w.clearTimeout(stuck); fresh.remove(); next(); });
         fresh.href = href;
@@ -174,7 +190,7 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     }, (error: unknown) => {
       console.error('[boot] a stylesheet did not load', { href, error: messageOf(error) });
       // A start's own wait (settled) takes the failure; after the start, the stale-build recovery.
-      if (done) w.dispatchEvent(new CustomEvent('walnut:stylesheet-gone', { detail: { href } }));
+      if (done) w.dispatchEvent(new CustomEvent('walnut:file-gone', { detail: { href } }));
     });
   };
 
@@ -207,13 +223,19 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     again.type = 'button';
     again.textContent = 'Try again';
     again.style.cssText = `margin-top:8px;height:34px;padding:4px 16px;border:0;border-radius:9999px;font-family:inherit;font-size:13px;font-weight:500;line-height:20px;cursor:pointer;color:inherit;background:${dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.07)'}`;
-    again.addEventListener('click', () => { keepReloadTimes([]); void refreshFailed().then(reload); });
+    again.addEventListener('click', () => { keepReloadTimes([]); void refreshFailed().then(reload, reload); });
     box.append(logo, title, line, again);
     (doc.body ?? doc.documentElement).appendChild(box);
   };
 
-  const failed = (error: unknown): void => {
+  /**
+   * `quiet`: a chunk the console may not need to come up (a lazy view's, the plugin loader's): past
+   * the reloads it shows no screen, since the console may well come up; if it does not, its own
+   * failure (shellReady) shows it.
+   */
+  const failed = (error: unknown, quiet = false): void => {
     if (reloading || shown || done) return;
+    failedThisStart = true;
     console.error('[boot] the app failed to load', { error: String((error as Error | null)?.stack ?? error) });
     if (isLoadError(error)) {
       const times = reloadTimes();
@@ -221,17 +243,18 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
         reloading = true;
         const wait = RELOAD_WAITS_MS[times.length];
         console.warn('[boot] loading the page again', { attempt: times.length + 1, waitMs: wait });
-        w.setTimeout(() => { void refreshFailed().then(reload); }, wait);
+        reloadTimer = w.setTimeout(() => { void refreshFailed().then(reload, reload); }, wait);
         return;
       }
     }
-    show(error);
+    if (!quiet) show(error);
   };
 
   // Every element's load error reaches the window in its capture phase, before the element's own
   // listeners (Vite's included): a stylesheet is asked again, the page's own module script (index.html's
   // entry, or one of its imports) means the start cannot run.
-  w.addEventListener('load', (e: Event) => {
+  // An element's load event never reaches the window (its error does): listened for on the document.
+  doc.addEventListener('load', (e: Event) => {
     const el = e.target as Element | null;
     if (el && typeof el.tagName === 'string' && el.tagName === 'LINK') endedLinks.add(el);
   }, true);
@@ -268,7 +291,7 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     }
     // Chromium's words name the module; WebKit's do not (its failed link was noted above).
     noteFailed(/(https?:\/\/[^\s]+|\/assets\/[^\s]+)/.exec(messageOf(payload))?.[1]);
-    if (!done && isLoadError(payload)) failed(payload);
+    if (!done && isLoadError(payload)) failed(payload, true);
   });
 
   const settled = (): Promise<void> => {
@@ -285,7 +308,15 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     done: () => {
       if (done) return;
       done = true;
-      keepReloadTimes([]);
+      // A start that lost nothing clears the count; one that lost a file keeps it.
+      if (!failedThisStart) { keepReloadTimes([]); return; }
+      // A file of the start failed but the console came up all the same (a lazy view's chunk, the
+      // plugin loader): no reload under it now. The stale-build recovery reloads at a safe moment,
+      // with its own limit; the count is kept, so starts that keep failing still end on the screen.
+      reloading = false;
+      if (reloadTimer !== null) w.clearTimeout(reloadTimer);
+      reloadTimer = null;
+      w.dispatchEvent(new CustomEvent('walnut:file-gone', { detail: { during: 'start' } }));
     },
   };
   (w as Window & { __walnutBoot?: BootGuard }).__walnutBoot = guard;

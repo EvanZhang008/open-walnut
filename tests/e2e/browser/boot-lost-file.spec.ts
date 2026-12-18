@@ -106,6 +106,8 @@ test('a start whose global and App stylesheets are lost twice asks again in plac
 test('a start whose App chunk is lost once loads the page again and comes up', async ({ page }) => {
   await builtOrSkip(page)
   const loads = countPageLoads(page)
+  let reloadSaid = 0
+  page.on('console', (m) => { if (!reloadSaid && m.text().startsWith('[boot] loading the page again')) reloadSaid = Date.now() })
   const lost = await loseFirst(page, asset('App', '.js'), 1)
   await page.goto('/')
   await expect(page.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
@@ -114,6 +116,10 @@ test('a start whose App chunk is lost once loads the page again and comes up', a
   // The guard's reload, after its 1 s wait: not the stale-build recovery's at once, which spent
   // every try of a lossy link within a second.
   expect(loads.at[1]! - loads.at[0]!).toBeGreaterThanOrEqual(900)
+  // ...and no longer than that wait and a moment: nothing that loaded is waited for before it
+  // (2026-12-18 review: a load listener on the window heard nothing, and every reload sat 3 s more).
+  expect(reloadSaid).toBeGreaterThan(0)
+  expect(loads.at[1]! - reloadSaid).toBeLessThan(2_500)
   await expect(page.getByTestId('boot-failed')).toHaveCount(0)
 })
 

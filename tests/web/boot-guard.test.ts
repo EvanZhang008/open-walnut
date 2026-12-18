@@ -55,7 +55,9 @@ function page(store: Map<string, string> | null, clock = { t: 1_000_000 }, opts:
   let reloads = 0
   const head = new FakeEl('head')
   const body = new FakeEl('body')
+  const docListeners: Record<string, Listener[]> = {}
   const doc = {
+    addEventListener: (t: string, l: Listener) => { (docListeners[t] ??= []).push(l) },
     documentElement: new FakeEl('html'),
     head,
     body,
@@ -94,6 +96,9 @@ function page(store: Map<string, string> | null, clock = { t: 1_000_000 }, opts:
     },
     pendingTimers: () => timers.filter((t) => !t.ran),
     emit: (type: string, target?: unknown, payload?: unknown) => { const e = event(type, target, payload); w.dispatchEvent(e); return e },
+    /** An element's load, as the browser sends it: to the document's capture listeners, never the window's. */
+    loadOf: (el: FakeEl) => { for (const l of docListeners.load ?? []) l(event('load', el)); el.fire('load') },
+    setFetch: (f: typeof w.fetch) => { w.fetch = f },
     screen: () => body.find((e) => e.attrs['data-testid'] === 'boot-failed'),
   }
 }
@@ -211,6 +216,45 @@ describe('boot guard: a start whose code did not load', () => {
     await tick()
     expect(done).toBe(true)
     expect(p.fetched.map((f) => f.url)).toEqual(['http://walnut.test/assets/g-abcdefgh.js'])
+  })
+
+  it('a console that comes up while a reload is waiting keeps it from happening, keeps the count and hands the file to the stale-build recovery', async () => {
+    const store = new Map<string, string>()
+    // Every start: a lazy chunk fails, then the console mounts. Never a reload loop.
+    for (let load = 0; load < 5; load++) {
+      const p = page(store)
+      p.emit('vite:preloadError', undefined, LOST_CHUNK)
+      p.guard.done()
+      p.runTimers()
+      await tick()
+      expect(p.reloads()).toBe(0)
+      expect(p.screen()).toBeNull()
+      expect(p.dispatched.filter((e) => e.type === 'walnut:file-gone')).toHaveLength(1)
+    }
+    // The count of those starts is kept (not cleared by the console coming up).
+    expect(JSON.parse(store.get('walnut.bootReloads') ?? '[]').length).toBe(3)
+  })
+
+  it('a refresh whose answer breaks half way still lets the reload happen', async () => {
+    const p = page(new Map())
+    const pre = new FakeEl('link'); pre.rel = 'modulepreload'; pre.href = 'http://walnut.test/assets/App-abcdefgh.js'
+    p.emit('error', pre)
+    p.setFetch((() => Promise.resolve({ ok: true, arrayBuffer: () => Promise.reject(new TypeError('Load failed')) })) as never)
+    p.guard.failed(LOST_CHUNK)
+    p.runTimers()
+    await tick(); await tick()
+    expect(p.reloads()).toBe(1)
+  })
+
+  it('a link that loaded is not waited for: its load reaches the document, and the refresh starts at once', async () => {
+    const p = page(new Map())
+    const css = new FakeEl('link'); css.rel = 'stylesheet'; css.href = 'http://walnut.test/assets/App-abcdefgh.css'
+    p.doc.head.append(css)
+    p.loadOf(css)
+    let done = false
+    void p.guard.refreshFailed().then(() => { done = true })
+    await tick()
+    expect(done).toBe(true)
   })
 
   it('forgets reloads older than three minutes', () => {
@@ -358,7 +402,7 @@ describe('boot guard: a stylesheet that failed', () => {
     const error = await outcome
     expect(error).toBeInstanceOf(Error)
     expect(p.guard.isLoadError(error)).toBe(true)
-    expect(p.dispatched.some((e) => e.type === 'walnut:stylesheet-gone')).toBe(false)
+    expect(p.dispatched.some((e) => e.type === 'walnut:file-gone')).toBe(false)
   })
 
   it('after the start, one that never comes is told to the stale-build recovery', async () => {
@@ -371,7 +415,7 @@ describe('boot guard: a stylesheet that failed', () => {
       p.doc.head.children.find((c) => c.hasAttribute('data-walnut-retry'))!.fire('error')
     }
     await tick()
-    const gone = p.dispatched.find((e) => e.type === 'walnut:stylesheet-gone')
+    const gone = p.dispatched.find((e) => e.type === 'walnut:file-gone')
     expect(gone).toBeTruthy()
   })
 
@@ -382,8 +426,8 @@ describe('boot guard: a stylesheet that failed', () => {
     for (let i = 0; i < 3; i++) {
       p.runTimers()
       await tick()
-      // The new ask hangs: only its 15 s limit ends it.
-      p.runTimers(15_000)
+      // The new ask hangs: only its 20 s limit ends it.
+      p.runTimers(20_000)
     }
     expect(await outcome).toBeInstanceOf(Error)
     expect(p.doc.head.children.some((c) => c.hasAttribute('data-walnut-retry'))).toBe(false)
