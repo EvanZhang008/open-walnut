@@ -209,7 +209,7 @@ describe('runtime tree: files an earlier tree holds unchanged', () => {
     expect(tree(c)).toEqual(expected)
     // A name that is no whole tree (no marker, or one naming another dir) gives nothing.
     fs.mkdirSync(path.join(dir, 'not-a-tree'))
-    expect(donorTrees(path.join(homeTrees, B), B, { OPEN_WALNUT_HOME: home, WALNUT_RUNTIME_DONOR: path.join(dir, 'not-a-tree') })).toEqual([path.join(homeTrees, A)])
+    expect(donorTrees(path.join(homeTrees, B), B, { OPEN_WALNUT_HOME: home, WALNUT_RUNTIME_DONOR: path.join(dir, 'not-a-tree') }).sort()).toEqual([path.join(homeTrees, A), c].sort())
   })
 })
 
