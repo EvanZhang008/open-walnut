@@ -12,6 +12,18 @@
 # 15 minutes and took a Mac from 45 GiB free to 3.4 GiB, under the 5 GiB at which the Walnut server stops
 # writing on a nearly full disk (src/core/disk-watermark.ts). Nothing watched the disk while it recorded.
 #
+# Memory too: that recorder held 33 to 50 GB at 08:17 to 08:19Z (the load watchdog's top
+# MEM), macOS's own memory pressure went to warn and swap grew 2.9 to 8.8 GB in seven minutes. A run
+# whose own process group holds DISK_FLOOR_MEM_GB (default a quarter of the machine's memory; 0
+# turns the memory floor off) while macOS reports memory pressure warn or critical
+# (kern.memorystatus_vm_pressure_level 2 or 4) for DISK_FLOOR_MEM_HOLD_S (20) seconds is stopped
+# the same way, with DISK_FLOOR_MEM_GRACE_S (60) before its SIGTERM (a big recorder saves slowly
+# under pressure): the machine pages for it. What the group holds: resident pages from ps first (it
+# counts shared and clean mapped pages, so it reads high), confirmed by top's MEM (the footprint)
+# when the hold begins and when it ends. A pressure that is not the run's (its group small) stops
+# nothing. No reading (Linux): no memory floor. Processes outside the group (a browser Playwright
+# starts detached, apps under the simulator's launchd) are not counted.
+#
 # Floors, in GiB (whole numbers, from the environment):
 #   DISK_FLOOR_STOP_GB  (11) while the command runs: under it, the command is stopped. The Walnut
 #                       server warns of a full disk at 10 GiB and stops writing under 5 GiB.
@@ -31,7 +43,9 @@
 # for a run already going that watches itself (a recorder in a script's own process,
 # scripts/lib/disk-floor.mjs): 0 it may go on, 75 it must stop (the reason on stderr).
 # GITHUB_ACTIONS=true (a CI runner nobody works on) runs the command as it is, unwatched.
-# DISK_FLOOR_FREE_MIB_FILE: a test's stand-in for the disk (a file holding the free MiB).
+# DISK_FLOOR_FREE_MIB_FILE: a test's stand-in for the disk (a file holding the free MiB);
+# DISK_FLOOR_PRESSURE_FILE and DISK_FLOOR_GROUP_MIB_FILE: for the pressure level and what the group
+# holds (MiB); DISK_FLOOR_MEM_MIB: the memory floor in MiB, over DISK_FLOOR_MEM_GB (a test's small floor).
 # Ratchet: tests/scripts/disk-floor-ratchet.test.ts (every recording or heavy test in the repo's
 # scripts runs through this file).
 set -u
@@ -60,6 +74,11 @@ need=$(int "$need" 0)
 stop_gb=$(int "${DISK_FLOOR_STOP_GB:-}" 11)
 start_gb=$(( $(int "${DISK_FLOOR_START_GB:-}" 13) + need ))
 grace=$(int "${DISK_FLOOR_GRACE_S:-}" 20)
+phys_mib=$(( $(int "$(sysctl -n hw.memsize 2>/dev/null)" 0) / 1048576 ))
+mem_mib=$(( $(int "${DISK_FLOOR_MEM_GB:-}" $(( phys_mib / 4096 ))) * 1024 ))
+[ -z "${DISK_FLOOR_MEM_MIB:-}" ] || mem_mib=$(int "$DISK_FLOOR_MEM_MIB" "$mem_mib")
+mem_hold=$(int "${DISK_FLOOR_MEM_HOLD_S:-}" 20)
+mem_grace=$(int "${DISK_FLOOR_MEM_GRACE_S:-}" 60)
 poll=${DISK_FLOOR_POLL_S:-2}; case $poll in ''|*[!0-9.]*|*.*.*|.) poll=2 ;; esac
 [ -n "$check" ] || [ $# -gt 0 ] || { echo "disk-floor: no command after -- ($usage)" >&2; exit 64; }
 [ -n "$label" ] || label=${1:-a run}
@@ -68,6 +87,27 @@ poll=${DISK_FLOOR_POLL_S:-2}; case $poll in ''|*[!0-9.]*|*.*.*|.) poll=2 ;; esac
 free_mib() {
   if [ -n "${DISK_FLOOR_FREE_MIB_FILE:-}" ]; then cat "$DISK_FLOOR_FREE_MIB_FILE" 2>/dev/null
   else df -Pk "$dir" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }'; fi
+}
+# macOS's memory pressure: 1 normal, 2 warn, 4 critical (empty: no reading).
+pressure() {
+  if [ -n "${DISK_FLOOR_PRESSURE_FILE:-}" ]; then cat "$DISK_FLOOR_PRESSURE_FILE" 2>/dev/null
+  else sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null; fi
+}
+# What the command's process group holds, in MiB: `ps` resident pages (cheap, reads high), or with
+# `exact` top's MEM, the footprint (about 0.6 s; ps's number when top gives none).
+group_mib() {
+  if [ -n "${DISK_FLOOR_GROUP_MIB_FILE:-}" ]; then cat "$DISK_FLOOR_GROUP_MIB_FILE" 2>/dev/null; return; fi
+  local r t
+  r=$(ps -A -o pgid= -o rss= 2>/dev/null | awk -v g="$pid" '$1 == g { k += $2 } END { print int(k / 1024) }')
+  if [ "${1:-}" = exact ]; then
+    t=$(top -l 1 -stats pgrp,mem 2>/dev/null | awk -v g="$pid" '
+      $1 == g { v = $2; sub(/[+-]+$/, "", v); u = substr(v, length(v)); sub(/[KMGB]$/, "", v)
+        if (u == "G") v *= 1024; else if (u == "K") v /= 1024; else if (u == "B") v /= 1048576
+        k += v; n++ }
+      END { if (n) print int(k) }')
+    [ -z "$t" ] || r=$t
+  fi
+  echo "$r"
 }
 gib() { echo "$(( $1 / 1024 )).$(( ($1 % 1024) * 10 / 1024 ))"; }
 say() {
@@ -135,12 +175,12 @@ perl -e '
   }' "$pid" $$ < /dev/null > /dev/null 2>&1 &
 guard=$!
 
-stopped= stop_at= term_at= tick=0
+stopped= stop_at= term_at= tick=0 tight_since=
 # A short command ends this script at once: its end is seen every 0.2 s, the disk read every poll.
 ticks=$(awk -v p="$poll" 'BEGIN { t = int(p / 0.2 + 0.5); print (t < 1 ? 1 : t) }')
 while kill -0 "$pid" 2>/dev/null; do
   tick=$((tick + 1))
-  if [ -z "$stop_at" ] && [ $(( (tick - 1) % ticks )) = 0 ]; then
+  if [ -z "$stop_at" ] && [ -z "$got" ] && [ $(( (tick - 1) % ticks )) = 0 ]; then
     m=$(free_mib)
     if num "$m"; then
       warned=
@@ -150,6 +190,20 @@ while kill -0 "$pid" 2>/dev/null; do
       fi
     elif [ -z "$warned" ]; then
       echo "disk-floor: warning: cannot read the free space of $dir; $label is not watched until a reading comes" >&2; warned=1
+    fi
+    lv=
+    [ "$mem_mib" -le 0 ] || [ -n "$stop_at" ] || [ -n "$got" ] || lv=$(pressure)
+    if num "$lv" && [ "$lv" -ge 2 ] && g=$(group_mib) && num "$g" && [ "$g" -ge "$mem_mib" ]; then
+      # The hold begins and ends on the footprint: resident pages alone read high.
+      if [ -z "$tight_since" ] || [ $((SECONDS - tight_since)) -ge "$mem_hold" ]; then g=$(group_mib exact); fi
+      if ! num "$g" || [ "$g" -lt "$mem_mib" ]; then tight_since=
+      elif [ -z "$tight_since" ]; then tight_since=$SECONDS
+      elif [ $((SECONDS - tight_since)) -ge "$mem_hold" ]; then
+        stopped="$label was stopped for memory: it held $(gib "$g") GiB while macOS reported memory pressure $( [ "$lv" -ge 4 ] && echo critical || echo warn ) for $mem_hold s, and the machine was paging for it; run it again with less recorded or when the machine has more free memory"
+        say "$stopped"; sig INT; stop_at=$SECONDS; grace=$mem_grace
+      fi
+    else
+      tight_since=
     fi
   fi
   # A signal passed on: the same escalation as a stop for disk.

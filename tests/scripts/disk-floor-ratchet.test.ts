@@ -343,6 +343,61 @@ exit 130;
     }
   })
 
+  // 2026-12-18 08:17Z on the Mac: one xctrace recording held 33 to 50 GB while macOS reported memory
+  // pressure warn, and swap grew 2.9 to 8.8 GB in seven minutes.
+  it('stops a running command that holds DISK_FLOOR_MEM_GB while macOS reports pressure for DISK_FLOOR_MEM_HOLD_S; a pressure that is not its own stops nothing', async () => {
+    const { dir, at, read, env, setFree } = setup()
+    try {
+      setFree(30)
+      const level = at('level'); const mib = at('mib')
+      fs.writeFileSync(level, '2'); fs.writeFileSync(mib, String(1024))
+      const menv = { ...env, DISK_FLOOR_PRESSURE_FILE: level, DISK_FLOOR_GROUP_MIB_FILE: mib, DISK_FLOOR_MEM_GB: '4', DISK_FLOOR_MEM_HOLD_S: '1' }
+      const p = spawn('bash', [floor, '--label', 'the trace', '--', recorder(dir)], { env: menv, stdio: ['ignore', 'pipe', 'pipe'] })
+      let stderr = ''
+      p.stderr.on('data', (d) => { stderr += d })
+      const done = new Promise<number | null>((r) => p.on('close', (c) => r(c)))
+      expect(await until(() => fs.existsSync(at('started')))).toBe(true)
+      // Pressure, but the run holds 1 GiB: not its own, it records on (past the hold).
+      expect(await until(() => read('ints') !== '', 2500)).toBe(false)
+      // It holds 6 GiB under the same pressure: stopped once the hold passed, one SIGINT, it saves.
+      fs.writeFileSync(mib, String(6 * 1024))
+      expect(await done).toBe(75)
+      expect(read('saved')).toBe('saved\n')
+      expect(read('ints')).toBe('INT 1\n')
+      expect(stderr).toContain('disk-floor: the trace was stopped for memory: it held 6.0 GiB while macOS reported memory pressure warn for 1 s')
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('the memory floor reads the group itself (ps), does nothing at normal pressure, and DISK_FLOOR_MEM_GB=0 turns it off', async () => {
+    const { dir, at, read, env, setFree } = setup()
+    try {
+      setFree(30)
+      const level = at('level')
+      fs.writeFileSync(level, '1')
+      const menv = { ...env, DISK_FLOOR_PRESSURE_FILE: level, DISK_FLOOR_MEM_MIB: '1', DISK_FLOOR_MEM_HOLD_S: '1', DISK_FLOOR_MEM_GRACE_S: '2' }
+      // Off: pressure warn and a 1 MiB floor stop nothing.
+      fs.writeFileSync(level, '2')
+      expect(spawnSync('bash', [floor, '--', 'bash', '-c', 'sleep 2.5; exit 3'], { env: { ...menv, DISK_FLOOR_MEM_MIB: '', DISK_FLOOR_MEM_GB: '0' } }).status).toBe(3)
+      // Normal pressure: the recorder's group (over 1 MiB resident) records on.
+      fs.writeFileSync(level, '1')
+      const p = spawn('bash', [floor, '--label', 'the trace', '--', recorder(dir)], { env: menv, stdio: ['ignore', 'pipe', 'pipe'] })
+      let stderr = ''
+      p.stderr.on('data', (d) => { stderr += d })
+      const done = new Promise<number | null>((r) => p.on('close', (c) => r(c)))
+      expect(await until(() => fs.existsSync(at('started')))).toBe(true)
+      expect(await until(() => read('ints') !== '', 2500)).toBe(false)
+      // Warn: what ps reads of its own group is over the floor, so it stops.
+      fs.writeFileSync(level, '2')
+      expect(await done).toBe(75)
+      expect(read('ints')).toBe('INT 1\n')
+      expect(stderr).toContain('disk-floor: the trace was stopped for memory')
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('started in the background by a script, a SIGINT to it reaches the command, which saves', async () => {
     const { dir, at, read, env, setFree } = setup()
     try {

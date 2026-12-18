@@ -47,7 +47,7 @@
 #   - its build products live in this task's directory, never in their DerivedData.
 # Exit: the test command's own status, 75 busy, 69 a tool is missing, 70 no disk room. A part the
 # disk floor stopped while it ran (scripts/lib/disk-floor.sh) exits 75 as well, with state "failed"
-# and a `remote-run: STOPPED FOR DISK: <why>` line: a caller reads the state, never the code alone.
+# and a `remote-run: STOPPED FOR DISK OR MEMORY: <why>` line: a caller reads the state, never the code alone.
 # The last line of output is `FLEET_RESULT {json}` for the caller to read.
 set -uo pipefail
 
@@ -360,7 +360,7 @@ if [ -n "$REC_PID" ]; then kill -INT "$REC_PID" 2>/dev/null; wait "$REC_PID" 2>/
 if [ -s "$OUT/disk-floor.txt" ]; then
   # A stopped build or test fails the run itself (its exit 75); a stopped video only ends early,
   # and the tests' own result stands. Either way the result says why.
-  echo "remote-run: STOPPED FOR DISK: $(sed 's/^disk-floor: //' "$OUT/disk-floor.txt")" >&2
+  echo "remote-run: STOPPED FOR DISK OR MEMORY: $(sed 's/^disk-floor: //' "$OUT/disk-floor.txt")" >&2
 fi
 if [ -d "$OUT/Test.xcresult" ]; then
   /usr/bin/xcrun xcresulttool get test-results summary --path "$OUT/Test.xcresult" --compact > "$OUT/summary.json" 2>/dev/null || true
