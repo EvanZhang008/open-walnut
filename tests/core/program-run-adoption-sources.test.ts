@@ -8,6 +8,12 @@
  * line into a session (tests/helpers/send-call-sites.ts), of a SESSION_SEND emit and of a send-now,
  * and every positional source of an applySessionPhase(..., 'session:input', ...). A source found
  * there and missing from SIDE fails until someone writes down which side it is on.
+ *
+ * A land runs this file and none of the tiers after it, so it also holds what those tiers expect of
+ * the rule: the end-to-end test's writers (tests/helpers/program-run-writers.ts) are each on the side
+ * the rule gives their source, and a test outside a land's tier that names a program run's marker
+ * reads that table (2026-12-18: the end-to-end test kept the rule of the day before, no land ran it,
+ * and main's CI went red).
  */
 import { describe, it, expect } from 'vitest'
 import { quotedStrings } from '../helpers/source-literals.js'
@@ -15,6 +21,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, SRC, callSites, walk } from '../helpers/send-call-sites.js'
 import { inputAdoptsPluginRun, OFFLINE_PEER_DELIVERY_SOURCE, PROGRAM_RUN_SEND_SOURCE, REOPENING_SEND_SOURCES } from '../../src/core/phase.js'
+import { RUN_WRITERS } from '../helpers/program-run-writers.js'
+// @ts-expect-error plain .mjs without types
+import { quickUniverse } from '../../scripts/test-layers.mjs'
 
 type Side = 'adopts' | 'not'
 
@@ -119,5 +128,38 @@ describe('every source of a message into a session is on one side of a program r
     for (const s of REOPENING_SEND_SOURCES) expect(SIDE[s], s).toBe(PERSONS[s] ? 'adopts' : 'not')
     expect(inputAdoptsPluginRun(undefined)).toBe(false)
     expect(inputAdoptsPluginRun('something-new')).toBe(false)
+  })
+})
+
+/** A test's import of the table the tiers after a land read who adopts from (a mention in a comment is none). */
+const READS_WRITERS_TABLE = /^import [^\n]*\/helpers\/program-run-writers(?:\.js)?['"]/m
+/** What marks a program run in a test's text (types.ts PLUGIN_RUN_TAG, PROGRAM_RUN_TAG). */
+const RUN_MARKER = /PLUGIN_RUN_TAG|PROGRAM_RUN_TAG|walnut:plugin-run|walnut:program-run/
+/**
+ * A test outside a land's tier that names a program run's marker and expects nothing of who adopts
+ * it: its path, and why. Written out per file, so a new one fails until someone reads it.
+ */
+const EXPECTS_NO_SIDE: Record<string, string> = {}
+
+describe('what the tiers after a land expect of a program run\'s adoption', () => {
+  it.each(Object.entries(RUN_WRITERS))('the end-to-end test\'s writer "%s" is on the side the rule gives its source', (_name, writer) => {
+    expect(SIDE[writer.source], `"${writer.source}" is not a source this guard classifies`).toBeDefined()
+    expect(writer.adopts, 'tests/helpers/program-run-writers.ts and SIDE disagree: the end-to-end test reads that table').toBe(SIDE[writer.source] === 'adopts')
+    expect(inputAdoptsPluginRun(writer.source)).toBe(writer.adopts)
+  })
+
+  it('a test no land runs reads who adopts from the writers table, never from itself', () => {
+    // A land runs tests of the quick tier only (scripts/test-layers.mjs), and a file of a later tier
+    // only when the change edits it: what such a file expects of the rule goes stale unseen.
+    const inLand = new Set<string>(quickUniverse())
+    const naming = walk(path.join(ROOT, 'tests'))
+      .map((f) => path.relative(ROOT, f))
+      .filter((f) => f.endsWith('.test.ts') && !inLand.has(f) && RUN_MARKER.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
+    const readsTable = (f: string) => READS_WRITERS_TABLE.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))
+    const own = naming.filter((f) => !readsTable(f) && !(f in EXPECTS_NO_SIDE))
+    expect(own, 'a test no land runs names a program run: read who adopts from tests/helpers/program-run-writers.ts (add a writer there), or list it in EXPECTS_NO_SIDE with why').toEqual([])
+    // The scan still finds the one that exists, and the list names no file that is gone or reads the table.
+    expect(naming).toContain('tests/e2e/program-run-job-e2e.test.ts')
+    expect(Object.keys(EXPECTS_NO_SIDE).filter((f) => !naming.includes(f) || readsTable(f))).toEqual([])
   })
 })

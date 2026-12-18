@@ -6,8 +6,10 @@
  * The job's send and start keep it its run, as do a job's call with the plugin named (a current daemon's
  * relay whose job the leader keeps, daemon-connection.ts; or its host's own replica's, the router
  * passing it on: peers/capability-router.ts) and the server half's own call
- * (callPluginOp); `walnut.tasks.create` with the tag makes one too. Nobody else can create one, and an
- * unknown sid, a script naming itself, another task's session and a person each make a run a regular task.
+ * (callPluginOp); `walnut.tasks.create` with the tag makes one too. Nobody else can create one. Only a
+ * person's own message makes a run a regular task: an unknown sid's, a script's that names itself and
+ * another task's session's leave it the program's. Which side each writer is on is read from
+ * tests/helpers/program-run-writers.ts, which a guard every land runs checks against the rule.
  *
  * What's real: the server, the op executor and its self-calls, the plugin runtime, the task store,
  * the status sync, the session runner and the phase machine. Mocked: the daemon (MockDaemon, in this
@@ -33,6 +35,7 @@ import { callPluginOp } from '../../src/core/plugins/server-api.js'
 import { PLUGIN_RUN_TAG, type Task } from '../../src/core/types.js'
 import { PROGRAM_RUN_WAIT } from '../../src/core/user-status.js'
 import { PROGRAM_RUN_SESSION_REFUSAL } from '../../src/core/sessions/plugin-run.js'
+import { RUN_WRITERS, type RunWriter } from '../helpers/program-run-writers.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 const PLUGIN = 'acme'
@@ -121,8 +124,18 @@ async function nextProgramTurnEnd(what: string, after: Task): Promise<Task> {
   return t
 }
 
+/**
+ * What a writer's message does to a run, by its side in RUN_WRITERS: the run's next turn end is still
+ * the program's (the marker kept, read, Waiting on the program), or the run is a regular task (the
+ * marker gone).
+ */
+async function afterWrite(writer: RunWriter, what: string, before: Task): Promise<Task> {
+  if (!writer.adopts) return nextProgramTurnEnd(`${what}: the turn end, still the program's run`, before)
+  return until(`${what}: the adoption`, () => getTask(before.id), (t) => !(t.tags ?? []).includes(PLUGIN_RUN_TAG))
+}
+
 describe("a plugin runs its program in Walnut", () => {
-  it("only the plugin's own calls make and keep its run; anyone else's message makes it a regular task", async () => {
+  it("only the plugin's own calls make its run, and only a person's message makes it a regular task", async () => {
     // 1. The job's create, as its op call reaches the server.
     const ended = await jobRun('Ticket 42')
     const taskId = ended.id
@@ -167,15 +180,16 @@ describe("a plugin runs its program in Walnut", () => {
     const onReplicaResult = (onReplica as { result: Record<string, any> }).result
     expect((await getTask(String(onReplicaResult.id ?? onReplicaResult.task?.id))).tags).toContain(PLUGIN_RUN_TAG)
 
-    // 6. A caller that is no program adopts: an unknown sid, and a script on the Mac that names itself.
+    // 6. A caller that is neither the program nor a person (an unknown sid, and a script on the Mac that
+    // names itself) sends as another task does: the run stays the program's.
     const second = await jobRun('Ticket 43')
     const unknown = await executeOp('task_send', { to: second.id, text: 'Looked at it by hand', expect_reply: false }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: 'caller-not-tracked' })
     expect(unknown.ok, JSON.stringify(unknown)).toBe(true)
-    await until('the unknown sid\'s adoption', () => getTask(second.id), (t) => !(t.tags ?? []).includes(PLUGIN_RUN_TAG))
+    await afterWrite(RUN_WRITERS.unknownSid, 'the unknown sid\'s message', second)
     const fifth = await jobRun('Ticket 47')
     const scripted = await req('POST', '/api/v1/messages', { to: fifth.id, text: 'Nightly report: still open', expect_reply: false, wake: true }, script)
     expect(scripted.status, JSON.stringify(scripted.json)).toBeLessThan(300)
-    await until('the script\'s adoption', () => getTask(fifth.id), (t) => !(t.tags ?? []).includes(PLUGIN_RUN_TAG))
+    await afterWrite(RUN_WRITERS.script, 'the script\'s message', fifth)
 
     // 7. The session of another run of the program writes for the program: the run it writes to stays
     // the program's (2026-11-22: two ticket runs shared a finding and one landed in the user's To read).
@@ -197,6 +211,7 @@ describe("a plugin runs its program in Walnut", () => {
     expect((await getTask(third2.id)).tags).toContain(PLUGIN_RUN_TAG)
 
     // 8. A person's message: a regular task, whose next turn end is the user's to read.
+    expect(RUN_WRITERS.person.adopts).toBe(true)
     const person = await req('POST', `/api/v1/sessions/${sid}/messages`, { text: 'I will take this one from here' })
     expect(person.status, JSON.stringify(person.json)).toBeLessThan(300)
     const adopted = await until('the person\'s turn end', () => getTask(taskId),
@@ -204,10 +219,11 @@ describe("a plugin runs its program in Walnut", () => {
         && t.phase === 'NEED_ACTION' && t.unread === true && t.user_status?.state === 'read')
     expect(adopted.user_status).toMatchObject({ state: 'read', toRead: 'turn' })
 
-    // 9. That task is a regular one now: its session's message adopts a run, as any task's does.
+    // 9. That task is a regular one now: its session's message is another task's, as any task's is,
+    // and the run it writes to stays the program's.
     const sixth = await jobRun('Ticket 48')
     const peer = await executeOp('task_send', { to: sixth.id, text: 'Ticket 48 duplicates 42: close it', expect_reply: false }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: sid })
     expect(peer.ok, JSON.stringify(peer)).toBe(true)
-    await until('the peer\'s adoption', () => getTask(sixth.id), (t) => !(t.tags ?? []).includes(PLUGIN_RUN_TAG))
+    await afterWrite(RUN_WRITERS.regularTask, 'the regular task\'s message', sixth)
   }, 300_000)
 })
