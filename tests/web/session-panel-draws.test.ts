@@ -50,21 +50,27 @@ const HOME_B = panelKey('home', B)
 
 let rig: PanelRig
 let world: World
-let leaveFullscreen: (reason: string) => void
 const log: string[] = []
 
+// The document first (React reads it as it loads), then the app's modules, here where the file
+// is collected: no hook limit applies to their first import.
+installPanelDom()
+const { loadPanelModules, mountPanelRig } = await import('./helpers/panel-rig')
+const leaveFullscreen: (reason: string) => void = (await loadPanelModules()).yieldFullscreen
+
 beforeAll(async () => {
-  installPanelDom()
+  // The clock's date stands still: a new minute draws the parts of every panel that show a time
+  // (its cron card), in whichever step it happens to fall.
+  vi.useFakeTimers({ toFake: ['Date'] })
   resetNet()
   addSession(A, 'tomato'); addSession(B, 'bean'); addSession(C, 'kale'); addSession(N1, 'leek'); addSession(N2, 'onion')
-  const { mountPanelRig } = await import('./helpers/panel-rig')
   rig = await mountPanelRig({ columns: [A, B] })
   world = newWorld([A, B, C], [N1, N2], [A, B])
-  leaveFullscreen = (await import('../../web/src/hooks/useFullscreen')).yieldFullscreen
 }, 600_000)
 
 afterAll(async () => {
   await rig?.unmount()
+  vi.useRealTimers()
   console.log(`\n=====PANEL-DRAWS=====\n${log.join('\n')}\n=====END=====`)
 })
 

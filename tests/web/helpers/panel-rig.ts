@@ -75,8 +75,17 @@ export function bodyRuns(draws: Draws, key: string): number {
 
 const settle = async (ms: number, rounds: number) => { for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
 
-/** Mount the frame with these home columns. The DOM must be installed and `@/api/ws` mocked first. */
-export async function mountPanelRig(opts: { columns: string[]; at?: string }): Promise<PanelRig> {
+/**
+ * The app's modules the rig is made of, loaded once. A test file calls this at its top level
+ * (after installPanelDom, with `@/api/ws` mocked): the first import of the app takes long on a
+ * loaded host, and no hook limit applies there (tests/web/before-all-cold-import-ratchet.test.ts).
+ */
+export function loadPanelModules() {
+  return (loaded ??= loadModules())
+}
+let loaded: ReturnType<typeof loadModules> | null = null
+
+async function loadModules() {
   const g = globalThis as unknown as Record<string, unknown>
   g.fetch = fakeFetch
   g.__walnutRenderCounts = {}
@@ -96,7 +105,23 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
   const { HeldRouteLocation } = await import('../../../web/src/contexts/HeldRouteLocation')
   const { isHomePath } = await import('../../../web/src/utils/home-path')
   const { HOME_AWAY_CLASS } = await import('../../../web/src/utils/home-away')
+  const { yieldFullscreen } = await import('../../../web/src/hooks/useFullscreen')
+  return {
+    MemoryRouter, Routes, Route, useLocation, useNavigate, useSearchParams, SessionPanel, TasksProvider, NotificationProvider, useNotifications,
+    ConfirmProvider, useConfirm, routePathname, FocusBarProvider, TaskUndoProvider, RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter,
+    useRouteShownSignal, HeldRouteLocation, isHomePath, HOME_AWAY_CLASS, yieldFullscreen,
+  }
+}
 
+/** Mount the frame with these home columns. The DOM must be installed and `@/api/ws` mocked first. */
+export async function mountPanelRig(opts: { columns: string[]; at?: string }): Promise<PanelRig> {
+  const g = globalThis as unknown as Record<string, unknown>
+  g.__walnutRenderCounts = {}
+  const {
+    MemoryRouter, Routes, Route, useLocation, useNavigate, useSearchParams, SessionPanel, TasksProvider, NotificationProvider, useNotifications,
+    ConfirmProvider, useConfirm, routePathname, FocusBarProvider, TaskUndoProvider, RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter,
+    useRouteShownSignal, HeldRouteLocation, isHomePath, HOME_AWAY_CLASS,
+  } = await loadPanelModules()
   const commits: Counts = {}
   const onRender = (id: string) => { commits[id] = (commits[id] ?? 0) + 1 }
   const hooks = {

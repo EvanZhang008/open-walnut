@@ -42,7 +42,6 @@ const STEPS_PER_SEED = Number(process.env.PANEL_DRAWS_STEPS ?? 40)
 
 let rig: PanelRig
 let world: World
-let leaveFullscreen: (reason: string) => void
 const log: string[] = []
 
 /** A seeded generator (mulberry32): the same seed walks the same steps. */
@@ -57,15 +56,18 @@ function random(seed: number): () => number {
   }
 }
 
+// The document first (React reads it as it loads), then the app's modules, here where the file
+// is collected: no hook limit applies to their first import.
+installPanelDom()
+const { loadPanelModules, mountPanelRig } = await import('./helpers/panel-rig')
+const leaveFullscreen: (reason: string) => void = (await loadPanelModules()).yieldFullscreen
+
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  installPanelDom()
   resetNet()
   ;[...HOME, ...ORG].forEach((sid, i) => addSession(sid, BEDS[i]!))
-  const { mountPanelRig } = await import('./helpers/panel-rig')
   rig = await mountPanelRig({ columns: HOME.slice(0, 2) })
   world = newWorld(HOME, ORG, HOME.slice(0, 2))
-  leaveFullscreen = (await import('../../web/src/hooks/useFullscreen')).yieldFullscreen
 }, 600_000)
 
 afterAll(async () => {
