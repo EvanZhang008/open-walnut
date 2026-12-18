@@ -350,6 +350,7 @@ const EVENT_GATES: Record<string, string> = {
   // plugin-notice-writes.ts): every entry of the three, tests/core/plugins/plugin-api-writes-guard.test.ts.
   'src/core/plugins/plugin-walnut-writes.ts': 'a plugin\'s writes of tasks, notes, config, its pull and its notices (one implementation, on this server or on the leader for a placed backend)',
   'src/core/plugins/plugin-storage.ts': 'a plugin\'s data files (plugin-data/), from any timer of the plugin',
+  'src/core/plugins/plugin-bundle-warm.ts': 'the background evaluation of a plugin bundle\'s npm packages (a pause awaited in a loop): asked before each package and again once its wake turn is granted, so none is evaluated in a home being handed over; it writes no leader data itself (a package\'s own top level could)',
   'src/providers/daemon-connection.ts': 'a host\'s unsolicited events (session records, the queue, relayed sends, the offline journal): handleFrame',
   'src/core/offline-handover.ts': 'the offline journal\'s drain into session-requests.json and tasks (a link event): runOfflineHandover',
   'src/core/org/thread-audit.ts': 'a thread audit pass in flight (one model call a node), checked before each node; its clock itself is stopped by stopServer',

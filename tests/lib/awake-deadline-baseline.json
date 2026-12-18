@@ -42,7 +42,6 @@
   "src/core/hosts/link-within.ts": 1,
   "src/core/hosts/local-network-probe.ts": 1,
   "src/core/human-inbox/item-source-registry.ts": 1,
-  "src/core/integration-loader.ts": 1,
   "src/core/keep-awake.ts": 1,
   "src/core/leader/switch/handed-over.ts": 2,
   "src/core/leader/switch/home-sessions.ts": 1,

@@ -28,6 +28,7 @@ import { preparePluginModule, type PluginModuleFunctions } from './plugins/plugi
 import { PluginRestartRequiredError } from './plugins/restart-pending.js';
 import { BUILTIN_HOST_MODULES } from '../integrations/host-modules.js';
 import { bundleEsm, bundleEsmText } from '../lib/transpile.js';
+import { armAwake, awakeLeftMs } from '../lib/awake-deadline.js';
 import { parseManifestJobs } from './plugin-jobs/manifest.js';
 import { parseManifestRequires } from './plugins/plugin-requires.js';
 import { parseManifestHubPorts } from './hosts/hub-port-manifest.js';
@@ -50,7 +51,8 @@ import { setExtIndexes } from './ext-index-registry.js';
 import type { IntegrationRegistry } from './integration-registry.js';
 import { PluginBootSentinel, pluginSafeModeEnabled } from './plugins/boot-sentinel.js';
 import { resolvePluginSourceTree } from './plugins/plugin-source-tree.js';
-import { bundlePackageImports, bundleStem, pruneDeadBundles, removeBundleOf } from './plugins/plugin-bundle-files.js';
+import { bundleStem, pruneDeadBundles, removeBundleOf } from './plugins/plugin-bundle-files.js';
+import { bundleWarmUp, bundleWarmUpMs } from './plugins/plugin-bundle-warm.js';
 import { PluginContext } from './plugins/plugin-context.js';
 import {
   PluginManager,
@@ -148,14 +150,29 @@ async function withPluginCodeDeadline<T>(
   phase: string,
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Two things are not the plugin's code, and the deadline is later by each. The time this
+  // plugin's bundle waits on its npm packages while the code runs, before a chunk it imports
+  // or in the background (plugins/plugin-bundle-warm.ts bundleWarmUpMs: its own waits only,
+  // in time this machine was awake): the deadline starts after the entry's own warm-up as
+  // well. And the time this machine slept (lib/awake-deadline.ts).
+  const warmedAtStart = bundleWarmUpMs(pluginId);
+  const armed = armAwake();
+  let extendedMs = 0;
   try {
     return await Promise.race([
       pending,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new PluginCodeTimeoutError(pluginId, phase, pluginCodeTimeoutMs)),
-          pluginCodeTimeoutMs,
-        );
+        const due = (): void => {
+          const warmedMs = bundleWarmUpMs(pluginId) - warmedAtStart;
+          const moreMs = Math.max(warmedMs - extendedMs, awakeLeftMs(armed, pluginCodeTimeoutMs + warmedMs));
+          if (moreMs > 0) {
+            extendedMs = warmedMs;
+            timer = setTimeout(due, moreMs);
+            return;
+          }
+          reject(new PluginCodeTimeoutError(pluginId, phase, pluginCodeTimeoutMs));
+        };
+        timer = setTimeout(due, pluginCodeTimeoutMs);
       }),
     ]);
   } finally {
@@ -750,7 +767,7 @@ async function discoverManagedPlugin(
 // (src/lib/transpile.ts) bundles the plugin on-the-fly, rebasing parent imports
 // to the real src/ tree.
 
-type BundleOutcome = { outfile: string; files: string[]; packages: string[]; error?: undefined } | { outfile?: undefined; files?: undefined; packages?: undefined; error: string };
+type BundleOutcome = { outfile: string; files: string[]; gate?: string; error?: undefined } | { outfile?: undefined; files?: undefined; gate?: undefined; error: string };
 
 /**
  * Where on-the-fly plugin bundles are written. Normally INSIDE the running package
@@ -845,8 +862,10 @@ async function bundleExternalPlugin(
     // stays an import resolved at runtime from walnut's node_modules (listing them
     // was whack-a-mole: one native module, then the next, broke it). src/, not dist/:
     // tsup bundles everything, so dist/ lacks individual module files. Split at every
-    // dynamic import, so a load parses only what it runs (plugins/plugin-bundle-files.ts).
-    const packages = new Set<string>();
+    // dynamic import, so a load parses only what it runs (plugins/plugin-bundle-files.ts),
+    // and each of those imports first asks the bundle's gate, which evaluates the packages
+    // behind it one per turn (plugins/plugin-bundle-warm.ts).
+    const warmUp = bundleWarmUp(outfile);
     try {
       const files = await bundleEsm({
         entry: entryFile,
@@ -854,9 +873,11 @@ async function bundleExternalPlugin(
         banner: PLUGIN_BUNDLE_BANNER,
         resolveParent: pluginParentResolver(pluginDir, tree.srcIntegrationsDir ?? BUILTIN_DIR),
         split: true,
-        onCode: (code) => { for (const spec of bundlePackageImports(code)) packages.add(spec); },
+        transform: warmUp.transform,
       });
-      return { outfile, files, packages: [...packages] };
+      // No gate (it could not be written, which is said there): the bundle loads with no warm-up.
+      const gate = await warmUp.finish();
+      return gate ? { outfile, files: [...files, gate], gate } : { outfile, files };
     } catch (err) {
       await removeBundleOf(outfile);
       throw err;

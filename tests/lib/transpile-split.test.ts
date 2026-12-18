@@ -1,7 +1,7 @@
 /**
  * bundleEsm's split mode (src/lib/transpile.ts), the server load of a .ts plugin since
  * 2026-11-29: every output is named after the entry and written beside it, each chunk
- * carries the banner, its code reaches the caller as it is written, and an asset output
+ * carries the banner, its code goes through the caller before it is written, and an asset output
  * is refused (two bundles of one plugin would share it, and its path is relative to the
  * working directory).
  */
@@ -25,13 +25,13 @@ afterEach(async () => {
   await fsp.rm(dir, { recursive: true, force: true })
 })
 
-const bundle = (stem: string, onCode?: (code: string) => void) => bundleEsm({
+const bundle = (stem: string, transform?: (code: string, file: string) => string) => bundleEsm({
   entry: path.join(dir, 'src', 'a.ts'),
   outfile: path.join(dir, 'out', `${stem}.mjs`),
   banner: BANNER,
   resolveParent: () => undefined,
   split: true,
-  ...(onCode ? { onCode } : {}),
+  ...(transform ? { transform } : {}),
 })
 
 describe('bundleEsm split', () => {
@@ -43,9 +43,9 @@ describe('bundleEsm split', () => {
       "export const b = () => ['chunk', typeof require('node:path').join, typeof require(name).cpus].join(':')",
       '',
     ].join('\n'))
-    const seen: string[] = []
+    const seen = new Map<string, string>()
 
-    const files = await bundle('plug-p1-one', (code) => seen.push(code))
+    const files = await bundle('plug-p1-one', (code, file) => { seen.set(file, code); return `${code}// seen\n` })
 
     expect(files[0]).toBe(path.join(dir, 'out', 'plug-p1-one.mjs'))
     expect(files.length).toBeGreaterThan(1)
@@ -53,8 +53,10 @@ describe('bundleEsm split', () => {
       expect(path.basename(file).startsWith('plug-p1-one')).toBe(true)
       expect(await fsp.readFile(file, 'utf8')).toContain(BANNER)
     }
-    // The caller saw each code output as written: no second read from disk.
-    expect(seen.sort()).toEqual((await Promise.all(files.map((f) => fsp.readFile(f, 'utf8')))).sort())
+    // The caller saw each code output before it was written (no second read from disk),
+    // and what it answered is what was written.
+    expect([...seen.keys()].sort()).toEqual([...files].sort())
+    for (const file of files) expect(await fsp.readFile(file, 'utf8')).toBe(`${seen.get(file)}// seen\n`)
     // Run where the server runs it: bun itself, not the test runner's module loader.
     const run = spawnSync(process.execPath, ['-e', `import(${JSON.stringify(files[0])}).then(async (m) => console.log(await m.activate()))`], { encoding: 'utf8', timeout: 30_000 })
     expect(run.stderr).toBe('')

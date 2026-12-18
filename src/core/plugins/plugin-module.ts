@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto'
 import type { PluginManifest } from '../integration-types.js'
 import { moduleHasJobs } from '../plugin-jobs/manifest.js'
 import { PluginRestartRequiredError } from './restart-pending.js'
-import { removeBundleFiles, trackBundle, warmBundlePackages } from './plugin-bundle-files.js'
+import { removeBundleFiles, trackBundle } from './plugin-bundle-files.js'
+import { stopBundleWarm, warmBundlePackages, warmBundleRest } from './plugin-bundle-warm.js'
 import {
   createPluginGeneration,
   disposePluginGeneration,
@@ -45,10 +46,11 @@ interface LoadOptions {
   builtin: boolean
   manifest: PluginManifest
   /**
-   * `files`: every file of the bundle, entry first (a split bundle's chunks); absent = the entry
-   * alone. `packages`: the npm packages its code imports, warmed one per turn before the entry.
+   * `files`: every file of the bundle, entry first (a split bundle's chunks, its gate); absent =
+   * the entry alone. `gate`: the file that says when the npm packages its code imports are
+   * evaluated, one per turn (plugin-bundle-warm.ts); absent = with the files that import them.
    */
-  bundle(dir: string, entry: string): Promise<{ outfile?: string; files?: string[]; packages?: string[]; error?: string }>
+  bundle(dir: string, entry: string): Promise<{ outfile?: string; files?: string[]; gate?: string; error?: string }>
   deadline<T>(pending: Promise<T>, id: string, phase: string): Promise<T>
   cacheRoot?: string
   replacement?: boolean
@@ -87,7 +89,8 @@ async function evaluate(
   const work = import(url)
   void work.then(() => pendingEvaluations.delete(key), () => pendingEvaluations.delete(key))
   // What the warm-up did not evaluate (a package the code takes with require(), the plugin's own
-  // modules) is evaluated here, in one hold of the loop: the line names the plugin it was for.
+  // modules in the entry's static graph) is evaluated here, in one hold of the loop: the line
+  // names the plugin it was for.
   void work.then(() => noteSlowEvaluation(options.manifest.id, performance.now() - from), () => undefined)
   return options.deadline(work, options.manifest.id, 'module evaluation')
 }
@@ -112,26 +115,36 @@ async function loadBundled(options: LoadOptions, entry: string): Promise<Loaded>
   const result = await options.bundle(options.dir, entry)
   if (!result.outfile) throw new Error(`could not be bundled: ${result.error}`)
   const files = result.files ?? [result.outfile]
-  const split = files.length > 1
-  const bundle = trackBundle(files)
   const outfile = result.outfile
+  const gate = result.gate
+  // The gate is not code a later import reaches by itself: only a chunk's dynamic import asks it.
+  // By name: the bundler and the loader need not spell a path the same way.
+  const entryAndGate = new Set([outfile, ...(gate ? [gate] : [])].map((file) => path.basename(file)))
+  const split = files.some((file) => !entryAndGate.has(path.basename(file)))
+  const bundle = trackBundle(files)
   let mod: Record<string, any>
   try {
     mod = await evaluate(options, outfile, true, {
-      before: () => warmBundlePackages(outfile, result.packages ?? []),
+      ...(gate ? { before: () => warmBundlePackages(gate, { plugin: options.manifest.id }) } : {}),
       importing: bundle.evaluated,
     })
   } catch (error) {
+    // No background for a load that failed or timed out (a chunk its code still imports asks the gate as before).
+    if (gate) stopBundleWarm(gate)
     if (split) await bundle.release()
     else await removeBundleFiles(files)
     throw error
   }
   if (!split) {
+    if (gate) stopBundleWarm(gate)
     await removeBundleFiles(files)
     return { mod }
   }
   await bundle.release()
-  return { mod, dispose: () => bundle.release() }
+  // The entry is in: the packages behind the chunks nothing imported yet follow in the
+  // background, until the plugin is disposed (plugin-bundle-warm.ts).
+  if (gate) void warmBundleRest(gate)
+  return { mod, dispose: async () => { if (gate) stopBundleWarm(gate); await bundle.release() } }
 }
 
 async function loadPrecompiled(options: LoadOptions, entry: string): Promise<Loaded> {

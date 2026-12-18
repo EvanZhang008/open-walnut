@@ -5,6 +5,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { preparePluginModule } from '../../src/core/plugins/plugin-module.js'
 import { bundleStem, keptBundles, removeKeptBundlesNow, resetBundleFilesForTesting, touchKeptBundles } from '../../src/core/plugins/plugin-bundle-files.js'
+import { bundleWarmUp, openBundlesForTesting, resetBundleWarmForTesting, warmBundleRest } from '../../src/core/plugins/plugin-bundle-warm.js'
 import { createPluginGeneration, resetGenerationStateForTesting, setCopyRetryDelayForTesting } from '../../src/core/plugins/plugin-module-snapshot.js'
 import type { PluginManifest } from '../../src/core/integration-types.js'
 
@@ -344,7 +345,7 @@ describe('preparePluginModule:what it never touches', () => {
         const chunk = path.join(bundleDir, `${stem}-c1.mjs`)
         await fsp.writeFile(chunk, 'export const later = "chunk-ran"\n')
         await fsp.writeFile(outfile, `${entrySource}\nexport async function activate() { return (await import("./${path.basename(chunk)}")).later }\n`)
-        return { outfile, files: [outfile, chunk], packages: [] }
+        return { outfile, files: [outfile, chunk] }
       })
     }
     const old = new Date(Date.now() - 3 * 60 * 60_000)
@@ -389,6 +390,180 @@ describe('preparePluginModule:what it never touches', () => {
         ;(globalThis as any).__releaseSplit?.()
         delete (globalThis as any).__releaseSplit
       }
+    })
+  })
+
+  describe('a bundle with a gate (when its npm packages are evaluated)', () => {
+    afterEach(() => {
+      resetBundleFilesForTesting()
+      resetBundleWarmForTesting()
+      delete (globalThis as { __gateSeen?: string[] }).__gateSeen
+    })
+
+    const note = (what: string) => `globalThis.__gateSeen.push(${JSON.stringify(what)});`
+    /** A package beside the bundles that notes its evaluation; a new name each test, as a module is evaluated once a process. */
+    async function fakePackage(base: string): Promise<string> {
+      const name = `${base}-${randomUUID().slice(0, 8)}`
+      const pkg = path.join(bundleDir, 'node_modules', name)
+      await fsp.mkdir(pkg, { recursive: true })
+      await fsp.writeFile(path.join(pkg, 'package.json'), JSON.stringify({ name, main: 'index.js' }))
+      await fsp.writeFile(path.join(pkg, 'index.js'), `${note(base)}\nmodule.exports = ${JSON.stringify(base)};\n`)
+      return name
+    }
+    /** A bundler that writes these files (by key, '' the entry) the way the loader's does: through the warm-up, then its gate. */
+    function gatedBundler(files: (stem: string) => { [key: string]: string }) {
+      return vi.fn(async () => {
+        const stem = bundleStem('gated-plugin')
+        const file = (key: string) => path.join(bundleDir, key ? `${stem}-${key}.mjs` : `${stem}.mjs`)
+        const warmUp = bundleWarmUp(file(''))
+        const written: string[] = []
+        for (const [key, code] of Object.entries(files(stem))) {
+          await fsp.writeFile(file(key), warmUp.transform(code, file(key)))
+          written.push(file(key))
+        }
+        const gate = (await warmUp.finish())!
+        return { outfile: file(''), files: [...written, gate], gate }
+      })
+    }
+    const loopTurns = async (count = 20): Promise<void> => { for (let n = 0; n < count; n++) await new Promise<void>((resolve) => setImmediate(resolve)) }
+
+    // A marker file imported before the package tells a warm-up from the import's own
+    // evaluation: without one the marker runs first, then the package, then the file.
+    it('evaluates the packages the entry reaches before the entry, a chunk\'s when it is imported, and keeps the gate with the chunks', async () => {
+      // The background never leaves its first pause here: what an import alone evaluates.
+      resetBundleWarmForTesting({ pause: () => new Promise(() => {}) })
+      const seen: string[] = []
+      ;(globalThis as { __gateSeen?: string[] }).__gateSeen = seen
+      const atEntry = await fakePackage('pkg-entry')
+      const atChunk = await fakePackage('pkg-chunk')
+      const dir = await writePlugin('gated-plugin', { 'index.ts': 'export function activate() {}\n' })
+      bundle = gatedBundler((stem) => ({
+        '': `import"./${stem}-mark0001.mjs";\nimport p from ${JSON.stringify(atEntry)};\n${note('entry')}\nexport async function activate() { return [p, (await import("./${stem}-later001.mjs")).q] }\n`,
+        mark0001: `${note('mark-entry')}\nexport {};\n`,
+        later001: `import"./${stem}-mark0002.mjs";\nimport q from ${JSON.stringify(atChunk)};\n${note('chunk')}\nexport { q };\n`,
+        mark0002: `${note('mark-chunk')}\nexport {};\n`,
+      }))
+
+      const module = await prepare(dir, { id: 'gated-plugin', apiVersion: 1, server: 'index.ts' })
+
+      expect(seen).toEqual(['pkg-entry', 'mark-entry', 'entry'])
+      // The loader imports the entry under a query of its own; the gate its chunk import asks is
+      // still the one the warm-up was attached to: the package comes before the chunk's marker.
+      expect(await module.activate!({})).toEqual(['pkg-entry', 'pkg-chunk'])
+      expect(seen).toEqual(['pkg-entry', 'mark-entry', 'entry', 'pkg-chunk', 'mark-chunk', 'chunk'])
+      // Every file stays to the exit, the gate too: a chunk imported later asks it.
+      const names = await fsp.readdir(bundleDir)
+      expect(names.filter((n) => n.endsWith('.mjs'))).toHaveLength(5)
+      expect(names.filter((n) => n.endsWith('-warm.mjs'))).toHaveLength(1)
+      expect(keptBundles()).toHaveLength(1)
+      removeKeptBundlesNow()
+      expect((await fsp.readdir(bundleDir)).filter((n) => n.endsWith('.mjs'))).toEqual([])
+    })
+
+    it('once the entry is in, the packages behind the chunks follow in the background, until the module is disposed', async () => {
+      const pauses: Array<() => void> = []
+      resetBundleWarmForTesting({ pause: () => new Promise<void>((resolve) => { pauses.push(resolve) }) })
+      const seen: string[] = []
+      ;(globalThis as { __gateSeen?: string[] }).__gateSeen = seen
+      const first = await fakePackage('pkg-first')
+      const second = await fakePackage('pkg-second')
+      const dir = await writePlugin('gated-plugin', { 'index.ts': 'export function activate() {}\n' })
+      bundle = gatedBundler((stem) => ({
+        '': `${note('entry')}\nexport const a = () => import("./${stem}-chunka01.mjs");\nexport const b = () => import("./${stem}-chunkb01.mjs");\nexport function activate() {}\n`,
+        chunka01: `import p from ${JSON.stringify(first)};\nexport { p };\n`,
+        chunkb01: `import p from ${JSON.stringify(second)};\nexport { p };\n`,
+      }))
+
+      const module = await prepare(dir, { id: 'gated-plugin', apiVersion: 1, server: 'index.ts' })
+
+      // The load did not wait for them: the background is in its first pause.
+      expect(seen).toEqual(['entry'])
+      await vi.waitFor(() => { expect(pauses).toHaveLength(1) })
+      pauses.shift()!()
+      await vi.waitFor(() => { expect(pauses).toHaveLength(1) })
+      expect(seen).toEqual(['entry', 'pkg-first'])
+      // Disposed in the pause before the next package: that one is not evaluated.
+      const { gate } = await bundle.mock.results[0]!.value as { gate: string }
+      const rest = warmBundleRest(gate)
+      await module.dispose!()
+      pauses.shift()!()
+      await rest
+      expect(seen).toEqual(['entry', 'pkg-first'])
+      expect(pauses).toEqual([])
+      expect(openBundlesForTesting()).toEqual([])
+    })
+
+    it('a bundle whose entry throws gets no background: none of the packages behind its chunks is evaluated, and nothing of it is kept', async () => {
+      const pauses: Array<() => void> = []
+      resetBundleWarmForTesting({ pause: () => new Promise<void>((resolve) => { pauses.push(resolve) }) })
+      const seen: string[] = []
+      ;(globalThis as { __gateSeen?: string[] }).__gateSeen = seen
+      const behind = await fakePackage('pkg-behind')
+      const dir = await writePlugin('gated-plugin', { 'index.ts': 'export function activate() {}\n' })
+      bundle = gatedBundler((stem) => ({
+        '': `${note('entry')}\nexport const later = () => import("./${stem}-later001.mjs");\nthrow new Error('the entry failed');\n`,
+        later001: `import p from ${JSON.stringify(behind)};\nexport { p };\n`,
+      }))
+
+      await expect(prepare(dir, { id: 'gated-plugin', apiVersion: 1, server: 'index.ts' })).rejects.toThrow('the entry failed')
+
+      await loopTurns()
+      expect(pauses).toEqual([])
+      expect(seen).toEqual(['entry'])
+      expect(openBundlesForTesting()).toEqual([])
+    })
+
+    it('a bundle whose entry timed out gets no background either, and its chunk still gets its package when the code imports it', async () => {
+      const pauses: Array<() => void> = []
+      resetBundleWarmForTesting({ pause: () => new Promise<void>((resolve) => { pauses.push(resolve) }) })
+      const seen: string[] = []
+      ;(globalThis as { __gateSeen?: string[] }).__gateSeen = seen
+      const behind = await fakePackage('pkg-behind')
+      const dir = await writePlugin('gated-plugin', { 'index.ts': 'export function activate() {}\n' })
+      bundle = gatedBundler((stem) => ({
+        '': `${note('entry')}\nglobalThis.__gateLater = () => import("./${stem}-later001.mjs");\nawait new Promise((resolve) => { globalThis.__releaseGated = resolve });\n`,
+        later001: `import"./${stem}-mark0001.mjs";\nimport p from ${JSON.stringify(behind)};\nexport { p };\n`,
+        mark0001: `${note('mark-chunk')}\nexport {};\n`,
+      }))
+      try {
+        await expect(preparePluginModule({
+          dir, builtin: false, manifest: { id: 'gated-plugin', name: 'Gated', apiVersion: 1, server: 'index.ts' },
+          bundle: bundle as never, cacheRoot,
+          deadline: async (pending) => {
+            await vi.waitFor(() => expect((globalThis as any).__releaseGated).toBeTypeOf('function'))
+            void pending.catch(() => {})
+            throw Object.assign(new Error('evaluation timed out'), { name: 'PluginCodeTimeoutError' })
+          },
+        })).rejects.toThrow('evaluation timed out')
+
+        await loopTurns()
+        expect(pauses).toEqual([])
+        expect(openBundlesForTesting()).toEqual([])
+        // Its code runs on and imports a chunk: the gate still evaluates the package first.
+        expect((await (globalThis as any).__gateLater()).p).toBe('pkg-behind')
+        expect(seen).toEqual(['entry', 'pkg-behind', 'mark-chunk'])
+      } finally {
+        ;(globalThis as any).__releaseGated?.()
+        delete (globalThis as any).__releaseGated
+        delete (globalThis as any).__gateLater
+      }
+    })
+
+    it('a one-file bundle goes once evaluated, its gate with it', async () => {
+      const seen: string[] = []
+      ;(globalThis as { __gateSeen?: string[] }).__gateSeen = seen
+      const atEntry = await fakePackage('pkg-only')
+      const dir = await writePlugin('gated-plugin', { 'index.ts': 'export function activate() {}\n' })
+      bundle = gatedBundler(() => ({ '': `import p from ${JSON.stringify(atEntry)};\n${note('entry')}\nexport function activate() { return p }\n` }))
+
+      const module = await prepare(dir, { id: 'gated-plugin', apiVersion: 1, server: 'index.ts' })
+
+      expect(seen).toEqual(['pkg-only', 'entry'])
+      expect(await module.activate!({})).toBe('pkg-only')
+      expect(module.dispose).toBeUndefined()
+      expect((await fsp.readdir(bundleDir)).filter((n) => n.endsWith('.mjs'))).toEqual([])
+      expect(keptBundles()).toEqual([])
+      expect(openBundlesForTesting()).toEqual([])
     })
   })
 

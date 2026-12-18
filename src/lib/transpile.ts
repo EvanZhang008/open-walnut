@@ -49,8 +49,11 @@ export interface BundleRequest {
    * one-file bundle refused it: Bun names it by a path relative to the working directory.
    */
   split?: boolean
-  /** With split: each code output's text, as it is written (no second read from disk). */
-  onCode?(code: string): void
+  /**
+   * With split: each code output's text and the file it goes to, before it is written (no
+   * second read from disk); what it answers is written instead.
+   */
+  transform?(code: string, file: string): string
 }
 
 
@@ -162,8 +165,7 @@ async function writeSplit(req: BundleRequest, outputs: BunBuildOutput['outputs']
   for (let i = 0; i < outputs.length; i += WRITE_BATCH) {
     await Promise.all(outputs.slice(i, i + WRITE_BATCH).map(async (o, j) => {
       const code = await o.text()
-      req.onCode?.(code)
-      await fs.writeFile(files[i + j]!, code)
+      await fs.writeFile(files[i + j]!, req.transform ? req.transform(code, files[i + j]!) : code)
     }))
     await new Promise<void>((resolve) => setImmediate(resolve))
   }

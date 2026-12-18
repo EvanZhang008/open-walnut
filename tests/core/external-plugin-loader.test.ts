@@ -12,6 +12,7 @@
  * The EXTERNAL_DIR in integration-loader.ts is path.join(WALNUT_HOME, 'plugins').
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import express from 'express';
@@ -65,6 +66,8 @@ import { WALNUT_HOME, TASKS_FILE } from '../../src/constants.js';
 import { IntegrationRegistry } from '../../src/core/integration-registry.js';
 import { clearPluginQuarantine, disableLoadedPlugin, disposeLoadedPlugins, loadNewPlugins, loadPlugins, reloadLoadedPlugin, getPluginLifecycleRecords, getRunningPackageRoot, getUnconfiguredPlugins, getUnsupportedPlugins, pluginStarting, resolvePluginBundleDir, setPluginCodeTimeoutForTesting, setPluginPackageWritableForTesting } from '../../src/core/integration-loader.js';
 import { getConfig, updatePluginConfig } from '../../src/core/config-manager.js';
+import { REAL_SLEEP_CLOCKS, __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js';
+import { resetBundleWarmForTesting } from '../../src/core/plugins/plugin-bundle-warm.js';
 import { createPluginRouteDispatcher } from '../../src/web/plugin-route-dispatcher.js';
 import { readPluginWebModule } from '../../src/core/plugins/plugin-web-module.js';
 import { setErrorNotificationSink, type ErrorNotifyPayload } from '../../src/logging/subsystem.js';
@@ -161,6 +164,8 @@ afterEach(async () => {
   versionControl.known = true;
   setPluginCodeTimeoutForTesting(null);
   for (const one of loadedRegistries.splice(0)) await disposeLoadedPlugins(one);
+  // No test's bundle packages are still in the line, or in a background, when the next one starts.
+  resetBundleWarmForTesting();
   // A write a builtin's timer had already started can still land while rm walks the
   // tree (ENOTEMPTY on the last rmdir, seen in CI); rm's own retries absorb it.
   await fsp.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -1006,10 +1011,10 @@ export function activate(walnut: any) {
       expect((await fsp.readdir(legacyCache).catch(() => [] as string[])).length).toBe(legacyBefore);
     });
 
-    // 2026-11-29: a plugin importing Walnut's core was ONE 19 MB file (most of src/, pulled
-    // in through the core's own dynamic imports), whose evaluation held the server's loop
-    // 1.0 to 1.25 s at every start. Split, code behind a dynamic import is its own chunk,
-    // parsed only when that import runs, so the chunks stay while the plugin does.
+    // 2026-11-29: a plugin importing Walnut's core was ONE file (most of src/, pulled in
+    // through the core's own dynamic imports), whose evaluation held the server's loop in one
+    // turn at every start. Split, code behind a dynamic import is its own chunk, parsed only
+    // when that import runs, so the chunks stay while the plugin does.
     it('code behind a dynamic import is a chunk of its own, kept on disk while the plugin runs', async () => {
       setPluginPackageWritableForTesting(false);
       const pluginDir = path.join(tmpDir, 'plugins', 'later-chunk');
@@ -1044,6 +1049,138 @@ export function activate(walnut: any) {
       // The chunk is imported after the load, from the files it left.
       const tool = registry.get('later-chunk')?.tools?.[0];
       expect(await tool!.execute({})).toContain('only-in-the-later-chunk:2');
+    });
+
+    // 2026-12-17: the load evaluated every package ANY file of the bundle imports, so a plugin
+    // that imports Walnut's core held the loop at every start for the packages behind dynamic
+    // imports its start never runs (a web framework, model SDKs).
+    // The guard of that class: the entry waits only for the packages its own static graph
+    // reaches, whatever file of the bundle imports the others. Those follow once the entry is
+    // in: before their chunk when it is imported first, else in the background.
+    describe('when the packages of a bundle are evaluated', () => {
+      const seen: string[] = [];
+      afterEach(() => {
+        resetBundleWarmForTesting();
+        delete (globalThis as any).__warmAtLoad;
+      });
+
+      /** A plugin whose entry imports one package and whose two tools import a chunk each: the packages are new each run (a module is evaluated once a process). */
+      async function writeWarmPlugin(): Promise<void> {
+        setPluginPackageWritableForTesting(false);
+        const tag = randomUUID().slice(0, 8);
+        seen.length = 0;
+        (globalThis as any).__warmAtLoad = seen;
+        // Found from the bundle's directory by walking up to the test home's node_modules.
+        for (const base of ['at-load', 'behind-own', 'behind-shared', 'behind-never']) {
+          const pkg = path.join(tmpDir, 'node_modules', `${base}-${tag}`);
+          await fsp.mkdir(pkg, { recursive: true });
+          await fsp.writeFile(path.join(pkg, 'package.json'), JSON.stringify({ name: `${base}-${tag}`, main: 'index.js' }));
+          await fsp.writeFile(path.join(pkg, 'index.js'), `globalThis.__warmAtLoad.push(${JSON.stringify(base)});\nmodule.exports = ${JSON.stringify(base)};\n`);
+        }
+        const pluginDir = path.join(tmpDir, 'plugins', 'warm-at-load');
+        await writeManifest(pluginDir, {
+          id: 'warm-at-load', name: 'Warm At Load', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'plugin.ts',
+        });
+        await writePluginTs(pluginDir, `
+import atLoad from 'at-load-${tag}';
+(globalThis as any).__warmAtLoad.push('plugin.ts');
+export function activate(walnut: any) {
+  walnut.registry.tool({
+    name: 'later',
+    description: 'Runs a chunk the load did not import',
+    async execute() { const { later } = await import('./later.js'); return later(atLoad); },
+  });
+  walnut.registry.tool({
+    name: 'never',
+    description: 'Never called',
+    async execute() { return (await import('./never.js')).never; },
+  });
+}
+`);
+        await fsp.writeFile(path.join(pluginDir, 'later.ts'), `
+import own from 'behind-own-${tag}';
+import { shared } from './shared.js';
+(globalThis as any).__warmAtLoad.push('later.ts');
+export function later(first: string) { return [first, own, shared].join('+'); }
+`);
+        await fsp.writeFile(path.join(pluginDir, 'never.ts'), `
+import never2 from 'behind-never-${tag}';
+import { shared } from './shared.js';
+export const never = never2 + shared;
+`);
+        await fsp.writeFile(path.join(pluginDir, 'shared.ts'), `
+import dep from 'behind-shared-${tag}';
+(globalThis as any).__warmAtLoad.push('shared.ts');
+export const shared = dep;
+`);
+      }
+
+      it('evaluates at load only the packages the entry reaches; one behind a dynamic import waits for it, then comes before its chunk', async () => {
+        // The background never leaves its first pause here: what an import alone evaluates.
+        resetBundleWarmForTesting({ pause: () => new Promise(() => {}) });
+        await writeWarmPlugin();
+        const registry = new IntegrationRegistry();
+
+        await load(registry);
+
+        expect(getPluginLifecycleRecords(registry)).toContainEqual(expect.objectContaining({ id: 'warm-at-load', state: 'active' }));
+        expect(seen).toEqual(['at-load', 'plugin.ts']);
+        const tool = registry.get('warm-at-load')?.tools?.find((t) => t.name.endsWith('later'));
+        expect(await tool!.execute({})).toContain('at-load+behind-own+behind-shared');
+        // The packages of the chunk and of the file it imports, then their code; the other chunk's never.
+        expect(seen.slice(2, 4).sort()).toEqual(['behind-own', 'behind-shared']);
+        expect(seen.slice(4).sort()).toEqual(['later.ts', 'shared.ts']);
+        // Each of the bundle's dynamic imports asks the bundle's gate first, and the gate is one of its files.
+        const dir = await resolvePluginBundleDir(getRunningPackageRoot());
+        const files = (await fsp.readdir(dir)).filter((name) => name.startsWith('warm-at-load-'));
+        const gate = files.find((name) => name.endsWith('-warm.mjs'));
+        expect(gate).toBeDefined();
+        const entry = files.find((name) => /^warm-at-load-p\d+-[0-9a-f-]{36}\.mjs$/.test(name));
+        expect(await fsp.readFile(path.join(dir, entry!), 'utf8')).toContain(`import("./${gate}").then((g) => g.before(`);
+      });
+
+      // Left to the first use, a chunk's packages hold the loop while someone waits on that use.
+      it('evaluates the packages behind the chunks in the background once the entry is in, each once, and a chunk then finds them', async () => {
+        resetBundleWarmForTesting({ pause: () => new Promise((resolve) => setImmediate(resolve)) });
+        await writeWarmPlugin();
+        const registry = new IntegrationRegistry();
+
+        await load(registry);
+
+        // No tool was called: the background evaluated what the chunks import, after the entry.
+        await vi.waitFor(() => { expect(seen).toHaveLength(5); });
+        expect(seen.slice(0, 2)).toEqual(['at-load', 'plugin.ts']);
+        expect(seen.slice(2).sort()).toEqual(['behind-never', 'behind-own', 'behind-shared']);
+        const tool = registry.get('warm-at-load')?.tools?.find((t) => t.name.endsWith('later'));
+        expect(await tool!.execute({})).toContain('at-load+behind-own+behind-shared');
+        // The chunk's code only: none of its packages a second time.
+        expect(seen.slice(5).sort()).toEqual(['later.ts', 'shared.ts']);
+      });
+
+      // The gate is one small file, written after the chunks. Not being able to write it is no
+      // reason to refuse the plugin: it loads as a bundle with no warm-up does.
+      it('loads a plugin whose bundle gate could not be written: each package is then evaluated with the file that imports it', async () => {
+        await writeWarmPlugin();
+        const writeFile = fsp.writeFile.bind(fsp) as (...args: unknown[]) => Promise<void>;
+        const write = vi.spyOn(fsp, 'writeFile').mockImplementation(((file: unknown, ...rest: unknown[]) => (String(file).endsWith('-warm.mjs')
+          ? Promise.reject(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }))
+          : writeFile(file, ...rest))) as typeof fsp.writeFile);
+        const registry = new IntegrationRegistry();
+        try {
+          await load(registry);
+        } finally {
+          write.mockRestore();
+        }
+
+        expect(getPluginLifecycleRecords(registry)).toContainEqual(expect.objectContaining({ id: 'warm-at-load', state: 'active' }));
+        expect(seen).toEqual(['at-load', 'plugin.ts']);
+        const dir = await resolvePluginBundleDir(getRunningPackageRoot());
+        expect((await fsp.readdir(dir)).filter((name) => name.startsWith('warm-at-load-') && name.endsWith('-warm.mjs'))).toEqual([]);
+        // A chunk asks a gate that is not there, and loads all the same.
+        const tool = registry.get('warm-at-load')?.tools?.find((t) => t.name.endsWith('later'));
+        expect(await tool!.execute({})).toContain('at-load+behind-own+behind-shared');
+        expect(seen.slice(2).sort()).toEqual(['behind-own', 'behind-shared', 'later.ts', 'shared.ts']);
+      });
     });
 
     it('refuses a plugin whose server code imports a file as an asset, and leaves none of its files', async () => {
@@ -1135,6 +1272,119 @@ export function activate() { return new Promise(() => {}); }
       id: 'slow-bundle',
       state: 'active',
     }));
+  });
+
+  // The packages behind a chunk are evaluated when the chunk is first imported, which can be
+  // inside activate(): their evaluation and the loop's turns between them are no more the
+  // plugin's code than the entry's own warm-up, which runs before the deadline starts.
+  /** A package that takes 700 ms to evaluate (it waits at its top level): a new name each test, as a module is evaluated once a process. */
+  async function writeSlowPackage(): Promise<string> {
+    const name = `slow-to-evaluate-${randomUUID().slice(0, 8)}`;
+    const pkg = path.join(tmpDir, 'node_modules', name);
+    await fsp.mkdir(pkg, { recursive: true });
+    await fsp.writeFile(path.join(pkg, 'package.json'), JSON.stringify({ name, type: 'module', main: 'index.js' }));
+    await fsp.writeFile(path.join(pkg, 'index.js'), 'await new Promise((resolve) => setTimeout(resolve, 700));\nexport default "evaluated";\n');
+    return name;
+  }
+
+  it('does not count the evaluation of a chunk\'s packages against the Plugin code deadline', async () => {
+    setPluginPackageWritableForTesting(false);
+    const name = await writeSlowPackage();
+    const pluginDir = path.join(tmpDir, 'plugins', 'slow-chunk-package');
+    await writeManifest(pluginDir, {
+      id: 'slow-chunk-package', name: 'Slow Chunk Package', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'plugin.ts',
+    });
+    await writePluginTs(pluginDir, `
+export async function activate(walnut: any) {
+  const { value } = await import('./later.js');
+  walnut.registry.tool({ name: 'value', description: 'What the chunk holds', async execute() { return value; } });
+}
+`);
+    await fsp.writeFile(path.join(pluginDir, 'later.ts'), `import value from '${name}';\nexport { value };\n`);
+    setPluginCodeTimeoutForTesting(500);
+    const registry = new IntegrationRegistry();
+    try {
+      await load(registry);
+
+      expect(getPluginLifecycleRecords(registry)).toContainEqual(expect.objectContaining({ id: 'slow-chunk-package', state: 'active' }));
+      expect(await registry.get('slow-chunk-package')?.tools?.[0]?.execute({})).toContain('evaluated');
+    } finally {
+      setPluginPackageWritableForTesting(null);
+    }
+  });
+
+  // The deadline is later by what the plugin's bundle waited on its packages, and by no more:
+  // code that hangs once they are evaluated is timed out all the same.
+  it('times out a Plugin whose activation hangs after the packages of a chunk it imports were evaluated', async () => {
+    setPluginPackageWritableForTesting(false);
+    const name = await writeSlowPackage();
+    const pluginDir = path.join(tmpDir, 'plugins', 'hung-after-chunk');
+    await writeManifest(pluginDir, {
+      id: 'hung-after-chunk', name: 'Hung After Chunk', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'plugin.ts',
+    });
+    await writePluginTs(pluginDir, `
+export async function activate() {
+  await import('./later.js');
+  await new Promise(() => {});
+}
+`);
+    await fsp.writeFile(path.join(pluginDir, 'later.ts'), `import value from '${name}';\nexport { value };\n`);
+    setPluginCodeTimeoutForTesting(500);
+    const registry = new IntegrationRegistry();
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // The load ends: under a deadline that kept waiting for the packages it never would.
+      const ended = await Promise.race([
+        load(registry).then(() => true),
+        new Promise<boolean>((resolve) => { giveUp = setTimeout(() => resolve(false), 20_000); }),
+      ]);
+
+      expect(ended).toBe(true);
+      expect(getPluginLifecycleRecords(registry)).toContainEqual(expect.objectContaining({
+        id: 'hung-after-chunk',
+        state: 'failed',
+        error: 'Plugin "hung-after-chunk" activation timed out after 500ms',
+      }));
+    } finally {
+      clearTimeout(giveUp);
+      setPluginPackageWritableForTesting(null);
+    }
+  });
+
+  // The deadline waits again when it comes due (for a chunk's packages), so it is a timeout
+  // that re-arms: such a one counts the time the machine was awake (lib/awake-deadline.ts).
+  // A sleep while a plugin's code runs took none of the plugin's time.
+  it('does not count the time the machine slept against the Plugin code deadline', async () => {
+    const pluginDir = path.join(tmpDir, 'plugins', 'slept-through');
+    await writeManifest(pluginDir, {
+      id: 'slept-through', name: 'Slept Through', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs',
+    });
+    await fsp.mkdir(path.join(pluginDir, 'dist'), { recursive: true });
+    // An activation slower than the deadline (500 ms below); the machine sleeps one turn into
+    // it, once the deadline is armed.
+    await fsp.writeFile(path.join(pluginDir, 'dist', 'server.mjs'), `
+export function activate() {
+  return new Promise((resolve) => setImmediate(() => {
+    globalThis.__walnutTestMachineSleeps();
+    setTimeout(resolve, 800);
+  }));
+}
+`);
+    // A sleep moves the wall clock and not the monotonic one (process.hrtime under Bun).
+    let sleptMs = 0;
+    __resetSleepLedgerForTest({ now: () => REAL_SLEEP_CLOCKS.now() + sleptMs, monoNow: REAL_SLEEP_CLOCKS.monoNow });
+    (globalThis as any).__walnutTestMachineSleeps = () => { sleptMs += 10 * 60_000; };
+    setPluginCodeTimeoutForTesting(500);
+    const registry = new IntegrationRegistry();
+    try {
+      await load(registry);
+
+      expect(sleptMs).toBe(10 * 60_000);
+      expect(getPluginLifecycleRecords(registry)).toContainEqual(expect.objectContaining({ id: 'slept-through', state: 'active' }));
+    } finally {
+      __resetSleepLedgerForTest(null);
+      delete (globalThis as any).__walnutTestMachineSleeps;
+    }
   });
 
   it('preserves this for object-style activate and deactivate methods', async () => {
