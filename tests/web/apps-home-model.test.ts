@@ -8,7 +8,7 @@ import {
   effectiveFilter, isInstalledFilter, matchesFilter, matchesQuery, needsAttention, presentCategories, primaryOf,
   recentItems, sortedGroups, type HomeItem,
 } from '../../web/src/components/apps-page/apps-home-model.js'
-import { builtinHomeEntry, homeEntries, pluginHomeEntry, pluginUseKey } from '../../web/src/components/apps-page/home-items.js'
+import { BUILT_IN_FEATURES, builtinHomeEntry, homeEntries, pluginHomeEntry, pluginUseKey } from '../../web/src/components/apps-page/home-items.js'
 import type { BuiltinEntry } from '../../web/src/components/apps-page/builtin-apps.js'
 import type { RegistryRow } from '../../web/src/components/apps-page/plugin-store-model.js'
 import type { RegisteredApp } from '../../web/src/apps/registry.js'
@@ -87,6 +87,26 @@ describe('items', () => {
       plugins: [row()], appsOf: () => [], factsOf: () => ({ status: { text: 'On', tone: 'on' }, parts: [] }), onSidebar: new Set(),
     })
     expect(all.map((e) => e.item.id)).toEqual(['notes', 'jira'])
+  })
+
+  it('lists Home, Org and Settings only while a part of one is off the sidebar', () => {
+    const on = (key: string, id: string, title: string) => ({ key, id, title, kind: 'page' as const, shown: true, path: '/' })
+    const home = entry({ key: 'core:home', id: 'home', title: 'Home', parts: [on('core:home', 'home', 'Home'), on('rail:home-chat', 'home-chat', 'Quick question')] })
+    const org = entry({ key: 'rail:org', id: 'org', title: 'Org', parts: [on('rail:org', 'org', 'Org')] })
+    const settings = entry({ key: 'core:settings', id: 'settings', title: 'Settings', parts: [on('core:settings', 'settings', 'Settings')] })
+    const list = (builtins: ReturnType<typeof entry>[]) => homeEntries({
+      builtins, folded: new Map(), heldFacts: new Map(), held: new Map(),
+      plugins: [], appsOf: () => [], factsOf: () => ({ status: { text: 'On', tone: 'on' }, parts: [] }), onSidebar: new Set(),
+    }).map((e) => e.item.id)
+    expect(list([home, org, settings, entry()])).toEqual(['notes'])
+    // A part taken off the sidebar brings its feature back here, the way to put it back.
+    const chatOff = { ...home, parts: [home.parts[0], { ...home.parts[1], shown: false }] }
+    const orgOff = { ...org, parts: [{ ...org.parts[0], shown: false }] }
+    expect(list([chatOff, orgOff, settings, entry()])).toEqual(['home', 'org', 'notes'])
+  })
+
+  it('names exactly Home, Org and Settings as built-in features', () => {
+    expect([...BUILT_IN_FEATURES].sort()).toEqual(['home', 'org', 'settings'])
   })
 })
 

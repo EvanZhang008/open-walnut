@@ -16,6 +16,9 @@ import { appsHome, serverHoldsAppPreferences, useAppsFixture } from './apps-page
  *   5. One menu per item, from its ⋯ (mouse and keyboard), a right-click and a long touch: Show on the
  *      sidebar takes a one-part app off the rail and back; a multi-part app's row opens its page;
  *      Details and settings opens its page and Back returns to the grid.
+ *   5b. Home, Org and Settings are built-in features, no items (Evan, 2026-12-18), until a part of
+ *      one is off the sidebar: Org taken off on the older page is an item here, and its Show on the
+ *      sidebar puts it back, which takes the item away again.
  *   6. Store: Make your own and Add from a git or npm link open their forms in place; Get on a
  *      plugin you can add opens its page; the store's search is its own.
  */
@@ -41,8 +44,9 @@ async function openApps(page: Page): Promise<void> {
 
 const item = (page: Page, id: string) => page.getByTestId(`apps-home-item-${id}`)
 
-/** All, every chip, icons: a view a test before may have left (each choice is kept, and its write may land late). */
+/** Installed, All, every chip, icons: a view a test before may have left (each choice is kept, and its write may land late). */
 async function showAllIcons(page: Page): Promise<void> {
+  await page.getByTestId('apps-home-tab-installed').click()
   await page.getByTestId('apps-home-scope-all').click()
   await page.getByTestId('apps-home-chip-all').click()
   await page.getByTestId('apps-home-layout-icons').click()
@@ -70,8 +74,9 @@ test('Recently used starts empty, All holds everything installed, and opening an
   await expect(page.getByTestId('apps-home-scope-all')).toHaveAttribute('aria-checked', 'true')
 
   // Built-in apps and plugins in one grid; the page itself is no item.
-  for (const id of ['notes', 'tasks', 'settings', 'walnut-time', 'alpha']) await expect(item(page, id)).toBeVisible()
-  await expect(item(page, 'apps')).toHaveCount(0)
+  for (const id of ['notes', 'tasks', 'walnut-time', 'alpha']) await expect(item(page, id)).toBeVisible()
+  // The page itself and the built-in features on the rail (Home, Org, Settings) are no items.
+  for (const id of ['apps', 'home', 'org', 'settings']) await expect(item(page, id)).toHaveCount(0)
   // One main action each: a plugin App opens, a plugin without a screen goes to its page.
   await expect(item(page, 'walnut-time')).toHaveAttribute('data-primary', 'open')
   await expect(item(page, 'alpha')).toHaveAttribute('data-primary', /settings|setup/)
@@ -87,6 +92,8 @@ test('Recently used starts empty, All holds everything installed, and opening an
   // Notes opened from the rail counts as used too, and moves ahead of Time.
   await page.getByTestId('sidebar-core-app-notes').click()
   await expect(page).toHaveURL(/\/notes/)
+  // Used once the shell has drawn it, not when the URL moves (apps-store-helpers.ts openApp).
+  await expect(page.locator('main[data-app-path="/notes"]')).toHaveCount(1, { timeout: 30_000 })
   await openApps(page)
   await expect(recent.first()).toHaveAttribute('data-testid', 'apps-home-item-notes')
   await expect(recent.nth(1)).toHaveAttribute('data-testid', 'apps-home-item-walnut-time')
@@ -168,11 +175,6 @@ test('one menu per item: from its ⋯ and a right-click, Show on the sidebar, a 
   await menu.getByRole('menuitemcheckbox', { name: 'Show on the sidebar' }).click()
   await expect(rail).toBeVisible()
 
-  // Settings can never leave the rail: its row is there, ticked and disabled.
-  await item(page, 'settings').click({ button: 'right' })
-  await expect(menu.getByRole('menuitemcheckbox', { name: 'Show on the sidebar' })).toBeDisabled()
-  await page.keyboard.press('Escape')
-
   // Notes has two parts (its page and the Scratchpad): its row opens its page, where each has a switch.
   await item(page, 'notes').click({ button: 'right' })
   await menu.getByRole('menuitem', { name: 'Choose sidebar entries...' }).click()
@@ -238,4 +240,43 @@ test('Store: its two ways to add, a plugin to get, and a search of its own', asy
   await page.getByTestId('apps-home-tab-store').click()
   await page.getByTestId('apps-search').fill('')
   await page.getByTestId('apps-home-tab-installed').click()
+})
+
+test('Home, Org and Settings are no items until a part of one is off the sidebar, and Org comes back from here', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+  await appsHome(page, fixture.port)
+  await openApps(page)
+  await showAllIcons(page)
+  const orgRow = page.getByTestId('sidebar-org')
+  await expect(orgRow).toBeVisible()
+  for (const id of ['home', 'org', 'settings']) await expect(item(page, id)).toHaveCount(0)
+  try {
+    // Off from the older Apps page, which lists every built-in with its switch.
+    await setAppsHome(page, false)
+    await page.reload()
+    await expect(page.getByTestId('apps-page')).toBeVisible({ timeout: 60_000 })
+    await page.getByTestId('apps-builtin-card-toggle-org').click()
+    await expect(orgRow).toHaveCount(0)
+    await serverHoldsAppPreferences(page, fixture.port)
+    await setAppsHome(page, true)
+    await page.reload()
+    await expect(page.getByTestId('apps-home')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId('apps-home-loading')).toHaveCount(0, { timeout: 60_000 })
+    await showAllIcons(page)
+    // Off the sidebar, Org is an item: the way to put it back.
+    await expect(item(page, 'org')).toBeVisible()
+    await expect(item(page, 'home')).toHaveCount(0)
+    await item(page, 'org').click({ button: 'right' })
+    const menu = page.getByTestId('apps-home-menu')
+    const back = menu.getByRole('menuitemcheckbox', { name: 'Show on the sidebar' })
+    await expect(back).toHaveAttribute('aria-checked', 'false')
+    await back.click()
+    await expect(orgRow).toBeVisible()
+    await expect(item(page, 'org')).toHaveCount(0)
+    await serverHoldsAppPreferences(page, fixture.port)
+  } finally {
+    await setAppsHome(page, true)
+  }
+  expect(pageErrors).toEqual([])
 })

@@ -24,6 +24,19 @@ export interface HomeEntry {
 /** The page's own entry: Apps is this page, so it is no item of itself. */
 const SELF = 'apps'
 
+/**
+ * Built-in features, not apps (Evan, 2026-12-18: "they are just like build in, not even app"):
+ * Home, Org and Settings live on the rail. Each is an item here only while a part of it is off the
+ * sidebar (Org's row, a Home panel), so this page stays the way to put that part back.
+ */
+export const BUILT_IN_FEATURES: ReadonlySet<string> = new Set(['home', 'org', 'settings'])
+
+/** Whether a built-in entry is an item of the home screen. */
+export function isHomeItem(entry: Pick<BuiltinEntry, 'id' | 'parts'>): boolean {
+  if (entry.id === SELF) return false
+  return !BUILT_IN_FEATURES.has(entry.id) || entry.parts.some((part) => !part.shown)
+}
+
 /** The activity key a plugin's page counts as when the plugin has no screen of its own. */
 export const pluginUseKey = (pluginId: string) => `plugin:${pluginId}`
 
@@ -103,7 +116,7 @@ export function homeEntries(opts: {
   onSidebar: ReadonlySet<string>
 }): HomeEntry[] {
   const builtins = opts.builtins
-    .filter((entry) => entry.id !== SELF)
+    .filter(isHomeItem)
     .map((entry) => builtinHomeEntry(entry, opts.folded.get(entry.key), opts.heldFacts.get(entry.key), opts.held.get(entry.key)))
   const plugins = opts.plugins.map((row) => pluginHomeEntry(row, opts.appsOf(row.id), opts.factsOf(row), opts.onSidebar))
   return [...builtins, ...plugins]
