@@ -91,7 +91,7 @@ describe('working-clock', () => {
     for (let t = 0; t < 6000; t += 500) { vi.advanceTimersByTime(500); frame(); }
     for (let n = 0; n < 10; n++) expect(told[n], String(n)).toEqual([1, 2, 3, 4, 5, 6].slice(0, told[n]!.length));
     for (let n = 0; n < 10; n++) expect(told[n]!.length, String(n)).toBeGreaterThanOrEqual(5);
-    expect(Math.max(...late)).toBeLessThanOrEqual(mod.LATE_MS + mod.NEXT_MS);
+    expect(Math.max(...late)).toBeLessThanOrEqual(mod.LATE_MS + mod.NEXT_MS); // wall-clock-ok: vi.useFakeTimers drives Date.now here
   });
 
   it('a line that left before its turn is not told and costs no frame', () => {

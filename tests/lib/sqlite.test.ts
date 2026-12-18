@@ -254,24 +254,26 @@ describe('sqlite on bun', () => {
 
   it('backup copies a database file off the event loop, as better-sqlite3 did in steps', async () => {
     // VACUUM INTO is one call: on this thread a 750 MB database held every route
-    // for 4.8 s. Here a database big enough that the copy takes a while, timed
-    // on this thread first, then backed up while a timer measures the loop.
+    // for 4.8 s. Here a database big enough that the copy takes a while.
     db.exec("CREATE TABLE big (b BLOB); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12000) INSERT INTO big SELECT randomblob(4000) FROM n")
     db.prepare('INSERT INTO t (name) VALUES (?)').run('kept')
-    let t0 = performance.now()
-    db.prepare('VACUUM INTO ?').run(path.join(dir, 'inline.db'))
-    const inlineMs = performance.now() - t0
-    let maxGap = 0
-    let last = performance.now()
-    const tick = setInterval(() => { const now = performance.now(); maxGap = Math.max(maxGap, now - last); last = now }, 5)
-    t0 = performance.now()
-    try {
-      await db.backup(path.join(dir, 'copy.db'))
-    } finally {
-      clearInterval(tick)
+    // The path taken, read off this thread's own connection (a loop hold timed against a copy timed
+    // before it failed on load): a file's copy never runs there, while an in-memory database, which
+    // no worker can open, copies on this thread and shows the spy sees that path.
+    const copiesHere = (d: DatabaseType) => {
+      const prepare = vi.spyOn((d as unknown as { handle(): { prepare(sql: string): unknown } }).handle(), 'prepare')
+      return () => prepare.mock.calls.filter(([sql]) => /VACUUM INTO/i.test(String(sql))).length
     }
-    const backupMs = performance.now() - t0
-    expect(maxGap, `loop held ${Math.round(maxGap)} ms of a ${Math.round(backupMs)} ms backup (${Math.round(inlineMs)} ms on this thread)`).toBeLessThan(inlineMs / 2)
+    const fileCopies = copiesHere(db)
+    await db.backup(path.join(dir, 'copy.db'))
+    expect(fileCopies()).toBe(0)
+    const mem = new Database(':memory:')
+    mem.exec('CREATE TABLE m (x); INSERT INTO m VALUES (1)')
+    const memCopies = copiesHere(mem)
+    await mem.backup(path.join(dir, 'mem.db'))
+    mem.close()
+    expect(memCopies()).toBe(1)
+    vi.restoreAllMocks()
     const copy = new Database(path.join(dir, 'copy.db'), { readonly: true })
     expect(copy.prepare('SELECT count(*) FROM big').pluck().get()).toBe(12000)
     expect(copy.prepare('SELECT name FROM t').pluck().all()).toEqual(['kept'])

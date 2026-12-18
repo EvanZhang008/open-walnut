@@ -14,13 +14,18 @@
  * says nothing about whether it waited for the wrong thing (2026-12-01, the voice tests).
  * The cure is never a larger number. Make the wrong path outlast the test (the thing it
  * would wait for never ends), check which path was taken (the result, the error, or the
- * delay handed to a timer: tests/helpers/wall-clock-cures.ts timersArmed), or compare with
- * a pass over the same work timed on the same machine (timeBase, timePerCall, growth).
+ * delay handed to a timer: tests/helpers/wall-clock-cures.ts timersArmed), count the work
+ * (tests/helpers/work-count.ts: what the code read, at two sizes or against an exact bound), or
+ * compare with a pass over the same work timed on the same machine (timeBase, timePerCall, growth).
  *
- * A bound is fixed unless it names such a pass: a value timed in the same file (a clock
- * delta, what timeBase, timePerCall, slowerBy or growth returned, or a name made from one)
- * or a clock read. So `LIMIT_MS + 500`, `opts.quietMs / 2`, `budget * 2` and
- * `cfg.deadline() - 1_000` are all fixed.
+ * A bound is fixed unless it names such a pass (what timeBase, timePerCall, slowerBy or growth
+ * returned, or a name made from one) or a clock read. So `LIMIT_MS + 500`, `opts.quietMs / 2`,
+ * `budget * 2` and `cfg.deadline() - 1_000` are all fixed. A bound made only of spans timed in
+ * the same file and fixed numbers (`10 * idle`, `idle + 50`) is the same bound: a ratio written
+ * as a product, two passes timed one after the other that load slows by different amounts.
+ * A span passes through anything that keeps it a span: `Math.min`/`Math.max` (spread too), a
+ * name reassigned in a loop (`fastest = Math.min(fastest, dt)`), a list it is pushed into and
+ * a copy or sort of that list (2026-12-18, thread-tree-rows: 33.54 against a bound of 16).
  *
  * A line whose clock is fake (vi.useFakeTimers, a clock the test drives), whose "span" is no
  * clock at all (a duration in a fixture, positions in an audio clip), or whose bound is another
@@ -111,7 +116,9 @@ const CALL = /(?<![\w.$])((?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*)\s*\(/g
 /** A statistic over a list of spans is a span too (`median(runs)`, `percentile(runs, 0.9)`). */
 const STAT_CALL = /^(?:median|mean|avg|average|percentile|quantile|pct|p\d\d)$/i
 /** The names an expression reads, spread ones too, not the fields it reads off them (`r.ms` reads `r`). */
-const ownNames = (expr: string) => expr.replace(/\.\.\./g, ' ').match(/(?<![\w.$])[A-Za-z_$][\w$]*/g) ?? []
+const ownNames = (expr: string) => expr.replace(/\.\.\./g, ' ')
+  // A list's length is a count, not a span (`runs.length`).
+  .replace(/(?<![\w.$])[A-Za-z_$][\w$]*\s*\.\s*length\b/g, '0').match(/(?<![\w.$])[A-Za-z_$][\w$]*/g) ?? []
 
 /** From `open` (just past an opening bracket), the index of the bracket that closes it, or -1. */
 function closeOf(s: string, open: number): number {
@@ -314,8 +321,17 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
     }
   }
   // A statement that gives a name a clock delta (`ms = Math.min(ms, performance.now() - t0)` in a loop).
+  // Every such statement, and every value stored in a list, is kept for the fixpoint below.
+  const later: [string, string][] = []
+  const pushedInto: [string, string][] = []
   for (const line of lines) {
-    for (const m of noStringsIn(line).matchAll(SET_STATEMENT)) if (CLOCK_DELTA.test(m[2]) && arithmetic(m[2].replace(/[\s}]+$/, ''), isTimer)) measured.add(m[1])
+    const bare = noStringsIn(line)
+    for (const m of bare.matchAll(SET_STATEMENT)) {
+      if (CLOCK_DELTA.test(m[2]) && arithmetic(m[2].replace(/[\s}]+$/, ''), isTimer)) measured.add(m[1])
+      later.push([m[1], m[2].replace(/[\s};]+$/, '')])
+    }
+    // `laps[i] = performance.now() - t0`: a list given a span at an index.
+    if (bare.includes('[')) for (const m of bare.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\s*\[[^\]]+\]\s*=(?![=>])\s*([^;\n]+)/g)) pushedInto.push([m[1], m[2].replace(/[\s};]+$/, '')])
   }
   // Spans gathered in a list (`batchMs.push(performance.now() - batchStart)`) and bounded later
   // (`Math.max(...batchMs)`, `pct(times, 0.99)`); and an event-loop delay histogram
@@ -323,6 +339,7 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   for (const line of lines) {
     for (const m of line.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\.push\(/g)) {
       const arg = argAt(line, m.index + m[0].length) ?? ''
+      pushedInto.push([m[1], arg])
       if (CLOCK_DELTA.test(arg) || [...arg.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))) measured.add(m[1])
     }
   }
@@ -335,14 +352,39 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   // itself; one that names a cure's pass (`const rel = took / base`) is measured against that pass.
   const namesCure = (expr: string) => ownNames(expr).some((n) => cured.has(n)) || RUN_CALL.test(expr)
   /** Arithmetic on spans timed here and on what helpers that return one gave, with no cure's pass in it. */
-  const madeOfSpans = (expr: string) => arithmetic(expr, isTimer) && !namesCure(expr)
-    && (callsOneOf(expr, timers) || ownNames(expr).some((n) => measured.has(n)))
+  const madeOfSpans = (expr: string) => ((timers.size > 0 && callsOneOf(expr, timers)) || (measured.size > 0 && ownNames(expr).some((n) => measured.has(n))))
+    && !namesCure(expr) && arithmetic(expr, isTimer)
+  // Where a span goes after its first name: a statement that gives a name a value later (`fastest =
+  // Math.min(fastest, dt)` in a loop), a list it is pushed into or stored in (`best.push(fastest)`,
+  // `laps[i] = dt`), and a copy or a sort of such a list (`[...runs].sort(...)`, `runs.toSorted()`). Each is a span when what it takes is.
+  const LIST_COPY = /^(?:\[\s*\.\.\.\s*([A-Za-z_$][\w$]*)\s*\]|([A-Za-z_$][\w$]*))\s*\.\s*(?:slice|sort|toSorted|toReversed|reverse|concat)\(/
+  // Each statement's names are read once; the slow checks (arithmetic, no cure's pass) run once, and
+  // only for a statement that names a span: most name none.
+  const flows = (pairs: [string, string][]) => pairs.filter(([, e]) => e).map(([name, expr]) => {
+    const direct = CLOCK_DELTA.test(expr) || (timers.size > 0 && callsOneOf(expr, timers))
+    let names: string[] | undefined
+    let plainMath: boolean | undefined
+    return {
+      name, direct,
+      namesSpan: () => measured.size > 0 && (names ??= ownNames(expr)).some((n) => measured.has(n)),
+      ok: () => (plainMath ??= !namesCure(expr) && arithmetic(expr, isTimer)),
+    }
+  })
+  const laterFlows = flows(later)
+  const listFlows = flows(pushedInto)
+  const spanValue = (f: ReturnType<typeof flows>[number]) => (f.direct || f.namesSpan()) && f.ok()
   for (let grew = true; grew;) {
     grew = false
     for (const [name, expr] of assigns) {
       if (!bases.has(name) && namesIn(expr).some(timed)) { bases.add(name); grew = true }
       if (!measured.has(name) && !cured.has(name) && madeOfSpans(expr)) { measured.add(name); grew = true }
+      const copy = measured.size > 0 && !measured.has(name) ? LIST_COPY.exec(expr.trim()) : null
+      if (copy && measured.has(copy[1] ?? copy[2])) { measured.add(name); grew = true }
     }
+    for (const f of laterFlows) {
+      if (!measured.has(f.name) && !cured.has(f.name) && !stamps.has(f.name) && spanValue(f)) { measured.add(f.name); grew = true }
+    }
+    for (const f of listFlows) if (!measured.has(f.name) && spanValue(f)) { measured.add(f.name); grew = true }
   }
   // A loop delay histogram (`h.max`, `h.mean`, `h.percentile(99)`). Under bun every
   // monitorEventLoopDelay() is one shared object (bun 1.4.4: `a === b`), so a histogram set beside
@@ -370,6 +412,13 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   const stampDelta = (bound: string) => STAMP_DELTA.test(` ${bound}`)
     || [...bound.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))
   const isFixed = (bound: string | null) => !!bound && !CLOCK_READ_RE.test(bound) && !namesIn(bound).some(timed) && !stampDelta(bound) && !callsOneOf(bound, timers)
+  /**
+   * A bound that is itself a span timed here, alone or with fixed numbers (`10 * idle`, `idle + 50`,
+   * `Math.max(...warm)`): two passes timed one after the other, so a ratio of them under a fixed
+   * number written as a product. Only a cure's pass may stand beside a span.
+   */
+  const spanBound = (bound: string) => !namesCure(bound) && isElapsed(bound)
+  const isBound = (bound: string | null) => isFixed(bound) || (!!bound && spanBound(bound))
   const noStrings = noStringsIn
   /** TypeScript's non-null `!` and `as T` casts say nothing about time: `endedAt! - t0`, `r.durationMs as number`. */
   const plain = (s: string) => s.replace(/([\w)\]])!(?!=)/g, '$1').replace(/\s+as\s+[A-Za-z_$][\w$.<>[\]|' ]*?(?=\s*(?:[-+*/<>),]|$))/g, '')
@@ -389,10 +438,10 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
       }
       const bound = argAt(joined, at + upper[0].length)
       const subject = plain(noStrings(subjectBefore(joined, at)))
-      hit = (isSpan(subject) && isFixed(bound === null ? null : plain(bound))) || readsLoopDelay(subject) || (bound !== null && readsLoopDelay(bound))
+      hit = (isSpan(subject) && isBound(bound === null ? null : plain(noStrings(bound)))) || readsLoopDelay(subject) || (bound !== null && readsLoopDelay(bound))
     }
     const asBoolean = BOOLEAN_BOUND.exec(text)
-    if (!hit && asBoolean) hit = isSpan(plain(asBoolean[1].trim())) && isFixed(plain(asBoolean[2].trim()))
+    if (!hit && asBoolean) hit = isSpan(plain(asBoolean[1].trim())) && isBound(plain(asBoolean[2].trim()))
     if (hit) out.push({ line: i + 1, text: text.trim() })
   })
   return out

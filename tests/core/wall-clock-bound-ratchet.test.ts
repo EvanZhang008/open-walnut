@@ -9,8 +9,10 @@
  *
  * A test proves what the bound meant another way (tests/helpers/wall-clock-bound.ts says
  * how; tests/helpers/wall-clock-cures.ts has the helpers): the wrong path outlasts the test,
- * the result names the path taken, or the work is compared with a pass timed on the same
- * machine. A line whose clock is fake says so (`// wall-clock-ok: <why>`).
+ * the result names the path taken, the work is counted (tests/helpers/work-count.ts), or it is
+ * compared with a pass a cure timed on the same machine. Two spans the test timed itself, one
+ * after the other, are no such pass (2026-12-18). A line whose clock is fake, or whose span lies
+ * inside the one it is bounded by, says so (`// wall-clock-ok: <why>`).
  */
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
@@ -83,7 +85,6 @@ describe('no test holds wall clock under a fixed number', () => {
     // A pass timed on the same machine, a lower bound, a count, and a fake clock are fine.
     expect(seen('const base = await timeBase(work)\nconst found = performance.now() - t0\nexpect(found).toBeLessThan(40 * base)')).toBe(0)
     expect(seen('const base = await timeBase(work)\nconst limit = 40 * base\nconst took = Date.now() - t0\nexpect(took).toBeLessThan(limit)')).toBe(0)
-    expect(seen('const idle = Date.now() - t1\nconst took = Date.now() - t0\nexpect(took).toBeLessThan(10 * idle)')).toBe(0)
     expect(seen('expect(Date.now() - t0).toBeGreaterThanOrEqual(400)')).toBe(0)
     expect(seen('expect(calls.length).toBeLessThan(3)')).toBe(0)
     expect(seen('expect(Math.abs(after.a - after.c)).toBeLessThan(3)')).toBe(0)
@@ -145,6 +146,51 @@ describe('no test holds wall clock under a fixed number', () => {
     expect([...spanHelpers('export function lap() { const t0 = performance.now(); go(); return performance.now() - t0 }\nexport const at = (s) => new Date(Date.now() - s).toISOString()')]).toEqual(['lap'])
     expect([...importedTimers("import { lap as clock, other } from './timing.js'\nimport { lap } from 'pkg'", () => new Set(['lap', 'x']))]).toEqual(['clock'])
     expect([...importedTimers("import * as timing from './timing.js'\nimport * as pkg from 'pkg'", () => new Set(['lap']))]).toEqual(['timing.lap'])
+  })
+
+  it('sees a span through Math.min and Math.max, a loop, a list and a sort, and a bound that is a span itself', () => {
+    const seen = (src: string) => wallClockBounds(src).map((b) => b.line)
+    // The shape that went red at 33.54 under load (2026-12-18, thread-tree-rows): the best of five per
+    // query kept by a name reassigned in the loop, pushed into a list, and the list's maximum bounded.
+    const bestPerQuery = [
+      'const best: number[] = []',
+      'for (const query of queries) {',
+      '  let fastest = Infinity',
+      '  for (let run = 0; run < 5; run++) {',
+      '    const t0 = performance.now()',
+      '    flattenTree(tree, query)',
+      '    fastest = Math.min(fastest, performance.now() - t0)',
+      '  }',
+      '  best.push(fastest)',
+      '}',
+      'expect(Math.max(...best)).toBeLessThan(16)',
+    ].join('\n')
+    expect(seen(bestPerQuery)).toEqual([11])
+    // A name given a span by a later statement, a list given one at an index, and a sorted copy of a list.
+    expect(seen('let worst = 0\nconst dt = performance.now() - t0\nworst = Math.max(worst, dt)\nexpect(worst).toBeLessThan(50)')).toEqual([4])
+    expect(seen('laps[i] = Date.now() - t0\nexpect(Math.min(...laps)).toBeLessThan(5)')).toEqual([2])
+    expect(seen('runs.push(performance.now() - t0)\nconst sorted = [...runs].sort((a, b) => a - b)\nexpect(sorted[2]).toBeLessThan(8)')).toEqual([3])
+    expect(seen('runs.push(performance.now() - t0)\nconst order = runs.toSorted()\nexpect(order[0]).toBeLessThan(8)')).toEqual([3])
+    // A bound made only of spans timed here and fixed numbers: a ratio of two passes written as a
+    // product, a sum, through Math.max, as a boolean, or bare (one pass against another).
+    const twoPasses = 'const idle = Date.now() - t1\nconst took = Date.now() - t0\n'
+    expect(seen(`${twoPasses}expect(took).toBeLessThan(10 * idle)`)).toEqual([3])
+    expect(seen(`${twoPasses}expect(took).toBeLessThan(idle + 50)`)).toEqual([3])
+    expect(seen(`${twoPasses}expect(took).toBeLessThan(40 * Math.max(idle, 1))`)).toEqual([3])
+    expect(seen(`${twoPasses}expect(took < 3 * idle).toBe(true)`)).toEqual([3])
+    expect(seen(`${twoPasses}expect(took).toBeLessThan(idle)`)).toEqual([3])
+    expect(seen(`${twoPasses}const limit = 30 * idle\nexpect(took).toBeLessThan(limit)`)).toEqual([4])
+    expect(seen('const resumeMs = Date.now() - t0\nexpect(worstPingMs).toBeLessThan(resumeMs * MAX_SHARE)')).toEqual([2])
+    expect(seen('const lap = () => { const t0 = Date.now(); go(); return Date.now() - t0 }\nexpect(lap()).toBeLessThan(30 * lap())')).toEqual([2])
+    // Not a bound: a count kept the same ways, a list's length, a count against a count, a cure's pass
+    // beside a span, and a span inside another timed around it, which says so on its line.
+    expect(seen('let fewest = Infinity\nfewest = Math.min(fewest, calls.length)\nexpect(fewest).toBeLessThan(3)')).toEqual([])
+    expect(seen('const counts = []\ncounts.push(rows.length)\nexpect(Math.max(...counts)).toBeLessThan(10)')).toEqual([])
+    expect(seen('runs.push(performance.now() - t0)\nexpect(runs.length).toBeLessThan(6)')).toEqual([])
+    expect(seen('const sorted = [...names].sort()\nexpect(sorted.length).toBeLessThan(3)')).toEqual([])
+    expect(seen('expect(readsAt(500)).toBeLessThan(2.5 * readsAt(250))')).toEqual([])
+    expect(seen('const base = await timeBase(work)\nconst took = Date.now() - t0\nexpect(took).toBeLessThan(40 * base)')).toEqual([])
+    expect(seen('const t0 = Date.now()\nconst inner = stopwatch()\nexpect(inner.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1) // wall-clock-ok: a span inside one timed around it')).toEqual([])
   })
 
   it('every monitorEventLoopDelay() is one object under bun, so no histogram can be another\'s control', async () => {

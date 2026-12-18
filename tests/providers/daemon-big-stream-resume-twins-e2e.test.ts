@@ -38,13 +38,10 @@ const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalon
 const BIG_MB = parseInt(process.env.WALNUT_TEST_BIG_STREAM_MB || '', 10) || 128
 // One background task every this many turns (1 is the quadratic stress case).
 const TASK_EVERY = parseInt(process.env.WALNUT_TEST_BIG_STREAM_TASK_EVERY || '', 10) || 1
-// The daemon must answer a few pings during the fold (a blocked loop answers
-// none), and no one ping may wait longer than this share of the fold itself,
-// timed on the same machine at the same time: a fold that held its loop in one
-// block makes a ping wait for all of it, one that yields between slices only
-// for a slice, and a busy machine slows the fold and its slices alike.
+// The daemon must answer a few pings before it answers the fold: a fold that
+// held its loop in one block (2026-10-27) answers none until it is done. A count
+// of answers, not a wait timed against the fold, so a busy machine cannot tip it.
 const MIN_PINGS = 3
-const MAX_HOLD_SHARE = 1 / 4
 let proc: ChildProcess | null = null
 let ws: WebSocket | null = null
 let rpcId = 1
@@ -118,29 +115,55 @@ function rpc(cmd: Record<string, unknown>, timeoutMs = 600_000): Promise<Record<
   })
 }
 
-/** Run `work` while pinging the daemon; the slowest ping answer, in ms. */
-async function worstPingDuring<T>(work: Promise<T>): Promise<{ result: T; worstPingMs: number; pings: number }> {
+/**
+ * Run `work` while pinging the daemon: the pings it answered before it answered `work` (its loop
+ * turned while the work went on), and the slowest ping answer in ms, for the log only.
+ */
+async function pingsDuring<T>(work: Promise<T>): Promise<{ result: T; answeredBefore: number; worstPingMs: number }> {
   let done = false
+  let answered = false
+  let answeredBefore = 0
   let worst = 0
-  let pings = 0
   const pinger = (async () => {
     while (!done) {
       const t0 = Date.now()
       await rpc({ cmd: 'ping' })
       worst = Math.max(worst, Date.now() - t0)
-      pings++
+      if (!answered) answeredBefore++
       await new Promise((r) => setTimeout(r, 20))
     }
   })()
   let result: T
   try {
-    result = await work
+    result = await work.finally(() => { answered = true })
   } finally {
     done = true
-    // A ping still in flight counts: it waited behind the work.
     await pinger
   }
-  return { result, worstPingMs: worst, pings }
+  return { result, answeredBefore, worstPingMs: worst }
+}
+
+/**
+ * Overwrite, in place (the same file, inode and size), one tool result line near the middle of
+ * `file` with a task_started line for `taskId` of the same length: a fold that reads the file from
+ * its start finds the task, one that starts from a checkpoint past it never does.
+ */
+function plantTaskMidFile(file: string, taskId: string): void {
+  const fd = fs.openSync(file, 'r+')
+  try {
+    const from = Math.floor(fs.fstatSync(fd).size / 2)
+    const buf = Buffer.alloc(64 * 1024)
+    const text = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, from)).toString('latin1')
+    const at = text.indexOf('\n{"type":"user","message":{"content":[{"type":"tool_result"')
+    const end = at < 0 ? -1 : text.indexOf('\n', at + 1)
+    if (end < 0) throw new Error('no whole tool result line near the middle of the stream file')
+    const line = JSON.stringify({ type: 'system', subtype: 'task_started', task_id: taskId, description: 'planted', tool_use_id: 'tu-planted', pad: '' })
+    const room = end - at - 1 - line.length
+    if (room < 0) throw new Error('the tool result line is shorter than the planted line')
+    fs.writeSync(fd, line.replace('"pad":""', `"pad":"${' '.repeat(room)}"`), from + at + 1, 'latin1')
+  } finally {
+    fs.closeSync(fd)
+  }
 }
 
 async function waitFor(check: () => boolean, ms = 20_000, every = 50): Promise<boolean> {
@@ -234,18 +257,16 @@ describe.skipIf(!BUN)('big stream resume: standalone daemon (bun)', () => {
     const ino = fs.statSync(jsonl).ino
 
     const t0 = Date.now()
-    const { result: resumed, worstPingMs, pings } = await worstPingDuring(rpc({
+    const { result: resumed, answeredBefore, worstPingMs } = await pingsDuring(rpc({
       cmd: 'start', sid: 'big-1', cwd: root, message: '', mode: 'default', resume: true,
       args: ['/bin/sh', '-c', 'sleep 30', 'sh'],
     }))
-    const resumeMs = Date.now() - t0
-    console.log(`[big-stream] standalone: ${BIG_MB} MB resume ${resumeMs} ms, ${pings} pings, worst ${worstPingMs} ms`)
+    console.log(`[big-stream] standalone: ${BIG_MB} MB resume ${Date.now() - t0} ms, ${answeredBefore} pings answered during it, worst ${worstPingMs} ms`)
     expect(resumed.ok).toBe(true)
     // The fold read every complete line: the watcher starts at the end.
     expect(resumed.offset).toBe(size)
     expect(fs.statSync(jsonl).ino).toBe(ino)
-    expect(worstPingMs).toBeLessThan(resumeMs * MAX_HOLD_SHARE)
-    expect(pings).toBeGreaterThanOrEqual(MIN_PINGS)
+    expect(answeredBefore).toBeGreaterThanOrEqual(MIN_PINGS)
 
     const state = await rpc({ cmd: 'getState', sid: 'big-1' })
     expect((state.snapshot as { v: number }).v).toBe(size)
@@ -258,20 +279,25 @@ describe.skipIf(!BUN)('big stream resume: standalone daemon (bun)', () => {
     expect(ck.epoch).toBe(epochOf(jsonl))
     expect(ck.boundary).toBe(size)
 
-    // So the next resume (a restarted daemon, nothing in memory) reads almost nothing.
+    // So the next resume (a restarted daemon, nothing in memory) starts from the checkpoint and never
+    // reads the file before it: a task planted in the middle, which a fold from the start would find,
+    // stays unknown (what the resume read, not how long it took on this machine).
     await rpc({ cmd: 'stop', sid: 'big-1' })
     await stop()
+    plantTaskMidFile(jsonl, 'bg-planted')
+    expect(fs.statSync(jsonl).ino).toBe(ino)
     await boot(dirs)
-    const t1 = Date.now()
     const again = await rpc({
       cmd: 'start', sid: 'big-1', cwd: root, message: '', mode: 'default', resume: true,
       args: ['/bin/sh', '-c', 'sleep 30', 'sh'],
     })
     expect(again.ok).toBe(true)
     expect(again.offset as number).toBeGreaterThanOrEqual(size)
-    expect(Date.now() - t1).toBeLessThan(Math.max(3000, resumeMs / 3))
     const later = await rpc({ cmd: 'getState', sid: 'big-1' })
-    expect((later.taskState as { tasks: Record<string, { status: string }> }).tasks['bg-last']?.status).toBe('running')
+    const laterTasks = (later.taskState as { tasks: Record<string, { status: string }> }).tasks
+    expect(laterTasks['bg-last']?.status).toBe('running')
+    expect(laterTasks['bg-50']?.status).toBe('completed')
+    expect(laterTasks['bg-planted']).toBeUndefined()
     await rpc({ cmd: 'stop', sid: 'big-1' })
   }, 900_000)
 
@@ -282,13 +308,11 @@ describe.skipIf(!BUN)('big stream resume: standalone daemon (bun)', () => {
     const jsonl = path.join(dirs.streams, 'big-2.jsonl')
     const size = writeBigStream(jsonl, BIG_MB)
     const t0 = Date.now()
-    const { result: attached, worstPingMs, pings } = await worstPingDuring(rpc({ cmd: 'attach', sid: 'big-2', fromOffset: 0 }))
-    const attachMs = Date.now() - t0
-    console.log(`[big-stream] standalone: ${BIG_MB} MB attach ${attachMs} ms, ${pings} pings, worst ${worstPingMs} ms`)
+    const { result: attached, answeredBefore, worstPingMs } = await pingsDuring(rpc({ cmd: 'attach', sid: 'big-2', fromOffset: 0 }))
+    console.log(`[big-stream] standalone: ${BIG_MB} MB attach ${Date.now() - t0} ms, ${answeredBefore} pings answered during it, worst ${worstPingMs} ms`)
     expect(attached.ok).toBe(true)
     expect(attached.alive).toBe(false)
-    expect(worstPingMs).toBeLessThan(attachMs * MAX_HOLD_SHARE)
-    expect(pings).toBeGreaterThanOrEqual(MIN_PINGS)
+    expect(answeredBefore).toBeGreaterThanOrEqual(MIN_PINGS)
     const state = await rpc({ cmd: 'getState', sid: 'big-2' })
     expect((state.snapshot as { v: number }).v).toBe(size)
     expect((state.taskState as { tasks: Record<string, { status: string }> }).tasks['bg-last']?.status).toBe('running')

@@ -88,7 +88,7 @@ test('views and the open file reach the heartbeat and the report', async ({ page
     // The file sample ends at the blur, not a lease (60 s) later: it is no longer than the file was
     // really open, timed on the same clock from before the click that opened it to after the blur.
     const fileSample = mine.find((s) => s.file === target)!
-    expect(fileSample.durationMs).toBeLessThanOrEqual(blurredAt - fileOpenedAt)
+    expect(fileSample.durationMs).toBeLessThanOrEqual(blurredAt - fileOpenedAt) // wall-clock-ok: the sample lies inside the span timed around the file being open
 
     // 4. The report groups it: the view word, and the file relative to the session's cwd.
     await expect.poll(async () => {

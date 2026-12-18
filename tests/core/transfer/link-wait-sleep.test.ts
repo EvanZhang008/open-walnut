@@ -40,9 +40,9 @@ describe('a link wait across a sleep', () => {
     const bun = awakeStopwatch(120_000)
     const node = awakeStopwatch(120_000)
     c.sleep(HOUR)
-    expect(bun.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1)
+    expect(bun.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1) // wall-clock-ok: awake time inside the wall time timed around it, plus its grain
     c.sleep(HOUR, true)
-    expect(node.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1)
+    expect(node.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1) // wall-clock-ok: awake time inside the wall time timed around it, plus its grain
     // Without a jump limit, a clock that counts sleep reads it as awake (only the ledger helps).
     const plain = awakeStopwatch()
     c.sleep(HOUR, true)
@@ -90,7 +90,7 @@ describe('a link wait across a sleep', () => {
     const t0 = Date.now()
     const plain = awakeStopwatch()
     c.sleep(HOUR)
-    expect(plain.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1)
+    expect(plain.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1) // wall-clock-ok: awake time inside the wall time timed around it, plus its grain
   })
 
   it('awaitLink: a 90 s sleep, under the jump limit, is left out where the clock stops in sleep and counted where it does not', async () => {

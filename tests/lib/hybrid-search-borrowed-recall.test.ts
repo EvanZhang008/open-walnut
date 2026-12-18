@@ -72,22 +72,25 @@ describe('a borrower\'s recall read', () => {
     }
   })
 
-  it('reads a third of the vectors of an every-passage read, measured on the same file', async () => {
+  it('reads a third of the vectors of an every-passage read, counted on the same file', async () => {
     const { dbPath, ids } = vecFile(5_000)
     const db = new Database(dbPath, { readonly: true })
     try {
-      // Warm both reads once, then time each (the numbers are in borrowed-embedder.ts).
-      readMaxCosines(db, QUERY, ids)
-      await readRecallCosines(db, QUERY, ids, Date.now() + 3_600_000)
-      const t0 = performance.now()
-      readMaxCosines(db, QUERY, ids)
-      const everyPassageMs = performance.now() - t0
-      const t1 = performance.now()
-      await readRecallCosines(db, QUERY, ids, Date.now() + 3_600_000)
-      const firstPassageMs = performance.now() - t1
-      console.log(`[borrowed-recall] 5000 docs x ${PASSAGES} passages: every passage ${everyPassageMs.toFixed(1)} ms, first passage ${firstPassageMs.toFixed(1)} ms`)
-      // A pass over the same work timed on the same machine: three times the rows takes longer.
-      expect(firstPassageMs).toBeLessThan(everyPassageMs)
+      // The vectors each read is handed, counted where its statements answer (the same on a busy
+      // machine, where two reads timed one after the other are not): one per doc against every passage.
+      let rows = 0
+      const counted = {
+        prepare: (sql: string) => {
+          const stmt = db.prepare(sql)
+          return { all: (...params: unknown[]) => { const out = stmt.all(...params) as unknown[]; rows += out.length; return out } }
+        },
+      }
+      readMaxCosines(counted, QUERY, ids)
+      const everyPassage = rows
+      rows = 0
+      const read = await readRecallCosines(counted, QUERY, ids, Date.now() + 3_600_000)
+      expect(read.partial).toBe(false)
+      expect({ everyPassage, firstPassage: rows }).toEqual({ everyPassage: 5_000 * PASSAGES, firstPassage: 5_000 })
     } finally {
       db.close()
     }

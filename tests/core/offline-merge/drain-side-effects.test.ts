@@ -187,7 +187,7 @@ describe('the record\'s time stamps only the row it writes', () => {
     expect(t.title).toBe('Child away')
     // At the record's time, five hours ago, shifted by a host clock measured during the drain: off
     // by no more than the drain's own round trip.
-    expect(Math.abs(Date.parse(t.field_at?.title ?? '') - at)).toBeLessThanOrEqual(roundTrip!)
+    expect(Math.abs(Date.parse(t.field_at?.title ?? '') - at)).toBeLessThanOrEqual(roundTrip!) // wall-clock-ok: the clock shift is measured inside the round trip timed around it
   })
 })
 
@@ -272,7 +272,7 @@ describe('a drained phase write derives what applyPhase derives online', () => {
     expect({ unread: o.unread, slot: o.session_id ?? null, done: !!o.completed_at }).toEqual({ unread: false, slot: null, done: true })
     expect({ unread: a.unread, slot: a.session_id ?? null, phase: a.phase }).toEqual({ unread: false, slot: null, phase: 'COMPLETE' })
     // The record's time, an hour ago, not now: off by no more than the drain's own round trip.
-    expect(Math.abs(Date.parse(a.completed_at ?? '') - at)).toBeLessThanOrEqual(roundTrip)
+    expect(Math.abs(Date.parse(a.completed_at ?? '') - at)).toBeLessThanOrEqual(roundTrip) // wall-clock-ok: the clock shift is measured inside the round trip timed around it
   })
 
   it('NEED_ACTION lights the unread dot, as updateTask does; a record that sets unread itself keeps its value', async () => {

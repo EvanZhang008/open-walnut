@@ -30,6 +30,7 @@ import type { CloudReplicaReply } from '../../src/core/cloud-ingest.js'
 import type { ReplicaTarget } from '../../src/core/replication/replica-targets.js'
 import type { Task } from '../../src/core/types.js'
 import type { TaskReplicaRegistry } from '../../src/core/task-manager.js'
+import { countReads } from '../helpers/work-count.js'
 
 const NOW = '2026-10-14T08:00:00.000Z'
 let server: Server | null = null
@@ -206,23 +207,22 @@ describe('at the real store size (src/core/host-slice.ts: 6,500 tasks)', () => {
   }
 
   it('the first round grows with the store, no faster; an unchanged round sends no put', async () => {
-    // A tenth of the store, timed on this machine now: a busy machine slows both rounds alike.
-    let small = Infinity
-    for (let i = 0; i < 3; i++) {
+    // What a first round reads of the store's rows, counted (the same on a busy machine, where two
+    // rounds timed one after the other are not): at a tenth of the store and at all of it.
+    const firstRound = async (n: number) => {
       await emptyCopy()
-      primary = big(650)
-      const t0 = performance.now()
-      expect((await syncTaskReplica(deps))[0]).toMatchObject({ action: 'synced', sent: 650 })
-      small = Math.min(small, performance.now() - t0)
+      const rows = countReads(big(n))
+      primary = rows.value
+      return { results: await syncTaskReplica(deps), reads: rows.reads() }
     }
-    await emptyCopy()
-    primary = big()
-    const t0 = performance.now()
-    const results = await syncTaskReplica(deps)
-    const ms = performance.now() - t0
+    const small = await firstRound(650)
+    expect(small.results[0]).toMatchObject({ action: 'synced', sent: 650 })
+    const { results, reads } = await firstRound(6_500)
     expect(results[0]).toMatchObject({ action: 'synced', entries: 6_500, sent: 6_500, held: 0 })
-    // Ten times the tasks: linear work takes about ten times as long, a round that grows with the square far more.
-    expect(ms).toBeLessThan(30 * small)
+    // Ten times the tasks: linear work reads about ten times as much, a round that grows with the
+    // square (a scan of the rows for each row) a hundred times. 2026-12-18: 10.0 times as much.
+    expect(small.reads).toBeGreaterThan(650)
+    expect(reads).toBeLessThan(15 * small.reads)
     expect((await hostIds()).length).toBe(6_500)
     calls = []
     expect((await syncTaskReplica(deps)).map((r) => r.action)).toEqual(['unchanged', 'unchanged'])

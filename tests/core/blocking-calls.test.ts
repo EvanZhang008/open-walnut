@@ -94,7 +94,7 @@ describe('blocking-call ledger', () => {
     const got = blockingCallsWithin(from, to)
     db.close()
     expect(got!.calls.map((c) => c.what)).toContain('transaction')
-    expect(got!.ms).toBeLessThanOrEqual(Math.ceil(to - from))
+    expect(got!.ms).toBeLessThanOrEqual(Math.ceil(to - from)) // wall-clock-ok: the calls' time lies inside the span timed around them
   })
 
   it('times the synchronous start of a child process through every child_process entry', async () => {

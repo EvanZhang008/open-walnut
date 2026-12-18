@@ -20,6 +20,7 @@ import { pathItems } from '@/components/sessions/ThreadStackCrumbs';
 import { answeredAgo } from '@/components/sessions/ThreadTreeRows';
 import { lazyNameCandidates } from '@/components/sessions/ThreadTreeDrawer';
 import { pathToRoot } from '@/utils/thread-tree';
+import { countReads } from '../helpers/work-count';
 
 const NOW = Date.parse('2026-09-26T12:00:00Z');
 
@@ -328,23 +329,24 @@ describe('performance (C38)', () => {
     return { tree, index: indexMeta(meta) };
   }
 
-  it('flattens and searches 500 questions in under a frame', () => {
-    const { tree, index } = synthetic(500);
-    expect(tree.threads.length).toBeGreaterThan(500);
-    // Each keystroke's BEST of five runs: a busy machine only makes some runs
-    // slower (a median failed at 47ms under load 400), while real extra work, an
-    // accidental O(n^2), makes every run slower, the best one included.
-    const best: number[] = [];
+  it('flattens and searches 500 questions with work that grows with them, no faster', () => {
+    expect(synthetic(500).tree.threads.length).toBeGreaterThan(500);
+    // What one keystroke reads of the tree and its index, counted: linear work reads about twice as
+    // much from twice the questions, an accidental O(n^2) four times. A count is the same on a busy
+    // machine; the best of five runs under 16 ms it replaces went red at 33.54 ms on a loaded host.
+    const readsAt = (n: number, query: string) => {
+      const counted = countReads(synthetic(n));
+      const { tree, index } = counted.value;
+      flattenTree(tree, index, [], undefined, base({ query }));
+      return counted.reads();
+    };
     for (const query of ['', 'k', 'ke', 'ket', 'kettle 4', 'lantern 3']) {
-      let fastest = Infinity;
-      for (let run = 0; run < 5; run++) {
-        const t0 = performance.now();
-        flattenTree(tree, index, [], undefined, base({ query }));
-        fastest = Math.min(fastest, performance.now() - t0);
-      }
-      best.push(fastest);
+      // 2026-12-18: 1.86 to 2.00 times as much for each query.
+      const [half, all] = [readsAt(250, query), readsAt(500, query)];
+      // The count sees the walk: every question is read at least once.
+      expect(half, query).toBeGreaterThan(250);
+      expect(all, query).toBeLessThan(2.5 * half);
     }
-    expect(Math.max(...best)).toBeLessThan(16);
   });
 });
 
