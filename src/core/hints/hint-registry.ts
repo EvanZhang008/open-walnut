@@ -240,7 +240,7 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'threads-held',
     label: 'Threads you hold',
-    description: 'Main, the leads and a task with Threads on: the ids and titles of their open threads (and those of tasks below shown on them; with threads_explicit_open each with its one-line summary), grouped by what each waits on, with counts, at session start, after a compaction and every 10 messages; when they changed through someone else, only what changed (with threads_explicit_open the whole list again, each thread with its one line, and a thread with none named for the node to write). Never on two messages in a row for a change, never with no open thread.',
+    description: 'Main, the leads and a task with Threads on: the ids and titles of their open threads (and those of tasks below shown on them; with threads_explicit_open each with its one-line summary), grouped by what each waits on, with counts, at session start, after a compaction and every 10 messages (with threads_explicit_open also on any message 4 hours after the last list, and a node that sends none in that time is woken once to get it, each row with how many replies he has not read); when they changed through someone else, only what changed (with threads_explicit_open the whole list again, each thread with its one line, and a thread with none named for the node to write). Never on two messages in a row for a change, never with no open thread.',
     allowed: SCHEDULED,
     // 2026-11-29, the user, paraphrased: the node must know which threads it holds, after a compaction and every so many turns, like a todo list.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns', 'on_change'], every_turns: 10, placement: 'after' },

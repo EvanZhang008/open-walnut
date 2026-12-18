@@ -574,6 +574,8 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
         log.task.warn('org threads: overdue re-check not delivered', { taskId: node.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
+    // threads_explicit_open: a node whose open-thread list is HELD_WAKE_MS old gets it with a note of its own; one this pass woke has it on that note.
+    woken.push(...await (await import('./threads-held-wake.js')).runHeldWake(nodes.filter((n) => !woken.includes(n.id)), nowMs));
   } catch (err) {
     log.task.warn('org threads: overdue re-check pass failed', { error: err instanceof Error ? err.message : String(err) });
   } finally {

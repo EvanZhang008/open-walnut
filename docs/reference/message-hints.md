@@ -198,7 +198,11 @@ titles of the node's open threads, and of the tasks below shown on its Threads (
 grouped as waiting on him, answered, working or waiting, newest first, with counts and the number
 closed in the last 24 hours; no summaries, the node reads one with `thread_get`
 (`src/core/org/threads-held.ts`; 2026-11-29, the user, paraphrased: the node must know which threads
-it holds, like a todo list it is reminded of, so it judges a new subject itself). A change the node
+it holds, like a todo list it is reminded of, so it judges a new subject itself). With
+threads_explicit_open it is due on any message 4 hours after the last list (counted from that list,
+never from the last word), a node with open threads that sends nothing in that time is woken once by
+the re-check pass to get it (`src/core/org/threads-held-wake.ts`), and each row says how many replies
+he has not read (2026-12-18, his design page). A change the node
 made itself (its own open, close or merge) is no news; one by someone else (a task below opened or
 closed one shown here, his close, a merge Walnut made: the merger is kept with the merge, `wasBy`,
 never read from the kept card's last writer; a card it opened after the last list that someone else

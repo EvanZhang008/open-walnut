@@ -22,10 +22,11 @@ import type { OrgThread, ThreadState, ThreadWriter } from './threads-model.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { nodeClosesNow } from './thread-node-close.js';
 import { explicitOpenNow, heldAsChat } from './thread-agent-files-switch.js';
+import { unreadReplies } from './thread-view.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
-export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string }; latest?: string }
+export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string }; latest?: string; /** threads_explicit_open: his unread replies on it. */ unread?: number }
 
 export interface ThreadsHeldState {
   node: string;
@@ -59,6 +60,10 @@ export const CREATED_LINES_MAX = 12;
 export const CREATED_LINES_MAX_CHARS = 1_000;
 /** A hint told on one message is not told on the next for a change alone: never twice in a row. */
 export const HELD_MIN_GAP = 2;
+/** threads_explicit_open: how long after the last list the next one is due without ten messages (2026-12-18, his design page: "or 4 hours since the last list"). */
+export const HELD_WAKE_MS = 4 * 3600_000;
+/** The list told at `toldAt` is HELD_WAKE_MS old, with threads_explicit_open on. Pure but for the switch. */
+export const heldStale = (toldAt: string | undefined, nowMs: number): boolean => explicitOpenNow() && !!toldAt && nowMs - Date.parse(toldAt) >= HELD_WAKE_MS;
 const TITLE_CUT = 60;
 const TASK_CUT = 30;
 const DAY_MS = 24 * 3_600_000;
@@ -70,7 +75,12 @@ const cut = (s: string, n: number): string => {
 };
 const newestFirst = (a: HeldRow, b: HeldRow): number => b.updatedAt.localeCompare(a.updatedAt);
 const onTask = (r: HeldRow): string => (r.task ? ` (task ${JSON.stringify(cut(r.task.title, TASK_CUT))} ${r.task.id})` : '');
-const rowOf = (t: OrgThread, task?: HeldRow['task']): HeldRow => ({ id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}) });
+const rowOf = (t: OrgThread, task?: HeldRow['task']): HeldRow => {
+  const unread = explicitOpenNow() ? unreadReplies(t).length : 0;
+  return { id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}), ...(unread ? { unread } : {}) };
+};
+/** A row's count of replies he has not read, with threads_explicit_open ('' else, or with none). */
+const unreadOf = (r: HeldRow): string => (r.unread ? ` [${r.unread} unread by him]` : '');
 /** A row's one line after its title, with threads_explicit_open on ('' else, or with none). */
 const tldrOf = (r: HeldRow, on: boolean): string => (!on ? '' : r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : r.task ? '' : `: ${NO_TLDR}`);
 /**
@@ -149,7 +159,7 @@ export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): 
       if ('head' in l) { if (shown < n) out.push(l.head); continue; }
       if (shown >= n) continue;
       shown++;
-      out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${tldrOf(l.row, tldr)}${onTask(l.row)}`);
+      out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${tldrOf(l.row, tldr)}${unreadOf(l.row)}${onTask(l.row)}`);
     }
     // A group head with no line under it after the cut says nothing.
     const kept = out.filter((x, i) => i === 0 || x.startsWith('- ') || (out[i + 1] ?? '').startsWith('- '));
@@ -211,11 +221,14 @@ export function changedByOthers(told: Told, s: ThreadsHeldState, toldAt?: string
  * else what it was told, so its own writes and a change right after the list say nothing. Null with
  * no open thread. `sinceTold`: messages since it was last told (none: never); `toldAt`: when. Pure.
  */
-export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: string | undefined, sinceTold: number | undefined, toldAt?: string): string | null {
+export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: string | undefined, sinceTold: number | undefined, toldAt?: string, nowMs: number = Date.now()): string | null {
   if (!s || (!s.own.length && !s.below.length)) return null;
   const now = keyOf(s);
   const told = parseKey(toldHash);
   if (!told || toldHash === undefined) return now;
+  // threads_explicit_open: HELD_WAKE_MS after the list it was told, the list is due again on any
+  // message, however few came since (threads-held-wake.ts wakes a node that sends none).
+  if (heldStale(toldAt, nowMs)) return `${now}|@${toldAt}`;
   if (sinceTold !== undefined && sinceTold < HELD_MIN_GAP) return toldHash;
   const { added, removed } = foreignChanges(told, s, toldAt);
   if (!added.length && !removed.length) return toldHash;
