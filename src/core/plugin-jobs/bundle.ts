@@ -9,9 +9,9 @@
  */
 
 import crypto from 'node:crypto'
-import { constants as fsConstants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { cloneOrCopyFile } from '../../lib/clone-file.js'
 import { noteDiskWrite, noteDiskWriteSkipped } from '../observability/disk-writes.js'
 
 export interface JobBundleSource { id: string; dir: string; entry: string }
@@ -46,7 +46,7 @@ export async function placeBundle(file: string, data: Buffer, sha256: string, ca
     let copied = false
     if (cached) {
       try {
-        await fs.copyFile(cached, tmp, fsConstants.COPYFILE_FICLONE)
+        await cloneOrCopyFile(cached, tmp)
         await fs.chmod(tmp, 0o600)
         copied = sha256Of(await fs.readFile(tmp)) === sha256
       } catch { /* written below */ }

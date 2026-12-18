@@ -1,8 +1,8 @@
-import { constants as fsConstants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { WALNUT_HOME } from '../../constants.js'
+import { cloneOrCopyFile } from '../../lib/clone-file.js'
 import { createSubsystemLogger } from '../../logging/index.js'
 
 const log = createSubsystemLogger('plugin-loader')
@@ -84,7 +84,7 @@ async function walk(src: string, dest: string | null, ctx: WalkContext): Promise
     if (!entry.isFile()) continue
     if (entry.name.endsWith('.node') && ctx.loadsAddon && await ctx.loadsAddon(from)) ctx.probe.native.push(from)
     // A clone where the file system can: the copy writes no data there.
-    if (to) await fs.copyFile(from, to, fsConstants.COPYFILE_FICLONE)
+    if (to) await cloneOrCopyFile(from, to)
   }
 }
 

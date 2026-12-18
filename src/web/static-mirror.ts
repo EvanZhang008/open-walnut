@@ -51,6 +51,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { cloneOrCopyFile } from '../lib/clone-file.js'
 
 /** A build stays servable this long after it went live (subject to MIN_GENERATIONS). */
 export const RETENTION_MS = 72 * 60 * 60 * 1000
@@ -277,15 +278,15 @@ async function isUsableGeneration(dir: string): Promise<boolean> {
 
 /**
  * The tree at `from`, copied to `to`: directories, files and symbolic links. A file is a clone that
- * shares the build's blocks where the file system can (APFS, btrfs, xfs), so a new generation writes
- * no data there (a build's assets are about 55 MB, and the Mac starts a new build 25 times a day);
- * elsewhere it is an ordinary copy.
+ * shares the build's blocks where the file system can (APFS, btrfs, xfs: cloneOrCopyFile), so a new
+ * generation writes no data there (2026-12-18: its 800 small files wrote 19 MB in the first minute of
+ * each of the Mac's 25 starts a day); elsewhere it is an ordinary copy.
  */
 async function copyTree(from: string, to: string): Promise<void> {
   const tree = await listTree(from)
   await fs.promises.mkdir(to, { recursive: true })
   for (const d of tree.dirs) await fs.promises.mkdir(path.join(to, d), { recursive: true })
-  await inPool(tree.files, (f) => fs.promises.copyFile(path.join(from, f), path.join(to, f), fs.constants.COPYFILE_FICLONE))
+  await inPool(tree.files, (f) => cloneOrCopyFile(path.join(from, f), path.join(to, f)))
   await inPool(tree.links, async (l) => fs.promises.symlink(await fs.promises.readlink(path.join(from, l)), path.join(to, l)))
 }
 

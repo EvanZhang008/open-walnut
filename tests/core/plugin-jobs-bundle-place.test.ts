@@ -40,7 +40,9 @@ describe('placeBundle', () => {
     vi.spyOn(fsp, 'writeFile')
     const copy = vi.spyOn(fsp, 'copyFile')
     await placeBundle(file, DATA, SHA, cached)
-    expect(copy).toHaveBeenCalledTimes(1)
+    // A clone asked first (cloneOrCopyFile), and an ordinary copy only where the file system cannot clone.
+    expect(copy.mock.calls.map((c) => c[0])).toEqual(copy.mock.calls.length === 1 ? [cached] : [cached, cached])
+    expect(copy.mock.calls[0]![2]).toBe(fs.constants.COPYFILE_FICLONE_FORCE)
     expect(dataWrites()).toEqual([])
     expect(fs.readFileSync(file).equals(DATA)).toBe(true)
     expect(fs.statSync(file).mode & 0o777).toBe(0o600)

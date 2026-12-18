@@ -19,6 +19,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createJobBundler } from '../../src/core/plugin-jobs/bundle.js'
+import { cloneOrCopyFile } from '../../src/lib/clone-file.js'
 import { _resetDiskWritesForTesting, diskWritesSkipped, diskWritesTotals } from '../../src/core/observability/disk-writes.js'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -82,6 +83,41 @@ describe('a start bundles a plugin\'s jobs: the bytes it had already are not wri
   })
 })
 
+describe('cloneOrCopyFile', () => {
+  let dir = ''
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-clone-file-')) })
+  afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }) })
+
+  it('asks for a clone first; where the file system cannot clone it copies; over a file it replaces it', async () => {
+    const from = path.join(dir, 'a.js')
+    fs.writeFileSync(from, 'small asset\n')
+    const to = path.join(dir, 'b.js')
+    const copy = vi.spyOn(fsp, 'copyFile')
+    const how = await cloneOrCopyFile(from, to)
+    expect(copy.mock.calls[0]![2]).toBe(fs.constants.COPYFILE_FICLONE_FORCE)
+    expect(['cloned', 'copied']).toContain(how)
+    expect(fs.readFileSync(to, 'utf8')).toBe('small asset\n')
+    // Over a file that is there (a clone is never made over one): replaced.
+    fs.writeFileSync(from, 'next asset\n')
+    await cloneOrCopyFile(from, to)
+    expect(fs.readFileSync(to, 'utf8')).toBe('next asset\n')
+  })
+
+  it('a file system that cannot clone gets an ordinary copy; any other error is thrown', async () => {
+    const from = path.join(dir, 'a.js')
+    fs.writeFileSync(from, 'x')
+    const real = fsp.copyFile.bind(fsp)
+    vi.spyOn(fsp, 'copyFile').mockImplementation(async (a, b, mode) => {
+      if (mode === fs.constants.COPYFILE_FICLONE_FORCE) throw Object.assign(new Error('not supported'), { code: 'ENOTSUP' })
+      return real(a, b, mode)
+    })
+    expect(await cloneOrCopyFile(from, path.join(dir, 'b.js'))).toBe('copied')
+    expect(fs.readFileSync(path.join(dir, 'b.js'), 'utf8')).toBe('x')
+    vi.restoreAllMocks()
+    await expect(cloneOrCopyFile(path.join(dir, 'missing.js'), path.join(dir, 'c.js'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
+
 /**
  * Every file that writes a build product at a server start: how many raw data writes it has
  * (writeFile, appendFile, createWriteStream, copyFile, cp, with their Sync forms), and why each
@@ -89,7 +125,7 @@ describe('a start bundles a plugin\'s jobs: the bytes it had already are not wri
  */
 const WRITERS: Record<string, { writes: number; why: string }> = {
   'src/core/plugin-jobs/bundle.ts': {
-    writes: 3,
+    writes: 2,
     why: 'a job bundle, bundled in memory, is written under its sha256 only when no file there holds those bytes (keepOrWrite; the first block above); placeBundle clones the cache file into the process manager\'s bundle dir, and writes the data only where that clone is not the bundle',
   },
   'src/lib/transpile.ts': {
@@ -101,8 +137,12 @@ const WRITERS: Record<string, { writes: number; why: string }> = {
     why: 'bundlePluginForJobs writes the file its caller names (tests and tools); a start goes through bundlePluginJobText, which writes nothing',
   },
   'src/web/static-mirror.ts': {
-    writes: 1,
-    why: 'a generation is copied only when the mirror lacks this build (tests/web/static-mirror-retention.test.ts: a second refresh copies nothing), each file a clone of the build\'s',
+    writes: 0,
+    why: 'a generation is copied only when the mirror lacks this build (tests/web/static-mirror-retention.test.ts: a second refresh copies nothing), each file through cloneOrCopyFile',
+  },
+  'src/lib/clone-file.ts': {
+    writes: 3,
+    why: 'cloneOrCopyFile: a clone (COPYFILE_FICLONE_FORCE), and the ordinary copy only where the file system cannot clone; the third match is its comment on why plain COPYFILE_FICLONE is not enough',
   },
   'src/core/companion-build/package.ts': {
     writes: 6,
@@ -113,8 +153,8 @@ const WRITERS: Record<string, { writes: number; why: string }> = {
     why: 'a tree is unpacked once per build and place (a complete tree is reused); each file the tree beside it or the tree its start names holds unchanged is a clone (shareBlocks), and only the others are written, then its three small marker files; a service start names its build in one small file',
   },
   'src/core/plugins/plugin-module-snapshot.ts': {
-    writes: 5,
-    why: 'a plugin\'s module tree is copied once per change of its source, each file a clone where the file system can; the rest are its small stamp and package.json',
+    writes: 4,
+    why: 'a plugin\'s module tree is copied once per change of its source, each file through cloneOrCopyFile; the writes are its small stamp and package.json',
   },
 }
 
@@ -127,7 +167,7 @@ const NAMES_ONLY: Record<string, string> = {
 }
 
 /** A build-product place or writer, as the source names it. */
-const PLACE = /'cache', '(?:plugin-jobs|web-static|host-server|plugin-bundles|plugin-generations)'|'\.plugin-cache'|\bunpackRuntime\(|\bbundleEsm(?:Text)?\(|\bcopyTree\(|RUNTIME_DONOR_ENV|\bplaceBundle\(/
+const PLACE = /'cache', '(?:plugin-jobs|web-static|host-server|plugin-bundles|plugin-generations)'|'\.plugin-cache'|\bunpackRuntime\(|\bbundleEsm(?:Text)?\(|\bcopyTree\(|RUNTIME_DONOR_ENV|\bplaceBundle\(|\bcloneOrCopyFile\(/
 const WRITE = /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copyFile|copyFileSync|cp|cpSync)\(|\bBun\.write\(/g
 const COPY = /\b(?:copyFile|copyFileSync|cp|cpSync)\(([^\n]*)/g
 
@@ -155,9 +195,11 @@ describe('the ratchet over the writers of build products at a start', () => {
     expect(n, `${file} has ${n} raw writes, listed with ${writes}: a new one writes a build product again at a start unless it writes only new bytes; say why here`).toBe(writes)
   })
 
-  it.each(Object.keys(WRITERS))('every copy in %s is a clone where the file system can make one', (file) => {
+  // Only FORCE clones a small file (Bun copies one under about 1 MB even with COPYFILE_FICLONE, Node never
+  // clones with it on macOS): every copy is cloneOrCopyFile, or a FORCE clone that falls back itself.
+  it.each(Object.keys(WRITERS).filter((f) => f !== 'src/lib/clone-file.ts'))('every copy in %s is a clone where the file system can make one', (file) => {
     for (const m of read(file).matchAll(COPY)) {
-      expect(m[1], `${file}: ${m[0]} copies the bytes where a clone shares them (COPYFILE_FICLONE)`).toMatch(/COPYFILE_FICLONE/)
+      expect(m[1], `${file}: ${m[0]} copies the bytes where a clone shares them (cloneOrCopyFile)`).toMatch(/COPYFILE_FICLONE_FORCE/)
     }
   })
 })
