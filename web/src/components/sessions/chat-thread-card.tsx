@@ -50,7 +50,7 @@
  * the title, "Updated" and Latest reply, no state head, no Reply, no Acknowledge; a click on the row
  * opens its old words below it, read only, and a second click closes them.
  */
-import { useContext, useMemo, useState, useSyncExternalStore } from 'react';
+import { useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import { cardView, replyIsCardIn, sharedAnswers } from '@open-walnut/thread-view';
 import type { ChatPiece } from '../../../../src/lib/card-chat-pieces';
@@ -85,7 +85,7 @@ import { SEEN_BY, cardAckOf, cardGreyOf } from './chat-thread-card-grey';
 import { markCardSeenHere, unmarkCardSeenHere, useCardSeenMarks, useCardSeenSince } from './chat-card-seen';
 import { SEEN_UNDO_MS, seenMarkOf, type CardRef } from '../../../../src/core/org/card-seen';
 import { STAY_GREYED } from '@/utils/stay-live';
-import { DrawnCardsContext, cardAsksOf, cardFolds, drawnAtOf, foldsUnder, liveStandingOf, pressHolds, usePutDrawnCard, useThreadCardsHeard } from './chat-card-fold';
+import { DrawnCardsContext, cardAsksOf, cardFolds, drawnAtOf, foldsUnder, liveStandingOf, pressHolds, usePutDrawnCard, useReplyStay, useThreadCardsHeard } from './chat-card-fold';
 import { useRowDisclosure } from './row-disclosure';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
@@ -258,8 +258,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
   const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key, partThread: piece.thread });
   // Folded under a newer card of its thread drawn below when it holds nothing open or that card shows its words (chat-card-fold.ts):
-  // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone.
-  const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo));
+  // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
+  const cardRef = useRef<HTMLElement>(null);
+  const replyStays = useReplyStay(reply.goingAt, cardRef);
+  const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays);
   const asks = cardAsksOf(folded);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
@@ -290,7 +292,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
   return (
-    <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? away ?? ''}
+    <section ref={cardRef} className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? away ?? ''}
       data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
       {/* A folded card's row opens and closes its old words at a click anywhere on it; its title and Latest reply only go somewhere. */}
       <div className={`chat-thread-card-head${folded ? ' chat-thread-card-fold-row' : ''}`} data-testid={folded ? 'chat-thread-card-fold-row' : light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'} onClick={folded ? toggle : undefined}>

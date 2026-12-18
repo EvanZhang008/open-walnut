@@ -24,11 +24,12 @@
  * counts only once that card has its own end line: while it still streams, the older card keeps its whole
  * look, so it changes once, never back and forth. A card whose Reply row is open never folds: his words
  * typed there would leave with the row. Nor does a card while his Acknowledge on it can still be undone
- * (pressHolds): the press greys it in place, with its Undo, through a reload too. A newer card that leaves the chat (its row windowed out) gives the
+ * (pressHolds): the press greys it in place, with its Undo, through a reload too. Nor while his Reply's stay
+ * on it runs (useReplyStay: from his Enter there to his next press outside it). A newer card that leaves the chat (its row windowed out) gives the
  * older card its whole look back, white if it is unseen: kept so on purpose (review r1 item 7), the chat
  * then draws no newer card of the thread for it to fold under.
  */
-import { createContext, useLayoutEffect, useState } from 'react';
+import { createContext, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import type { PartStanding } from './chat-thread-card-model';
 
 /**
@@ -95,7 +96,50 @@ export function pressHolds(press: { undoAt?: string } | undefined, undo: object 
   return !!undo || (!!press && !press.undoAt);
 }
 
-/** Whether a card folds: it folds under a newer card (foldsUnder), no Reply row of his is open on it, and no press of his holds it (pressHolds). Pure. */
+/**
+ * His Reply's stay on a card: the send it began at (his Enter there on this page: PendingReply.at) and
+ * whether his next press outside the card ended it. The owner's rule (2026-12-18): a press never moves
+ * anything, so a card he replied on keeps its place and its whole greyed look, "Replied" showing, while
+ * the answer's card of its thread lands below; only his next press or key outside the card ends the stay,
+ * as in the Threads list, and then it folds as an older card folds. Nothing of it is stored: a reload
+ * draws the card as any older card (chat-thread-card-grey-now.spec.ts; chat-thread-card-reply.spec.ts).
+ */
+export interface ReplyStay { from: string | null; over: boolean }
+export const NO_REPLY_STAY: ReplyStay = { from: null, over: false };
+
+/** The stay after this render: a send from the card other than the one it holds (`goingAt`, his Enter) begins a new one; else as it was. Pure. */
+export function replyStayOf(was: ReplyStay, goingAt: string | null | undefined): ReplyStay {
+  return goingAt && goingAt !== was.from ? { from: goingAt, over: false } : was;
+}
+
+/** Whether his Reply's stay holds the card whole: begun on this page and not ended. Pure. */
+export const replyHolds = (s: ReplyStay): boolean => s.from !== null && !s.over;
+
+/** Whether an input on `target` ends the stay of `card`: it landed outside the card. Pure. */
+export function endsStay(card: { contains(n: Node | null): boolean } | null, target: EventTarget | null): boolean {
+  return !!card && !card.contains(target as Node | null);
+}
+
+/** His Reply's stay on the card `card` (replyStayOf), ended by his next pointer press or key outside it: whether it holds the card whole. */
+export function useReplyStay(goingAt: string | null | undefined, card: RefObject<HTMLElement | null>): boolean {
+  const [stay, setStay] = useState<ReplyStay>(NO_REPLY_STAY);
+  const now = replyStayOf(stay, goingAt);
+  // Derived from the last render (React's "information from previous renders").
+  if (now !== stay) setStay(now);
+  const live = replyHolds(now);
+  const from = now.from;
+  useEffect(() => {
+    const doc = live ? card.current?.ownerDocument : null;
+    if (!doc) return undefined;
+    const end = (e: Event) => { if (endsStay(card.current, e.target)) setStay((s) => (s.from === from ? { from, over: true } : s)); };
+    doc.addEventListener('pointerdown', end, true);
+    doc.addEventListener('keydown', end, true);
+    return () => { doc.removeEventListener('pointerdown', end, true); doc.removeEventListener('keydown', end, true); };
+  }, [live, from, card]);
+  return live;
+}
+
+/** Whether a card folds: it folds under a newer card (foldsUnder), no Reply row of his is open on it, and no press or Reply of his holds it (pressHolds, useReplyStay). Pure. */
 export function cardFolds(under: boolean, replying: boolean, pressed: boolean): boolean {
   return under && !replying && !pressed;
 }

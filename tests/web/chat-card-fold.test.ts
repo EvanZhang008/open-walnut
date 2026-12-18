@@ -36,7 +36,7 @@ describe('a card folds under a newer card of its thread (the owner\'s rule, 2026
 
   it('the card folds through foldsUnder alone, with the standing it draws (2026-12-16: two white cards of one decision, both `ack`)', () => {
     const src = read('chat-thread-card.tsx')
-    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\)\);/)
+    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\) \|\| replyStays\);/)
     expect(read('chat-card-fold.ts')).not.toMatch(/FOLDS/)
   })
 })
