@@ -17,6 +17,7 @@ const RELOAD_TASK = 'pw-task-threads-reload'
 const READY = 'What does the reader do after a rotation?'
 const PHRASE = RELOAD_PASSAGE.slice(0, 40)
 const UNSAVED_KEY = `walnut:thread-question-unsaved.v1:${RELOAD_SESSION}`
+type HistoryRow = { role: string; text?: string; hints?: Array<{ kind: string; arg?: string }> }
 
 /** Fail the next `n` PATCHes that write thread anchors (a network error, as a
  *  dropped connection gives); `n` Infinity fails them all. Returns the count. */
@@ -116,8 +117,13 @@ test.describe('a failed question write keeps the question', () => {
     await expect.poll(() => unsavedHeads(page)).toEqual([])
     const rec = await readRecord(request, RELOAD_SESSION)
     expect(rec.threadMeta?.find((m) => m.headId === head), 'the question\'s meta (its number) is stored too').toMatchObject({ seq: expect.any(Number) })
-    const history = await (await page.request.get(`/api/sessions/${RELOAD_SESSION}/history`)).json() as { messages: Array<{ role: string; text?: string; hints?: Array<{ kind: string; arg?: string }> }> }
-    const second = history.messages.filter((m) => m.role === 'user' && (m.text ?? '').includes('And after the rotation?'))
+    // The follow-up's row is in the transcript once the CLI has taken it. Its anchor is stored by the
+    // page's own write, which waits for no delivery, so a read right after that write can come before
+    // the row (2026-12-18: the row arrived about 0.5 s after the anchor): wait for the row, then read it.
+    const followUps = async () => ((await (await page.request.get(`/api/sessions/${RELOAD_SESSION}/history`)).json()) as { messages: HistoryRow[] }).messages
+      .filter((m) => m.role === 'user' && (m.text ?? '').includes('And after the rotation?'))
+    await expect.poll(async () => (await followUps()).length, { timeout: 20_000 }).toBeGreaterThan(0)
+    const second = await followUps()
     expect(second.length).toBe(1)
     expect(second[0].hints?.find((h) => h.kind === 'question')?.arg, 'the follow-up carries its question hint').toMatch(/^\d+$/)
     expect(await markOnPassage(page)).not.toBeNull()
