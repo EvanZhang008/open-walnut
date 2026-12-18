@@ -19,6 +19,7 @@
  * Read for the few due runs of one sweep, through the status sync's own input builder.
  */
 import type { CronJob } from '../cron/types.js';
+import { log } from '../../logging/index.js';
 
 export type ProgramRunHold = 'not-open' | 'running' | 'open-subtask' | 'open-request' | 'outliving-work' | 'wakes-it' | 'open-action';
 
@@ -38,35 +39,36 @@ export async function programRunHolds(ids: readonly string[]): Promise<Map<strin
   if (!ids.length) return out;
   const { statusInputsOf, standingTriggers, triggerFactsNow } = await import('../user-status-sync.js');
   const { wakesTask } = await import('../routines/routine-wake-target.js');
-  let jobs: CronJob[];
-  let requests: Array<{ fromSessionId: string; toTaskId?: string | null }>;
+  // One try for every read: a source that throws is a source that could not be read, and the caller's
+  // sweep of plain imports must go on.
   try {
     const { listRoutines } = await import('../routines/routines-core.js');
-    jobs = (await listRoutines(true, { kept: true })).jobs as CronJob[];
+    const jobs = (await listRoutines(true, { kept: true })).jobs as CronJob[];
     const { listPendingRequests } = await import('../session-requests.js');
-    requests = await listPendingRequests();
-  } catch {
+    const requests: Array<{ fromSessionId: string; toTaskId?: string | null }> = await listPendingRequests();
+    const inputs = await statusInputsOf(new Set(ids));
+    for (const id of ids) {
+      const got = inputs.get(id);
+      if (!got) { out.set(id, ['not-open']); continue; }
+      const { task, input, sessions, actions, openChildren } = got;
+      const holds: ProgramRunHold[] = [];
+      const running = input.processStatus === 'running';
+      if (running) holds.push('running');
+      if (openChildren > 0) holds.push('open-subtask');
+      if (requests.some((r) => sessions.includes(r.fromSessionId) && !!r.toTaskId && r.toTaskId !== id)) holds.push('open-request');
+      if ((input.outliving ?? []).length > 0 || input.outlivingUnknown) holds.push('outliving-work');
+      const triggers = await triggerFactsNow(id);
+      if (triggers === null) return null;
+      const scheduled = jobs.some((j) => j.enabled && !j.check && wakesTask(j) && targetOf(j) === id);
+      if (standingTriggers(task, triggers, running).length > 0 || scheduled) holds.push('wakes-it');
+      if (actions > 0 || input.openLetter || input.openReview || input.openChoice || input.pendingPermissionTool || (task.user_status?.actions ?? []).length > 0) {
+        holds.push('open-action');
+      }
+      out.set(id, holds);
+    }
+    return out;
+  } catch (err) {
+    log.session.debug('program run holds: a source could not be read', { error: err instanceof Error ? err.message : String(err) });
     return null;
   }
-  const inputs = await statusInputsOf(new Set(ids));
-  for (const id of ids) {
-    const got = inputs.get(id);
-    if (!got) { out.set(id, ['not-open']); continue; }
-    const { task, input, sessions, actions, openChildren } = got;
-    const holds: ProgramRunHold[] = [];
-    const running = input.processStatus === 'running';
-    if (running) holds.push('running');
-    if (openChildren > 0) holds.push('open-subtask');
-    if (requests.some((r) => sessions.includes(r.fromSessionId) && !!r.toTaskId && r.toTaskId !== id)) holds.push('open-request');
-    if ((input.outliving ?? []).length > 0 || input.outlivingUnknown) holds.push('outliving-work');
-    const triggers = await triggerFactsNow(id);
-    if (triggers === null) return null;
-    const scheduled = jobs.some((j) => j.enabled && !j.check && wakesTask(j) && targetOf(j) === id);
-    if (standingTriggers(task, triggers, running).length > 0 || scheduled) holds.push('wakes-it');
-    if (actions > 0 || input.openLetter || input.openReview || input.openChoice || input.pendingPermissionTool || (task.user_status?.actions ?? []).length > 0) {
-      holds.push('open-action');
-    }
-    out.set(id, holds);
-  }
-  return out;
 }

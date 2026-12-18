@@ -120,7 +120,7 @@ import {
 } from '../../src/core/sessions/external-session-import.js';
 import { deriveUserStatus, isProgramRunWait, type UserStatus, type UserStatusInput } from '../../src/core/user-status.js';
 import { statusInputOf, type StatusFacts } from '../../src/core/user-status-sync.js';
-import { PLUGIN_RUN_TAG, PROGRAM_RUN_MARKERS, isProgramRunTask, type Task } from '../../src/core/types.js';
+import { EXTERNAL_SESSION_IMPORT_TAG, PLUGIN_RUN_TAG, PROGRAM_RUN_MARKERS, PROGRAM_RUN_TAG, isProgramRunTask, type Task } from '../../src/core/types.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecordConditionally, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js';
 import { addTask, getTask, linkSession, taskFollowUpsSettled, touchLastSessionUpdate, updateTaskRaw, _resetForTesting as _resetTaskManager } from '../../src/core/task-manager.js';
 import { adoptOnInput, PROGRAM_RUN_SEND_SOURCE } from '../../src/core/phase.js';
@@ -198,11 +198,14 @@ interface RunOpts {
   phase?: Task['phase'];
   /** Facts the stored status is derived with beside the row's (an ask, a watch). */
   facts?: Partial<UserStatusInput>;
+  /** Its session's CLI is still alive, idle (default: stopped, what a run idle for a week is on a real server). */
+  live?: boolean;
 }
 
 /**
- * A run whose turn ended and whose status the sync stored, its session's CLI still idle (live). By
- * default the plugin job's own run in the plugin's project, last active on Aug 10.
+ * A run whose turn ended and whose status the sync stored, its session's CLI stopped (the idle reaper
+ * took it; `live` keeps it idle). By default the plugin job's own run in the plugin's project, last
+ * active on Aug 10.
  */
 async function finishedRun(sid: string, opts: RunOpts = {}): Promise<Task> {
   const project = opts.project ?? PLUGIN_PROJECT;
@@ -211,7 +214,7 @@ async function finishedRun(sid: string, opts: RunOpts = {}): Promise<Task> {
   await createSessionRecord(sid, task.id, project, WALNUT_HOME);
   await linkSession(task.id, sid);
   await updateTaskRaw(task.id, { phase: 'NEED_ACTION', unread: false }, { leaveHeld: true });
-  await updateSessionRecordConditionally(sid, { process_status: 'idle' }, () => true, { setLastActiveAt: new Date(opts.lastActiveAt ?? AUG10).toISOString() });
+  await updateSessionRecordConditionally(sid, { process_status: opts.live ? 'idle' : 'stopped' }, () => true, { setLastActiveAt: new Date(opts.lastActiveAt ?? AUG10).toISOString() });
   const status = await derived(task.id, sid, opts.facts);
   const phase = opts.phase ?? 'NEED_ACTION';
   await updateTaskRaw(task.id, { phase, user_status: status, ...(phase === 'WAITING' ? { wait_until: new Date(NOW + DAY).toISOString() } : {}) }, { leaveHeld: true });
@@ -247,7 +250,7 @@ describe('the idle sweep completes a finished program run a plugin job runs in W
   });
 
   it('never stops a session of a run it completes: the stop path is not taken, and its idle CLI is the idle reaper\'s', async () => {
-    const run = await finishedRun('run-kept-live');
+    const run = await finishedRun('run-kept-live', { live: true });
     expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
     expect((await getTask(run.id)).phase).toBe('COMPLETE');
     await taskFollowUpsSettled();
@@ -382,9 +385,9 @@ describe('what still holds a finished run open is read from its own source, neve
   });
 
   it('work of its live session that outlives the turn keeps it open, and so does a live session whose work this server cannot see', async () => {
-    const background = await finishedRun('run-background');
+    const background = await finishedRun('run-background', { live: true });
     runnerSees.outliving.set('run-background', ['background']);
-    const unseen = await finishedRun('run-unseen');
+    const unseen = await finishedRun('run-unseen', { live: true });
     runnerSees.unseen.add('run-unseen');
     // A session whose CLI is gone carries no work on, whatever the runner holds of it.
     const reaped = await finishedRun('run-reaped');
@@ -407,6 +410,23 @@ describe('the write is judged again right before it lands', () => {
     await taskFollowUpsSettled();
     expect(stops.calls).toEqual([]);
     expect((await getSessionByClaudeId('run-woke'))?.process_status).toBe('running');
+  });
+
+  it('a routine aimed at the run while the sweep asked the host keeps it open: it moves none of the row\'s clocks, so the holds are read again', async () => {
+    const run = await finishedRun('run-armed-late');
+    daemon.onDescribe = { id: 'run-armed-late', run: async () => { routineJobs = [routineInto(run.id, { schedule: { kind: 'every', everyMs: DAY } })]; } };
+    expect((await importExternalSessions({ now: NOW })).completed).toBe(0);
+    expect(daemon.onDescribe).toBeNull();
+    expect((await getTask(run.id)).phase).toBe('NEED_ACTION');
+  });
+
+  it('a source of the holds that cannot be read completes no program run, and an imported program run is still swept', async () => {
+    const run = await finishedRun('run-facts-unknown');
+    const imported = await finishedRun('run-imported-swept', { project: IMPORTS, marker: [PROGRAM_RUN_TAG, EXTERNAL_SESSION_IMPORT_TAG] });
+    routineJobs = null;
+    expect((await importExternalSessions({ now: NOW })).completed).toBe(1);
+    expect((await getTask(run.id)).phase).toBe('NEED_ACTION');
+    expect((await getTask(imported.id)).phase).toBe('COMPLETE');
   });
 
   it('a row touched between the sweep\'s read and its write is not completed', async () => {

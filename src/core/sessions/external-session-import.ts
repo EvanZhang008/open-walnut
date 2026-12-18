@@ -769,6 +769,21 @@ async function sweepIdleImports(imports: Task[], idleMs: number, now: number, li
   const liveByHost = new Map<string, { asked: Set<string>; activity: Map<string, number> }>();
   for (const [host, ids] of idsByHost) liveByHost.set(host, await describeActivity(host, ids, describePerCall));
 
+  // The holds again, now that the hosts answered (one describe may take a minute): a letter opened or a
+  // trigger armed meanwhile moves none of the row's clocks, so the write's guard would not see it.
+  const heldSince = new Map<string, string>();
+  const runsInBatch = batch.filter((d) => d.kind === 'program-run').map((d) => d.task.id);
+  if (runsInBatch.length > 0) {
+    const { programRunHolds } = await import('./program-run-holds.js');
+    const again = await programRunHolds(runsInBatch);
+    for (const id of runsInBatch) {
+      const held = again?.get(id);
+      if (!again) heldSince.set(id, 'facts-unreadable');
+      else if (!held) heldSince.set(id, 'not-open');
+      else if (held.length > 0) heldSince.set(id, held[0]!);
+    }
+  }
+
   let completed = 0;
   for (const { task, kind, recorded, sessions } of batch) {
     let latest = recorded;
@@ -786,6 +801,8 @@ async function sweepIdleImports(imports: Task[], idleMs: number, now: number, li
     if (!evidence) { if (kind === 'program-run') skip('no-evidence'); continue; }
     if (now - latest < idleMs) { if (kind === 'program-run') skip('active'); continue; }
     if (kind === 'program-run') {
+      const held = heldSince.get(task.id);
+      if (held) { skip(held); continue; }
       // Its sessions again, right before the write: a turn in flight, or any activity recorded since
       // the sweep judged it (its program's message resumed it), keeps the run open.
       const records = await getSessionsForTask(task.id);
