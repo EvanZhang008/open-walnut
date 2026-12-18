@@ -214,6 +214,9 @@ export interface SearchOptions {
   /** The caller no longer wants the answer (the browser dropped the request): a read still waiting
    *  for a search worker leaves its queue, and the search rejects with the signal's reason. */
   signal?: AbortSignal;
+  /** The clock the recency term reads (default Date.now() at the search). A plain number, so it
+   *  crosses to the search worker; a test over fixed dates pins it, or its order moves with the calendar. */
+  now?: number;
 }
 
 export interface BackfillVectorsResult {
@@ -758,6 +761,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       dfThreshold: options.dfThreshold ?? DEFAULT_DF_THRESHOLD,
       kindWeights,
       noteOnlyCoverage,
+      now: searchOptions.now,
     };
   }
   /** Every read on this thread (the synchronous `search`). */
@@ -1072,7 +1076,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
           }
           if (closed) return publish('skipped', keywordOrder('skipped'));
           const allowedKinds = searchOptions.kinds?.length ? new Set(searchOptions.kinds) : null;
-          const now = Date.now();
+          const now = searchOptions.now ?? Date.now();
           const prefixes = searchOptions.refPrefixes;
           for (const row of rows) {
             if (allowedKinds && !allowedKinds.has(row.kind)) continue;

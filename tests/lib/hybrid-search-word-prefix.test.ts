@@ -14,6 +14,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 
+/** The clock every search here reads. The rows carry fixed dates and ranking adds a recency term
+ *  computed from `now`, so an order or score asserted below must not move as the calendar does
+ *  (tests/lib/hybrid-search-fixed-date-now-guard.test.ts). */
+const NOW = Date.parse('2026-12-15T00:00:00Z');
+
 const opened: SearchIndex[] = [];
 afterEach(() => {
   for (const i of opened) { try { i.close(); } catch { /* closed */ } }
@@ -50,9 +55,9 @@ function picnicIndex(extra: (index: SearchIndex) => void = () => {}, pads = 200)
 }
 
 const hitOf = (index: SearchIndex, query: string, ref: string) =>
-  index.search(query, { limit: 40 }).find((h) => h.ref === ref);
+  index.search(query, { now: NOW, limit: 40 }).find((h) => h.ref === ref);
 const rankOf = (index: SearchIndex, query: string, ref: string) =>
-  index.search(query, { limit: 40 }).findIndex((h) => h.ref === ref);
+  index.search(query, { now: NOW, limit: 40 }).findIndex((h) => h.ref === ref);
 
 describe('a shortened common word', () => {
   // First, middle and last position: the reading must not depend on where the word sits.
@@ -79,7 +84,7 @@ describe('a shortened common word', () => {
     const index = picnicIndex((i) => i.upsert({
       kind: 'task', ref: 'exact', title: 'Mar picnic calendar', updatedAt: DAY,
     }));
-    const hits = index.search('mar picnic', { limit: 10 });
+    const hits = index.search('mar picnic', { now: NOW, limit: 10 });
     expect(hits[0]?.ref).toBe('exact');
     const target = hits.find((h) => h.ref === 'target')!;
     expect(target).toBeDefined();

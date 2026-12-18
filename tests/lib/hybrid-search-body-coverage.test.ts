@@ -19,6 +19,11 @@ import {
   W_BODY_COVERAGE,
 } from '../../src/lib/hybrid-search/query.js';
 
+/** The clock every search here reads. The rows carry fixed dates and ranking adds a recency term
+ *  computed from `now`, so an order or score asserted below must not move as the calendar does
+ *  (tests/lib/hybrid-search-fixed-date-now-guard.test.ts). */
+const NOW = Date.parse('2026-12-15T00:00:00Z');
+
 const opened: SearchIndex[] = [];
 afterEach(() => {
   for (const i of opened) { try { i.close(); } catch { /* closed */ } }
@@ -83,11 +88,11 @@ function padCorpusShortOnly(index: SearchIndex): void {
 }
 
 function rank(index: SearchIndex, query: string): string[] {
-  return index.search(query, { limit: 10 }).map((h) => h.ref);
+  return index.search(query, { now: NOW, limit: 10 }).map((h) => h.ref);
 }
 
 function componentFor(index: SearchIndex, query: string, ref: string): number {
-  const hit = index.search(query, { limit: 20 }).find((h) => h.ref === ref);
+  const hit = index.search(query, { now: NOW, limit: 20 }).find((h) => h.ref === ref);
   if (!hit) throw new Error(`${ref} not in results for "${query}"`);
   return hit.components.bodyCoverage;
 }

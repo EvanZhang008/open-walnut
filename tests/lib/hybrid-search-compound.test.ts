@@ -11,6 +11,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 
+/** The clock every search here reads. The rows carry fixed dates and ranking adds a recency term
+ *  computed from `now`, so an order or score asserted below must not move as the calendar does
+ *  (tests/lib/hybrid-search-fixed-date-now-guard.test.ts). */
+const NOW = Date.parse('2026-12-15T00:00:00Z');
+
 const opened: SearchIndex[] = [];
 afterEach(() => {
   for (const i of opened) { try { i.close(); } catch { /* closed */ } }
@@ -33,7 +38,7 @@ function newIndex(): SearchIndex {
 }
 
 function hit(index: SearchIndex, query: string, ref: string) {
-  return index.search(query, { limit: 30 }).find((h) => h.ref === ref);
+  return index.search(query, { now: NOW, limit: 30 }).find((h) => h.ref === ref);
 }
 
 describe('compound spellings', () => {
@@ -86,7 +91,7 @@ describe('compound spellings', () => {
     const index = newIndex();
     index.upsert({ kind: 'task', ref: 'target', title: 'Dock Hub KB sync', updatedAt: 1 });
     index.upsert({ kind: 'task', ref: 'other', title: 'Calendar sync cleanup', updatedAt: 1 });
-    const order = index.search('dockhub sync', { limit: 10 }).map((h) => h.ref);
+    const order = index.search('dockhub sync', { now: NOW, limit: 10 }).map((h) => h.ref);
     expect(order[0]).toBe('target');
   });
 

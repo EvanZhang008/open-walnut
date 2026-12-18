@@ -15,12 +15,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSearchIndex, type ScoredHit, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
+import { RECENCY_HALF_LIFE_DAYS } from '../../src/lib/hybrid-search/query.js';
 import {
   _searchWorkerShrinksForTesting, _searchWorkersStartedForTesting, searchReader, searchWorkerEntry, SearchWorkerError,
 } from '../../src/lib/hybrid-search/search-reader.js';
 import { ReaderClosedError, readOffThread } from '../../src/lib/sqlite-read-worker.js';
 import { setSqliteCallObserver } from '../../src/lib/sqlite.js';
 import { eventually } from '../helpers/wall-clock-cures.js';
+
+/** The clock every search here reads. The rows carry fixed dates and ranking adds a recency term
+ *  computed from `now`, so an order or score asserted below must not move as the calendar does
+ *  (tests/lib/hybrid-search-fixed-date-now-guard.test.ts). */
+const NOW = Date.parse('2026-12-15T00:00:00Z');
 
 const FILLER = 'The crate rides the pallet and the dock crew stacks it before the round. ';
 
@@ -167,28 +173,38 @@ async function loopStatementsOn<T>(file: string, fn: () => Promise<T>): Promise<
 
 describe('a search reads on its worker, and answers what the synchronous search answered', () => {
   it.each(QUERIES)('%s', async (q) => {
-    const sync = index.search(q, { limit: 30 });
-    const { result: async, statements } = await loopStatementsOn(path.join(dir, 'search.sqlite'), () => index.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 }));
+    const sync = index.search(q, { now: NOW, limit: 30 });
+    const { result: async, statements } = await loopStatementsOn(path.join(dir, 'search.sqlite'), () => index.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 }));
     expect(statements).toEqual([]);
     if (process.env.CAPTURE_COVERAGE) console.info(`CAPTURE ${JSON.stringify(q)}: ${JSON.stringify(shape(sync))},`);
     expect(shape(async)).toEqual(shape(sync));
-    // The same code over the same file on another connection: every component but recency is the
-    // same float, not merely a close one; recency (and with it the score) moves with the clock between the two calls.
+    // The same code over the same file on another connection: every component is the same float,
+    // not merely a close one. Recency too: both calls read the same pinned clock (NOW), not each its own.
     const exact = (hits: ScoredHit[]) => hits.map(({ ref, components: { recency: _moves, ...rest } }) => ({ ref, ...rest }));
     expect(exact(async)).toEqual(exact(sync));
+    expect(async.map((h) => h.components.recency)).toEqual(sync.map((h) => h.components.recency));
     async.forEach((h, i) => expect(h.score).toBeCloseTo(sync[i]!.score, 9));
     if (!process.env.CAPTURE_COVERAGE) expect(shape(sync)).toEqual(EXPECTED[q]);
+  });
+
+  it('the worker reads the caller\'s clock: each `now` gives the recency that clock gives', async () => {
+    const about = Date.parse('2026-10-26');
+    for (const now of [NOW, NOW + 365 * 86_400_000]) {
+      const hits = await index.searchSemantic('tunnel server replica redesign', { now, limit: 30, semanticDeadlineMs: 0 });
+      const hit = hits.find((h) => h.ref === 'about');
+      expect(hit?.components.recency).toBe(Math.exp(-(now - about) / (RECENCY_HALF_LIFE_DAYS * 86_400_000)));
+    }
   });
 
   it('kinds and a scope answer the same on the worker, and the hits\' texts come from it too', async () => {
     const file = path.join(dir, 'search.sqlite');
     for (const opts of [{ kinds: ['task'] }, { kinds: ['task'], refPrefixes: ['pad-1'] }, { refPrefixes: [] as string[] }]) {
-      const sync = index.search('crate tunnel replica server', { limit: 30, ...opts });
-      const { result: async, statements } = await loopStatementsOn(file, () => index.searchSemantic('crate tunnel replica server', { limit: 30, semanticDeadlineMs: 0, ...opts }));
+      const sync = index.search('crate tunnel replica server', { now: NOW, limit: 30, ...opts });
+      const { result: async, statements } = await loopStatementsOn(file, () => index.searchSemantic('crate tunnel replica server', { now: NOW, limit: 30, semanticDeadlineMs: 0, ...opts }));
       expect(statements).toEqual([]);
       expect(shape(async)).toEqual(shape(sync));
     }
-    const hits = index.search('tunnel server replica redesign', { limit: 30 });
+    const hits = index.search('tunnel server replica redesign', { now: NOW, limit: 30 });
     const { result: docs, statements } = await loopStatementsOn(file, () => index.getDocs([...hits, { kind: 'task', ref: 'absent' }]));
     expect(statements).toEqual([]);
     expect(docs).toEqual([...hits.map((h) => index.getDoc(h.kind, h.ref)), null]);
@@ -197,7 +213,7 @@ describe('a search reads on its worker, and answers what the synchronous search 
   it('a doc written just before a search is found by it', async () => {
     index.upsert({ kind: 'task', ref: 'fresh', title: 'Quince marmalade jars', updatedAt: Date.now() });
     try {
-      const hits = await index.searchSemantic('quince marmalade', { semanticDeadlineMs: 0 });
+      const hits = await index.searchSemantic('quince marmalade', { now: NOW, semanticDeadlineMs: 0 });
       expect(hits[0]?.ref).toBe('fresh');
     } finally {
       index.remove('task', 'fresh');
@@ -233,8 +249,8 @@ describe('a search worker that cannot read the index', () => {
     try {
       warns.length = 0;
       const { result: outcomes, statements } = await loopStatementsOn(file, async () => [
-        await fresh.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 }).catch((e: unknown) => e),
-        await fresh.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 }).catch((e: unknown) => e),
+        await fresh.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 }).catch((e: unknown) => e),
+        await fresh.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 }).catch((e: unknown) => e),
       ]);
       expect(statements).toEqual([]);
       const [first, second] = outcomes as SearchWorkerError[];
@@ -260,7 +276,7 @@ describe('the search worker of a handle', () => {
     const h = createSearchIndex({ dbPath: path.join(dir, 'search.sqlite'), ...opts() });
     try {
       const started = _searchWorkersStartedForTesting();
-      for (let i = 0; i < 5; i++) await h.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      for (let i = 0; i < 5; i++) await h.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 });
       expect(_searchWorkersStartedForTesting() - started).toBe(1);
     } finally {
       h.close();
@@ -273,7 +289,7 @@ describe('the search worker of a handle', () => {
       const started = _searchWorkersStartedForTesting();
       expect(await h.warmSearchWorker()).toBe(true);
       expect(_searchWorkersStartedForTesting() - started).toBe(1);
-      expect((await h.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 })).length).toBeGreaterThan(0);
+      expect((await h.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 })).length).toBeGreaterThan(0);
       expect(_searchWorkersStartedForTesting() - started).toBe(1);
     } finally {
       h.close();
@@ -295,7 +311,7 @@ describe('the search worker of a handle', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(_searchWorkersStartedForTesting() - started).toBe(1);
       vi.useRealTimers();
-      expect((await h.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 })).length).toBeGreaterThan(0);
+      expect((await h.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 })).length).toBeGreaterThan(0);
     } finally {
       vi.useRealTimers();
       h.close();
@@ -308,7 +324,7 @@ describe('the search worker of a handle', () => {
     warns.length = 0;
     const { result: outcome, statements } = await loopStatementsOn(file, async () => {
       // The search waits on the worker; the handle closes then.
-      const inFlight = h.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      const inFlight = h.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 });
       h.close();
       return inFlight.catch((e: unknown) => e);
     });
@@ -322,11 +338,11 @@ describe('the search worker of a handle', () => {
     const b = createSearchIndex({ dbPath: path.join(dir, 'search.sqlite'), ...opts() });
     try {
       const started = _searchWorkersStartedForTesting();
-      await a.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
-      await b.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      await a.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 });
+      await b.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 });
       expect(_searchWorkersStartedForTesting() - started).toBe(2);
       a.close();
-      const hits = await b.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      const hits = await b.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 });
       expect(hits.length).toBeGreaterThan(0);
       expect(_searchWorkersStartedForTesting() - started).toBe(2);
     } finally {
@@ -340,10 +356,10 @@ describe('the search worker of a handle', () => {
     try {
       const started = _searchWorkersStartedForTesting();
       const shrinks = _searchWorkerShrinksForTesting();
-      const first = await h.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      const first = await h.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 });
       await eventually('the idle worker gives back its cache', () => _searchWorkerShrinksForTesting() - shrinks >= 1);
       expect(_searchWorkerShrinksForTesting() - shrinks).toBe(1);
-      const again = await h.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      const again = await h.searchSemantic(q, { now: NOW, limit: 30, semanticDeadlineMs: 0 });
       expect(shape(again)).toEqual(shape(first));
       expect(_searchWorkersStartedForTesting() - started).toBe(1);
     } finally {
@@ -591,7 +607,7 @@ serveSearchWorker(port, workerData.file, workerData.drop);
     try {
       mem.upsert({ kind: 'task', ref: 'm', title: 'Plum jam', updatedAt: Date.now() });
       const started = _searchWorkersStartedForTesting();
-      expect((await mem.searchSemantic('plum jam', { semanticDeadlineMs: 0 }))[0]?.ref).toBe('m');
+      expect((await mem.searchSemantic('plum jam', { now: NOW, semanticDeadlineMs: 0 }))[0]?.ref).toBe('m');
       expect(await mem.getDocs([{ kind: 'task', ref: 'm' }])).toEqual([mem.getDoc('task', 'm')]);
       expect(_searchWorkersStartedForTesting()).toBe(started);
     } finally {

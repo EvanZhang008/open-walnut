@@ -13,6 +13,11 @@ import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search
 import { SEARCH_V2_KIND_WEIGHTS } from '../../src/core/search/wiring.js';
 import { isLedgerJunk } from '../../src/core/task-junk.js';
 
+/** The clock every search here reads. The rows carry fixed dates and ranking adds a recency term
+ *  computed from `now`, so an order or score asserted below must not move as the calendar does
+ *  (tests/lib/hybrid-search-fixed-date-now-guard.test.ts). */
+const NOW = Date.parse('2026-12-15T00:00:00Z');
+
 const yaml = createRequire(import.meta.url)('js-yaml') as { load(s: string): unknown };
 
 interface Query {
@@ -42,7 +47,7 @@ function fixtureIndex(): SearchIndex {
 afterAll(() => { try { index?.close(); } catch { /* closed */ } });
 
 function failuresOf(q: Query): string[] {
-  const hits = fixtureIndex().search(q.query, { limit: 10 }).map((h) => ({ ref: `${h.kind}:${h.ref}`, coverage: h.components.coverage }));
+  const hits = fixtureIndex().search(q.query, { now: NOW, limit: 10 }).map((h) => ({ ref: `${h.kind}:${h.ref}`, coverage: h.components.coverage }));
   const rank = (ref: string) => { const i = hits.findIndex((h) => h.ref === ref); return i < 0 ? null : i + 1; };
   const out: string[] = [];
   for (const ref of q.must_include ?? []) if (rank(ref) === null) out.push(`must_include missing: ${ref}`);

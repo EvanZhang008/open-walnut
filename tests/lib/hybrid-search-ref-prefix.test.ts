@@ -16,6 +16,11 @@ import path from 'node:path';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { createWriter } from '../../src/lib/hybrid-search/writer.js';
 
+/** The clock every search here reads. The rows carry fixed dates and ranking adds a recency term
+ *  computed from `now`, so an order or score asserted below must not move as the calendar does
+ *  (tests/lib/hybrid-search-fixed-date-now-guard.test.ts). */
+const NOW = Date.parse('2026-12-15T00:00:00Z');
+
 const opened: SearchIndex[] = [];
 const dirs: string[] = [];
 afterEach(() => {
@@ -49,26 +54,26 @@ const refs = (hits: Array<{ ref: string }>) => hits.map((h) => h.ref).sort();
 describe('hybrid search refPrefixes', () => {
   it('keeps only the docs under the prefixes', () => {
     const index = seeded();
-    const all = index.search('compost', { limit: 20 });
+    const all = index.search('compost', { now: NOW, limit: 20 });
     expect(refs(all)).toEqual(['gard_n/th-d/m4', 'garden/th-a/m1', 'garden/th-b/m2', 'orchard/th-c/m3']);
-    const scoped = index.search('compost', { limit: 20, refPrefixes: ['garden/'] });
+    const scoped = index.search('compost', { now: NOW, limit: 20, refPrefixes: ['garden/'] });
     expect(refs(scoped)).toEqual(['garden/th-a/m1', 'garden/th-b/m2']);
   });
 
   it('takes several prefixes, a one-thread prefix among them', () => {
     const index = seeded();
-    expect(refs(index.search('compost', { limit: 20, refPrefixes: ['garden/th-b/', 'orchard/'] }))).toEqual(['garden/th-b/m2', 'orchard/th-c/m3']);
+    expect(refs(index.search('compost', { now: NOW, limit: 20, refPrefixes: ['garden/th-b/', 'orchard/'] }))).toEqual(['garden/th-b/m2', 'orchard/th-c/m3']);
   });
 
   it('reads `_` in a prefix as itself, never as a wildcard', () => {
     const index = seeded();
-    expect(refs(index.search('compost', { limit: 20, refPrefixes: ['gard_n/'] }))).toEqual(['gard_n/th-d/m4']);
+    expect(refs(index.search('compost', { now: NOW, limit: 20, refPrefixes: ['gard_n/'] }))).toEqual(['gard_n/th-d/m4']);
   });
 
   it('an empty scope finds nothing; the semantic entry with no deadline keeps the scope too', async () => {
     const index = seeded();
-    expect(index.search('compost', { limit: 20, refPrefixes: [] })).toEqual([]);
-    expect(refs(await index.searchSemantic('compost', { limit: 20, semanticDeadlineMs: 0, refPrefixes: ['orchard/'] }))).toEqual(['orchard/th-c/m3']);
+    expect(index.search('compost', { now: NOW, limit: 20, refPrefixes: [] })).toEqual([]);
+    expect(refs(await index.searchSemantic('compost', { now: NOW, limit: 20, semanticDeadlineMs: 0, refPrefixes: ['orchard/'] }))).toEqual(['orchard/th-c/m3']);
   });
 
   it('a scope doc below the global keyword fetch is still found', () => {
@@ -84,7 +89,7 @@ describe('hybrid search refPrefixes', () => {
       kind: 'thread', ref: 'garden/th-a/m1', title: 'Garden diary',
       note: `${'Watered the beans and tied the peas to the trellis. '.repeat(40)}The compost can wait.`, updatedAt: at,
     });
-    const scoped = index.search('compost', { limit: 20, kinds: ['thread'], refPrefixes: ['garden/'] });
+    const scoped = index.search('compost', { now: NOW, limit: 20, kinds: ['thread'], refPrefixes: ['garden/'] });
     expect(refs(scoped)).toEqual(['garden/th-a/m1']);
   });
 
@@ -105,9 +110,9 @@ describe('hybrid search refPrefixes', () => {
     const { docId } = index.upsert({ kind: 'thread', ref: 'garden/th-a/m1', title: 'Compost heap', summary: 'Turn the heap before the frost.', updatedAt: at });
     w.writeVectors(docId, [new Int8Array([90, 90, 0, 0])]);
 
-    const everywhere = await index.searchSemantic('quince jelly', { kinds: ['thread'], limit: 20, semanticDeadlineMs: 5000 });
+    const everywhere = await index.searchSemantic('quince jelly', { now: NOW, kinds: ['thread'], limit: 20, semanticDeadlineMs: 5000 });
     expect(everywhere.map((h) => h.ref)).not.toContain('garden/th-a/m1');
-    const scoped = await index.searchSemantic('quince jelly', { kinds: ['thread'], refPrefixes: ['garden/'], limit: 20, semanticDeadlineMs: 5000 });
+    const scoped = await index.searchSemantic('quince jelly', { now: NOW, kinds: ['thread'], refPrefixes: ['garden/'], limit: 20, semanticDeadlineMs: 5000 });
     expect(refs(scoped)).toEqual(['garden/th-a/m1']);
     expect(scoped[0].semantic).toBe('ok');
     expect(scoped[0].components.cosine).toBeCloseTo(Math.SQRT1_2, 2);
@@ -123,7 +128,7 @@ describe('hybrid search refPrefixes', () => {
     w.writeVectors(docId, [new Int8Array([90, 90, 0, 0])]);
     const other = index.upsert({ kind: 'thread', ref: 'orchard/th-b/m2', title: 'Apple prunings', updatedAt: Date.now() });
     w.writeVectors(other.docId, [new Int8Array([127, 0, 0, 0])]);
-    const scoped = await index.searchSemantic('quince jelly', { kinds: ['thread'], refPrefixes: ['garden/'], limit: 20, semanticDeadlineMs: 5000 });
+    const scoped = await index.searchSemantic('quince jelly', { now: NOW, kinds: ['thread'], refPrefixes: ['garden/'], limit: 20, semanticDeadlineMs: 5000 });
     expect(refs(scoped)).toEqual(['garden/th-a/m1']);
   });
 });

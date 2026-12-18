@@ -12,6 +12,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSearchIndex, type KindConfig, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 
+/** The clock every search here reads. The rows carry fixed dates and ranking adds a recency term
+ *  computed from `now`, so an order or score asserted below must not move as the calendar does
+ *  (tests/lib/hybrid-search-fixed-date-now-guard.test.ts). */
+const NOW = Date.parse('2026-12-15T00:00:00Z');
+
 const opened: SearchIndex[] = [];
 afterEach(() => {
   for (const i of opened) { try { i.close(); } catch { /* closed */ } }
@@ -54,7 +59,7 @@ function seeded(kinds: Record<string, KindConfig>): SearchIndex {
 
 const QUERY = 'tunnel server replica redesign';
 const coverage = (index: SearchIndex, ref: string) => {
-  const hit = index.search(QUERY, { limit: 30 }).find((h) => h.ref === ref);
+  const hit = index.search(QUERY, { now: NOW, limit: 30 }).find((h) => h.ref === ref);
   if (!hit) throw new Error(`${ref} not found`);
   return hit.components.coverage;
 };
@@ -96,7 +101,7 @@ describe('noteOnlyCoverage', () => {
     const on = seeded({ task: { weight: 1, noteOnlyCoverage: 0.5 }, session: { weight: 1 } });
     on.upsert({ kind: 'task', ref: 'cjk-sum', title: 'Plain name', summary: '\u81ea\u52a8\u91cd\u8bd5 for the queue', note: FILLER, updatedAt: Date.parse('2026-10-27') });
     on.upsert({ kind: 'task', ref: 'cjk-note', title: 'Other name', summary: 'Nothing here.', note: `${FILLER}\u81ea\u52a8\u91cd\u8bd5 for the queue`, updatedAt: Date.parse('2026-10-27') });
-    const cov = (q: string, ref: string) => on.search(q, { limit: 40 }).find((h) => h.ref === ref)?.components.coverage ?? -1;
+    const cov = (q: string, ref: string) => on.search(q, { now: NOW, limit: 40 }).find((h) => h.ref === ref)?.components.coverage ?? -1;
     expect(cov('\u81ea\u52a8\u91cd\u8bd5', 'cjk-sum')).toBeCloseTo(1, 5);
     expect(cov('\u81ea\u52a8\u91cd\u8bd5', 'cjk-note')).toBeCloseTo(0.5, 5);
     on.upsert({ kind: 'task', ref: 'split-sum', title: 'Plain name', summary: 'The Dock Hub sync broke.', note: FILLER, updatedAt: Date.parse('2026-10-27') });
