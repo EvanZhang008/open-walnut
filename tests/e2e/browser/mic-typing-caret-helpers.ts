@@ -1,6 +1,7 @@
 /**
  * A take that ends without words leaves the box being typed in its caret, in a real engine. Shared
- * by mic-typing-caret.spec.ts (Chromium) and mic-typing-caret.webkit.spec.ts (the Mac app's engine).
+ * by mic-typing-caret.spec.ts (Chromium) and the two files of the Mac app's engine,
+ * mic-typing-caret-refused.webkit.spec.ts and mic-typing-caret.webkit.spec.ts.
  *
  * 2026-12-18, WebKit: with the caret in the composer, a press on the mic that was refused left the
  * composer focused and dead. Keys still reached it and nothing typed entered it until it was
@@ -15,20 +16,29 @@
  * page's selection) is held from the source by tests/web/selection-release.test.ts.
  *
  * The third way needs a microphone the page can hear as silent, so it runs where the engine has a
- * recorder of its own (Chromium, and WebKit on a Mac): Playwright's Linux WebKit records through a
- * stand-in (webkit-recorder.ts) whose take is not listened to and always goes to the engine. The
- * other four run in every engine.
+ * recorder of its own (Chromium): Playwright's Linux WebKit records through a stand-in
+ * (webkit-recorder.ts) whose take is not listened to and always goes to the engine. The other
+ * four run in every engine.
+ *
+ * Two groups, because of what a recording needs. The takes that end before a stream is open (the
+ * first two ways, the refusal while typing, the five presses) need no AudioContext: passed or
+ * failed, each ends on the count of AudioContexts made on its page, which is none
+ * (no-audio-context.ts), and their WebKit file pins a plain user agent, so it may run on a
+ * person's Mac. The takes that record (the other three ways) need the synthetic microphone's
+ * AudioContext, which in WebKit takes the voice-test agent and opens a Mac's audio output: their
+ * WebKit file is for Linux only.
  *
  * Which engine these catch the defect in: WebKit. On the code before the fix (45d380e7e4, run on
  * Linux 2026-12-18) every scenario here passed in Chromium, which keeps a text box's caret apart
  * from the page's selection, and in WebKit the four ways that ran and the five presses failed. So
- * the Chromium file guards against a regression there, and the WebKit file is the one that is red
- * on the defect.
+ * the Chromium file guards against a regression there, and the WebKit files are the ones that
+ * are red on the defect.
  */
 import { expect, test, type Page } from '@playwright/test'
 import type { SyntheticMicOptions } from './fake-mic'
 import type { Dictation, EngineLane } from './stt-failure-helpers'
 import { micAskedCount, openPressComposer, stopTake } from './mic-press-first-frame-helpers'
+import { expectNoAudioContext } from './no-audio-context'
 
 const BEFORE = 'typed before '
 const AFTER = 'typed after'
@@ -75,9 +85,14 @@ type Way = {
 
 const press = async (_page: Page, d: Dictation): Promise<void> => { await d.mic.click() }
 
-const WAYS: Way[] = [
+/** The microphone never opens: no stream, so no recorder, no meter and no AudioContext. */
+const REFUSED: Way[] = [
   { name: 'a refused microphone', mic: { refuse: 'NotAllowedError' }, take: press },
   { name: 'a microphone that fails to start', mic: { refuse: 'NotReadableError' }, take: press },
+]
+
+/** The microphone opens and the take is recorded: the synthetic microphone and the meter each make an AudioContext. */
+const RECORDED: Way[] = [
   { name: 'a take with no sound in it', mic: { gain: 0 }, heardAsSilent: true, take: recordAndStop },
   {
     name: 'a transcription that comes back empty',
@@ -98,18 +113,40 @@ const WAYS: Way[] = [
   },
 ]
 
-export function registerMicTypingCaretScenarios(): void {
-  for (const way of WAYS) {
+/** One scenario for each way. */
+function registerWays(ways: Way[]): void {
+  for (const way of ways) {
     test(`${way.name}, with the caret in the composer: what is typed after it enters the box`, async ({ page }) => {
       test.setTimeout(90_000)
       const d = await openPressComposer(page, way.mic)
-      test.skip(!!way.heardAsSilent && await recorderIsStandIn(page), 'the recorder here is a stand-in and its take is not listened to: this way runs where the engine records (Chromium, WebKit on a Mac)')
+      test.skip(!!way.heardAsSilent && await recorderIsStandIn(page), 'the recorder here is a stand-in and its take is not listened to: this way runs where the engine records (Chromium)')
       await way.engine?.(page, d.lane)
       await typeBefore(page, d)
       await way.take(page, d)
       await expectTypingGoesOn(page, d)
     })
   }
+}
+
+/** The takes that record and still end without words: no sound, an empty transcription, a failed one. */
+export function registerRecordedTakeScenarios(): void {
+  registerWays(RECORDED)
+}
+
+/**
+ * The takes that end before a stream is open: a refused microphone, one that fails to start, a
+ * refusal that arrives while words are typed, five refusals in a row. Passed or failed, each ends
+ * on the count of AudioContexts made on its page: none.
+ */
+export function registerRefusedTakeScenarios(): void {
+  test.describe('a microphone that never opens', () => {
+    test.afterEach(async ({ page }, info) => { await expectNoAudioContext(page, info.title) })
+    refusedTakeScenarios()
+  })
+}
+
+function refusedTakeScenarios(): void {
+  registerWays(REFUSED)
 
   // The order the browser fuzz found it in (seed 1219): the press first, then the box and the
   // words at once, and the refusal arrives while the words are being typed. The microphone refuses

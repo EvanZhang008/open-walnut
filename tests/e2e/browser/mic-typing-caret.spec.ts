@@ -4,9 +4,10 @@
  *
  * A guard against a regression only: on the code before the fix every scenario passed in
  * Chromium, which keeps a text box's caret apart from the page's selection. The engine the words
- * were lost in is WebKit, and its file (mic-typing-caret.webkit.spec.ts) is the one that fails on
- * that code.
+ * were lost in is WebKit, and its files (mic-typing-caret-refused.webkit.spec.ts and
+ * mic-typing-caret.webkit.spec.ts) are the ones that fail on that code.
  */
-import { registerMicTypingCaretScenarios } from './mic-typing-caret-helpers'
+import { registerRecordedTakeScenarios, registerRefusedTakeScenarios } from './mic-typing-caret-helpers'
 
-registerMicTypingCaretScenarios()
+registerRefusedTakeScenarios()
+registerRecordedTakeScenarios()

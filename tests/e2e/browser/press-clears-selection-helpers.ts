@@ -16,6 +16,10 @@
  *   the same passage set by script while the composer keeps the focus: the same;
  *   words picked in the notes editor, then a press on blank space outside it: they go in the
  *   press's frame, and are not left in the colour of a selection without the focus;
+ *   the same words, then a press on a button outside the editor: the same. This is the press the
+ *   engine does nothing about by itself (it takes the focus out of the editor and leaves the
+ *   selection as it is), so it is the one that shows the page's own clear: on blank space that
+ *   can be selected the engine collapses the selection whatever the page does;
  *   words picked in the notes editor, then a press on a format key (it keeps the focus in the
  *   editor): they stay selected through the press, and the key formats them.
  *
@@ -23,8 +27,13 @@
  * the engine's default, in the task after the first frame (what that frame draws), and after the
  * release. Every scenario prints its readings before it judges them, so a run on other code says
  * what that code does.
+ *
+ * Nothing here touches sound, and every scenario, passed or failed, ends on the count of
+ * AudioContexts made on its page, which is none (no-audio-context.ts): the WebKit file may run on
+ * a person's Mac.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expectNoAudioContext } from './no-audio-context'
 import { dragPhrase } from './selection-helpers'
 import { PHRASE, SESSION_ID, centreRow, openSession, stubSttStatus } from './voice-selection-helpers'
 
@@ -219,6 +228,13 @@ async function openNote(page: Page, title: string, repeat: number): Promise<Loca
 const EDITOR = '.notes-editor-pane .notes-editor .tiptap'
 
 export function registerPressClearsSelectionScenarios(): void {
+  test.describe('a press and the selection', () => {
+    test.afterEach(async ({ page }, info) => { await expectNoAudioContext(page, info.title) })
+    pressClearsSelectionScenarios()
+  })
+}
+
+function pressClearsSelectionScenarios(): void {
   test('a passage picked in a reply after the composer was typed in, then a press on blank space: gone in the press\'s frame', async ({ page }) => {
     test.setTimeout(120_000)
     const { panel, textarea, history } = await openReply(page)
@@ -286,6 +302,30 @@ export function registerPressClearsSelectionScenarios(): void {
     say('words picked in the notes editor, a press outside it', `${spot.what}, user-select ${spot.userSelect}`, press, after)
 
     expect(press.before.text, 'the words were selected when the press came').toBe(NOTE_WORDS)
+    expect(press.frame!.text, 'the frame after the press draws no selection: the words are not left in the colour of a selection without the focus').toBe('')
+    expect(after.text).toBe('')
+  })
+
+  test('words picked in the notes editor, then a press on a button outside it: gone in the press\'s frame', async ({ page }) => {
+    test.setTimeout(120_000)
+    await openNote(page, test.info().title, test.info().repeatEachIndex)
+    await dragPhrase(page, EDITOR, NOTE_WORDS)
+    const picked = await readNow(page)
+    expect(picked.text).toBe(NOTE_WORDS)
+
+    // A plain button of the notes list. A press on it takes the focus out of the editor (to the
+    // button, or to nothing in an engine that gives a pressed button no focus) and no listener of
+    // its own touches the selection. Let go away from it: the press is no click, no folder is made.
+    const button = page.locator('.notes-tree-actions').getByRole('button', { name: 'New folder' })
+    const box = (await button.boundingBox())!
+    const away = await blankSpot(page, '.notes-editor-pane')
+    const press = await pressAt(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+    await page.mouse.move(away.x, away.y)
+    const after = await release(page)
+    say('words picked in the notes editor, a press on a button outside it', 'the New folder button of the notes list', press, after)
+
+    expect(press.before.text, 'the words were selected when the press came').toBe(NOTE_WORDS)
+    expect(press.frame!.focus, 'the press took the focus out of the editor').not.toBe(picked.focus)
     expect(press.frame!.text, 'the frame after the press draws no selection: the words are not left in the colour of a selection without the focus').toBe('')
     expect(after.text).toBe('')
   })
