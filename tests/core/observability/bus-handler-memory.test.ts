@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { _setFootprintReaderForTesting } from '../../../src/core/observability/footprint.js'
 import {
-  BOOT_RAMP_S, MEASURED_EVENTS, _resetHandlerGrowthForTesting, burstHandlerRows, handlerStep, measuredWork, recentHandlerGrowth,
+  BOOT_RAMP_S, MEASURED_EVENTS, WAKE_RAMP_MS, _resetHandlerGrowthForTesting, burstHandlerRows, handlerStep, measuredWork, recentHandlerGrowth,
 } from '../../../src/core/observability/bus-handler-memory.js'
 import { log } from '../../../src/logging/index.js'
 import { EventBus } from '../../../src/core/event-bus.js'
@@ -200,6 +200,35 @@ describe('memory grown while a bus handler ran', () => {
       release()
       await new Promise((r) => setTimeout(r, 0))
       expect(recentHandlerGrowth().find((r) => !r.boot)?.growMb).toBe(381)
+      expect(warn.mock.calls.filter((c) => c[0] === 'memory grew while a bus handler ran')).toHaveLength(1)
+    } finally { warn.mockRestore() }
+  })
+
+  // 2026-12-18 02:38Z, the Mac: 34 s after a 6-minute sleep, session-request-watch read +702 MB in
+  // 5,026 ms with no host wait, inside a burst that had risen 3,464 to 5,567 MB in the 14 s before it.
+  it('a handler that starts inside the wake ramp is marked wake and logs no line of its own; the same growth after it does', async () => {
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => undefined)
+    try {
+      const wokeAt = clock - 34_000
+      _resetHandlerGrowthForTesting(() => clock, undefined, () => wokeAt)
+      const bus = new EventBus()
+      let release!: () => void
+      bus.subscribe('session-hooks', () => new Promise<void>((resolve) => { release = resolve }), { global: true })
+      bus.emit('task:phase-changed', { taskId: 't1' }, ['*'])
+      footprintMb += 702
+      clock += 5_026
+      release()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(recentHandlerGrowth().map((r) => [r.growMb, r.wake])).toEqual([[702, true]])
+      expect(burstHandlerRows()).toEqual(['session-hooks<task:phase-changed +702MB 5026ms wake'])
+      expect(warn.mock.calls.filter((c) => c[0] === 'memory grew while a bus handler ran')).toHaveLength(0)
+      // Past the ramp, the same growth is the handler's: a row without the mark, and its line.
+      clock = wokeAt + WAKE_RAMP_MS + 1
+      bus.emit('task:phase-changed', { taskId: 't1' }, ['*'])
+      footprintMb += 702
+      release()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(recentHandlerGrowth().find((r) => !r.wake)?.growMb).toBe(702)
       expect(warn.mock.calls.filter((c) => c[0] === 'memory grew while a bus handler ran')).toHaveLength(1)
     } finally { warn.mockRestore() }
   })
