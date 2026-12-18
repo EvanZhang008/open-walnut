@@ -32,7 +32,8 @@ const projectsApi = vi.hoisted(() => ({ fetchProjects: vi.fn<() => Promise<unkno
 vi.mock('@/api/projects', () => projectsApi)
 
 const { useProjectRegistry, renameProjectLocal, refreshProjectRegistry, resetProjectRegistryForTests } = await import('@/hooks/useProjectRegistry')
-const { TYPING_QUIET_MS, resetTypingForTests, typed, typingNow } = await import('@/utils/typing-now')
+const { TYPING_HOLD_MAX_MS, TYPING_QUIET_MS, resetTypingForTests, typed, typingNow } = await import('@/utils/typing-now')
+const { ApiError } = await import('@/api/client')
 
 const counts = { todo: 1, active: 0, done: 0 }
 const row = (name: string, metadata: Record<string, unknown> = {}) => ({ name, source: 'local', favorite: false, counts, metadata })
@@ -124,6 +125,32 @@ describe('a server answer of the project registry waits for his typing', () => {
     await wait(TYPING_QUIET_MS + 1)
     expect(shown()).toBe(after)
   })
+
+  // The hold has a bound, as the task list's has (review r4 S4): a list is never older than it.
+  it('he never stops: the answer shows at the burst\'s bound, once, and the next one waits again', async () => {
+    await firstLoad('Marina')
+    const before = shown()
+    typed()
+    await push('Jetty', 'Marina')
+    const step = TYPING_QUIET_MS / 2
+    for (let i = 0; i < Math.ceil(TYPING_HOLD_MAX_MS / step); i++) { typed(); await wait(step) }
+    expect(typingNow()).toBe(true)
+    expect(shown(), 'held for the whole burst so far').toBe(before)
+    // The key that makes the burst as old as its bound; the bound is told after the frame that
+    // follows (no frame here: a quarter of a second at most).
+    typed()
+    expect(shown(), 'not in the turn of that key').toBe(before)
+    await wait(251)
+    const atBound = shown()
+    expect(atBound).toEqual(['Jetty', 'Marina'])
+    // The burst goes on: the next answer waits again, for the pause this time.
+    typed()
+    await push('Jetty', 'Marina', 'Quay')
+    expect(typingNow()).toBe(true)
+    expect(shown()).toBe(atBound)
+    await wait(TYPING_QUIET_MS + 1)
+    expect(shown()).toEqual(['Jetty', 'Marina', 'Quay'])
+  })
 })
 
 describe('what is never held', () => {
@@ -159,6 +186,62 @@ describe('what is never held', () => {
   it('a read the page asked for by name shows as it comes', async () => {
     await firstLoad('Marina')
     typed()
+    projectsApi.fetchProjects.mockResolvedValue(answer('Jetty', 'Marina'))
+    refreshProjectRegistry()
+    await wait(0)
+    expect(typingNow()).toBe(true)
+    expect(shown()).toEqual(['Jetty', 'Marina'])
+  })
+})
+
+// Review r4 S1. "The next answer is the page's own" was kept until an answer came. When the
+// page's own read failed for good no answer came, and the next one the server brought on its own,
+// minutes later, went through his typing: Home and its list drew between two keys. The fault the
+// task list's own re-read had in review r3 (useTasks.ts, rereadOwn).
+describe('the pass of the page\'s own read lasts only as long as that read', () => {
+  it('the page\'s own read fails for good: the next answer the server brings on its own waits for his typing', async () => {
+    await firstLoad('Marina')
+    const before = shown()
+    // A 4xx is not tried again: the read gives up at once.
+    projectsApi.fetchProjects.mockRejectedValueOnce(new ApiError(404, 'Not Found'))
+    refreshProjectRegistry()
+    await wait(0)
+    expect(projectsApi.fetchProjects).toHaveBeenCalledTimes(2)
+    expect(shown()).toBe(before)
+    // Two minutes later he types, and the server says a project was made.
+    await wait(120_000)
+    typed()
+    await push('Jetty', 'Marina')
+    expect(projectsApi.fetchProjects).toHaveBeenCalledTimes(3)
+    expect(shown(), 'the server\'s own answer, not the page\'s: it waits').toBe(before)
+    await wait(TYPING_QUIET_MS + 1)
+    expect(shown()).toEqual(['Jetty', 'Marina'])
+  })
+
+  it('the same after a refused write of the page\'s own whose read back fails', async () => {
+    await firstLoad('Marina')
+    const settle = renameProjectLocal('Marina', 'Quay')
+    projectsApi.fetchProjects.mockRejectedValueOnce(new ApiError(404, 'Not Found'))
+    settle(false)
+    await wait(0)
+    const before = shown()
+    expect(before, 'the refused rename is taken back').toEqual(['Marina'])
+    await wait(120_000)
+    typed()
+    await push('Jetty', 'Marina')
+    expect(shown()).toBe(before)
+    await wait(TYPING_QUIET_MS + 1)
+    expect(shown()).toEqual(['Jetty', 'Marina'])
+  })
+
+  // A read a newer one took the place of is not a failed read: the newer one brings the answer.
+  it('an own read that a newer own read takes the place of: the newer one\'s answer still shows as it comes', async () => {
+    await firstLoad('Marina')
+    typed()
+    // The first try times out, and the read waits two seconds to try again.
+    projectsApi.fetchProjects.mockRejectedValueOnce(new DOMException('pool saturated', 'TimeoutError'))
+    refreshProjectRegistry()
+    await wait(0)
     projectsApi.fetchProjects.mockResolvedValue(answer('Jetty', 'Marina'))
     refreshProjectRegistry()
     await wait(0)

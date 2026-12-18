@@ -154,7 +154,13 @@ let loadSeq = 0;
 /** Cancels the wait of a load that a newer `fresh` load has superseded. */
 let loadAbort: AbortController | null = null;
 let debounce: ReturnType<typeof setTimeout> | null = null;
-/** The next server answer is one a write of the page's own asked for: it shows at once (landAnswer). */
+/**
+ * The next server answer is one a write of the page's own asked for: it shows at once
+ * (landAnswer). It lasts only as long as a read that can bring that answer: the answer takes it,
+ * and so does the newest read failing for good (runLoad). Left set after a failed read, it let the
+ * next answer the server brought on its own through his typing, minutes later (review r4 S1, the
+ * fault the task list's `rereadOwn` had in review r3).
+ */
 let ownAnswerDue = false;
 /** Drops the wait of a server answer held for his typing; null when none waits. */
 let dropHeldAnswer: (() => void) | null = null;
@@ -310,6 +316,10 @@ function runLoad(): Promise<void> {
       // Logged by fetchWithRetry (an abort is not a failure). Non-critical:
       // callers fall back to task-derived names, and the next mount or WS
       // reconnect asks again.
+      // The newest read gave up, so no answer to the page's own write is on its way any more: the
+      // next one the server brings is the server's, and waits for his typing like any other. A
+      // read a newer one took the place of (aborted here) leaves it: the newer one brings it.
+      if (loadSeq === seq) ownAnswerDue = false;
     } finally {
       // Only the NEWEST load owns the slot — a fresh load has already replaced
       // it by the time a superseded one settles.
