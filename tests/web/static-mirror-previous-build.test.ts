@@ -17,7 +17,10 @@
  *  - an answer that is not the file (that 404, a file the disk would not open) is
  *    one no cache may keep: the reload that follows it reaches the server again,
  *  - a root's read error is the answer even where a kept build holds a copy of the
- *    file, and its one failure line says the status that went out.
+ *    file, and its one failure line says the status that went out,
+ *  - the page itself: one the build's folder cannot read comes from the newest kept
+ *    build with that file's own headers, and one no root can read is an error, never a
+ *    request left without an answer.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
@@ -260,5 +263,62 @@ describe('serving a previous build after a deploy', () => {
     expect(again.status).toBe(200);
     expect(again.etag).toBe(served.etag);
     expect(again.cache).toBe('public, max-age=31536000, immutable');
+  });
+
+  // The page itself (a deep link, any address that is not a file): server.ts sends index.html
+  // from the build's folder, then from the newest kept build.
+  describe('the page', () => {
+    /** Opens of the named index.html files fail as a disk out of file handles fails them, after send wrote their headers. */
+    const unreadable = (which: (file: string) => boolean) => {
+      const open = fs.createReadStream;
+      return vi.spyOn(fs, 'createReadStream').mockImplementation(((target: fs.PathLike, options?: unknown) => {
+        if (path.basename(String(target)) !== 'index.html' || !which(String(target))) return open(target, options as never);
+        const stream = new Readable({ read() {} });
+        process.nextTick(() => stream.destroy(Object.assign(new Error(`EMFILE: too many open files, open '${String(target)}'`), { code: 'EMFILE', syscall: 'open' })));
+        return stream as unknown as fs.ReadStream;
+      }) as typeof fs.createReadStream);
+    };
+
+    it('that no root can read is answered with an error, never left without an answer', async () => {
+      const spy = unreadable(() => true);
+      try {
+        // Far past any answer of a server on this machine: none by then is a request left hanging.
+        const res = await fetch(`http://localhost:${port}/sessions?id=whatever`, { signal: AbortSignal.timeout(5_000) }).catch((error: unknown) => error);
+        expect(res instanceof Response, `the request was left without an answer: ${String(res)}`).toBe(true);
+        const answer = res as Response;
+        expect(answer.status).toBe(500);
+        expect.soft(answer.headers.get('cache-control'), 'an error a cache may keep').toBe('no-store');
+        expect.soft(answer.headers.get('last-modified'), "index.html's Last-Modified rode on the error").toBeNull();
+        expect.soft(answer.headers.get('content-type') ?? '', "the error's body went out as the page's type").toContain('application/json');
+        await answer.text();
+      } finally {
+        spy.mockRestore();
+      }
+      // And the page is itself again.
+      const again = await get('/sessions?id=whatever');
+      expect(again.status).toBe(200);
+      expect(again.type).toContain('text/html');
+      expect(again.body).toContain('index-NEWBUILD.js');
+    });
+
+    it("that the newest kept build answers in the primary's place carries that file's own date", async () => {
+      // The kept builds' copies, set apart from the primary's by their date.
+      const copies = fs.readdirSync(mirrorDir, { recursive: true }).map(String).filter((f) => path.basename(f) === 'index.html').map((f) => path.join(mirrorDir, f));
+      expect(copies.length, 'no kept build holds a page').toBeGreaterThanOrEqual(1);
+      const then = new Date('2001-02-03T04:05:06Z');
+      for (const copy of copies) fs.utimesSync(copy, then, then);
+      const primary = path.join(staticDir, 'index.html');
+      const spy = unreadable((file) => file === primary);
+      try {
+        const res = await fetch(`http://localhost:${port}/sessions?id=whatever`, { signal: AbortSignal.timeout(5_000) });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type') ?? '').toContain('text/html');
+        expect(res.headers.get('cache-control')).toBe('no-cache');
+        expect(res.headers.get('last-modified'), "the primary's date on the kept build's page").toBe(then.toUTCString());
+        expect(await res.text()).toContain('<script type="module"');
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });

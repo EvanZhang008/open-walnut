@@ -33,7 +33,7 @@ import { isFolderGoneReason } from '../core/sessions/folder-gone-words.js'
 import { isStaticAssetPath } from './static-asset-path.js'
 import { refreshStaticMirror, bundleIdInHtml, mirrorHoldsBuild } from './static-mirror.js'
 import { staticFailureLog } from './static-failure-log.js'
-import { neverCached, staticRoot } from './static-root.js'
+import { forgetFile, neverCached, staticRoot } from './static-root.js'
 import { createStaticRootWatch } from './static-root-watch.js'
 import { resolveStaticDir } from './static-dir.js'
 import { notFoundHandler, errorHandler } from './middleware/error-handler.js'
@@ -4112,8 +4112,19 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       res.sendFile('index.html', { root: staticDir, ...shell }, (err) => {
         if (!err) return
         const mirrorIndexRoot = mirrorRoots[0]
-        if (mirrorIndexRoot) { res.sendFile('index.html', { root: mirrorIndexRoot, ...shell }, () => { /* nothing left to try */ }); return }
-        next(err)
+        if (!mirrorIndexRoot) { neverCached(res); next(err); return }
+        // What send wrote for the page it could not read is not the kept build's page.
+        forgetFile(res)
+        res.sendFile('index.html', { root: mirrorIndexRoot, ...shell }, (again) => {
+          if (!again) return
+          // Nothing left to try. With a callback Express answers nothing itself, so a page no root
+          // could read was a request with no answer at all: it is the error handler's now, as
+          // Express passes it on by itself (a client that went away has no answer to get).
+          const gone = (again as NodeJS.ErrnoException).code === 'ECONNABORTED' || (again as NodeJS.ErrnoException).syscall === 'write'
+          if (gone) return
+          neverCached(res)
+          next(again)
+        })
       })
     })
   }
