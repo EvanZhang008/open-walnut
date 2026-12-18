@@ -175,14 +175,15 @@ export function threadQuestionBlock(open: readonly ListedThread[], langName?: st
   const remind = reminderPart(shown.slice(full.length).map((t, i) => ({ state: t.state, text: listed[full.length + i], ...(t.reminder?.acked ? { acked: true } : {}) })), opts.omitted ?? 0);
   const lines = listed.slice(0, full.length);
   if (kept) return { block: keptBlock(lines, refs, words, !!opts.org, opts.his ?? [], remind, opts.spoken ?? []) + asked + refused + split, refs };
-  const newLine = `A subject you now follow that no thread covers: FOR_USER_THREAD_NEW: <working | waiting> | <title> | <one line on where it stands> (at most ${THREAD_NEW_MAX}).`;
+  // threads_explicit_open: a thread is opened by thread_create alone, never by this answer (QA 2026-12-18 N2).
+  const newLine = explicitOpenNow() ? '' : `A subject you now follow that no thread covers: FOR_USER_THREAD_NEW: <working | waiting> | <title> | <one line on where it stands> (at most ${THREAD_NEW_MAX}).`;
   const rule = 'What needs the user\'s decision stays on FOR_USER_ASK, never a thread line.';
   // Its ask lives on a thread only with threads_one_card on (org/one-card.ts, thread-report-ask.ts).
   const askLine = oneCardNow() ? ' With a FOR_USER_ASK, the thread it is about: FOR_USER_ASK_THREAD: <ref>.' : '';
   const head = (lines.length ? `\nThis task's open threads (one per subject the user follows here): ${lines.join('; ')}.` : '') + (remind ? `\n${remind}` : '');
   const block = head
-    ? `${head}\nOne line per thread: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <one line on where it stands>${words}. ${CARD_KEEPS_LINE} ${newLine} ${rule}${askLine}`
-    : `\n${newLine.replace(/\.$/, '')}${words}. ${rule}`;
+    ? `${head}\nOne line per thread: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <one line on where it stands>${words}. ${[CARD_KEEPS_LINE, newLine, rule].filter(Boolean).join(' ')}${askLine}`
+    : newLine ? `\n${newLine.replace(/\.$/, '')}${words}. ${rule}` : '';
   return { block: block + asked + refused + split, refs };
 }
 
@@ -191,10 +192,11 @@ const shownTitle = (title: string): string => { const t = title.replace(/\s+/g, 
 /** The block with threads_kept_by_walnut on: the line is what his card says, so it says how to write it. */
 function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadRef>, words: string, org: boolean, his: readonly HisWords[], remind = '', spoken: readonly SpokenThread[] = []): string {
   const refs = [...byRef.values()];
-  const newLine = `A subject you now follow that none of these threads covers (one subject is one thread: a subject one covers is its line): FOR_USER_THREAD_NEW: <working | waiting> | <title> | <one line on where it stands> (at most ${THREAD_NEW_MAX}).`;
+  // threads_explicit_open: no new subject is opened from this answer (thread_create alone).
+  const newLine = explicitOpenNow() ? '' : `A subject you now follow that none of these threads covers (one subject is one thread: a subject one covers is its line): FOR_USER_THREAD_NEW: <working | waiting> | <title> | <one line on where it stands> (at most ${THREAD_NEW_MAX}).`;
   // A node opens no thread from this question, so it needs no list of what its reply already keeps.
   const said = org ? '' : spokenPart(spoken, shownTitle);
-  if (!listed.length && !remind) return org ? '' : `\n${said ? `${said}\n` : ''}${newLine.replace(/\.$/, '')}${words}. What needs the user's decision stays on FOR_USER_ASK, never a thread line.`;
+  if (!listed.length && !remind) return org || !newLine ? '' : `\n${said ? `${said}\n` : ''}${newLine.replace(/\.$/, '')}${words}. What needs the user's decision stays on FOR_USER_ASK, never a thread line.`;
   const parts = [
     ...(listed.length ? [`This task's open threads (one per subject the user follows here): ${listed.join('; ')}.`] : []),
     ...(said ? [said] : []),
@@ -213,7 +215,7 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
     const quoted = his.slice(0, HIS_SHOWN_MAX).map((w) => `${where(w.threadId)}: "${oneLine(w.text, HIS_TEXT_MAX)}"`);
     parts.push(`${quoted.length ? `His messages since, newest first: ${quoted.join('; ')}. ` : ''}Of the threads he wrote elsewhere since, the ones whose answer he reacted to in those words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure: not seen): one line, refs only, FOR_USER_THREAD_SEEN: <ref>, <ref>. Leave the line out when none. Walnut marks that answer known, and closes a done one.`);
   }
-  if (!org) parts.push(newLine);
+  if (!org && newLine) parts.push(newLine);
   parts.push(org
     ? 'What needs his decision is a thread_update into needs (with user_kind), never a thread line.'
     : `What needs the user's decision stays on FOR_USER_ASK, never a thread line.${oneCardNow() ? ' With a FOR_USER_ASK, the thread it is about: FOR_USER_ASK_THREAD: <ref>.' : ''}`);
@@ -383,7 +385,8 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
   // One matter, one card (threads_card_check): a new subject the thread check's model reads as an
   // open card's matter still opens as given (a wrong "same" must cost him nothing); the node is told
   // which card it read, and merges them itself.
-  const sorted = report.threads_new?.length ? await (await import('../org/thread-one-matter-check.js')).sortByMatter(taskId, await newSubjectsOnly(taskId, report.threads_new)) : null;
+  // threads_explicit_open: an answer's new subject opens nothing, whatever it says (a brake: thread_create alone opens one).
+  const sorted = report.threads_new?.length && !explicitOpenNow() ? await (await import('../org/thread-one-matter-check.js')).sortByMatter(taskId, await newSubjectsOnly(taskId, report.threads_new)) : null;
   const opened = sorted?.fresh ?? [];
   const named = new Set((report.threads ?? []).map((l) => l.id));
   const lines = [...(report.threads ?? []), ...(sorted?.own ?? []).filter((o) => !named.has(o.id)).map((o) => ({ id: o.id, title: o.item.title, state: o.item.state, ...(o.item.progress ? { progress: o.item.progress } : {}) }))];

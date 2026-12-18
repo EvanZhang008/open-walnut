@@ -11,6 +11,10 @@ import { AGENT_FILES_TAG_RULE, AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE, ONE_MATTE
 import { withAgentFiles } from '../../../src/core/sessions/session-context.js'
 import { heldIdentity, heldStateOf, threadsHeldDelta, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { MIGRATION_NOTES, MIGRATION_NOTE_MAX_BYTES } from '../../../src/core/sessions/migration-notes.js'
+import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
+import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.js'
+import { threadQuestionOf } from '../../../src/core/sessions/status-thread-question.js'
+import type { SessionHintState } from '../../../src/core/types.js'
 import { setReply, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const SID = 'sess-a'
@@ -154,5 +158,41 @@ describe('the open-thread list', () => {
     const now = heldStateOf('task-1', [...threads, byHim], [], Date.parse(at(12)), false, (t) => !!t.chatOnly)
     expect(threadsHeldDelta(now, toldKey, at(10), true)).toContain('+ th-eeee02 "Leaves": Rake them into the heap.')
     expect(threadsHeldDelta(now, toldKey, at(10), false)).not.toContain('Rake them')
+  })
+})
+
+describe('the whole list, again on a change', () => {
+  type Rec = { claudeSessionId: string; hintState?: SessionHintState }
+  const ME = 'task:node-1'
+  const t = (n: number, over: Partial<OrgThread> = {}) => ({ id: `th-${String(n).padStart(12, '0')}`, title: `Bed ${n}`, state: 'answered', messages: [], createdAt: at(1), updatedAt: at(n), latest: `Bed ${n} is dug.`, opener: { text: 'x', at: at(1), from: 'node', by: ME }, ...over } as unknown as OrgThread)
+  const send = (rec: Rec, threads: OrgThread[]) => {
+    const plan = planHints({ hints: effectiveHints(null).filter((h) => h.kind === 'threads-held'), target: { sessionId: rec.claudeSessionId, role: 'lead' }, record: rec as never, config: null, threadsHeld: heldStateOf('node-1', threads, [], Date.parse(at(30))) })
+    rec.hintState = advanceHintState(rec.hintState, rec as never, plan.told, { now: Date.parse(at(30)) })
+    return plan.carried[0]?.text ?? null
+  }
+  it('a change through someone else sends the whole list with each one line, so the next 10 count from a whole one', () => {
+    on(true)
+    const rec: Rec = { claudeSessionId: 's-explicit-held' }
+    expect(send(rec, [t(1)])).toMatch(/^Your 1 open threads/)
+    send(rec, [t(1)])
+    const byOther = t(2, { opener: { text: 'y', at: at(2), from: 'task', by: 'task:other' } })
+    const text = send(rec, [t(1), byOther])!
+    expect(text).toMatch(/^Your 2 open threads/)
+    expect(text).toContain('"Bed 2": Bed 2 is dug.')
+    on(false)
+    const old: Rec = { claudeSessionId: 's-old-held' }
+    send(old, [t(1)]); send(old, [t(1)])
+    expect(send(old, [t(1), byOther])).toMatch(/^Your open threads changed through someone else/)
+  })
+})
+
+describe('the status question opens no thread', () => {
+  it('asks for no new subject with the switch on, and does with it off', () => {
+    const mem = { carded: new Set<string>(), dropped: new Set<string>(), last: new Map<string, number>() }
+    const file = { taskId: 't', threads: [] } as unknown as ThreadsFile
+    on(true)
+    expect(threadQuestionOf(file, {}, mem).block).not.toContain('FOR_USER_THREAD_NEW')
+    on(false)
+    expect(threadQuestionOf(file, {}, mem).block).toContain('FOR_USER_THREAD_NEW')
   })
 })

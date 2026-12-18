@@ -33,6 +33,7 @@ import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
 import { heldIdentity, threadsHeldDelta, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
+import { explicitOpenNow } from '../org/thread-agent-files-switch.js';
 import { WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
 import { orgHandOnHint } from '../org/core-instructions.js';
@@ -239,7 +240,7 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'threads-held',
     label: 'Threads you hold',
-    description: 'Main, the leads and a task with Threads on: the ids and titles of their open threads (and those of tasks below shown on them; with threads_explicit_open each with its one-line summary), grouped by what each waits on, with counts, at session start, after a compaction and every 10 messages; when they changed through someone else, only what changed. Never on two messages in a row for a change, never with no open thread.',
+    description: 'Main, the leads and a task with Threads on: the ids and titles of their open threads (and those of tasks below shown on them; with threads_explicit_open each with its one-line summary), grouped by what each waits on, with counts, at session start, after a compaction and every 10 messages; when they changed through someone else, only what changed (with threads_explicit_open the whole list again, each thread with its one line, and a thread with none named for the node to write). Never on two messages in a row for a change, never with no open thread.',
     allowed: SCHEDULED,
     // 2026-11-29, the user, paraphrased: the node must know which threads it holds, after a compaction and every so many turns, like a todo list.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns', 'on_change'], every_turns: 10, placement: 'after' },
@@ -247,7 +248,9 @@ const BUILT_IN: readonly HintSpec[] = [
     // A change alone sends only what changed; any other reason the whole list.
     render: (i, reasons) => {
       if (!i.threadsHeld) return null;
-      const delta = reasons?.size === 1 && reasons.has('on_change') ? threadsHeldDelta(i.threadsHeld, i.toldHash, i.toldAt) : null;
+      // threads_explicit_open: a change sends the whole list too, with each one line, as every send counts
+      // the next 10 messages from it (hint-schedule.ts): a change note alone put the whole list off (QA 2026-12-18 N1).
+      const delta = reasons?.size === 1 && reasons.has('on_change') && !explicitOpenNow() ? threadsHeldDelta(i.threadsHeld, i.toldHash, i.toldAt) : null;
       const text = delta ?? threadsHeldText(i.threadsHeld);
       return text ? { text } : null;
     },
