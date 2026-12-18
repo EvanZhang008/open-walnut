@@ -19,11 +19,16 @@
  * running the very command the MCP mount runs with `--version` and the env a
  * session-side run has: the file unpacks and prunes as it would for the first
  * session, then exits. Isolated servers (tests, ephemeral, a smoke boot) skip it.
+ *
+ * The child is told where the server's own tree is (RUNTIME_DONOR_ENV): the same build, so every
+ * file of the new tree is a clone of the server's and none is written (2026-12-18: the trees beside
+ * it are older builds', and the files this build changed, about 16 MB at each of 25 starts a day,
+ * were written again).
  */
 import { spawn } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { isComplete, runtimeRootsFor, RUNTIME_PLACE_ENV } from '../../binary/runtime-tree.js'
+import { isComplete, runtimeRootsFor, RUNTIME_DONOR_ENV, RUNTIME_PLACE_ENV } from '../../binary/runtime-tree.js'
 import { singleFile, type SingleFile } from '../../lib/single-file.js'
 import { withUtilityQosClamp } from '../../lib/background-qos.js'
 import { walnutMcpProfile } from './profiles.js'
@@ -84,6 +89,8 @@ export async function warmSessionRuntime(deps: WarmDeps): Promise<WarmResult> {
   const env = { ...sessionRuntimeEnv(deps.env ?? process.env), ...cmd.env }
   const root = runtimeRootsFor(env, id)[0]!
   if (isComplete(root, id)) return { state: 'ready', root }
+  // This build's tree, which the child takes every file from (runtime-tree.ts donorTrees).
+  if (isComplete(info.root, id)) env[RUNTIME_DONOR_ENV] = info.root
   const started = Date.now()
   // No env here: the clamp request was read and removed at boot (takeQosClampRequest),
   // so only the default reads the server's cached decision.

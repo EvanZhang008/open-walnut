@@ -87,32 +87,49 @@ export function runtimeFileList(paths: Iterable<string>): string[] {
 const DONOR_TREES = 3
 
 /**
+ * A tree a process names for the unpack it starts of the same build in another place (the server's
+ * own tree in its deploy stage, for the session runs' tree in the data home: session-runtime-warm.ts).
+ * Read only, as every donor is.
+ */
+export const RUNTIME_DONOR_ENV = 'WALNUT_RUNTIME_DONOR'
+
+/**
  * The complete trees a new tree at `root` may take unchanged files from (takeUnchanged): the ones
  * beside it, and for a tree under a WALNUT_RUNTIME_DIR that is not a service set's (a deploy's
- * stage dir, new for each deploy; a `walnut demo`'s) the data home's too, read only. Never the
- * temp dir's fallback place: a shared /tmp is no place to take files from. This build's own tree
- * in another place comes first (the same bytes), then the ones last in use. A set's tree looks
- * only beside itself: it reads nothing of the default Walnut's.
+ * stage dir, new for each deploy; a `walnut demo`'s) the data home's too, read only, and the tree
+ * RUNTIME_DONOR_ENV names. Never the temp dir's fallback place: a shared /tmp is no place to take
+ * files from. This build's own tree in another place comes first (the same bytes), then the ones
+ * last in use. A set's tree looks only beside itself and at the tree it is named: it reads nothing
+ * of the default Walnut's.
+ *
+ * Why the named tree (2026-12-18): the session runs' tree in the data home is unpacked at each
+ * server start (session-runtime-warm.ts), and the trees beside it are older builds', so the files
+ * this build changed (about 16 MB of 48) were written again though the server's own tree in its
+ * stage held them byte for byte.
  */
 export function donorTrees(root: string, id: string, env: NodeJS.ProcessEnv = process.env): string[] {
   const parents = new Set([path.dirname(root)])
   try {
     if (!prunesRuntimePlace(env)) parents.add(path.dirname(runtimeRootsFor({ OPEN_WALNUT_HOME: env.OPEN_WALNUT_HOME }, id)[0]!))
   } catch { /* the override does not resolve: beside it only */ }
-  const found: Array<{ dir: string; rank: number }> = []
+  const dirs = new Set<string>()
+  const named = env[RUNTIME_DONOR_ENV]
+  if (named) dirs.add(path.resolve(named))
   for (const parent of parents) {
     let names: string[]
     try { names = fs.readdirSync(parent) } catch { continue }
-    for (const name of names) {
-      const dir = path.join(parent, name)
-      if (dir === root || name.includes('.partial-')) continue
-      try {
-        // Only trees this code unpacked whole: the marker names their own dir and is written last.
-        const marker = path.join(dir, RUNTIME_MARKER)
-        if (fs.readFileSync(marker, 'utf8').trim() !== name) continue
-        found.push({ dir, rank: name === id ? Infinity : fs.statSync(marker).mtimeMs })
-      } catch { /* not a tree */ }
-    }
+    for (const name of names) dirs.add(path.resolve(parent, name))
+  }
+  const found: Array<{ dir: string; rank: number }> = []
+  for (const dir of dirs) {
+    const name = path.basename(dir)
+    if (dir === path.resolve(root) || name.includes('.partial-')) continue
+    try {
+      // Only trees this code unpacked whole: the marker names their own dir and is written last.
+      const marker = path.join(dir, RUNTIME_MARKER)
+      if (fs.readFileSync(marker, 'utf8').trim() !== name) continue
+      found.push({ dir, rank: name === id ? Infinity : fs.statSync(marker).mtimeMs })
+    } catch { /* not a tree */ }
   }
   return found.sort((a, b) => b.rank - a.rank).slice(0, DONOR_TREES).map((f) => f.dir)
 }

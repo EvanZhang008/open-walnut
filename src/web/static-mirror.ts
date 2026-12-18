@@ -275,12 +275,17 @@ async function isUsableGeneration(dir: string): Promise<boolean> {
   }
 }
 
-/** The tree at `from`, copied to `to`: directories, files and symbolic links. */
+/**
+ * The tree at `from`, copied to `to`: directories, files and symbolic links. A file is a clone that
+ * shares the build's blocks where the file system can (APFS, btrfs, xfs), so a new generation writes
+ * no data there (a build's assets are about 55 MB, and the Mac starts a new build 25 times a day);
+ * elsewhere it is an ordinary copy.
+ */
 async function copyTree(from: string, to: string): Promise<void> {
   const tree = await listTree(from)
   await fs.promises.mkdir(to, { recursive: true })
   for (const d of tree.dirs) await fs.promises.mkdir(path.join(to, d), { recursive: true })
-  await inPool(tree.files, (f) => fs.promises.copyFile(path.join(from, f), path.join(to, f)))
+  await inPool(tree.files, (f) => fs.promises.copyFile(path.join(from, f), path.join(to, f), fs.constants.COPYFILE_FICLONE))
   await inPool(tree.links, async (l) => fs.promises.symlink(await fs.promises.readlink(path.join(from, l)), path.join(to, l)))
 }
 

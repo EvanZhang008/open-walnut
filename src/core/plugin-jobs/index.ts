@@ -80,7 +80,7 @@ export function getPluginJobsManager(): PluginJobsManager | null {
   const bundleCacheDir = path.join(WALNUT_HOME, 'cache', 'plugin-jobs')
   const bundler = createJobBundler({
     cacheDir: bundleCacheDir,
-    bundle: async (dir, entry, outfile) => (await import('../integration-loader.js')).bundlePluginForJobs(dir, entry, outfile),
+    bundle: async (dir, entry) => (await import('../integration-loader.js')).bundlePluginJobText(dir, entry),
     now: () => Date.now(),
   })
   manager = createPluginJobsManager({

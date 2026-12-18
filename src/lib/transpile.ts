@@ -90,6 +90,25 @@ interface BunBuildConfig {
  * files written, entry first. Throws on a runtime without Bun.build (Node).
  */
 export async function bundleEsm(req: BundleRequest): Promise<string[]> {
+  const outputs = await buildOutputs(req)
+  if (req.split) return writeSplit(req, outputs)
+  await fs.mkdir(path.dirname(req.outfile), { recursive: true })
+  await fs.writeFile(req.outfile, await outputs[0]!.text())
+  return [req.outfile]
+}
+
+/**
+ * Bundle `entry` into one ES module and answer its text, writing nothing: the caller names
+ * the file by its bytes and writes it only when no file holds them yet (a plugin job,
+ * src/core/plugin-jobs/bundle.ts). Throws as bundleEsm throws.
+ */
+export async function bundleEsmText(req: Omit<BundleRequest, 'outfile' | 'split' | 'onCode'>): Promise<string> {
+  const outputs = await buildOutputs({ ...req, outfile: 'bundle.mjs' })
+  return outputs[0]!.text()
+}
+
+/** The bundler's outputs for `req`, in memory; throws, in esbuild's shape, when the build fails. */
+async function buildOutputs(req: BundleRequest): Promise<BunBuildOutput['outputs']> {
   if (!ON_BUN) throw new Error(`bundling a plugin needs bun's bundler, and this process runs on Node ${process.version}`)
   const stem = path.basename(req.outfile).replace(/\.m?js$/, '')
   const result = await bunGlobal<{ build(config: BunBuildConfig): Promise<BunBuildOutput> }>().build({
@@ -123,10 +142,7 @@ export async function bundleEsm(req: BundleRequest): Promise<string[]> {
     if (lines.length === 0) lines.push(`ERROR: the bundle has ${result.outputs.length} outputs, not ${req.split ? 'one or more' : '1'}`)
     throw new Error(`Build failed with ${lines.length} error${lines.length === 1 ? '' : 's'}:\n${lines.join('\n')}`)
   }
-  if (req.split) return writeSplit(req, result.outputs)
-  await fs.mkdir(path.dirname(req.outfile), { recursive: true })
-  await fs.writeFile(req.outfile, await result.outputs[0]!.text())
-  return [req.outfile]
+  return result.outputs
 }
 
 /** Code outputs written per batch, and the loop's turn between batches. */

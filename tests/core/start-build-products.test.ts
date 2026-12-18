@@ -1,0 +1,163 @@
+/**
+ * A server start writes a build product (a plugin's job bundle, the web assets' mirror, the
+ * companion's kept build, a runtime tree, a plugin's copied module tree) only when its bytes are
+ * new: a product already there is kept, an unchanged file is a clone of the one beside the build
+ * (APFS, btrfs, xfs: no data written), and a product nothing asked for yet waits for its ask.
+ *
+ * Why (2026-12-18): the Mac's server starts about 25 times a day (each land deploys), and its
+ * first minute wrote 95 to 128 MB each time, mostly through no counted helper.
+ *
+ * The first block runs a start's job bundling twice over the same code: the second writes nothing.
+ * The second block is the ratchet: every file that writes a build product at a start is listed
+ * with its writes and why each is new bytes only, a copy there carries a clone flag, and a new
+ * writer of a build-product place fails until it is listed.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { createJobBundler } from '../../src/core/plugin-jobs/bundle.js'
+import { _resetDiskWritesForTesting, diskWritesSkipped, diskWritesTotals } from '../../src/core/observability/disk-writes.js'
+
+const ROOT = path.resolve(__dirname, '../..')
+
+describe('a start bundles a plugin\'s jobs: the bytes it had already are not written again', () => {
+  let dir = ''
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-start-bundles-')); _resetDiskWritesForTesting() })
+  afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }) })
+
+  /** One server start's bundler (a new process: nothing kept in memory), bundling `code`. */
+  const start = (code: () => string) => createJobBundler({
+    cacheDir: path.join(dir, 'cache', 'plugin-jobs'),
+    bundle: async () => ({ code: code() }),
+    now: () => Date.now(),
+  })
+  const src = { id: 'demo-jobs', dir: path.join(dir, 'plugin'), entry: path.join(dir, 'plugin', 'index.ts') }
+  const CODE = 'export const jobs = { worker: async () => 1 }\n'.repeat(2000)
+  const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
+  const writes = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => path.basename(String(c[0])))
+
+  it('the second start over the same code keeps the file the first wrote: no write, the same inode', async () => {
+    const first = await start(() => CODE).bundle(src)
+    expect(first).toMatchObject({ sha256: sha(CODE) })
+    const file = path.join(dir, 'cache', 'plugin-jobs', `${sha(CODE)}.mjs`)
+    expect(fs.readFileSync(file, 'utf8')).toBe(CODE)
+    const before = fs.statSync(file)
+    expect(diskWritesTotals().get('plugin-jobs/<id>.mjs')?.bytes).toBe(Buffer.byteLength(CODE))
+
+    const write = vi.spyOn(fsp, 'writeFile')
+    const again = await start(() => CODE).bundle(src)
+    expect(again).toMatchObject({ sha256: sha(CODE), file })
+    expect(writes(write)).toEqual([])
+    expect(fs.statSync(file).ino).toBe(before.ino)
+    expect(fs.statSync(file).size).toBe(before.size)
+    expect(fs.readdirSync(path.dirname(file))).toEqual([`${sha(CODE)}.mjs`])
+    // The write left out is counted as one, the bytes it held.
+    expect(diskWritesSkipped()).toEqual({ bytes: Buffer.byteLength(CODE), writes: 1 })
+    expect(diskWritesTotals().get('plugin-jobs/<id>.mjs')?.bytes).toBe(Buffer.byteLength(CODE))
+  })
+
+  it('new code is written once, under its own name; a file under the name that is not those bytes is replaced', async () => {
+    await start(() => CODE).bundle(src)
+    const next = `${CODE}// changed\n`
+    const write = vi.spyOn(fsp, 'writeFile')
+    const r = await start(() => next).bundle(src)
+    expect(r).toMatchObject({ sha256: sha(next) })
+    expect(writes(write)).toHaveLength(1)
+    const file = path.join(dir, 'cache', 'plugin-jobs', `${sha(next)}.mjs`)
+    expect(fs.readFileSync(file, 'utf8')).toBe(next)
+    // A torn file under the name (a crash, a cleaner): written again whole.
+    fs.writeFileSync(file, 'torn')
+    await start(() => next).bundle(src)
+    expect(fs.readFileSync(file, 'utf8')).toBe(next)
+    expect(fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('a bundle that fails writes nothing', async () => {
+    const failing = createJobBundler({ cacheDir: path.join(dir, 'cache', 'plugin-jobs'), bundle: async () => ({ error: 'Could not resolve "x"' }), now: () => Date.now() })
+    expect(await failing.bundle(src)).toEqual({ error: 'Could not resolve "x"' })
+    expect(fs.existsSync(path.join(dir, 'cache', 'plugin-jobs'))).toBe(false)
+  })
+})
+
+/**
+ * Every file that writes a build product at a server start: how many raw data writes it has
+ * (writeFile, appendFile, createWriteStream, copyFile, cp, with their Sync forms), and why each
+ * writes only new bytes. A write added to one of them fails until it is listed here with why.
+ */
+const WRITERS: Record<string, { writes: number; why: string }> = {
+  'src/core/plugin-jobs/bundle.ts': {
+    writes: 3,
+    why: 'a job bundle, bundled in memory, is written under its sha256 only when no file there holds those bytes (keepOrWrite; the first block above); placeBundle clones the cache file into the process manager\'s bundle dir, and writes the data only where that clone is not the bundle',
+  },
+  'src/lib/transpile.ts': {
+    writes: 2,
+    why: 'bundleEsmText writes nothing (the job bundler names and writes its file); bundleEsm writes a server-load bundle, whose bytes are new at each build (they carry the build\'s own source, and its stage dir in their path comments)',
+  },
+  'src/core/integration-loader.ts': {
+    writes: 1,
+    why: 'bundlePluginForJobs writes the file its caller names (tests and tools); a start goes through bundlePluginJobText, which writes nothing',
+  },
+  'src/web/static-mirror.ts': {
+    writes: 1,
+    why: 'a generation is copied only when the mirror lacks this build (tests/web/static-mirror-retention.test.ts: a second refresh copies nothing), each file a clone of the build\'s',
+  },
+  'src/core/companion-build/package.ts': {
+    writes: 6,
+    why: 'a kept build is a clone of the walnut file beside the build, made once per build id, with its small facts file; the package is packed only when a send picks it (tests/core/companion-build-package.test.ts: a second keep clones nothing)',
+  },
+  'src/binary/runtime-tree.ts': {
+    writes: 6,
+    why: 'a tree is unpacked once per build and place (a complete tree is reused); each file the tree beside it or the tree its start names holds unchanged is a clone (shareBlocks), and only the others are written, then its three small marker files; a service start names its build in one small file',
+  },
+  'src/core/plugins/plugin-module-snapshot.ts': {
+    writes: 5,
+    why: 'a plugin\'s module tree is copied once per change of its source, each file a clone where the file system can; the rest are its small stamp and package.json',
+  },
+}
+
+/** Files that name a build-product place and hand it to a writer above, writing nothing there themselves. */
+const NAMES_ONLY: Record<string, string> = {
+  'src/core/plugin-jobs/index.ts': 'hands the job bundler its cache dir and placeBundle its bundle dir',
+  'src/core/host-server/index.ts': 'hands the host file source its cache dir (host-file.ts writes a gz only for a download or a build in a clone, never at a start on the Mac: its plain file is gzipped in memory)',
+  'src/web/server.ts': 'names the mirror dir for refreshStaticMirror',
+  'src/core/sessions/session-runtime-warm.ts': 'starts the session runs\' unpack in a child, naming the server\'s own tree as its donor (RUNTIME_DONOR_ENV)',
+}
+
+/** A build-product place or writer, as the source names it. */
+const PLACE = /'cache', '(?:plugin-jobs|web-static|host-server|plugin-bundles|plugin-generations)'|'\.plugin-cache'|\bunpackRuntime\(|\bbundleEsm(?:Text)?\(|\bcopyTree\(|RUNTIME_DONOR_ENV|\bplaceBundle\(/
+const WRITE = /\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|copyFile|copyFileSync|cp|cpSync)\(/g
+const COPY = /\b(?:copyFile|copyFileSync|cp|cpSync)\(([^\n]*)/g
+
+function sourceFiles(dir: string): string[] {
+  const out: string[] = []
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = path.join(dir, e.name)
+    if (e.isDirectory()) out.push(...sourceFiles(rel))
+    else if (e.name.endsWith('.ts') && !e.name.endsWith('.d.ts')) out.push(rel)
+  }
+  return out
+}
+
+describe('the ratchet over the writers of build products at a start', () => {
+  const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+
+  it('every source file that names a build-product place is listed: as a writer, or as naming it only', () => {
+    const found = sourceFiles('src').filter((f) => PLACE.test(read(f))).sort()
+    const listed = [...Object.keys(WRITERS), ...Object.keys(NAMES_ONLY)].sort()
+    expect(found, 'a file now names a build-product place: list it in WRITERS (its writes and why each is new bytes only) or NAMES_ONLY').toEqual(listed)
+  })
+
+  it.each(Object.entries(WRITERS))('%s has the writes it is listed with', (file, { writes }) => {
+    const n = [...read(file).matchAll(WRITE)].length
+    expect(n, `${file} has ${n} raw writes, listed with ${writes}: a new one writes a build product again at a start unless it writes only new bytes; say why here`).toBe(writes)
+  })
+
+  it.each(Object.keys(WRITERS))('every copy in %s is a clone where the file system can make one', (file) => {
+    for (const m of read(file).matchAll(COPY)) {
+      expect(m[1], `${file}: ${m[0]} copies the bytes where a clone shares them (COPYFILE_FICLONE)`).toMatch(/COPYFILE_FICLONE/)
+    }
+  })
+})

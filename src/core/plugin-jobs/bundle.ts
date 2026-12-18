@@ -1,6 +1,6 @@
 /**
  * A plugin's job code as one file: its server module bundled with every package it
- * imports (integration-loader.ts bundlePluginForJobs), so the daemon of any machine
+ * imports (integration-loader.ts bundlePluginJobText), so the daemon of any machine
  * can run it with nothing installed there. Named by its sha256 in
  * `<data dir>/cache/plugin-jobs/`, which is what the daemons' `bundles/` dirs key on.
  *
@@ -9,8 +9,10 @@
  */
 
 import crypto from 'node:crypto'
+import { constants as fsConstants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { noteDiskWrite, noteDiskWriteSkipped } from '../observability/disk-writes.js'
 
 export interface JobBundleSource { id: string; dir: string; entry: string }
 
@@ -18,8 +20,8 @@ export type JobBundle = { sha256: string; data: Buffer; file: string } | { error
 
 export interface JobBundlerDeps {
   cacheDir: string
-  /** Bundle `entry` of the plugin in `dir` into `outfile` (integration-loader.ts bundlePluginForJobs). */
-  bundle(dir: string, entry: string, outfile: string): Promise<{ error?: string }>
+  /** Bundle `entry` of the plugin in `dir`, in memory (integration-loader.ts bundlePluginJobText). */
+  bundle(dir: string, entry: string): Promise<{ code: string } | { error: string }>
   now(): number
 }
 
@@ -44,7 +46,7 @@ export async function placeBundle(file: string, data: Buffer, sha256: string, ca
     let copied = false
     if (cached) {
       try {
-        await fs.copyFile(cached, tmp)
+        await fs.copyFile(cached, tmp, fsConstants.COPYFILE_FICLONE)
         await fs.chmod(tmp, 0o600)
         copied = sha256Of(await fs.readFile(tmp)) === sha256
       } catch { /* written below */ }
@@ -65,19 +67,42 @@ export function createJobBundler(deps: JobBundlerDeps) {
   const recent = new Map<string, { at: number; key: string; result: JobBundle }>()
 
   async function build(src: JobBundleSource): Promise<JobBundle> {
-    await fs.mkdir(deps.cacheDir, { recursive: true, mode: 0o700 })
-    const tmp = path.join(deps.cacheDir, `${src.id}-${crypto.randomUUID()}.tmp.mjs`)
     try {
-      const r = await deps.bundle(src.dir, src.entry, tmp)
-      if (r.error) return { error: r.error }
-      const data = await fs.readFile(tmp)
+      const r = await deps.bundle(src.dir, src.entry)
+      if ('error' in r) return { error: r.error }
+      const data = Buffer.from(r.code)
       const sha256 = sha256Of(data)
       const file = path.join(deps.cacheDir, `${sha256}.mjs`)
-      await fs.rename(tmp, file)
+      await keepOrWrite(file, data)
       void prune(file)
       return { sha256, data, file }
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /**
+   * `data` at `file`, its name its sha256: written only when no file there holds those bytes. A
+   * start bundles every job plugin again, and a plugin whose code did not change gives the very
+   * bytes it gave before (2026-12-18: a 3.5 MB bundle written again at each of 25 starts a day).
+   * The file kept takes the time it was asked for, so the prune keeps it among the newest.
+   */
+  async function keepOrWrite(file: string, data: Buffer): Promise<void> {
+    // Compared byte for byte (a memcmp, not a second hash of 32 MB on the loop); a size that differs reads nothing.
+    const size = (await fs.stat(file).catch(() => null))?.size
+    const have = size === data.length ? await fs.readFile(file).catch(() => null) : null
+    if (have && have.equals(data)) {
+      const t = new Date(deps.now())
+      await fs.utimes(file, t, t).catch(() => undefined)
+      noteDiskWriteSkipped(data.length)
+      return
+    }
+    await fs.mkdir(deps.cacheDir, { recursive: true, mode: 0o700 })
+    const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
+    try {
+      await fs.writeFile(tmp, data)
+      noteDiskWrite(file, data.length)
+      await fs.rename(tmp, file)
     } finally {
       await fs.unlink(tmp).catch(() => undefined)
     }

@@ -182,6 +182,25 @@ describe('runtime tree: files an earlier tree holds unchanged', () => {
     // A tree in the data home: the stage dir is not looked at.
     expect(donorTrees(path.join(homeTrees, '1.0.0-cccccccccccc'), '1.0.0-cccccccccccc', { OPEN_WALNUT_HOME: home })).toEqual([path.join(homeTrees, A), path.join(homeTrees, B)])
   })
+
+  it('a tree in the data home takes every file from the tree its start names (the server\'s own, in its stage): it writes none', () => {
+    // 2026-12-18: the session runs' tree in the data home took only from older builds beside it,
+    // and wrote again the files the build changed, which the server's stage tree held byte for byte.
+    const home = path.join(dir, 'home')
+    const homeTrees = path.join(home, 'local', 'runtime')
+    const stage = path.join(dir, 'stage', 'runtime')
+    unpackRuntime(path.join(homeTrees, A), packArchive(entries, 3), A)
+    unpackRuntime(path.join(stage, B), packArchive(next, 3), B)
+    const env = { OPEN_WALNUT_HOME: home, WALNUT_RUNTIME_DONOR: path.join(stage, B) }
+    expect(donorTrees(path.join(homeTrees, B), B, env)).toEqual([path.join(stage, B), path.join(homeTrees, A)])
+    const nonEmpty = next.filter((e) => e.data.length > 0)
+    expect(unpackRuntime(path.join(homeTrees, B), packArchive(next, 3), B, { donors: donorTrees(path.join(homeTrees, B), B, env), copy }))
+      .toEqual({ files: 5, taken: nonEmpty.length, takenBytes: nonEmpty.reduce((n, e) => n + e.data.length, 0) })
+    expect(tree(path.join(homeTrees, B))).toEqual(expected)
+    // A name that is no whole tree (no marker, or one naming another dir) gives nothing.
+    fs.mkdirSync(path.join(dir, 'not-a-tree'))
+    expect(donorTrees(path.join(homeTrees, B), B, { OPEN_WALNUT_HOME: home, WALNUT_RUNTIME_DONOR: path.join(dir, 'not-a-tree') })).toEqual([path.join(homeTrees, A)])
+  })
 })
 
 describe('runtime tree', () => {

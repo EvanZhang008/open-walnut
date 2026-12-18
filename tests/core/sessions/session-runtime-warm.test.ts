@@ -15,7 +15,7 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { RUNTIME_MARKER, RUNTIME_PLACE_ENV, runtimeRootsFor } from '../../../src/binary/runtime-tree.js'
+import { RUNTIME_DONOR_ENV, RUNTIME_MARKER, RUNTIME_PLACE_ENV, runtimeRootsFor } from '../../../src/binary/runtime-tree.js'
 import { sessionRuntimeEnv, sessionRuntimeRoot, warmSessionRuntime } from '../../../src/core/sessions/session-runtime-warm.js'
 
 const repo = path.resolve(__dirname, '../../..')
@@ -129,6 +129,20 @@ describe('warmSessionRuntime', () => {
     const out = await warmSessionRuntime({ isolated: false, info, mount: bare, execPath: FILE, env, spawnFn: fakeSpawn(calls) })
     expect(out).toMatchObject({ state: 'warmed', root: path.join(setDir, ID) })
     expect(calls[0]!.env.WALNUT_RUNTIME_DIR).toBe(setDir)
+  })
+
+  it('names the server\'s own tree to the child, which takes every file from it; none when that tree is not whole', async () => {
+    const own = path.join(dir, 'stage', 'runtime', ID)
+    fs.mkdirSync(own, { recursive: true })
+    const ownInfo = { root: own, daemonVersion: '1', modules: {}, execId: null } as never
+    const calls: Array<{ cmd: string; args: string[]; env: NodeJS.ProcessEnv }> = []
+    // Not whole yet (no marker): nothing is named.
+    await warmSessionRuntime({ isolated: false, info: ownInfo, mount: mount(), execPath: FILE, env: {}, spawnFn: fakeSpawn(calls, false) })
+    expect(calls[0]!.env[RUNTIME_DONOR_ENV]).toBeUndefined()
+    fs.writeFileSync(path.join(own, RUNTIME_MARKER), `${ID}\n`)
+    const out = await warmSessionRuntime({ isolated: false, info: ownInfo, mount: mount(), execPath: FILE, env: {}, spawnFn: fakeSpawn(calls) })
+    expect(out.state).toBe('warmed')
+    expect(calls[1]!.env[RUNTIME_DONOR_ENV]).toBe(own)
   })
 
   it('starts nothing when the tree is already complete', async () => {

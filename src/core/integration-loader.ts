@@ -27,7 +27,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { preparePluginModule, type PluginModuleFunctions } from './plugins/plugin-module.js';
 import { PluginRestartRequiredError } from './plugins/restart-pending.js';
 import { BUILTIN_HOST_MODULES } from '../integrations/host-modules.js';
-import { bundleEsm } from '../lib/transpile.js';
+import { bundleEsm, bundleEsmText } from '../lib/transpile.js';
 import { parseManifestJobs } from './plugin-jobs/manifest.js';
 import { parseManifestRequires } from './plugins/plugin-requires.js';
 import { parseManifestHubPorts } from './hosts/hub-port-manifest.js';
@@ -897,18 +897,33 @@ function pluginParentResolver(pluginDir: string, rebaseDir: string): (specifier:
  * parent-import rebase as the server's own load. The caller names the output file.
  */
 export async function bundlePluginForJobs(pluginDir: string, entryFile: string, outfile: string): Promise<{ error?: string }> {
+  const r = await bundlePluginJobText(pluginDir, entryFile);
+  if ('error' in r) return r;
+  try {
+    await fsp.mkdir(path.dirname(outfile), { recursive: true });
+    await fsp.writeFile(outfile, r.code);
+    return {};
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * bundlePluginForJobs's file as text, written nowhere: the job bundler names it by its bytes
+ * and writes it only when its cache holds no file of them yet (plugin-jobs/bundle.ts).
+ */
+export async function bundlePluginJobText(pluginDir: string, entryFile: string): Promise<{ code: string } | { error: string }> {
   try {
     const tree = resolvePluginSourceTree(RUNNING_PACKAGE_ROOT);
-    await bundleEsm({
+    const code = await bundleEsmText({
       entry: entryFile,
-      outfile,
       banner: PLUGIN_BUNDLE_BANNER,
       resolveParent: pluginParentResolver(pluginDir, tree.srcIntegrationsDir ?? BUILTIN_DIR),
       selfContained: true,
       // The packages the server load gets from Walnut at run time (express, say).
       fallbackPackageRoot: tree.nodeModulesRoot,
     });
-    return {};
+    return { code };
   } catch (err) {
     return { error: bundleErrorText(err, pluginDir) };
   }
