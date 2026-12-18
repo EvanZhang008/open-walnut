@@ -15,6 +15,15 @@
  * task has run (measured 2026-12-17 on a test host with a stub microphone that held the page 250 ms:
  * 4 of 5 presses read their first frame after the hold).
  *
+ * Why the next frame's callback and not a 0 ms timer set in the first one, which would ask a frame
+ * sooner: nothing orders that timer after the measure's task. On a test host (2026-12-18) WebKit
+ * ran it first on 22 of 35 presses, and with a stub microphone that held the page 250 ms the
+ * first frame read 282 ms (median of 5 presses) against 25 ms this way. A timer that waits for
+ * "drawn" kept the order there and asked a frame sooner. It is not used: it leaves no frame
+ * between the look and the device, and whether the Mac app needs that frame for the look to reach
+ * the screen cannot be measured on a test host. To be read from real use (the click's first frame,
+ * and `askedMs` in the mic's "delivered sound" log line).
+ *
  * The press's user gesture comes along. WebKit hands the gesture of the task that asked for a frame
  * callback on to that callback (ScriptedAnimationController::registerCallback), and to a timer the
  * same way (DOMTimer), until one second after the press (UserGestureIndicator). A getUserMedia call
