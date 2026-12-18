@@ -1,0 +1,199 @@
+/**
+ * A start that loses one of its files asks again and comes up; one that keeps losing it says so,
+ * with Try again (web/src/boot-guard-inline.ts).
+ *
+ * 2026-12-18: a fresh browser opened the console through an SSH tunnel and one request for
+ * `global-styles-*.css` (and one for `SessionTerminal-*.css`) did not come back. Vite's loader
+ * rejected the App with "Unable to preload CSS", and the start ended on the error boundary, while
+ * the same file fetched a moment later was fine.
+ *
+ * Each test loses requests for one file of the build the fixture serves (its hashed name matched by
+ * prefix), then lets them through:
+ *   stylesheet at start    the first two asks for the global stylesheets fail: asked again in place,
+ *                          the console comes up styled, the page never reloads
+ *   script at start        the first ask for the App chunk fails: the page loads again once and comes up
+ *   the page's entry       the first ask for index.html's own module script fails: the same
+ *   stylesheet on demand   after the start, the first two asks for the stylesheet of the file viewer
+ *                          (a file link clicked in a session) fail: the file opens, styled, no reload
+ *   script on demand       after the start, the first ask for its chunk fails: the page loads again
+ *                          (nothing typed), and the file opens on the next click
+ *   never comes            every ask for the global stylesheets fails: after its reloads the page shows
+ *                          "Walnut could not finish loading" and Try again; with the file back, Try
+ *                          again brings the console up
+ */
+import { test, expect, type Browser, type Page, type Route } from '@playwright/test'
+import { openSessionFromTaskSearch } from './home-search-open'
+
+test.use({ viewport: { width: 1280, height: 860 } })
+test.setTimeout(180_000)
+
+const SHELL = '.app-shell .sidebar-link'
+const SHOWN_MS = 60_000
+
+/** A file of the build by its name before the hash: `/assets/<name>-<hash><ext>`. */
+const asset = (name: string, ext: '.css' | '.js'): RegExp => new RegExp(`/assets/${name}-[A-Za-z0-9_-]{8}\\${ext}(\\?.*)?$`)
+
+/** Fails the first `times` requests for the file (Infinity: all of them, until `heal`). */
+async function loseFirst(page: Page, file: RegExp, times: number): Promise<{ asked: () => number; heal: () => void }> {
+  let asked = 0
+  let healed = false
+  await page.route(file, async (route: Route) => {
+    asked++
+    if (!healed && asked <= times) return route.abort('connectionreset')
+    return route.continue()
+  })
+  return { asked: () => asked, heal: () => { healed = true } }
+}
+
+/** How many times the page itself was loaded (a reload is one more). */
+function countPageLoads(page: Page): () => number {
+  let loads = 0
+  page.on('request', (r) => { if (r.resourceType() === 'document' && r.frame() === page.mainFrame()) loads++ })
+  return () => loads
+}
+
+/** The page's own module script (index.html's entry), exactly; skips on the dev server, which has no hashed chunks. */
+async function builtOrSkip(page: Page): Promise<RegExp> {
+  const html = await (await page.request.get('/')).text()
+  const entry = /<script type="module"[^>]*src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1]
+  test.skip(!entry, 'needs the built SPA: the dev server has no hashed chunks')
+  return new RegExp(`${entry!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+}
+
+/** The rule of global.css that gives every scrollbar its 6 px track (styles/global-styles.ts). */
+async function globalStylesApplied(page: Page): Promise<boolean> {
+  return page.evaluate(() => [...document.styleSheets].some((s) => {
+    try { return /global-styles-/.test(s.href ?? '') && s.cssRules.length > 0 } catch { return false }
+  }))
+}
+
+test('a start whose global stylesheet is lost twice asks again in place and comes up styled, with no reload', async ({ page }) => {
+  await builtOrSkip(page)
+  const loads = countPageLoads(page)
+  const lost = await loseFirst(page, asset('global-styles', '.css'), 2)
+  await page.goto('/')
+  await expect(page.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
+  expect(lost.asked()).toBeGreaterThanOrEqual(3)
+  expect(await globalStylesApplied(page)).toBe(true)
+  // The retry took the failed link's place: the global sheets stay after the app's (the cascade's order).
+  const order = await page.evaluate(() => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((l) => l.href))
+  const globalAt = order.findIndex((h) => /global-styles-/.test(h))
+  const appAt = order.findIndex((h) => /\/App-/.test(h))
+  expect(appAt).toBeGreaterThanOrEqual(0)
+  expect(globalAt).toBeGreaterThan(appAt)
+  expect(loads()).toBe(1)
+  await expect(page.getByTestId('boot-failed')).toHaveCount(0)
+})
+
+test('a start whose App chunk is lost once loads the page again and comes up', async ({ page }) => {
+  await builtOrSkip(page)
+  const loads = countPageLoads(page)
+  const lost = await loseFirst(page, asset('App', '.js'), 1)
+  await page.goto('/')
+  await expect(page.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
+  expect(lost.asked()).toBeGreaterThanOrEqual(2)
+  expect(loads()).toBe(2)
+  await expect(page.getByTestId('boot-failed')).toHaveCount(0)
+})
+
+test('a start whose entry script is lost once loads the page again and comes up', async ({ page }) => {
+  const entry = await builtOrSkip(page)
+  const loads = countPageLoads(page)
+  const lost = await loseFirst(page, entry, 1)
+  await page.goto('/')
+  await expect(page.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
+  expect(lost.asked()).toBeGreaterThanOrEqual(2)
+  expect(loads()).toBe(2)
+})
+
+const SESSION_ID = 'pw-vscode-session'
+const TASK_ID = 'pw-task-vscode'
+const sessionPanel = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${SESSION_ID}"]`)
+
+/** Opens the session's `lazy-grammar.go` link: the file viewer is a chunk (and stylesheet) of its own, asked for at the click. */
+async function openTheGoFile(page: Page): Promise<void> {
+  const panel = sessionPanel(page)
+  await openSessionFromTaskSearch(page, SESSION_ID, TASK_ID, panel, { readyMs: SHOWN_MS })
+  await expect(async () => {
+    if (await panel.getByText('LAZY_GRAMMAR_MARKER').isVisible()) return
+    await panel.locator('a.file-link', { hasText: 'lazy-grammar.go' }).first().click({ timeout: 10_000 })
+    await expect(panel.getByText('LAZY_GRAMMAR_MARKER')).toBeVisible({ timeout: 20_000 })
+  }).toPass({ timeout: SHOWN_MS })
+}
+
+/**
+ * The files the console asks for only at that click, none of its start's: found in a page of its
+ * own, so the test follows whatever the build splits off.
+ */
+async function filesOfTheClick(browser: Browser, baseURL: string): Promise<{ css: string[]; js: string[] }> {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 860 } })
+  try {
+    const page = await context.newPage()
+    const asked: string[] = []
+    let on = false
+    page.on('request', (r) => { const m = /\/assets\/([A-Za-z0-9_.-]+)$/.exec(new URL(r.url()).pathname); if (m && on) asked.push(m[1]!) })
+    await page.goto('/')
+    await openSessionFromTaskSearch(page, SESSION_ID, TASK_ID, sessionPanel(page), { readyMs: SHOWN_MS })
+    await page.waitForLoadState('networkidle')
+    on = true
+    await openTheGoFile(page)
+    await page.waitForLoadState('networkidle')
+    const name = (f: string) => f.replace(/-[A-Za-z0-9_-]{8}\.(css|js)$/, '')
+    const out = { css: asked.filter((f) => f.endsWith('.css')).map(name), js: asked.filter((f) => f.endsWith('.js')).map(name) }
+    console.log('files asked for at the click', JSON.stringify(out))
+    return out
+  } finally {
+    await context.close()
+  }
+}
+
+test('a file opened after the start whose stylesheet is lost twice opens styled, with no reload', async ({ page, browser, baseURL }) => {
+  await builtOrSkip(page)
+  const { css } = await filesOfTheClick(browser, baseURL!)
+  expect(css.length, 'opening the file asks for a stylesheet of its own').toBeGreaterThan(0)
+  const name = css[0]!
+  const loads = countPageLoads(page)
+  await page.goto('/')
+  await openSessionFromTaskSearch(page, SESSION_ID, TASK_ID, sessionPanel(page), { readyMs: SHOWN_MS })
+  const lost = await loseFirst(page, asset(name, '.css'), 2)
+  await openTheGoFile(page)
+  await expect.poll(() => page.evaluate((n) => [...document.styleSheets].some((s) => {
+    try { return new RegExp(`/assets/${n}-`).test(s.href ?? '') && s.cssRules.length > 0 } catch { return false }
+  }), name), { timeout: SHOWN_MS, message: `${name}.css applied` }).toBe(true)
+  expect(lost.asked()).toBeGreaterThanOrEqual(3)
+  expect(loads()).toBe(1)
+})
+
+test('a file opened after the start whose chunk is lost once loads the page again, then opens', async ({ page, browser, baseURL }) => {
+  await builtOrSkip(page)
+  const { js } = await filesOfTheClick(browser, baseURL!)
+  expect(js.length, 'opening the file asks for a chunk of its own').toBeGreaterThan(0)
+  const loads = countPageLoads(page)
+  await page.goto('/')
+  await openSessionFromTaskSearch(page, SESSION_ID, TASK_ID, sessionPanel(page), { readyMs: SHOWN_MS })
+  const lost = await loseFirst(page, asset(js[0]!, '.js'), 1)
+  // The stale-build recovery loads the page again (nothing typed); the file opens on the next click.
+  await openTheGoFile(page)
+  expect(lost.asked()).toBeGreaterThanOrEqual(2)
+  expect(loads()).toBe(2)
+})
+
+test('a start that never gets its stylesheet says so with Try again, which brings the console up once the file is back', async ({ page }) => {
+  await builtOrSkip(page)
+  const loads = countPageLoads(page)
+  const lost = await loseFirst(page, asset('global-styles', '.css'), Infinity)
+  await page.goto('/')
+  const failed = page.getByTestId('boot-failed')
+  await expect(failed).toBeVisible({ timeout: 120_000 })
+  await expect(failed).toContainText('Walnut could not finish loading.')
+  await expect(failed).toContainText('Part of the app did not download. Check the connection, then try again.')
+  // The start's three reloads, then the screen: never a loop.
+  expect(loads()).toBe(4)
+  await expect(page.locator(SHELL)).toHaveCount(0)
+  lost.heal()
+  await failed.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.locator(SHELL).first()).toBeVisible({ timeout: SHOWN_MS })
+  expect(await globalStylesApplied(page)).toBe(true)
+  await expect(page.getByTestId('boot-failed')).toHaveCount(0)
+  expect(loads()).toBe(5)
+})

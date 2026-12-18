@@ -14,6 +14,7 @@
 import type { ComponentType } from 'react';
 import { isPopoutPath } from './popout/openPopout';
 import { loadPopoutView, popoutViewOf } from './popout/popout-views';
+import { bootGuard } from './utils/boot-guard';
 import { holdDevLoad } from './utils/dev-load-hold-script';
 import { publishScrollbarMetrics } from './utils/scrollbar-metrics';
 
@@ -61,7 +62,9 @@ export const shellReady: Promise<ComponentType> = (() => {
   // read before it measures the engine's own scrollbar (0 where it overlays), so code blocks
   // reserved 6px and subtracted nothing (2026-11-06 to 11-08, after the stylesheets moved here).
   // Before shellReady resolves, so every first render already has the right padding.
-  return Promise.all([app, styles]).then(([one]) => { publishScrollbarMetrics(); return one; });
+  // A stylesheet whose request was lost is asked again in place while the imports go on
+  // (boot-guard-inline.ts): the first render waits for those retries, so it is never drawn unstyled.
+  return Promise.all([app, styles]).then(([one]) => bootGuard().settled().then(() => { publishScrollbarMetrics(); return one; }));
 })();
 
 /** The plugin loader's module (its web modules' host), asked once. */

@@ -188,6 +188,9 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
   };
 
   const onPreloadError = (e: Event) => {
+    // A stylesheet the start's guard is asking for again (boot-guard-inline.ts): it cancelled the
+    // event, and tells us below (walnut:stylesheet-gone) only if the file never comes.
+    if (e.defaultPrevented) return;
     const payload = (e as Event & { payload?: unknown }).payload;
     log.warn('assets', 'chunk from a previous build failed to load (a deploy replaced it)', {
       error: String((payload as Error | undefined)?.message ?? payload ?? ''),
@@ -196,10 +199,20 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
     attempt();
   };
 
+  const onStylesheetGone = (e: Event) => {
+    log.warn('assets', 'a stylesheet did not load after its retries (a deploy may have replaced it)', {
+      href: String((e as CustomEvent<{ href?: string }>).detail?.href ?? ''),
+      deferred: hasUnsaved(),
+    });
+    attempt();
+  };
+
   target.addEventListener('vite:preloadError', onPreloadError);
+  target.addEventListener('walnut:stylesheet-gone', onStylesheetGone);
   return () => {
     stopRetrying();
     target.removeEventListener('vite:preloadError', onPreloadError);
+    target.removeEventListener('walnut:stylesheet-gone', onStylesheetGone);
   };
 }
 

@@ -10,6 +10,7 @@ import { CANVAS_REUSE_EDITS } from './excalidraw-canvas-reuse';
 import { bundleTrim } from './bundle-trim';
 import { ensureBuildHeap } from './build-heap';
 import { bootPreload } from './boot-preload';
+import { bootGuard } from './boot-guard';
 import { testInputs } from './test-inputs';
 import { keyedSubjects, keyedSubjectsReach } from './css-subject-keys';
 
@@ -32,7 +33,8 @@ export default defineConfig({
   define: { __WALNUT_TEST_HOOKS__: JSON.stringify(testHooks) },
   // bundleTrim: code of bundled packages Walnut never reaches stays out of the build (see the module).
   // bootPreload: index.html asks for the console's chunks at once, not one import after another.
-  plugins: [bundleTrim(), excalidrawEdits([...LIST_WRAP_EDITS, ...CANVAS_REUSE_EDITS]), react(), pdfAssets(), excalidrawAssets(), bootPreload(), ...(testHooks && testInputsRoot ? [testInputs(testInputsRoot)] : []), keyedSubjectsReach(keyedSheets, 'web/src')],
+  // bootGuard: a start that loses a file asks again, then reloads, then says so (src/boot-guard-inline.ts).
+  plugins: [bundleTrim(), excalidrawEdits([...LIST_WRAP_EDITS, ...CANVAS_REUSE_EDITS]), react(), pdfAssets(), excalidrawAssets(), bootPreload(), bootGuard(), ...(testHooks && testInputsRoot ? [testInputs(testInputsRoot)] : []), keyedSubjectsReach(keyedSheets, 'web/src')],
   // keyedSubjects: a rule whose subject is a list (`X :is(.a, .b)`) is written out per argument, so the
   // browser files it under each argument's key instead of trying it on every element (see the module).
   // Only the app's own sheets: a package's CSS is shipped as its authors wrote it.

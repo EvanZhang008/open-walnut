@@ -111,6 +111,20 @@ describe('stale-assets: initStaleAssetRecovery', () => {
     h.teardown();
   });
 
+  it('leaves a stylesheet the start\'s guard is asking for again alone, and reloads once it never comes', () => {
+    // The guard (web/src/boot-guard-inline.ts) cancels Vite's event for a stylesheet it retries in
+    // place, and says walnut:stylesheet-gone only when its retries ran out.
+    const h = harness();
+    const listeners = [...(h.target.listeners.get('vite:preloadError') ?? [])];
+    const cancelled = { type: 'vite:preloadError', payload: new Error('Unable to preload CSS for /assets/x-abcdefgh.css'), defaultPrevented: true, preventDefault() {} };
+    for (const l of listeners) l(cancelled as unknown as Event);
+    expect(h.reloads()).toBe(0);
+    h.target.emit('walnut:stylesheet-gone', undefined);
+    expect(h.reloads()).toBe(1);
+    h.teardown();
+    expect(h.target.count('walnut:stylesheet-gone')).toBe(0);
+  });
+
   it('defers while a message is half-typed, then heals at the next safe moment', () => {
     const h = harness({ unsaved: true });
     h.fire();

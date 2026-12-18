@@ -48,6 +48,7 @@ import { installCodeBlockActions } from './utils/code-block-actions';
 import { installTruncationPeek } from './utils/truncation-peek';
 import { installGlassCapability } from './utils/glass-capability';
 import { hasUnsavedWork, initStaleAssetRecovery, initStaleBuildUpgrade } from './utils/stale-assets';
+import { bootGuard } from './utils/boot-guard';
 import { installDesktopBridge } from './utils/desktop-bridge';
 import { installPluginHostRuntime } from './plugins/runtime';
 import { installAuthFetch } from './api/auth-fetch';
@@ -215,6 +216,8 @@ function MountCommitted(): null {
   useLayoutEffect(() => {
     if (mountCommitted) return;
     mountCommitted = true;
+    // The start is over: a file that fails from now on is the stale-build recovery's (stale-assets.ts).
+    bootGuard().done();
     endPhase('boot:react-mount');
     reportBootLoad(performance.now());
   }, []);
@@ -334,6 +337,12 @@ function bootApp(start: BootStart): void {
   // A first run alone, with no copy to start from, reads its prefs first (FIRST_RUN_WAITS).
   startPhase('boot:app-code');
   const shown = shellReady.then((one) => one, (error: unknown) => {
+    // A file of the app that did not load (a lost request, a file a deploy replaced): the page
+    // loads again, a few times, then says so with Try again (boot-guard-inline.ts). Nothing mounts.
+    if (bootGuard().isLoadError(error)) {
+      bootGuard().failed(error);
+      return new Promise<never>(() => {});
+    }
     console.error('[boot] the app failed to load', { error: String((error as Error)?.stack ?? error) });
     // Thrown at render, so the error boundary shows its recovery (and the stale-asset
     // recovery reloads a page whose chunks went away with a deploy).
