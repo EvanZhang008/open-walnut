@@ -386,6 +386,16 @@ taskV1Router.post('/tasks/:id/not-done', async (req: Request, res: Response, nex
         sendError(res, 409, 'owed_to_user', `"${task.title}" (${task.id}) still holds what a close left for the user: ${openOwed(report)!.items.join('; ')}. Settle them with a note (10+ characters) saying how they were handled.`)
         return
       }
+      // Note lines no one said are his (sessions/owed-note-lines.ts) are settled only by a task above it.
+      const noteHold = openOwed(report)?.fromNote ? openOwed(report)! : undefined
+      if (noteHold && by !== 'human') {
+        const { maySettleNoteHold, noteHoldLead } = await import('../../core/sessions/owed-note-lines.js')
+        if (!by.startsWith('task:') || !(await maySettleNoteHold(task, by.slice(5)).catch(() => false))) {
+          const lead = await noteHoldLead(task).catch(() => undefined)
+          sendError(res, 409, 'not_above', `"${task.title}" (${task.id}) is held by lines of its own note that name the user (${noteHold.items.join('; ')}): only a task above it settles them${lead ? `, such as its lead "${lead.title}" (${lead.id})` : ''}. Tell it whether they are done.`)
+          return
+        }
+      }
       const settled = { at: new Date().toISOString(), by, how: b.how as 'taken' | 'dropped', ...(note ? { note } : {}) }
       // Against the stored row: a new result written meanwhile is not overwritten with the old one.
       // What a close left for the user (sessions/owed-to-user.ts) is settled with it: its Needs you ends.

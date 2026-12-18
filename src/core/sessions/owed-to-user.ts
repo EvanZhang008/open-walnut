@@ -306,7 +306,7 @@ function cut(t: string, max = ASK_MAX): string {
  * next close may force it. A second close by a told closer naming the same items writes nothing.
  * A task completed meanwhile is left alone. Throws when the hold could not be recorded.
  */
-async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid: string, fields?: StructuredReply | null, renew = false, byLead = false): Promise<void> {
+async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid: string, fields?: StructuredReply | null, renew = false, byLead = false, fromNote = false): Promise<void> {
   const by = `task:${closer.taskId}`;
   const closerWriter: Writer = { by, ...(closer.sessionId ? { sessionId: closer.sessionId } : {}) };
   const texts = items.map((i) => i.text);
@@ -350,7 +350,7 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
         not_done: [...new Set([...own, ...texts])],
         ...(mixed ? { not_done_by: 'unknown' as const } : {}),
         owed: ownedBy(withSaid(same ? { ...open!, told, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf }, said),
-          byLead && (!same || open!.toCloser === true)),
+          byLead && (!same || open!.toCloser === true), fromNote),
       },
     };
   }, { source: 'result-report', push: false });
@@ -359,12 +359,12 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
     const { bus, EventNames } = await import('../event-bus.js');
     bus.emit(EventNames.TASK_UPDATED, { task: held }, ['web-ui'], { source: 'result-report' });
   }
-  // Only from the phase it had: a close or a move by someone else meanwhile wins. A lead's hold
-  // keeps the phase: nothing of it is the user's to act on.
-  if (!byLead && phaseRead && phaseRead !== 'NEED_ACTION') {
+  // Only from the phase it had: a close or a move by someone else meanwhile wins. A lead's hold, and
+  // one of note lines nobody said are his, keep the phase: nothing of it is the user's to act on.
+  if (!byLead && !fromNote && phaseRead && phaseRead !== 'NEED_ACTION') {
     await updateTask(task.id, { phase: 'NEED_ACTION' }, { source: 'api', actorSid: callerSid, ifPhase: phaseRead });
   }
-  log.task.info('close held open: the user still has items of it', { taskId: task.id, by, items: items.map((i) => i.source), changed, toCloser: byLead });
+  log.task.info('close held open: the user still has items of it', { taskId: task.id, by, items: items.map((i) => i.source), changed, toCloser: byLead || fromNote, ...(fromNote ? { fromNote } : {}) });
 }
 
 /** The hold with the items it read from the task's conclusion (`said`), set or cleared. */
@@ -373,11 +373,12 @@ function withSaid(owed: TaskOwed, said: readonly string[]): TaskOwed {
   return said.length ? { ...rest, said: [...said] } : rest;
 }
 
-/** The hold with `toCloser` set or cleared (a key never left as undefined in the store). */
-function ownedBy(owed: TaskOwed, toCloser: boolean): TaskOwed {
-  const { toCloser: _was, ...rest } = owed;
-  return toCloser ? { ...rest, toCloser: true } : rest;
+/** The hold with `toCloser` and `fromNote` set or cleared (a key never left as undefined in the store). */
+function ownedBy(owed: TaskOwed, toCloser: boolean, fromNote = false): TaskOwed {
+  const { toCloser: _was, fromNote: _note, ...rest } = owed;
+  return fromNote ? { ...rest, toCloser: true, fromNote: true } : toCloser ? { ...rest, toCloser: true } : rest;
 }
+
 
 /**
  * The gate every close path a session can reach goes through (tests/core/owed-to-user.test.ts lists
@@ -455,27 +456,42 @@ export async function admitSessionClose(
       + `A task is done when what the user wanted has happened, not when his decision was handed on. If it waits on him, keep it open (your own Needs you ask, in ${STATUS_REPORT_CHANNEL}) and carry on once he answered. `
       + 'If that line only describes work, or it is already settled, complete again with a not_done and result that say what is really left. Completing again with the same conclusion holds the task open for him.' };
   }
+  // Lines of its own note nobody said are his: never his Needs you, whoever closes (owed-note-lines.ts).
+  const { noteLinesOnly, noteHoldLead, tellLeadOfNoteHold } = await import('./owed-note-lines.js');
+  const fromNote = await noteLinesOnly(items, held).catch(() => false);
   let failed: string | undefined;
   try {
-    await holdOpen(task, items, closer, callerSid, opts.fields, wroteSinceHold, byLead);
+    await holdOpen(task, items, closer, callerSid, opts.fields, wroteSinceHold, byLead, fromNote);
   } catch (err) {
     failed = err instanceof Error ? err.message : String(err);
     log.task.warn('close held open, but recording it failed', { taskId, error: failed });
   }
+  const lead = fromNote && !byLead && !failed ? await noteHoldLead(task).catch(() => undefined) : undefined;
+  if (fromNote && !byLead && !failed) void tellLeadOfNoteHold(task, items.map((i) => i.text), closer.taskId);
   const forcedEarly = opts.force === true && !told;
   const forcedUnquoted = forcing && !hisWords;
-  const message = `Not closed: the user still has ${items.length} thing(s) of this task to do or decide: ${itemsText(items)}. `
-    + 'A task is done when what the user wanted has happened, not when his decision was handed on: while it waits on his answer it stays open, and his answer (in this task, or relayed by its lead) wakes it to carry on. '
+  const message = (fromNote
+    ? `Not closed: the task's note still names the user in ${items.length} open line(s): ${itemsText(items)}. `
+    : `Not closed: the user still has ${items.length} thing(s) of this task to do or decide: ${itemsText(items)}. `
+      + 'A task is done when what the user wanted has happened, not when his decision was handed on: while it waits on his answer it stays open, and his answer (in this task, or relayed by its lead) wakes it to carry on. ')
     + (failed
       ? `Recording this on the task failed (${cut(failed, 160)}), so it may not show as Partial yet; tell the user. `
+      : fromNote && !byLead
+        ? 'They are lines of the task\'s own note that name the user, and no one said they are his, so they are not on his Needs you: the task reads Partial and keeps its phase, for its lead to settle. '
+          + `Only a task above it settles them${lead ? `: its lead "${lead.title}" (${lead.id}) is told` : ''}. Check each one: if it is done or not his, `
+          + (closer.taskId === task.id ? 'bring the note up to date (task_note_write) and ' : '')
+          + 'say so to its lead; if one really is his (an outward step, spending, credentials, permissions, a delete, a hard-to-reverse step, a fact only he has), '
+          + `put it before him as an ask that names its kind (the task's own ask in ${STATUS_REPORT_CHANNEL}, saying which of his kinds it is, or task_report_set with ask_own), where it is read first. `
       : byLead
         ? 'You lead this task, so they are yours to settle, not on the user\'s Needs you: it now reads Partial and keeps its phase. '
+          + (fromNote ? 'They are lines of its own note that name the user, and no one said they are his. ' : '')
           + 'Settle each one (task_not_done_settle, or close again with force), and pass one on to the user only when it is really theirs (an outward send, spending, credentials, a fact only they have). '
         : 'It now reads Partial and stays in their Needs you (NEED_ACTION) until they are handled; tell the user if you have not. ')
     + (forcedEarly ? 'force settles only items already named to you, as these are now. ' : '')
     + (forcedUnquoted ? 'force needs user_words: the user\'s own message, written since these were named (in this task, its lead\'s thread or your chat), that answers them or says they are no longer wanted, quoted exactly; none of his messages since has those words. A tool without user_words: run `walnut tools call task_complete \'<json>\'`. ' : '')
     + (said?.words.length ? `${userSaidLine(said)} Read his words before you settle anything in his place. ` : '')
-    + (byLead
+    + (fromNote && !byLead ? 'Closing again with the same items writes nothing more.'
+      : byLead
       ? `If they are already done or no longer needed, close it again with force:true and a reason (${REASON_MIN}+ characters) saying so; the reason is kept as how they were settled.`
       : `Once the user answered them (or said they are no longer wanted) and you did what follows, close it again with force:true, a reason (${REASON_MIN}+ characters) and user_words quoting his message; until then end your turn with it open (its own Needs you ask, or WAITING on its lead to relay his answer). An item from your own not_done or result clears when your close no longer says it; others done some other way, ask your lead to settle.`);
   return { ok: false, code: 'owed_to_user', message, items };

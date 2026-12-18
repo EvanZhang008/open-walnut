@@ -62,6 +62,15 @@ is not in needs but asks him in its body.
   `UNDO` (putting back what an agent changed), `DECLINED` (his own latest words on the card turned it down), `MIXED`
   (its own choice bundled with a step of his). `YOURS` is sent back to decide, do and tell him after; `PRESS` to
   decide, then hand him only the press, as a card opening "Only your press is left:" (in Chinese, the same words).
+- **A refused close makes him no Needs you out of note lines** (`sessions/owed-to-user.ts` `noteLinesOnly`; 2026-12-18:
+  a peer's close of a task was held because its note still had a `[TODO] You:` line done a month before, and the hold
+  put it on his Needs you, twice). A hold whose items are all open Progress lines of the task's own note that name
+  him (or such a hold again, a lead's included) answers its closer as a lead's does: Partial, phase kept,
+  `owed.fromNote` (`sessions/owed-note-lines.ts`). What keeps the 2026-11-02 protection is on the server: only a task
+  above it or the person settles it (the not-done settle answers others `409 not_above` naming its lead), and the
+  first open lead above it with a live session is told once. The closer is told to put a line that really is his
+  before him through a door that names its kind. A note line beside an ask already in front of him is held as
+  before. Test: `tests/e2e/owed-close-note-lines.test.ts`.
 - **The words read**: a step that sends words other people read as his must carry them word for word, in the
   language they go out in, with the full link of the thread, ticket or mail they go into (a mail names its address);
   else it is sent back. Code, a code review, a ticket or a release are not words.
