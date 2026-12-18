@@ -35,7 +35,7 @@ import { closeMailComposer, onMailDraftEvent } from './compose/compose-actions';
 import { loadMailDrafts } from './compose/compose-drafts';
 import { loadProviders } from './mail-providers';
 import { bodyQuoteText } from './mail-quote-text';
-import { withHeldFlag, withHeldFlags } from './mail-flag-hold';
+import { flagClock, withHeldFlag, withHeldFlags } from './mail-flag-hold';
 import { asShownByConsole, mailFlipsInFlight, markReadIfAllowed } from './mail-read-flag';
 import { flipCountedBy, forgetFlipCounted, mailCountsClock } from './mail-seen-clock';
 import { noteRecentFolder, readSelectedPref, writeSelectedPref } from './mail-sidebar-prefs';
@@ -865,13 +865,16 @@ function loadMessagePage(selection: MailSelection, mailboxId: string | null, for
     freshPageWanted = false;
     try {
       const askedAt = Date.now();
+      const heldFrom = flagClock();
       const page = await listMailMessages({ ...pageQuery(selection, mailboxId), ...(fresh ? { fresh: true } : {}) });
       // The human may have moved to another mailbox while this was in flight.
       if (!sameSelection(selection)) return;
       // The server is still asking the provider about these folders; the sync line says so until each ends.
       noteUnreadChecking(page.checking, askedAt);
       // A row read before this console's read flag landed carries the flag (`mail-flag-hold.ts`).
-      const rows = withHeldFlags(page.messages ?? [], askedAt);
+      // `confirmedPendingSeen` below reads `page.messages`, the server's own word: a held row would
+      // always agree, and retire the badge's overlay before the server counted the flip.
+      const rows = withHeldFlags(page.messages ?? [], heldFrom);
       // Rows on screen retire the fetch note whatever it said: they are the outcome it was waiting
       // for, and a "fetching" line above a full list is the console describing its own past.
       const key = selectionKey(selection);
@@ -888,7 +891,7 @@ function loadMessagePage(selection: MailSelection, mailboxId: string | null, for
         nextBefore: page.nextBefore ?? null,
         listLoading: false,
         ...(settled ? { folderFetch: held } : {}),
-        ...confirmedPendingSeen(rows),
+        ...confirmedPendingSeen(page.messages ?? []),
       });
       // NOTHING CACHED AND NEVER FETCHED is not an empty folder, it is a folder whose turn in the
       // sweep has not come. On an account with 67 folders that turn is an hour away, so the folder
@@ -943,7 +946,7 @@ export function loadOlderMailMessages(): Promise<void> {
     try {
       // The same query as page 1 plus the cursor, from the one builder: the cursor was issued for
       // that query, so a second page assembled from different parameters continues a different list.
-      const askedAt = Date.now();
+      const askedAt = flagClock();
       const page = await listMailMessages({ ...pageQuery(selection, mailboxId), before });
       if (!sameSelection(selection)) return;
       // Appending is also what keeps a row the server has stopped returning: a message read while the
@@ -1011,7 +1014,7 @@ export function openMailMessage(
   });
   return run(`message:${pairKey(accountId, messageId)}${retry ? ':retry' : ''}`, async () => {
     try {
-      const askedAt = Date.now();
+      const askedAt = flagClock();
       const answer = await readMailMessage(accountId, messageId, { retry });
       if (seq !== store.openSeq) return;
       // An answer read before the flag landed says unread; the console already shows it read.
@@ -1074,7 +1077,7 @@ export function openMailDeepLink(accountId: string, messageId: string, options: 
   return run(`deep-link:${pairKey(accountId, messageId)}:${options.markRead !== false}`, async () => {
     const seq = ++store.openSeq;
     try {
-      const askedAt = Date.now();
+      const askedAt = flagClock();
       const answer = await readMailMessage(accountId, messageId);
       const message = withHeldFlag(answer.message, askedAt);
       // `selectMailbox` clears the open message, so it goes FIRST and the reader is filled after.
@@ -1119,7 +1122,7 @@ export function runMailSearch(query: string): Promise<void> {
   patch({ search: { ...store.state.search, query: trimmed, active: true, loading: true, error: null } });
   return run(`search:${pairKey(accountId ?? '', trimmed)}`, async () => {
     try {
-      const askedAt = Date.now();
+      const askedAt = flagClock();
       const answer = await searchMail({ ...(accountId ? { accountId } : {}), q: trimmed, limit: PAGE_SIZE });
       if (store.state.search.query !== trimmed) return;
       patch({

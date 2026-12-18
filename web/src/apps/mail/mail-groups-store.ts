@@ -33,7 +33,7 @@ import {
   type GroupPageState,
 } from './mail-groups-pages';
 import { failureLine, resetLoadRetries, retryLater, retrySettled } from './mail-load-retry';
-import { withHeldFlags } from './mail-flag-hold';
+import { flagClock, withHeldFlags } from './mail-flag-hold';
 import { PAGE_SIZE, SEEN, onMailStoreReset } from './mail-store';
 
 export const IMPORTANT_ID = 'important';
@@ -75,7 +75,7 @@ interface OverlayEntry {
 const views = new Map<string, GroupsViewState>();
 const pages = new Map<string, GroupPageState>();
 const overlay = new Map<string, OverlayEntry>();
-/** When each view's last `/groups` request STARTED (the overlay retires against this). */
+/** When each view's last `/groups` request STARTED, on the flag clock (the overlay retires against this). */
 const groupsStartedAt = new Map<string, number>();
 const inflight = new Map<string, Promise<void>>();
 const again = new Set<string>();
@@ -172,7 +172,8 @@ const deferredReloads = new Map<string, Set<string>>();
 export function loadGroups(scope: MailGroupsScope, force = false): Promise<void> {
   const key = groupsViewKey(scope);
   return coalesce(`groups:${key}`, async () => {
-    const startedAt = Date.now();
+    // The flag clock, not `Date.now()`: a confirmation in the same millisecond is still ordered.
+    const startedAt = flagClock();
     const startedIn = epoch;
     patchView(scope, { loading: true });
     try {
@@ -343,7 +344,7 @@ function coversPair(viewKey: string, accountId: string, mailboxId: string): bool
 function countedBy(viewKey: string, entry: OverlayEntry): boolean {
   if (entry.settledAt === null) return false;
   const startedAt = groupsStartedAt.get(viewKey);
-  return startedAt !== undefined && startedAt >= entry.settledAt;
+  return startedAt !== undefined && startedAt > entry.settledAt;
 }
 
 /** The sum of the pending optimistic moves for one group (and one sender) in one view. */
@@ -398,7 +399,7 @@ export function adjustUnread(
 /** The server confirmed this mail's flip: the next `/groups` read that starts from now counts it. */
 export function settleUnread(message: { accountId: string; messageId: string }): void {
   const entry = overlay.get(rowId(message));
-  if (entry && entry.settledAt === null) entry.settledAt = Date.now();
+  if (entry && entry.settledAt === null) entry.settledAt = flagClock();
 }
 
 // ── rows held in the grouped pages ──
@@ -557,7 +558,7 @@ export function loadGroupPage(
   return coalesce(retryKey, async () => {
     const startedIn = epoch;
     // Before the read: a row it returns is older than any read flag confirmed after this moment.
-    const askedAt = Date.now();
+    const askedAt = flagClock();
     const held = pageState(key);
     const query = pageQuery(scope, group, sender, unread);
     try {

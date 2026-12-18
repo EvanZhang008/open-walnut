@@ -44,7 +44,7 @@ vi.mock('@/api/mail', async (importOriginal) => ({
   markMailMessageRead: api.markMailMessageRead,
 }));
 
-import { confirmFlag, holdFlag, withHeldFlags } from '../../web/src/apps/mail/mail-flag-hold';
+import { confirmFlag, flagClock, heldFlag, holdFlag, withHeldFlags } from '../../web/src/apps/mail/mail-flag-hold';
 import { groupedNumbers } from '../../web/src/apps/mail/mail-groups-live';
 import { IMPORTANT_ID, groupedRowOf, loadGroupPage, loadGroups, viewState } from '../../web/src/apps/mail/mail-groups-store';
 import { markReadIfAllowed } from '../../web/src/apps/mail/mail-read-flag';
@@ -139,11 +139,11 @@ describe('a list answer read before the write landed', () => {
   it('lets an answer read after the write was confirmed decide, whatever it says', async () => {
     // Confirmed, then another device marks it unread again: the newer answer is the truth.
     holdFlag(mail(false), true);
+    // Sent before the confirmation, in the same millisecond: still older (the flag clock never ties).
+    const before = flagClock();
     confirmFlag(mail(false), true);
-    const before = Date.now() - 1;
     expect(withHeldFlags([mail(false)], before)[0]!.flags).toContain(SEEN);
-    vi.advanceTimersByTime(10);
-    expect(withHeldFlags([mail(false)], Date.now())[0]!.flags).not.toContain(SEEN);
+    expect(withHeldFlags([mail(false)], flagClock())[0]!.flags).not.toContain(SEEN);
     // And the hold is gone with it: an even older answer arriving late no longer gets it either.
     expect(withHeldFlags([mail(false)], before)[0]!.flags).not.toContain(SEEN);
   });
@@ -152,13 +152,26 @@ describe('a list answer read before the write landed', () => {
     holdFlag(mail(false), true);
     holdFlag(mail(false), false);
     confirmFlag(mail(false), true);
-    expect(withHeldFlags([mail(true)], Date.now())[0]!.flags).not.toContain(SEEN);
+    expect(withHeldFlags([mail(true)], flagClock())[0]!.flags).not.toContain(SEEN);
+  });
+
+  it('puts back the read an open is still retrying when a Mark unread is refused', () => {
+    holdFlag(mail(false), true);
+    const undoUnread = holdFlag(mail(false), false);
+    undoUnread();
+    // The retry of the open's read asks this hold; deleting it on the refusal stopped that retry.
+    expect(heldFlag(mail(false))).toBe(true);
+    // A refusal arriving after a newer flip leaves the newer one standing.
+    const undoRead = holdFlag(mail(false), true);
+    holdFlag(mail(false), false);
+    undoRead();
+    expect(heldFlag(mail(false))).toBe(false);
   });
 
   it('leaves other rows and the other account alone, and returns the same array when nothing moves', () => {
     holdFlag(mail(false), true);
     const rows = [mail(false, 'INBOX:31:204'), mail(false, 'INBOX:31:203', OTHER)];
-    expect(withHeldFlags(rows, Date.now())).toBe(rows);
+    expect(withHeldFlags(rows, flagClock())).toBe(rows);
   });
 });
 
@@ -195,19 +208,19 @@ describe('the Important count after the write landed', () => {
 
 // ── the class: every server read of mail rows goes through the hold ──
 
-const MAIL_DIR = join(import.meta.dirname, '../../web/src/apps/mail');
+const WEB_SRC = join(import.meta.dirname, '../../web/src');
 const READERS = /\b(listMailMessages|searchMail|readMailMessage)\(/;
-/** Reads whose rows are never drawn as a message, so no flag of theirs reaches the screen. */
+/** Reads whose rows are never drawn as a message, by file and the function they sit in. */
 const NOT_DRAWN: Record<string, string> = {
-  'mail-actions.ts:loadMessageBodyForQuote': 'reads only the body, to quote it in a reply',
-  'compose/compose-actions.ts:readMailMessage': 'reads only the body, for the composer',
-  'mail-groups-store.ts:groupSampleRows': 'sample rows that seed a filter form, never listed',
+  'apps/mail/mail-actions.ts:loadMessageBodyForQuote': 'reads only the body, to quote it in a reply',
+  'apps/mail/compose/compose-actions.ts:fillReplyAddresses': 'reads only the addresses, for the composer',
+  'apps/mail/mail-groups-store.ts:groupSampleRows': 'sample rows that seed a filter form, never listed',
 };
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) return sources(path);
+    if (statSync(path).isDirectory()) return name === 'api' && dir === WEB_SRC ? [] : sources(path);
     return /\.(ts|tsx)$/.test(name) ? [path] : [];
   });
 }
@@ -216,18 +229,20 @@ describe('every mail row read from the server passes through withHeldFlags', () 
   it('has no reader that installs server rows verbatim', () => {
     const offenders: string[] = [];
     const exempt = new Set<string>();
-    for (const path of sources(MAIL_DIR)) {
-      const rel = path.slice(MAIL_DIR.length + 1);
+    for (const path of sources(WEB_SRC)) {
+      const rel = path.slice(WEB_SRC.length + 1);
       const lines = readFileSync(path, 'utf8').split('\n');
       lines.forEach((line, index) => {
         if (!READERS.test(line) || /^\s*(\*|\/\/|import)/.test(line)) return;
-        const window = lines.slice(Math.max(0, index - 30), index + 1).join('\n');
-        const owner = [...window.matchAll(/function (\w+)\(/g)].pop()?.[1] ?? '';
-        const name = line.match(READERS)![1]!;
-        const key = NOT_DRAWN[`${rel}:${owner}`] ? `${rel}:${owner}` : NOT_DRAWN[`${rel}:${name}`] ? `${rel}:${name}` : '';
-        if (key) { exempt.add(key); return; }
+        const before = lines.slice(Math.max(0, index - 30), index + 1).join('\n');
+        const owner = [...before.matchAll(/function (\w+)\(/g)].pop()?.[1] ?? '';
+        if (NOT_DRAWN[`${rel}:${owner}`]) { exempt.add(`${rel}:${owner}`); return; }
+        // The answer is named, and that very answer's rows are what go through the hold.
+        const named = line.match(/const (\w+) = await \w+\(/)?.[1];
         const after = lines.slice(index, index + 16).join('\n');
-        if (!/withHeldFlags?\(/.test(after)) offenders.push(`${rel}:${index + 1} ${line.trim()}`);
+        if (!named || !new RegExp(`withHeldFlags?\\(\\s*${named}\\.`).test(after)) {
+          offenders.push(`${rel}:${index + 1} ${line.trim()}`);
+        }
       });
     }
     expect(offenders).toEqual([]);

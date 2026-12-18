@@ -343,6 +343,42 @@ describe('a refused flip under the unread filter', () => {
   });
 });
 
+describe('a reload read before the write landed', () => {
+  beforeEach(() => {
+    writeUnreadOnly(ACCOUNT, MAILBOX, true);
+  });
+
+  it('shows the row read but does not count as the server agreeing (pendingSeen stays)', async () => {
+    const rows = [
+      envelope('INBOX:1:30', { sentAt: Date.parse('2026-09-17T12:00:00Z') }),
+      envelope('INBOX:1:20', { sentAt: Date.parse('2026-09-17T11:00:00Z') }),
+    ];
+    seed(rows, { mailbox: 2, account: 2 });
+    let release = () => undefined as void;
+    const held = new Promise<void>((resolve) => { release = () => resolve() });
+    readAnswer = async (messageId, read) => {
+      await held;
+      return json({ ok: true, message: envelope(messageId, { flags: read ? [SEEN] : [] }) });
+    };
+    // The server's unread page from BEFORE the write: the flipped row is still unread there.
+    unreadPage = rows.map((one) => ({ ...one, snippet: 'reloaded' }));
+
+    const flip = setMailMessageRead(rows[1]!, true);
+    selectMailbox(ACCOUNT, MAILBOX);
+    await loadMailMessages(true);
+
+    // The hold keeps the row read on screen...
+    expect(isRead('INBOX:1:20')).toBe(true);
+    // ...but only the server's own row may confirm the flip. Confirmed off the held copy, the
+    // overlay went at once and the badge counted the row again before the server did.
+    expect(getMailSnapshot().pendingSeen).toEqual({ [pairKey(ACCOUNT, 'INBOX:1:20')]: true });
+    expect(mailboxUnread()).toBe(1);
+
+    release();
+    await flip;
+  });
+});
+
 describe('the one place that writes a read flag (C21)', () => {
   /** Every source file of the mail console, by path. */
   function mailSources(): string[] {

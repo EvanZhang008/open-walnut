@@ -29,25 +29,45 @@ interface Hold {
 
 const holds = new Map<string, Hold>();
 
+/**
+ * The order of request starts and write confirmations: a counter, never `Date.now()`, which ties
+ * inside one millisecond (`mail-seen-clock.ts` gave it up for the same reason). A list read sent in
+ * the same millisecond as the confirmation, but before it, must still count as older.
+ */
+let clock = 0;
+
+/** A stamp for "now": take one BEFORE a request goes out, and compare it with `withHeldFlags`. */
+export function flagClock(): number {
+  clock += 1;
+  return clock;
+}
+
 function keyOf(one: { accountId: string; messageId: string }): string {
   return pairKey(one.accountId, one.messageId);
 }
 
-/** The console just flipped this row: hold the flag until an answer newer than the write says otherwise. */
-export function holdFlag(one: { accountId: string; messageId: string }, seen: boolean): void {
-  holds.set(keyOf(one), { seen, confirmedAt: null });
+/**
+ * The console just flipped this row: hold the flag until an answer newer than the write says
+ * otherwise. Returns the undo for a refusal, which puts back the hold this one replaced (an open's
+ * read still being retried when Mark unread was refused), never just nothing.
+ */
+export function holdFlag(one: { accountId: string; messageId: string }, seen: boolean): () => void {
+  const key = keyOf(one);
+  const previous = holds.get(key);
+  const hold: Hold = { seen, confirmedAt: null };
+  holds.set(key, hold);
+  return () => {
+    // A newer flip of the row has replaced this one: it is no longer this refusal's to undo.
+    if (holds.get(key) !== hold) return;
+    if (previous) holds.set(key, previous);
+    else holds.delete(key);
+  };
 }
 
 /** The server wrote the flag: answers that start from now know it. A newer intent is left alone. */
 export function confirmFlag(one: { accountId: string; messageId: string }, seen: boolean): void {
   const hold = holds.get(keyOf(one));
-  if (hold && hold.seen === seen && hold.confirmedAt === null) hold.confirmedAt = Date.now();
-}
-
-/** The flip was refused or rolled back: nothing to hold. A newer intent is left alone. */
-export function dropFlag(one: { accountId: string; messageId: string }, seen: boolean): void {
-  const key = keyOf(one);
-  if (holds.get(key)?.seen === seen) holds.delete(key);
+  if (hold && hold.seen === seen && hold.confirmedAt === null) hold.confirmedAt = flagClock();
 }
 
 /** The flag this console holds for that message, or undefined when it holds none. */
@@ -57,7 +77,7 @@ export function heldFlag(one: { accountId: string; messageId: string }): boolean
 
 /**
  * Server rows as this console shows them. `startedAt` is when the request that read them STARTED
- * (`Date.now()` before the call): a row read before the console's write was confirmed carries the
+ * (`flagClock()` before the call): a row read before the console's write was confirmed carries the
  * console's flag; a row read after it retires the hold. The same array when nothing changed.
  */
 export function withHeldFlags(rows: MailMessageDto[], startedAt: number): MailMessageDto[] {
@@ -67,7 +87,7 @@ export function withHeldFlags(rows: MailMessageDto[], startedAt: number): MailMe
     const key = keyOf(row);
     const hold = holds.get(key);
     if (!hold) continue;
-    if (hold.confirmedAt !== null && startedAt >= hold.confirmedAt) {
+    if (hold.confirmedAt !== null && startedAt > hold.confirmedAt) {
       holds.delete(key);
       continue;
     }

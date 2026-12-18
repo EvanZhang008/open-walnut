@@ -11,7 +11,7 @@
 import { mailFailure, markMailMessageRead, providerIdOf, type MailMessageDto } from '@/api/mail';
 import { log } from '@/utils/log';
 import { providerFor } from './mail-providers';
-import { confirmFlag, dropFlag, heldFlag, holdFlag } from './mail-flag-hold';
+import { confirmFlag, heldFlag, holdFlag } from './mail-flag-hold';
 import { applySeenToGroupedRows, groupedRowOf, replaceGroupedRow } from './mail-groups-store';
 import { forgetFlipCounted, noteFlipCounted } from './mail-seen-clock';
 import {
@@ -99,7 +99,7 @@ export async function markReadIfAllowed(message: MailMessageDto): Promise<void> 
   applySeen(message, true);
   // Held over every list answer older than the write (`mail-flag-hold.ts`): one of those landing
   // during the retry's wait put the row back to unread, and the retry then saw nothing to do.
-  holdFlag(message, true);
+  const unhold = holdFlag(message, true);
   void (async () => {
     try {
       for (let attempt = 0; ; attempt += 1) {
@@ -113,7 +113,7 @@ export async function markReadIfAllowed(message: MailMessageDto): Promise<void> 
           firstSettled();
           if (!transientFailure(failure)) {
             applySeen(message, false);
-            dropFlag(message, true);
+            unhold();
             log.warn('mail', 'read flag refused, rolling the badge back', {
               accountId: message.accountId,
               messageId: message.messageId,
@@ -186,13 +186,13 @@ export async function setOpenMessageRead(read: boolean): Promise<void> {
   if (!message || message.flags.includes(SEEN) === read) return;
 
   applySeen(message, read);
-  holdFlag(message, read);
+  const unhold = holdFlag(message, read);
   return markMailMessageRead(message.accountId, message.messageId, read)
     .then((answer) => { confirmFlag(message, read); replaceMessage(answer.message); })
     .catch((error) => {
       const failure = mailFailure(error);
       applySeen(message, !read);
-      dropFlag(message, read);
+      unhold();
       log.warn('mail', 'read flag refused, rolling the badge back', {
         accountId: message.accountId,
         messageId: message.messageId,
@@ -240,7 +240,7 @@ export function setMailMessageRead(message: MailMessageDto, read: boolean): Prom
     const before = countsOf(row);
     markPending(pair, want);
     applySeen(row, want);
-    holdFlag(row, want);
+    const unhold = holdFlag(row, want);
     try {
       const answer = await markMailMessageRead(row.accountId, row.messageId, want);
       confirmFlag(row, want);
@@ -260,7 +260,7 @@ export function setMailMessageRead(message: MailMessageDto, read: boolean): Prom
     } catch (error) {
       const failure = mailFailure(error);
       applySeen(row, !want, before);
-      dropFlag(row, want);
+      unhold();
       clearPending(pair);
       patch({ flagFailed: { ...store.state.flagFailed, [pair]: flagFailureTitle(want, failure) } });
       // STICKY: a refusal is the one sentence somebody working down a list has to act on, and it used
