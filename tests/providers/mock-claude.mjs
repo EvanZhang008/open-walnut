@@ -315,6 +315,9 @@ let onInterrupt = null;
 // under `cancelled`, one without lists them under `still_queued` and they still run
 // (live probe, CLI 2.1.280).
 const queuedUserLines = [];
+// Hands the lines the first stdin read took beyond its first user message to the stdin listener
+// now (set where that read is; a no-op once they are replayed or where there is none).
+let replayUnreadLines = () => {};
 // A clean turn is "thinking" between its user line and its output. The real CLI
 // queues a user line that lands then and runs it next; this mock used to drop
 // it. Opt-in (MOCK_CLAUDE_QUEUE_MIDTURN=1) so suites written against the old
@@ -326,6 +329,29 @@ let mockCompacting = false;
 // The partial answer a long turn has streamed so far. On an interrupt the real CLI
 // consolidates it into an `assistant` message before its interrupted marker.
 let streamedPartial = null;
+
+/**
+ * Read now what already waits in stdin's pipe (Linux: a second, non-blocking open of it) and hand
+ * it to the stdin listener as a read would. A plain turn calls it before it exits, so a line written
+ * just before is this process's next turn, never a line it left unread. A no-op where it cannot.
+ */
+function drainStdinNow() {
+  if (process.platform !== 'linux' || inputFormat !== 'stream-json') return;
+  try { if (!fs.fstatSync(0).isFIFO()) return; } catch { return; }
+  let fd;
+  try { fd = fs.openSync('/proc/self/fd/0', fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); } catch { return; }
+  try {
+    const buf = Buffer.alloc(64 * 1024);
+    for (;;) {
+      let n = 0;
+      try { n = fs.readSync(fd, buf, 0, buf.length, null); } catch { return; }
+      if (n <= 0) return;
+      process.stdin.emit('data', buf.toString('utf8', 0, n));
+    }
+  } finally {
+    try { fs.closeSync(fd); } catch { /* closed */ }
+  }
+}
 
 // Orphan guard (opt-in: MOCK_CLAUDE_EXIT_WITH_PARENT=1, set by the in-process
 // MockDaemon, whose process is the test worker itself). The FIFO stdin is our own
@@ -414,7 +440,10 @@ if (inputFormat === 'stream-json') {
   });
   // Replay what the first read swallowed, once the mode dispatcher below has had
   // a tick to register its hooks (same ordering a late FIFO write would get).
-  if (leftoverLines.length > 0) setTimeout(() => { for (const line of leftoverLines) handleStdinLine(line); }, 0);
+  // A turn that ends before that tick (a plain turn runs in one go) replays them first, through
+  // replayUnreadLines, so a second user line of the first chunk is queued, not lost at the exit.
+  replayUnreadLines = () => { for (const line of leftoverLines.splice(0)) handleStdinLine(line); };
+  if (leftoverLines.length > 0) setTimeout(() => replayUnreadLines(), 0);
   // A line read while no turn runs enters the CLI's command queue and drains into a
   // turn at once. A CLI that declares msg_lifecycle_v1 (the init below) names it by
   // its uuid, `queued` then `started` (command_lifecycle, CLI 2.1.284), as a line
@@ -566,6 +595,13 @@ if (inputFormat === 'stream-json') {
           announceStarted(parsed);
           const c = parsed.message.content;
           onUserLine(typeof c === 'string' ? c : JSON.stringify(c));
+        } else if (parsed.type === 'user' && parsed.message?.content !== undefined) {
+          // A user line no turn hook takes (one turn being taken, or ending): the real CLI, which never
+          // exits between turns, queues it and runs it next. Dropped here, it stayed unread while this
+          // process exited, and Walnut wrote it again into the next one (2026-12-18,
+          // thread-reply-sender-frame.test.ts: two replies gathered in one wake, the second written twice).
+          queuedUserLines.push(parsed);
+          if (parsed.uuid) process.stdout.write(JSON.stringify({ type: 'command_lifecycle', command_uuid: parsed.uuid, state: 'queued', session_id: outputSessionId }) + '\n');
         }
       } catch { /* not JSON — ignore */ }
     }
@@ -3360,6 +3396,8 @@ if (outputFormat === 'stream-json') {
     // the real CLI runs its queue after a turn. Exiting here dropped it: Walnut then gave it back to
     // its queue and wrote it again to the next process, so every line written into a running plain
     // turn reached the CLI twice in a test's eyes (2026-12-03, thread-reply-busy-owner.test.ts).
+    // A second line of the chunk the first read took is such a line too (2026-12-18).
+    replayUnreadLines();
     if (plainStaysAlive || queuedUserLines.length > 0) {
       plainStaysAlive = false;
       process.stdout.write(JSON.stringify(resultEvent) + '\n');
@@ -3367,8 +3405,14 @@ if (outputFormat === 'stream-json') {
       armSnapshotNextTurn();
       return;
     }
-    // Flush stdout before exiting to prevent truncated output
-    process.stdout.write(JSON.stringify(resultEvent) + '\n', () => process.exit(0));
+    // Flush stdout before exiting to prevent truncated output. A line that came while it flushed,
+    // or still waits unread in the pipe, is this process's next turn, as above.
+    process.stdout.write(JSON.stringify(resultEvent) + '\n', () => {
+      drainStdinNow();
+      if (queuedUserLines.length === 0) process.exit(0);
+      process.stdout.write(JSON.stringify({ type: 'system', subtype: 'session_state_changed', session_id: outputSessionId, state: 'idle' }) + '\n');
+      armSnapshotNextTurn();
+    });
   }
 
   // Init-only spawn (empty first message, FIFO mode): the real CLI idles on
