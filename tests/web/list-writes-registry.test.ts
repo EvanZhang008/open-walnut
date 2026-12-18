@@ -105,7 +105,7 @@ describe('the store reads the list on screen only while drawing', () => {
   // A registration, read off the store's source as text: the scan above knows the list on screen
   // by these two names, so a third name for it has to be added there.
   it('the names it looks for are the store\'s names for that list', () => {
-    expect(store).toMatch(/const shownTasks = useHeldWhileTyping\(allTasks, ownWrites, !loading\);/)
+    expect(store).toMatch(/const \{ list: shownTasks, completedHidden: shownCompletedHidden \} = useHeldWhileTyping\(store, ownWrites, !loading\);/)
     expect(store).toMatch(/const shownRows = useMemo\(\(\) => withoutHidden\(shownTasks, hiddenIds\)/)
     expect(store).toMatch(/return \{ tasks: shownRows, liveTasks, /)
   })

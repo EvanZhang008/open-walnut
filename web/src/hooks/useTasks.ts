@@ -529,10 +529,14 @@ export function folderSubtreeIds(rootId: string, meta: Record<string, FolderMeta
 /** How long a loaded archive is kept as it is before a refetch brings the whole list again. */
 const ARCHIVE_REFRESH_MS = 30 * 60_000;
 
-/** The list with every write in it, in the order they came, and how many of them were this page's
- *  own. One state: a write that leaves the list as it is counts for nothing (it used to let go of
- *  everything a hold kept back, review r1 N3), and the count moves in the draw that brings its rows. */
-interface ListStore { list: Task[]; own: number }
+/** The list with every write in it, in the order they came, how many of them were this page's
+ *  own, and how many completed rows the last list read left out of it. One state: a write that
+ *  leaves the list as it is counts for nothing (it used to let go of everything a hold kept back,
+ *  review r1 N3), the count of own writes moves in the draw that brings its rows, and the count of
+ *  rows left out is written with the list it counts, so the two are never on show apart (review
+ *  r4 S2: a state of its own, it was set ahead of its list, and a key typed in between left the
+ *  old list on show with the new count for the whole burst). */
+interface ListStore { list: Task[]; own: number; completedHidden: number }
 type ListUpdate = (prev: Task[]) => Task[];
 
 /** The list's writers. Module level: their scope holds the state's setter, never a render.
@@ -543,9 +547,12 @@ type ListUpdate = (prev: Task[]) => Task[];
  *  an act made from a key the box keeps. Three writes ask for the list to show whatever they wrote
  *  (showNow): toggleComplete, hideTasks and unhideTasks. */
 function listWriters(setStore: Dispatch<SetStateAction<ListStore>>) {
-  const writer = (own: 0 | 1) => (update: ListUpdate): void => setStore((s) => {
+  // `completedHidden`: only a list read gives one, for the list it brings.
+  const writer = (own: 0 | 1) => (update: ListUpdate, completedHidden?: number): void => setStore((s) => {
     const list = update(s.list);
-    return list === s.list ? s : { list, own: s.own + own };
+    const hidden = completedHidden ?? s.completedHidden;
+    if (list === s.list && hidden === s.completedHidden) return s;
+    return { list, own: list === s.list ? s.own : s.own + own, completedHidden: hidden };
   });
   return {
     /** What the server sent, and what a timer does on its own (a recheck, a prediction that ran
@@ -555,7 +562,7 @@ function listWriters(setStore: Dispatch<SetStateAction<ListStore>>) {
     setTasks: writer(1),
     /** Nothing to write, yet what the list holds shows now: he acted on a row the list already
      *  holds as he wants it. */
-    showNow: (): void => setStore((s) => ({ list: s.list, own: s.own + 1 })),
+    showNow: (): void => setStore((s) => ({ ...s, own: s.own + 1 })),
   };
 }
 
@@ -571,13 +578,19 @@ const rowDone = (t: Task) => t.status === 'done';
 const withoutHidden = (list: Task[], hidden: ReadonlySet<string>) => (hidden.size === 0 ? list : list.filter((t) => !hidden.has(t.id)));
 
 export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
-  const [{ list: allTasks, own: ownWrites }, setStore] = useState<ListStore>({ list: [], own: 0 });
+  const [store, setStore] = useState<ListStore>({ list: [], own: 0, completedHidden: 0 });
+  const { list: allTasks, own: ownWrites } = store;
   const { setServerList, setTasks, showNow } = useState(() => listWriters(setStore))[0];
   // What the page shows of it: while the person types, the server's writes wait for a pause, so a
   // key never draws the list's readers again (useHeldWhileTyping.ts). The page's own writes show
   // at once, with everything that came before them; the list still on its first load is not held.
   const [loading, setLoading] = useState(true);
-  const shownTasks = useHeldWhileTyping(allTasks, ownWrites, !loading);
+  // The whole store is held as one: the list, and the count of completed rows its read left out.
+  // The task search asks for the whole archive with its first words (ensureAllTasks) and the
+  // answer comes while he still types them: shown as it came, apart from its list, that count
+  // made the task context a new value between two keys, and Home drew twice (2026-12-18, the
+  // typing spec's sweep in a browser).
+  const { list: shownTasks, completedHidden: shownCompletedHidden } = useHeldWhileTyping(store, ownWrites, !loading);
   // Rows held back while their delete can still be undone. Every reader sees `shownRows` (the
   // hook's `tasks`); the writes below keep working on the full list. The list on screen is read
   // only here, while drawing: nothing that runs later (a write, an effect, a timer) works from it
@@ -591,14 +604,6 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(new Set());
   const [folderMeta, setFolderMeta] = useState<Record<string, FolderMeta>>({});
   const [refreshing, setRefreshing] = useState(false);
-  // How many completed rows the last list read left out. It counts the list that read brought, so
-  // it shows with that list: held for his typing the same way. Shown as it came, apart from its
-  // list, it made the task context a new value between two keys, and every reader of the context
-  // drew: the task search asks for the whole archive with its first words (ensureAllTasks), and
-  // the answer drew Home twice while he was still typing them (2026-12-18, the typing spec's
-  // sweep in a browser).
-  const [completedHidden, setCompletedHidden] = useState(0);
-  const shownCompletedHidden = useHeldWhileTyping(completedHidden, ownWrites, !loading);
   // Once a surface asks for the archive every later list fetch is the whole
   // list, so a refetch can keep dropping rows the answer no longer carries.
   const wantAllTasks = useRef(false);
@@ -950,7 +955,6 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
         hasLoadedRef.current = true;
         if (askAll) archiveAt.current = performance.now();
         const keepArchive = !askAll && wantAllTasks.current;
-        setCompletedHidden(keepArchive ? 0 : hidden);
         // startTransition: adopting ~6k tasks renders thousands of rows — as a
         // sync render that was a 2-3s main-thread block on every page load.
         // Time-sliced, the page stays responsive while rows mount. Loading
@@ -984,7 +988,8 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
             return keepArchive
               ? mergeWindowedRefetch(prev, answer, tasksApi.RECENT_COMPLETED_DAYS, retain, eventRows)
               : mergeFetchedTasks(prev, answer, retain, eventRows);
-          });
+            // The count of the rows this answer left out, in the same write as its rows.
+          }, keepArchive ? 0 : hidden);
           setLoading(false);
           setRefreshing(false);
         });

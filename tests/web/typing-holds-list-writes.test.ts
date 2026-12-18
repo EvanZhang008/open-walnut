@@ -107,6 +107,30 @@ describe('on React\'s own scheduler, with bodies heavier than a slice', () => {
     await until('it shows after the next pause', shows('step 1'))
     expect({ page: s.draws.page - atKey.page, list: s.draws.list - atKey.list }).toEqual({ page: 1, list: 1 })
   })
+
+  // Review r4 S2. The count of completed rows a list read left out was set as the answer came,
+  // ahead of the list it counts, which follows as a background draw. A key typed in between held
+  // each as it stood: the old list, with the new count, for the whole burst (the whole archive's
+  // answer says nothing is left out, over a list that still leaves rows out).
+  it('a key typed after an answer came and before its list is drawn: the count on show stays the one of the list on show', async () => {
+    const archive = () => s.shown().some((t) => t.id === 'done-long-ago')
+    m.server.completedHidden = 5
+    s.ctx().refetch()
+    await until('the first read\'s count shows', () => s.ctx().completedHidden === 5)
+    await settle(50)
+    // The whole archive: nothing is left out of it, and it brings a row more.
+    m.server.completedHidden = 0
+    m.server.rows = [...m.server.rows, row('done-long-ago', { status: 'done', phase: 'COMPLETE' })]
+    s.ctx().ensureAllTasks()
+    // Until something of the answer is on show: before, that was its count alone.
+    for (const end = Date.now() + 5_000; Date.now() < end && s.ctx().completedHidden !== 0 && !archive();) await tick()
+    s.key()
+    await until('the key shows', () => s.boxText() === 'x')
+    for (let k = 0; k < 3; k++) { await settle(40); s.key() }
+    await settle(100)
+    expect(s.ctx().completedHidden === 0, `the count on show says nothing is left out (${s.ctx().completedHidden}) only over the list that leaves nothing out`).toBe(archive())
+    await until('both show once the typing ended', () => s.ctx().completedHidden === 0 && archive())
+  })
 })
 
 describe('what waits and what shows (under act, the clock held)', () => {
@@ -269,6 +293,25 @@ describe('what waits and what shows (under act, the clock held)', () => {
     expect(s.ctx().completedHidden).toBe(0)
     expect(s.shown().some((t) => t.id === 'done-long-ago')).toBe(true)
     expect({ page: s.draws.page - before.page, list: s.draws.list - before.list }, 'the count and its list in one draw').toEqual({ page: 1, list: 1 })
+  })
+
+  // Review r4 S2: the count was a state of its own, set as the answer came and ahead of the list,
+  // which follows as a background draw. One answer rebuilt the task context twice. It is written
+  // with its list now (one store), so it costs no draw of its own.
+  it('nobody typing: the count comes in the draw that brings its rows, not in one of its own', async () => {
+    const drawsOf = async (answer: () => void) => {
+      const from = s.draws.page
+      answer()
+      await s.act(() => { s.ctx().refetch() })
+      await wait(0)
+      return s.draws.page - from
+    }
+    const rowsAlone = await drawsOf(() => { m.server.rows = [...m.server.rows, row('one-more')] })
+    const rowsAndCount = await drawsOf(() => { m.server.rows = [...m.server.rows, row('another')]; m.server.completedHidden = 5 })
+    expect(s.ctx().completedHidden).toBe(5)
+    expect(s.shown().some((t) => t.id === 'another')).toBe(true)
+    expect(rowsAlone, 'an answer with a row more draws the page').toBeGreaterThan(0)
+    expect(rowsAndCount, 'an answer with a row more and another count draws it as often').toBe(rowsAlone)
   })
 
   // Review r1 N4: a write worked out from the list on screen misses what the server wrote while

@@ -195,7 +195,6 @@ const PASSING: Record<string, string> = {
   'components/tasks/TodoSearchBar.tsx#layerOpen': 'the search layer, an overlay',
   'hooks/useContextInspector.ts#isOpen': 'the context inspector, a dialog',
   'hooks/useSessionHistory.ts#olderHidden': 'a count of loaded rows, not a choice',
-  'hooks/useTasks.ts#completedHidden': 'a count from the server, not a choice',
   'hooks/useSessionThreads.ts#openCardKey': 'the comment card open now, a popover',
   'hooks/useTeamStream.ts#activeAgent': 'the agent the stream is on, set by the stream',
   'pages/CalendarPage.tsx#activeTask': 'a task being dragged onto the calendar',

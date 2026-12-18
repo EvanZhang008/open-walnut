@@ -109,8 +109,9 @@ function task(over: Partial<Task> = {}): Task {
 function mount(tasks: Task[]) {
   eventHandlers.clear()
   stateSlots.length = 0
-  // Slot 0 is the list with its count of the page's own writes (useTasks ListStore).
-  stateSlots[0] = { list: tasks, own: 0 }
+  // Slot 0 is the list with its count of the page's own writes and of the completed rows its
+  // read left out (useTasks ListStore).
+  stateSlots[0] = { list: tasks, own: 0, completedHidden: 0 }
   stateIdx = 0
   const store = useTasks()
   // Slot 0 is the task list. If a new useState ever lands before it this fails
