@@ -9,12 +9,14 @@
  * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
  * unread (the unread dot) with the newest words.
  */
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import { ThreadState } from './ThreadState';
+import { useCardNames } from './ConversationStatus';
+import { drawnOnFoldedRow, headTldrOf } from './thread-tldr';
 import type { ThreadBadge } from './thread-badge';
 import { holdingAckRead } from '@open-walnut/thread-view';
 import { cardStartsFolded, foldGroupOf, inTurn, nodeChanged, nodeChangeOf, unreadNewsOf, type FoldPlace } from './thread-fold-default';
@@ -210,13 +212,21 @@ export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread 
  * list uses (.task-unread-dot) before Show. `byDefault`: folded by its word's rule, not by him.
  * `writing` (threads_card_stream): its session writes its words now; the line keeps its one line and
  * says so with the quiet "Writing" mark the open card's live entry uses. It never opens by itself.
+ * With every card head naming its thread (threads_conversation_status), the row's line is the thread's
+ * TLDR from its data (headTldrOf over a row that draws nothing: its fresh latest, else the fallback),
+ * on every folded row whatever folded it, never only what the open card happened to draw (`desc`: the
+ * description the card draws, its time, for freshLatest). It is marked `data-tldr`.
  */
-export function ThreadFoldedItem({ t, badge, onShow, latest, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
+export function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
+  const names = useCardNames();
+  const descAt = desc?.at;
+  const tldr = useMemo(() => (names ? headTldrOf(t, { drawn: drawnOnFoldedRow(), desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [names, t, descAt]);
+  const latest = names ? tldr : given;
   const words = latest
     ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
         <span className="org-thread-folded-subject" data-testid="org-thread-title">{t.title}</span>
         <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={latest}>
-          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest">{latest}</span>
+          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" {...(names ? { 'data-tldr': '' } : {})}>{latest}</span>
         </span>
       </span>)
     : <span className={FOLD_WORDS} data-testid="org-thread-title">{t.title}</span>;

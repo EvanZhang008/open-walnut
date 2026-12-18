@@ -14,9 +14,9 @@
  *   letter  a decision letter: its question unless the title says it, the letter's buttons and field
  *   choice  a Board choice: its question unless the title says it, the choice's buttons and field
  *
- * With the head naming the thread (threads_conversation_status, `head`), "the title says it" reads also
- * "the head says it": a question that is its title by whole words or its head's line is not drawn
- * (thread-tldr.ts questionRepeatsHead).
+ * With the head naming the thread (threads_conversation_status, `head`), "the title says it" reads by
+ * whole words, a question reworded too (thread-tldr.ts questionSaysTitle). The head's line never stands
+ * in for the question: it is one plain line cut short, the question is drawn whole with its links.
  *
  * A boxed card that asks no decision (kind null) draws its boxes alone, through the same door: every
  * kind draws the boxes at one place in one tree, so a change of kind keeps each box and its field.
@@ -39,7 +39,7 @@ import { ThreadCardBoxes } from './thread-card-boxes';
 import { boxesWithDecision, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
 import { ownQuestionOf, type HeldDecision } from './thread-decision-words';
-import { questionRepeatsHead } from './thread-tldr';
+import { questionSaysTitle } from './thread-tldr';
 import { ThreadLetterAnswer } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer } from './ThreadChoiceAnswer';
 import { threadSummarySource } from './thread-text-source';
@@ -62,8 +62,8 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
   /** The list's own answer and tools for a held ask (the lead's Tasks page). */
   askSlot?: { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode };
   box: BoxesProps;
-  /** The card head's line, given while the head names the thread (threads_conversation_status): a question saying the title or this line is not drawn again. */
-  head?: { line: string | null };
+  /** The card head names the thread, its title and its line (threads_conversation_status): a question its title says by whole words is not drawn again. */
+  head?: boolean;
   /** The card's own tools beside a held ask's Snooze (the Watch eye, the menu: ThreadTools without its Snooze), so its foot is every card's (review P3). */
   threadTools?: ReactNode;
 }) {
@@ -75,8 +75,8 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
   // What the card already says: its title and the decision's question (P8).
   const said = { title: t.title, question: t.heldAsk?.ask ?? t.ask };
   const held = t.heldAsk;
-  // The question says what the card's head says already, its title or its line (thread-tldr.ts questionRepeatsHead): no question line.
-  const repeats = (q: string | null | undefined): boolean => !!head && questionRepeatsHead(q, t.title, head.line);
+  // The question says what the card's title says already (thread-tldr.ts questionSaysTitle): no question line.
+  const repeats = (q: string | null | undefined): boolean => !!head && questionSaysTitle(q, t.title);
   const heldAbove = !!heldWords?.questionInTitle || repeats(heldItem?.summary ?? held?.ask);
   // The held ask's own parts (its question, answer row, status and Snooze), from its ask card's
   // state, held here for every kind: the boxes are drawn by the one draw() below whatever the kind,

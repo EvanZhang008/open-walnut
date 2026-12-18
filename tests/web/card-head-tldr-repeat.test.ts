@@ -137,7 +137,7 @@ function handsHelperList(use: string, src: string): boolean {
 describe('every card kind hands its head the words it draws', () => {
   it('the node\'s own card: one list from drawnOnNodeCard, its decision\'s words, its boxes and its body in it', () => {
     const src = read('web/src/components/org/OrgThreads.tsx')
-    expect(src).toMatch(/<CardHeadName t=\{t\} drawn=\{headDrawn\} \/>/)
+    expect(src).toMatch(/<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{desc\} \/>/)
     const at = src.indexOf('const headDrawn = drawnOnNodeCard(')
     const made = src.slice(at, src.indexOf('});', at))
     for (const part of ['folded,', 'body: bodyWhole', 'latest: fold.latestHeld ? null : headLatest?.text', 'boxes: boxed ? boxes : null', 'decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text }', 'held: held && !boxed ? heldText : null']) expect(made, part).toContain(part)
@@ -146,13 +146,13 @@ describe('every card kind hands its head the words it draws', () => {
   })
   it('a thread of a task below: one list from drawnOnPoppedCard, its question row in it on both branches', () => {
     const src = read('web/src/components/org/PoppedThreadCard.tsx')
-    expect(src).toMatch(/<CardHeadName t=\{t\} title \{\.\.\.\(t\.heldAsk\?\.ask \? \{ ask: t\.heldAsk\.ask \} : \{\}\)\} drawn=\{headDrawn\} \/>/)
+    expect(src).toMatch(/<CardHeadName t=\{t\} title \{\.\.\.\(t\.heldAsk\?\.ask \? \{ ask: t\.heldAsk\.ask \} : \{\}\)\} drawn=\{headDrawn\} desc=\{desc\} \/>/)
     const line = src.split('\n').find((l) => l.includes('const headDrawn = drawnOnPoppedCard('))!
     // Its question row, drawn only while it decides nothing (a decision says its question in its box), on the boxed and the plain branch.
     expect(line.match(/ask: (decides \? null : )?askRow/g)?.length, 'the question row on the boxed and the plain branch').toBe(2)
   })
   it('the chat card: its words', () => {
-    expect(read('web/src/components/sessions/chat-thread-card.tsx')).toContain('<CardHeadName t={t} drawn={drawnOnChatCard({ words })} />')
+    expect(read('web/src/components/sessions/chat-thread-card.tsx')).toContain('<CardHeadName t={t} drawn={drawnOnChatCard({ words })} desc={headDesc} />')
   })
   it('no CardHeadName anywhere without its card\'s drawn words, made by its kind\'s helper', () => {
     const dirs = ['web/src/components/org', 'web/src/components/sessions']

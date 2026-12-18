@@ -21,10 +21,20 @@ import { earlierHeadFor } from '../../../../src/core/org/thread-reply-view';
 import { LATEST_MAX, cutToWidth, firstSentenceLatest, widthUnits } from '../../../../src/lib/thread-latest';
 export { LATEST_MAX, cutToWidth, widthUnits };
 
-/** The grey line under the subject: `latest` while it is not older than the description, else the description's first sentence. */
-export function latestLine(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' | 'description' } | null {
+/**
+ * The thread's own `latest` while it is not older than the description (it was written for this one), else
+ * null. The one rule every reader of the line asks: the folded row, the open card's grey line and the
+ * card head's TLDR (thread-tldr.ts headTldrOf) say the same. Pure.
+ */
+export function freshLatest(t: { latest?: string; latest_at?: string }, d: { at?: string } | null | undefined): string | null {
   const own = t.latest?.trim();
-  if (own && (!t.latest_at || !d?.at || t.latest_at >= d.at)) return { text: own, from: 'latest' };
+  return own && (!t.latest_at || !d?.at || t.latest_at >= d.at) ? own : null;
+}
+
+/** The grey line under the subject: `latest` while it is not older than the description (freshLatest), else the description's first sentence. */
+export function latestLine(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' | 'description' } | null {
+  const own = freshLatest(t, d);
+  if (own) return { text: own, from: 'latest' };
   const head = d ? firstSentenceLatest(d.text) : '';
   return head ? { text: head, from: 'description' } : null;
 }

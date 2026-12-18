@@ -52,12 +52,12 @@
  */
 import { useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReplyThread } from '@open-walnut/reply-thread';
-import { sharedAnswers } from '@open-walnut/thread-view';
+import { cardView, replyIsCardIn, sharedAnswers } from '@open-walnut/thread-view';
 import type { ChatPiece } from '../../../../src/lib/card-chat-pieces';
 import type { OrgThread } from '@/api/org-threads';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { useExperimental } from '@/hooks/useExperimental';
+import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -66,7 +66,7 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
-import { CardHeadName, ConversationWord, useConversations, useHeadBadge } from '@/components/org/ConversationStatus';
+import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge } from '@/components/org/ConversationStatus';
 import { drawnOnChatCard } from '@/components/org/thread-tldr';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
@@ -128,6 +128,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const at = where.thread;
   const t: OrgThread | undefined = !at.node && !at.gone ? threads?.find((x) => x.id === at.id) : undefined;
   const shared = useMemo(() => sharedAnswers(threads ?? []), [threads]);
+  // The description its thread's card draws, its time: the head's line reads its `latest` by it, as the Threads list does (freshLatest).
+  const names = useCardNames(), replyCard = replyIsCardIn(useExperimentalFlags());
+  const headDesc = useMemo(() => { if (!names || !replyCard || !t) return null; const s = cardView(t, shared, { reply: true }).summary; return s.whole ? s : null; }, [names, replyCard, t, shared]);
   const listHidden = useExperimental('threads_list_hidden');
   // A piece's kept list lines are already their words (thread-list-lines.ts ListHideOptions keptAsWords).
   const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming, listHidden, { keptAsWords: true }), [piece.text, streaming, listHidden]);
@@ -301,7 +304,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
           : light && <LightRowTail words={words} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
       {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
-      {t && <CardHeadName t={t} drawn={drawnOnChatCard({ words })} />}
+      {t && <CardHeadName t={t} drawn={drawnOnChatCard({ words })} desc={headDesc} />}
       {folded ? opened && <>
         {/* Its old words, read only, greyed with the card; his words sent from it under them. */}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-fold-words">

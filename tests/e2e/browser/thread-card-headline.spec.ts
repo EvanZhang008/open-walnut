@@ -1,6 +1,6 @@
 /**
  * Every thread card starts with its name and one line under it (experiment
- * threads_conversation_status; web/src/components/org/thread-tldr.ts headTldrOf, questionRepeatsHead).
+ * threads_conversation_status; web/src/components/org/thread-tldr.ts headTldrOf, questionSaysTitle).
  * 2026-12-18, the user: a title and the line under it on each card, always. His card was a thread a
  * task below opened, waiting on his decision, its title its ask: the head drew the title and no line,
  * its decision box drew the title again as its question, and its first box read "Needs you" glued to
@@ -9,15 +9,20 @@
  * On the Threads page (a lead's own card and a thread of its task below) and on a task's own Threads
  * tab beside its chat (its own cards and one of its task below), each card of his shape (title = ask, a long opener, a long summary) and one with
  * its own `latest`:
- * and threads he opened (his first message: with its own latest, with a summary, with neither):
+ * and threads he opened (his first message: with its own latest, with a summary, with neither; with a latest
+ * older than its summary, which gives way to it as the folded row's does; with a latest that is its title):
  *  1. its head draws the title and a line that is not empty and not the title (`latest` when it has one);
  *  2. the title's words are drawn once on the card, his own message bubble aside (the decision box asks
  *     nothing the head says);
- *  3. every conversation status word has room after it before the words beside it.
+ *  3. every conversation status word has room after it before the words beside it, measured in pixels by a
+ *     Range to the next text in its box, in a decision box and a normal one (0 fails);
+ *  4. every folded row (folded by its word at the start, a closed card, one folded by his \u00d7) draws its line
+ *     from the thread's data, never the title; a row he folds shows the head's line.
  * The chat card is covered by tests/web/card-headline-guard.test.ts. Invented garden data.
  *
- * HEADLINE_SHOTS names where the stills go (headline/<HEADLINE_LABEL>.png, 1440 wide); each is taken
- * before the checks, so a build without the fix still leaves its "before" picture.
+ * HEADLINE_SHOTS names where the stills go (<HEADLINE_LABEL>-latest.png at 1440 wide, -pane.png at the
+ * side panel's width, each a card with its own latest); each is taken before the checks, so a build
+ * without the fix still leaves its "before" picture.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -41,14 +46,20 @@ const FLAGS = [
 ]
 const ON = Object.fromEntries(FLAGS.map((f) => [f, true]))
 // own, latest, below: task-opened, waiting on his decision; his*: threads he opened (his first message), with latest, with a summary, with neither.
-const T = { own: 'th-00000000e101', latest: 'th-00000000e102', below: 'th-00000000e103', hisLatest: 'th-00000000e104', hisSummary: 'th-00000000e105', hisBare: 'th-00000000e106' }
+const T = { closed: 'th-00000000e109', own: 'th-00000000e101', latest: 'th-00000000e102', below: 'th-00000000e103', hisLatest: 'th-00000000e104', hisSummary: 'th-00000000e105', hisBare: 'th-00000000e106', hisStale: 'th-00000000e107', hisSame: 'th-00000000e108' }
 /** The same threads on the task whose own Threads tab is checked. */
-const T2 = { own: 'th-00000000e201', latest: 'th-00000000e202', below: 'th-00000000e203', hisLatest: 'th-00000000e204', hisSummary: 'th-00000000e205', hisBare: 'th-00000000e206' }
+const T2 = { closed: 'th-00000000e209', own: 'th-00000000e201', latest: 'th-00000000e202', below: 'th-00000000e203', hisLatest: 'th-00000000e204', hisSummary: 'th-00000000e205', hisBare: 'th-00000000e206', hisStale: 'th-00000000e207', hisSame: 'th-00000000e208' }
 /** Threads he opened: titled with his question, his message saying more after it. */
 const HIS = {
   latest: { title: `Do the tomato seedlings need more light ${STAMP}?`, more: 'They look leggy on the kitchen sill.', latest: 'Moved them under the grow lamp' },
   summary: { title: `When do the leeks go out ${STAMP}?`, more: 'The tray is full.', reply: 'Plant the leeks out in early May, once they are pencil thick. Water them in well.' },
   bare: { title: `Is the hose by the shed still split ${STAMP}?`, more: 'It sprayed the path on Sunday.' },
+  // Its latest was written 20 minutes before the summary it no longer describes (review r1, 1).
+  stale: { title: `Are the apple trees ready for pruning ${STAMP}?`, more: 'The leaves are all down.', reply: 'Prune them in late January, on a dry day. Start with the crossing branches.', latest: 'Checking the frost forecast first', latestAgo: 20 },
+  // Its latest says its title word for word (review r1, 3).
+  // Closed after its answer: its card in the closed list (review amendment 05:10Z: closed copies draw the line too).
+  closed: { title: `Did the garlic go in ${STAMP}?`, more: 'Before the frost, I hope.', reply: 'The garlic is in, two rows by the gate. It went in on Tuesday.' },
+  same: { title: `Where should the compost bin go ${STAMP}?`, more: 'The old spot floods.', reply: 'Put it behind the shed, on the higher ground. It drains there.', latest: `Where should the compost bin go ${STAMP}?` },
 }
 const ASK = `Should we net the strawberry bed before the blackbirds find it ${STAMP}?`
 const OPENER = 'The strawberries on the south bed are turning red, and the blackbirds came twice this week to look at them. '.repeat(3)
@@ -89,15 +100,17 @@ test.beforeAll(async ({ request }) => {
   })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   for (const [own, below, x] of [[ids.lead, ids.below, T], [ids.task, ids.taskBelow, T2]] as const) {
-    const his = (id: string, h: { title: string; more: string; reply?: string; latest?: string }, min: number) => ({
+    const his = (id: string, h: { title: string; more: string; reply?: string; latest?: string; latestAgo?: number }, min: number) => ({
       id, title: h.title, titled: true, state: h.reply || h.latest ? 'answered' : 'working', createdAt: at(min + 10), updatedAt: at(min),
-      ...(h.reply ? { reply: h.reply, replyAt: at(min) } : {}), ...(h.latest ? { latest: h.latest, latest_at: at(min) } : {}),
+      ...(h.reply ? { reply: h.reply, replyAt: at(min) } : {}), ...(h.latest ? { latest: h.latest, latest_at: at(min + (h.latestAgo ?? 0)) } : {}),
       messages: [{ id: `tm-${id.slice(3)}1`, at: at(min + 10), text: `${h.title} ${h.more}`, via: 'chat', ...(h.reply ? { answer: { at: at(min), text: h.reply, part: true } } : {}) }],
     })
     writeLeadThreads(walnutHome, own, [
       shape(x.own, ASK, 20),
       shape(x.latest, `Net the raspberry canes too ${STAMP}?`, 25, { latest: LATEST, latest_at: at(25) }),
       his(x.hisLatest, HIS.latest, 30), his(x.hisSummary, HIS.summary, 35), his(x.hisBare, HIS.bare, 40),
+      his(x.hisStale, HIS.stale, 45), his(x.hisSame, HIS.same, 50),
+      { ...his(x.closed, HIS.closed, 55), closed: { how: 'acked', at: at(54), by: 'human' } },
     ])
     writeLeadThreads(walnutHome, below, [shape(x.below, `Net the blueberries before the thrushes come ${STAMP}?`, 15)])
   }
@@ -152,25 +165,97 @@ async function headlineOf(card: Locator, title: string, line?: string): Promise<
   // His own message keeps its words in his bubble (the conversation): the title is counted on the rest of the card.
   const text = await card.evaluate((el) => { const c = el.cloneNode(true) as HTMLElement; c.querySelectorAll('.session-msg-user').forEach((n) => n.remove()); document.body.append(c); const t = c.innerText; c.remove(); return t })
   expect(text.split(title).length - 1, `the title is drawn once on the card:\n${text}`).toBe(1)
-  // Every status word has room after it before the words that follow it in its row (a bare text node too).
+  await gapsAfterStatus(card)
+}
+
+/** Each kind of box whose status word was measured with words after it, over the whole run (a decision box and a normal one, at least). */
+const measured = new Set<string>()
+
+/**
+ * Every status word has room after it, MEASURED in pixels (QA 12-18 05:10Z: a text read passes a glued
+ * word): from its right edge to the left edge of the next text in document order inside its box, by a
+ * Range, a bare text node too. On the same line it is 4 px or more; 0 fails.
+ */
+async function gapsAfterStatus(card: Locator): Promise<void> {
   const gaps = await card.locator('[data-testid="org-conversation-status"]').evaluateAll((els) => els.map((el) => {
-    const next = el.nextSibling
-    if (!next || !(next.textContent ?? '').trim()) return null
+    const box = el.closest('[data-kind], .org-thread-box, [data-testid="org-thread"]') ?? el.parentElement!
+    const kind = el.closest('[data-kind]')?.getAttribute('data-kind') ?? (el.closest('.org-thread-decision, [data-testid*="decision"]') ? 'decision' : 'other')
+    const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+    let node: Node | null = null
+    let past = false
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (el.contains(n)) { past = true; continue }
+      if (past && (n.textContent ?? '').trim()) { node = n; break }
+    }
+    if (!past || !node) return { kind, gap: null as number | null, sameLine: false }
     const range = document.createRange()
-    range.selectNodeContents(next)
-    const after = range.getClientRects()[0]
-    return after ? Math.round(after.left - el.getBoundingClientRect().right) : null
+    range.selectNodeContents(node)
+    const after = Array.from(range.getClientRects()).find((r) => r.width > 0)
+    const me = el.getBoundingClientRect()
+    if (!after) return { kind, gap: null, sameLine: false }
+    const sameLine = after.top < me.bottom && after.bottom > me.top
+    return { kind, gap: Math.round(after.left - me.right), sameLine }
   }))
-  for (const gap of gaps) if (gap !== null) expect(gap, 'room after a status word').toBeGreaterThanOrEqual(4)
+  for (const g of gaps) {
+    if (g.gap === null || !g.sameLine) continue
+    measured.add(g.kind)
+    expect(g.gap, `room after a status word in a ${g.kind} box`).toBeGreaterThanOrEqual(4)
+  }
+}
+
+/** A folded row (by its word, by his \u00d7, a closed one): its line from the thread's data (data-tldr), never the title. */
+async function foldedLine(card: Locator, title: string, line?: string): Promise<string> {
+  await expect(card).toHaveAttribute('data-user-folded', 'true')
+  await expect(card.getByTestId('org-thread-title').first()).toHaveText(title)
+  const tldr = card.locator('[data-testid="org-thread-latest"][data-tldr]')
+  await expect(tldr, 'a folded row draws its line').toHaveCount(1)
+  const words = (await tldr.innerText()).trim()
+  expect(words.length).toBeGreaterThan(0)
+  expect(words.toLowerCase()).not.toBe(title.toLowerCase())
+  if (line) expect(words).toBe(line)
+  return words
+}
+
+/** Every card folded as the list first draws it (by its word: read, closed): its line, before any click. */
+async function foldedFirst(root: Locator, x: Record<string, string>, titles: Record<string, string>): Promise<number> {
+  let n = 0
+  for (const [k, id] of Object.entries(x)) {
+    const card = cardIn(root, id)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    if ((await card.getAttribute('data-user-folded')) !== 'true') continue
+    await foldedLine(card, titles[k]!)
+    n++
+  }
+  return n
+}
+
+/** His \u00d7 folds an open card to one line: the line it shows is the head's line (one rule, the thread's data). */
+async function foldByHim(root: Locator, id: string, title: string): Promise<void> {
+  const card = cardIn(root, id)
+  const head = (await card.getByTestId('org-thread-tldr').first().innerText()).trim()
+  await card.getByTestId('org-thread-close').first().click()
+  await foldedLine(cardIn(root, id), title, head)
+}
+
+/** Each card's title, by its key in T and T2. */
+const TITLES: Record<keyof typeof T, string> = {
+  closed: HIS.closed.title, own: ASK, latest: `Net the raspberry canes too ${STAMP}?`, below: `Net the blueberries before the thrushes come ${STAMP}?`,
+  hisLatest: HIS.latest.title, hisSummary: HIS.summary.title, hisBare: HIS.bare.title, hisStale: HIS.stale.title, hisSame: HIS.same.title,
 }
 
 async function checkAll(root: Locator, x: typeof T): Promise<void> {
+  await headlineOf(cardIn(root, x.closed), HIS.closed.title)
   await headlineOf(cardIn(root, x.own), ASK)
   await headlineOf(cardIn(root, x.latest), `Net the raspberry canes too ${STAMP}?`, LATEST)
   await headlineOf(cardIn(root, x.below), `Net the blueberries before the thrushes come ${STAMP}?`)
   await headlineOf(cardIn(root, x.hisLatest), HIS.latest.title, HIS.latest.latest)
   await headlineOf(cardIn(root, x.hisSummary), HIS.summary.title)
   await headlineOf(cardIn(root, x.hisBare), HIS.bare.title, HIS.bare.more)
+  // A latest older than the summary is not its line (the folded row's rule): the summary's first sentence is.
+  await headlineOf(cardIn(root, x.hisStale), HIS.stale.title, 'Prune them in late January, on a dry day.')
+  await expect(cardIn(root, x.hisStale)).not.toContainText(HIS.stale.latest)
+  // A latest that is its title gives way on the head, and is not drawn under it either: the title once (headlineOf).
+  await headlineOf(cardIn(root, x.hisSame), HIS.same.title, 'Put it behind the shed, on the higher ground.')
 }
 
 test('the Threads page: every card its title and a line under it, the title once, room after each status word', async ({ page }) => {
@@ -186,10 +271,16 @@ test('the Threads page: every card its title and a line under it, the title once
   const detail = page.getByTestId('org-detail')
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
   await unfold(detail)
+  // As the list first draws them: every card folded by its word (read, closed) has its line, from the thread's data.
+  const foldedAtStart = await foldedFirst(detail, T, TITLES)
   for (const id of Object.values(T)) await opened(cardIn(detail, id))
-  await still(page, cardIn(detail, T.below), LABEL)
-  await still(page, cardIn(detail, T.own), `${LABEL}-own`)
+  // His data has threads_reply_is_card on, so most of his threads keep a latest: a card with one, and one without.
+  await still(page, cardIn(detail, T.latest), `${LABEL}-latest`)
   await checkAll(detail, T)
+  // His \u00d7 folds a card he read and a decision with its own latest: each row keeps the head's line.
+  await foldByHim(detail, T.hisSummary, TITLES.hisSummary)
+  await foldByHim(detail, T.latest, TITLES.latest)
+  test.info().annotations.push({ type: 'folded at start', description: String(foldedAtStart) })
   expect(errors).toEqual([])
 })
 
@@ -208,8 +299,14 @@ test('a task\'s own Threads tab beside its chat: the same', async ({ page, reque
   const pane = panel.getByTestId('session-threads-pane')
   await expect(pane.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
   await unfold(pane)
+  await foldedFirst(pane, T2, TITLES)
   for (const id of Object.values(T2)) await opened(cardIn(pane, id))
-  await still(page, cardIn(pane, T2.below), `${LABEL}-pane`)
+  await still(page, cardIn(pane, T2.latest), `${LABEL}-pane`)
   await checkAll(pane, T2)
+  await foldByHim(pane, T2.hisSummary, TITLES.hisSummary)
+  await foldByHim(pane, T2.below, TITLES.below)
+  // The gap was measured, in pixels, in a decision box and in a box of another kind (never passed for want of one).
+  expect(measured.has('decision'), `kinds measured: ${[...measured].join(', ')}`).toBe(true)
+  expect([...measured].some((k) => k !== 'decision'), `kinds measured: ${[...measured].join(', ')}`).toBe(true)
 })
 
