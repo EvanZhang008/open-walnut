@@ -37,12 +37,13 @@ import type { OrgThread } from '@/api/org-threads';
 import { startThreadSweep } from '@/api/org-threads-sweep';
 import { experimentOnAt, useExperimentalFlags } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { viewOf } from '@/utils/clip-ancestors';
 import { isImeKey } from '@/utils/ime-key';
 import { inputPressedAt } from '@/utils/input-time';
 import { log } from '@/utils/log';
 import { SWEEP_ID, sweepWords, type SweepWords } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
-import { listBarOf, scrollCardToTop } from './thread-focus';
+import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
 import { SWEEP_LIST, inViewNow, markSweepFrame, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame } from './thread-sweep-frame';
 import { NO_FRESH, NO_SWEEP, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, freshCount, nextSweepCard, pageSweep, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepFresh, type SweepPress, type SweepRun } from './thread-sweep-page-model';
@@ -154,7 +155,7 @@ const barFloorOf = (root: HTMLElement | null): number | undefined => (root ? lis
  * was in view once, whether it is out of the view now (`away`: he scrolled it away after its keys came on;
  * they are off until it is back), and what watches it.
  */
-interface Held { id: string; run: SweepRun; frame: HTMLElement; shown: number; endSeen: boolean; away: boolean; back: () => void; stop: () => void }
+interface Held { id: string; run: SweepRun; frame: HTMLElement; shown: number; endSeen: boolean; away: boolean; returned: boolean; back: () => void; stop: () => void }
 
 export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   const { node, root, rows, groups, stays, listed, triage, shared, now, reveal, failureOf, subscribeFailures } = list;
@@ -203,7 +204,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     frame.focus({ preventScroll: true });
     if (frame.ownerDocument.activeElement !== frame) { unmarkSweepFrame(frame); return; }
     const shownWas = was && Number.isFinite(was.shown) ? was.shown : null;
-    const at: Held = { id, run, frame, shown: shownWas ?? Number.POSITIVE_INFINITY, endSeen: was?.endSeen ?? false, away: false, back: () => {}, stop: () => {} };
+    const at: Held = { id, run, frame, shown: shownWas ?? Number.POSITIVE_INFINITY, endSeen: was?.endSeen ?? false, away: false, returned: false, back: () => {}, stop: () => {} };
     // Its keys wait until the card is on screen with the sweep on it, then the settle time: a press
     // made before that was made for the card before, however late the page gets to it. On screen is
     // read at a frame, from the second after the landing on (sweepShownIn): the jump that brought him
@@ -242,7 +243,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     if (shownWas !== null) armed();
     else frames = requestAnimationFrame(drawn);
     // Back in the view: its keys come on a settle time from now.
-    at.back = () => { at.away = false; at.shown = performance.now(); window.clearTimeout(arm); armed(); };
+    at.back = () => { at.away = false; at.returned = true; at.shown = performance.now(); window.clearTimeout(arm); armed(); };
     // The card where it is after something moved (a scroll of any box of the page, the window's size,
     // the bar's height, the list's own height: cards drawn above it move it with no scroll), read once
     // a frame later: before its keys first came on, a look again once the
@@ -321,6 +322,18 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     scroll.current?.();
     scroll.current = root.current ? scrollCardToTop(root.current, id) : null;
   }, [root]);
+
+  // A card wholly out of the view, back where he reads it: one he scrolled past (above the view, its
+  // bottom at or over the bar) shows its end, where he left it, for a long card's top is pages back
+  // up (a page of Space can carry a card's end over a short view below a tall bar: the Org page's
+  // Threads on a phone, 2026-12-18 walk); one below the view, its top, as a landing does.
+  const bringBack = useLeanCallback((at: Held, floor: number | undefined) => {
+    const el = root.current;
+    if (!el || at.frame.getBoundingClientRect().bottom > Math.max(floor ?? Number.NEGATIVE_INFINITY, viewOf(at.frame).top)) { align(at.id); return; }
+    scroll.current?.();
+    scroll.current = null;
+    scrollCardEndIntoView(el, at.id, floor);
+  }, [root, align]);
 
   const go = useLeanCallback((id: string, run: SweepRun) => {
     const t = latest.current.rows?.find((x) => x.id === id);
@@ -407,12 +420,12 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     const option = key.kind === 'option' ? sweepOptionsOf(at.frame)[key.n - 1] ?? null : null;
     if (!target && (!option || !pressable(option))) return;
     e.preventDefault();
-    // Out of the view (he scrolled it away): the press brings it back and acts on nothing, read now, not
-    // by the observer's last word, which comes a frame late.
+    // Out of the view (he scrolled it away): the press brings it back (bringBack) and acts on nothing,
+    // read now, not by the observer's last word, which comes a frame late.
     const floor = barFloorOf(root.current);
     if (!inViewNow(at.frame, floor)) {
       if (Number.isFinite(at.shown) && !at.away) { at.away = true; saySweepKeys(at.frame, 'arming'); }
-      align(at.id);
+      bringBack(at, floor);
       return;
     }
     // On screen again before the observer said so: its keys come on from now, this press does nothing.
@@ -422,7 +435,9 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // page is as old as when he made it.
     // Such a press must not undo the jump either: any key of his ends the hold that brings the card
     // to the top (scroll-jump.ts untilHisInput), and this one came before the card got there.
-    if (!sweepKeysArmed(at.shown, inputPressedAt(e.nativeEvent))) { align(at.id); return; }
+    // Back in the view a moment ago (at.back): it stands where it came back, by its top or its end, so
+    // an early press only does nothing; a jump to its top would undo a card brought back by its end.
+    if (!sweepKeysArmed(at.shown, inputPressedAt(e.nativeEvent))) { if (!at.returned) align(at.id); return; }
     const end = sweepEndOf(at.frame);
     if (!at.endSeen && end && !inViewNow(end, floor)) { setNote(READ_FIRST); return; }
     if (option && !inViewNow(option, floor)) { setNote(OPTIONS_FIRST); return; }
@@ -433,7 +448,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     for (const [id, made] of pressed.current) if (when - made.at > REFUSED_WATCH_MS) pressed.current.delete(id);
     pressed.current.set(at.id, { press: target ? 'ack' : 'option', run: at.run, at: when });
     press(at, pressedKey, target?.more ?? false);
-  }, [press, root, align]);
+  }, [press, root, align, bringBack]);
 
   if (!on) return OFF;
   return { on: rows !== null, node, words, older: sweep.count.older.length, day: sweepDay(since, now), note, refused, back, dismissRefused, next, nextDecision, rootProps: { [SWEEP_LIST]: '', onKeyDown } };

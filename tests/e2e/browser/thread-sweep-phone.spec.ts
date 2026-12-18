@@ -7,7 +7,10 @@
  *  1. at 390 x 844 dark, from the start: the count key lands on a card, the card says its keys act
  *     within a moment, and Enter acknowledges it;
  *  2. the card the sweep is on, scrolled out of the view: its keys are off and say so, and come on
- *     again once it is back; Enter pressed the moment it left brings it back and acknowledges nothing.
+ *     again once it is back; Enter pressed the moment it left brings it back and acknowledges nothing;
+ *  3. a long card read to its end and scrolled past, its end under the bar (a page of Space can carry
+ *     it there where the view below the bar is short): Enter brings back its end, where he left it,
+ *     never its top pages back up, and acknowledges nothing; the next Enter acknowledges it.
  */
 import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
@@ -17,7 +20,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { loadHome, seedColumns } from './draft-helpers'
 import { PROD, cardSel, preparePage, type View } from './thread-leave-stay-helpers'
-import { asked, cardBase, greyed, holdSweepMoment, keysSay, settle, swept, threadsOf } from './thread-sweep-helpers'
+import { asked, cardBase, greyed, holdSweepMoment, keysSay, readToEnd, settle, swept, sweepTo, threadsOf } from './thread-sweep-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -29,9 +32,13 @@ const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, thread
 const hx = (n: number) => n.toString(16).padStart(12, '0')
 const IDS = [1, 2, 3, 4].map((n) => `th-${hx(0xd7a0 + n)}`)
 const ROWS = ['Radish row', 'Chard row', 'Pea row', 'Bean row']
-/** The newest card, too long for the top of the chat: its words are cut there, so it offers Show all. */
+/** A card too long for the top of the chat: its words are cut there, so it offers Show all (so does the newer one below). */
 const LONG_ID = `th-${hx(0xd7e1)}`
 const LONG = ['**The bed plan for the season.**', '', ...Array.from({ length: 30 }, (_, i) => `Row ${i + 1}: sown in the second week, thinned once, watered every other evening.\n`)].join('\n')
+/** One more long card below it (newer), so the list scrolls on past the end of the one before. */
+const LATER_ID = `th-${hx(0xd7e2)}`
+const LATER = ['**The seed order for the spring.**', '', ...Array.from({ length: 30 }, (_, i) => `Packet ${i + 1}: ordered from the catalogue, due in the first week of the month.\n`)].join('\n')
+const CARDS = IDS.length + 2
 
 const made: string[] = []
 const host = { task: '', sid: '' }
@@ -61,8 +68,9 @@ test.beforeAll(async ({ request }) => {
   fs.writeFileSync(`${home}/org/threads/${host.task}.json`, JSON.stringify({ version: 1, taskId: host.task, threads: [
     ...IDS.map((id, i) => plain(id, ROWS[i]!, 20 - i)),
     { ...cardBase(STAMP, LONG_ID, 'Bed plan', 'answered', 2), messages: [asked(`tm-${LONG_ID.slice(3)}`, 4, 'Write me the bed plan for the season.', { text: LONG, minAgo: 2 })] },
+    { ...cardBase(STAMP, LATER_ID, 'Seed order', 'answered', 1), messages: [asked(`tm-${LATER_ID.slice(3)}`, 3, 'Write me the seed order for the spring.', { text: LATER, minAgo: 1 })] },
   ] }))
-  await expect.poll(async () => (await threadsOf(request, host.task)).length, { timeout: 30_000 }).toBe(IDS.length + 1)
+  await expect.poll(async () => (await threadsOf(request, host.task)).length, { timeout: 30_000 }).toBe(CARDS)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: host.task })
   await expect.poll(async () => (host.sid = ((await (await request.get(`/api/tasks/${host.task}`)).json()) as { task?: { session_id?: string } }).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   fs.mkdirSync(OUT, { recursive: true })
@@ -114,7 +122,7 @@ async function armedSaid(p: Page): Promise<void> {
 test('at 390 x 844 from the start: the card the count key lands on says its keys act, and Enter acknowledges it', async ({ page: p }) => {
   await openPhoneThreads(p)
   const countKey = p.locator(`${pane()} [data-testid="thread-sweep-key"]`)
-  await expect(countKey).toHaveText(`${IDS.length + 1} to acknowledge`, { timeout: 30_000 })
+  await expect(countKey).toHaveText(`${CARDS} to acknowledge`, { timeout: 30_000 })
   await countKey.click()
   await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBeNull()
   const on = (await swept(p))!
@@ -123,7 +131,7 @@ test('at 390 x 844 from the start: the card the count key lands on says its keys
   await p.screenshot({ path: `${OUT}/dark-390-phone-armed.png` })
   await p.keyboard.press('Enter')
   await greyed(p.locator(cardSel(on, pane())))
-  await expect(countKey).toHaveText(`${IDS.length} to acknowledge`, { timeout: 30_000 })
+  await expect(countKey).toHaveText(`${CARDS - 1} to acknowledge`, { timeout: 30_000 })
 })
 
 test('a card scrolled out of the view takes no key: it says so, a press brings it back and acts on nothing, and back in view it takes Enter', async ({ page: p, request }) => {
@@ -167,6 +175,57 @@ test('a card scrolled out of the view takes no key: it says so, a press brings i
   await expect(c).not.toHaveAttribute('data-ack-stay', '')
   expect((await threadsOf(request, host.task)).find((t) => t.id === on), 'nothing was acknowledged on the card out of view').toEqual(before)
   // Brought back: its keys come on a settle time later, and Enter acknowledges it.
+  await settle(p)
+  await armedSaid(p)
+  await p.keyboard.press('Enter')
+  await greyed(c)
+})
+
+test('a long card he scrolled past, its end under the bar: Enter brings back its end, not its top, and the next Enter acknowledges it', async ({ page: p }) => {
+  await openPhoneThreads(p)
+  const countKey = p.locator(`${pane()} [data-testid="thread-sweep-key"]`)
+  const on = await sweepTo(p, [LONG_ID], countKey)
+  const c = p.locator(cardSel(on, pane()))
+  await settle(p)
+  await armedSaid(p)
+  // Taller than the view: Enter waits for its end, Space reads down to it.
+  expect((await c.boundingBox())!.height).toBeGreaterThan(PHONE.height)
+  await p.keyboard.press('Enter')
+  await expect(p.locator(`${pane()} [data-testid="thread-sweep-note"]`)).toHaveText(/^Read to the end first/)
+  await readToEnd(p, on, pane())
+  // Past its end: the list moved on until the card's bottom is under the bar, as one page of Space too many does.
+  const where = () => c.evaluate((el) => {
+    const box = el.closest('.session-threads-body')!
+    const floor = box.parentElement!.querySelector('[data-testid="thread-list-bar"]')?.getBoundingClientRect().bottom ?? box.getBoundingClientRect().top
+    const r = el.getBoundingClientRect()
+    return { top: r.top, bottom: r.bottom, floor, viewBottom: Math.min(box.getBoundingClientRect().bottom, innerHeight) }
+  })
+  await c.evaluate((el) => {
+    const box = el.closest('.session-threads-body')!
+    const floor = box.parentElement!.querySelector('[data-testid="thread-list-bar"]')?.getBoundingClientRect().bottom ?? box.getBoundingClientRect().top
+    box.scrollTop += el.getBoundingClientRect().bottom - floor + 30
+  })
+  await framesDrawn(p, 6)
+  const past = await where()
+  expect(past.bottom, 'the card is wholly under the bar').toBeLessThanOrEqual(past.floor)
+  await expect.poll(() => keysSay(p), { timeout: 10_000 }).toBe('arming')
+  // Enter: its end comes back into the view, where he left it; its top stays pages up; nothing is acknowledged.
+  await p.keyboard.press('Enter')
+  await framesDrawn(p, 10)
+  const back = await where()
+  expect(back.bottom, 'its end is in the view').toBeGreaterThan(back.floor)
+  expect(back.bottom, 'its end is in the view').toBeLessThanOrEqual(back.viewBottom + 1)
+  expect(back.top, 'not brought back to its top').toBeLessThan(back.floor)
+  await expect(c).not.toHaveAttribute('data-ack-stay', '')
+  expect(await swept(p), 'the focus stays on the card').toBe(on)
+  // Enter again at once, before its keys came back on: nothing, and it stays where it came back.
+  await p.keyboard.press('Enter')
+  await framesDrawn(p, 10)
+  const still = await where()
+  expect(still.top, 'a second press does not take it to its top').toBeLessThan(still.floor)
+  expect(still.bottom, 'its end is still in the view').toBeGreaterThan(still.floor)
+  await expect(c).not.toHaveAttribute('data-ack-stay', '')
+  // Back: its keys come on a settle time later, and Enter acknowledges it.
   await settle(p)
   await armedSaid(p)
   await p.keyboard.press('Enter')

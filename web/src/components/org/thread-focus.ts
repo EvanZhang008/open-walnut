@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
+import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
 import { STAND_IN } from './cards-soon';
 
@@ -149,6 +150,28 @@ export const headRoomOf = (root: Element): number => HEAD_GAP + (listBarOf(root)
  */
 export function scrollCardToTop(root: HTMLElement, id: string): () => void {
   return scrollToTop(root, cardOfThread(id));
+}
+
+/** How much of a card's end shows below the bar at least, where the view's own bottom room would leave it under the bar. */
+const END_ROOM = 48;
+
+/**
+ * The card of thread `id` in `root` with its bottom at the bottom of the view: once, nothing held
+ * after. Room the list keeps at its bottom (a sticky row's scroll padding) can leave a short view's
+ * card still under the bar (`floor`, its bottom): then its end comes to just below the bar.
+ */
+export function scrollCardEndIntoView(root: HTMLElement, id: string, floor?: number): void {
+  const card = root.querySelector<HTMLElement>(cardOfThread(id));
+  if (!card) return;
+  jumpTo(card, { block: 'end', behavior: 'auto' });
+  if (floor === undefined) return;
+  const room = Math.min(END_ROOM, (viewOf(card).bottom - floor) / 2);
+  const short = floor + room - card.getBoundingClientRect().bottom;
+  if (short <= 0) return;
+  // The same jump with the card's bottom margin taken in by what it fell short: its end just below the bar.
+  card.style.scrollMarginBottom = `${-short}px`;
+  jumpTo(card, { block: 'end', behavior: 'auto' });
+  card.style.scrollMarginBottom = '';
 }
 
 /** A thread's own group's card, never its one-line copy in Watching (drawn first). */
