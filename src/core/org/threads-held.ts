@@ -82,8 +82,12 @@ const tldrOf = (r: HeldRow, on: boolean): string => (!on ? '' : r.latest ? `: ${
 export const NO_TLDR = '(no TL;DR yet)';
 /** The head's ask for the own threads with no one line, or ''. Pure. */
 const tldrAsk = (rows: readonly HeldRow[], on: boolean): string => {
-  const n = on ? rows.filter((r) => !r.latest).length : 0;
-  return n ? ` ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : '';
+  if (!on || !rows.length) return '';
+  const n = rows.filter((r) => !r.latest).length;
+  // A line written before (an old status line, a line from before a combine) can say where it stood then:
+  // the node reads each and rewrites what no longer holds (QA 2026-12-18: three cards kept "not started yet" after the work).
+  const stale = ' The line after each title is its TL;DR: rewrite any that no longer says what it is and where it stands now.';
+  return n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} thread_update {"id":"<id>","tldr":"..."}.`;
 };
 
 const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> = [

@@ -17,7 +17,8 @@ import type { ReplyTurn } from './thread-question.js';
 import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
-import { threadIdNow, type ThreadsFile } from './threads-model.js';
+import { threadIdNow, ThreadError, type ThreadsFile } from './threads-model.js';
+import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { lineSlot, mergeDoneAlready } from './reply-card-decision.js';
 import { plainStateLine } from '../../lib/card-merge-line.js';
 
@@ -272,6 +273,10 @@ export async function writeMerges(x: { task: Task; sessionId: string; cards: rea
       // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
       // answers his question on the thread it merges (thread-question.ts questionAnswered).
       const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
+      // threads_explicit_open: a card line merges nothing unless he asked for it (its words): merges are
+      // thread_update merge_into. The refusal below lands the line's words and tells the session (QA 2026-12-18:
+      // a node merged two threads of one opening question by a line, and his next message went unanswered).
+      if (explicitOpenNow() && !c.words) throw new ThreadError('bad_input', 409, `Thread ${c.thread}: merge= on a card line merges nothing now; merge with thread_update {"id":"${c.thread}","merge_into":"${c.merge}"}.`);
       const across = await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts });
       // Across the tree: the words above the line, and a decision it carried, are told once, never filed there (wordsAcrossTree).
       if (across) { x.refuse(...wordsAcrossTree(c, across.on, !!rider)); if (rider) x.unridden?.add(c.thread); } else await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
