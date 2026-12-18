@@ -71,6 +71,13 @@ test('after every task finished, the phone menu opens the Background tasks list'
   const tasksPanel = page.locator('.wf-modal--tasks')
   await expect(tasksPanel).toHaveCount(1)
   await expect(tasksPanel.locator('.wf-modal-meta').first()).toHaveText('1 agent · 1 command')
+  // On a phone the list stands over the reader, each as wide as the dialog (2026-12-18: side by
+  // side the reader kept 107 px and a task's name wrapped a letter a line).
+  const side = (await tasksPanel.locator('.bg-tasks-side').boundingBox())!
+  const reader = (await tasksPanel.locator('.bg-tasks-detail').boundingBox())!
+  expect(reader.y, 'the reader starts under the list').toBeGreaterThanOrEqual(side.y + side.height - 1)
+  expect(Math.round(reader.width), 'the reader is as wide as the list').toBe(Math.round(side.width))
+  expect(reader.width, 'the reader has the room of a phone').toBeGreaterThan(300)
   await expect(page.getByTestId('phone-row-background')).toHaveCount(0)
   expect(errors).toEqual([])
 })

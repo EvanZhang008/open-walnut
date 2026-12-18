@@ -3661,6 +3661,13 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   border-right: 1px solid var(--border);
   background: var(--bg-tertiary);
 }
+/* A narrow window (a phone held upright): the list stands over the reader. Beside the 260 px list
+   the reader kept about 107 px there, and a task's name wrapped a letter a line. The list takes
+   what its rows need, two fifths of the window's height at most, and scrolls; the reader the rest. */
+@media (max-width: 640px) {
+  .bg-tasks-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .bg-tasks-side { max-height: 40dvh; border-right: 0; border-bottom: 1px solid var(--border); }
+}
 /* Agents | Commands | Other: tabs over the list, each with its count and a live dot while
    something in it runs. */
 .bg-tasks-tabs {
