@@ -42,8 +42,9 @@ const KINDS: Kind[] = [
   { name: 'task-opened, waiting on his decision, the decision holds the summary', t: {}, boxes: { decision: box('decision', 'decision', SUMMARY, '2026-12-05T09:00:00.000Z'), open: [box('opener', 'opener', 'The strawberries are turning red. '.repeat(6), '2026-12-05T07:00:00.000Z')], earlier: [] }, description: null },
   // The same with the thread's own description field (a later change adds it): those words, the boxes as they are.
   { name: 'task-opened, waiting on his decision, its own description', t: { description: '  Nets for the strawberry bed before the birds come.  ' }, boxes: { decision: box('decision', 'decision', SUMMARY, '2026-12-05T09:00:00.000Z'), open: [box('opener', 'opener', 'The strawberries are turning red.', '2026-12-05T07:00:00.000Z')], earlier: [] }, description: 'Nets for the strawberry bed before the birds come.' },
-  // Opened explicitly: its description is its opener's words too; the opener box keeps them, no row says them again.
-  { name: 'opened with a description that is its opener', t: { description: 'Sow the broad beans under the fleece.' }, boxes: { decision: null, open: [box('opener', 'opener', 'Sow the broad beans  under the fleece.', '2026-12-05T07:00:00.000Z')], earlier: [] }, description: null },
+  // Opened explicitly: its description is its opener's words too. The row is always there (2026-12-18).
+  { name: 'opened with a description that is its unread opener', t: { description: 'Sow the broad beans under the fleece.' }, boxes: { decision: null, open: [box('opener', 'opener', 'Sow the broad beans  under the fleece.', '2026-12-05T07:00:00.000Z', { ack: { id: 'opener', at: '2026-12-05T07:00:00.000Z' } })], earlier: [] }, description: 'Sow the broad beans under the fleece.' },
+  { name: 'opened with a description that is its read opener', t: { description: 'Sow the broad beans under the fleece.' }, boxes: { decision: null, open: [his(2)], earlier: [box('opener', 'opener', 'Sow the broad beans under the fleece.', '2026-12-05T07:00:00.000Z')] }, description: 'Sow the broad beans under the fleece.' },
   // A closed copy whose every box he read: the summary leaves Earlier for the Description.
   { name: 'a closed copy, all read', t: { closed: { how: 'acked' } }, boxes: { decision: null, open: [], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }, description: SUMMARY },
   // An earlier update a newer summary replaced is history, never the Description.
@@ -70,12 +71,56 @@ describe('the Description row: its words, never a box too', () => {
     expect(out.boxes.open).toBe(boxes.open)
     expect(out.boxes.decision).toBe(boxes.decision)
   })
-  it('the chat card: its thread\'s description, else its summary, unless the card says those words', () => {
+  it('the chat card: its thread\'s description always, else its summary, unless the card says those words', () => {
     expect(chatDescriptionOf({}, SUMMARY, SUMMARY)).toBeNull()
     expect(chatDescriptionOf({}, SUMMARY, `Done. ${SUMMARY}`)).toBeNull()
     expect(chatDescriptionOf({}, SUMMARY, 'Lid on tonight.')).toEqual({ text: SUMMARY, from: 'summary' })
     expect(chatDescriptionOf({ description: 'Cold frame plan.' }, SUMMARY, SUMMARY)).toEqual({ text: 'Cold frame plan.', from: 'description' })
+    // Its own description is its row even when the card's words are those words (an explicit open's opener).
+    expect(chatDescriptionOf({ description: 'Cold frame plan.' }, null, 'Cold frame plan.')).toEqual({ text: 'Cold frame plan.', from: 'description' })
     expect(chatDescriptionOf({}, null, 'Lid on tonight.')).toBeNull()
+  })
+})
+
+describe('a thread with its own description always has its Description row (2026-12-18, his explicitly opened threads showed none)', () => {
+  const OWN = 'Sow the broad beans under the fleece.'
+  const t = { description: OWN }
+  it('said by a read opener box behind Earlier: the row, and that box leaves the conversations', () => {
+    const opener = box('opener', 'opener', 'Sow the broad beans  under the fleece.', '2026-12-05T07:00:00.000Z')
+    const boxes: CardBoxes = { decision: null, open: [his(2)], earlier: [his(1), opener] }
+    const out = describedBoxes(t, boxes)
+    expect(out.description).toEqual({ text: OWN, from: 'description' })
+    expect(out.boxes.earlier).toEqual([his(1)])
+    expect(out.boxes.open).toBe(boxes.open)
+  })
+  it('said by an unread opener box (its own Acknowledge): the row, and the box stays', () => {
+    const opener = box('opener', 'opener', OWN, '2026-12-05T07:00:00.000Z', { ack: { id: 'opener', at: '2026-12-05T07:00:00.000Z' } })
+    const boxes: CardBoxes = { decision: null, open: [opener], earlier: [] }
+    const out = describedBoxes(t, boxes)
+    expect(out.description).toEqual({ text: OWN, from: 'description' })
+    expect(out.boxes).toBe(boxes)
+  })
+  it('said by a box behind Earlier marked new, a box being written, his own answer, or the decision: the row, every box kept', () => {
+    for (const boxes of [
+      { decision: null, open: [], earlier: [box('note', 'update', OWN, '', { history: true, unread: true })] },
+      { decision: null, open: [], earlier: [box('opener', 'opener', OWN, '', { live: true })] },
+      { decision: null, open: [], earlier: [{ ...his(1), text: OWN }] },
+      { decision: box('decision', 'decision', OWN, '2026-12-05T09:00:00.000Z'), open: [], earlier: [] },
+    ] as CardBoxes[]) {
+      const out = describedBoxes(t, boxes)
+      expect(out.description?.text).toBe(OWN)
+      expect(out.boxes).toBe(boxes)
+    }
+  })
+  it('no description: as before (a read summary is the row, else none)', () => {
+    const boxes: CardBoxes = { decision: null, open: [his(2)], earlier: [box('opener', 'opener', OWN, '2026-12-05T07:00:00.000Z')] }
+    expect(describedBoxes({}, boxes)).toEqual({ description: null, boxes })
+  })
+  it('the head still has its TLDR when the opener is the description and no latest is stored', () => {
+    const opened = { title: 'Broad beans', description: OWN, opener: { text: OWN } }
+    const boxes: CardBoxes = { decision: null, open: [], earlier: [box('opener', 'opener', OWN, '2026-12-05T07:00:00.000Z')] }
+    const d = cardDescriptionOf(opened, boxes)!
+    expect(headTldrOf(opened, { drawn: drawnOnNodeCard({ description: d.text }) })).toBe(OWN)
   })
 })
 

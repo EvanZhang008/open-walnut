@@ -7,9 +7,12 @@
  *
  * The Description's words, in order:
  *   1. the thread's own `description` field (OrgThread.description, written by thread_create and
- *      thread_update: src/core/org/thread-latest-write.ts applyDescription), when it has words and no
- *      box draws those same words (an explicit open writes them as its opener too: the opener box
- *      keeps them, as a conversation);
+ *      thread_update: src/core/org/thread-latest-write.ts applyDescription), whenever it has words: a
+ *      thread with its own description always has its row (2026-12-18, the user: his explicitly opened
+ *      threads showed none, as their opener box said the same words). An explicit open writes those
+ *      words as its opener too: an opener he read (behind Earlier) then leaves the conversations
+ *      (nothing read twice, saidByReadBox); one he has not read stays with its Acknowledge, and the
+ *      folded row says nothing twice;
  *   2. else the summary, but only where the conversations would draw it as a box of its own that he
  *      already read: the node's update behind Earlier (`description` key, `update` kind, never an
  *      earlier update a newer one replaced). That box is then not drawn (nothing read twice).
@@ -45,23 +48,32 @@ export const isSummaryBox = (b: Pick<CardBox, 'key' | 'kind' | 'history'>): bool
  */
 export function cardDescriptionOf(t: object, boxes: CardBoxes): ThreadDescription | null {
   const own = ownDescriptionOf(t);
-  if (own) {
-    const said = [boxes.decision, ...boxes.open, ...boxes.earlier].some((b) => !!b?.text && flat(b.text) === flat(own));
-    return said ? null : { text: own, from: 'description' };
-  }
+  if (own) return { text: own, from: 'description' };
   const read = boxes.earlier.find((b) => isSummaryBox(b) && !!b.text?.trim() && !b.live);
   return read ? { text: read.text!.trim(), from: 'summary' } : null;
 }
 
 /**
- * The card's Description (cardDescriptionOf) taken out of the boxes the conversations draw: the
- * summary's box leaves Earlier (nothing read twice). A summary the decision box took as its words since
- * (decisionTakesSummary) is no box behind Earlier any more: no row then, those words are in that box.
- * With no Description the boxes are the same object. Pure.
+ * A box behind Earlier that says the thread's own description word for word and that he read: the
+ * node's own words alone (an opener, an update: never a box with his messages, whose bubbles would go
+ * too), no "new" mark, not being written. An open box (unread news, its own Acknowledge) and the
+ * decision box are never this.
+ */
+const saidByReadBox = (b: CardBox, own: string): boolean => !b.messages.length && !b.unread && !b.live && !b.part && !!b.text && flat(b.text) === flat(own);
+
+/**
+ * The card's Description (cardDescriptionOf) taken out of the boxes the conversations draw (nothing
+ * read twice): the thread's own description takes a read box behind Earlier that says those words
+ * (saidByReadBox), and always keeps its row; the summary's box leaves Earlier. A summary the decision
+ * box took as its words since (decisionTakesSummary) is no box behind Earlier any more: no row then,
+ * those words are in that box. With nothing taken out the boxes are the same object. Pure.
  */
 export function withDescription<B extends CardBoxes>(boxes: B, d: ThreadDescription | null): { description: ThreadDescription | null; boxes: B } {
   if (!d) return { description: null, boxes };
-  if (d.from === 'description') return { description: d, boxes };
+  if (d.from === 'description') {
+    const read = boxes.earlier.filter((b) => saidByReadBox(b, d.text));
+    return { description: d, boxes: read.length ? { ...boxes, earlier: boxes.earlier.filter((b) => !read.includes(b)) } : boxes };
+  }
   const read = boxes.earlier.find((b) => isSummaryBox(b) && flat(b.text) === flat(d.text));
   if (!read) return { description: null, boxes };
   return { description: d, boxes: { ...boxes, earlier: boxes.earlier.filter((b) => b !== read) } };
@@ -73,13 +85,15 @@ export function describedBoxes<B extends CardBoxes>(t: object, boxes: B): { desc
 }
 
 /**
- * The chat card's Description: the thread's own field, else its summary, when the card's own words
- * are not those words already (a chat card often IS the summary). Pure.
+ * The chat card's Description: the thread's own field, always (as on the Threads cards: a thread with
+ * its own description has its row, folded it says nothing twice); else its summary, when the card's own
+ * words are not those words already (a chat card often IS the summary). Pure.
  */
 export function chatDescriptionOf(t: object, summary: string | null | undefined, words: string | null | undefined): ThreadDescription | null {
   const own = ownDescriptionOf(t);
-  const pick: ThreadDescription | null = own ? { text: own, from: 'description' } : flat(summary) ? { text: summary!.trim(), from: 'summary' } : null;
-  if (!pick) return null;
+  if (own) return { text: own, from: 'description' };
+  if (!flat(summary)) return null;
+  const pick: ThreadDescription = { text: summary!.trim(), from: 'summary' };
   const card = flat(words);
   return card && (card === flat(pick.text) || card.includes(flat(pick.text))) ? null : pick;
 }

@@ -44,8 +44,8 @@ const FLAGS = [
   'threads_reply_is_card', 'threads_reply_tag', 'threads_ack_every_card',
 ]
 const ON = Object.fromEntries(FLAGS.map((f) => [f, true]))
-const T = { fyi: 'th-00000000f101', decide: 'th-00000000f102', below: 'th-00000000f103', closed: 'th-00000000f104', mixed: 'th-00000000f105' }
-const T2 = { fyi: 'th-00000000f201', decide: 'th-00000000f202', below: 'th-00000000f203', closed: 'th-00000000f204', mixed: 'th-00000000f205' }
+const T = { fyi: 'th-00000000f101', decide: 'th-00000000f102', below: 'th-00000000f103', closed: 'th-00000000f104', mixed: 'th-00000000f105', explicit: 'th-00000000f106' }
+const T2 = { fyi: 'th-00000000f201', decide: 'th-00000000f202', below: 'th-00000000f203', closed: 'th-00000000f204', mixed: 'th-00000000f205', explicit: 'th-00000000f206' }
 /** Read and unread across times: he acknowledged the newest reply alone, an older one he has not read. */
 const MIXED = { title: `Where the rhubarb goes ${STAMP}`, latest: 'The rhubarb moves to the shady corner', summary: 'The rhubarb crown moves to the shady corner by the shed in March.' }
 const FYI = {
@@ -59,6 +59,8 @@ const OPENER = 'The strawberries on the south bed are turning red, and the black
 const SUMMARY = 'Two nets fit the bed: a fine 2 cm mesh at 18 euros that also keeps the thrushes off, and a coarse 5 cm one at 9 euros. '
   + 'The fine one is easier to lift for picking and lasts about five seasons. '.repeat(2) + 'I recommend the fine one.'
 const OWN_DESCRIPTION = 'Netting for the strawberry bed on the south side before the fruit ripens.'
+/** Opened explicitly (thread_create: title, TLDR, description): its opener is its description's words, read (2026-12-18: no Description row). */
+const EXPLICIT = { title: `Sow the broad beans ${STAMP}`, latest: 'Broad beans go under the fleece this week', description: 'The broad beans go in under the fleece on the east bed this week, two rows thirty centimetres apart.' }
 const CLOSED = { title: `Mend the cold frame lid ${STAMP}`, latest: 'The lid hinge is mended', summary: 'The lid hinge is mended with a new brass pin. It closes flat again.' }
 const made: string[] = []
 const ids = { lead: '', below: '', task: '', taskBelow: '', sid: '' }
@@ -125,9 +127,15 @@ test.beforeAll(async ({ request }) => {
     latest: CLOSED.latest, latest_at: at(250), closed: { how: 'acked', at: at(240), by: 'human' },
     messages: [m(`tm-0000000${n}c1`, 290, 'Is the lid hinge broken?', { text: 'The pin fell out; a new one is on order.', minAgo: 280 }, true)],
   })
+  // Opened explicitly: its description written as its opener too, the opener read, one read conversation after it.
+  const explicit = (id: string, n: string) => ({
+    id, title: EXPLICIT.title, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(85), latest: EXPLICIT.latest, latest_at: at(85),
+    description: EXPLICIT.description, opener: { text: EXPLICIT.description, at: at(90), from: 'node', by: 'agent' }, entriesRead: { opener: at(90) },
+    messages: [m(`tm-0000000${n}e1`, 88, 'Which bed?', { text: 'The east bed, by the fence.', minAgo: 86 }, true)],
+  })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   for (const [own, below, x, n] of [[ids.lead, ids.below, T, '1'], [ids.task, ids.taskBelow, T2, '2']] as const) {
-    writeLeadThreads(walnutHome, own, [fyi(x.fyi, n), decide(x.decide, ASK, 20), closed(x.closed, n), mixed(x.mixed, n)])
+    writeLeadThreads(walnutHome, own, [fyi(x.fyi, n), decide(x.decide, ASK, 20), closed(x.closed, n), mixed(x.mixed, n), explicit(x.explicit, n)])
     writeLeadThreads(walnutHome, below, [decide(x.below, `Net the blueberries before the thrushes come ${STAMP}?`, 15)])
   }
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.task })
@@ -270,7 +278,7 @@ async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string, 
   const closedCard = cardIn(root, x.closed)
   await folded(closedCard)
   await still(page, closedCard, `${LABEL}-folded${suffix}`)
-  for (const id of Object.values(x)) if (await isFolded(cardIn(root, id))) await foldedRowOf(cardIn(root, id), id === x.fyi ? FYI.title : id === x.closed ? CLOSED.title : id === x.decide ? ASK : id === x.mixed ? MIXED.title : `Net the blueberries before the thrushes come ${STAMP}?`)
+  for (const id of Object.values(x)) if (await isFolded(cardIn(root, id))) await foldedRowOf(cardIn(root, id), id === x.fyi ? FYI.title : id === x.closed ? CLOSED.title : id === x.decide ? ASK : id === x.mixed ? MIXED.title : id === x.explicit ? EXPLICIT.title : `Net the blueberries before the thrushes come ${STAMP}?`)
   for (const id of Object.values(x)) await opened(cardIn(root, id))
   await still(page, cardIn(root, x.fyi), `${LABEL}-fyi${suffix}`)
   await still(page, cardIn(root, x.decide), `${LABEL}-decision${suffix}`)
@@ -279,6 +287,9 @@ async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string, 
   await formalOf(cardIn(root, x.decide), ASK, { description: null })
   await formalOf(cardIn(root, x.below), `Net the blueberries before the thrushes come ${STAMP}?`, { description: null })
   await formalOf(cardIn(root, x.closed), CLOSED.title, { description: null })
+  // Opened explicitly, its description its read opener: the row (folded), and that opener no box of the conversations.
+  await formalOf(cardIn(root, x.explicit), EXPLICIT.title, { description: EXPLICIT.description })
+  await expect(cardIn(root, x.explicit).locator('[data-testid="org-thread-entry"][data-entry="opener"]'), 'the read opener says the Description again').toHaveCount(0)
   // Read 120 min ago (hidden), unread 100 min ago, read 80 min ago (he acknowledged the newest alone): 100 above 80.
   const k = (c: string) => `tm-0000000${n}${c}`
   await formalOf(cardIn(root, x.mixed), MIXED.title, { description: MIXED.summary, earlier: true, order: { shown: [k('m2'), k('m3')], loaded: [k('m1'), k('m2'), k('m3')] } })

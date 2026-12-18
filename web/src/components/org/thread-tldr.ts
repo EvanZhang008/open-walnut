@@ -313,13 +313,16 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
   const words = (drawn as Partial<CardDrawn>).decisionWords;
   // The Description row under the head holds these whole: the head never says one of them again.
   const described = lineSentences((drawn as Partial<CardDrawn>).descriptionWords);
-  const lines = [
+  const pool = [
     ...(asked ? [asked] : []), ...lineSentences(words), ...lineSentences(descriptionOf(t)),
     ...lineSentences(t.opener?.text ?? t.messages?.[0]?.text), ...repliesNewestFirst(t).flatMap(lineSentences),
     // An ask it no longer waits on (answered, closed): the card draws it as its summary when nothing else is there (thread-view.ts cardView).
     ...(own ? [] : lineSentences(t.ask)),
-  ].filter((x) => !tldrSaid(x, t.title) && !described.some((d) => sameWords(d, x)));
-  return lines.find((x) => !wholeOf(x, drawn)) ?? lines[0] ?? null;
+  ].filter((x) => !tldrSaid(x, t.title));
+  const lines = pool.filter((x) => !described.some((d) => sameWords(d, x)));
+  // Every word it has is the Description's (an explicit open with no latest yet: its opener IS the
+  // description): the head still has its line, the Description's first, as the row is folded by default.
+  return lines.find((x) => !wholeOf(x, drawn)) ?? lines[0] ?? pool[0] ?? null;
 }
 
 /**
