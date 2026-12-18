@@ -474,6 +474,8 @@ export function runOutcome(body: unknown, args: Record<string, unknown> = {}) {
     b.sameJob ? typeof b.sameJobCommand === 'string'
       ? `This is job ${String(b.jobId)}, which this task already started with that job_id to run \`${b.sameJobCommand}\`: the command you sent is another one, and it did not run (leave job_id out to run it as a new job).`
       : `This is job ${String(b.jobId)}, which this task already started with that job_id; it did not run again.` : '',
+    // The id was sent before and the host said that run never started (host-exec.ts neverStartedOf): this call ran it.
+    typeof b.earlierNeverStarted === 'string' ? `An earlier call sent this job_id and its run never started there (${b.earlierNeverStarted}), so nothing ran then: this call ran the command.` : '',
     typeof b.note === 'string' ? b.note : '',
     typeof b.timeoutCappedMs === 'number' ? `Its deadline was ${secs(b.timeoutCappedMs)}, the most a ${args.background === true ? 'background' : 'foreground'} run may have, not the timeout_ms you asked for${args.background === true ? '' : ' (background:true allows up to 2 hours)'}.` : '',
     typeof b.slotWaitMs === 'number' ? `It waited ${secs(b.slotWaitMs)} for a free slot first (a task runs 4 commands at once, a host 8), so its time counts from then.` : '',

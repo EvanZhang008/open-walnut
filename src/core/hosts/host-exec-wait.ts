@@ -191,7 +191,8 @@ export async function readAgain(conn: Conn, host: string, caller: Caller, jobId:
     const { reply, waitedFor } = await waitOnJob(conn, host, caller, jobId, o.waitFor, { since, within: execWaitWindow(caller, since, o.background, timeoutMs, o.waitMs), scanFrom: 0 })
     return { reply: { ok: true, ...reply }, waitedFor }
   } catch (err) {
-    if (err instanceof HostExecError && err.code === 'unknown_job') return { reply: { ok: false, code: err.code, error: err.message } }
+    // With why it never started, when the host said so (host-exec.ts neverStartedOf).
+    if (err instanceof HostExecError && err.code === 'unknown_job') return { reply: { ok: false, code: err.code, error: err.message, ...(typeof err.data.neverStarted === 'string' ? { neverStarted: err.data.neverStarted } : {}) } }
     throw err
   }
 }

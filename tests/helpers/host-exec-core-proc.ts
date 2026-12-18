@@ -5,7 +5,7 @@
  *
  * Usage: bun host-exec-core-proc.ts <stateDir> <taskDirRoot> <home>. One JSON request per stdin
  * line, `{id, op, req}` with op run | read | kill | list | script; one JSON answer per line,
- * `{id, ok, value}` or `{id, ok: false, error, code}`. It prints `{ready: true, pid}` first.
+ * `{id, ok, value}` or `{id, ok: false, error, code, data?}`. It prints `{ready: true, pid}` first.
  * HOST_EXEC_PROC_NO_PS=1: ps never answers here (a daemon that dies before it learned a run's start).
  * HOST_EXEC_PROC_PS=late: ps has no answer the first time it is asked of a pid, and answers after.
  * HOST_EXEC_PROC_OTHERS_GONE=1: this process takes every pid but its own for gone, as a process
@@ -251,7 +251,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!op) return write({ id: msg.id, ok: false, error: `unknown op ${msg.op}` })
   op(msg.req as never).then(
     (value) => write({ id: msg.id, ok: true, value }),
-    (err: Error & { code?: string }) => write({ id: msg.id, ok: false, error: err.message, code: err.code }),
+    // With its `data`, as a process manager's answer carries it beside the code (daemon-host-transfer.ts transferAnswer).
+    (err: Error & { code?: string; data?: Record<string, unknown> }) => write({ id: msg.id, ok: false, error: err.message, code: err.code, ...(err.data ? { data: err.data } : {}) }),
   )
 })
 write({ ready: true, pid: process.pid })

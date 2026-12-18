@@ -488,6 +488,11 @@ async function oneSeed(seed: number): Promise<void> {
           // Started and never told: its wrapper said so as it ended, and the run is no job, said as one that never started.
           const wasStarted = [...world.wrappers.values()].some((w) => !w.script && w.id === o.id)
           if (wasStarted) expect('err' in read ? read.err.message : `answered ${short(v)}`, `${why}\n${o.id} was started and never told to go`).toMatch(RUN_NEVER_STARTED)
+          // Why is a field of the answer too: the server reads the fact there (host-exec.ts neverStartedOf), never in the words.
+          if (wasStarted && 'err' in read) {
+            const reason = (read.err as Error & { data?: { neverStarted?: unknown } }).data?.neverStarted
+            expect(typeof reason === 'string' && reason !== '' && read.err.message.includes(`(${reason})`), `${why}\n${o.id} was started and never told to go: the reason as a field of the answer, ${String(reason)}, against its words, ${read.err.message}`).toBe(true)
+          }
           else if (v) expect(v, `${why}\n${o.id} never ran`).toMatchObject({ running: false, exitCode: null })
         } else {
           expect(v, `${why}\n${o.id} ran: the second process manager's answer`).toMatchObject({ running: false, exitCode: o.code, killed: false, timedOut: false })

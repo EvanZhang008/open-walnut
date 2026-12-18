@@ -3,7 +3,11 @@
  * a first call is refused exactly as before, with no word of a job and no probe; a resend, an id this server
  * already sent to a host, asks the host for its run before the slot, the time check and the dial and answers
  * it, and a refusal that could not ask names the id, so an agent never reads "nothing ran" for a run the host
- * holds (2026-12-05 review).
+ * holds (2026-12-05 review). Only a run that started is kept from running again: a resend whose
+ * run the host says never started (the field `neverStarted` beside its `unknown_job`) runs the
+ * command, and so does a call the host first answers "a job by this id exists" when its read says
+ * that job never started (2026-12-18: such a resend was answered job_gone, "already ran"). Through a
+ * real server and real process managers: tests/e2e/host-exec-never-started-e2e.test.ts.
  *
  * MACHINE SAFETY: the link, task and config are stand-ins; no socket or process. The grant module is
  * real for the read check (assertMayRead) and a stand-in for the rest. Files are under a temp home.
@@ -13,11 +17,14 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-exec-resend'))
 
+/** Why a run never started, as its host's process manager says it. */
+const NEVER = 'the process manager that started it ended before it told its wrapper to go'
 const stand = vi.hoisted(() => ({
-  /** What the host answers an exec.read of the job id. */
-  read: 'running' as 'running' | 'unknown_job' | 'unreachable',
-  /** What the host answers exec.run. */
-  run: 'ok' as 'ok' | 'busy' | 'cwd_missing',
+  /** What the host answers an exec.read of the job id. `never_started`: no job, with why it never started as a field (host-exec-core.ts noJob). */
+  read: 'running' as 'running' | 'unknown_job' | 'never_started' | 'unreachable',
+  /** What the host answers exec.run. `exists_once`: that it has a job by the id, the first time it is asked; `exists`: every time. */
+  run: 'ok' as 'ok' | 'busy' | 'cwd_missing' | 'exists_once' | 'exists',
+  runs: 0,
   sent: [] as string[],
   /** The grant check that refuses: 'letter' (grantFor, a letter waits for the user), 'late' (the look right before the send), or none. */
   refuse: null as null | 'letter' | 'late',
@@ -38,8 +45,10 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
         stand.sent.push(cmd)
         if (cmd === 'exec.read') {
           if (stand.read === 'unreachable') throw new Error('link closed')
+          if (stand.read === 'never_started') return { ok: false, code: 'unknown_job', error: `exec.read failed: no job on this host: it never started (${NEVER}), so nothing ran and it may be run again`, neverStarted: NEVER }
           return stand.read === 'running' ? { ok: true, running: true, output: 'first run output\n', offset: 0, nextOffset: 17 } : { ok: false, code: 'unknown_job', error: 'unknown job' }
         }
+        if (cmd === 'exec.run' && (stand.run === 'exists' || (stand.run === 'exists_once' && ++stand.runs === 1))) return { ok: false, code: 'job_exists', error: 'exec.run failed: job already exists' }
         if (cmd === 'exec.run' && stand.run === 'cwd_missing') return { ok: false, code: 'cwd_missing', error: 'the kept directory is gone' }
         if (cmd === 'exec.run' && stand.run === 'busy') return { ok: false, code: 'busy', error: 'the host runs too many commands' }
         return { ok: true, running: false, exitCode: 0, output: '' }
@@ -56,7 +65,11 @@ vi.mock('../../../src/core/hosts/joined-twins.js', () => ({ joinedAliasOf: () =>
 // keep: true reads the task's kept directory: here, one the host no longer has.
 vi.mock('../../../src/core/hosts/host-exec-keep.js', async () => ({ ...(await vi.importActual<object>('../../../src/core/hosts/host-exec-keep.js')), keptState: async () => ({ gen: 'g1', dir: '/kept/dir' }) }))
 vi.mock('../../../src/core/hosts/host-exec-prompts.js', () => ({ promptRefusal: async () => null }))
-vi.mock('../../../src/core/hosts/host-exec-jobs.js', () => ({ startedRun: () => undefined, noteStarted: async () => {} }))
+// Its memory of started runs stays empty (only the ids on disk tell a resend here); what it forgets of a run that never started is the real thing.
+vi.mock('../../../src/core/hosts/host-exec-jobs.js', async () => ({
+  startedRun: () => undefined, noteStarted: async () => {},
+  forgetNeverStarted: (await vi.importActual<typeof import('../../../src/core/hosts/host-exec-jobs.js')>('../../../src/core/hosts/host-exec-jobs.js')).forgetNeverStarted,
+}))
 vi.mock('../../../src/core/hosts/host-exec-grant.js', async () => {
   const real = await vi.importActual<typeof import('../../../src/core/hosts/host-exec-grant.js')>('../../../src/core/hosts/host-exec-grant.js')
   const { HostExecError } = await import('../../../src/core/hosts/host-exec-target.js')
@@ -91,7 +104,7 @@ async function sentFirst(id: string): Promise<void> {
   stand.sent = []
 }
 
-beforeEach(() => { stand.read = 'running'; stand.run = 'ok'; stand.sent = []; stand.refuse = null; stand.lateFrom = 1; stand.lateCalls = 0; stand.linkDown = false; stand.realRead = false; restart() })
+beforeEach(() => { stand.read = 'running'; stand.run = 'ok'; stand.runs = 0; stand.sent = []; stand.refuse = null; stand.lateFrom = 1; stand.lateCalls = 0; stand.linkDown = false; stand.realRead = false; restart() })
 
 describe('a first call under its own job_id that is refused before it sent anything', () => {
   it('keeps the grant letter\'s refusal untouched: no probe, no word of a job that never existed', async () => {
@@ -189,6 +202,59 @@ describe('a resend: an id this server already sent', () => {
     stand.sent = []
     await call(id)
     expect(stand.sent).toContain('exec.run')
+  })
+})
+
+describe('a run the host says never started is no run: only one that started is kept from running again', () => {
+  it('a resend of it runs the command and says the earlier send never started; refused instead, the refusal names no job the host may hold', async () => {
+    const id = newId()
+    await sentFirst(id)
+    stand.read = 'never_started'
+    // 2026-12-18: job_gone, "already ran for this task ... Nothing ran again".
+    const out = await call(id)
+    expect(out).toMatchObject({ jobId: id, earlierNeverStarted: NEVER })
+    expect(out).not.toHaveProperty('sameJob')
+    expect(stand.sent).toEqual(['exec.read', 'exec.run'])
+    // It ran now: on record again as a run this server sent, and the same id once more is that run.
+    expect(await sentIdOf(id)).toMatchObject({ jobId: id })
+    restart()
+    stand.read = 'running'
+    stand.sent = []
+    expect(await call(id)).toMatchObject({ jobId: id, sameJob: true })
+    expect(stand.sent).not.toContain('exec.run')
+
+    // The same, and the host refuses the run this time (busy): nothing ran, said as a first call's refusal.
+    const other = newId()
+    await sentFirst(other)
+    stand.read = 'never_started'
+    stand.run = 'busy'
+    const refused = await failure(call(other))
+    expect(refused).toMatchObject({ code: 'busy' })
+    expect(refused!.message).not.toContain('repeats an earlier one')
+    expect(refused!.data).not.toHaveProperty('heldJobAsked')
+    expect(await sentIdOf(other)).toBeUndefined()
+  })
+
+  it('the host first says it has a job by the id, and its read says that job never started: the run is sent once more, and goes', async () => {
+    const id = newId()
+    stand.run = 'exists_once'
+    stand.read = 'never_started'
+    // 2026-12-18: job_id_taken, "is another run's".
+    const out = await call(id)
+    expect(out).toMatchObject({ jobId: id, earlierNeverStarted: NEVER })
+    expect(out).not.toHaveProperty('sameJob')
+    expect(stand.sent).toEqual(['exec.run', 'exec.read', 'exec.run'])
+    expect(await sentIdOf(id)).toMatchObject({ jobId: id })
+
+    // A job by the id still there after that (a call at the same moment started it): refused as the host says, once more and no further, and the id stays on record.
+    const taken = newId()
+    restart()
+    stand.run = 'exists'
+    stand.sent = []
+    const refused = await failure(call(taken))
+    expect(refused).toMatchObject({ code: 'job_exists', status: 409 })
+    expect(stand.sent).toEqual(['exec.run', 'exec.read', 'exec.run'])
+    expect(await sentIdOf(taken)).toMatchObject({ jobId: taken })
   })
 })
 

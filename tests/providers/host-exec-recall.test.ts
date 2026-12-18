@@ -271,12 +271,15 @@ describe('a detached run on record whose wrapper ended at its gate, read by the 
     const linesOf = (event: string) => fs.readFileSync(audit, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.jobId === id && l.event === event)
 
     const after = daemon({ stateDir: state })
-    const read = (wait?: number) => after.read({ jobId: id, taskId: TASK, ...(wait ? { wait } : {}) }).then((v) => ({ running: v.running, signal: v.signal }), (err: Error & { code?: string }) => ({ code: err.code, message: err.message }))
-    const NEVER = { code: 'unknown_job', message: `no job ${id} on this host: it never started (${NEVER_TOLD}), so nothing ran and it may be run again` }
+    const read = (wait?: number, taskId = TASK) => after.read({ jobId: id, taskId, ...(wait ? { wait } : {}) }).then((v) => ({ running: v.running, signal: v.signal }), (err: Error & { code?: string; data?: { neverStarted?: unknown } }) => ({ code: err.code, message: err.message, neverStarted: err.data?.neverStarted }))
+    // Why is in the words and, for the server, in a field of the answer.
+    const NEVER = { code: 'unknown_job', message: `no job ${id} on this host: it never started (${NEVER_TOLD}), so nothing ran and it may be run again`, neverStarted: NEVER_TOLD }
     // At once, as the daemon's first looks at the audit and the registry are still under way; then one after another.
     // 2026-12-18: a look whose list was older than the run's end adopted it again, and a read right after "never started" said it ran.
     expect(await Promise.all(Array.from({ length: 8 }, () => read(5_000)))).toEqual(Array.from({ length: 8 }, () => NEVER))
     for (let i = 0; i < 8; i++) expect(await read()).toEqual(NEVER)
+    // Another task's read of the id says none of it: no job of its own, in the words every unknown id gets.
+    expect(await read(undefined, 'another-task-1')).toEqual({ code: 'unknown_job', message: expect.stringMatching(new RegExp(`^no job ${id} on this host \\(a finished job `)), neverStarted: undefined })
     expect(linesOf('adopted')).toHaveLength(1)
     const end = linesOf('end')
     expect(end).toHaveLength(1)

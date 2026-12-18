@@ -98,8 +98,8 @@ const siblingReq = (jobId: string) => ({ jobId, taskId: TASK, command: 'echo sta
 const NEVER_TOLD = 'the process manager that started it ended before it told its wrapper to go'
 /** What the next process manager answers for a script in its place whose wrapper said it was never told to go: it was not started. */
 const NEVER_STARTED: Result = { code: null, stdout: '', stderr: `walnut: the script was not started: ${NEVER_TOLD}`, timedOut: false, truncated: false }
-/** And for a detached host_exec run: no job, said so, with why and what may be done. */
-const neverStarted = (id: string) => ({ code: 'unknown_job', message: `no job ${id} on this host: it never started (${NEVER_TOLD}), so nothing ran and it may be run again` })
+/** And for a detached host_exec run: no job, said so, with why and what may be done; why is a field of the answer too (the server reads it there). */
+const neverStarted = (id: string) => ({ code: 'unknown_job', message: `no job ${id} on this host: it never started (${NEVER_TOLD}), so nothing ran and it may be run again`, neverStarted: NEVER_TOLD })
 const linesOf = (stateDir: string, id: string): Array<Record<string, unknown>> => {
   try { return fs.readFileSync(path.join(stateDir, 'host-exec-audit.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.jobId === id) } catch { return [] }
 }
@@ -265,7 +265,7 @@ describe('a detached host_exec run whose process manager is killed before it tol
       const b = await processManager(stateDir)
       // Not "ended with its process manager", not "killed": it never started, and may be run again.
       // Asked twice with nothing in between: once it is answered so, no later answer says it runs.
-      const answer = (wait?: number) => b.ask<View>('read', { jobId: id, taskId: TASK, ...(wait ? { wait } : {}) }).then((v) => ({ running: v.running, signal: v.signal }), (err: Error & { code?: string }) => ({ code: err.code, message: err.message }))
+      const answer = (wait?: number) => b.ask<View>('read', { jobId: id, taskId: TASK, ...(wait ? { wait } : {}) }).then((v) => ({ running: v.running, signal: v.signal }), (err: Error & { code?: string; data?: { neverStarted?: unknown } }) => ({ code: err.code, message: err.message, neverStarted: err.data?.neverStarted }))
       const answers = [await answer(20_000), await answer()]
       expect(answers, `the audit's lines of it: ${linesOf(stateDir, id).map((l) => l.event).join(' ')}`).toEqual([neverStarted(id), neverStarted(id)])
       expect(fs.existsSync(counter)).toBe(false)

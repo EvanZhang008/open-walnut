@@ -292,6 +292,8 @@ export interface MachineProbe { code: number | null; signal: string | null; line
  * The probe written for a machine no test runs on (detached-gate-mac-probe.sh), run here as it is
  * run there: by /bin/sh, with nothing of this process's environment but a PATH, and `tmp` (a
  * folder of the caller's own) as its temp dir. `left` is what it left in `tmp`.
+ * On a Mac it was run by hand on 2026-12-18: all 40 checks passed on Darwin 25.6.0 arm64 with
+ * bun 1.4.4 (docs/reference/session-daemon.md, the host_exec runs' gate).
  */
 export function runMachineProbe(o: { tmp: string; home: string; path: string; bun?: string }): Promise<MachineProbe> {
   fs.mkdirSync(o.tmp, { recursive: true })

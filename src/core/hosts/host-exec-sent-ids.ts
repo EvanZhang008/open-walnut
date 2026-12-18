@@ -11,7 +11,8 @@
  * (job_gone), never a second run.
  *
  * Written before exec.run goes (a crash right after it still leaves the id on record) and taken back
- * when the host refused the run (nothing ran). Rows older than a day are dropped when the file is read and
+ * when the host refused the run, or says later that the run never started (host-exec-jobs.ts
+ * forgetNeverStarted): nothing ran. Rows older than a day are dropped when the file is read and
  * on every write, and the file is rewritten compactly when it holds far more lines than rows.
  */
 import fs from 'node:fs'
@@ -89,7 +90,7 @@ export async function noteSentId(run: SentId): Promise<void> {
   else await append(row)
 }
 
-/** The host refused the run (busy, could not start it, nothing reached it): nothing ran, so the id was never sent. */
+/** The host refused the run (busy, could not start it, nothing reached it), or says it never started: nothing ran, so the id was never sent. */
 export async function forgetSentId(jobId: string): Promise<void> {
   const rows = await load()
   if (rows.delete(jobId)) await append({ jobId, removed: true })

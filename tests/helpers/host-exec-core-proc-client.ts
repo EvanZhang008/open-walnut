@@ -14,6 +14,7 @@ export interface CoreProc {
   pid: number
   /** The process itself: the test's cleanup kills what is still there (only this one, by its handle). */
   proc: ChildProcess
+  /** Its answer, or the error it threw: with its `code`, and its `data` when it carried one. */
   ask<T = Record<string, unknown>>(op: string, req?: unknown): Promise<T>
   /** SIGKILL, and its exit. */
   kill(): Promise<void>
@@ -41,14 +42,14 @@ export async function startCoreProc(o: { stateDir: string; taskDirRoot: string; 
     ready()
   })
   readline.createInterface({ input: p.stdout! }).on('line', (line) => {
-    const m = JSON.parse(line) as { id?: number; ready?: boolean; held?: string; ok: boolean; value?: unknown; error?: string; code?: string }
+    const m = JSON.parse(line) as { id?: number; ready?: boolean; held?: string; ok: boolean; value?: unknown; error?: string; code?: string; data?: Record<string, unknown> }
     if (m.ready) return ready()
     if (typeof m.held === 'string') return holds(m.held)
     const w = waiting.get(m.id!)
     if (!w) return
     waiting.delete(m.id!)
     if (m.ok) w.resolve(m.value)
-    else w.reject(Object.assign(new Error(m.error), m.code ? { code: m.code } : {}))
+    else w.reject(Object.assign(new Error(m.error), m.code ? { code: m.code } : {}, m.data ? { data: m.data } : {}))
   })
   await up
   let n = 0
@@ -79,4 +80,23 @@ export function wrappersIn(spawnLog: string): Array<{ pid: number; exitFile: str
  */
 export function wrapperRuns(w: { pid: number; exitFile: string }): boolean {
   return commandLineOf(w.pid).includes(w.exitFile)
+}
+
+/** An ask that failed because the process manager process was gone. */
+export const PROC_GONE = /the process manager process is gone/
+
+/**
+ * One `exec.*` command as a server's link to that host gets it answered, with `d` as the process
+ * manager there: its answer in an ok frame, and an error it threw as the daemon frames it, its
+ * code and its data beside the words (src/providers/daemon-host-transfer.ts transferAnswer,
+ * daemon-standalone.ts errorFrame). A process manager that is gone is a link that dropped.
+ */
+export async function execFrame(d: CoreProc, cmd: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  try {
+    return { ok: true, ...(await d.ask<Record<string, unknown>>(cmd.slice('exec.'.length), params)) }
+  } catch (err) {
+    const e = err as Error & { code?: unknown; data?: Record<string, unknown> }
+    if (PROC_GONE.test(e.message)) throw new Error('socket closed')
+    return { ...(e.data ?? {}), code: typeof e.code === 'string' ? e.code : 'failed', ok: false, error: `${cmd} failed: ${e.message}` }
+  }
 }

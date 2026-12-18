@@ -7,7 +7,8 @@
  * call, so the id alone says nothing: an id on record (host-exec-sent-ids.ts, written before exec.run
  * goes) was sent. execOnHost checks that record right after the grant, before the slot, the time check,
  * the dial and the wait support: such a call asks the host for the run (sameJob) and answers it, and
- * never starts a second one. This is for what still refuses it, before that check (the grant) or in it
+ * never starts a second one (a run the host says never started is none: the call runs the command, and
+ * is refused from there on as a first call is). This is for what still refuses it, before that check (the grant) or in it
  * (the host cannot be reached or asked): the refusal stands with a line naming the id, so an agent never
  * reads a bare "nothing ran" for a run the host may still hold and calls again without job_id.
  *

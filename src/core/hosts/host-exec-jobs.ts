@@ -14,11 +14,11 @@
 import { answerMarginMs } from './host-answer-margin.js'
 import { armAwake, awakeSinceMs } from '../../lib/awake-deadline.js'
 import {
-  HOST_WAIT_MAX_MS, LIST_MS, REPLY_MARGIN_MS, ask, budgetLeft, callerOf, daemonError, dial, grantFor, HostExecError, hostName, jobAnswer, readJob, redact, targetHost,
+  HOST_WAIT_MAX_MS, LIST_MS, REPLY_MARGIN_MS, ask, budgetLeft, callerOf, daemonError, dial, grantFor, HostExecError, hostName, jobAnswer, neverStartedOf, readJob, redact, targetHost,
   type Caller,
 } from './host-exec.js'
 import { mayTendRuns } from './host-exec-grant.js'
-import { otherTasksRun } from './host-exec-slots.js'
+import { otherTasksRun, release, running } from './host-exec-slots.js'
 import { noteFinalAnswer } from './repeat-answers.js'
 import { noteJobRead, readStateOf } from './host-exec-stale-reads.js'
 
@@ -74,6 +74,35 @@ export function startedRun(jobId: string): StartedRun | undefined {
 }
 
 /**
+ * The host says the run `jobId` never started (host-exec.ts neverStartedOf): it is no run here
+ * either. Its place is free, it is no longer one of its task's runs, and its id is as one never
+ * sent, so the same call again runs it, as the host itself runs an id whose run never started.
+ * Only what was written down before `before` (when the call that learned it began): a send of the
+ * same id made since is a newer run's, and stays.
+ */
+export async function forgetNeverStarted(jobId: string, before: number): Promise<void> {
+  const place = running.get(jobId)
+  if (place && Math.max(place.at, place.startedAt ?? 0) < before) release(jobId)
+  const run = byJob.get(jobId)
+  if (run && run.startedAt < before) {
+    byJob.delete(jobId)
+    const key = keyOf(run.taskId, run.host)
+    const left = (started.get(key) ?? []).filter((r) => r !== run)
+    if (left.length) started.set(key, left)
+    else started.delete(key)
+  }
+  const sentIds = await import('./host-exec-sent-ids.js')
+  const sent = await sentIds.sentIdOf(jobId)
+  if (sent && sent.startedAt < before) await sentIds.forgetSentId(jobId)
+}
+
+/** What a read or stop of a run that never started is answered: the host's reason as it gave it, that nothing ran, and that it may be run again. */
+function neverStartedSaid(jobId: string, host: string, why: string, verb: 'read' | 'stop'): string {
+  return `Job ${jobId} never started on ${host}: ${why}. Nothing ran, so there is nothing to ${verb}: stop asking for it. `
+    + `It may be run again: send its host_exec call once more (with "job_id":"${jobId}" or without job_id) and the command runs.`
+}
+
+/**
  * A job the host does not hold (`unknown_job`) is a final answer: no later read finds it. 2026-11-22:
  * the Mac's disk filled, a host_exec call's answer was lost before it reached the Mac, and a
  * session's shell loop read that job id every 10 s for 40 minutes, each read a 404 warn line, until
@@ -81,10 +110,19 @@ export function startedRun(jobId: string): StartedRun | undefined {
  * host_exec call with its job_id, which answers the run if it started and runs it once if not), and
  * counts the reads of it (repeat-answers.ts), so a repeat logs at info, not warn.
  */
-/** The final answer for a read or stop of `jobId` the host does not hold (see the note above). */
-async function unknownJob(err: HostExecError, caller: { taskId: string }, host: string, jobId: string, verb: 'read' | 'stop' = 'read'): Promise<HostExecError> {
+/** The final answer for a read or stop of `jobId` the host does not hold (see the note above). `since`: when the call began. */
+async function unknownJob(err: HostExecError, caller: { taskId: string }, host: string, jobId: string, since: number, verb: 'read' | 'stop' = 'read'): Promise<HostExecError> {
   const repeats = noteFinalAnswer(`job\u0000${caller.taskId}\u0000${host}\u0000${jobId}`)
   const name = await hostName(host)
+  // A run of this task's that never started (the host says so to its own task only): that fact as
+  // the host gave it, in place of "no longer holds it", and Walnut's own record of the send goes,
+  // so the id runs when it is sent again (2026-12-18: the read said "Walnut started it", and the
+  // same id sent again "already ran ... Nothing ran again").
+  const never = neverStartedOf(err.data)
+  if (never !== undefined) {
+    await forgetNeverStarted(jobId, since)
+    return new HostExecError(neverStartedSaid(jobId, name, never, verb), err.status, 'unknown_job', { ...err.data, jobId, final: true, ...(repeats ? { repeats } : {}) })
+  }
   const run = startedRun(jobId) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(jobId)
   // The step depends on what Walnut knows: a run it started is gone (the same id again answers
   // job_gone and runs nothing), an id it never saw start may be a lost call's (the same id runs it once).
@@ -96,11 +134,11 @@ async function unknownJob(err: HostExecError, caller: { taskId: string }, host: 
 }
 
 /** The same call, with a host's `unknown_job` turned into its final answer (unknownJob). */
-async function finalIfUnknown<T>(caller: { taskId: string }, host: string, jobId: string, work: () => Promise<T>): Promise<T> {
+async function finalIfUnknown<T>(caller: { taskId: string }, host: string, jobId: string, since: number, work: () => Promise<T>): Promise<T> {
   try {
     return await work()
   } catch (err) {
-    if (err instanceof HostExecError && err.code === 'unknown_job') throw await unknownJob(err, caller, host, jobId)
+    if (err instanceof HostExecError && err.code === 'unknown_job') throw await unknownJob(err, caller, host, jobId, since)
     throw err
   }
 }
@@ -124,7 +162,7 @@ export async function readHostJob(params: { host: string; job_id: string; offset
     if (err instanceof HostExecError && err.code === 'unknown_job') noteJobRead({ sid: caller.sid, taskId: caller.taskId, host, jobId: String(params.job_id), state: 'gone' })
     throw err
   }
-  return finalIfUnknown(caller, host, String(params.job_id), () => readOnceKnown(params, caller, callerSid, host, waitFor, t0).catch(gone))
+  return finalIfUnknown(caller, host, String(params.job_id), t0, () => readOnceKnown(params, caller, callerSid, host, waitFor, t0).catch(gone))
 }
 
 /** How often a read that waits looks again for a job the host does not hold yet, and for how long at most. */
@@ -147,8 +185,8 @@ async function readOnceKnown(params: { job_id: string; offset?: number; limit?: 
       return await readOn(again ? { ...params, wait_ms: Math.max(0, t0 + asked - Date.now()) } : params, caller, callerSid, host, waitFor, t0)
     } catch (err) {
       if (!(err instanceof HostExecError && err.code === 'unknown_job')) throw err
-      // A run Walnut started that the host dropped never comes back: no hold helps it.
-      if (startedRun(String(params.job_id))?.taskId === caller.taskId) throw err
+      // A run Walnut started that the host dropped never comes back: no hold helps it. Nor one the host says never started.
+      if (startedRun(String(params.job_id))?.taskId === caller.taskId || neverStartedOf(err.data) !== undefined) throw err
       // Room for one more look, and for its answer to get back inside the caller's own deadline.
       if (Date.now() + UNKNOWN_RECHECK_MS >= Math.min(until, Date.now() + budgetLeft(caller, t0) - 2_000)) throw err
       await new Promise((r) => setTimeout(r, UNKNOWN_RECHECK_MS))
@@ -280,7 +318,7 @@ export async function stopHostJob(params: { host: string; job_id: string }, call
   const reply = await ask(conn, host, 'exec.kill', { jobId: params.job_id, taskId: caller.taskId }, Math.min(REPLY_MARGIN_MS, Math.max(2_000, budgetLeft(caller, t0))))
   if (!reply.ok) {
     const err = daemonError(reply, 'the host could not stop the job')
-    throw err.code === 'unknown_job' ? await unknownJob(err, caller, host, String(params.job_id), 'stop') : err
+    throw err.code === 'unknown_job' ? await unknownJob(err, caller, host, String(params.job_id), t0, 'stop') : err
   }
   const running = reply.running === true
   // A job that had already ended says how, so its stop is not read as one in flight.

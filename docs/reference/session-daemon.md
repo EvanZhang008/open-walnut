@@ -878,15 +878,35 @@ the safer side or says it does not know:
   the next daemon, so a start it overtakes goes on. A daemon killed before the word leaves a wrapper
   that reads the end of the pipe, writes its pid to `<exit file>.refused` and ends: nothing ran. The
   next daemon reads that as a run that never started (an end line with only the reason, as a start
-  that failed): it answers a read of it `unknown_job` with that reason, and the same job id may run
-  again there. The server words every `unknown_job` its own way (`unknownJob` in
-  `host-exec-jobs.ts`, `job_gone` on a call sent again), so the tool's answer does not carry the
-  reason: it says the host no longer holds the job, and to run the command anew without the id. A wrapper killed before
-  it could write that reads as before (ended with its daemon, or by SIGKILL).
+  that failed): it answers a read or a stop of it `unknown_job` with that reason, in its words and
+  as a field (`neverStarted`), to the task whose run it was and to no other, and the same job id
+  may run again there. The server hands that fact on (`neverStartedOf` in
+  `src/core/hosts/host-exec.ts`; 2026-12-18: it knew only `unknown_job`, and answered the same
+  `job_id` sent again "already ran ... Nothing ran again", so a caller took a command that never
+  ran for run). A read or a stop of the job answers `unknown_job` with `neverStarted`: the run never
+  started, why, nothing ran, and it may be run again (`unknownJob` in `host-exec-jobs.ts`), and the
+  server drops its own record of that send. The same `job_id` sent again then runs the command, and
+  so does one sent again with no read between (`sameJob` in `host-exec.ts`), its answer carrying
+  `earlierNeverStarted`. Only a run that started is kept from running twice (`sameJob: true`, and
+  `job_gone` once its host no longer holds it). A daemon from before the field is answered as
+  before. A wrapper killed before it could write that reads as before (ended with its daemon, or by
+  SIGKILL).
   A run's wrapper is the process at its pid that started when the run's entry says; when ps names
   another start (Linux counts it from a boot time read off the wall clock, so a stepped clock moves
   it), it is still the wrapper while its command line carries the run's own exit file
   (`isWrapperLine` in `detached-run.ts`).
+  What the gate needs of a machine is asked of the machine by
+  `tests/helpers/detached-gate-mac-probe.sh`: a named pipe opened for reading and writing with no
+  reader there, the wrapper's text under each sh, ps naming a wrapper that waits, and bun not handing
+  the pipe's writing end to a child it starts later. A test runs it on Linux
+  (`tests/providers/host-script-gate-killed.test.ts`). No test runs on a Mac; there it was run by
+  hand on 2026-12-18, and all 40 checks passed on Darwin 25.6.0 arm64 with bun 1.4.4 (/bin/sh, bash,
+  zsh as sh and dash; bun's main thread and a Worker's).
+  Two limits are known and left as they are. A stop (a deadline, a rollback, a stop asked for) that
+  comes between a wrapper's exit and the daemon's read of its exit file still signals by the
+  wrapper's pid: a window one file read wide. And the `.refused` file of a host_exec run that never
+  started is not removed: it stays beside the run's log, so every daemon that follows the run reads
+  the same from it.
 - **Plugin scripts** (`host-script-detach-v1`): the server asks again with the same `scriptId` after a
   lost link and gets that run's result (`host-script-detached.ts`, `src/core/hosts/host-script.ts`).
   A run's files are never there half written (`writeWhole` in `detached-registry.ts`: a temp file, then

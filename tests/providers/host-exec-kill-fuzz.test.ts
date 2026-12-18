@@ -45,8 +45,11 @@
  *      in the audit or its registry entry on disk at the kill; a wrapper never told is gone once
  *      its process manager is (or, its process manager alive, once its ask was answered as not
  *      started), having run nothing; a detached run that was started and never told is no job on
- *      the second, which says it never started and may be run again; at the end of the seed
- *      every wrapper any process manager started is gone.
+ *      the second, which says it never started and may be run again, why being a field of its
+ *      answer too, and the server's own read of it for the task (the real readHostJob, its link
+ *      handing each command to that process manager) answers that fact as it was given, that
+ *      nothing ran and that it may be run again; at the end of the seed every wrapper any process
+ *      manager started is gone.
  *   8. A script two process managers were asked for at once ran once, and every answer of it is
  *      that run's.
  *
@@ -58,22 +61,52 @@
  *
  * MACHINE SAFETY: every path is a temp dir; the commands are sh builtins and sleep, each ending by
  * itself within 3 s; the only signals are a helper process's SIGKILL of itself and this file's of
- * the helper processes it started (by their handles).
+ * the helper processes it started (by their handles). The server's read is the real function in
+ * this process: its link, its caller's session, its grant and its config are stand-ins, and it
+ * opens no socket.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { ChildProcess } from 'node:child_process'
+import { createMockConstants } from '../helpers/mock-constants.js'
 import { guardedPath } from '../setup/exec-guard.js'
-import { startCoreProc, wrapperRuns, wrappersIn, type CoreProc } from '../helpers/host-exec-core-proc-client.js'
+import { execFrame, startCoreProc, wrapperRuns, wrappersIn, type CoreProc } from '../helpers/host-exec-core-proc-client.js'
 import { FAULTS, KINDS, OTHER_POINTS, WINDOW_POINTS, planCounts, planOf, pointMayNotCome, told, windowOf, type Op, type Plan } from '../helpers/host-exec-kill-plan.js'
+
+/** The server's side of a seed: the hosts its config names, and the process manager behind each one's link. */
+const serverSide = vi.hoisted(() => ({
+  TASK: 'kill-fuzz-task-1',
+  hosts: { devbox: {} } as Record<string, object>,
+  managers: new Map<string, unknown>(),
+}))
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-exec-kill-fuzz'))
+vi.mock('../../src/core/hosts/link.js', () => ({
+  link: async (host: string) => ({
+    hasCapability: () => true,
+    send: (cmd: string, params: Record<string, unknown> = {}) => execFrame(serverSide.managers.get(host) as CoreProc, cmd, params),
+    recheckQuiet: () => Promise.resolve('heard'),
+  }),
+}))
+vi.mock('../../src/core/hosts/host-display-name.js', () => ({ hostDisplayNameFor: (h: string) => h }))
+vi.mock('../../src/core/sessions/session-send-core.js', () => ({ resolveCaller: async () => ({ kind: 'session', record: { taskId: serverSide.TASK, claudeSessionId: 'kill-fuzz-session', host: 'devbox' } }) }))
+vi.mock('../../src/core/task-manager.js', () => ({ getTask: async () => ({ title: 'Kill fuzz' }) }))
+vi.mock('../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: serverSide.hosts }) }))
+vi.mock('../../src/core/hosts/joined-twins.js', () => ({ joinedAliasOf: () => () => null, foundTwinAliasOf: () => () => null }))
+vi.mock('../../src/core/hosts/host-exec-grant.js', async () => ({
+  ...(await vi.importActual<object>('../../src/core/hosts/host-exec-grant.js')),
+  grantFor: async () => 'xg-kill-fuzz', assertMayRead: async () => {}, readStopWatch: async () => ({ stopped: new Promise<never>(() => {}), off: () => {} }),
+}))
+
+import { HostExecError } from '../../src/core/hosts/host-exec.js'
+import { readHostJob } from '../../src/core/hosts/host-exec-jobs.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-kill-fuzz-')))
 const home = path.join(root, 'home')
 const taskDirRoot = path.join(root, 'tasks')
 const PATH = guardedPath([], '/usr/bin:/bin')
-const TASK = 'kill-fuzz-task-1'
+const TASK = serverSide.TASK
 fs.mkdirSync(home, { recursive: true })
 const procs: ChildProcess[] = []
 
@@ -110,6 +143,9 @@ const NEVER_STARTED = { code: null, stdout: '', stderr: 'walnut: the script was 
 const NO_WORD_LEFT = { code: 255, stdout: '', stderr: 'walnut: the login shell never started the script', timedOut: false, truncated: false }
 /** What a read of a detached run that never started is refused with. */
 const RUN_NEVER_STARTED = /^no job \S+ on this host: it never started \(.+\), so nothing ran and it may be run again$/
+/** And what the server answers the task that reads such a run: the reason as the process manager gave it, that nothing ran, and that it may be run again. */
+const serverSaysNeverStarted = (id: string, host: string, why: string) => `Job ${id} never started on ${host}: ${why}. Nothing ran, so there is nothing to read: stop asking for it. `
+  + `It may be run again: send its host_exec call once more (with "job_id":"${id}" or without job_id) and the command runs.`
 /** What a detached run's start is refused with when neither record of its pid was made in time. */
 const NOT_ON_RECORD = /^could not start the shell: its pid was not on record within \d+ ms$/
 
@@ -130,6 +166,17 @@ async function processManager(stateDir: string, spawnLog: string, o: { dieAt?: s
   } })
   procs.push(d.proc)
   return d
+}
+
+/**
+ * What the server answers the task's read of `jobId` on the host whose process manager is `d`: the
+ * real read (src/core/hosts/host-exec-jobs.ts readHostJob), its link to that host handing each
+ * exec.* command to `d` and framing the answer as its daemon does (execFrame).
+ */
+async function serverRead(host: string, d: CoreProc, jobId: string): Promise<unknown> {
+  serverSide.hosts[host] = {}
+  serverSide.managers.set(host, d)
+  return readHostJob({ host, job_id: jobId }, 'kill-fuzz-session').catch((err: unknown) => err)
 }
 
 /** What a seed's line in HOST_EXEC_FUZZ_LOG says beside its plan: how the first process manager went, and the windows it landed in. */
@@ -314,7 +361,7 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
       // and may be run again. With no wrapper (killed before its spawn) it reads ended with its
       // process manager, or is not known.
       if (w) await vi.waitFor(() => expect(wrapperRuns(w), `${why}\nthe wrapper of ${o.id} (pid ${w.pid}) still runs: it was not told to go`).toBe(false), { timeout: 20_000, interval: 20 })
-      const read = await b.ask<View>('read', { jobId: o.id, taskId: TASK, wait: 5_000 }).then((v) => ({ v }), (err: Error) => ({ err }))
+      const read = await b.ask<View>('read', { jobId: o.id, taskId: TASK, wait: 5_000 }).then((v) => ({ v }), (err: Error & { data?: { neverStarted?: unknown } }) => ({ err }))
       if ('v' in read) {
         // Only a wrapper that could not say it ended at its gate reads so: one its own process
         // manager refused and ended there (neither record of its pid made), killed before that
@@ -324,6 +371,16 @@ async function oneSeed(seed: number, out: Told): Promise<void> {
         expect(read.v.daemonEnded === true || read.v.signal === 'SIGKILL', `${why}\n${o.id}, never told to go, reads ${JSON.stringify(read.v)}`).toBe(true)
       } else if (w) {
         expect(read.err.message, `${why}\n${o.id}, started and never told to go`).toMatch(RUN_NEVER_STARTED)
+        // Why is a field of the answer too: the server reads the fact there, never in the words.
+        const reason = read.err.data?.neverStarted
+        expect(typeof reason === 'string' && reason !== '' && read.err.message.includes(`(${reason})`), `${why}\n${o.id}, started and never told to go: the reason as a field of the answer, ${JSON.stringify(read.err.data)}, against its words, ${read.err.message}`).toBe(true)
+        // And the server's read of it for the task says that fact as it was given, that nothing ran, and that it may be run again.
+        const host = `fuzz-s${seed}`
+        const said = await serverRead(host, b, o.id)
+        expect(said, `${why}\n${o.id}: the server's read of a run that never started answered ${JSON.stringify(said)}`).toBeInstanceOf(HostExecError)
+        const refusal = said as HostExecError
+        expect({ status: refusal.status, code: refusal.code, data: refusal.data, message: refusal.message }, `${why}\n${o.id}: the server's read of a run that never started`)
+          .toEqual({ status: 404, code: 'unknown_job', data: { neverStarted: reason, jobId: o.id, final: true }, message: serverSaysNeverStarted(o.id, host, reason as string) })
       }
       expect(fs.existsSync(counter(o)), `${why}\n${o.id} ran, though it was never told to go`).toBe(false)
       if (w) out.landed.push(`${o.id}: a detached run killed before it was told to go`)

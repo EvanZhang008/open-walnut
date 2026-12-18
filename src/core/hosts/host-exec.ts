@@ -341,8 +341,21 @@ const DAEMON_STATUS: Record<string, number> = { cwd_missing: 400, bad_request: 4
 export function daemonError(reply: Record<string, unknown>, fallback: string): HostExecError {
   const code = typeof reply.code === 'string' ? reply.code : 'host_failed'
   const msg = typeof reply.error === 'string' ? reply.error.replace(/^exec\.\w+ failed: /, '') : fallback
+  const never = neverStartedOf(reply)
   // A host's own busy (its wait caps, host-exec-core.ts) names its cap for the host.busy count.
-  return new HostExecError(msg, Object.hasOwn(DAEMON_STATUS, code) ? DAEMON_STATUS[code] : 502, code, code === 'busy' ? { cap: 'host-side' } : {})
+  return new HostExecError(msg, Object.hasOwn(DAEMON_STATUS, code) ? DAEMON_STATUS[code] : 502, code, { ...(code === 'busy' ? { cap: 'host-side' } : {}), ...(never !== undefined ? { neverStarted: never } : {}) })
+}
+
+/**
+ * Why the host says a run of the asking task's never started (host-exec-core.ts noJob, beside its
+ * `unknown_job`: its process manager ended before it told the run's wrapper to go, or its start
+ * failed there), read from the host's reply or from the data of the error made of it; undefined
+ * for any other answer. Such a run is no run: nothing ran, and its id may run again. 2026-12-18:
+ * the server knew only `unknown_job`, so the same job_id sent again was answered "already ran ...
+ * Nothing ran again", and its caller took the command for run.
+ */
+export function neverStartedOf(from: Record<string, unknown>): string | undefined {
+  return typeof from.neverStarted === 'string' && from.neverStarted !== '' ? from.neverStarted : undefined
 }
 
 /** A failed or timed-out send to the host: the host is away or slow (hostLostError), never a server error. */
@@ -675,11 +688,12 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   // Decided on entry: this call's own send writes the id down, and must not make it a resend.
   const asked = typeof params.job_id === 'string' && JOB_ID_RE.test(params.job_id) ? params.job_id : ''
   const resend = asked ? !!((await import('./host-exec-jobs.js')).startedRun(asked) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(asked)) : false
-  const call: { jobId?: string } = {}
+  const call: { jobId?: string; first?: true } = {}
   try {
     return await execOnHostOnce(params, callerSid, t0, call)
   } catch (err) {
-    if (!resend || !(err instanceof HostExecError)) throw err
+    // The earlier send's run never started, the host said (call.first): there is none it may still hold.
+    if (!resend || call.first || !(err instanceof HostExecError)) throw err
     throw (await import('./host-exec-resend.js')).withHeldJobLineIfRefused(err, asked, String(params.host ?? ''))
   } finally {
     // The call answered, or failed: a run of it that goes on is no longer one a call waits on. A
@@ -689,8 +703,11 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   }
 }
 
-/** `call.jobId`: the run this call sent, once sent, so execOnHost marks it as no longer waited on. */
-async function execOnHostOnce(params: ExecParams, callerSid: string | undefined, t0: number, call: { jobId?: string }): Promise<Record<string, unknown>> {
+/**
+ * `call.jobId`: the run this call sent, once sent, so execOnHost marks it as no longer waited on.
+ * `call.first`: the id was sent before, and the host said that run never started, so this call is its first run.
+ */
+async function execOnHostOnce(params: ExecParams, callerSid: string | undefined, t0: number, call: { jobId?: string; first?: true }): Promise<Record<string, unknown>> {
   const hasCommand = typeof params.command === 'string' && params.command.trim() !== ''
   const hasArgv = Array.isArray(params.argv) && params.argv.length > 0
   if (hasCommand === hasArgv) throw new HostExecError('Give exactly one of command (a shell line) or argv (a program and its arguments)', 400, 'bad_request')
@@ -726,10 +743,19 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   // review: a reused job_id with a new command answered the old run without a word).
   const other = ran && ran.taskId === caller.taskId && ran.command !== preview.slice(0, 200) ? ran.command : undefined
   const again = { background: params.background === true, waitFor, asked: params.timeout_ms, waitMs: params.wait_ms, ...(other !== undefined ? { other } : {}) }
-  if (known) return sameJob(caller, host, jobId, t0, again)
   // An id Walnut already ran (it may have ended, and the host forgotten it since): never again.
-  if (ran && (ran.taskId !== caller.taskId || ran.host !== host)) throw jobTaken(jobId)
-  if (ran) return sameJob(caller, host, jobId, t0, { ...again, ranAt: ran.startedAt })
+  if (!known && ran && (ran.taskId !== caller.taskId || ran.host !== host)) throw jobTaken(jobId)
+  // Why the run an earlier call sent under this id never started, when the host says so (sameJob).
+  let neverStarted: string | undefined
+  if (known || ran) {
+    const same = await sameJob(caller, host, jobId, t0, known ? again : { ...again, ranAt: ran!.startedAt })
+    if (!(same instanceof NeverStarted)) return same
+    // Nothing ran, so there is no run to keep from running twice: what Walnut wrote down of that send
+    // goes, and this call runs the command under the id, as the host runs an id whose run never started.
+    await jobs.forgetNeverStarted(jobId, t0)
+    neverStarted = same.why
+    call.first = true
+  }
   const waitOnly = params.resumable === true
   const background = params.background === true
   const cap = background ? BACKGROUND_MAX_MS : FOREGROUND_MAX_MS
@@ -829,9 +855,11 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   // Every client picks a job_id: the id on record is what tells a resend (after a lost answer, a restart) from
   // a first call, and a daemon that forgets its jobs when it restarts is told apart by it (host-exec-sent-ids.ts).
   if (asked) await (await import('./host-exec-sent-ids.js')).noteSentId({ jobId, taskId: caller.taskId, host, command: preview, startedAt: Date.now() })
+  // The cwd the run is sent with: the kept directory, until the host says it is gone.
+  let sentCwd = keptDir ? keepMod.daemonCwd(keptDir) : params.cwd
   try {
     before?.() // an older daemon's task directory marker, then the run
-    reply = await runIn(keptDir ? keepMod.daemonCwd(keptDir) : params.cwd)
+    reply = await runIn(sentCwd)
   } catch (err) {
     throw await mayHaveStarted(err)
   }
@@ -847,21 +875,34 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
       if (asked) await (await import('./host-exec-sent-ids.js')).forgetSentId(jobId)
       throw err
     }
+    sentCwd = undefined
     try {
-      reply = await runIn(undefined)
+      reply = await runIn(sentCwd)
+    } catch (err) {
+      throw await mayHaveStarted(err)
+    }
+  }
+  // The host has a job by this id: this task's own run (its answer was lost, or a call with the
+  // same id at once holds the slot), or another task's.
+  const existsThere = (r: Record<string, unknown>) => !r.ok && (r.code === 'job_exists' || (typeof r.error === 'string' && / already exists$/.test(r.error)))
+  if (existsThere(reply)) {
+    const same = await sameJob(caller, host, jobId, t0, again)
+    if (!(same instanceof NeverStarted)) return same
+    // The job the host had by this id never started, and its read of it ended it there
+    // (host-exec-core.ts endNeverStarted), so the id is free: this call's run goes now, once more.
+    neverStarted = same.why
+    call.first = true
+    try {
+      reply = await runIn(sentCwd)
     } catch (err) {
       throw await mayHaveStarted(err)
     }
   }
   if (!reply.ok) {
-    // The host has a job by this id: this task's own run (its answer was lost, or a call with the
-    // same id at once holds the slot), or another task's.
-    if (reply.code === 'job_exists' || (typeof reply.error === 'string' && / already exists$/.test(reply.error))) {
-      return sameJob(caller, host, jobId, t0, again)
-    }
     release(jobId)
-    // The host started nothing: the id was never sent, as far as a resend is concerned.
-    if (asked) await (await import('./host-exec-sent-ids.js')).forgetSentId(jobId)
+    // The host started nothing: the id was never sent, as far as a resend is concerned. (A job it
+    // still has by this id, after the look above, is one a call at the same moment started: its id stays.)
+    if (asked && !existsThere(reply)) await (await import('./host-exec-sent-ids.js')).forgetSentId(jobId)
     const refused = daemonError(reply, 'the host refused the command')
     throw keep ? keepMod.keepRefusal(refused, await hostName(host), gone ? null : keptDir) : refused
   }
@@ -897,6 +938,8 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   if (cut && out.running === true && waits.ranOut(waited?.waitedFor)) out.heldMs = Date.now() - t0
   // It waited for a slot under a cap first: the answer says how long (2026-11-05 review).
   if (slotMs >= 1_000) out.slotWaitMs = slotMs
+  // The id was sent before, and that run never started: the answer says this call is the one that ran it, and why the first did not.
+  if (neverStarted !== undefined) out.earlierNeverStarted = neverStarted
   // What keep did: where it started, and whether this run's end carries (host-exec-keep.ts keepAnswer):
   // a foreground run that ended has keep.current read again, the one place its save is told; a read that
   // fails or finds no time leaves it unconfirmed.
@@ -941,16 +984,27 @@ function jobTaken(jobId: string): HostExecError {
   return new HostExecError(`Job ${jobId} is another run's; leave job_id out and Walnut picks a new one.`, 409, 'job_id_taken')
 }
 
+/** sameJob's answer for a run the host says never started (neverStartedOf): why. Its caller runs the command. */
+class NeverStarted {
+  constructor(readonly why: string) {}
+}
+
 /**
  * A job_id this task already started on this host: its run as it is now (a foreground
  * call waits for it as the first one would have, a wait_for waits again), marked `sameJob`,
- * so nothing runs twice.
+ * so nothing runs twice. Only a run that started is kept from running again: one the host
+ * says never started is answered as NeverStarted.
  */
-async function sameJob(caller: Caller, host: string, jobId: string, t0: number, o: Parameters<typeof import('./host-exec-wait.js').readAgain>[5] & { ranAt?: number; other?: string }): Promise<Record<string, unknown>> {
+async function sameJob(caller: Caller, host: string, jobId: string, t0: number, o: Parameters<typeof import('./host-exec-wait.js').readAgain>[5] & { ranAt?: number; other?: string }): Promise<Record<string, unknown> | NeverStarted> {
   const { ranAt, other } = o
   const conn = await dial(host, budgetLeft(caller, t0) - 2_000)
   const waits = await import('./host-exec-wait.js')
   const { reply, waitedFor } = await waits.readAgain(conn, host, caller, jobId, t0, o)
+  const never = reply.ok ? undefined : neverStartedOf(reply)
+  if (never !== undefined) {
+    log.session.info('host exec: the same job id again, and its run never started on the host', { taskId: caller.taskId, host, jobId, why: never })
+    return new NeverStarted(never)
+  }
   // A loop that calls host_exec again with the same job_id reads it too (host-exec-stale-reads.ts).
   const { noteJobRead, readStateOf } = await import('./host-exec-stale-reads.js')
   const state = readStateOf(reply)

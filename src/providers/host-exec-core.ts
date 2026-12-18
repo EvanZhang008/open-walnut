@@ -887,10 +887,15 @@ export function createHostExec(deps: HostExecDeps) {
     for (const w of job.waiters.splice(0)) w()
   }
 
-  /** The answer for an id that is no job here: one of the asking task's that never started says so, and that it may be run again. */
+  /**
+   * The answer for an id that is no job here: one of the asking task's that never started says so, and
+   * that it may be run again. `neverStarted` carries why as a field too (2026-12-18: the server knew
+   * only `unknown_job`, and answered the same id sent again "already ran", so its caller did not run it).
+   */
   async function noJob(jobId: unknown, taskId: unknown, kept = ''): Promise<ExecError> {
     const why = typeof jobId === 'string' ? await recall.notStarted(jobId, taskId).catch(() => null) : null
-    return bad(why !== null ? `no job ${String(jobId)} on this host: it never started (${why}), so nothing ran and it may be run again` : `no job ${String(jobId)} on this host${kept}`, 'unknown_job')
+    if (why === null) return bad(`no job ${String(jobId)} on this host${kept}`, 'unknown_job')
+    return { ...bad(`no job ${String(jobId)} on this host: it never started (${why}), so nothing ran and it may be run again`, 'unknown_job'), neverStarted: why }
   }
 
   /**
@@ -1080,12 +1085,14 @@ export function createHostExec(deps: HostExecDeps) {
     return n
   }
 
-  // The twins answer a thrown error with its `code` (replyTransfer), so a refusal
-  // reaches the server as `exec.run failed: <why>` with `code: cwd_missing`.
+  // The twins answer a thrown error with its `code` and its `data` (daemon-host-transfer.ts
+  // transferAnswer), so a refusal reaches the server as `exec.run failed: <why>` with
+  // `code: cwd_missing`, and a run that never started with `neverStarted: <why>` beside its code.
   const thrown = async <T>(r: T | ExecError | Promise<T | ExecError>): Promise<T> => {
     const v = await r
     if (v && typeof v === 'object' && (v as ExecError).ok === false) {
-      throw Object.assign(new Error((v as ExecError).error), { code: (v as ExecError).code })
+      const { error, code, neverStarted } = v as ExecError
+      throw Object.assign(new Error(error), { code, ...(neverStarted !== undefined ? { data: { neverStarted } } : {}) })
     }
     return v as T
   }

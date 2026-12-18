@@ -2810,7 +2810,10 @@ A task's session runs one command on ANOTHER host (ops `host_exec`, `host_exec_r
   (else its tail) with `nextOffset`, in whole lines; `wait_ms` (at most 60000, about 10000
   for a call relayed by a host's gateway; a longer one waits 60000 and the answer adds
   `waitCappedMs: 60000`; with `wait_for` up to 600000) waits for it to end. Only the task that
-  started a job reads or stops it (`404 unknown_job` otherwise). A read from an offset inside a
+  started a job reads or stops it (`404 unknown_job` otherwise). A read or a stop of the task's
+  own job that never started on the host answers `404 unknown_job` with `neverStarted` (the
+  host's reason) and says so: nothing ran, and the same call sent again, with its `job_id` or
+  without one, runs it. A read from an offset inside a
   line starts at that line's start (up to 64 KB back), so a line is never shown in two halves.
   A revoke or a closed host while a read or a call waits on a job answers `403
   exec_grant_revoked { jobId }` or `403 exec_host_closed { jobId }` at once (not when the host's
@@ -2938,6 +2941,9 @@ A task's session runs one command on ANOTHER host (ops `host_exec`, `host_exec_r
   `400 wait_for_needs_daemon_upgrade`, also before anything runs.
   A `job_id` this task already ran answers that run with `sameJob: true`, and with
   `sameJobCommand` (that run's command) when the call sent another command, which did not run.
+  Only a run that started is kept so: a `job_id` whose earlier run the host says never started
+  (its Walnut server there ended before it let the run go, or could not start it) is run by this
+  call, and the answer adds `earlierNeverStarted` (the host's reason).
   `keep: true` (additive, 2026-11) starts the run where this task's last keep call on that host
   ended: its working directory (unless the call names `cwd`, which wins) and its exported
   variables, new, changed and unset ones; at its end its own directory and exported variables
