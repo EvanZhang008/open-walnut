@@ -610,7 +610,8 @@ for its next starts; `WALNUT_NET_SURVIVES_RESTART=1` also turns it on:
   log it (`STUCK_AFTER_KILL_MS`, net-adopt.ts and net-end.ts; the same for a child the daemon
   started, for one asked to restart that is still there 5 s on, and for one not taken over at the
   start, clearRunning). Beside it the new one cannot have its UDP port: it binds another and keeps
-  it (a host with no relay is then dialled at a new port; a fixed `bindPort` waits as before). The
+  it (a host with no relay is then dialled at a new port; with a fixed `bindPort` the new one
+  cannot bind and backs off until the old one goes). The
   relay makes the newer connection of a key active (iroh-relay `Clients::register`); should the new
   one drop while the old is still held, the relay makes the old one active again until it goes.
   An exit restarts with

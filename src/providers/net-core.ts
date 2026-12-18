@@ -145,6 +145,8 @@ export function createNetSupervisor(deps: NetDeps) {
   const boundIno = new WeakMap<ChildProcess, number>()
   // stop() or release() ran: nothing more is watched.
   let closed = false
+  // Children that said they restart (a reload's `restart: true`): one that is stuck on its way out restarts at once too.
+  const askedRestart = new WeakSet<ChildProcess>()
   const previousBin = deps.previousBin ?? (() => previousNetBinary(binDir))
   const { haveBin, fetchThenSpawn, cancel: cancelFetch } = createNetFetch({
     bin: deps.bin, fetchBin: deps.fetchBin ?? (() => fetchNetBinary({ dir: binDir, log })), log,
@@ -216,6 +218,7 @@ export function createNetSupervisor(deps: NetDeps) {
     // A new key, relay or root: it exits 75 and the next one starts on the file.
     if (res.restart === true) {
       ready = false
+      if (child) askedRestart.add(child)
       if (adopted) (child as AdoptedNet | null)?.expectRestart()
       else {
         // Still there RESTART_EXIT_MS on: ended as any other (its 'stuck' too, net-end.ts).
@@ -303,7 +306,7 @@ export function createNetSupervisor(deps: NetDeps) {
             log('info', 'walnut-net ready', { id: ev.id, pid: proc.pid, previous: runsPrevious, ...(onLease ? { leaseSecs } : {}) })
             settleReady(true)
             // The config may have changed while it was starting (it reads it once, before ready).
-            catchUp().catch((err: Error) => { lastError = err.message; log('warn', 'walnut-net did not take its new config', { error: err.message }) })
+            catchUp().catch((err: Error) => { if (child === proc) lastError = err.message; log('warn', 'walnut-net did not take its new config', { error: err.message }) })
           }
         } catch { /* not ours */ }
       }
@@ -324,7 +327,8 @@ export function createNetSupervisor(deps: NetDeps) {
     // connections, and a new walnut-net refuses to bind where one does) and its end is told now.
     proc.on('stuck', () => {
       if (proc !== child || superseded.has(proc)) return
-      const freed = unlinkControlSocket(control, boundIno.get(proc) ?? null)
+      // Still the child, so no successor bound yet: one held before its ready line has the inode read now.
+      const freed = unlinkControlSocket(control, boundIno.get(proc) ?? controlInode(control))
       log('warn', 'walnut-net did not exit after SIGKILL; a new one starts beside it', { pid: proc.pid, adopted, freed, afterKillMs: STUCK_AFTER_KILL_MS })
       if (isAdoptedNet(proc)) { if (!closed && proc.pid) lingering.watch(proc.pid, proc.startedAs) } else { superseded.add(proc); since.at = now() }
       ended(null, 'SIGKILL', true)
@@ -354,8 +358,8 @@ export function createNetSupervisor(deps: NetDeps) {
       const hung = endedHung === proc
       if (hung) endedHung = null
       // A restart for a new config (or as before, see leaseRefused): whoever waits for it waits for the next child.
-      if (code === EXIT_RESTART || startAgain === proc) {
-        log('info', code === EXIT_RESTART ? 'walnut-net restarts for a new config' : 'walnut-net starts again with no lease')
+      if (code === EXIT_RESTART || startAgain === proc || (stuck && askedRestart.has(proc))) {
+        log('info', code === EXIT_RESTART || stuck ? 'walnut-net restarts for a new config' : 'walnut-net starts again with no lease')
         startAgain = null
         restarts++
         spawnChild()
@@ -417,7 +421,7 @@ export function createNetSupervisor(deps: NetDeps) {
     watchExit(proc, { cameUp: () => true, runsPrevious: false, errTail: () => '', onLease: true })
     log('info', 'walnut-net taken over from the previous Walnut server', { pid: found.hello.pid, version: found.hello.version, protocol, reload: applied === null })
     settleReady(true)
-    catchUp().catch((err: Error) => { lastError = err.message; log('warn', 'walnut-net did not take its new config', { error: err.message }) })
+    catchUp().catch((err: Error) => { if (child === proc) lastError = err.message; log('warn', 'walnut-net did not take its new config', { error: err.message }) })
   }
 
   function scheduleRestart(): void {
@@ -478,7 +482,6 @@ export function createNetSupervisor(deps: NetDeps) {
   /** This supervisor stops: the ones that outlived their SIGKILL are no longer watched. */
   function forgetLingering(): void {
     closed = true
-    superseded.clear()
     lingering.stopAll()
   }
 

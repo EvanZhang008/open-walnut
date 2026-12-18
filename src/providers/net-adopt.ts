@@ -366,18 +366,18 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
     proc.endedWhy = why
     proc.emit('exit', restartAsked ? 75 : null, null)
   }
-  const pace = () => (fast ? 200 : opts.holdMs)
   const schedule = () => {
     if (done) return
     if (timer) clearTimeout(timer)
-    timer = setTimeout(() => { void tick() }, pace())
+    timer = setTimeout(() => { void tick() }, fast ? 200 : opts.holdMs)
     timer.unref?.()
   }
   const askToEnd = (sig: 'SIGTERM' | 'SIGKILL') => {
     killAfter ||= Date.now() + 3_000
     if (sig === 'SIGKILL') {
       killed = true
-      return signalIfSame(io, pid, start, 'SIGKILL').then((sent) => { if (sent) killSentAt ||= Date.now(); return sent })
+      // Not sent (its start could not be read just then): the next tick tries again, or finds it gone.
+      return signalIfSame(io, pid, start, 'SIGKILL').then((sent) => { if (sent) killSentAt ||= Date.now(); else killed = false; return sent })
     }
     return netControlCall(control, { op: 'stop' }, HELLO_MS)
       .then((r) => (r.ok === true ? true : signalIfSame(io, pid, start, 'SIGTERM')), () => signalIfSame(io, pid, start, 'SIGTERM'))
@@ -417,7 +417,7 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
     if (done) return
     // closer() may have armed one while this tick waited: one timer at a time.
     if (timer) clearTimeout(timer)
-    timer = setTimeout(() => { void tick() }, pace())
+    timer = setTimeout(() => { void tick() }, fast ? 200 : opts.holdMs)
     timer.unref?.()
   }
   const closer = () => { fast = true; if (timer) { clearTimeout(timer); timer = null } schedule() }

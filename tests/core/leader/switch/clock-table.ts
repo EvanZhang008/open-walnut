@@ -393,6 +393,7 @@ export const REARMING: Record<string, Clock[]> = {
     ['none', 'The watch of a walnut-net this daemon took over (net_survives_restart): hello and hold on its control socket every 5 s, every 200 ms while it is asked to end; network and memory only, writes no file.'],
     ['none', 'The 5 s hold of a walnut-net this daemon started on a lease, with its log rotation; writes only walnut-net.log in the net state dir, which is never under the synced data dir.'],
   ],
+  'src/providers/net-end.ts': [['none', 'The look at a walnut-net that outlived its SIGKILL (createLingering): its pid, after the start check, every 1 s until it is gone or 10 min passed; memory and a log line, writes no file.']],
   'src/providers/paced-stdin.ts': [['none', 'The own-time deadline of one SSH upload connection (ownTimeDeadline): waits again for what its pace held; kills only its own ssh child, writes no file.']],
   'src/providers/upload-yield.ts': [['none', 'The pace of the SSH uploads (startUploadYield): pings every host link about every 2 s while an upload runs and sets its pacer; network only, writes no file, ends with the last upload.']],
   'src/providers/link-upload-pace.ts': [['none', 'The linger of the shared upload pace for file parts written over a host link (holdLinkPace): lets the pace go 15 s after the last part; in memory only, writes no file.']],

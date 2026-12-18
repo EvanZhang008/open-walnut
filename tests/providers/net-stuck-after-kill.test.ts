@@ -341,9 +341,10 @@ describe('a walnut-net that outlives its SIGKILL never holds up the next one', (
     const [first] = m.runs()
     first!.stuckOnKill = true
     m.reloads.restart = true
-    await s.configure({ relayMode: 'none', members: [{ id: 'f'.repeat(64), name: 'host' }] })
+    // RESTART_EXIT_MS, SIGTERM, SIGKILL 3 s on, STUCK_AFTER_KILL_MS, then at once (a restart, no backoff):
+    // the configure that asked for it sees the next one up.
+    expect(await s.configure({ relayMode: 'none', members: [{ id: 'f'.repeat(64), name: 'host' }] })).toMatchObject({ running: true })
     m.reloads.restart = false
-    // RESTART_EXIT_MS, SIGTERM, SIGKILL 3 s on, STUCK_AFTER_KILL_MS, the backoff.
     await vi.waitFor(async () => {
       const st = await s.status()
       expect(st.running).toBe(true)
