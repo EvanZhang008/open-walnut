@@ -14,6 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-wake-rech
 const seen = vi.hoisted(() => ({ deps: null as null | { recheck?: (k: string) => void }, asked: [] as unknown[], cuts: [] as number[] }))
 vi.mock('../../../src/core/hosts/host-wake-signal.js', () => ({
   startHostWakeSignal: (deps: { recheck?: (k: string) => void }) => { seen.deps = deps; return { stop: () => {} } },
+  isConfirmedWake: (d?: { fullWake?: boolean }) => d?.fullWake === true,
 }))
 vi.mock('../../../src/core/hosts/host-credential-signal.js', () => ({
   startHostCredentialSignal: () => ({ stop: () => {} }),

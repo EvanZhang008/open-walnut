@@ -88,8 +88,9 @@ async function netSignalLook(signal: 'wake' | 'network', cap: string, params: Re
     const last = lastLook.get(signal)
     const now = Date.now()
     if (last?.inFlight) {
-      // A network change during a look in flight goes once it answers (one, however many came).
-      if (signal === 'network') last.pending = () => { void netSignalLook(signal, cap, params, onRestarted) }
+      // A network change, or a confirmed wake (a lid opened while the dark wake's look still waits on a
+      // walnut-net that stopped answering), goes once the look in flight answers (one, however many came).
+      if (signal === 'network' || confirmed) last.pending = () => { void netSignalLook(signal, cap, params, onRestarted, confirmed) }
       return null
     }
     if (signal === 'wake' && !confirmed && last && now - last.at < NET_SIGNAL_LOOK_MIN_MS) return null

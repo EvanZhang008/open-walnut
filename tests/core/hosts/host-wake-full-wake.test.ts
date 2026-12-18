@@ -13,11 +13,11 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const net = vi.hoisted(() => ({ sent: [] as string[] }))
+const net = vi.hoisted(() => ({ sent: [] as string[], hold: null as Promise<void> | null }))
 vi.mock('../../../src/core/hosts/link.js', () => ({
   link: async () => ({
     hasCapability: () => true,
-    send: async (cmd: string) => { net.sent.push(cmd); return { sent: false } },
+    send: async (cmd: string) => { net.sent.push(cmd); if (net.hold) await net.hold; return { sent: false } },
   }),
 }))
 
@@ -27,7 +27,7 @@ import { __resetSleepLedgerForTest, noteWakeWithoutSleep, wakesWithoutSleep } fr
 import { AFTER_WAKE_GRACE_MS, armAwake, awakeBudgetLeftMs } from '../../../src/lib/awake-deadline.js'
 import { _resetNetSignalLooksForTest, netWakeLook } from '../../../src/core/hosts/net-link.js'
 
-function harness(o: { readings: FullWakeReading[]; slept?: (from: number, to: number) => number }) {
+function harness(o: { readings: FullWakeReading[]; slept?: (from: number, to: number) => number; read?: () => Promise<FullWakeReading> }) {
   let t = 1_797_551_000_000
   const reads: FullWakeReading[] = [...o.readings]
   let asked = 0
@@ -37,16 +37,17 @@ function harness(o: { readings: FullWakeReading[]; slept?: (from: number, to: nu
     now: () => t, addresses: () => ['en0|IPv4|10.0.0.5'], hostsToRedial: () => ['netbox'],
     redial: (h) => redials.push(h), recheck: (k, d) => rechecks.push([k, d]),
     slept: o.slept ?? (() => 0),
-    fullWake: async () => { asked++; return reads.length > 1 ? reads.shift() : reads[0] },
+    fullWake: o.read ?? (async () => { asked++; return reads.length > 1 ? reads.shift() : reads[0] }),
     setInterval: () => ({ unref: () => {} }), clearInterval: () => {},
   })
   return {
     sig, rechecks, redials, asked: () => asked, now: () => t,
     tick: async (ms: number) => { t += ms; sig.tick(); await (sig as { settled?: () => Promise<void> }).settled?.() },
+    step: (ms: number) => { t += ms; sig.tick() },
   }
 }
 
-afterEach(() => { resetHostSignalForTest(); __resetSleepLedgerForTest(); _resetNetSignalLooksForTest(); net.sent = [] })
+afterEach(() => { resetHostSignalForTest(); __resetSleepLedgerForTest(); _resetNetSignalLooksForTest(); net.sent = []; net.hold = null })
 
 describe('a full wake with no 30 s freeze is a wake', () => {
   it('a dark wake that turns full after a 3 s sleep: one more wake, past the per-host minute, marked full', async () => {
@@ -88,8 +89,9 @@ describe('a full wake with no 30 s freeze is a wake', () => {
   })
 
   it('an unread state is asked again; a machine that can never say (not macOS) is asked once', async () => {
-    const h = harness({ readings: [{ full: false }, { full: false, unread: true }, { full: true }] })
+    const h = harness({ readings: [{ full: false }, { full: false }, { full: false, unread: true }, { full: true }] })
     await h.tick(60_000)
+    await h.tick(5_000)
     await h.tick(5_000)
     expect(h.rechecks).toHaveLength(1)
     await h.tick(5_000)
@@ -99,6 +101,43 @@ describe('a full wake with no 30 s freeze is a wake', () => {
     await linux.tick(5_000)
     await linux.tick(5_000)
     expect(linux.asked()).toBe(1)
+  })
+
+  // Review: a lid opened from a long sleep may read dark for a moment before it turns full.
+  it('a dark reading at the wake itself, then full, is one wake, not a dark one and a full one', async () => {
+    const h = harness({ readings: [{ full: false }, { full: true }] })
+    await h.tick(600_000)
+    await h.tick(5_000)
+    expect(h.rechecks).toEqual([['wake', {}]])
+  })
+
+  // Review: a reading asked before a sleep that comes back after the next wake began a new watch.
+  it('a reading that answers after a new wake began says nothing of the new watch', async () => {
+    let answer: (w: FullWakeReading) => void = () => {}
+    const queue: FullWakeReading[] = [{ full: false }, { full: false }]
+    let pendingOnce = true
+    const h = harness({ readings: [], read: () => pendingOnce ? (pendingOnce = false, new Promise((r) => { answer = r })) : Promise.resolve(queue.shift() ?? { full: true }) })
+    // The first wake's look hangs; the next wake (after a minute asleep) starts a new watch.
+    h.step(60_000)
+    h.step(60_000)
+    // The old look answers dark, late: it must not mark the new watch dark.
+    answer({ full: false })
+    await h.sig.settled()
+    // The new watch's own looks: full at once is a wake from a sleep, with no full wake after it.
+    queue.length = 0
+    await h.tick(5_000)
+    await h.tick(5_000)
+    expect(h.rechecks.filter(([, d]) => d.fullWake)).toEqual([])
+  })
+
+  // Review: the ledger places a sleep's end a few ms after the tick that asked; the next tick sees those ms.
+  it('the few ms of a sleep the next tick sees again are no second wake', async () => {
+    let sleptMs = 10_000
+    const h = harness({ readings: [{ full: true }], slept: () => sleptMs })
+    await h.tick(15_000)
+    sleptMs = 3
+    await h.tick(5_000)
+    expect(h.rechecks).toEqual([['wake', { slept: true }]])
   })
 
   it('a sleep the clocks saw, shorter than the 30 s gap, is a wake (a 10 s maintenance sleep)', async () => {
@@ -133,5 +172,18 @@ describe('what a full wake gives', () => {
     expect(net.sent).toEqual(['net.recheck'])
     await netWakeLook({ confirmed: true })
     expect(net.sent).toEqual(['net.recheck', 'net.recheck'])
+  })
+
+  // Review: the dark wake's look waits on a walnut-net that stopped answering when the lid opens.
+  it('a confirmed wake during a look in flight goes once that look answers', async () => {
+    let release: () => void = () => {}
+    net.hold = new Promise<void>((r) => { release = r })
+    const first = netWakeLook()
+    await vi.waitFor(() => expect(net.sent).toEqual(['net.recheck']))
+    expect(await netWakeLook({ confirmed: true })).toBeNull()
+    net.hold = null
+    release()
+    await first
+    await vi.waitFor(() => expect(net.sent).toEqual(['net.recheck', 'net.recheck']))
   })
 })

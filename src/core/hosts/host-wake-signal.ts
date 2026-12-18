@@ -40,17 +40,36 @@ export const HOST_REDIAL_MIN_INTERVAL_MS = 60_000
  * dark wake lasts seconds; one a lid opens turns full within them. Bounded so a machine that reads
  * dark for good (a display that stays off) is not asked every tick.
  */
-export const DARK_WATCH_MS = 5 * 60_000
+export const DARK_WATCH_MS = 60_000
+/**
+ * A dark reading counts only from a look this long after the wake: a lid opened from a long sleep may
+ * read dark for a second before it turns full, and that is one wake, not a dark one and then a full
+ * one (review: the second signal would cut the dial the first had just begun).
+ */
+export const DARK_CONFIRM_MS = 4_000
+/**
+ * Less sleep than this between two ticks is no wake: the ledger places a sleep's end at the look that
+ * found it, a few ms after the tick that asked, so the next tick sees those ms again (review).
+ */
+export const SLEPT_MIN_MS = 1_000
 
 export type HostSignalKind = 'wake' | 'network'
 
 /**
- * What a signal was, past its kind. `slept`: a sleep the clocks saw, so a wake for certain (a gap
- * alone may be a frozen loop); `fullWake`: the full wake that ended a dark wake (the display came on).
- * Either is real and comes once per sleep: the per-host minute and walnut-net's look pace, which keep
- * a flapping interface or a stall read as a wake from redialling, do not hold it back.
+ * What a signal was, past its kind. `slept`: a sleep the clocks saw (a gap alone may be a frozen
+ * loop); `fullWake`: the full wake that ended a dark wake (the display came on).
  */
 export interface HostSignalDetail { slept?: boolean; fullWake?: boolean }
+
+/**
+ * A full wake after a dark one comes once per lid open, seconds after the dark wake's redial and its
+ * walnut-net look: the per-host minute and walnut-net's look pace, which keep a flapping interface or
+ * a stall read as a wake from redialling, do not hold it back. A sleep alone keeps both (a dark wake
+ * every minute, a wall clock step).
+ */
+export function isConfirmedWake(detail: HostSignalDetail | undefined): boolean {
+  return detail?.fullWake === true
+}
 
 /** macOS's word on the wake (core/leader/machine-full-wake.ts): undefined when this machine can never say. */
 export type FullWakeReading = { full: boolean; unread?: boolean } | undefined
@@ -124,8 +143,8 @@ export function startHostWakeSignal(deps: HostWakeSignalDeps): HostWakeSignal {
   let lastTick = now()
   let lastAddrs = addresses().join(',')
   const lastRedialAt = new Map<string, number>()
-  // The dark wake watched for its full wake: until when, and whether a look found it dark.
-  let watch: { until: number; sawDark: boolean } | null = null
+  // The dark wake watched for its full wake: since and until when, and whether a look found it dark.
+  let watch: { since: number; until: number; sawDark: boolean } | null = null
   let looking = false
   const looks = new Set<Promise<void>>()
 
@@ -135,11 +154,10 @@ export function startHostWakeSignal(deps: HostWakeSignalDeps): HostWakeSignal {
     try { deps.recheck?.(kind, detail) } catch (err) {
       log.session.warn('host link recheck after a signal failed to start', { signal: kind, error: err instanceof Error ? err.message : String(err) })
     }
-    // A Set: one signal never redials the same host twice, even if listed twice. A wake the clocks or
-    // macOS confirm comes once per sleep (seconds after a dark wake's redial, at a lid open) and is
-    // no flap: it redials again.
-    const real = detail.slept === true || detail.fullWake === true
-    const hosts = [...new Set(deps.hostsToRedial())].filter((h) => real || at - (lastRedialAt.get(h) ?? -Infinity) >= HOST_REDIAL_MIN_INTERVAL_MS)
+    // A Set: one signal never redials the same host twice, even if listed twice. A confirmed wake
+    // (isConfirmedWake) is no flap: it redials again.
+    const confirmed = isConfirmedWake(detail)
+    const hosts = [...new Set(deps.hostsToRedial())].filter((h) => confirmed || at - (lastRedialAt.get(h) ?? -Infinity) >= HOST_REDIAL_MIN_INTERVAL_MS)
     log.session.info('host wake signal', { signal: kind, hosts, ...(detail.slept ? { slept: true } : {}), ...(detail.fullWake ? { fullWake: true } : {}) })
     for (const host of hosts) {
       lastRedialAt.set(host, at)
@@ -155,14 +173,18 @@ export function startHostWakeSignal(deps: HostWakeSignalDeps): HostWakeSignal {
     if (!watch || looking) return
     if (t > watch.until) { watch = null; return }
     looking = true
+    // A reading answers the watch it was asked for: one that comes back after a sleep began a new
+    // watch says nothing of it (review).
+    const mine = watch
+    const askedAt = t
     const work = fullWake().then((w) => {
-      if (!watch) return
+      if (watch !== mine) return
       // This machine can never say (not macOS): nothing to watch.
       if (w === undefined) { watch = null; return }
       // Unread this time (a timeout right after a wake): asked again at the next tick.
       if (w.unread) return
-      if (!w.full) { watch.sawDark = true; return }
-      const wasDark = watch.sawDark
+      if (!w.full) { if (askedAt - mine.since >= DARK_CONFIRM_MS) mine.sawDark = true; return }
+      const wasDark = mine.sawDark
       watch = null
       if (!wasDark) return
       // The display came on with no sleep the clocks saw: a wake for every wake-driven rule. The
@@ -184,10 +206,10 @@ export function startHostWakeSignal(deps: HostWakeSignalDeps): HostWakeSignal {
     // a gap where the monotonic clock counts sleep too. A shorter one (23:52:37 to 23:52:40, 3 s) is
     // found by the dark wake's watch below.
     const sleptMs = slept(from, t)
-    if (gap > WAKE_GAP_MS || sleptMs > 0) {
-      fire('wake', sleptMs > 0 ? { slept: true } : {})
+    if (gap > WAKE_GAP_MS || sleptMs >= SLEPT_MIN_MS) {
+      fire('wake', sleptMs >= SLEPT_MIN_MS ? { slept: true } : {})
       // Whether it is a dark wake decides if a full one follows: looked at now, and at each tick.
-      watch = { until: t + DARK_WATCH_MS, sawDark: false }
+      watch = { since: t, until: t + DARK_WATCH_MS, sawDark: false }
     }
     lookAtWake(t)
   }
@@ -204,7 +226,7 @@ export function startHostWakeSignal(deps: HostWakeSignalDeps): HostWakeSignal {
   const ci = deps.clearInterval ?? ((t: unknown) => clearInterval(t as ReturnType<typeof setInterval>))
   // A link failure logged in the seconds after a thaw, before this tick runs, still reads as
   // this machine's own wake (ownWakeExplains, outage-repeat.ts).
-  const thawed = (): boolean => { const t = now(); return t - lastTick > WAKE_GAP_MS || slept(lastTick, t) > 0 }
+  const thawed = (): boolean => { const t = now(); return t - lastTick > WAKE_GAP_MS || slept(lastTick, t) >= SLEPT_MIN_MS }
   setThawReader(thawed)
   const t1 = si(tick, WAKE_TICK_MS)
   const t2 = si(poll, NETWORK_POLL_MS)

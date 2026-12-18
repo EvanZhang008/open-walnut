@@ -300,7 +300,7 @@ export function credentialWaiters(enabled: (host: string) => boolean): Array<{ h
 }
 
 export async function startHostWakeRedial(hosts: () => Record<string, HostDef>): Promise<() => void> {
-  const { startHostWakeSignal } = await import('./host-wake-signal.js')
+  const { isConfirmedWake, startHostWakeSignal } = await import('./host-wake-signal.js')
   const { newestLoginFileMtime, startHostCredentialSignal } = await import('./host-credential-signal.js')
   const enabled = (h: string) => { const defs = hosts(); return Object.hasOwn(defs, h) && defs[h].enabled !== false }
   const hostsToRedial = () => {
@@ -322,8 +322,8 @@ export async function startHostWakeRedial(hosts: () => Record<string, HostDef>):
       // A network change reaches this machine's walnut-net too: it dials every member fresh at
       // once (a wake it sees itself, native/walnut-net node.rs watch_sleep). Either signal looks at
       // it at once: one hung through the sleep is started again now, not after the hold's misses.
-      // A wake the clocks or macOS confirm (detail) is looked at even seconds after a dark wake's look.
-      const confirmed = detail.slept === true || detail.fullWake === true
+      // A confirmed wake (a dark one turned full) is looked at even seconds after the dark wake's look.
+      const confirmed = isConfirmedWake(detail)
       void import('./net-link.js')
         .then(async (m) => { if (signal === 'network') await m.netNetworkChanged({ onRestarted: redialOnNewNet }); else await m.netWakeLook({ onRestarted: redialOnNewNet, confirmed }) })
         .catch(() => { /* never breaks the signal */ })
