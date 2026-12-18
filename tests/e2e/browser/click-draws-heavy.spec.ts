@@ -1,0 +1,244 @@
+/**
+ * What a click draws on a page as heavy as the user's, and what it costs (2026-12-17).
+ *
+ * The user's rule (2026-12-10): every click shows its first frame within 100 ms and is done within
+ * 300 ms. On his page clicks that have nothing to do with a chat (the rail's Org entry, an Org
+ * channel, the task panel's toggle, a task link, a session opened from the taskbar, leaving full
+ * screen) ran the body of every open chat panel, several times each: the router's location, the
+ * home page's shown flag, the notifications and one panel's kept view were read by every panel
+ * (web/src/hooks/useFullscreen.tsx, web/src/utils/view-memory.ts,
+ * web/src/contexts/notifications/notification-context.ts). tests/web/session-panel-draws.test.ts
+ * holds the rule on a DOM without layout; this spec holds it on the real page, where layout also
+ * speaks (resize observers, the header's fold), in both engines.
+ *
+ * The page is heavy-page.ts's: Home with four long working chats, about 1,200 tasks, an org of Main
+ * and six VPs with Main's chat and two chats pinned beside it. Each click is made by the mouse and
+ * read in the page:
+ *  - `draws`: how often each counted component's body ran (web/src/utils/render-count.ts) from the
+ *    click until the page was idle again, by name and by instance (`SessionPanelBody@home-column`,
+ *    `SessionChatHistory@<session>`);
+ *  - `paint` and `settled`: ms from the click event to its first frame drawn, and to the end of its
+ *    work, beside the budget grown by this machine's reference draw (cpu-reference.ts). Printed,
+ *    not judged here: click-latency-heavy.spec.ts and page-switch-budget.spec.ts own the time.
+ *
+ * Judged: a click that changes nothing a chat shows runs that chat's body zero times. A count does
+ * not move with the machine's load, so it is held exactly.
+ */
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { REAL_PANEL } from './draft-helpers'
+import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from './cpu-reference'
+import { census } from './heavy-page'
+import { serveProductionBundle } from './production-bundle'
+import { bodyKey, chatKey, drawsDuring, HOME_COLUMNS, idle, openHeavyHome, type Counts } from './click-draws-page'
+
+test.use({ viewport: { width: 1312, height: 790 } })
+test.describe.configure({ mode: 'default' })
+test.setTimeout(900_000)
+
+const ROUNDS = Number(process.env.PW_CLICK_DRAWS_ROUNDS ?? 3)
+const BUDGET = { paint: 100, settled: 300 }
+const CLICK_MS = 20_000
+interface Click { paint: number; settled: number; draws: Counts; reference: number; budget: { paint: number; settled: number } }
+
+/** One mouse click: its times, and every counted draw from the click until the page is idle again. */
+async function clickRead(page: Page, browserName: string, target: Locator, after?: () => Promise<void>, at?: { x: number; y: number }): Promise<Click> {
+  await idle(page)
+  const reference = await isolatedReferenceWallMs(page)
+  const fast = FAST_CORE_ISOLATED_MS[browserName]!
+  await idle(page)
+  const n = await page.evaluate(() => (window as unknown as { __clicks: unknown[] }).__clicks.length)
+  // A target that is not there fails here and by name, not at the end of the test's own time.
+  await target.click({ timeout: CLICK_MS, ...(at ? { position: at } : {}) })
+  await page.waitForFunction((i) => ((window as unknown as { __clicks: Array<{ settled: number }> }).__clicks[i]?.settled ?? -1) >= 0, n, { timeout: 30_000 })
+  if (after) await after()
+  await idle(page)
+  const read = await page.evaluate((i) => {
+    const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __clicks: Array<{ paint: number; settled: number; before: Record<string, number> }> }
+    const c = w.__clicks[i]!
+    const draws: Record<string, number> = {}
+    for (const [k, v] of Object.entries(w.__walnutRenderCounts)) { const d = v - (c.before[k] ?? 0); if (d > 0) draws[k] = d }
+    return { paint: c.paint, settled: c.settled, draws }
+  }, n)
+  return { ...read, reference, budget: { paint: longTaskBudget(BUDGET.paint, reference, fast), settled: longTaskBudget(BUDGET.settled, reference, fast) } }
+}
+
+/** What the header of each chat on screen folds to, and how wide the chat is: what a resize may change in it. */
+const headers = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.main-page-session-column .session-panel')].map((p) => {
+  const row = p.querySelector<HTMLElement>('.session-panel-header-top')
+  return {
+    width: Math.round(p.getBoundingClientRect().width),
+    fit: row?.getAttribute('data-header-fit') ?? '',
+    band: row?.getAttribute('data-title-band') ?? '',
+    bandPx: row?.style.getPropertyValue('--title-band') ?? '',
+  }
+}))
+
+const sum = (draws: Counts, keys: readonly string[]) => keys.reduce((n, k) => n + (draws[k] ?? 0), 0)
+
+/**
+ * What the task panel shown or hidden draws in each chat on Home, at most: its body once and its
+ * history's twice (2026-12-18, both engines' lab page, the same before and after the change this
+ * spec came with). The chats get wider or narrower, so it is theirs to draw for; that it takes a
+ * body run and two of the history is not fixed yet. A ratchet at what was measured: more fails,
+ * and the numbers come down with the fix.
+ */
+const TOGGLE_DRAWS = { body: 1, history: 2 }
+
+interface Mode { name: string; tag: string; flags?: Record<string, boolean> }
+// As shipped, and with every experiment on, as the user's own app runs (quiet_rail off: the
+// rail's links are what this spec clicks).
+const MODES: Mode[] = [
+  { name: 'experiments as shipped', tag: '' },
+  { name: 'every experiment on', tag: '+every', flags: { every_experiment: true, quiet_rail: false } },
+]
+
+for (const mode of MODES) test.describe(mode.name, () => {
+test('a click that changes nothing a chat shows draws no chat, at the user\'s page weight', async ({ page, browserName }) => {
+  await serveProductionBundle(page)
+  await openHeavyHome(page, mode.flags)
+  const homeCensus = await census(page)
+
+  const home = page.locator('.sidebar-home-group a[href="/"]')
+  const org = page.locator('[data-testid="sidebar-org"]').first()
+  const ceo = page.getByRole('option', { name: 'CEO' })
+  // A VP's channel is listed under its project's name.
+  const vp = page.getByRole('option', { name: 'Project 1', exact: true })
+  const orgShown = page.locator('[data-testid="org-page"]')
+  const homeShown = page.locator('.main-page-wrapper:not(.main-page-wrapper-hidden) .main-page-session-column .session-panel').first()
+  const taskToggle = page.locator('.sidebar-home-group .app-task-panel-toggle')
+  const todoHide = page.locator('.todo-panel-toolbar .todo-panel-hide')
+  const todo = page.locator('.todo-panel')
+  const panel = page.locator(REAL_PANEL).first()
+  const backdrop = page.locator('.open-walnut-fullscreen-backdrop')
+
+  // Once first, unread: each page's code and data warm, Org open on Main as a returning user's is.
+  await org.click({ timeout: CLICK_MS })
+  await ceo.click({ timeout: CLICK_MS })
+  await expect(orgShown).toBeVisible({ timeout: 30_000 })
+  await idle(page)
+  const orgCensus = await census(page)
+  await home.click({ timeout: CLICK_MS })
+  await expect(homeShown).toBeVisible({ timeout: 30_000 })
+  await idle(page)
+
+  const seen: Record<string, Click[]> = {}
+  const add = (k: string, c: Click) => {
+    (seen[k] ??= []).push(c)
+    console.log(`CLICK-DRAWS-STEP ${browserName}${mode.tag} ${k} ${JSON.stringify(c)}`)
+    return c
+  }
+  const homeChats = HOME_COLUMNS.map(chatKey)
+  /** No chat of the home page ran its body or its history's: what a click that is not theirs must leave. */
+  const noHomeChatDrew = (k: string, c: Click) => {
+    expect.soft(c.draws['SessionPanelBody@home-column'] ?? 0, `${k}: draws of the home page's chat panels (${JSON.stringify(c.draws)})`).toBe(0)
+    expect.soft(sum(c.draws, homeChats), `${k}: draws of the home page's chat histories (${JSON.stringify(c.draws)})`).toBe(0)
+  }
+  const foldNotes: Array<{ step: string; before: unknown; after: unknown }> = []
+
+  for (let round = 0; round < ROUNDS; round++) {
+    // The rail's Org entry, then a channel and back, then Home again: Home's chats are not on show
+    // for any of it and show the same on the way back.
+    noHomeChatDrew('home>org', add('home>org', await clickRead(page, browserName, org, () => expect(orgShown).toBeVisible({ timeout: 30_000 }))))
+    const toVp = add('org-channel:main>vp', await clickRead(page, browserName, vp))
+    noHomeChatDrew('org-channel:main>vp', toVp)
+    const toMain = add('org-channel:vp>main', await clickRead(page, browserName, ceo))
+    noHomeChatDrew('org-channel:vp>main', toMain)
+    noHomeChatDrew('org>home', add('org>home', await clickRead(page, browserName, home, () => expect(homeShown).toBeVisible({ timeout: 30_000 }))))
+
+    // The task panel hidden by the rail's toggle and by its own key, and shown again. The chats get
+    // wider and narrower: what their headers fold to before and after is kept beside the draws.
+    for (const [k, target] of [['task-panel:rail-hide', taskToggle], ['task-panel:rail-show', taskToggle], ['task-panel:own-hide', todoHide], ['task-panel:show-again', taskToggle]] as const) {
+      const before = await headers(page)
+      const c = add(k, await clickRead(page, browserName, target))
+      foldNotes.push({ step: `${k}#${round}`, before, after: await headers(page) })
+      // Known, and driven by the layout: each chat's box changes, so each runs its body and its
+      // history's for the new width (TOGGLE_DRAWS). Held where it was measured, to be lowered.
+      for (const sid of HOME_COLUMNS) {
+        expect.soft(c.draws[bodyKey(sid)] ?? 0, `${k}: draws of the chat panel of ${sid} (${JSON.stringify(c.draws)})`).toBeLessThanOrEqual(TOGGLE_DRAWS.body)
+        expect.soft(c.draws[chatKey(sid)] ?? 0, `${k}: draws of the chat history of ${sid} (${JSON.stringify(c.draws)})`).toBeLessThanOrEqual(TOGGLE_DRAWS.history)
+      }
+    }
+    await expect(todo).toBeVisible()
+
+    // Full screen and back by the backdrop (its gutter, beside the sheet): the other three chats are not part of it.
+    const others = HOME_COLUMNS.slice(1).map(chatKey)
+    const enter = add('fullscreen:enter', await clickRead(page, browserName, panel.locator('.session-panel-expand'), () => expect(panel).toHaveClass(/open-walnut-fullscreen/)))
+    expect.soft(sum(enter.draws, others), `fullscreen:enter: draws of the other chats' histories (${JSON.stringify(enter.draws)})`).toBe(0)
+    // While one chat is full screen, can another chat's expand key be reached at all? By the
+    // mouse (what is on top at its centre), and by the keyboard (focus, then Enter). Where it
+    // can, the take is made and its draws read: the taker's own body, and the holder's.
+    if (round === 0) {
+      const otherPanel = page.locator(REAL_PANEL).nth(1)
+      const otherKey = otherPanel.locator('.session-panel-expand')
+      const reach = await otherKey.evaluate((el: HTMLElement) => {
+        const r = el.getBoundingClientRect()
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        el.focus()
+        return {
+          box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+          mouse: !!top && (top === el || el.contains(top)),
+          onTop: top ? `${top.tagName.toLowerCase()}.${String((top as HTMLElement).className).split(' ').slice(0, 3).join('.')}` : null,
+          focused: document.activeElement === el,
+          inert: el.closest('[inert]') !== null,
+          hiddenFromAT: el.closest('[aria-hidden="true"]') !== null,
+        }
+      }).catch((e: Error) => ({ error: e.message }))
+      console.log(`CLICK-DRAWS-NOTE ${browserName}${mode.tag} other-expand-while-fullscreen ${JSON.stringify(reach)}`)
+      const holder = HOME_COLUMNS[0]!
+      const taker = await otherPanel.getAttribute('data-session-id') ?? ''
+      const read = async (how: string, act: () => Promise<void>) => {
+        const draws = await drawsDuring(page, act)
+        const took = await otherPanel.evaluate((el) => el.classList.contains('open-walnut-fullscreen'))
+        console.log(`CLICK-DRAWS-NOTE ${browserName}${mode.tag} take-fullscreen:${how} ${JSON.stringify({ took, takerBody: draws[bodyKey(taker)] ?? 0, takerHistory: draws[chatKey(taker)] ?? 0, holderBody: draws[bodyKey(holder)] ?? 0, holderHistory: draws[chatKey(holder)] ?? 0 })}`)
+        return took
+      }
+      let took = false
+      if ('mouse' in reach && reach.mouse) took = await read('mouse', () => otherKey.click({ timeout: 5_000 }))
+      else if ('focused' in reach && reach.focused) took = await read('keyboard', () => page.keyboard.press('Enter'))
+      if (took) {
+        // Back to the first chat full screen, as the steps below expect.
+        await backdrop.click({ position: { x: 4, y: 4 }, timeout: CLICK_MS })
+        await expect(otherPanel).not.toHaveClass(/open-walnut-fullscreen/)
+        await panel.locator('.session-panel-expand').click({ timeout: CLICK_MS })
+        await expect(panel).toHaveClass(/open-walnut-fullscreen/)
+      }
+    }
+    const leave = add('fullscreen:backdrop', await clickRead(page, browserName, backdrop, () => expect(panel).not.toHaveClass(/open-walnut-fullscreen/), { x: 4, y: 4 }))
+    expect.soft(sum(leave.draws, others), `fullscreen:backdrop: draws of the other chats' histories (${JSON.stringify(leave.draws)})`).toBe(0)
+    // With a view open beside the chat (Files): leaving closes the view too, a write of that panel's kept view.
+    const filesChip = panel.locator('[data-header-id="files"]').first()
+    if (await filesChip.isVisible()) {
+      const files = add('fullscreen:files-open', await clickRead(page, browserName, filesChip, () => expect(panel).toHaveClass(/open-walnut-fullscreen/)))
+      expect.soft(sum(files.draws, others), `fullscreen:files-open: draws of the other chats' histories (${JSON.stringify(files.draws)})`).toBe(0)
+      const leaveView = add('fullscreen:backdrop-with-view', await clickRead(page, browserName, backdrop, () => expect(panel).not.toHaveClass(/open-walnut-fullscreen/), { x: 4, y: 4 }))
+      expect.soft(sum(leaveView.draws, others), `fullscreen:backdrop-with-view: draws of the other chats' histories (${JSON.stringify(leaveView.draws)})`).toBe(0)
+      // One panel left full screen and closed its view: at most that one panel's body ran.
+      expect.soft(leaveView.draws['SessionPanelBody@home-column'] ?? 0, `fullscreen:backdrop-with-view: panel bodies run, one panel's own at most (${JSON.stringify(leaveView.draws)})`).toBeLessThanOrEqual(3)
+    } else if (round === 0) console.log(`CLICK-DRAWS-NOTE ${browserName}${mode.tag} the Files chip is folded away at this width: its steps are left out`)
+
+    // A task link in a chat: the task opens in the list; no chat shows anything else for it.
+    const link = page.locator('.main-page-session-column a.task-link').last()
+    await expect(link, 'a chat on Home holds a task link (click-draws-page.ts gives the first heavy chat one)').toHaveCount(1, { timeout: 10_000 })
+    await link.scrollIntoViewIfNeeded()
+    const linked = add('task-link', await clickRead(page, browserName, link))
+    expect.soft(sum(linked.draws, homeChats), `task-link: draws of the chat histories (${JSON.stringify(linked.draws)})`).toBe(0)
+    expect.soft(linked.draws['SessionPanelBody@home-column'] ?? 0, `task-link: panel bodies run (${JSON.stringify(linked.draws)})`).toBe(0)
+
+    // A closed chat opened from the taskbar's "more" menu: it takes a column; the chats that stay are not part of it.
+    const stayed = await page.locator(REAL_PANEL).evaluateAll((els) => els.map((e) => e.closest('[data-session-id]')?.getAttribute('data-session-id') ?? ''))
+    await page.getByTestId('session-taskbar-recent-more').click({ timeout: CLICK_MS })
+    const row = page.locator('.session-taskbar-more-row .session-taskbar-open').first()
+    await expect(row).toBeVisible()
+    const opened = add('taskbar-open', await clickRead(page, browserName, row))
+    const still = await page.locator(REAL_PANEL).evaluateAll((els) => els.map((e) => e.closest('[data-session-id]')?.getAttribute('data-session-id') ?? ''))
+    const kept = stayed.filter((s) => s && still.includes(s))
+    expect.soft(sum(opened.draws, kept.map(chatKey)), `taskbar-open: draws of the histories of the chats that stayed, ${JSON.stringify(kept)} (${JSON.stringify(opened.draws)})`).toBe(0)
+  }
+
+  const worst = (key: 'paint' | 'settled') => Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, Math.max(...v.map((c) => c[key]))]))
+  const draws = Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.map((c) => ({ panels: c.draws.SessionPanelBody ?? 0, histories: c.draws.SessionChatHistory ?? 0, home: c.draws.MainPage ?? 0, list: c.draws.TodoPanel ?? 0 }))]))
+  const facts = JSON.stringify({ browserName, mode: mode.name, budget: BUDGET, census: { home: homeCensus, org: orgCensus }, worst: { paint: worst('paint'), settled: worst('settled') }, draws, foldNotes })
+  test.info().annotations.push({ type: 'click-draws', description: facts })
+  console.log('CLICK-DRAWS ' + facts)
+})
+})
