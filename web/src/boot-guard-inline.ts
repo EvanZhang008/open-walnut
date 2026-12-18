@@ -222,12 +222,26 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     line.textContent = isLoadError(error)
       ? 'Part of the app did not download. Check the connection, then try again.'
       : messageOf(error);
-    line.style.cssText = 'color:#8a8a8e;max-width:440px;word-break:break-word';
+    // Muted, at 4.5:1 or more on its background.
+    line.style.cssText = `color:${dark ? '#8e8e93' : '#6e6e73'};max-width:440px;word-break:break-word`;
     const again = doc.createElement('button');
     again.type = 'button';
     again.textContent = 'Try again';
-    again.style.cssText = `margin-top:8px;height:34px;padding:4px 16px;border:0;border-radius:9999px;font-family:inherit;font-size:13px;font-weight:500;line-height:20px;cursor:pointer;color:inherit;background:${dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.07)'}`;
-    again.addEventListener('click', () => { keepReloadTimes([]); void refreshFailed().then(reload, reload); });
+    // A finger's height on a touch screen (no stylesheet to say it: it may be what is missing).
+    const touch = !!w.matchMedia?.('(pointer: coarse)').matches;
+    again.style.cssText = `margin-top:8px;height:${touch ? 44 : 34}px;padding:4px 16px;border:0;border-radius:9999px;font-family:inherit;font-size:13px;font-weight:500;line-height:20px;cursor:pointer;color:inherit;background:${dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.07)'}`;
+    // One try at a time: a second click would find nothing left to ask for and reload before the first answer.
+    let trying = false;
+    again.addEventListener('click', () => {
+      if (trying) return;
+      trying = true;
+      again.textContent = 'Retrying\u2026';
+      again.setAttribute('aria-busy', 'true');
+      again.setAttribute('aria-disabled', 'true');
+      again.style.cursor = 'default';
+      keepReloadTimes([]);
+      void refreshFailed().then(reload, reload);
+    });
     box.append(logo, title, line, again);
     (doc.body ?? doc.documentElement).appendChild(box);
   };

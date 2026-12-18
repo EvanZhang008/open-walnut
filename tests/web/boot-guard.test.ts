@@ -174,6 +174,10 @@ describe('boot guard: a start whose code did not load', () => {
     const again = screen!.find((e) => e.tagName === 'BUTTON')!
     expect(again.textContent).toBe('Try again')
     again.fire('click')
+    // One try at a time: the button says so, and a second click before the reload adds none.
+    expect(again.textContent).toBe('Retrying\u2026')
+    expect(again.getAttribute('aria-busy')).toBe('true')
+    again.fire('click')
     await tick()
     expect(last.reloads()).toBe(1)
     // Try again starts a fresh count: the next start that fails reloads again.
