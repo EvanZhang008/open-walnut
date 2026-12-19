@@ -13,6 +13,8 @@
 import type { StatusReport } from '../user-status.js';
 import { OWN_ASK_FIELDS } from '../sessions/own-ask-write.js';
 import { sameTaskDecision, type DecisionWords } from '../ask-decision.js';
+import type { OrgThread } from './threads-model.js';
+import { holdsDecisionId, shownAskId } from './ask-id-words.js';
 
 /** Every field that makes a report's ask: the ones a session may write itself, and what stamping adds (ask-decision.ts, user-spoke.ts). */
 export const ASK_FIELDS = [...OWN_ASK_FIELDS, 'ask_rev', 'ask_said', 'ask_since', 'ask_legacy_key'] as const satisfies ReadonlyArray<keyof StatusReport>;
@@ -122,6 +124,21 @@ export function takenWords(t: AskTaken): DecisionWords {
   return { id: a.ask_id, ask: a.ask, ...(a.ask_options?.length ? { options: a.ask_options.map((o) => o.label) } : {}) };
 }
 const sameTaken = (a: AskTaken, b: AskTaken): boolean => sameTaskDecision(takenWords(a), takenWords(b));
+
+/**
+ * The ask a card takes, under the id that card holds when the session named it (2026-12-19, main CI
+ * red on tests/e2e/reply-card-one-decision-words.test.ts): a status answer that says the card's id
+ * (FOR_USER_ASK_ID) asks that card's decision, in whatever words. Stamped against the report before
+ * it (ask-decision.ts stampAskDecision), the task's older words kept the task's older id; no card held
+ * that one, so the derive after (ask-taken.ts takenAskHeld) asked it again on the task beside the card
+ * still asking it. `stamped`: the answer as stamped; `declared`: the id the session said; `card`: the
+ * card the take found. Unchanged when the card was not found by that id. Pure.
+ */
+export function stampedAsCardHolds(stamped: StatusReport, card: Pick<OrgThread, 'askId' | 'askIdByWords'>, declared: string | undefined): StatusReport {
+  const id = shownAskId(card);
+  if (!id || !holdsDecisionId(card, declared) || stamped.ask_id === id) return stamped;
+  return { ...stamped, ask_id: id, ask_said: true };
+}
 
 /** `next` (the report asking nothing of its own) remembering the ask of `was` that card `thread` took, beside the ones `was` kept (the same decision taken again replaces its older take). Pure. */
 export function takenOff(next: StatusReport, was: StatusReport, thread: string, at: string): StatusReport {

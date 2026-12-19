@@ -52,7 +52,7 @@ import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import { askIdByWords, holdsDecisionId, holdsDecisionIdCertainly, withAskId, type AskIdHow } from './ask-id-words.js';
-import { askTakenOf, saysWhatItAsks, stillTaken, takenAskedBack, takenFull, takenOff, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
+import { askTakenOf, saysWhatItAsks, stampedAsCardHolds, stillTaken, takenAskedBack, takenFull, takenOff, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
 
 // The report-level part of a taken ask lives in ask-taken-report.ts; its readers keep importing it from here too.
 export { askTakenOf, takenAsksOf, takenAskedAt, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
@@ -527,9 +527,10 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     if (task && askNotHisNow(task, report)) return report;
     const prev = task?.status_report;
     // Full (ask-taken-report.ts TAKEN_MAX): it keeps asking beside the card, two places at worst, never none.
-    if (takenFull(prev, reportWords(report, readDeclared(report.ask_id, undefined).id))) { takeRefusedTold(taskId, held.id, report.ask); return report; }
+    if (takenFull(prev, words)) { takeRefusedTold(taskId, held.id, report.ask); return report; }
     takeRefusedTold(taskId, null);
-    return takenOff(withoutOwnAsk(report), stampSaidDecision(report, prev), held.id, new Date().toISOString());
+    // Kept under the id the card holds when the session named it, so the derive after finds that card (stampedAsCardHolds).
+    return takenOff(withoutOwnAsk(report), stampedAsCardHolds(stampSaidDecision(report, prev), held, declared.id), held.id, new Date().toISOString());
   } catch {
     return report;
   }
