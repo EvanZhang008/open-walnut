@@ -65,7 +65,7 @@ import {
   W_RECENCY,
   type KeywordHit,
 } from './query.js';
-import { forgetSpellingCorrections, spellingCorrections, spellingRowsSaved } from './stored-typos.js';
+import { forgetSpellingCorrections, saveConfirmedSpelling, spellingCorrections, spellingRowsSaved } from './stored-typos.js';
 import { keptReader, readFallback, ReaderClosedError } from '../sqlite-read-worker.js';
 import { searchReader as createSearchReader, SearchWorkerError } from './search-reader.js';
 import { isSqliteBusy } from '../sqlite.js';
@@ -375,7 +375,9 @@ export interface IndexWriteCounts {
 export interface SearchIndex {
   upsert(doc: Doc): UpsertResult;
   remove(kind: string, ref: string): boolean;
-  /** Each kind's writes since the open, by what they wrote (the memory sample names them). */
+  /** Each kind's writes since the open, by what they wrote (the memory sample names them). Counted
+   *  through upsert and remove only (not rebuildAll, nor a copy's import), and an upsert inside a
+   *  caller's transaction that rolls back still counts: a diagnostic, not a ledger. */
   writeCounts(): IndexWriteCounts;
   search(query: string, options?: SearchOptions): ScoredHit[];
   /** Async variant: keyword lanes + semantic rescore over the candidates when
@@ -1515,6 +1517,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       exportReader.close();
       stampReader.close();
       void embedder?.dispose();
+      // The spelling verdicts confirmed since their rows were written: once, so a restart keeps them.
+      saveConfirmedSpelling(db);
       db.close();
     },
     db,

@@ -13,8 +13,8 @@
  * index: one count of 16 common words 1,494 ms, the neighbours of a few typos 616 ms, 2.6 s of the
  * day's stalls). A word's own count is bounded too: whether it is in more than STORED_TYPO_MAX_DF
  * docs is all the rule asks, and an exact count walks a common word's whole posting list.
- * The verdicts (a fix or none) are kept in memory and in the index's spelling_fix table for an hour,
- * and so is the count of a rare word the call did not reach (past STORED_TYPO_MAX_WORDS): the next
+ * The verdicts (a fix or none) are kept in memory and in the index's spelling_fix table for an hour
+ * (a verdict judged again and found the same is written back once, at the index's close), and so is the count of a rare word the call did not reach (past STORED_TYPO_MAX_WORDS): the next
  * call counts only words it never saw. A rebuild forgets all of them (forgetSpellingCorrections),
  * and a call that began before it keeps nothing it read (its vocabulary was half built).
  */
@@ -56,16 +56,15 @@ type StoredFix = { fix: string | null; at: number; rare: boolean; saved?: number
 const storedFixCache = new WeakMap<SearchDb, Map<string, StoredFix>>();
 const STORED_FIX_CACHE_MAX = 20_000;
 const STORED_FIX_TTL_MS = 3_600_000;
-/**
- * A verdict looked at again after its hour and found the same is not written again while its row
- * is younger than this: the row says the same, and only its time would move. 2026-12-19: every
- * task he wrote in rewrote all its words' rows each hour it was updated (74 rows, 124 KB of the
- * index's WAL a task in a made-up home of 3,000 tasks), with nothing a search reads changed.
- * A restart loads rows up to STORED_FIX_KEEP_MS old: one past its hour is looked at again as before.
+/*
+ * A verdict looked at again after its hour and found the same is not written while the index runs:
+ * the row says the same, and only its time would move. 2026-12-19: every task he wrote in rewrote
+ * all its words' rows each hour it was updated (74 rows, 124 KB of the index's WAL a task in a
+ * made-up home of 3,000 tasks, each task's save a transaction of its own), with nothing a search
+ * reads changed. The times they were confirmed at go to the table once, in one transaction, when the
+ * index closes (saveConfirmedSpelling): a restart within their hour looks none of them up again, as
+ * before. A process that ends without its close looks them up again after the restart, as before.
  */
-const STORED_FIX_RESAVE_MS = 12 * 3_600_000;
-/** Rows older than this are dropped at the first load (a word no text has held for a day). */
-const STORED_FIX_KEEP_MS = 24 * 3_600_000;
 
 /** A rare word's own count, for the hour, when the call did not judge it (past the rare cap). */
 const ownCountCache = new WeakMap<SearchDb, Map<string, { n: number; at: number }>>();
@@ -117,21 +116,16 @@ export function forgetSpellingCorrections(db: SearchDb): void {
   }
 }
 
-/**
- * The verdicts the index kept, newest first, up to half the cache (the rest is room for this
- * process's own). Past their hour they are looked at again, as a word never seen is; kept, a
- * verdict that comes out the same is not written again (STORED_FIX_RESAVE_MS). Rows past
- * STORED_FIX_KEEP_MS are dropped from the table.
- */
+/** The verdicts the index kept, still within their hour (older ones are dropped from it). */
 function loadStoredFixes(db: SearchDb, now: number): Map<string, StoredFix> {
   const cache = new Map<string, StoredFix>();
   try {
     try {
-      writeWithoutWaiting(db, () => db.prepare('DELETE FROM spelling_fix WHERE at <= ?').run(now - STORED_FIX_KEEP_MS));
+      writeWithoutWaiting(db, () => db.prepare('DELETE FROM spelling_fix WHERE at <= ?').run(now - STORED_FIX_TTL_MS));
     } catch { /* busy: the read below skips them by their time anyway */ }
-    const rows = db.prepare('SELECT word, fix, rare, at FROM spelling_fix WHERE at > ? ORDER BY at DESC LIMIT ?').all(now - STORED_FIX_KEEP_MS, STORED_FIX_CACHE_MAX / 2) as
+    const rows = db.prepare('SELECT word, fix, rare, at FROM spelling_fix LIMIT ?').all(STORED_FIX_CACHE_MAX) as
       Array<{ word: string; fix: string | null; rare: number; at: number }>;
-    for (const r of rows) cache.set(r.word, { fix: r.fix, at: r.at, rare: r.rare === 1, saved: r.at });
+    for (const r of rows) if (now - r.at <= STORED_FIX_TTL_MS) cache.set(r.word, { fix: r.fix, at: r.at, rare: r.rare === 1, saved: r.at });
   } catch { /* an index opened read-only, or without the table: the verdicts live in memory only */ }
   return cache;
 }
@@ -157,6 +151,32 @@ async function saveStoredFixes(db: SearchDb, fresh: ReadonlyArray<[string, Store
       rowsSaved.set(db, spellingRowsSaved(db) + chunk.length);
     } catch { return; /* kept in memory; the next restart looks these words up again */ }
   }
+}
+
+/**
+ * At the index's close: the verdicts confirmed within their hour and not written since (found the
+ * same while the index ran), written with the time they were confirmed at, in one transaction.
+ * Synchronous (the close is); a lock held by another connection skips it (those words are looked
+ * up again after the restart). Returns the rows written.
+ */
+export function saveConfirmedSpelling(db: SearchDb, now = Date.now()): number {
+  const cache = storedFixCache.get(db);
+  if (!cache) return 0;
+  const confirmed = [...cache].filter(([, v]) => v.saved !== undefined && v.at > v.saved && now - v.at <= STORED_FIX_TTL_MS);
+  if (confirmed.length === 0) return 0;
+  try {
+    const put = db.prepare('INSERT OR REPLACE INTO spelling_fix (word, fix, rare, at) VALUES (?, ?, ?, ?)');
+    writeWithoutWaiting(db, () => db.transaction(() => { for (const [w, v] of confirmed) put.run(w, v.fix, v.rare ? 1 : 0, v.at); })());
+  } catch { return 0; /* busy, read-only or closed: looked up again after the restart */ }
+  for (const [, v] of confirmed) v.saved = v.at;
+  rowsSaved.set(db, spellingRowsSaved(db) + confirmed.length);
+  return confirmed.length;
+}
+
+/** Tests: `ms` more passed for every verdict and count this index holds in memory (its hour, its row's age). */
+export function _ageSpellingForTesting(db: SearchDb, ms: number): void {
+  for (const v of storedFixCache.get(db)?.values() ?? []) { v.at -= ms; if (v.saved !== undefined) v.saved -= ms; }
+  for (const c of ownCountCache.get(db)?.values() ?? []) c.at -= ms;
 }
 
 /** The rows of `queries`, read off the loop thread (in place for an index with no file). */
@@ -199,13 +219,13 @@ export async function spellingCorrections(db: SearchDb, text: string, log?: LogF
   const fresh = words.filter((w) => stale(w) && countedNow(w) === undefined).slice(0, STORED_COUNT_MAX_WORDS);
   let complete = true;
   let failed = false;
-  /** The verdicts to write: new, changed, or confirmed with a row past STORED_FIX_RESAVE_MS. */
+  /** The verdicts to write now: new or changed (one found the same waits for the close). */
   const learned: Array<[string, StoredFix]> = [];
   let judged = 0;
   const remember = (word: string, v: StoredFix) => {
     const had = cache.get(word);
     judged++;
-    if (had && had.saved !== undefined && had.fix === v.fix && had.rare === v.rare && now - had.saved < STORED_FIX_RESAVE_MS) {
+    if (had && had.saved !== undefined && had.fix === v.fix && had.rare === v.rare) {
       cache.set(word, { ...v, saved: had.saved });
       return;
     }

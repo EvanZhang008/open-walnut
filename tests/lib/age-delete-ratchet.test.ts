@@ -43,7 +43,7 @@ const KNOWN: Record<string, Known> = {
   'src/core/usage-watch/store.ts: page_uses': { drivenBy: 'pruneStore' },
   'src/core/usage-watch/store.ts: sends': { drivenBy: 'pruneStore' },
   'src/core/usage-watch/store.ts: tool_errors': { drivenBy: 'pruneStore' },
-  'src/lib/hybrid-search/stored-typos.ts: spelling_fix': { drivenBy: 'the load of the kept spelling verdicts, without waiting for the write lock (writeWithoutWaiting): a day of rows' },
+  'src/lib/hybrid-search/stored-typos.ts: spelling_fix': { drivenBy: 'the load of the kept spelling verdicts, without waiting for the write lock (writeWithoutWaiting): an hour of rows' },
 }
 
 const AGE_DELETE = /DELETE\s+FROM\s+(\w+)\b[^'"`;]*?\b(?:(?:\w+_)?(?:at|until|date|hour|day|time|ts)|(?:COALESCE|IFNULL|MAX|MIN)\([^()]*\))\s*<=?\s*(?:\?|\$\{)/gi

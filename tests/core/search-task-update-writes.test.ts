@@ -33,6 +33,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js';
 import { WALNUT_HOME } from '../../src/constants.js';
 import { addTasksBulk, listTasks, touchLastSessionUpdate, updateTask, updateTaskRaw } from '../../src/core/task-manager.js';
 import { _resetSpellingRetriesForTesting } from '../../src/core/search/build.js';
+import { _ageSpellingForTesting, _vocabReadsForTesting } from '../../src/lib/hybrid-search/stored-typos.js';
 import { getSearchV2Index, resetSearchV2IndexForTests, searchV2IndexPath, searchWritesSince, startSearchV2Wiring, type SearchV2Wiring } from '../../src/core/search/wiring.js';
 import type { Task } from '../../src/core/types.js';
 
@@ -73,8 +74,7 @@ const taskCounts = () => getSearchV2Index().writeCounts().kinds.task ?? { change
 const taskTotal = () => { const c = taskCounts(); return c.changed + c.touched + c.same + c.removed; };
 /** At least `n` task writes since `from`, then none for longer than the queue's debounce (2 s): every sync it set off is done. */
 async function waitTaskWrites(n: number, from: number): Promise<void> {
-  // performance.now: a test moves Date.now on. Generous: each of his texts past its hour is looked
-  // up again on a worker, seconds a text on a loaded host.
+  // Generous: each of his texts past its hour is looked up again on a worker, seconds a text on a loaded host.
   const deadline = performance.now() + 400_000;
   while (taskTotal() < from + n && performance.now() < deadline) await new Promise((r) => setTimeout(r, 50));
   expect(taskTotal()).toBeGreaterThanOrEqual(from + n);
@@ -178,7 +178,6 @@ beforeAll(async () => {
 }, 600_000);
 
 afterAll(async () => {
-  vi.restoreAllMocks();
   await wiring?.stop();
   delete process.env.WALNUT_SEARCH_V2_SEMANTIC;
   resetSearchV2IndexForTests();
@@ -203,17 +202,21 @@ describe('a task:updated, at real size', () => {
       expect({ label, ...got, same: got.same >= ids.length }).toEqual({ label, bytes: 0, changed: 0, touched: 0, same: true, spellingRows: 0 });
       syncs += got.same;
     }
-    // Past the verdicts' hour: every word of his is looked at again, and none is written back.
-    const realNow = Date.now.bind(Date);
-    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 3 * 3_600_000);
+    // Three hours on for the verdicts (not the clock: the queue's retry times read it): past their
+    // hour every word of his is looked up again, and none is written back.
+    _ageSpellingForTesting(getSearchV2Index().db, 3 * 3_600_000);
+    const reads = _vocabReadsForTesting();
     // (The other status than the first step's: a raw write that changes nothing emits nothing.)
     const later = await measure(withWords, (id, k) => userStatus(id, k + 1));
-    console.log(`[writes] past the hour: ${JSON.stringify(later)}`);
+    console.log(`[writes] past the hour: ${JSON.stringify(later)}, vocabulary reads ${_vocabReadsForTesting() - reads}`);
+    // Looked up again for real: a failed read writes nothing too, and would prove nothing.
+    expect(_vocabReadsForTesting()).toBeGreaterThan(reads);
     expect({ ...later, same: later.same >= N }).toEqual({ bytes: 0, changed: 0, touched: 0, same: true, spellingRows: 0 });
     syncs += later.same;
-    vi.restoreAllMocks();
-    // The memory sample names them by kind: changed/touched/same/removed.
-    expect(searchWritesSince()).toBe(`task=0/0/${syncs}/0`);
+    // The memory sample names them by kind, changed/touched/same/removed (a sync that ran between two
+    // steps is in it too), and no spelling row.
+    const note = /^task=0\/0\/(\d+)\/0$/.exec(searchWritesSince());
+    expect(Number(note?.[1])).toBeGreaterThanOrEqual(syncs);
   }, 900_000);
 
   it('that moves only updated_at writes at most the touch bound', async () => {

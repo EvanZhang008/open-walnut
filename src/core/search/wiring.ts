@@ -266,7 +266,7 @@ registerSampleNote('searchWrites', () => searchWritesSince());
 let writesMark: { of: SearchIndex | null; counts: IndexWriteCounts | null } = { of: null, counts: null };
 /** The writes since the last call, as `kind=changed/touched/same/removed ... fixRows=n`. */
 export function searchWritesSince(): string {
-  if (!handle) return '';
+  if (!handle) { writesMark = { of: null, counts: null }; return ''; }
   const now = handle.writeCounts();
   const was = writesMark.of === handle ? writesMark.counts : null;
   writesMark = { of: handle, counts: now };

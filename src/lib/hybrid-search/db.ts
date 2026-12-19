@@ -189,7 +189,7 @@ CREATE INDEX IF NOT EXISTS ident_doc ON ident(doc_id);
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
--- Each word's typo verdict (stored-typos.ts spellingCorrections), kept for its hour across restarts
+-- Each word's typo verdict (stored-typos.ts spellingCorrections), kept across restarts
 -- (added 2026-11-25): a server that restarts every few minutes looked every word up again,
 -- about 600 vocabulary lookups a rare word, 55 s of the loop in 3.5 hours of stalls.
 CREATE TABLE IF NOT EXISTS spelling_fix (

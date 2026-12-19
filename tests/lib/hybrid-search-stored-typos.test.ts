@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { _onSaveChunkForTesting, _resetSpellingFailuresForTesting, _vocabReadsForTesting, forgetSpellingCorrections } from '../../src/lib/hybrid-search/stored-typos.js';
-import { setSqliteCallObserver } from '../../src/lib/sqlite.js';
+import Database, { setSqliteCallObserver } from '../../src/lib/sqlite.js';
 
 const opened: SearchIndex[] = [];
 const dirs: string[] = [];
@@ -237,7 +237,7 @@ describe('stored typos', () => {
     expect((await index.spellingCorrections(text)).fixes).toEqual(['quorvane']);
   });
   // 2026-12-19: every task he wrote in, updated past its verdicts' hour, wrote all its words' rows
-  // back unchanged (74 rows, 124 KB of WAL a task). A verdict found the same is not written again.
+  // back unchanged (74 rows, 124 KB of WAL a task). A verdict found the same waits for the close.
   describe('a verdict looked at again past its hour', () => {
     const text = 'the quorvade step and the permisson for ledger';
     const rowsOf = (index: SearchIndex) => index.db.prepare('SELECT word, fix, rare, at FROM spelling_fix ORDER BY word').all() as Array<{ word: string; at: number }>;
@@ -262,10 +262,9 @@ describe('stored typos', () => {
       expect(rowsOf(index)).toEqual(rows);
     });
 
-    it('writes the verdict that changed, and re-writes a same one once its row is half a day old', async () => {
+    it('writes a verdict that changed at once', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       const { index } = fileIndex();
-      await index.spellingCorrections('the blorvex step');
       expect((await index.spellingCorrections('the blorvex step')).fixes).toEqual([]);
       const saved = index.writeCounts().spellingRows;
       // The vocabulary learns its right spelling: past the hour, its new verdict is written.
@@ -273,39 +272,35 @@ describe('stored typos', () => {
       vi.setSystemTime(Date.now() + 2 * 3_600_000);
       expect((await index.spellingCorrections('the blorvex step')).fixes).toEqual(['blorvax']);
       expect(index.writeCounts().spellingRows).toBe(saved + 1);
-      const fixRow = () => (index.db.prepare("SELECT fix, at FROM spelling_fix WHERE word = 'blorvex'").get() as { fix: string; at: number });
-      expect(fixRow().fix).toBe('blorvax');
-      // Confirmed every hour after: its row is written again once it is 12 hours old, so a restart keeps it.
-      const writtenAt = fixRow().at;
-      const step = 61 * 60_000;
-      for (let h = 1; h <= 12; h++) {
-        vi.setSystemTime(writtenAt + h * step);
-        expect((await index.spellingCorrections('the blorvex step')).fixes).toEqual(['blorvax']);
-        expect(fixRow().at).toBe(h < 12 ? writtenAt : writtenAt + 12 * step);
-      }
+      expect(index.db.prepare("SELECT fix, at FROM spelling_fix WHERE word = 'blorvex'").get()).toEqual({ fix: 'blorvax', at: Date.now() });
     });
 
-    it('a restart past the hour judges its words again and writes back none that came out the same', async () => {
+    it('the close writes the times they were confirmed at, once: a restart within their hour looks none up again', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       const { index: first, file } = fileIndex();
       expect((await first.spellingCorrections(text)).fixes.sort()).toEqual(['permission', 'quorvane']);
-      const rows = rowsOf(first);
+      const judgedAt = Date.now();
+      vi.setSystemTime(judgedAt + 2 * 3_600_000);
+      await first.spellingCorrections(text);
+      const saved = first.writeCounts().spellingRows;
+      const rows = rowsOf(first).length;
+      expect(rowsOf(first).every((r) => r.at === judgedAt)).toBe(true);
       first.close();
-      vi.setSystemTime(Date.now() + 2 * 3_600_000);
+      const db = new Database(file);
+      const kept = db.prepare('SELECT at FROM spelling_fix').all() as Array<{ at: number }>;
+      db.close();
+      expect(kept).toHaveLength(rows);
+      expect(kept.every((r) => r.at === judgedAt + 2 * 3_600_000)).toBe(true);
+      expect(saved).toBe(rows);
+      vi.setSystemTime(judgedAt + 2.5 * 3_600_000);
       const again = createSearchIndex({ dbPath: file, kinds: { task: { weight: 1 } } });
       opened.push(again);
       const reads = _vocabReadsForTesting();
       expect((await again.spellingCorrections(text)).fixes.sort()).toEqual(['permission', 'quorvane']);
-      expect(_vocabReadsForTesting()).toBeGreaterThan(reads);
-      expect(again.writeCounts().spellingRows).toBe(0);
-      expect(rowsOf(again)).toEqual(rows);
-      // A day on, the rows no text looked at since are dropped at the next start.
+      expect(_vocabReadsForTesting()).toBe(reads);
+      // Nothing new confirmed: its close writes nothing.
       again.close();
-      vi.setSystemTime(Date.now() + 24 * 3_600_000);
-      const later = createSearchIndex({ dbPath: file, kinds: { task: { weight: 1 } } });
-      opened.push(later);
-      expect((await later.spellingCorrections('ledger')).fixes).toEqual([]);
-      expect(rowsOf(later).map((r) => r.word)).toEqual(['ledger']);
+      expect(again.writeCounts().spellingRows).toBe(0);
     });
   });
 });
