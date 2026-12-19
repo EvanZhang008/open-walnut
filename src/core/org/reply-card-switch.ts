@@ -10,7 +10,7 @@
  */
 import { experimentCache } from '../experimental-cache.js';
 
-const flag = experimentCache('threads_reply_tag');
+const flag = experimentCache('threads_reply_tag', { kept: true });
 /** The experiment as last read (user-status-sync.ts and sessions/prompt-inputs.ts set it). */
 export const setReplyTag = flag.set;
 export const replyTagNow = flag.now;

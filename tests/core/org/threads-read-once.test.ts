@@ -17,6 +17,11 @@
  * What's real: the threads store on the database, threads-sync.ts, the task store, the node view,
  * the Threads routes, the config reader, the status sync. Mocked: the constants (a temp home).
  * Spied: every fs/promises call and every fs.*Sync call (counted, then run).
+ *
+ * The config kept in memory between reads (core/config-memory.ts), which a few of these reads take
+ * (the letter language, the threads switches), is off here, as in a process with no config watch:
+ * these tests are of the read scope, and a test process's default ('stat') would make the opens of
+ * config.yaml depend on how long ago the file was written.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
@@ -44,6 +49,7 @@ import { resolveThreadAnswers } from '../../../src/core/org/thread-answers.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { withReadScope } from '../../../src/core/read-scope.js'
 import { _setConfigTimingsForTest, announceConfigWritten, modifyConfigDoc, readConfigDoc } from '../../../src/core/config-store.js'
+import { _setConfigMemoryForTest } from '../../../src/core/config-memory.js'
 
 const DAY = 86_400_000
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -135,6 +141,7 @@ async function freshRead(): Promise<void> {
 }
 
 beforeAll(async () => {
+  _setConfigMemoryForTest('off')
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await fsp.writeFile(CONFIG_FILE, 'version: 1\nexperimental:\n  threads_pop_up: true\n')
@@ -161,6 +168,7 @@ beforeAll(async () => {
   spies()
 }, 120_000)
 afterAll(async () => {
+  _setConfigMemoryForTest(null)
   vi.restoreAllMocks()
   setThreadsPopUp(false)
   _setThreadsExportEveryForTesting(undefined)

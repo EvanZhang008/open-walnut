@@ -7,6 +7,6 @@
  */
 import { experimentCache } from '../experimental-cache.js';
 
-export const apartOwnCardFlag = experimentCache('threads_apart_own_card');
+export const apartOwnCardFlag = experimentCache('threads_apart_own_card', { kept: true });
 export const apartOwnCardNow = apartOwnCardFlag.now;
 export const setApartOwnCard = apartOwnCardFlag.set;

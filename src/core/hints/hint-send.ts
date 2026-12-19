@@ -495,7 +495,8 @@ async function hintedSendInScope(
   if (opts.sentBy === 'person' && ambientAutomatedClient()) opts = { ...opts, sentBy: 'agent' };
   if (message.startsWith('/') || record?.profile?.areaId) return escapedOnly(message);
   try {
-    const config = opts.config !== undefined ? opts.config : await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);
+    // The hints' settings (session.hints): a send's wording, kept between reads (config-kept.ts).
+    const config = opts.config !== undefined ? opts.config : await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
     const hints = effectiveHints(config);
     opts.clock?.mark('hints.config')
     const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, task } = await targetFor(sessionId, record, hints, opts.clock);

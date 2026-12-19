@@ -44,11 +44,14 @@ export function letterLanguageOf(config: Pick<Config, 'session' | 'agent'> | nul
   return isLetterLang(ui) ? ui : 'en';
 }
 
-/** The language for a letter sent now, read fresh from config; English when the read fails. */
+/**
+ * The language for a letter sent now; English when the read fails. Its wording only, read through the
+ * config kept between reads (config-kept.ts): a send's thread filing asks it several times.
+ */
 export async function walnutLetterLanguage(): Promise<LetterLang> {
   try {
-    const { getConfig } = await import('../../config-manager.js');
-    return letterLanguageOf(await getConfig());
+    const { getConfigKept } = await import('../../config-kept.js');
+    return letterLanguageOf(await getConfigKept());
   } catch {
     return 'en';
   }

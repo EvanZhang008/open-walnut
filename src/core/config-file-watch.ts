@@ -12,8 +12,9 @@
  * `hosts.<alias>.keep.notes_exclude` left the note on that host until the next
  * 5-minute sweep.
  *
- * Polls the file's stat (fs.watchFile goes by path, so an editor's
- * rename-replace is seen, and the sqlite files beside it raise no events),
+ * Polls the file's stat by path every POLL_MS (so an editor's rename-replace
+ * is seen, and the sqlite files beside it raise no events; each poll of
+ * config.yaml also tells the config memory, config-memory.ts, what it saw),
  * waits for the writes to settle, then reads and parses the file. Skipped:
  * Walnut's own write (the same hash), a file that does not parse as a mapping
  * (an editor mid-save; the next stat change tries again), content seen before.
@@ -25,6 +26,7 @@ import yaml from 'js-yaml'
 import { CONFIG_FILE } from '../constants.js'
 import { log } from '../logging/index.js'
 import { announceConfigWritten, configContentHash, isOwnConfigWrite, refreshConfigBackup } from './config-manager.js'
+import { configMemoryClock, noteConfigPoll, startConfigMemoryWatch } from './config-memory.js'
 import { bus, EventNames } from './event-bus.js'
 
 const POLL_MS = 2_000
@@ -35,6 +37,7 @@ export interface ConfigFileWatchOptions { file?: string; pollMs?: number; settle
 export function startConfigFileWatch(opts: ConfigFileWatchOptions = {}): { stop: () => void } {
   const file = opts.file ?? CONFIG_FILE
   const settleMs = opts.settleMs ?? SETTLE_MS
+  const pollMs = opts.pollMs ?? POLL_MS
   let seen: string | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
@@ -70,18 +73,43 @@ export function startConfigFileWatch(opts: ConfigFileWatchOptions = {}): { stop:
     bus.emit(EventNames.CONFIG_CHANGED, { key: 'config.yaml' }, ['web-ui'], { source: 'config-file' })
   }
 
-  const listener = (cur: fs.Stats, prev: fs.Stats): void => {
-    if (cur.mtimeMs === prev.mtimeMs && cur.size === prev.size && cur.ino === prev.ino) return
+  // Each poll stats the file. The config memory is told what the stat saw and when it was issued:
+  // a kept text that is not that file goes at once, before the settle and whether or not the new
+  // text parses. A change (the size, the mtime or the inode moved since the poll before; a first
+  // poll is the baseline) is settled and checked as before.
+  let prev: fs.Stats | null | undefined
+  const poll = async (): Promise<void> => {
+    const issuedAt = configMemoryClock()
+    const cur = await fsp.stat(file).catch((): null => null)
+    if (stopped) return
+    if (file === CONFIG_FILE) noteConfigPoll(cur ? idOf(cur) : null, issuedAt)
+    const moved = prev !== undefined && !sameStat(prev, cur)
+    prev = cur
+    if (!moved) return
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => { timer = null; if (!stopped) void check() }, settleMs)
     timer.unref?.()
   }
-  fs.watchFile(file, { interval: opts.pollMs ?? POLL_MS, persistent: false }, listener)
+  // The memory's watch starts before the first stat is issued: that stat is checked against what is kept.
+  const stopMemory = file === CONFIG_FILE ? startConfigMemoryWatch(pollMs) : () => {}
+  let polling: Promise<void> | null = null
+  const tick = (): void => { polling ??= poll().finally(() => { polling = null }) }
+  tick()
+  const interval = setInterval(tick, pollMs)
+  interval.unref?.()
   return {
     stop: () => {
       stopped = true
       if (timer) clearTimeout(timer)
-      fs.unwatchFile(file, listener)
+      clearInterval(interval)
+      stopMemory()
     },
   }
+}
+
+const idOf = (st: fs.Stats) => ({ dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs })
+/** What the settle starts on, as fs.watchFile compared it: the size, the mtime or the inode moved. */
+function sameStat(a: fs.Stats | null, b: fs.Stats | null): boolean {
+  if (!a || !b) return a === b
+  return a.mtimeMs === b.mtimeMs && a.size === b.size && a.ino === b.ino
 }

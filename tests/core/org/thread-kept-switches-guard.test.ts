@@ -22,6 +22,7 @@ const NOT_KEYED: Record<string, string> = {
   'core/org/reads-nothing.ts choiceInForce': 'threads_choice_reads_box: read by choiceLeftUnread, never by exchangesOf or a correction verdict',
   'core/org/handed-work-read.ts readHandedWork': 'the handed work clock: read by the overdue rules, never by exchangesOf or a correction verdict',
   'core/experimental-cache.ts readConfig': 'the config reader: what it reads reaches a switch only through put(), which moves the switch epoch (in the key)',
+  'core/experimental-cache.ts readKeptConfig': 'the same reader for a switch made kept (config-memory.ts): what it reads reaches a switch only through put(), as readConfig\'s',
   'core/switch-epoch.ts epoch': 'the switch epoch itself, part of every kept key',
   'core/org/thread-kept.ts freeze': 'the freezer of what is kept (set in a test run), no switch',
   'core/org/thread-view.ts memo': 'the memo of one read, set and cleared around it, never across reads',

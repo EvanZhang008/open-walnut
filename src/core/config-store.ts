@@ -16,6 +16,7 @@ import { CONFIG_FILE } from '../constants.js';
 import { isHostReplicaProgram } from './server-role.js';
 import { NeedsLeaderError } from './replication/needs-leader.js';
 import { forgetInRead, onceInRead } from './read-scope.js';
+import { configMemoryCheck, configTextFor, forgetConfigMemory, readConfigTextNoted, readingConfigKept } from './config-memory.js';
 
 /**
  * The changes of config.yaml this process knows of: its own writes and an edit made outside it that
@@ -31,7 +32,6 @@ import {
   parseConfigMapping,
   parsedSnapshot,
   readConfigSnapshot,
-  readConfigText,
   sameFileId,
   waitForQuietFile,
   writeFileAtomic,
@@ -153,8 +153,13 @@ export type ReadResult =
  * again rather than starting from it. The retries below read the file afresh.
  */
 export async function readConfigDoc(opts: { shared?: boolean } = {}): Promise<ReadResult> {
-  const key = `config-file\u0000${CONFIG_FILE}`;
-  const text = onceInRead(key, configChanges, () => readConfigText(CONFIG_FILE));
+  // A kept reader's read (config-kept.ts) may take the text kept between reads (config-memory.ts),
+  // shared only with the other kept reads of its scope; every other read reads the file, as before,
+  // and drops a kept text it finds is not the file. With no memory in this process ('off': the CLI,
+  // a follower) a kept read is a plain one, the scope's one read of the file.
+  const kept = readingConfigKept() && configMemoryCheck() !== 'off';
+  const key = `config-file${kept ? '-kept' : ''}\u0000${CONFIG_FILE}`;
+  const text = onceInRead(key, configChanges, () => (kept ? configTextFor(CONFIG_FILE) : readConfigTextNoted(CONFIG_FILE)));
   let snap = parsedSnapshot(await text, opts);
   if (snap.state === 'ok') {
     if (snap.changing) forgetInRead(key, text);
@@ -381,8 +386,9 @@ export function onConfigWritten(cb: () => void): () => void {
 
 /** Tell the listeners config.yaml changed: after this server's writes, and after an edit made outside it (config-file-watch.ts). */
 export function announceConfigWritten(): void {
-  // A read running now reads the file again (readConfigDoc).
+  // A read running now reads the file again (readConfigDoc), and no kept read takes the old text.
   configChanges++;
+  forgetConfigMemory();
   for (const cb of configWriteListeners) { try { cb(); } catch { /* a listener never fails a write */ } }
 }
 

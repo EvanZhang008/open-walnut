@@ -13,7 +13,7 @@ import { oneMatterNow, oneMatterOn } from './one-matter-switch.js';
 import { descriptionOf, replyIsCardWith, type Described } from './thread-reply-view.js';
 import { setReadsNothingRead } from './reads-nothing.js';
 
-const flag = experimentCache('threads_reply_is_card');
+const flag = experimentCache('threads_reply_is_card', { kept: true });
 /** The experiment as last read (sessions/prompt-inputs.ts and user-status-sync.ts set it). */
 export const setReplyIsCard = flag.set;
 /**

@@ -12,7 +12,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { setChoiceReadsRead } from './reads-nothing.js';
 import { cardBoxesNow } from './holding-ack-switch.js';
 
-const flag = experimentCache('threads_choice_reads_box');
+const flag = experimentCache('threads_choice_reads_box', { kept: true });
 /** The experiment as last read. */
 export const choiceReadsNow = flag.now;
 /** The experiment read from the config now. */

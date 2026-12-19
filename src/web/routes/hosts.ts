@@ -19,6 +19,7 @@ import { randomBytes } from 'node:crypto'
 import { CLOUD_MODE } from '../../constants.js'
 import { hasCapability } from '../../core/capabilities.js'
 import { getConfig } from '../../core/config-manager.js'
+import { getConfigKept } from '../../core/config-kept.js'
 import { role } from '../../core/server-role.js'
 import { buildHostStatus, listStatusHosts, type HostStatus } from '../../core/hosts/host-status.js'
 import { checkHostNow, configHostDef, connectHostNow, hostStatusFrame } from '../../core/hosts/host-connect-action.js'
@@ -44,7 +45,8 @@ async function cloudState(hostKey: string): Promise<DaemonConnectState> {
 // (a status read that dials would make the picker's own render an ssh storm).
 hostsRouter.get('/status', async (_req, res, next) => {
   try {
-    const config = await getConfig()
+    // Rows shown in the folder picker, kept between reads (config-kept.ts): it dials nothing.
+    const config = await getConfigKept()
     const entries = listStatusHosts(config)
     const hosts: HostStatus[] = []
 

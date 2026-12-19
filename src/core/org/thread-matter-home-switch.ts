@@ -12,7 +12,7 @@ import { replyTagNow } from './reply-card-switch.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { apartOwnCardFlag, apartOwnCardNow } from './reply-card-apart-switch.js';
 
-const flag = experimentCache('threads_matter_home');
+const flag = experimentCache('threads_matter_home', { kept: true });
 export const setMatterHome = flag.set;
 export const forgetMatterHome = flag.forget;
 /** The switch and the three it needs, as last read. */

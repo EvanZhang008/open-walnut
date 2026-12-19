@@ -25,7 +25,7 @@ import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { heldOpen, waitsForAnswer } from './thread-answer-facts.js';
 import { matterHomeNow } from './thread-matter-home-switch.js';
 
-const flag = experimentCache('threads_each_question');
+const flag = experimentCache('threads_each_question', { kept: true });
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
 export const setEachQuestion = flag.set;
 /**

@@ -17,6 +17,8 @@ import { switchesMoved } from './switch-epoch.js';
 
 type ExperimentalConfig = Parameters<typeof experimentalEnabled>[0];
 let readConfig: (() => Promise<{ experimental?: ExperimentalConfig }>) | null = null;
+/** The same read, allowed to take the config kept in memory (config-memory.ts): for a `kept` switch only. */
+let readKeptConfig: (() => Promise<{ experimental?: ExperimentalConfig }>) | null = null;
 
 // Built at run time so the bundler never follows it (a literal, even a dynamic import, would).
 const CONFIG_MANAGER = ['.', 'config-manager.js'].join('/');
@@ -27,9 +29,10 @@ async function loadConfigManager(): Promise<{ experimental?: ExperimentalConfig 
   return mod.getConfig();
 }
 
-/** config-manager's getConfig, handed over when it loads; nothing else sets it. */
-export function setExperimentConfigReader(read: () => Promise<{ experimental?: ExperimentalConfig }>): void {
+/** config-manager's getConfig, handed over when it loads (and its kept read); nothing else sets it. */
+export function setExperimentConfigReader(read: () => Promise<{ experimental?: ExperimentalConfig }>, readKept?: () => Promise<{ experimental?: ExperimentalConfig }>): void {
   readConfig = read;
+  readKeptConfig = readKept ?? null;
 }
 
 export interface ExperimentCache {
@@ -42,7 +45,13 @@ export interface ExperimentCache {
   forget(): void;
 }
 
-export function experimentCache(id: ExperimentalFeatureId): ExperimentCache {
+/**
+ * `kept`: on() may answer the switch as kept in memory (config-memory.ts), up to one watch poll older
+ * than an edit made outside this process, instead of reading config.yaml: only for a switch read on a
+ * path a person waits on that changes layout or wording, never what is allowed. Each one is named in
+ * tests/core/config-kept-guard.test.ts with why it may lag.
+ */
+export function experimentCache(id: ExperimentalFeatureId, opts: { kept?: true } = {}): ExperimentCache {
   let value = false;
   let read = false;
   // Every change of the value moves the switch epoch (switch-epoch.ts): a view kept over it is read again.
@@ -53,7 +62,7 @@ export function experimentCache(id: ExperimentalFeatureId): ExperimentCache {
     known: () => read,
     forget: () => { put(false); read = false; },
     on: async () => {
-      const read = readConfig ?? loadConfigManager;
+      const read = (opts.kept ? readKeptConfig : null) ?? readConfig ?? loadConfigManager;
       try {
         put(experimentalEnabled((await read()).experimental, id));
       } catch { /* the last value read stands */ }

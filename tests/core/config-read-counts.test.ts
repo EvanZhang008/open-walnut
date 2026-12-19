@@ -29,6 +29,7 @@ import { allFilingsSettled } from '../../src/core/org/thread-filings.js'
 import { readUserAsks } from '../../src/core/sessions/user-asks.js'
 import { guidanceFileOf } from '../../src/core/org/reflection/records.js'
 import { hostsRouter } from '../../src/web/routes/hosts.js'
+import { _setConfigMemoryForTest, startConfigMemoryWatch } from '../../src/core/config-memory.js'
 
 const SID = '6b2d8f3e-4c5a-4b7f-8d9e-8f7a6b5c4d3e'
 
@@ -39,6 +40,7 @@ let counts: Record<string, number> = {}
 let ssh: SshIsolation
 let workerId = ''
 let leadId = ''
+let stopWatch = (): void => {}
 
 function kindOf(p: string): Kind | null {
   const at = path.resolve(p)
@@ -49,6 +51,10 @@ function kindOf(p: string): Kind | null {
 }
 
 beforeAll(async () => {
+  // As on the leader server: the config watch vouches for the kept config text (config-memory.ts), and
+  // its polls never move it here (no edit is made outside). The files were written a moment ago.
+  _setConfigMemoryForTest('watch', { settledMs: 0 })
+  stopWatch = startConfigMemoryWatch(60 * 60_000)
   ssh = isolateFromRealSsh()
   // A config that includes another file: each stat of the scan cache is one call.
   await fs.mkdir(path.join(ssh.home, '.ssh', 'conf.d'), { recursive: true })
@@ -74,6 +80,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  stopWatch()
+  _setConfigMemoryForTest(null)
   vi.restoreAllMocks()
   ssh.restore()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -105,25 +113,30 @@ async function personSend(text: string): Promise<{ prepare: Record<string, numbe
   return { prepare, queue, afterAnswer }
 }
 
+/** `counts` without the keys that start with `prefix`. */
+const without = (counts: Record<string, number>, prefix: string) => Object.fromEntries(Object.entries(counts).filter(([k]) => !k.startsWith(prefix)))
+
 const app = express().use('/api/hosts', hostsRouter)
 
 describe('file calls on the paths a person waits on', () => {
   it('a warm person\'s send', async () => {
     await personSend('Prune the north row first')
     const counted = await personSend('Then the south row')
-    // Its hints read config.yaml once (one read scope), but each of their five getConfig calls stats
-    // ~/.ssh/config and what it includes again, and the guidance file is read on every send.
-    expect(counted).toEqual({
-      prepare: { 'config.open': 1, 'ssh.stat': 20, 'guidance.readFile': 1 },
+    // Its config reads are the kept ones (config-kept.ts: the hints' settings, the letter language, the
+    // threads switches), so config.yaml is not opened; but each of the hints' five getConfig calls stats
+    // ~/.ssh/config and what it includes again, and the guidance file is read on every send. After the
+    // answer, how many getConfig calls the writes make (each four ssh stats) depends on their timing.
+    expect({ ...counted, afterAnswer: without(counted.afterAnswer, 'ssh.') }).toEqual({
+      prepare: { 'ssh.stat': 20, 'guidance.readFile': 1 },
       queue: {},
-      afterAnswer: { 'config.open': 8, 'ssh.stat': 4 },
+      afterAnswer: {},
     })
   })
 
   it('a warm GET /api/hosts/status', async () => {
     expect((await request(app).get('/api/hosts/status')).status).toBe(200)
     const counted = await countOf(async () => { expect((await request(app).get('/api/hosts/status')).status).toBe(200) })
-    // One getConfig: config.yaml opened, ~/.ssh/config and its include stat'd.
-    expect(counted).toEqual({ 'config.open': 1, 'ssh.stat': 4 })
+    // One kept getConfig (config-kept.ts): config.yaml from memory, ~/.ssh/config and its include stat'd.
+    expect(counted).toEqual({ 'ssh.stat': 4 })
   })
 })

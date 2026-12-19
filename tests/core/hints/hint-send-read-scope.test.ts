@@ -7,6 +7,12 @@
  *
  * The counts are of opens, never of time: a slow open is modelled by a delay on each open of
  * config.yaml, and the send's cost is the number of those waits it sits through.
+ *
+ * The config kept in memory between reads (core/config-memory.ts), which the send's kept reads take,
+ * is off here, as in a process with no config watch: these tests are of the read scope itself, which
+ * bounds a send to one read wherever nothing is kept. A test process's default ('stat') would make
+ * the counts depend on how long ago the file was written. tests/core/config-read-counts.test.ts
+ * counts a send with the memory on, as on the leader.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -22,6 +28,7 @@ import { prepareHintedSend } from '../../../src/core/hints/hint-send.js'
 import { sendMessageToSession } from '../../../src/core/session-message-queue.js'
 import { threadsJsonFile } from '../../../src/core/org/threads-sync.js'
 import { inReadScope } from '../../../src/core/read-scope.js'
+import { _setConfigMemoryForTest } from '../../../src/core/config-memory.js'
 import { allFilingsSettled } from '../../../src/core/org/thread-filings.js'
 import { readUserAsks } from '../../../src/core/sessions/user-asks.js'
 import type { StepClock } from '../../../src/lib/step-clock.js'
@@ -36,6 +43,7 @@ let configOpens = 0
 let threadFileCalls = 0
 
 beforeAll(async () => {
+  _setConfigMemoryForTest('off')
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(path.dirname(CONFIG_FILE), { recursive: true })
   await fs.writeFile(CONFIG_FILE, 'org:\n  enabled: true\n')
@@ -75,6 +83,7 @@ async function askFiled(text: string): Promise<void> {
 
 afterAll(async () => {
   vi.restoreAllMocks()
+  _setConfigMemoryForTest(null)
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 

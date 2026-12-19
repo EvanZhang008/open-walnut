@@ -38,6 +38,8 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/cloud-chat-outbox.ts': [UNREAD],
   'src/core/companion-journal.ts': [UNREAD],
   'src/core/components/lock.ts': [UNREAD],
+  'src/core/config-file-watch.ts': [['light', 'At a wake its poll runs once: one stat of config.yaml, and the settle and backup only when the file moved.']],
+  'src/core/config-memory.ts': [['light', 'At a wake its self-check runs once: one read of config.yaml compared with the kept text.']],
   'src/core/control-queue.ts': [UNREAD],
   'src/core/devices/revoke-queue.ts': [UNREAD],
   'src/core/event-loop-monitor.ts': [['light', 'the 5 s window and the 1 s probe: in-memory metrics and a log line; the probe is what notices the sleep']],

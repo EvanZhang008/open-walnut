@@ -23,6 +23,7 @@ import { writeConfigSection, type ConfigWriteOptions } from './config-section-wr
 import { dropCopyOnlyConfigKeys, isCopyOnlyConfigKey } from './replication/copy-only-keys.js';
 import { noteLeaderMachine } from './replication/needs-leader.js';
 import { setExperimentConfigReader } from './experimental-cache.js';
+import { withConfigReadKept } from './config-memory.js';
 import { runExperimentIds } from './experimental.js';
 import {
   dumpConfig,
@@ -375,7 +376,7 @@ export async function experimentalConfig(): Promise<{ experimental?: Config['exp
 }
 
 // The experiment switches server code reads through experimental-cache.ts read this config.
-setExperimentConfigReader(experimentalConfig);
+setExperimentConfigReader(experimentalConfig, () => withConfigReadKept(experimentalConfig));
 
 /**
  * Merge the ~/.ssh/config hosts into config.hosts (core/hosts/found-hosts.ts): a

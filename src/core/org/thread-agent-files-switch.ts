@@ -6,11 +6,11 @@
  */
 import { experimentCache } from '../experimental-cache.js';
 
-const flag = experimentCache('threads_agent_files');
+const flag = experimentCache('threads_agent_files', { kept: true });
 /** Part 2 (experiment threads_chat_first, thread-chat-first.ts): his chat message is chat until a line of the node's takes it. */
-const chatFlag = experimentCache('threads_chat_first');
+const chatFlag = experimentCache('threads_chat_first', { kept: true });
 /** Part 3 (experiment threads_explicit_open, thread-explicit-open.ts): a thread for his chat is opened by one call; no id is offered on his messages. */
-const openFlag = experimentCache('threads_explicit_open');
+const openFlag = experimentCache('threads_explicit_open', { kept: true });
 
 /** The switch as last read. Sync. */
 export const agentFilesNow = (): boolean => flag.now();

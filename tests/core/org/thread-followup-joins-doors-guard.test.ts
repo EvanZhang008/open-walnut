@@ -199,7 +199,7 @@ describe('only the agent files his messages (threads_agent_files)', () => {
 
   it('the module\'s readers are the switch', () => {
     const own = read(AGENT)
-    expect(read('src/core/org/thread-agent-files-switch.ts')).toMatch(/experimentCache\('threads_agent_files'\)/)
+    expect(read('src/core/org/thread-agent-files-switch.ts')).toMatch(/experimentCache\('threads_agent_files'(, \{ kept: true \})?\)/)
     expect(own).toMatch(/export const holdsHisWords = [^\n]*agentFilesNow\(\) && hasHisMessage\(t\)/)
     expect(own).toMatch(/export const timingJoinsNow = \(\): boolean => !agentFilesNow\(\)/)
     expect(fnBody(own, 'reactionHomeClear')).toMatch(/if \(!agentFilesNow\(\)\) return true;/)
