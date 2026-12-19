@@ -39,9 +39,13 @@ export const DEFAULT_WORDS = 5
 export const MAX_WORDS = 6
 const LONG_WORD = /[a-z]{4,}/
 
-/** The profile's text without its front matter. */
+/**
+ * The profile's text without its front matter, and without paths and links: a path names a
+ * place on his machine that Walnut's own code and tests name too ("~/.local/state/..."), never
+ * his words (2026-12-19: a source path in his rules matched 150 tracked files).
+ */
 function body(text) {
-  return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
+  return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').replace(/[^\s"'`()<>]*[/\\][^\s"'`()<>]*/g, ' ')
 }
 
 /** Every run of `words` words of `text`, in the normal form a term is hashed in. */

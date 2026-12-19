@@ -120,7 +120,13 @@ describe('the profile phrases', () => {
     expect(scanText(loadRules(cleared.rules, { scope: 'source' }), 'one jug for each shelf in a row').map((h) => h.label)).toContain(PROFILE_LABEL)
   })
 
-  it('leave out front matter written with CRLF line ends', () => {
+  it('leave out paths and links, which name places Walnut itself names, never his words', () => {
+    const phrases = profilePhrases('- Keep drafts in ~/.local/state/garden-planner/tasks/ always (see https://example.com/a/b/c/d).\n')
+    expect(phrases.some((p) => /local|state|garden|planner|example|https/.test(p))).toBe(false)
+    expect(profilePhrases('- Keep every seed tray by the window (03-14).\n')).toContain('keep every seed tray by')
+  })
+
+    it('leave out front matter written with CRLF line ends', () => {
     expect(profilePhrases(PROFILE.replace(/\n/g, '\r\n')).some((p) => p.includes('description'))).toBe(false)
   })
 
