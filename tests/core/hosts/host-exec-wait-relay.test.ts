@@ -182,9 +182,22 @@ describe('a caller that stopped waiting', () => {
     gone.abort()
     await waiting
     expect(typeof sent[0]!.readId).toBe('string')
-    expect(sent[1]).toMatchObject({ jobId: 'hx-gone-0002', cancel: sent[0]!.readId })
+    expect(sent[1]).toMatchObject({ jobId: 'hx-gone-0002', cancel: sent[0]!.readId, maxBytes: 1 })
     expect(sent[1]!.until).toBeUndefined()
     expect(sent).toHaveLength(2)
+  })
+})
+
+describe('a caller gone before the first read', () => {
+  it('sends one plain look, no wait and no wait_for, so the host gives it no place and cannot refuse it busy', async () => {
+    const gone = new AbortController()
+    gone.abort()
+    const sent: Array<Record<string, unknown>> = []
+    const conn = { hasCapability: () => true, send: async (_cmd: string, p: Record<string, unknown>) => { sent.push(p); return { ok: true, running: true, output: '', offset: 0, nextOffset: 0 } } }
+    await waitOnJob(conn as never, 'clouddev', local, 'hx-gone-0003', { output: 'ready' }, { since: Date.now(), within: 10_000, gone: gone.signal })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ jobId: 'hx-gone-0003', wait: 0 })
+    expect(sent[0]!.until).toBeUndefined()
   })
 })
 

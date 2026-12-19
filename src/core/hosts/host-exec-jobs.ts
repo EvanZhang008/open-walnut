@@ -238,7 +238,7 @@ async function readOn(params: { job_id: string; offset?: number; limit?: number;
   const asked = askedMs > 0 ? Math.max(0, askedMs - awakeSinceMs(dialMark)) : 0
   // The time this host's answers take to come back is left out of the wait (host-answer-margin.ts).
   const margin = answerMarginMs(host, budgetLeft(caller, t0))
-  const wait = asked > 0 ? Math.max(0, Math.min(asked, most, budgetLeft(caller, t0) - margin)) : 0
+  let wait = asked > 0 ? Math.max(0, Math.min(asked, most, budgetLeft(caller, t0) - margin)) : 0
   const fromOffset = typeof params.offset === 'number'
   // The call's own answer time (a session on another host) cut the wait asked for: the answer says so.
   const cut = asked > 0 && wait < Math.min(asked, most)
@@ -258,6 +258,8 @@ async function readOn(params: { job_id: string; offset?: number; limit?: number;
     return { ...out, ...held(out, waitedFor), waitedFor: await waits.shownWait(reply, out, waitedFor, waits.readAtOf(conn, host, caller, params.job_id, t0)) }
   }
   // A held read its caller leaves ends on the host too (cancelOnGone).
+  // A caller gone before it goes: no wait (an aborted signal fires no cancel).
+  if (params.gone?.aborted) wait = 0
   const onHost = wait ? waits.cancelOnGone(conn, host, caller.taskId, params.job_id, params.gone) : { off: () => {} } as { readId?: string; off(): void }
   const reply = await readJob(conn, host, caller.taskId, {
     jobId: params.job_id, taskId: caller.taskId, ...(fromOffset ? { offset: params.offset } : {}), ...(wait ? { wait } : {}),

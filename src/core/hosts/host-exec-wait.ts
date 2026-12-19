@@ -125,7 +125,8 @@ const CANCEL_MS = 5_000
 export function cancelOnGone(conn: Conn, host: string, taskId: string, jobId: string, gone: AbortSignal | undefined): { readId?: string; off(): void } {
   if (!gone) return { off: () => {} }
   const readId = `rd-${randomUUID()}`
-  const cancel = () => { void readJob(conn, host, taskId, { jobId, taskId, cancel: readId }, CANCEL_MS).catch(() => {}) }
+  // A look at one byte: the answer only carries the cancel there.
+  const cancel = () => { void readJob(conn, host, taskId, { jobId, taskId, cancel: readId, maxBytes: 1 }, CANCEL_MS).catch(() => {}) }
   gone.addEventListener('abort', cancel, { once: true })
   return { readId, off: () => gone.removeEventListener('abort', cancel) }
 }
@@ -165,9 +166,11 @@ export async function waitOnJob(conn: Conn, host: string, caller: Caller, jobId:
     // Each read goes on testing the output where the one before got to.
     let scanFrom: number | undefined = opts.scanFrom
     for (let first = true; ; first = false) {
-      // A caller gone before this read: one look with no wait, for the answer nobody reads.
-      const wait = opts.gone?.aborted ? 0 : Math.min(left(), HOST_WAIT_MAX_MS)
-      const r = await read({ ...base, until: waitFor, wait, ...(scanFrom !== undefined ? { scanFrom } : {}) }, wait)
+      // A caller gone before this read: a plain look, no wait and no wait_for (never a place on the host).
+      const left0 = opts.gone?.aborted === true
+      const wait = left0 ? 0 : Math.min(left(), HOST_WAIT_MAX_MS)
+      const r = await read({ ...base, ...(left0 ? {} : { until: waitFor }), wait, ...(scanFrom !== undefined ? { scanFrom } : {}) }, wait)
+      if (left0) break
       // The host read from where it could (an offset past the log's end is its end): every read after reads from there too.
       if (base.offset !== undefined && typeof r.offset === 'number' && r.offset < base.offset) base.offset = r.offset
       const w = r.waitedFor as WaitedFor | undefined

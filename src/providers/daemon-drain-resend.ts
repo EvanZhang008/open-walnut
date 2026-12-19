@@ -76,7 +76,7 @@ export function resendsAfter(cmd: string, failure: 'refused' | 'lost'): boolean 
 export interface SwapLink<R> {
   /**
    * Send the command once on the link as it is now, waiting at most `timeoutMs` for its answer.
-   * `spentMs`: the time since the first try; a later try sends `paramsAfter(params, spentMs)`.
+   * `spentMs`: the time since the first try; a later try sends `paramsAfter(cmd, params, spentMs)`.
    */
   once(timeoutMs: number, spentMs: number): Promise<R>
   /** What a thrown failure says of the link: none (`no-link`), closed under the command (`lost`), or anything else (null). */

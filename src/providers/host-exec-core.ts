@@ -968,7 +968,13 @@ export function createHostExec(deps: HostExecDeps) {
     if (gone?.aborted) asked.abort()
     else gone?.addEventListener('abort', fromSocket, { once: true })
     const readKey = typeof req.readId === 'string' && req.readId && READ_ID_RE.test(req.readId) ? `${taskKey}\u0000${req.readId}` : null
-    if (readKey && !waitingReads.has(readKey) && waitingReads.size < MAX_JOBS * WAITS_PER_JOB) waitingReads.set(readKey, asked)
+    if (readKey) {
+      // The same read sent again (a resend through a swap, a half-open socket): the one before has
+      // no caller left, so it ends and this one takes its name, the one a cancel names.
+      const before = waitingReads.get(readKey)
+      if (before) { before.abort(); waitingReads.delete(readKey) }
+      if (waitingReads.size < MAX_JOBS * WAITS_PER_JOB) waitingReads.set(readKey, asked)
+    }
     try {
       return await readAsked(req, asked.signal)
     } finally {

@@ -287,6 +287,17 @@ describe('exec.read and exec.run until on the host core', () => {
     expect((await held).waitedFor).toMatchObject({ matched: null })
     expect(await plain).toMatchObject({ running: true })
     expect(Date.now() - t0).toBeLessThan(10_000)
+    // The same read sent again under its readId (a resend through a swap): the one before ends, and
+    // a cancel then ends the one that took its name.
+    const t1 = Date.now()
+    const first = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 25_000, until: { output: 'never' }, readId: 'rd-again' })
+    await new Promise((r) => setTimeout(r, 200))
+    const again = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 25_000, until: { output: 'never' }, readId: 'rd-again' })
+    expect((await first).waitedFor).toMatchObject({ matched: null })
+    await new Promise((r) => setTimeout(r, 200))
+    await core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', cancel: 'rd-again' })
+    expect((await again).waitedFor).toMatchObject({ matched: null })
+    expect(Date.now() - t1).toBeLessThan(10_000)
     await core.kill({ jobId: 'hx-wait-core-cancel' })
   }, 30_000)
 
