@@ -11095,14 +11095,13 @@ function judgeRawRow(
   // so a patch that touches any payload field (e.g. session phase transitions
   // set the read marker) would overwrite the whole column and silently drop
   // every untouched payload field — notably group_id, which made grouped
-  // session tasks "lose" their group. Recompute payload from the fully-merged
-  // task so untouched payload fields survive the partial update.
+  // session tasks "lose" their group. `write` recomputes it from the fully-merged
+  // row as stored in the transaction, so untouched payload fields survive the
+  // partial update; here only that the column is written counts (one encode a row).
   // `?? null` is safe: a full merged Task never carries a literal `payload` key,
   // so taskToRow().payload is only ever a JSON string (has spill fields) or
   // undefined (none) — never an explicit-clear null we'd be collapsing.
-  if ('payload' in patchRow) {
-    patchRow.payload = taskToRow({ ...task, ...prepared }).payload ?? null;
-  }
+  if ('payload' in patchRow) patchRow.payload = null;
   const cols = Object.keys(patchRow);
   if (cols.length === 0) return null;
   const setClause = cols.map((c) => `${c} = @${c}`).join(', ');
@@ -11133,13 +11132,17 @@ function isSqliteError(error: unknown): boolean {
   return e?.name === 'SQLiteError' || (typeof e?.code === 'string' && e.code.startsWith('SQLITE_'));
 }
 
-/** The row as stored now still holds what a write set on it (`written` fields and the phase). */
+/**
+ * The row as stored now still holds what a write set on it: its `written` fields, and only those. A
+ * move of a field it did not write (another writer's phase at a turn end) leaves its follow-ups its
+ * own; a completion rewrites user_status too (prepareRawUpdate), so a status write sees it.
+ */
 function rowStillAsWritten(id: string, task: Task, written: readonly string[]): boolean {
   const row = getDb()?.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Record<string, unknown> | undefined;
   if (!row) return false;
   const now = rowToTask(row) as unknown as Record<string, unknown>;
   const was = task as unknown as Record<string, unknown>;
-  return now.phase === was.phase && written.every((k) => JSON.stringify(now[k] ?? null) === JSON.stringify(was[k] ?? null));
+  return written.every((k) => JSON.stringify(now[k] ?? null) === JSON.stringify(was[k] ?? null));
 }
 
 /** One row of updateTasksRaw: its patch, and the check of the row as stored that lets it be written. */
@@ -11165,13 +11168,15 @@ export type RawRowOutcome =
  * lock, prepareRawUpdate, the same row write), so k rows cost one lock (the in-process chain and the
  * cross-process file lock) and one commit instead of k. A row whose own checks throw is skipped alone
  * (its outcome carries the error). A SQLite error, a failed statement or a transaction SQLite ended
- * itself rolls the whole transaction back and rejects: nothing of it written, nothing announced.
+ * itself rolls the whole transaction back and rejects: nothing of it written, nothing announced. Once
+ * the transaction has committed it never rejects: a failure after it (the store cache's patch, the
+ * lock's release) is logged and the written rows are announced and returned all the same.
  *
  * After the commit, in the same turn, every written row is announced in input order as updateTaskRaw
  * announces it (with `emitEvent`): no writer can commit between a row's commit and its event, as with
  * one updateTaskRaw per row. Then each row is handed to `onWritten`, the loop let go between rows, and
  * only while the row as stored still holds what this write set (a newer write's own follow-ups take
- * over). Only the options a status write needs; keep a batch small enough for the loop budget
+ * over; a row that cannot be read back is followed up, as updateTaskRaw's row always is). Only the options a status write needs; keep a batch small enough for the loop budget
  * (src/core/sqlite-loop-budget.ts): its transaction and its announcements each hold the loop for all its rows.
  */
 export async function updateTasksRaw(
@@ -11183,33 +11188,42 @@ export async function updateTasksRaw(
   if (!rows.length) return outcomes;
   await ensureInit();
   const wrote: Array<{ index: number; task: Task; oldPhase: TaskPhase | undefined; written: string[] }> = [];
-  await withWriteLock(async () => {
-    dbTransaction((handle) => {
-      const select = handle.prepare('SELECT * FROM tasks WHERE id = ?');
-      const statement = statementsOn(handle);
-      rows.forEach((row, index) => {
-        const at = { updating: false };
-        try {
-          const stored = select.get(row.id) as Record<string, unknown> | undefined;
-          if (!stored) return;
-          const task = rowToTask(stored);
-          const judged = judgeRawRow(task, row.patch, { ...opts, shouldUpdate: row.shouldUpdate });
-          if (!judged) return;
-          assertTaskHistoryRowReadable(stored);
-          judged.write(statement, task, at);
-          Object.assign(task, judged.prepared);
-          normalizeNullClears(task);
-          wrote.push({ index, task, oldPhase: judged.oldPhase, written: judged.written });
-        } catch (error) {
-          // The store itself failed (a read, the statement, a transaction SQLite rolled back on its
-          // own): every row of the transaction goes with it, none written.
-          if (at.updating || !handle.inTransaction || isSqliteError(error)) throw error;
-          outcomes[index] = { id: row.id, changed: false, error };
-        }
+  let committed = false;
+  try {
+    await withWriteLock(async () => {
+      dbTransaction((handle) => {
+        const select = handle.prepare('SELECT * FROM tasks WHERE id = ?');
+        const statement = statementsOn(handle);
+        rows.forEach((row, index) => {
+          const at = { updating: false };
+          try {
+            const stored = select.get(row.id) as Record<string, unknown> | undefined;
+            if (!stored) return;
+            const task = rowToTask(stored);
+            const judged = judgeRawRow(task, row.patch, { ...opts, shouldUpdate: row.shouldUpdate });
+            if (!judged) return;
+            assertTaskHistoryRowReadable(stored);
+            judged.write(statement, task, at);
+            Object.assign(task, judged.prepared);
+            normalizeNullClears(task);
+            wrote.push({ index, task, oldPhase: judged.oldPhase, written: judged.written });
+          } catch (error) {
+            // The store itself failed (a read, the statement, a transaction SQLite rolled back on its
+            // own): every row of the transaction goes with it, none written.
+            if (at.updating || !handle.inTransaction || isSqliteError(error)) throw error;
+            outcomes[index] = { id: row.id, changed: false, error };
+          }
+        });
       });
+      committed = true;
+      if (wrote.length) patchStoreCacheRows(wrote.map((w) => w.task.id)); // see patchStoreCacheRows
     });
-    if (wrote.length) patchStoreCacheRows(wrote.map((w) => w.task.id)); // see patchStoreCacheRows
-  });
+  } catch (error) {
+    if (!committed) throw error;
+    // Committed: the rows are stored, and the lock's failure handler dropped the store cache
+    // (withWriteLockNow), so a read loads them. Their events and follow-ups still go out.
+    log.task.warn('updateTasksRaw: the write lock failed after the commit, the written rows announced', { rows: wrote.length, error: error instanceof Error ? error.message : String(error) });
+  }
   for (const w of wrote) {
     outcomes[w.index] = { id: w.task.id, changed: true, task: w.task, followedUp: false };
     if (opts.emitEvent) announceRawWrite(w.task, w.oldPhase, w.written, opts);
@@ -11218,7 +11232,11 @@ export async function updateTasksRaw(
   for (const [n, w] of wrote.entries()) {
     // The loop is let go between rows' follow-ups, never between a commit and its events.
     if (n > 0) await new Promise<void>((resolve) => setImmediate(resolve));
-    if (!rowStillAsWritten(w.task.id, w.task, w.written)) continue;
+    let still = true;
+    try { still = rowStillAsWritten(w.task.id, w.task, w.written); } catch (error) {
+      log.task.warn('updateTasksRaw: a written row could not be read back before its follow-up, followed up', { taskId: w.task.id, error: error instanceof Error ? error.message : String(error) });
+    }
+    if (!still) continue;
     (outcomes[w.index] as { followedUp: boolean }).followedUp = true;
     // The row is committed: a caller's follow-up that throws never keeps the rows after it unhandled.
     try { onWritten(w.task, w.index); } catch (error) {

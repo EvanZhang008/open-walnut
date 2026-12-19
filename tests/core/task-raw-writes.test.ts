@@ -12,7 +12,11 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-raw-writes'))
 
 /** Transactions taken while `counting`, and a stand-in for the handle a transaction body gets. */
-const probe = vi.hoisted(() => ({ counting: false, transactions: 0, handle: null as null | ((handle: any) => any) }))
+const probe = vi.hoisted(() => ({
+  counting: false, transactions: 0, handle: null as null | ((handle: any) => any),
+  /** A statement of the store's own connection (getDb) that fails when prepared, by the start of its SQL. */
+  failPrepare: null as null | string,
+}))
 
 vi.mock('../../src/core/task-db.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/core/task-db.js')>()
@@ -23,12 +27,25 @@ vi.mock('../../src/core/task-db.js', async (importOriginal) => {
       const wrap = probe.handle
       return real.transaction((db: any) => fn(wrap ? wrap(db) : db))
     },
+    getDb: (...a: unknown[]) => {
+      const db = (real.getDb as (...x: unknown[]) => any)(...a)
+      if (!db || !probe.failPrepare) return db
+      return new Proxy(db, {
+        get(target, key) {
+          if (key !== 'prepare') return Reflect.get(target, key)
+          return (sql: string) => {
+            if (probe.failPrepare && sql.startsWith(probe.failPrepare)) throw new Error(`injected: ${probe.failPrepare}`)
+            return target.prepare(sql)
+          }
+        },
+      })
+    },
   }
 })
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { addTask, getTask, updateTaskRaw, updateTasksRaw, type RawRowWrite } from '../../src/core/task-manager.js'
-import { getDb, TASK_DB_PATH } from '../../src/core/task-db.js'
+import { addTask, getTask, listTasks, updateTaskRaw, updateTasksRaw, type RawRowWrite } from '../../src/core/task-manager.js'
+import { getDb, rowToTask, taskToRow, TASK_DB_PATH } from '../../src/core/task-db.js'
 import Database from '../../src/lib/sqlite.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { log } from '../../src/logging/index.js'
@@ -37,7 +54,7 @@ import type { UserStatus } from '../../src/core/user-status.js'
 
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  Object.assign(probe, { counting: false, transactions: 0, handle: null })
+  Object.assign(probe, { counting: false, transactions: 0, handle: null, failPrepare: null })
 })
 
 afterEach(() => {
@@ -139,6 +156,66 @@ describe('updateTasksRaw on its own', () => {
       other.close()
     }
   })
+
+  it('a row whose phase another writer moved after the commit is still followed up; only a newer write of what the chunk wrote takes it over', async () => {
+    const all = await tasks(3)
+    const other = new Database(TASK_DB_PATH)
+    const handed: number[] = []
+    bus.subscribe('batch-writes-phase-move', (e) => {
+      // At the first row's event: the second row's session ends its turn (its phase moves, its status
+      // stays the chunk's), and another write replaces the third row's status.
+      if (e.name !== EventNames.TASK_UPDATED || (e.data as { task: Task }).task.id !== all[0]!.id) return
+      other.prepare("UPDATE tasks SET phase = 'NEED_ACTION' WHERE id = ?").run(all[1]!.id)
+      other.prepare("UPDATE tasks SET payload = json_set(payload, '$.user_status', json(?)) WHERE id = ?").run(JSON.stringify({ state: 'working' }), all[2]!.id)
+    }, { global: true })
+    try {
+      const outcomes = await updateTasksRaw(all.map((t) => ({ id: t.id, patch: { user_status: STALE } })), { emitEvent: true, source: 'user-status' }, (_t, at) => handed.push(at))
+      expect(handed).toEqual([0, 1])
+      expect(outcomes.map((o) => o.changed && o.followedUp)).toEqual([true, true, false])
+    } finally {
+      bus.unsubscribe('batch-writes-phase-move')
+      other.close()
+    }
+  })
+
+  it('a row that cannot be read back before its follow-up is still followed up, with a warning; the call never rejects', async () => {
+    const all = await tasks(3)
+    const handed: number[] = []
+    const warn = vi.spyOn(log.task, 'warn')
+    const emit = vi.spyOn(bus, 'emit')
+    // From the first follow-up on, the read of a row by its id fails.
+    const outcomes = await updateTasksRaw(all.map((t) => ({ id: t.id, patch: { user_status: STALE } })), { emitEvent: true, source: 'user-status' }, (_t, at) => {
+      handed.push(at)
+      probe.failPrepare = 'SELECT * FROM tasks WHERE id = ?'
+    })
+    probe.failPrepare = null
+    expect(handed).toEqual([0, 1, 2])
+    expect(outcomes.map((o) => o.changed && o.followedUp)).toEqual([true, true, true])
+    expect(statusAnnouncements(emit)).toEqual(all.map((t) => t.id))
+    expect(warn.mock.calls.filter((c) => c[0] === 'updateTasksRaw: a written row could not be read back before its follow-up, followed up')).toHaveLength(2)
+  })
+
+  it('a failure after the commit (the store cache\'s patch) never hides the written rows: announced, returned, one warning', async () => {
+    const all = await tasks(3)
+    // The store's snapshot is current, so the commit patches it (patchStoreCacheRows), and that read fails.
+    await listTasks()
+    probe.failPrepare = 'SELECT * FROM tasks WHERE id IN ('
+    const warn = vi.spyOn(log.task, 'warn')
+    const emit = vi.spyOn(bus, 'emit')
+    const handed: number[] = []
+    let outcomes
+    try {
+      outcomes = await updateTasksRaw(all.map((t) => ({ id: t.id, patch: { user_status: STALE } })), { emitEvent: true, source: 'user-status' }, (_t, at) => handed.push(at))
+    } finally {
+      probe.failPrepare = null
+    }
+    expect(outcomes.map((o) => o.changed)).toEqual([true, true, true])
+    expect(statusAnnouncements(emit)).toEqual(all.map((t) => t.id))
+    expect(handed).toEqual([0, 1, 2])
+    expect(warn.mock.calls.filter((c) => c[0] === 'updateTasksRaw: the write lock failed after the commit, the written rows announced')).toHaveLength(1)
+    // The store, read again, holds what was committed.
+    for (const t of all) expect((await getTask(t.id)).user_status).toEqual(STALE)
+  })
 })
 
 describe('updateTaskRaw as it was', () => {
@@ -161,6 +238,24 @@ describe('updateTaskRaw as it was', () => {
     expect(res.changed).toBe(true)
     const names = emit.mock.calls.filter((c) => taskOf(c)?.id === t!.id).map((c) => c[0])
     expect(names).toEqual([EventNames.TASK_UPDATED])
+  })
+})
+
+describe('updateTaskRaw stores a payload field', () => {
+  it('the payload column is the encoding of the whole row as merged, the fields the write did not touch kept', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-19T05:00:00.000Z'))
+    const [t] = await tasks(1)
+    await updateTaskRaw(t!.id, { user_status: { state: 'working' }, group_id: 'folder-1' })
+    const read = () => getDb()!.prepare('SELECT * FROM tasks WHERE id = ?').get(t!.id) as Record<string, unknown>
+    const before = rowToTask(read())
+    vi.setSystemTime(new Date('2026-12-19T05:01:00.000Z'))
+    await updateTaskRaw(t!.id, { user_status: STALE }, { emitEvent: true, source: 'user-status' })
+    const row = read()
+    const after = rowToTask(row)
+    expect(after.group_id).toBe('folder-1')
+    // Byte for byte: the payload of the row as it was with the patch and its field times on it.
+    expect(row.payload).toBe(taskToRow({ ...before, user_status: STALE, field_at: after.field_at }).payload)
   })
 })
 
