@@ -17,6 +17,7 @@
  *   rescoreHoldMs  how long a rescore job takes (a cold vector read)
  *   rescoreError   every rescore job gets an error reply
  *   rescoreLog     one line per rescore job: its doc ids, comma-separated
+ *   dims     vector length, textVec's 4 values repeated (default 4)
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -27,7 +28,9 @@ const workerData = JSON.parse(process.env.HYBRID_SEARCH_EMBED_WORKER_CONFIG || '
 const modelId = (workerData && workerData.modelId) || '';
 const opts = modelId.startsWith('fake/text:') ? JSON.parse(modelId.slice('fake/text:'.length)) : {};
 const send = (msg) => { if (process.connected) process.send(msg, undefined, undefined, () => {}); };
-const DIMS = 4;
+// dims: vectors this long (the 4 values of textVec repeated), for a test that measures bytes at
+// the real model's size; 4 when unset.
+const DIMS = Number(opts.dims) > 4 ? Number(opts.dims) : 4;
 
 let active = 0;
 let stopping = false;
@@ -68,7 +71,8 @@ process.on('message', (msg) => {
   setTimeout(() => {
     const buf = new Int8Array(texts.length * DIMS);
     texts.forEach((t, i) => {
-      buf.set(textVec(t), i * DIMS);
+      const v = textVec(t);
+      for (let d = 0; d < DIMS; d++) buf[i * DIMS + d] = v[d % 4];
       if (opts.logFile) {
         fs.appendFileSync(opts.logFile, crypto.createHash('sha1').update(t).digest('hex') + '\n');
       }

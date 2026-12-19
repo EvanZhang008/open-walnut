@@ -13,6 +13,7 @@ import {
   createSearchIndex, passagesForDoc, PASSAGE_MAX_CHARS, type KindConfig, type LogFn, type SearchIndex,
 } from '../../src/lib/hybrid-search/index.js';
 import { passageKey } from '../../src/lib/hybrid-search/vector-reuse.js';
+import { rowsByPosition } from './vec-layout.js';
 
 const require = createRequire(import.meta.url);
 const { textVec } = require('./fixtures/text-vec.cjs') as { textVec: (text: string) => Int8Array };
@@ -37,6 +38,8 @@ export interface TextKnobs {
   rescoreHoldMs?: number;
   rescoreError?: boolean;
   rescoreLog?: string;
+  /** Vector length (default 4): the real model's, for a test that measures bytes written. */
+  dims?: number;
 }
 
 export interface TextIndexHandle {
@@ -63,7 +66,7 @@ export function openTextIndex(dir: string, firstKnobs: TextKnobs = {}, logger?: 
     logger,
     embedder: {
       modelId: 'fake/text:' + JSON.stringify({ logFile, ...knobs }),
-      dims: 4,
+      dims: knobs.dims ?? 4,
       workerPath: TEXT_WORKER,
     },
   });
@@ -97,9 +100,14 @@ export function passagesOfDoc(doc: { kind: string; title: string; summary?: stri
 
 export const keysOf = (passages: string[]): string[] => passages.map(passageKey);
 
+/** A doc's vector rows by the position of the passage each holds (vec-layout.ts rowsByPosition). */
 export function vecRows(index: SearchIndex, docId: number): Array<{ seq: number; vec: number[] }> {
-  return (index.db.prepare('SELECT seq, vec FROM doc_vec WHERE doc_id = ? ORDER BY seq').all(docId) as
-    Array<{ seq: number; vec: Buffer }>).map((r) => ({ seq: r.seq, vec: [...new Int8Array(r.vec.buffer, r.vec.byteOffset, r.vec.byteLength)] }));
+  const rows = index.db.prepare('SELECT seq, vec, pkey FROM doc_vec WHERE doc_id = ? ORDER BY seq').all(docId) as
+    Array<{ seq: number; vec: Buffer; pkey: string | null }>;
+  const doc = index.db.prepare('SELECT kind, title, summary, note FROM doc WHERE id = ?').get(docId) as
+    { kind: string; title: string; summary: string; note: string } | undefined;
+  const placed = doc ? rowsByPosition(rows, keysOf(passagesOfDoc(doc))) : rows;
+  return placed.map((r) => ({ seq: r.seq, vec: [...new Int8Array(r.vec.buffer, r.vec.byteOffset, r.vec.byteLength)] }));
 }
 
 /** The stored rows as they must be: seq i holds textVec(passages[i]). */

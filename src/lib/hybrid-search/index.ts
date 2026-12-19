@@ -608,6 +608,9 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       const policy = kindPolicies.get(kind) ?? DEFAULT_PASSAGE_POLICY;
       return policy.overflow === 'spread' && passages >= policy.maxPassages;
     },
+    // A chronological body (a session's tail) only grows at its end and loses its start: a passage
+    // its window lost never comes back, so its vector is not spared (writer.ts).
+    lostComesBack: (kind) => (kindPolicies.get(kind) ?? DEFAULT_PASSAGE_POLICY).overflow !== 'tail',
     ...(options.onDocChange ? { onChange: options.onDocChange } : {}),
   });
   const replicaWriter = createReplicaWriter(db, options.onDocChange);
@@ -1347,7 +1350,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         // missing-vectors probe and the recall lane both rely on. Stored seqs
         // are skipped: an earlier attempt's, or the ones a content change
         // kept because their text did not change (vector-reuse.ts).
-        const done = writer.storedVecSeqs(doc.id);
+        const done = writer.heldPassages(doc.id, keys);
         const computed = new Map<number, Int8Array>();
         let yielded: 'query' | 'budget' | null = null;
         let failure: { fault: 'doc' | 'worker'; error: string } | null = null;

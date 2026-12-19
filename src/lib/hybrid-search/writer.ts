@@ -12,10 +12,10 @@
  *      (syncIdentRows)
  *   5. drop doc_vec rows — stale vectors must not rescore new content
  *      (with an embedder, the vectors of passages whose text did not change
- *      move to their new seq instead, and the rest wait in vec_spare by the
- *      key of their text for the backfill to place: vector-reuse.ts). Rows
- *      that stay as they are (same seq, vector and key) are not written
- *      (writeVecRows).
+ *      stay, and the rest wait in vec_spare by the key of their text for the
+ *      backfill to place: vector-reuse.ts). A kept vector keeps its seq, also
+ *      when its passage moved (vector-slots.ts), and rows that stay as they
+ *      are (same seq, vector and key) are not written (writeVecRows).
  *
  * Steps 4 and 5 write only what changes (2026-12-15): deleting a session's
  * commit SHAs and vector rows to write them again read a random page a row
@@ -40,6 +40,9 @@ import { tokenize } from './tokenizer.js';
 import { FTS_DDL, NAME_FIELD, REBUILD_PENDING_META, deleteMeta, type SearchDb } from './db.js';
 import { isSqliteBusy, type Statement } from '../sqlite.js';
 import { createSpareStore, createVectorReuse, type PassagesOf } from './vector-reuse.js';
+import { coveredPositions, planResumedRows, readHeldRows, readVecRows, writeVecRows } from './vector-slots.js';
+
+export { readVecRows, writeVecRows, type VecRow } from './vector-slots.js';
 import {
   createMissingVecWalk, type MissingVecCursor, type MissingVecOptions, type MissingVecPage,
 } from './missing-vectors.js';
@@ -82,6 +85,10 @@ export interface WriterOptions {
   /** Whether a complete doc of `kind` with `passages` passages keeps its spare
    *  vectors (vector-reuse.ts SpareStore). Default: never. */
   sparesKept?: (kind: string, passages: number) => boolean;
+  /** Whether a passage a doc of `kind` lost may come back in a later change (its vector is
+   *  spared). Default: always. False for a chronological body, which only grows at its end: then
+   *  a change that kept some of its vectors spares none of the passages it lost. */
+  lostComesBack?: (kind: string) => boolean;
   /** Told the id of every doc whose text or vectors a write changed (null: any
    *  doc may have, after a rebuild). Called inside the write's transaction, so
    *  it must only take note; a rolled-back write leaves a harmless extra note. */
@@ -140,8 +147,11 @@ export interface Writer {
   ): { complete: boolean; stale?: boolean };
   /** A doc's spare vectors by passage key (vector-reuse.ts SpareStore). */
   spareVectors(docId: number): Map<string, Buffer>;
-  /** Seqs already stored for a doc — the resume point. */
+  /** Seqs already stored for a doc. */
   storedVecSeqs(docId: number): Set<number>;
+  /** The positions of `keys` (a doc's passage keys under its current text) that a stored vector
+   *  holds, whatever seq it sits at (vector-slots.ts): the resume point. */
+  heldPassages(docId: number, keys: readonly string[]): Set<number>;
   /** The passages the caller split a doc's text into at content hash `hash`
    *  (the backfill, before it embeds them): the doc's next change does not
    *  split that text again (vector-reuse.ts). No-op without passagesOf. */
@@ -224,55 +234,6 @@ export function syncIdentRows(db: SearchDb, docId: number, idents: readonly stri
   for (const [token, field] of want) if (!have.has(token)) s.add.run(token, docId, field);
 }
 
-/** A stored vector row, as syncVecRows compares it. */
-export interface VecRow { seq: number; vec: Uint8Array; pkey: string | null }
-
-const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => Buffer.compare(a, b) === 0;
-
-/**
- * Make a doc's vector rows `want`, from `have` (its rows now), writing only the rows that change: a
- * row whose seq, vector and key all stay is not written. Runs inside the caller's transaction.
- */
-function syncVecRows(
-  stmts: { insert: Statement<unknown[]>; drop: Statement<unknown[]> },
-  docId: number,
-  have: readonly VecRow[],
-  want: readonly VecRow[],
-): void {
-  const next = new Map(want.map((r) => [r.seq, r]));
-  for (const row of have) {
-    const w = next.get(row.seq);
-    if (!w) { stmts.drop.run(docId, row.seq); continue; }
-    if ((w.pkey ?? null) === (row.pkey ?? null) && sameBytes(w.vec, row.vec)) next.delete(row.seq);
-  }
-  for (const row of next.values()) stmts.insert.run(docId, row.seq, row.vec, row.pkey ?? null);
-}
-
-/** The doc_vec statements syncVecRows writes with, prepared once per connection. */
-const vecStmts = new WeakMap<SearchDb, { read: Statement<unknown[]>; insert: Statement<unknown[]>; drop: Statement<unknown[]> }>();
-function vecRowStmts(db: SearchDb) {
-  let s = vecStmts.get(db);
-  if (!s) {
-    s = {
-      read: db.prepare(`SELECT seq, vec, pkey FROM doc_vec WHERE doc_id = ?`),
-      insert: db.prepare(`INSERT OR REPLACE INTO doc_vec (doc_id, seq, vec, pkey) VALUES (?, ?, ?, ?)`),
-      drop: db.prepare(`DELETE FROM doc_vec WHERE doc_id = ? AND seq = ?`),
-    };
-    vecStmts.set(db, s);
-  }
-  return s;
-}
-
-/** A doc's vector rows now. */
-export function readVecRows(db: SearchDb, docId: number): VecRow[] {
-  return vecRowStmts(db).read.all(docId) as VecRow[];
-}
-
-/** Make a doc's vector rows `want` (seq, vector, key), writing only those that change. */
-export function writeVecRows(db: SearchDb, docId: number, have: readonly VecRow[], want: readonly VecRow[]): void {
-  syncVecRows(vecRowStmts(db), docId, have, want);
-}
-
 function contentHash(doc: Doc): string {
   const h = createHash('sha1');
   h.update(doc.title);
@@ -332,6 +293,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
   const spares = createSpareStore(db, options.sparesKept ?? (() => false));
   const reuser = options.passagesOf ? createVectorReuse(db, options.passagesOf, spares) : null;
   const changed = options.onChange ?? (() => {});
+  const lostComesBack = options.lostComesBack ?? (() => true);
 
   const upsertTx = db.transaction((doc: Doc, hash: string): UpsertResult => {
     const existing = selectExisting.get(doc.kind, doc.ref) as
@@ -375,8 +337,9 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
       deleteVec.run(docId);
       return { docId, changed: true };
     }
-    const plan = reuse ? reuser.restore(docId, doc, hash, reuse.vectors) : null;
-    // The rows the new layout places; every other row goes. A row that stays as it is is not written.
+    const plan = reuse ? reuser.restore(docId, doc, hash, reuse.vectors, stored) : null;
+    // The rows the new layout holds; every other row goes. A row that stays as it is is not written:
+    // a vector whose passage is still in the doc keeps its seq (vector-slots.ts).
     writeVecRows(db, docId, stored, plan?.rows ?? []);
     if (!reuse) return { docId, changed: true };
     // What the new layout did not place waits as a spare: the backfill takes it before it asks
@@ -388,8 +351,15 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     } else {
       const now = Date.now();
       const joined: Array<[string, Buffer, number]> = [];
+      // A chronological doc (a session's tail) whose new text goes on from its old one (it kept
+      // some of its vectors) spares only a passage its new text has (its digest, waiting for the
+      // rest): a turn gone out of its window never comes back, and was written and dropped again
+      // when the backfill completed the doc, 12 pages a change of a session past the cap
+      // (tests/lib/hybrid-search-resync-writes.test.ts). A text that kept none (a body that could
+      // not be read this time) spares them all, for the next sync that reads it again.
+      const wanted = plan && plan.kept > 0 && !lostComesBack(doc.kind) ? plan.keys : null;
       for (const [key, vec] of reuse.vectors) {
-        if (!plan?.placed.has(key) && !reuse.sparedAt.has(key)) joined.push([key, vec, now]);
+        if (!plan?.placed.has(key) && !reuse.sparedAt.has(key) && (!wanted || wanted.has(key))) joined.push([key, vec, now]);
       }
       spares.drop(docId, [...(plan?.placed ?? [])].filter((key) => reuse.sparedAt.has(key)));
       spares.add(docId, joined);
@@ -503,6 +473,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
 
   const selectVecSeqs = db.prepare(`SELECT seq FROM doc_vec WHERE doc_id = ?`);
   const deleteVecFrom = db.prepare(`DELETE FROM doc_vec WHERE doc_id = ? AND seq >= ?`);
+  const dropVecSeq = db.prepare(`DELETE FROM doc_vec WHERE doc_id = ? AND seq = ?`);
   const writeVectorsResumableTx = db.transaction((
     docId: number,
     vectors: Map<number, Int8Array>,
@@ -515,6 +486,19 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     if (target.state === 'stale') {
       spareStale(docId, target.kind, vectors, keys);
       return { complete: false, stale: true };
+    }
+    // With the passages' keys: placed by the layout (vector-slots.ts), by position. A vector goes to
+    // its position, or to a slot when the doc's rows already sit in slots; seq 0 last.
+    if (keys) {
+      const given = new Map<number, Buffer>();
+      for (const [seq, vec] of vectors) given.set(seq, buf(vec));
+      const plan = planResumedRows(readHeldRows(db, docId), keys.slice(0, total), given);
+      for (const row of plan.writes) insertVec.run(docId, row.seq, row.vec, row.pkey);
+      if (plan.writes.length > 0) changed(docId);
+      if (!plan.complete) return { complete: false };
+      for (const seq of plan.drops) dropVecSeq.run(docId, seq);
+      spares.settle(docId, target.kind, total);
+      return { complete: true };
     }
     // seq 0 is written LAST and only when complete, so it never appears on a
     // partially embedded doc. Stash it until the end.
@@ -579,6 +563,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
       for (const row of selectVecSeqs.all(docId) as Array<{ seq: number }>) out.add(row.seq);
       return out;
     },
+    heldPassages: (docId, keys) => new Set(coveredPositions(readHeldRows(db, docId), keys).keys()),
     notePassages: (docId, kind, hash, passages) => reuser?.remember(docId, kind, hash, passages),
     listDocsMissingVectors: createMissingVecWalk(db),
   };

@@ -26,8 +26,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { openSearchDb, type SearchDb } from '../../src/lib/hybrid-search/db.js';
 import { createWriter, type Doc, type Writer } from '../../src/lib/hybrid-search/writer.js';
-import { passagesForDoc, type PassagePolicy } from '../../src/lib/hybrid-search/chunk.js';
+import { MAX_CHUNKS_PER_DOC, passagesForDoc, type PassagePolicy } from '../../src/lib/hybrid-search/chunk.js';
 import { passageKey } from '../../src/lib/hybrid-search/vector-reuse.js';
+import { rowsByPosition } from './vec-layout.js';
 import { TOKENIZER_VERSION } from '../../src/lib/hybrid-search/tokenizer.js';
 import { keywordHits } from '../../src/lib/hybrid-search/query.js';
 import { readMaxCosines } from '../../src/lib/hybrid-search/doc-vec-cosine.js';
@@ -147,7 +148,11 @@ function rowsOf(s: Side, kind: string, ref: string) {
   const doc = s.db.prepare('SELECT title, summary, note, meta, updated_at, hash FROM doc WHERE id = ?').get(id) as Record<string, unknown>;
   const ident = (s.db.prepare('SELECT token, field FROM ident WHERE doc_id = ? ORDER BY token').all(id) as Array<{ token: string; field: string }>)
     .map((r) => `${r.token} ${r.field}`);
-  const vec = (s.db.prepare('SELECT seq, vec, pkey FROM doc_vec WHERE doc_id = ? ORDER BY seq').all(id) as Array<{ seq: number; vec: Uint8Array; pkey: string | null }>);
+  // By the position of the passage each row holds (vec-layout.ts): a kept vector stays at its seq.
+  // Only a doc with a slot row is split for it: the walk compares every doc often.
+  const stored = s.db.prepare('SELECT seq, vec, pkey FROM doc_vec WHERE doc_id = ? ORDER BY seq').all(id) as Array<{ seq: number; vec: Uint8Array; pkey: string | null }>;
+  const text = () => s.db.prepare('SELECT kind, title, summary, note FROM doc WHERE id = ?').get(id) as { kind: string; title: string; summary: string; note: string };
+  const vec = stored.some((r) => r.seq >= MAX_CHUNKS_PER_DOC) ? rowsByPosition(stored, passagesOf(text()).map(passageKey)) : stored;
   const fts = (s.db.prepare('SELECT rowid FROM doc_fts WHERE rowid = ?').all(id) as unknown[]).length;
   return { id, doc: { ...doc, note: sha(String(doc.note)) }, ident, vec, fts };
 }

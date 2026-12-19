@@ -34,6 +34,7 @@ import { passagesForDoc, type PassagePolicy } from '../../src/lib/hybrid-search/
 import { passageKey } from '../../src/lib/hybrid-search/vector-reuse.js';
 import { TOKENIZER_VERSION } from '../../src/lib/hybrid-search/tokenizer.js';
 import { paragraphs } from './text-embed-index.js';
+import { rowsByPosition } from './vec-layout.js';
 
 /**
  * What the delete-all writer (before 2026-12-15) left after each step. Only that writer may write it:
@@ -69,7 +70,7 @@ function open(): Handle {
   dirs.push(dir);
   const { db } = openSearchDb({ dbPath: path.join(dir, 'search.sqlite'), tokenizerVersion: TOKENIZER_VERSION, embedModel: 'fixture-model' });
   dbs.push(db);
-  return { db, writer: createWriter(db, { passagesOf, sparesKept }), kw: createWriter(db), replica: createReplicaWriter(db) };
+  return { db, writer: createWriter(db, { passagesOf, sparesKept, lostComesBack: (kind) => POLICIES[kind]?.overflow !== 'tail' }), kw: createWriter(db), replica: createReplicaWriter(db) };
 }
 
 /** A deterministic clock: the spares' `at` is Date.now(). */
@@ -282,8 +283,10 @@ function stateOf(h: Handle): unknown {
     doc: rows('SELECT id, kind, ref, title, summary, note, meta, updated_at, hash FROM doc ORDER BY id')
       .map((r) => line([r.id, r.kind, r.ref, r.title, r.summary, sha(String(r.note)), r.meta, r.updated_at, r.hash])),
     ident: rows('SELECT doc_id, token, field FROM ident ORDER BY doc_id, token').map((r) => line([r.doc_id, r.token, r.field])),
-    vec: rows('SELECT doc_id, seq, vec, pkey FROM doc_vec ORDER BY doc_id, seq')
-      .map((r) => line([r.doc_id, r.seq, sha(r.vec as Uint8Array), r.pkey])),
+    // By the position of the passage each row holds (vec-layout.ts): a kept vector stays at its seq.
+    vec: (rows('SELECT id, kind, title, summary, note FROM doc ORDER BY id') as Array<{ id: number; kind: string; title: string; summary: string; note: string }>)
+      .flatMap((d) => rowsByPosition(h.db.prepare('SELECT seq, vec, pkey FROM doc_vec WHERE doc_id = ? ORDER BY seq').all(d.id) as Array<{ seq: number; vec: Uint8Array; pkey: string | null }>, passagesOf(d).map(passageKey))
+        .map((r) => line([d.id, r.seq, sha(r.vec), r.pkey]))),
     spare: rows('SELECT doc_id, pkey, vec, at FROM vec_spare ORDER BY doc_id, pkey')
       .map((r) => line([r.doc_id, r.pkey, sha(r.vec as Uint8Array), r.at])),
     tag: rows('SELECT doc_id, tag FROM replica_tag ORDER BY doc_id').map((r) => line([r.doc_id, r.tag])),
@@ -291,20 +294,43 @@ function stateOf(h: Handle): unknown {
   };
 }
 
-function runHistories(): Record<string, unknown[]> {
-  const out: Record<string, unknown[]> = {};
-  for (const [name, ops] of histories()) {
-    vi.restoreAllMocks();
-    stepClock();
-    const h = open();
-    out[name] = ops.map((op) => { op(h); return stateOf(h); });
+/**
+ * The spare rows a doc can still place (`doc_id | pkey`), or `doc_id | *` for a doc whose lost
+ * passages may come back (or that kept no vector). Since 2026-12-19 a session (tail policy) whose
+ * change kept some vectors spares only a passage its new text has (writer.ts lostComesBack): the delete-all writer also spared the vectors of the turns
+ * gone out of its window, which were dropped unread once the doc was complete. The golden's spare
+ * rows are compared on these.
+ */
+function placeableSpares(h: Handle): Set<string> {
+  const out = new Set<string>();
+  for (const d of h.db.prepare('SELECT id, kind, title, summary, note FROM doc').all() as Array<{ id: number; kind: string; title: string; summary: string; note: string }>) {
+    const passages = passagesOf(d);
+    const held = (h.db.prepare('SELECT count(*) AS n FROM doc_vec WHERE doc_id = ?').get(d.id) as { n: number }).n;
+    if (POLICIES[d.kind]?.overflow !== 'tail' || held === 0) out.add(`${d.id} | *`);
+    else for (const p of passages) out.add(`${d.id} | ${passageKey(p)}`);
   }
   return out;
 }
 
+const placeable = (lines: unknown, keep: Set<string>): string[] =>
+  (lines as string[]).filter((l) => { const [id, key] = l.split(' | '); return keep.has(`${id} | *`) || keep.has(`${id} | ${key}`); });
+
+function runHistories(): { states: Record<string, unknown[]>; spares: Record<string, Set<string>[]> } {
+  const states: Record<string, unknown[]> = {};
+  const spares: Record<string, Set<string>[]> = {};
+  for (const [name, ops] of histories()) {
+    vi.restoreAllMocks();
+    stepClock();
+    const h = open();
+    spares[name] = [];
+    states[name] = ops.map((op) => { op(h); spares[name]!.push(placeableSpares(h)); return stateOf(h); });
+  }
+  return { states, spares };
+}
+
 describe('an upsert leaves the rows the delete-all writer left', () => {
   it('over every history, step by step: every table and the full-text answers', () => {
-    const got = runHistories();
+    const { states: got, spares } = runHistories();
     if (process.env.WALNUT_UPDATE_DIFF_WRITES_GOLDEN === '1') {
       if (typeof syncIdentRows === 'function') {
         throw new Error('the golden is the delete-all writer\'s rows: write it on a tree before syncIdentRows (trunk 2c9dbe3842), never on this writer (see GOLDEN)');
@@ -317,7 +343,12 @@ describe('an upsert leaves the rows the delete-all writer left', () => {
     for (const name of Object.keys(want)) {
       const steps = want[name]!;
       expect(got[name]!.length, name).toBe(steps.length);
-      for (let i = 0; i < steps.length; i++) expect(got[name]![i], `${name}, step ${i}`).toEqual(steps[i]);
+      for (let i = 0; i < steps.length; i++) {
+        const keep = spares[name]![i]!;
+        const was = steps[i] as { spare: string[] };
+        const is = got[name]![i] as { spare: string[] };
+        expect({ ...is, spare: placeable(is.spare, keep) }, `${name}, step ${i}`).toEqual({ ...was, spare: placeable(was.spare, keep) });
+      }
     }
   });
 });

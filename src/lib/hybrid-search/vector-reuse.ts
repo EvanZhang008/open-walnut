@@ -20,10 +20,12 @@
  * write is guarded by the doc's content hash (writer.ts). Rows written before
  * that guard existed may hold an embed that raced an upsert; reusableVectors
  * drops a doc's rows when their layout shows it.
- * After the update, each new passage whose text hash has a stored vector gets
- * that vector at its new seq. seq 0 is restored only when EVERY new seq got
- * one, so seq 0 still means "fully vectored" and the backfill's resume path
- * (storedVecSeqs) embeds exactly the passages that are missing.
+ * After the update, each new passage whose text hash has a stored vector keeps
+ * that vector; a stored row stays where it is, and one that would move goes to a
+ * slot once (vector-slots.ts: the layout, and why older builds still read it
+ * right). seq 0 is restored only when EVERY new passage got one, so seq 0 still
+ * means "fully vectored" and the backfill's resume path (heldPassages) embeds
+ * exactly the passages that are missing.
  *
  * SPARES (vec_spare). A vector the new layout does not place is kept by its key
  * instead of being dropped, and the backfill takes a passage's vector from there
@@ -54,6 +56,7 @@
 import { createHash } from 'node:crypto';
 import { MAX_CHUNKS_PER_DOC } from './chunk.js';
 import type { SearchDb } from './db.js';
+import { planChangedRows, type VecRow } from './vector-slots.js';
 
 /**
  * Docs longer than this (title + summary + note) are not split by an upsert:
@@ -143,32 +146,6 @@ export function reusableVectorsByKey(
   return out.size > 0 ? out : null;
 }
 
-export interface RemapPlan {
-  rows: StoredVecRow[];
-  /** Every new seq got a stored vector, seq 0 included: no inference needed. */
-  complete: boolean;
-}
-
-/** The new doc's vector rows built from reusable ones (see the header). */
-export function remapVectors(newPassages: string[], reuse: Map<string, Buffer>): RemapPlan {
-  return remapVectorsByKey(newPassages.map(passageKey), reuse);
-}
-
-/** remapVectors, from the new passages' keys. */
-export function remapVectorsByKey(newKeys: string[], reuse: Map<string, Buffer>): RemapPlan {
-  const rows: StoredVecRow[] = [];
-  let covered = newKeys.length > 0;
-  for (let seq = 1; seq < newKeys.length; seq++) {
-    const vec = reuse.get(newKeys[seq]!);
-    if (vec) rows.push({ seq, vec });
-    else covered = false;
-  }
-  const digest = newKeys.length > 0 ? reuse.get(newKeys[0]!) : undefined;
-  const complete = covered && digest !== undefined;
-  if (complete) rows.push({ seq: 0, vec: digest });
-  return { rows, complete };
-}
-
 /** The vectors a doc about to change can give its new text, by passage key. */
 export interface ReuseSet {
   /** Its stored vectors and its spares (a stored one wins a key both hold). */
@@ -178,8 +155,8 @@ export interface ReuseSet {
 }
 
 export interface RestorePlan {
-  /** The rows to place at the new text's seqs, each with its passage's key (the caller writes them). */
-  rows: Array<{ seq: number; vec: Buffer; pkey: string }>;
+  /** The doc's rows for its new text, each with its passage's key (the caller writes those that change). */
+  rows: Array<{ seq: number; vec: Uint8Array; pkey: string }>;
   /** Vectors placed at the new text's seqs. */
   kept: number;
   /** Every new seq got one, seq 0 included: no inference needed. */
@@ -188,6 +165,8 @@ export interface RestorePlan {
   placed: Set<string>;
   /** Passages of the new text. */
   passages: number;
+  /** Keys of the new text's passages. */
+  keys: Set<string>;
 }
 
 export interface VectorReuse {
@@ -195,15 +174,17 @@ export interface VectorReuse {
    *  BEFORE the doc row is updated: the stored seqs describe the old text.
    *  Null: none. */
   collect(docId: number, rows: ReadonlyArray<{ seq: number; vec: Uint8Array; pkey: string | null }>): ReuseSet | null;
-  /** The reusable rows at the new text's seqs, for the caller to write (it
-   *  leaves a row that stays as it is). `hash` is the doc's new content hash.
-   *  Null when the new text is past REUSE_MAX_TEXT_CHARS (not split; the
-   *  backfill places them). */
+  /** The doc's vector rows for its new text (vector-slots.ts planChangedRows: a
+   *  row that still holds a passage stays where it is), for the caller to write
+   *  (it leaves a row that stays as it is). `stored`: its rows before the change.
+   *  `hash` is the doc's new content hash. Null when the new text is past
+   *  REUSE_MAX_TEXT_CHARS (not split; the backfill places them). */
   restore(
     docId: number,
     doc: { kind: string; title: string; summary?: string; note?: string },
     hash: string,
     reuse: Map<string, Buffer>,
+    stored: readonly VecRow[],
   ): RestorePlan | null;
   /** The passages of a doc's text at `hash`, split elsewhere (the backfill):
    *  kept so its next change does not split that text again. */
@@ -313,16 +294,13 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
       for (const [key, vec] of stored ?? []) { vectors.set(key, vec); sparedAt.delete(key); }
       return { vectors, sparedAt };
     },
-    restore(docId, doc, hash, reuse) {
+    restore(docId, doc, hash, reuse, stored) {
       const text = { kind: doc.kind, title: doc.title, summary: doc.summary ?? '', note: doc.note ?? '' };
       if (docTextChars(text) > REUSE_MAX_TEXT_CHARS) return null;
       const newKeys = passagesOf(text).map(passageKey);
       keep(docId, doc.kind, hash, newKeys);
-      const plan = remapVectorsByKey(newKeys, reuse);
-      const placed = new Set<string>();
-      const rows = plan.rows.map((row) => ({ seq: row.seq, vec: row.vec, pkey: newKeys[row.seq]! }));
-      for (const row of rows) placed.add(row.pkey);
-      return { rows, kept: rows.length, complete: plan.complete, placed, passages: newKeys.length };
+      const plan = planChangedRows(stored, newKeys, reuse);
+      return { rows: plan.rows, kept: plan.kept, complete: plan.complete, placed: plan.placed, passages: newKeys.length, keys: new Set(newKeys) };
     },
     remember(docId, kind, hash, passages) {
       keep(docId, kind, hash, passages.map(passageKey));
