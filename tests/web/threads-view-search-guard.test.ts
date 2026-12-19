@@ -131,7 +131,7 @@ describe('threads view search guard', () => {
     const place = all.find((f) => f.rel === 'components/org/threads-search-place.ts')!.src;
     const scrollWrites = place.split('\n').filter((l) => /scrollTop\s*=[^=]/.test(l));
     expect(scrollWrites.length).toBeGreaterThan(0);
-    for (const l of scrollWrites) expect(l, 'marked as the page\'s own scroll').toMatch(/markProgrammaticScroll\(\);\s*scroller\.scrollTop\s*=/);
+    for (const l of scrollWrites) expect(l, 'marked as the page\'s own scroll').toMatch(/markProgrammaticScroll\(scroller\);\s*scroller\.scrollTop\s*=/);
   });
 
   // 2026-12-11: on Threads only the field's row takes over the view's top padding (81 px), so opening

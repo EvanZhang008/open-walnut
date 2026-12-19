@@ -169,7 +169,7 @@ export function usePhoneRestore(o: UsePhoneRestoreOptions): void {
           return h && h.scrollHeight - h.clientHeight >= homeScrollTop - 1 ? h : null;
         }, 8000, isCancelled);
         // The list's scroll keeper is told (keeper-box-scrolls-marked.test.ts).
-        if (box) { markProgrammaticScroll(); box.scrollTop = homeScrollTop; }
+        if (box) { markProgrammaticScroll(box); box.scrollTop = homeScrollTop; }
       }
       log.info('phone-restore', 'restored', { sessionId, homeScrollTop });
       clearPhoneRestore();

@@ -2950,7 +2950,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       const outOfView = elRect.top < containerRect.top + covered || elRect.bottom > containerRect.bottom;
       if (outOfView) {
         const elTopInContainer = elRect.top - containerRect.top + scroller.scrollTop;
-        markProgrammaticScroll();
+        markProgrammaticScroll(scroller);
         scroller.scrollTop = elTopInContainer - Math.max(containerRect.height / 3, covered);
         scrollLog('focus-scroll-done', { taskId, scrollTo: Math.round(scroller.scrollTop) });
       } else {
@@ -2982,7 +2982,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
    *  that is already on screen, and would leave it hidden under them. */
   const revealBelowHeadings = useLeanCallback((el: Element) => {
     // A smooth scroll sends scroll events for its whole run (a held locate must not read them as the person's).
-    markProgrammaticScroll(SMOOTH_SCROLL_MS);
+    // It names no box: the last branch's scrollIntoView moves every box around the card.
+    markProgrammaticScroll(null, SMOOTH_SCROLL_MS);
     const covered = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
     let scroller = el.parentElement;
     while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
@@ -3462,7 +3463,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     const scroller = el?.closest('.home-navigation-scroll');
     if (!el || !scroller) return;
     const delta = anchorTop(el) - anchor.top;
-    if (Math.abs(delta) >= 1) { markProgrammaticScroll(); scroller.scrollTop += delta; }
+    if (Math.abs(delta) >= 1) { markProgrammaticScroll(scroller); scroller.scrollTop += delta; }
   }, [activeDragPinnedId]);
   // The tier REGISTRY freezes too: a cross-client tier create/delete mid-drag
   // (config:changed{focus_tiers} → refetch) would otherwise swap DROP_ZONE_TIERS,

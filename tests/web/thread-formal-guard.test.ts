@@ -271,7 +271,7 @@ describe('every surface draws the formal thread', () => {
     expect(ground).toMatch(/<DisclosureButton expanded=\{false\} className="org-thread-toggle" data-testid="org-thread-history"/)
     expect(ground).toMatch(/Load earlier \{'\\u00b7'\}/)
     // Its press holds the open boxes where they were.
-    expect(boxes).toContain('if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }')
+    expect(boxes).toContain('if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }')
     // ONE time line: Load earlier holds only its prefix, the rest drawn in time order (P1).
     expect(boxes).toContain('formal ? timeLineOf(drawn, boxes.earlier)')
     expect(ground).toContain('{hidden.map((b) => row(b, true))}')

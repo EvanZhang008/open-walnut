@@ -11,7 +11,7 @@
  * Held: the row at the top of the view, picked the way the native anchoring picks it (see
  * `pickAnchor`). Corrected on every commit of the owner (before paint) that may have moved it (a box
  * with no `reading`: a commit that changed nothing at or above that row, or between it and the row
- * after it, with no scroll the page made or still to come, has nothing to correct, and one while it
+ * after it, with no scroll the page made of the box or still to come, has nothing to correct, and one while it
  * stands down holds nothing, see `attach`), whenever a direct child of the box changes size (a child's own render, a
  * font, an image), and on every scroll before it is picked again (a scroll event comes a frame late:
  * see `onScroll`).
@@ -26,7 +26,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from '
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { ANCHOR_SLOP_PX, anchoredScrollTop, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
-import { markProgrammaticScroll, programmaticScrollCount } from '@/utils/programmatic-scroll';
+import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
 import { drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pressedParts, readAnchor, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
@@ -139,7 +139,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const to = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, top));
     if (Math.abs(to - box.scrollTop) < 0.5) return;
     own.current = to;
-    markProgrammaticScroll();
+    markProgrammaticScroll(box);
     box.scrollTop = to;
   };
   // The box's true end: its range without the room at the bottom.
@@ -354,6 +354,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // keep, and a scroll just made.
     const changes = readingRef.current ? null : watchRowChanges(box, () => anchor.current ?? null);
     const scrolled = changes ? watchScrollInput(box) : null;
+    // `marks`: the scrolls the page made of this box or of a box inside it (programmaticScrollsIn).
     let atKeep: { marks: number; stoodDown: boolean; rows: string } | null = null;
     // A scroll event is dispatched a frame after the scroll, and a commit that moved the rows in
     // between (a child's own render: a Threads move line) would be taken as where the row stands
@@ -464,7 +465,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     };
     observeChildren();
     // A commit of the owner keeps only when something since the last keep may have moved the row held
-    // (scroll-anchor-changes.ts), a scroll the page made, a scroll just made, by wheel, touch or key
+    // (scroll-anchor-changes.ts), a scroll the page made of this box or of a box inside it (one of
+    // another box moves no row here: a keeper around this box putting its own row back had this one
+    // read its scroll in the next commit, 2026-12-19), a scroll just made, by wheel, touch or key
     // or by none (SCROLL_INPUT_MS), a change of the rows, or on the first commit after the box stood
     // down with nothing picked since (a drag's end; a fold's hold picks afresh as it lets go): its read
     // laid the whole page out inside the commit. While it stands down, a commit keeps nothing
@@ -476,10 +479,10 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       box,
       observeChildren,
       moved: () => !changes || !atKeep || !!readingRef.current || stillRef.current || changes.moved() || !!scrolled?.recent()
-        || atKeep.stoodDown || atKeep.rows !== rowsRef.current || atKeep.marks !== programmaticScrollCount(),
+        || atKeep.stoodDown || atKeep.rows !== rowsRef.current || atKeep.marks !== programmaticScrollsIn(box),
       kept: () => {
         changes?.kept(anchor.current === null && (seen.current?.scrollTop ?? 1) <= 0);
-        atKeep = { marks: programmaticScrollCount(), stoodDown: standsDown(box), rows: rowsRef.current };
+        atKeep = { marks: programmaticScrollsIn(box), stoodDown: standsDown(box), rows: rowsRef.current };
       },
       stir: () => changes?.stir(),
       // Standing down, the keep of such a box held no row (pick: none while it stands down) and read

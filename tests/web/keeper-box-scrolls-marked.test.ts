@@ -45,8 +45,8 @@ type Role = 'marked' | 'told' | 'held' | 'kept still' | 'own box'
 /** `file: the line as written (trimmed)` → what it is; `n`: how many times the file writes that very line (1 when left out);
  *  `within`: how many code lines before it its notice may be (1 when left out: the line before). */
 const WRITES: Record<string, { role: Role; why: string; n?: number; within?: number }> = {
-  'web/src/components/org/thread-card-boxes.tsx: if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }': { role: 'marked', why: 'a formal thread\'s Load earlier: the earlier conversations open above the open ones, the list kept still by what they pushed the first open one, the keeper told first (tellKeepers)' },
-  'web/src/components/tasks/FilterBar.tsx: if (el && el.scrollTop > 0) { markProgrammaticScroll(); el.scrollTop += delta; }': { role: 'marked', why: 'the list kept still as the filter row changes height' },
+  'web/src/components/org/thread-card-boxes.tsx: if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }': { role: 'marked', why: 'a formal thread\'s Load earlier: the earlier conversations open above the open ones, the list kept still by what they pushed the first open one, the keeper told first (tellKeepers)' },
+  'web/src/components/tasks/FilterBar.tsx: if (el && el.scrollTop > 0) { markProgrammaticScroll(el); el.scrollTop += delta; }': { role: 'marked', why: 'the list kept still as the filter row changes height' },
   'web/src/components/tasks/HomeBoardSheet.tsx: if (titleBox.top < top || titleBox.height > bottom - top) body.scrollTop += titleBox.top - top;': { role: 'own box', why: 'the board sheet\'s body brings its title into view' },
   'web/src/components/tasks/HomeBoardSheet.tsx: else if (titleBox.bottom > bottom) body.scrollTop += titleBox.bottom - bottom;': { role: 'own box', why: 'the board sheet\'s body brings its title into view' },
   'web/src/components/tasks/PhoneQueuedUpdatesPill.tsx: if (box) { if (box.scrollTop > 0) tellKeeperOf(box); box.scrollTo({ top: 0, behavior: \'smooth\' }); }': { role: 'told', why: 'his tap on the phone\'s updates pill: the list to its top' },
@@ -55,17 +55,17 @@ const WRITES: Record<string, { role: Role; why: string; n?: number; within?: num
   'web/src/components/tasks/TodoPanel.tsx: if (scroller && top < covered) scroller.scrollBy({ top: top - covered, behavior: \'smooth\' });': { role: 'marked', why: 'revealBelowHeadings: a card brought out from under the stuck headings (its mark opens the function)', within: 7 },
   'web/src/components/tasks/TodoPanel.tsx: else if (scroller && under > 0) scroller.scrollBy({ top: Math.min(under + 8, top - covered), behavior: \'smooth\' });': { role: 'marked', why: 'revealBelowHeadings: a card brought up from under the bottom padding', within: 8 },
   'web/src/components/tasks/TodoPanel.tsx: else el.scrollIntoView({ block: \'nearest\', behavior: \'smooth\' });': { role: 'marked', why: 'revealBelowHeadings: the nearest reveal', within: 9 },
-  'web/src/components/tasks/TodoPanel.tsx: if (Math.abs(delta) >= 1) { markProgrammaticScroll(); scroller.scrollTop += delta; }': { role: 'marked', why: 'a row kept in place across a change of its own' },
+  'web/src/components/tasks/TodoPanel.tsx: if (Math.abs(delta) >= 1) { markProgrammaticScroll(scroller); scroller.scrollTop += delta; }': { role: 'marked', why: 'a row kept in place across a change of its own' },
   'web/src/components/tasks/TodoPanel.tsx: if (!first) { const heading = document.querySelector(`[data-testid="status-section-${key}"]`); if (heading) jumpTo(heading, { block: \'start\', behavior: \'smooth\' }); return; }': { role: 'told', why: 'his press on the Limited count, none of its rows drawn: to its section heading' },
   'web/src/components/tasks/TodoPanel.tsx: limitLanding.current = landOnRow(first, { focus: false, settleMs: LIMIT_FLASH_MS, topPx: parseFloat(getComputedStyle(first).scrollMarginTop) || 0, follow: firstLed });': { role: 'held', why: 'the Limited count lands on its first row' },
   'web/src/components/tasks/ViewDropdown.tsx: ref={cur ? (el) => el?.scrollIntoView({ block: \'nearest\' }) : undefined}': { role: 'own box', why: 'the view menu\'s own list brings its current choice into view' },
-  'web/src/components/tasks/locate-hold-in-view.ts: if (shift !== 0) { markProgrammaticScroll(); s.scrollTop += shift; }': { role: 'marked', why: 'a located row held in view while the list settles' },
-  'web/src/components/tasks/useRowsStillUnderBar.ts: for (const [box, top] of s.boxes) if (box.isConnected) box.scrollTop = Math.max(0, top - s.taken);': { role: 'marked', why: 'the rows kept under the pointer as the selection bar leaves' },
-  'web/src/components/tasks/useRowsStillUnderBar.ts: for (const [box, top] of s.boxes) { box.scrollTop = top + d; s.boxes.set(box, box.scrollTop); }': { role: 'marked', why: 'the rows kept under the pointer as the selection bar comes' },
+  'web/src/components/tasks/locate-hold-in-view.ts: if (shift !== 0) { markProgrammaticScroll(s); s.scrollTop += shift; }': { role: 'marked', why: 'a located row held in view while the list settles' },
+  'web/src/components/tasks/useRowsStillUnderBar.ts: for (const [box, top] of s.boxes) if (box.isConnected) { markProgrammaticScroll(box); box.scrollTop = Math.max(0, top - s.taken); }': { role: 'marked', why: 'the rows kept under the pointer as the selection bar leaves' },
+  'web/src/components/tasks/useRowsStillUnderBar.ts: for (const [box, top] of s.boxes) { markProgrammaticScroll(box); box.scrollTop = top + d; s.boxes.set(box, box.scrollTop); }': { role: 'marked', why: 'the rows kept under the pointer as the selection bar comes' },
   'web/src/components/tasks/useTableWindow.ts: if (shift) el.scrollTop += shift;': { role: 'own box', why: 'the Tasks page table\'s window, which no keeper holds' },
   'web/src/components/common/ContextMenu.tsx: if (top < box.scrollTop) box.scrollTop = top;': { role: 'own box', why: 'a context menu\'s own list brings its focused item into view' },
   'web/src/components/common/ContextMenu.tsx: else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;': { role: 'own box', why: 'a context menu\'s own list brings its focused item into view' },
-  'web/src/hooks/usePhoneRestore.ts: if (box) { markProgrammaticScroll(); box.scrollTop = homeScrollTop; }': { role: 'marked', why: 'the phone\'s home list put back where it was after a reload' },
+  'web/src/hooks/usePhoneRestore.ts: if (box) { markProgrammaticScroll(box); box.scrollTop = homeScrollTop; }': { role: 'marked', why: 'the phone\'s home list put back where it was after a reload' },
   'web/src/pages/MainPage.tsx: target.scrollTop = saved;': { role: 'marked', why: 'the home list\'s scroll put back once after its first load' },
   'web/src/pages/MainPage.tsx: if (!isPhoneLayout() && target) jumpTo(target, { block: \'nearest\' });': { role: 'told', why: 'his close of a chat: the row that opened it brought into view' },
   'web/src/components/layout/PhoneTopBar.tsx: if (box) { if (box.scrollTop > 0) tellKeeperOf(box); box.scrollTo({ top: 0, behavior: \'smooth\' }); }': { role: 'told', why: 'his tap on the phone\'s title: the page\'s box (on Home, the home list) to its top' },
@@ -74,6 +74,19 @@ const WRITES: Record<string, { role: Role; why: string; n?: number; within?: num
   'web/src/hooks/useResizableHeight.ts: if (lock.el.scrollTop !== lock.top) lock.el.scrollTop = lock.top;': { role: 'kept still', why: 'a tier resized in the home list: its box pinned at the offset it had at the grab' },
   'web/src/hooks/useResizableHeight.ts: if (l && l.el.scrollTop !== l.top) l.el.scrollTop = l.top;': { role: 'kept still', why: 'the same, again after the frame\'s commit' },
 }
+
+/**
+ * A mark names the box it scrolls (web/src/utils/programmatic-scroll.ts): only the keepers of that
+ * box and of the boxes around it keep in their next commit. One that names none (null) counts as a
+ * scroll of every box, and every keeper on the page then reads its scroll in its next commit, a
+ * layout of the whole page inside it (2026-12-19: counted page-wide, the home list's own correction
+ * had each pinned tier's keeper read in the next push's commit). So each is listed here, as written,
+ * with why it cannot name one box. A new one fails until it names its box or is listed.
+ */
+const NO_BOX: Record<string, string> = {
+  'web/src/components/tasks/TodoPanel.tsx: markProgrammaticScroll(null, SMOOTH_SCROLL_MS);': 'revealBelowHeadings: its mark opens the function, before the box is looked up, and its last branch is a scrollIntoView, which moves every box around the card',
+}
+const MARK_CALL = /markProgrammaticScroll\(\s*([^,)]*)/g
 
 /** Files that look up the box they scroll whose every write scrolls a box no such keeper holds. */
 const OTHER_BOXES: Record<string, string> = {
@@ -140,6 +153,20 @@ describe('a scroll of a box the scroll keeper holds is one it is told of', () =>
   it('each file listed whole looks up the box it scrolls and writes one', () => {
     const files = new Set(writes.map((w) => w.file))
     expect(Object.keys(OTHER_BOXES).filter((f) => !files.has(f)), 'listed whole but no write of it is scanned: take it off the list').toEqual([])
+  })
+
+  it('every mark in web/src names the box it scrolls, but those listed with why they cannot', () => {
+    const calls = sources('web/src').filter((f) => f !== 'web/src/utils/programmatic-scroll.ts').flatMap((file) =>
+      fs.readFileSync(path.join(ROOT, file), 'utf8').split('\n').flatMap((line) => {
+        const code = line.trim()
+        if (isComment(code)) return []
+        return [...code.matchAll(MARK_CALL)].map((m) => ({ key: `${file}: ${code}`, box: m[1]!.trim() }))
+      }))
+    expect(calls.length, 'the marks the scan finds (the keeper\'s own, the fold\'s, the home list\'s)').toBeGreaterThanOrEqual(10)
+    // No argument, null, undefined, or one that may be null (`a ?? null`): no box named.
+    const unnamed = calls.filter((c) => c.box === '' || /\b(null|undefined)\b/.test(c.box)).map((c) => c.key)
+    expect(unnamed.filter((k) => !NO_BOX[k]), 'a mark that names no box has every keeper on the page keep in its next commit: pass the box it scrolls, or list it with why it cannot').toEqual([])
+    expect(Object.keys(NO_BOX).filter((k) => !unnamed.includes(k)), 'listed, but it names its box now or is gone: take it off the list').toEqual([])
   })
 
   it('each one listed as marked or told has its notice on its line or just before', () => {

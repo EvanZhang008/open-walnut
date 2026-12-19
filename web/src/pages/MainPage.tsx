@@ -1384,7 +1384,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       if (saved > 0) requestAnimationFrame(() => {
         const target = el.classList.contains('is-stacked') ? el : el.querySelector<HTMLElement>('.todo-panel-list, .todo-pinned-list-scroll') ?? el;
         // The list's scroll keeper is told (keeper-box-scrolls-marked.test.ts).
-        markProgrammaticScroll();
+        markProgrammaticScroll(target);
         target.scrollTop = saved;
       });
     }

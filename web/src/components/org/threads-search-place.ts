@@ -99,7 +99,7 @@ export function tellIfMoved(scroller: HTMLElement, before: ListPlace): void {
 export function restorePlace(scroller: HTMLElement, place: ListPlace, shift = 0, before: ListPlace | null = null): void {
   const card = place.key ? cardOf(scroller, place.key) : null;
   const to = card ? scroller.scrollTop + card.getBoundingClientRect().top - (place.y + shift) : place.scrolled;
-  if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }
+  if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(scroller); scroller.scrollTop = to; }
   if (before) tellIfMoved(scroller, before);
 }
 

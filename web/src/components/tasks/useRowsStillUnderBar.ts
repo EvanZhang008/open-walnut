@@ -45,8 +45,7 @@ export function useRowsStillUnderBar(
     const s = state.current;
     if (!shown) {
       // The bar has left this commit (layout effects run after the DOM changed): scroll back.
-      markProgrammaticScroll();
-      for (const [box, top] of s.boxes) if (box.isConnected) box.scrollTop = Math.max(0, top - s.taken);
+      for (const [box, top] of s.boxes) if (box.isConnected) { markProgrammaticScroll(box); box.scrollTop = Math.max(0, top - s.taken); }
       s.taken = 0;
       s.boxes.clear();
       return;
@@ -65,8 +64,7 @@ export function useRowsStillUnderBar(
           box.addEventListener('scroll', follow, { passive: true });
         }
       }
-      markProgrammaticScroll();
-      for (const [box, top] of s.boxes) { box.scrollTop = top + d; s.boxes.set(box, box.scrollTop); }
+      for (const [box, top] of s.boxes) { markProgrammaticScroll(box); box.scrollTop = top + d; s.boxes.set(box, box.scrollTop); }
       s.taken = next;
     };
     apply();

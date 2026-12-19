@@ -98,6 +98,6 @@ function showInScrollers(row: HTMLElement, box: HTMLElement): void {
       { top: r.top - b.top, bottom: r.bottom - b.top },
       { height: s.clientHeight, covered, padBottom: parseFloat(cs.scrollPaddingBottom) || 0 },
     );
-    if (shift !== 0) { markProgrammaticScroll(); s.scrollTop += shift; }
+    if (shift !== 0) { markProgrammaticScroll(s); s.scrollTop += shift; }
   }
 }

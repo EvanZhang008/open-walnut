@@ -355,7 +355,7 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
     if (k.el?.isConnected) {
       const drift = k.el.getBoundingClientRect().top - k.top;
       const box = scrollerOf(k.el);
-      if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }
+      if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }
     }
     groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes.is-earlier > li')?.focus({ preventScroll: true });
   }, [earlierOpen]);

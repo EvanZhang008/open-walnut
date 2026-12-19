@@ -222,7 +222,7 @@ export function FilterBar({ controller: c }: FilterBarProps) {
   useLayoutEffect(() => {
     const delta = routeShown ? rowShift() : 0;
     const el = Math.abs(delta) >= 1 ? listScroller(c.listScrollRef.current) : null;
-    if (el && el.scrollTop > 0) { markProgrammaticScroll(); el.scrollTop += delta; }
+    if (el && el.scrollTop > 0) { markProgrammaticScroll(el); el.scrollTop += delta; }
   });
 
   // Only a pointer removal from the row itself holds the row (the pointer is on

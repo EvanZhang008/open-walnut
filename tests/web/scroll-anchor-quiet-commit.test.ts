@@ -447,10 +447,20 @@ describe('a commit that can move the row held still holds it exactly', () => {
     }
   })
 
-  it('after a scroll the page made since the last keep, its next commit keeps', async () => {
+  it('after a scroll the page made of its box since the last keep, or one that names no box, its next commit keeps; after one of another box it reads nothing', async () => {
     const l = await list({ at: 10 * ROW })
-    markProgrammaticScroll()
-    expect((await l.commit()).length).toBeGreaterThan(0)
+    markProgrammaticScroll(l.box)
+    expect((await l.commit()).length, 'a scroll of its own box').toBeGreaterThan(0)
+    expect(await l.commit(), 'kept: the commit after it').toEqual([])
+    markProgrammaticScroll(null)
+    expect((await l.commit()).length, 'a scroll that names no box (a scrollIntoView)').toBeGreaterThan(0)
+    // A box of another list of the page: nothing it scrolls moves a row here
+    // (tests/web/scroll-anchor-nested-boxes.test.ts has the boxes inside and around this one).
+    const other = document.createElement('div')
+    document.body.appendChild(other)
+    markProgrammaticScroll(other)
+    expect(await l.commit(), 'a scroll of another box').toEqual([])
+    expect(l.topOf('r10')).toBe(0)
   })
 })
 

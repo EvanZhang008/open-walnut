@@ -34,7 +34,7 @@ const WRITE = /\bscroll(?:Top|Left)\s*(?:[-+*/]?=(?!=)|\+\+|--)|(?:\+\+|--)\s*[\
 const WRITES: Record<string, string> = {
   'stay-said.tsx: useLayoutEffect(() => { if (said.current && place?.scrolled !== undefined) said.current.scrollTop = place.scrolled; }, [place]);':
     'the held reply\'s words in a box of their own (stay-said.tsx HeldField): scrolled as his textarea was at his press, so the same lines show; no list or card scroll moves',
-  'leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }':
+  'leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(b); b.scrollTop = to; }':
     'writeScroll, the close motion\'s one write: closeUp\'s (the scroll where it stood, or less by the gap when he reads below the card) and takeFraction\'s (a kept close\'s part of a pixel); every copy placed in the box moved back by it',
   'useKeepCardPlace.ts: box.scrollTop = to;':
     'the new screen\'s thread page: a sub-thread row joining above the card he uses while his press stays scrolls the box by what it pushed his card, so the card keeps its place (no close runs there)',
@@ -50,9 +50,9 @@ const WRITES: Record<string, string> = {
     'his click folding a description back: its own box to its top (not the list\'s box)',
   'OrgTaskRail.tsx: if (el && bodyRef.current) bodyRef.current.scrollTop += el.getBoundingClientRect().top - bodyRef.current.getBoundingClientRect().top;':
     'his click on a count in the task rail\'s header: its section to the top of the rail',
-  'threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }':
+  'threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(scroller); scroller.scrollTop = to; }':
     'restorePlace, the Threads view search ending (cleared or closed): each card back at its y on screen, once, marked as the page\'s own (no close is running then)',
-  'thread-card-boxes.tsx: if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(); box.scrollTop += drift; }':
+  'thread-card-boxes.tsx: if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }':
     'his press on a formal thread\'s Load earlier (threads_conversation_status): the earlier conversations open above the open ones, and the list moves by what they pushed the first open one, so it stays where he read it; the keeper told first (tellKeepers) and the write marked; no close runs then',
   'thread-card-boxes-sight.ts: ground.scrollTop = to;':
     'the boxes\' own box of the card above a chat brings its newest answer to its top, once per card, page or answer, never after his own scroll (not the list\'s box)',

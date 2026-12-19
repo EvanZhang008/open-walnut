@@ -56,6 +56,13 @@ type Reader = { at: string; most: number; exact?: boolean }
  * production build, 30 pushes in each engine): that one read every push in both. In Chromium the
  * row above grew or shrank each push and the list's scroll moved by it; in WebKit its layout was
  * skipped off screen (content-visibility) in all 30, and nothing moved.
+ * A tier's list is drawn in the home list for every push (a pinned task of the spec's own), with a
+ * keeper of its own in a child component. That keeper took the home list's correction for a scroll
+ * that could have moved its own rows (the page's scrolls were counted page-wide) and read its scroll
+ * in the next push's commit, 'scrollTop div.todo-pinned-list-scroll', in place of the one read owed
+ * (2026-12-19, CI, where another spec's pinned task had drawn that list; a server of its own drew
+ * none). A scroll the page makes now names its box (web/src/utils/programmatic-scroll.ts), and only
+ * the keepers of that box and of the boxes around it keep for it.
  */
 const PUSH_READERS: Record<Kind, Record<string, Reader>> = {
   'row drawn anew': {},
@@ -90,8 +97,8 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
   })
   test('a task:updated push forces no layout in its commit on Home', async ({ page, browserName }) => {
     const tag = `${test.info().project.name}-${Date.now()}`
-    const make = async (title: string, project: string) => {
-      const res = await page.request.post('/api/tasks', { data: { title: `${title} ${tag}`, project, source: 'local', pinned: false } })
+    const make = async (title: string, project: string, pinned = false) => {
+      const res = await page.request.post('/api/tasks', { data: { title: `${title} ${tag}`, project, source: 'local', pinned } })
       expect(res.ok()).toBe(true)
       const id = (await res.json()).task.id as string
       made.push(id)
@@ -101,6 +108,12 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
     const second = await make('Push reads next row', OPEN)
     const third = await make('Push reads third row', OPEN)
     const nowhere = await make('Push reads folded', FOLDED)
+    // A pinned task of its own (of the folded project, so the open one's rows stay the three): Home
+    // then draws a tier's list above the projects, with its own scroll keeper in a child component
+    // (TodoPanel.tsx TierNavigationGroup), whatever the server holds. Without it the page had a tier's
+    // list only where another spec had left a pinned task on the worker's server (CI), and none on a
+    // server of its own, where this guard then never saw that keeper (2026-12-19).
+    const pinned = await make('Push reads pinned row', FOLDED, true)
     // The open project in its own order by creation (its right-click "Sort tasks by"), which a write
     // leaves as it was: by last update (Home's default) a renamed row moves up 3 s later, a commit of
     // its own that would put it above the row held.
@@ -121,7 +134,7 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
       ;(window as unknown as { __socketsOpened: number[] }).__socketsOpened = opened
       window.WebSocket = new Proxy(window.WebSocket, { construct(t, a, nt) { const ws = Reflect.construct(t, a, nt) as WebSocket; opened.push(performance.now()); return ws } })
     })
-    const { homeNodes } = await openHeavyHome(page, { serverFramesOf: [shown, second, third, nowhere], framesPassed })
+    const { homeNodes } = await openHeavyHome(page, { serverFramesOf: [shown, second, third, nowhere, pinned], framesPassed })
     // The window's own work is marked as such: a posted task, a microtask after it, a timer and a frame
     // it asked for; not a timer set before it, one that timer set, nor one an earlier window's own work
     // asked for (forced-layout-count.ts).
@@ -151,8 +164,14 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
     await expect(rowOf(second)).toBeVisible({ timeout: 30_000 })
     await expect(rowOf(third)).toBeVisible({ timeout: 30_000 })
     expect(await page.locator(`[data-task-id="${nowhere}"]`).count(), 'the task of the folded project is drawn nowhere').toBe(0)
-    console.log(`PUSH-READS ${browserName} census: Home ${homeNodes} nodes`)
+    // The tier's list, drawn in the home list with the pinned row in it: its keeper is on the page
+    // for every push below.
+    const tierLists = page.locator('.home-navigation-scroll .todo-pinned-subgroup > .todo-pinned-list-scroll')
+    await expect(tierLists.locator(`[data-task-id="${pinned}"]`), 'the pinned task\'s row in a tier\'s list of the home list').toBeVisible({ timeout: 30_000 })
     await idle(page)
+    // Where the home list stands as the first three kinds begin (they are counted with it at its top).
+    const listAt = await page.evaluate(() => { const b = document.querySelector('.home-navigation-scroll') as HTMLElement; return { top: b.scrollTop, range: b.scrollHeight - b.clientHeight } })
+    console.log(`PUSH-READS ${browserName} census: Home ${homeNodes} nodes, ${await tierLists.count()} tier lists, the home list scrolled ${listAt.top} px of ${listAt.range}`)
     const over: string[] = []
     const seen = { framesAt }
     await countPushes(page, browserName, pushes, seen, {

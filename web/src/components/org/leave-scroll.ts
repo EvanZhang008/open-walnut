@@ -16,7 +16,7 @@ export const PLACED_ATTR = 'data-copy-placed';
 
 /** The box's scroll at `to`; every copy placed in it moved by what the scroll moved since `from`, so it stays where it is drawn. */
 export function writeScroll(b: HTMLElement, to: number, from = b.scrollTop): void {
-  if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }
+  if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(b); b.scrollTop = to; }
   const moved = b.scrollTop - from;
   if (Math.abs(moved) < 0.01) return;
   for (const c of Array.from(b.querySelectorAll<HTMLElement>(`[${PLACED_ATTR}]`))) {
