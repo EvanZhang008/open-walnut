@@ -32,6 +32,7 @@ import { GIT_GLANCE_SESSION, gitGlanceDemoIdPair, gitGlanceJsonl, gitGlanceRecor
 import { WHALE_ANCHOR_SESSION, WHALE_CEILING_BYTES, WHALE_GAP_SESSION, WHALE_SESSION, whaleJsonl, whaleRecord, whaleTask } from './whale-history-fixture'
 import { fixtureHome, fixtureRealHome } from './fixture-home'
 import { holdProbeUntilBooted } from './fixture-ready-gate'
+import { runDelayedTaskWriters } from './fixture-boot-writers'
 import { setUpFakeAgy } from './fake-agy-fixture'
 import { buildCompareFixture, compareFixtureTask } from './compare-fixture'
 import { writeHealthMonitorSeed } from './health-monitor-fixture'
@@ -5981,6 +5982,9 @@ if (!builtSpa && apiPort === undefined) {
   await viteServer.listen()
   await warm.warm(viteServer)
 }
+// The server's delayed startup steps that write tasks or projects, once, before any spec reads the
+// list (fixture-boot-writers.ts): their own later passes find nothing left to write.
+await runDelayedTaskWriters()
 readyGate.open()
 console.log(apiPort === undefined
   ? `Playwright test server ready on http://localhost:${testPort}`

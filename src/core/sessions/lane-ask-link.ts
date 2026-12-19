@@ -359,8 +359,20 @@ function backfillPhase(meta: ConversationMeta, current: SessionRecord | undefine
  * One scan of the session table, one index read per agent, and ONE bulk insert
  * for the new tasks, so a first pass over a hundred chats stays off the event
  * loop's critical path.
+ *
+ * One pass at a time: two passes side by side would each create the asks of the
+ * same unbound chats (the later one dropped again, after its task:created). The
+ * boot's pass and a caller's (the browser fixture runs one before it opens,
+ * tests/e2e/browser/fixture-boot-writers.ts) may meet.
  */
-export async function linkLaneAsks(opts: { now?: number } = {}): Promise<LaneAskReport> {
+export function linkLaneAsks(opts: { now?: number } = {}): Promise<LaneAskReport> {
+  const run = lanePasses.then(() => linkLaneAsksOnce(opts), () => linkLaneAsksOnce(opts));
+  lanePasses = run.catch(() => undefined);
+  return run;
+}
+let lanePasses: Promise<unknown> = Promise.resolve();
+
+async function linkLaneAsksOnce(opts: { now?: number }): Promise<LaneAskReport> {
   const report: LaneAskReport = {
     chats: 0, created: 0, adopted: 0, linkedSessions: 0, dismissed: 0, noSession: 0, main: 0,
     unanswered: 0, released: 0, removed: 0,
