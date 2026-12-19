@@ -150,11 +150,13 @@ export function scanPaths(text) {
   if (WHOLE_TREE_LIST.test(text)) return []
   const out = new Set()
   for (const m of text.matchAll(/['"`]((?:\.\.?\/)*[\w.@-][\w.@/-]*)['"`]/g)) { const p = tidy(m[1]); if (TOP_DIR.test(p)) out.add(p) }
-  for (const m of text.matchAll(GLOB_LITERAL)) { const p = tidy(m[1]); if (TOP_DIR.test(p)) out.add(p) }
   for (const m of text.matchAll(/join\(([^()]*)\)/g)) {
     const p = [...m[1].matchAll(/['"`]([\w.@/-]+)['"`]/g)].map((x) => tidy(x[1])).filter(Boolean).join('/')
     if (TOP_DIR.test(p)) out.add(p)
   }
+  // Only beside a path the test names: a test that names none reaches every change already, and a
+  // directory read from a glob never narrows that (the test may read files no literal names).
+  if (out.size) for (const m of text.matchAll(GLOB_LITERAL)) { const p = tidy(m[1]); if (TOP_DIR.test(p)) out.add(p) }
   return [...out]
 }
 // A top directory, or web/src: a scan test over one of these reaches every change under it.

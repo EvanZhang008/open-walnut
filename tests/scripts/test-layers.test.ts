@@ -200,11 +200,20 @@ describe("the local layer's scan tests: the ones the change reaches", () => {
     expect(layers.scanReach(['web/src/boot-guard-inline.ts'], layers.scanPaths(guard))).toBe('broad')
     expect(layers.scanReach(['web/src/boot-guard-inline.ts'], layers.scanPaths("read('web/src/App.tsx')"))).toBe(null)
     // Without magic, and below the top: the directory before the first wildcard.
-    expect(layers.scanPaths("globSync('src/core/sessions/*.ts')")).toContain('src/core/sessions')
+    expect(layers.scanPaths("globSync('src/core/sessions/*.ts'); read('src/core/x.ts')")).toContain('src/core/sessions')
     expect(layers.scanReach(['src/core/sessions/a.ts'], layers.scanPaths("globSync('src/core/sessions/*.ts'); read('src/core/x.ts')"))).toBe('near')
-    expect(layers.scanPaths("listed(['web/src/**/*.css'])")).toContain('web/src')
+    expect(layers.scanPaths("listed(['web/src/**/*.css']); read('web/src/styles/globals.css')")).toContain('web/src')
     // A glob that is not under a directory of the repo names none.
-    expect(layers.scanPaths("glob('node_modules/**/*.js')")).toEqual([])
+    expect(layers.scanPaths("glob('node_modules/**/*.js'); read('src/a.ts')")).toEqual(['src/a.ts'])
+  })
+
+  it('a glob never narrows a scan test that names no path: it stays broad', () => {
+    // Such a test reaches every change already. Read as its glob's directory only, a land that
+    // changed a file the test reads without naming it (a dotfile, a config at the top) skipped it.
+    const text = "for (const f of globSync('tests/e2e/browser/*.spec.ts')) check(f, readFileSync(IGNORE_FILE))"
+    expect(layers.scanPaths(text)).toEqual([])
+    expect(layers.scanReach(['.gitignore'], layers.scanPaths(text))).toBe('broad')
+    expect(layers.scanReach(['tests/e2e/browser/a.spec.ts'], layers.scanPaths(text))).toBe('broad')
   })
 
   it('every scan test of the tree that lists files by a glob reaches a new file under that glob (class guard)', () => {
