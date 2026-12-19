@@ -17,6 +17,7 @@ import { sleptBetween } from '../../lib/sleep-ledger.js'
 import { PAGE_ALIASES, pageOfPart, targetOfVisitKey, visitKeyOfTarget } from '../page-places.js'
 import { isCountedPlace, placeUseOf } from './page-uses.js'
 import { routeTargetCovers, toolsCallingRoute } from './route-target.js'
+import { NONE_REPORTED, TakenOut, countedRows, reportedFor, rowKey, withoutReported, type CountedRow, type ReadRow, type ReportedRows } from './reported.js'
 
 const HOUR_MS = 3_600_000
 export const MIN_CHECK_AFTER_MS = HOUR_MS
@@ -87,10 +88,15 @@ export interface TargetResult {
   callerSide?: { calls: number; pct: number; badArgs: number; refused: number; newCodes?: string[] }
   /** A page target: of its uses (visits), those known only by the day (page-uses.ts placeUseOf). */
   byDay?: number
+  /** A failed verdict: the hours of the failures it failed on, which no other watch's verdict counts again (reported.ts). */
+  counted?: CountedRow[]
 }
 
-/** What a judge reads besides the store: Page use's visits by the day, for hours before page rows were kept. */
-export interface JudgeInputs { visitDays?: (key: string) => Record<string, number> | undefined }
+/**
+ * What a judge reads besides the store: Page use's visits by the day, for hours before page rows were
+ * kept, and the failures other watches' verdicts already told (reported.ts), which it leaves out.
+ */
+export interface JudgeInputs { visitDays?: (key: string) => Record<string, number> | undefined; reported?: ReportedRows }
 
 // An op, or a name real use counts that is no op (a session's Walnut mount: counters.ts RECORDED_NON_OPS,
 // plain `word/word` names that need no escaping).
@@ -206,8 +212,11 @@ function asRouteUse(a: Agg): Agg {
   return { ...a, calls: Math.max(0, a.calls - never), unreachable: 0, badArgs: 0, msSum: 0, msMax: 0, slow: 0, msHist: {} }
 }
 
-/** A target's merged use over [since, until), with how many of its uses were its tools' calls. */
-function mergedWithTools(target: string, since: number, until: number): { agg: Agg; toolCalls: number } {
+/**
+ * A target's merged use over [since, until), with how many of its uses were its tools' calls. A row's
+ * own faults and codes that another watch's verdict told are left out (`reported`, into `taken`).
+ */
+function mergedWithTools(target: string, since: number, until: number, reported = NONE_REPORTED, taken = new TakenOut()): { agg: Agg; toolCalls: number; rows: ReadRow[] } {
   // A route target reads its tools' op rows too (targetCovers).
   const kind: UsageKind | undefined = target.startsWith('op:') ? 'op' : target.startsWith('route:') ? undefined : 'page'
   let out = emptyAgg()
@@ -219,13 +228,17 @@ function mergedWithTools(target: string, since: number, until: number): { agg: A
   const from = next + HOUR_MS <= until ? next : Math.floor(since / HOUR_MS) * HOUR_MS
   // Only this target's rows are read (store.ts readHours): an op target names its one row a hour.
   const only = target.startsWith('op:') ? { name: target.slice(3) } : { covers: (k: UsageKind, name: string) => targetCovers(target, k, name) }
+  const rows: ReadRow[] = []
   for (const r of readHours(from, { ...(kind ? { kind } : {}), untilHour: until, ...only })) {
+    const row = `${r.kind}:${r.name}`
+    rows.push({ row, hour: r.hour, agg: r.agg })
+    const left = withoutReported(r.agg, reported.get(rowKey(row, r.hour)), taken)
     const tool = kind === undefined && r.kind === 'op'
-    const agg = tool ? asRouteUse(r.agg) : r.agg
+    const agg = tool ? asRouteUse(left) : left
     if (tool) toolCalls += agg.calls
     out = mergeAgg(out, agg)
   }
-  return { agg: out, toolCalls }
+  return { agg: out, toolCalls, rows }
 }
 
 function mergedFor(target: string, since: number, until: number): Agg {
@@ -243,11 +256,28 @@ function judgePageTarget(target: string, since: number, until: number, inputs: J
   const host = key ? pageOfPart(key) : null
   const days = key ? inputs.visitDays?.(host ?? key) : undefined
   const place = key !== null && isCountedPlace(key, days)
-  const use = key && place ? placeUseOf(key, since, until, days) : { visits: 0, errors: 0, byDay: 0 }
-  const errors = use.errors + (place ? 0 : mergedFor(target, since, until).calls)
+  const use = key && place ? placeUseOf(key, since, until, days) : { visits: 0, errors: 0, errorHours: [], byDay: 0 }
+  // An error another watch's verdict told stays out: counted once, by the task that heard it first.
+  const reported = inputs.reported ?? NONE_REPORTED
+  const taken = new TakenOut()
+  let errors = 0
+  const counted: CountedRow[] = []
+  for (const h of use.errorHours) {
+    const row = `place:${h.key}`
+    errors += h.n - taken.take(reported.get(rowKey(row, h.hour)), h.n)
+    counted.push({ row, hour: h.hour, n: h.n })
+  }
+  if (!place) {
+    // An older target's errors are the page error kinds its words name, by their rows.
+    const { agg, rows } = mergedWithTools(target, since, until, reported, taken)
+    errors += ownFaults(agg)
+    for (const r of rows) if (ownFaults(r.agg) > 0) counted.push({ row: r.row, hour: r.hour, n: ownFaults(r.agg) })
+  }
   const notes: string[] = []
   if (errors > 0) notes.push(`${errors} page error${errors === 1 ? '' : 's'}`)
   const ok = notes.length === 0
+  const takenNote = taken.note('page error')
+  if (takenNote) notes.push(takenNote)
   // Its requests that went wrong on the way are named, never counted.
   const theirs = place ? 0 : pageRequestsOf(target.slice(5), since, until)
   if (theirs > 0) notes.push(`${theirs} request${theirs === 1 ? '' : 's'} that went wrong on the way (never reached the server, never sent, or timed out on its route or server; not counted)`)
@@ -257,14 +287,15 @@ function judgePageTarget(target: string, since: number, until: number, inputs: J
     if (Object.prototype.hasOwnProperty.call(PAGE_ALIASES, target.slice(5)) && key && targetOfVisitKey(key) !== target) notes.push(`counted as ${targetOfVisitKey(key)}`)
     if (use.byDay > 0) notes.push(`${use.byDay} of its visits counted by the day${host ? ` as its page's, ${host}'s` : ''} (whole days, the day it was set included: before visits were kept by the hour)`)
   }
-  return { target, uses: use.visits, ok, notes, ...(use.byDay ? { byDay: use.byDay } : {}) }
+  return { target, uses: use.visits, ok, notes, ...(use.byDay ? { byDay: use.byDay } : {}), ...(!ok && counted.length ? { counted } : {}) }
 }
 
 /** Judges one target over [since, until): its uses and each check. */
 export function judgeTarget(target: string, checks: WatchChecks, since: number, until: number, inputs: JudgeInputs = {}): TargetResult {
   if (target.startsWith('page:')) return judgePageTarget(target, since, until, inputs)
   const c = { ...DEFAULT_CHECKS, ...checks }
-  const { agg, toolCalls } = mergedWithTools(target, since, until)
+  const taken = new TakenOut()
+  const { agg, toolCalls, rows } = mergedWithTools(target, since, until, inputs.reported, taken)
   const notes: string[] = []
   let held = 0
   // Only Walnut's own faults make the failure rate; the caller's side is reported apart (agg.ts).
@@ -290,7 +321,8 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     // Requests that waited on purpose (a long poll, a stream) are uses with no time (record.ts recordHttp).
     held = Math.max(0, agg.calls - toolCalls - timed)
   }
-  if (agg.calls > 0 && failPct > c.max_fail_pct) notes.push(`failures ${failPct}% over ${c.max_fail_pct}%`)
+  const faultsFailed = agg.calls > 0 && failPct > c.max_fail_pct
+  if (faultsFailed) notes.push(`failures ${failPct}% over ${c.max_fail_pct}%`)
   if (c.no_new_codes) {
     const before = mergedFor(target, since - 7 * 24 * HOUR_MS, since)
     // A code new since the week before, of any class then. Only a new fault of Walnut's fails the
@@ -302,6 +334,11 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     if (callerFresh.length && out.callerSide) out.callerSide.newCodes = callerFresh.slice(0, 10)
   }
   out.ok = notes.length === 0
+  // What it failed on is kept by the hour, so no other watch's verdict counts the same failures again.
+  const counted = countedRows(rows, faultsFailed, out.newCodes ?? [])
+  if (counted.length) out.counted = counted
+  const takenNote = taken.note('failure')
+  if (takenNote) notes.push(takenNote)
   if (held > 0) notes.push(`${held} of its requests waited on purpose (a long poll or a stream): their time is not judged`)
   // Whose calls a route's uses hold besides its own requests: the tools that call it, when they did.
   if (target.startsWith('route:') && toolCalls > 0) {
@@ -419,7 +456,12 @@ export async function quietTargets(targets: string[], checks: WatchChecks, span:
 /** The verdict on a watch at its check time. */
 export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {}): WatchVerdict {
   const until = Math.min(now, w.checkAt)
-  const results = w.targets.map((t) => judgeTarget(t, w.checks, w.createdAt, until, inputs))
+  // What other watches' verdicts already told is theirs (reported.ts). One judged before verdicts kept
+  // their hours is judged again over its own window, as it was then (no claims of others taken out).
+  const again = (o: Watch, t: string) => judgeTarget(t, o.checks, o.createdAt, Math.min(o.checkedAt ?? o.checkAt, o.checkAt), { ...inputs, reported: NONE_REPORTED }).counted ?? []
+  const sameTarget = (t: string) => (t.startsWith('page:') ? visitKeyOfTarget(t) ?? t : t)
+  const reported = inputs.reported ?? reportedFor(w, until, listWatches({ states: ['failed'], limit: 1_000 }), again, sameTarget)
+  const results = w.targets.map((t) => judgeTarget(t, w.checks, w.createdAt, until, { ...inputs, reported }))
   const failed = results.filter((r) => !r.ok)
   const short = results.filter((r) => r.uses < leastUses(w.checks, r.target))
   const line = (r: TargetResult) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'}${r.notes.length ? `, ${r.notes.join('; ')}` : ''}${callerLine(r)}`

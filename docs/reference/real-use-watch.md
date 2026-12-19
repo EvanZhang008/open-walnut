@@ -88,7 +88,12 @@ route timing out, which was also a slow read).
 A task that ships (a land, deploy, push to main or publish its session ran, or `usage_watch`
 `ship`) names what real use should show: `usage_watch {"action":"set","targets":[...],"checks":{...}}`.
 At its check time each target is judged (Passed, Failed, Too little use, Unknown) and the verdict
-goes to the task, or to its lead when it is complete. A route target counts the calls of the tools
+goes to the task, or to its lead when it is complete. A failure is told once: a failed verdict that
+reached a task keeps the hours of what it failed on (a place's page errors, an op's or route's own
+faults when their rate failed it, its new codes), and another watch's verdict over the same hours
+leaves those out and names the watch that had them; more of them in that hour, or any other hour,
+still count (`usage-watch/reported.ts`; 2026-12-18: one page error failed three `page:home`
+watches and reopened three finished tasks, rq-cd32c20a3471). A route target counts the calls of the tools
 whose op binds it (an op with a handler of its own names none, since it may call other routes), a
 tool's own request being kept under its op (`usage-watch/route-target.ts` `toolRoutesOf`): their
 count, faults and codes, never their time (its p95 is judged on the route's timed requests alone),

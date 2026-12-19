@@ -89,6 +89,8 @@ function daysOf(from: number, to: number): string[] {
 export interface PlaceUse {
   visits: number
   errors: number
+  /** Where `errors` were kept: the place's key (a Settings pane's own under page:settings) and hour, each with errors. */
+  errorHours: Array<{ key: string; hour: number; n: number }>
   /** Of `visits`, those known only by the day (before page rows were kept by the hour). */
   byDay: number
 }
@@ -101,13 +103,14 @@ export interface PlaceUse {
 export function placeUseOf(key: string, since: number, until: number, days?: Record<string, number>): PlaceUse {
   const next = Math.ceil(since / HOUR_MS) * HOUR_MS
   const from = next + HOUR_MS <= until ? next : Math.floor(since / HOUR_MS) * HOUR_MS
-  const out: PlaceUse = { visits: 0, errors: 0, byDay: 0 }
+  const out: PlaceUse = { visits: 0, errors: 0, errorHours: [], byDay: 0 }
   // Every Settings pane at once (page:settings) sums the panes' rows.
   const rows = key === ALL_SETTINGS ? readPageUses(from).filter((r) => r.key.startsWith(ALL_SETTINGS)) : readPageUses(from, key)
   for (const r of rows) {
     if (r.hour >= until) continue
     out.visits += r.visits
     out.errors += r.errors
+    if (r.errors > 0) out.errorHours.push({ key: r.key, hour: r.hour, n: r.errors })
   }
   if (days) {
     const first = firstPageUseHour()
