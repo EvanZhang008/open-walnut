@@ -42,6 +42,7 @@ import { ASK_WALNUT_PROJECT, GENERAL_AGENT_ID } from './ask-agent.js';
 import type { SessionProfile, SessionEffort, SessionRecord } from '../types.js';
 import { SEARCH_ASK_TAG } from '../task-junk.js';
 import { isArchivedAt } from '../../providers/transcript-archive.js';
+import { folderRecord } from './folder-record.js';
 
 /** The session's transcript is in that cwd's project dir, plain or archived (a resume restores it). Off the event loop. */
 async function transcriptThere(sessionId: string, cwd: string): Promise<boolean> {
@@ -311,9 +312,9 @@ async function createAskTask(title: string, query: string): Promise<{ taskId: st
       title,
       project: ASK_WALNUT_PROJECT,
       source: 'local',
-      // WALNUT_HOME, like every other ask (the route pins the same for a normal
+      // WALNUT_HOME on this machine, like every other ask (the route pins the same for a normal
       // Ask Walnut launch).
-      cwd: WALNUT_HOME,
+      ...folderRecord(WALNUT_HOME, '__local__'),
       pinned: true,
       focus_tier: 'focus',
       // The per-task Personal-AI marker every ask carries (drawer list, amber

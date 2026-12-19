@@ -234,7 +234,7 @@ export async function resumeEarlier(
       engine_fallback: null,
       // Its folder, and the isolated workspace it leaves (engine-switch-place.ts).
       // Judged by where the resumed session runs (a bare start in its chain skips planResume's folder check).
-      ...takeoverPlace(cur, { move: state.move, to: { ...state.to, ...(state.to.cwd && prev.cwd ? { cwd: prev.cwd } : {}) } }, old.host, normalizeHost(prev.host)),
+      ...takeoverPlace(cur, state, old.host, normalizeHost(prev.host), prev.cwd),
       engine_switch: {
         ...state, state: 'done', resumed: true, message: undefined, display_text: undefined, held_rows: undefined,
         resume_session_id: undefined, resume_message: undefined,

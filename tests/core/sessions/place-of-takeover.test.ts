@@ -2,6 +2,8 @@
  * Where a task runs once a switch handed it to another session (engine-switch-place.ts).
  * 2026-12-19, a release rehearsal: a transfer in the same task from folder-b to folder-c ran the
  * new session in folder-c, but task.cwd still named folder-b, so a later fresh start went back.
+ * The same day a move to another host kept task.cwd on the old host's folder; the task now records
+ * the host with its folder (Task.cwd_host), so a move writes both.
  *
  * The class guard: every write that marks an engine switch done (a new session, the task's
  * earlier session resumed, the boot watch finishing a run a restart cut short) takes its
@@ -17,22 +19,34 @@ const to = (cwd?: string): EngineSwitchState['to'] => ({ engine: 'claude', ...(c
 const ws = { provider: 'git-worktree', host: '__local__', state: 'ready', root: '/wt/marina-ws', cwd: '/wt/marina-ws', repos: [] } as unknown as NonNullable<Task['workspace']>;
 
 describe('takeoverPlace', () => {
-  it('another folder on the same host: the task records it, and its folder is no longer missing', () => {
-    expect(takeoverPlace({}, { to: to('/work/folder-c') }, '__local__', '__local__')).toEqual({ cwd: '/work/folder-c', cwd_missing: null });
+  it('another folder on the same host: the task records it with its host, and its folder is no longer missing', () => {
+    expect(takeoverPlace({}, { to: to('/work/folder-c') }, '__local__', '__local__')).toEqual({ cwd: '/work/folder-c', cwd_host: '__local__', cwd_missing: null });
+    expect(takeoverPlace({}, { to: to('/srv/folder-c') }, 'cloud', 'cloud')).toEqual({ cwd: '/srv/folder-c', cwd_host: 'cloud', cwd_missing: null });
   });
 
-  it('a move leaves task.cwd alone: it names no host, and starts that name none read it here', () => {
+  it('a move records the folder the new session runs in, on the host it moved to', () => {
+    expect(takeoverPlace({}, { move: true, to: to() }, '__local__', 'cloud', '/srv/tasks/t1/marina')).toEqual({ cwd: '/srv/tasks/t1/marina', cwd_host: 'cloud', cwd_missing: null });
+    // The folder the move asked for, when the session's own is not known.
+    expect(takeoverPlace({}, { move: true, to: to('/srv/marina') }, '__local__', 'cloud')).toEqual({ cwd: '/srv/marina', cwd_host: 'cloud', cwd_missing: null });
+    // A move back to this machine names it.
+    expect(takeoverPlace({}, { move: true, to: to() }, 'cloud', '__local__', '/Users/me/marina')).toMatchObject({ cwd: '/Users/me/marina', cwd_host: '__local__' });
+    // Neither known: nothing to record.
     expect(takeoverPlace({}, { move: true, to: to() }, '__local__', 'cloud')).toEqual({});
-    expect(takeoverPlace({}, { move: true, to: to('/srv/marina') }, '__local__', 'cloud')).toEqual({});
   });
 
-  it('an engine switch in the same place writes nothing', () => {
+  it('a resume of an earlier session records the folder that session runs in', () => {
+    expect(takeoverPlace({}, { to: to('/work/folder-c') }, '__local__', '__local__', '/work/folder-c/pkg')).toMatchObject({ cwd: '/work/folder-c/pkg', cwd_host: '__local__' });
+  });
+
+  it('an engine switch in the same place writes nothing, whatever folder its new session reports', () => {
     expect(takeoverPlace({}, { to: to() }, '__local__', '__local__')).toEqual({});
+    expect(takeoverPlace({}, { to: to() }, '__local__', '__local__', '/work/folder-b')).toEqual({});
   });
 
   it('a move off the task\'s workspace leaves it (kept as a record), with no start or resume owed there', () => {
     const cur = { workspace: { ...ws, pending_start: { at: 'x' }, remade: { at: 'y', resume: true } } as never };
-    const patch = takeoverPlace(cur, { move: true, to: to() }, '__local__', 'cloud');
+    const patch = takeoverPlace(cur, { move: true, to: to() }, '__local__', 'cloud', '/srv/tasks/t1/marina-ws');
+    expect(patch).toMatchObject({ cwd: '/srv/tasks/t1/marina-ws', cwd_host: 'cloud' });
     expect(patch.workspace).toMatchObject({ root: '/wt/marina-ws', state: 'ready', left: { to_host: 'cloud' }, remade: { resume: false } });
     expect((patch.workspace as { pending_start?: unknown }).pending_start).toBeUndefined();
   });
@@ -46,6 +60,11 @@ describe('takeoverPlace', () => {
 
   it('a folder inside the workspace the task keeps leaves task.cwd as it was (it outlives the worktree)', () => {
     expect(takeoverPlace({ workspace: ws }, { to: to('/wt/marina-ws/pkg') }, '__local__', '__local__')).toEqual({});
+  });
+
+  it('the same path on another host than the kept workspace\'s is no folder of it', () => {
+    const cloudWs = { ...ws, host: 'cloud' } as typeof ws;
+    expect(takeoverPlace({ workspace: cloudWs }, { to: to('/wt/marina-ws/pkg') }, '__local__', '__local__')).toMatchObject({ cwd: '/wt/marina-ws/pkg', cwd_host: '__local__' });
   });
 
   it('the console starts a new session in a workspace only while the task has not left it', async () => {

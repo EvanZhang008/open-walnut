@@ -21,7 +21,7 @@ vi.mock('../../../src/core/fork-title.js', () => ({ summarizeGroupLabel: vi.fn(a
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  decidePlacement, resolveCallerPlacement, createTimeCwd, inheritedLaunchPair,
+  decidePlacement, resolveCallerPlacement, createTimeCwd, createTimeFolder, inheritedLaunchPair,
   joinOrCreateSiblingFolder, inheritedTier, isAskPlacement, projectElsewhereRefusal, type CallerPlacement,
 } from '../../../src/core/sessions/caller-placement.js'
 import {
@@ -336,6 +336,20 @@ describe('against the real store', () => {
     expect(await createTimeCwd({ launch_cwd: '/explicit' }, caller, decision)).toBe('/explicit')
     await setProjectMetadata('lighthouse', { default_host: 'devbox' })
     expect(await createTimeCwd({ launch_host: 'devbox', launch_cwd: '/home/me/x' }, caller, decision)).toBe('/home/me/x')
+  })
+
+  it('records the folder with its host only when the create knows the host (Task.cwd_host)', async () => {
+    const { sid } = await seedCaller({ project: 'willow' })
+    const caller = await resolveCallerPlacement(sid)
+    const decision = decidePlacement({}, caller)
+    // The caller's own folder, on its own host.
+    expect(await createTimeFolder({}, caller, decision)).toEqual({ cwd: '/repo/marina', cwd_host: '__local__' })
+    // A host named with it.
+    expect(await createTimeFolder({ launch_host: '__local__', launch_cwd: '/explicit' }, caller, decision)).toEqual({ cwd: '/explicit', cwd_host: '__local__' })
+    // A folder named alone: its host is not known.
+    expect(await createTimeFolder({ launch_cwd: '/explicit' }, caller, decision)).toEqual({ cwd: '/explicit', cwd_host: null })
+    await setProjectMetadata('willow', { default_host: 'devbox' })
+    expect(await createTimeFolder({ launch_host: 'devbox', launch_cwd: '/home/me/x' }, caller, decision)).toEqual({ cwd: '/home/me/x', cwd_host: 'devbox' })
   })
 
   it('never records a cwd that is just the default the task would get anyway', async () => {

@@ -10,6 +10,7 @@ import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import type { RoutineLaunch, RoutineStart, SessionRecord, Task } from '../types.js';
 import { cliHostOf } from '../sessions/session-row-owner.js';
+import { folderRecord } from '../sessions/folder-record.js';
 
 export interface RunStartDeps {
   now(): number;
@@ -161,7 +162,8 @@ export function defaultRunStartDeps(): RunStartDeps {
         const claimed = await updateTaskRaw(opts.existingTaskId!, (cur) => {
           if (cur.phase === 'COMPLETE' || cur.start_queue?.at !== opts.queuedAt) return null;
           claimedRecord = cur.routine_start ? { ...cur.routine_start, launch, attempt_at: new Date().toISOString() } : undefined;
-          return { start_queue: null, cwd: launch.cwd, ...(claimedRecord ? { routine_start: claimedRecord } : {}) };
+          // The run's folder on the host admission placed it on (Task.cwd_host).
+          return { start_queue: null, ...folderRecord(launch.cwd, launch.host), ...(claimedRecord ? { routine_start: claimedRecord } : {}) };
         }, { source: 'start-queue', emitEvent: true, push: false }).catch((error) => { slot(); throw error; });
         if (!claimed.changed) {
           slot();

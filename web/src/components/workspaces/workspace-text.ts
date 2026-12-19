@@ -22,6 +22,24 @@ export function isWorkspaceStartPlace(ws: TaskWorkspace | undefined): boolean {
   return isWorkspaceUsable(ws) && !ws!.left;
 }
 
+/**
+ * Where the console starts a new session of a task that names no other place (its ▶, a draft bound
+ * to it): its workspace, on that workspace's host, while it can start in it; else its recorded
+ * folder, on the host the folder was recorded with (Task.cwd_host). `host` null: this computer, or
+ * a folder recorded with no host (an older row), which the server reads here as it always did.
+ * `cwd` undefined: the task records no folder.
+ */
+export function taskStartPlace(task: { cwd?: string; cwd_host?: string; workspace?: TaskWorkspace }): { cwd?: string; host: string | null } {
+  const ws = workspaceOf(task);
+  if (isWorkspaceStartPlace(ws)) return { cwd: ws!.cwd, host: remoteHost(ws!.host) };
+  if (!task.cwd) return { host: null };
+  return { cwd: task.cwd, host: remoteHost(task.cwd_host) };
+}
+
+function remoteHost(host: string | undefined): string | null {
+  return host && host !== '__local__' && host !== 'local' ? host : null;
+}
+
 export function hostName(host: string | undefined): string {
   // The server's own machine: a Mac for most, a Linux box for others.
   return !host || host === '__local__' ? 'this computer' : host;

@@ -223,7 +223,7 @@ async function resumeSwitches(): Promise<number> {
           // The task is on the engine its user picked now: a fallback start's note is done.
           engine_fallback: null,
           // Its folder, and the isolated workspace it leaves, as the cut run would have written them (engine-switch-place.ts).
-          ...takeoverPlace(cur, sw, replaced?.host ?? sw.from_host, normalizeHost(holder?.host ?? sw.to.host)),
+          ...takeoverPlace(cur, sw, replaced?.host ?? sw.from_host, normalizeHost(holder?.host ?? sw.to.host), holder?.cwd),
           engine_switch: {
             ...sw, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, error: undefined, interrupted: undefined,
             resume_session_id: undefined, resume_message: undefined, session_id: to, ...(sw.resume_session_id === to ? { resumed: true } : {}),

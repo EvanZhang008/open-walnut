@@ -76,6 +76,7 @@ import { phaseDerivedFields, readMarkerForPhase } from '../phase.js';
 import type { DirectoryUse } from '../frequent-dirs.js';
 import { placeNewImportProject, projectRegistered } from './import-project-vp.js';
 import { needCapability } from '../../providers/daemon-capability-need.js';
+import { folderRecord } from './folder-record.js';
 
 /** Daemon capability gating the scan RPC. */
 const SCAN_CAPABILITY = 'external-scan-v1';
@@ -1220,7 +1221,8 @@ async function importCandidate(
     priority: 'none',
     // A plugin's claimed run is its program's work, not a person's (PROGRAM_RUN_TAG).
     tags: opts.onRequest ? [] : isClaimedImport(host, candidate.sessionId) ? [HOLDER_TAG, PROGRAM_RUN_TAG] : [HOLDER_TAG],
-    ...(candidate.cwd ? { cwd: candidate.cwd } : {}),
+    // The folder on the host the session ran on (Task.cwd_host).
+    ...(candidate.cwd ? folderRecord(candidate.cwd, host) : {}),
     ...(groupId ? { group_id: groupId } : {}),
     description: opts.onRequest
       ? `Imported on request — session started outside Walnut (${candidate.origin}).`

@@ -45,6 +45,8 @@ import { frameAsWalnut } from './send-frame.js'
 import { execHostOf, readHostOf } from './session-row-owner.js'
 import { nestedToldOf } from './told-copies.js'
 import { goesOnFolder, stopFenceOf, type FolderWaitPick } from './folder-wait.js'
+import { folderRecord } from './folder-record.js'
+import { normalizeHost } from '../transfer/planner.js'
 export { FOLDER_GONE_RE, isFolderGoneReason } from './folder-gone-words.js'
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -201,7 +203,9 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
     if (record.taskId) {
       const { getTask, updateTask } = await import('../task-manager.js')
       const task = await getTask(record.taskId).catch(() => null)
-      if (task && task.cwd === cwd && !task.cwd_missing) {
+      // The task's folder, on this session's host (a folder of the same path recorded on another
+      // host is not the one that is gone).
+      if (task && task.cwd === cwd && !task.cwd_missing && (!task.cwd_host || task.cwd_host === normalizeHost(host))) {
         await updateTask(task.id, { cwd_missing: true }, { source: 'folder-gone' }).catch(() => {})
       }
     }
@@ -352,7 +356,7 @@ async function continueNow(sessionId: string, opts: ContinueOpts): Promise<Conti
     if (moved === 'unknown') throw new SessionControlError(`Could not look for this conversation's history on ${record.host ?? 'this machine'}; try again, or move the task to another host (task_move)`, 503, { code: 'host_unreachable' })
     // Walnut's own move never starts a new conversation by itself: that is the person's press.
     if (moved === 'missing' && (by.startsWith('walnut:') || opts.noFresh)) throw new SessionControlError(`This conversation's history is not on ${record.host ?? 'this machine'}; continue it in a new folder from its panel`, 409, { code: 'history_missing' })
-    if (moved === 'missing') return startFresh(record, from, to, by, pick)
+    if (moved === 'missing') return startFresh(record, from, to, by, pick, raw.host)
   }
 
   const at = new Date().toISOString()
@@ -374,7 +378,8 @@ async function continueNow(sessionId: string, opts: ContinueOpts): Promise<Conti
     const { sessionRunner } = await import('../../providers/claude-code-session.js')
     sessionRunner.adoptNewCwd(sessionId, to)
   } catch { /* no runner in this process (a replica, a test): the record decides the next spawn */ }
-  await moveTaskCwd(record.taskId, from, to)
+  // The host as the stored row names it (ownRowHere's copy drops it for this host's own rows).
+  await moveTaskCwd(record.taskId, from, to, raw.host)
 
   const sent = await sendWaiting(sessionId, record.taskId, folderMovedNotice({ from, to }, opts.why ?? 'kept'), undefined, pick)
   // Nothing waited after all (it went meanwhile): the next message carries the notice.
@@ -490,8 +495,8 @@ async function localFiles() {
  * continueOnJudgingHost): the task, which is this leader's, follows, and what this leader parked
  * itself on the gone folder goes out, the notice first.
  */
-export async function afterMoveOnHost(sessionId: string, taskId: string, from: string, to: string, why: 'task-dir' | undefined, pick: FolderWaitPick, told: boolean): Promise<number> {
-  await moveTaskCwd(taskId, from, to)
+export async function afterMoveOnHost(sessionId: string, taskId: string, from: string, to: string, why: 'task-dir' | undefined, pick: FolderWaitPick, told: boolean, host: string | null | undefined): Promise<number> {
+  await moveTaskCwd(taskId, from, to, host)
   // The host's own rows carried the notice already (told): this leader's go without a second one.
   const sent = await sendWaitingHere(sessionId, taskId, told ? null : folderMovedNotice({ from, to }, why ?? 'kept'), undefined, pick)
   // This leader's row carried it: told here, so its next message does not carry it again.
@@ -509,11 +514,12 @@ async function markFolderMoveTold(sessionId: string, to: string): Promise<void> 
     (current) => current.folderMoved?.at === moved.at, { preserveLastActiveAt: true })).catch(() => null)
 }
 
-async function moveTaskCwd(taskId: string, from: string, to: string): Promise<void> {
+/** The task follows its session from `from` to `to`, both on `host` (the session's, as its row names it). */
+async function moveTaskCwd(taskId: string, from: string, to: string, host: string | null | undefined): Promise<void> {
   try {
     const { getTask, updateTask } = await import('../task-manager.js')
     const task = await getTask(taskId)
-    if (task.cwd === from) await updateTask(taskId, { cwd: to }, { source: 'folder-gone' })
+    if (task.cwd === from) await updateTask(taskId, folderRecord(to, host), { source: 'folder-gone' })
   } catch { /* the task's own folder is unchanged */ }
 }
 
@@ -602,7 +608,7 @@ async function sendWaitingHere(sessionId: string, taskId: string, notice: string
 }
 
 /** History gone too: a new conversation for the task in the new folder, carrying what waited. */
-async function startFresh(record: SessionRecord, from: string, to: string, by: string, pick: FolderWaitPick): Promise<ContinueResult> {
+async function startFresh(record: SessionRecord, from: string, to: string, by: string, pick: FolderWaitPick, rowHost: string | null | undefined): Promise<ContinueResult> {
   const sid = record.claudeSessionId
   const { getTask, clearSession, clearSessionSlot } = await import('../task-manager.js')
   const task = await getTask(record.taskId!).catch(() => null)
@@ -647,7 +653,7 @@ async function startFresh(record: SessionRecord, from: string, to: string, by: s
   }
   const at = new Date().toISOString()
   await updateSessionRecord(sid, { cwdGone: undefined, folderMoved: { from, to, at, by, told: true } } as Partial<SessionRecord>).catch(() => {})
-  await moveTaskCwd(task.id, from, to)
+  await moveTaskCwd(task.id, from, to, rowHost)
   // The messages rode the new conversation's first message; the old rows are done.
   for (const m of rows) {
     await deleteMessage(sid, m.id, { exit: { step: 'written', via: 'start', why: `its words rode the first line of the new conversation ${newId}` } }).catch(() => false)

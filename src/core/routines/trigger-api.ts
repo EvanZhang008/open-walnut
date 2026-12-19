@@ -326,6 +326,8 @@ async function resolveTarget(session: string, callerSid?: string): Promise<{
   own: boolean;
   host?: string;
   cwd?: string;
+  /** The host of `cwd` alone: it applies only when the check runs in that folder. */
+  cwdHost?: string;
 }> {
   if (session !== 'this') {
     const { getTask } = await import('../task-manager.js');
@@ -338,7 +340,8 @@ async function resolveTarget(session: string, callerSid?: string): Promise<{
       const { getSessionByClaudeId } = await import('../session-tracker.js');
       own = (await getSessionByClaudeId(callerSid).catch(() => null))?.taskId === task.id;
     }
-    return { target: task.id, own, ...(task.cwd ? { cwd: task.cwd } : {}) };
+    // The task's folder, with the host it was recorded on (Task.cwd_host): a check run in it runs there.
+    return { target: task.id, own, ...(task.cwd ? { cwd: task.cwd, ...(task.cwd_host && task.cwd_host !== '__local__' ? { cwdHost: task.cwd_host } : {}) } : {}) };
   }
   if (!callerSid) {
     throw new SessionControlError('no calling session; pass session: <taskId>', 400);
@@ -524,10 +527,11 @@ export async function createTriggerRoutine(body: unknown, callerSid?: string, or
   // createRoutine asks check-host-policy with `origin` before any daemon lookup.
   // A template check calls this server, so it runs on this machine's daemon,
   // never in the caller's directory on another host.
-  const host = fromTemplate ? LOCAL_HOST : triggerHost(str(b.host) || resolved.host);
   // A template's command runs with no directory (exemptTemplateRun), so it never
   // takes the caller's; one given explicitly still counts against it.
   const cwd = fromTemplate ? '' : str(b.cwd) || (parseTemplateRun(run) ? '' : resolved.cwd) || '';
+  // The target task's folder brings its host only when the check runs in it.
+  const host = fromTemplate ? LOCAL_HOST : triggerHost(str(b.host) || resolved.host || (cwd && cwd === resolved.cwd ? resolved.cwdHost : undefined));
   // A name an old host cut from the prompt (its replay) is relabelled too.
   // A template's label is its own, never a cut of the prompt.
   const name = !str(b.name) && fromTemplate?.label

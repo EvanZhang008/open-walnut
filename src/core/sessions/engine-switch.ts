@@ -340,6 +340,11 @@ async function noteRefusedAfterWait(req: EngineSwitchRequest, err: unknown): Pro
   } catch { /* the refusal still reaches the caller */ }
 }
 
+/** The task's recorded folder when it is (or may be) on this machine: the local menu read takes no other host's path. */
+function cwdHere(task: Pick<Task, 'cwd' | 'cwd_host'>): string | undefined {
+  return task.cwd && (!task.cwd_host || normalizeHost(task.cwd_host) === LOCAL_HOST) ? task.cwd : undefined;
+}
+
 /** A model the target engine's menu does not offer is refused at the switch, not at the first message. */
 async function refuseUnofferedModel(engine: SessionEngine, model: string | undefined, host: string, cwd: string | undefined): Promise<void> {
   // Only a local ACP engine's menu is read here; nothing else waits on the check.
@@ -367,7 +372,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   const old = await taskConversation(task.id);
   const switchId = `es-${randomUUID()}`;
   if (!old) {
-    await refuseUnofferedModel(engine, req.model, normalizeHost(req.host), task.cwd ?? undefined);
+    await refuseUnofferedModel(engine, req.model, normalizeHost(req.host), cwdHere(task));
     // The task's rows that never held a conversation (a start that failed) are replaced by this
     // switch, marked as any switch marks the session it leaves: they keep their task link, so a
     // panel still open on one follows the task to the new session. Detached instead, the panel
@@ -465,7 +470,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   if (blocker) {
     throw new EngineSwitchError(move ? `${blocker}.` : `${blocker}. A switch keeps the task on its host; to move the work, use task_move.`, 409, 'engine_not_on_host');
   }
-  await refuseUnofferedModel(engine, req.model, host, old.cwd ?? task.cwd ?? undefined);
+  await refuseUnofferedModel(engine, req.model, host, old.cwd ?? cwdHere(task));
   const waiting = task.engine_switch?.state === 'pending' ? task.engine_switch : undefined;
   const busy = lost ? false : await sessionBusy(old, { queue: !req.queueRides });
   const now = !move && req.callerSid !== old.claudeSessionId && (req.when ?? (req.callerSid ? 'turn_end' : 'now')) === 'now';
@@ -959,11 +964,13 @@ async function handOver(
     const done = await finishEngineRecords(prepared.records, normalizeHost(old.host), `xf-${state.id.replace(/^es-/, '')}`);
     if (done) prepared.moved = [...(prepared.moved ?? []), `Scheduled tasks: ${done}.`];
   }
+  // The folder the new session runs in: its row's, else the one it was started in.
+  const ranIn = (await tracker.getSessionByClaudeId(sessionId).catch(() => null))?.cwd ?? prepared.cwd;
   await tm.updateTaskRaw(taskId, (cur) => ({
     // The task is on the engine its user picked now: a fallback start's note is done.
     engine_fallback: null,
     // Its folder, and the isolated workspace it leaves (engine-switch-place.ts).
-    ...takeoverPlace(cur, state, old.host, host),
+    ...takeoverPlace(cur, state, old.host, host, ranIn),
     engine_switch: {
       ...state, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, session_id: sessionId,
       error: undefined, interrupted: undefined, carried_turns: prepared.carried.carriedTurns, trimmed_turns: prepared.carried.trimmedTurns,

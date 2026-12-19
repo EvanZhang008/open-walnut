@@ -153,7 +153,9 @@ vi.mock('../../../src/core/session-changes.js', () => ({
     return { sessionId: 'x', groups: W.changes, fileCount: W.changes.length };
   },
 }));
-vi.mock('../../../src/core/sessions/task-start.js', () => ({
+vi.mock('../../../src/core/sessions/task-start.js', async (orig) => ({
+  // The real record readers: a fresh start after a move reads the task's folder through them (launch-place.ts).
+  recordedPlace: (await orig<typeof import('../../../src/core/sessions/task-start.js')>()).recordedPlace,
   startSessionForTask: async (params: Record<string, unknown>) => {
     W.starts.push(params);
     W.stopsAtStart.push([...W.stops]);
@@ -408,8 +410,14 @@ describe('task_move', () => {
     expect((await getStore()).queues[newSid]?.map((r) => r.id)).toContain('qm-wait');
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', move: true, from_host: '__local__', session_id: newSid });
     expect(W.stops).toEqual([sid]);
-    // task.cwd names no host: a move leaves it as it was (engine-switch-place.ts), a remote path in it would read as this Mac's.
-    expect((await getTask(taskId)).cwd).toBeUndefined();
+    // The task records the moved folder with its host (Task.cwd_host, engine-switch-place.ts)...
+    const moved = await getTask(taskId);
+    expect(moved).toMatchObject({ cwd: dest, cwd_host: 'cloud' });
+    // ...so its next fresh start that names no host (the console's Start, an unnamed task_start)
+    // runs there, not in the Mac's folder it left.
+    const { resolveTaskLaunchReadOnly } = await import('../../../src/core/sessions/task-launch-plan.js');
+    const fresh = await resolveTaskLaunchReadOnly(moved, { taskIdPrefix: taskId, source: 'fixture' });
+    expect(fresh).toMatchObject({ host: 'cloud', cwd: dest });
   }, 120_000);
 
   it('a task that worked IN the shared checkout carries only the files its session changed there', async () => {
@@ -2205,7 +2213,7 @@ describe('task_transfer keeps the task (2026-12-18: "the trasnfer shoudl always 
     const after = await getTask(taskId);
     expect(after.engine_switch).toMatchObject({ state: 'done', to: { engine: 'claude', cwd: other } });
     // 2026-12-19 (the release rehearsal): the task's own folder followed the session, so a fresh start runs there.
-    expect(after.cwd).toBe(other);
+    expect(after).toMatchObject({ cwd: other, cwd_host: '__local__' });
     expect(W.packs).toEqual([]);
   }, 120_000);
 

@@ -3002,7 +3002,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     // place, and it is the caller's subtask wherever it lands. Only a worker
     // session is placed from; a Personal AI ask gets the parent link alone, and
     // the phone and the web UI send no caller and keep the old defaults.
-    const { resolveCallerPlacement, decidePlacement, createTimeCwd } =
+    const { resolveCallerPlacement, decidePlacement, createTimeFolder } =
       await import('../../core/sessions/caller-placement.js')
     const rawSid = req.headers['x-walnut-caller-sid']
     // A plugin whose manifest keeps its tasks to its own view (taskVisibility "plugin")
@@ -3064,7 +3064,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     const { confirm_new: _confirm, new_reason: _reason, ...fingerprintBody } = (req.body ?? {}) as Record<string, unknown>
     // A `@tag` host (host-select.ts) is the ask; the host it picked may differ on a retry.
     if (typeof fingerprintBody.launch_host_asked === 'string') delete fingerprintBody.launch_host
-    const stampedCwd = await createTimeCwd(placementReq, caller, decision).catch(() => undefined)
+    const stampedFolder = await createTimeFolder(placementReq, caller, decision).catch(() => undefined)
     const { requestCaller } = await import('../../core/sessions/request-caller.js')
     // A replica's create (a host's own server, the companion) owns nothing: only the leader stamps it.
     const programCaller = isFollower() ? undefined : requestCaller(req).callerProgram
@@ -3083,7 +3083,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
         ...(Array.isArray(tags) ? { tags: tags as string[] } : {}),
         ...(programRun ? { program_run: true } : {}),
         ...(decision.project !== undefined ? { project: decision.project } : {}),
-        ...(stampedCwd ? { cwd: stampedCwd } : {}),
+        ...(stampedFolder ?? {}),
         ...(priority !== undefined ? { priority: priority as TaskPriority } : {}),
         ...(dueDate !== undefined ? { due_date: dueDate } : {}),
         // addTask drops falsy dates, so a clear marker on CREATE is simply "no

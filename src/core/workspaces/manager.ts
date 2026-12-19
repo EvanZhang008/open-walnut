@@ -295,7 +295,9 @@ export async function requestWorkspace(taskId: string, req: WorkspaceRequest): P
   if (!anchor || (!anchor.startsWith('/') && !anchor.startsWith('~/'))) {
     throw new WorkspaceError('An isolated workspace needs the task\'s folder (an absolute path).', 400, 'no-folder')
   }
-  const host = req.host && req.host !== 'local' ? req.host : '__local__'
+  // No host named: the task's folder's, when it was recorded with one (Task.cwd_host) and is the anchor.
+  const named = req.host ?? (!req.anchor && task.cwd_host ? task.cwd_host : undefined)
+  const host = named && named !== 'local' ? named : '__local__'
   const cur = task.workspace
   if (cur && isBusy(cur.state)) throw new WorkspaceError(`This task's workspace is ${cur.state === 'creating' ? 'being prepared' : 'being removed'}.`, 409, 'busy')
   if (cur && isLaunchReady(cur)) throw new WorkspaceError(`This task already has a workspace at ${cur.root}.`, 409, 'exists')

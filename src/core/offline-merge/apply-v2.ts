@@ -332,7 +332,7 @@ async function createTask(
   ctx: V2Context, record: V2Record, id: string, fields: Record<string, unknown>,
   placement: { parentTaskId?: string; project?: string; groupId?: string; tier?: string },
 ): Promise<void> {
-  const { decidePlacement, createTimeCwd } = await import('../sessions/caller-placement.js');
+  const { decidePlacement, createTimeFolder } = await import('../sessions/caller-placement.js');
   const { applyCreateRules, placeBesideCaller, ProjectElsewhereError } = await import('../sessions/create-rules.js');
   const req = {
     ...(typeof placement.project === 'string' ? { project: placement.project } : {}),
@@ -375,7 +375,7 @@ async function createTask(
   if (groupId && !(await pairValidator())(decision.project ?? '', groupId)) groupId = undefined;
   // The folder a worker's create records as its task's (its caller's, as online; a host's
   // queued create carries no launch hints, so only the caller's own folder can give one).
-  const stampedCwd = await createTimeCwd(req, caller, decision).catch(() => undefined);
+  const stampedFolder = await createTimeFolder(req, caller, decision).catch(() => undefined);
   const { addTask, InvalidFocusTierError } = await import('../task-manager.js');
   // The born row has no field times to stamp (a new row is not a change of one); the
   // fields merged over it below are stamped at the record's time by applyFields.
@@ -394,7 +394,7 @@ async function createTask(
     // the online create keeps it for a plugin's own call (sessions/plugin-run.ts); anyone else's is dropped.
     ...(Array.isArray(fields.tags) && isPluginRunTask({ tags: fields.tags.map(String) }) && kind === 'plugin-job' ? { program_run: true } : {}),
     ...(str(fields.sprint) ? { sprint: String(fields.sprint) } : {}),
-    ...(stampedCwd ? { cwd: stampedCwd } : {}),
+    ...(stampedFolder ?? {}),
     ...(pluginOnly ? { plugin_only: pluginOnly } : {}),
     explicitId: id,
     ...(record.opId ? { createdByOp: record.opId } : {}),

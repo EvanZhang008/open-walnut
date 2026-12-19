@@ -49,6 +49,7 @@ import { ASK_DEFAULT_TIER } from './ask-launch-plan.js';
 import { GENERAL_AGENT_ID } from './ask-list.js';
 import { parseLaneKey, personalAiLaneKey } from './personal-ai-lane.js';
 import { isFollower } from '../server-role.js';
+import { folderRecord } from './folder-record.js';
 
 /** The event source of this module's own task writes (its listeners skip them). */
 const SOURCE = 'lane-ask-link';
@@ -316,7 +317,7 @@ async function createAsk(
     title: chatTitleForAsk(meta.title) ?? project,
     project,
     source: 'local',
-    cwd: WALNUT_HOME,
+    ...folderRecord(WALNUT_HOME, '__local__'),
     walnut_agent: true,
     ...(agent.id !== 'general' ? { agent_id: agent.id } : {}),
     // Born where an ask started on the Mac is born (ask-launch-plan.ts).

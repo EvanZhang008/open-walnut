@@ -428,9 +428,10 @@ export function inheritedTier(
 /**
  * The cwd a task a worker creates should RECORD, or undefined.
  *
- * A task stores a cwd but no host: a later start from the board runs it on the
- * project's default host. So a cwd is recorded only when it belongs to that
- * host, otherwise a restart sends a path to a machine it does not exist on:
+ * A later start from the board runs a task on the project's default host, so a
+ * create records a cwd only when it belongs to that host (createTimeFolder records
+ * its host with it when the create knows it, Task.cwd_host), otherwise a restart
+ * sends a path to a machine it does not exist on:
  *   - the create names a host: record its cwd only if that host IS the default;
  *   - it names only a cwd: that cwd (its start runs on the default host too);
  *   - it names neither and lands in the caller's project: the caller's cwd, when
@@ -443,20 +444,44 @@ export async function createTimeCwd(
   caller: CallerPlacement,
   decision: PlacementDecision,
 ): Promise<string | undefined> {
+  return (await createTimePlace(req, caller, decision))?.cwd;
+}
+
+/**
+ * createTimeCwd as the task row records it, with its host (Task.cwd_host) when the create knows
+ * it: the host it named (the default one), or the caller's own, whose folder it is. A folder named
+ * with no host is recorded with none (`null`): a start finds its host as for an older row.
+ */
+export async function createTimeFolder(
+  req: PlacementRequest,
+  caller: CallerPlacement,
+  decision: PlacementDecision,
+): Promise<{ cwd: string; cwd_host: string | null } | undefined> {
+  const place = await createTimePlace(req, caller, decision);
+  if (!place) return undefined;
+  const { folderRecord } = await import('./folder-record.js');
+  return folderRecord(place.cwd, place.host);
+}
+
+async function createTimePlace(
+  req: PlacementRequest,
+  caller: CallerPlacement,
+  decision: PlacementDecision,
+): Promise<{ cwd: string; host: string | null } | undefined> {
   if (caller.kind !== 'worker') return undefined;
   const project = decision.project ?? '';
   const { getProjectMetadata } = await import('../task-manager.js');
   const meta = await getProjectMetadata(project).catch(() => null);
   const defaultHost = normalizeHost(meta?.default_host);
   if (req.launch_host !== undefined) {
-    return normalizeHost(req.launch_host) === defaultHost ? req.launch_cwd : undefined;
+    return normalizeHost(req.launch_host) === defaultHost && req.launch_cwd !== undefined ? { cwd: req.launch_cwd, host: defaultHost } : undefined;
   }
-  if (req.launch_cwd !== undefined) return req.launch_cwd;
+  if (req.launch_cwd !== undefined) return { cwd: req.launch_cwd, host: null };
   const cwd = caller.session.cwd;
   if (!cwd || !sameProject(project, caller.task.project) || caller.session.host !== defaultHost) return undefined;
   const { isFallbackFolder } = await import('./task-dir-place.js');
   if (cwd === meta?.default_cwd || await isFallbackFolder(cwd, caller.session.host)) return undefined;
-  return cwd;
+  return { cwd, host: defaultHost };
 }
 
 

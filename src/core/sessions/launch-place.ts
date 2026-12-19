@@ -4,14 +4,17 @@
  * lead's Mac folder through the parent chain and died on "Working directory no longer
  * exists on clouddev: /Users/...").
  *
- * A task stores a cwd but no host, and so does a project's `default_cwd`: both are
- * folders on the project's default host. A folder rides only to the host it lives on:
- *   - a task's (or an ancestor's) recorded cwd lives on the host one of that task's
- *     sessions ran in it; a cwd no session ran in yet lives on this Mac (the machine the
- *     server runs on) when the folder is here and the other host lacks it, else on the
+ * A folder rides only to the host it lives on:
+ *   - a task's (or an ancestor's) cwd recorded with its host (Task.cwd_host, written with every
+ *     write of the folder since 2026-12-19, sessions/folder-record.ts) lives on that host;
+ *   - a cwd recorded with none (an older row, a folder a person picked) lives on the host one of
+ *     that task's sessions ran in it; a cwd no session ran in yet lives on this Mac (the machine
+ *     the server runs on) when the folder is here and the other host lacks it, else on the
  *     project's default host, or on the named host when that folder exists there (a cwd
  *     someone set for it before any session ran);
- *   - `default_cwd` lives on `default_host`.
+ *   - a project's `default_cwd` lives on `default_host`.
+ * A known host replaces only the guess of where sessions ran: the same path on another host
+ * still counts there (a checkout at one path on both), as it always did.
  * 2026-11-16: the Walnut project's default_host moved from the Mac to clouddev, and two
  * tasks made days before, still waiting for a start, kept the Mac checkout as their cwd.
  * Read as a folder on the (new) default host, both starts died on "Working directory no
@@ -29,7 +32,25 @@ import { macToolsMustLeave } from '../hosts/mac-tools-place.js';
 
 const LOCAL = '__local__';
 
-type Chain = Pick<Task, 'id' | 'project' | 'cwd' | 'parent_task_id' | 'workspace'>;
+type Chain = Pick<Task, 'id' | 'project' | 'cwd' | 'cwd_host' | 'parent_task_id' | 'workspace'>;
+/** A recorded place (task-start.ts recordedPlace): `host` set with `workspace` is a ready workspace's,
+ *  set without it the folder's recorded host (Task.cwd_host), absent an older row's unknown one. */
+type Place = { cwd: string; ownerId: string; host?: string; workspace?: true };
+/**
+ * The host a plain recorded folder was recorded with, or undefined: an older row, a workspace (its
+ * host is its own), or a host no longer configured or turned off (the folder's host is then not
+ * known, and the start finds one as for an older row instead of failing on a host that is gone).
+ */
+async function recordedHost(place: Place): Promise<string | undefined> {
+  const h = place.workspace ? undefined : place.host || undefined;
+  if (!h || h === LOCAL) return h;
+  try {
+    const entry = (await (await import('../config-manager.js')).getConfig()).hosts?.[h];
+    return entry && entry.enabled !== false ? h : undefined;
+  } catch {
+    return h;
+  }
+}
 
 /** The host a session of task `ownerId` last ran in `cwd` (or below it); undefined when none did. */
 async function hostWhereRan(ownerId: string, cwd: string): Promise<string | undefined> {
@@ -49,10 +70,16 @@ export async function hostOfRecordedCwd(ownerId: string, cwd: string, defaultHos
   return (await hostWhereRan(ownerId, cwd)) ?? normalizeHost(defaultHost);
 }
 
+/** Where a recorded folder lives: its recorded host, else where its sessions ran in it, else the project's default host. */
+async function hostOfPlace(place: Place, defaultHost: string | undefined): Promise<string> {
+  return (await recordedHost(place)) ?? await hostOfRecordedCwd(place.ownerId, place.cwd, defaultHost);
+}
+
 /** Whether a recorded folder (task `ownerId`'s, no workspace) is a place on `host`. */
-async function recordLivesOn(place: { cwd: string; ownerId: string }, host: string | undefined, defaultHost: string | undefined): Promise<boolean> {
+async function recordLivesOn(place: Place, host: string | undefined, defaultHost: string | undefined): Promise<boolean> {
   const h = normalizeHost(host);
-  const ran = await hostWhereRan(place.ownerId, place.cwd);
+  // Its recorded host, else the guess from where its sessions ran.
+  const ran = (await recordedHost(place)) ?? await hostWhereRan(place.ownerId, place.cwd);
   // Where its sessions ran, or the same path on `host`.
   if (ran !== undefined) return ran === h || (await folderOnHost(h, place.cwd)) === true;
   // No session ran in it yet: a folder on this Mac belongs here unless `host` has it too.
@@ -70,7 +97,7 @@ export async function recordedCwdOnHost(task: Chain, host: string | undefined, d
   const place = await recordedPlace(task);
   if (!place) return undefined;
   // A ready workspace names its own host (workspaceStartPlace).
-  if (place.host) return place.host === normalizeHost(host) ? place.cwd : undefined;
+  if (place.workspace && place.host) return place.host === normalizeHost(host) ? place.cwd : undefined;
   return await recordLivesOn(place, host, defaultHost) ? place.cwd : undefined;
 }
 
@@ -119,7 +146,8 @@ async function folderOnHost(host: string | undefined, dir: string): Promise<bool
  * The task's own folder, and a ready workspace, never give way; nor does a folder on the
  * Mac for work that needs the Mac's tools (`macTools`; on a server that is no Mac its own machine
  * has none, hosts/mac-tools-place.ts), or a folder the task names a path in (`paths`): the work is
- * about that folder's files.
+ * about that folder's files. An ancestor's folder recorded with its host is still an ancestor's:
+ * it gives way by the same rule, its recorded host in place of the guess.
  */
 export async function ancestorFolderYields(
   task: Chain, callerHost: string | undefined, defaultHost: string | undefined,
@@ -127,26 +155,32 @@ export async function ancestorFolderYields(
 ): Promise<boolean> {
   const { recordedPlace } = await import('./task-start.js');
   const place = await recordedPlace(task);
-  if (!place || place.ownerId === task.id || place.host) return false;
+  if (!place || place.ownerId === task.id || (place.workspace && place.host)) return false;
   const dir = place.cwd.replace(/\/+$/, '');
   if (opts.paths?.some((p) => p === dir || p.startsWith(`${dir}/`))) return false;
-  const lives = await hostOfRecordedCwd(place.ownerId, place.cwd, defaultHost);
+  const lives = await hostOfPlace(place, defaultHost);
   if (lives === normalizeHost(callerHost)) return false;
   return !(opts.macTools && lives === '__local__' && !macToolsMustLeave(lives));
 }
 
 /**
  * Where a start that names no host runs from the record: the folder, and the host when the record
- * names one (a ready workspace). Such a start runs on the project's default host, so a plain
- * recorded folder that is not a place there (it lives on this Mac, or its sessions ran on another
- * host, and the default host lacks it) gives way: the caller's place or the project's default_cwd
- * applies. A folder missing everywhere stays, so its start fails loudly or create_cwd makes it.
+ * names one (a ready workspace, or a folder recorded with its host: a task moved to another host
+ * starts there again). A start of a folder recorded with no host (an older row) runs on the
+ * project's default host, so such a folder that is not a place there (it lives on this Mac, or its
+ * sessions ran on another host, and the default host lacks it) gives way: the caller's place or the
+ * project's default_cwd applies. A folder missing everywhere stays, so its start fails loudly or
+ * create_cwd makes it.
  */
 export async function unnamedStartPlace(task: Chain, defaultHost: string | undefined): Promise<{ cwd: string; host?: string } | undefined> {
   const { recordedPlace } = await import('./task-start.js');
   const place = await recordedPlace(task);
   if (!place) return undefined;
-  if (place.host) return { cwd: place.cwd, host: place.host };
+  if (place.workspace && place.host) return { cwd: place.cwd, host: place.host };
+  // A known host other than the default one is where the folder is: the start goes there. On the
+  // default host it is the start's own host, as for an older row (no host to name).
+  const known = await recordedHost(place);
+  if (known) return known === normalizeHost(defaultHost) ? { cwd: place.cwd } : { cwd: place.cwd, host: known };
   return await recordLivesOn(place, defaultHost, defaultHost) ? { cwd: place.cwd } : undefined;
 }
 

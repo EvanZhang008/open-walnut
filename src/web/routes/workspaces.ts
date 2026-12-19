@@ -195,6 +195,8 @@ async function scriptsPlace(q: Request['query']): Promise<{ project?: string; ho
       host = ws.host
     } else if (!cwd) {
       cwd = task.cwd
+      // On the host it was recorded on (Task.cwd_host), unless the request names one.
+      if (cwd && task.cwd_host && !str(q.host)) host = hostOf(task.cwd_host)
     }
   }
   if (!cwd && project && !taskId) {

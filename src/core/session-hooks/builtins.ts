@@ -2437,7 +2437,9 @@ export const cwdRenameDetectorHook: SessionHookDefinition = {
       try {
         const { updateTask } = await import('../task-manager.js');
         // updateTask triggers JSONL migration + session-record cwd sync (see task-manager.ts).
-        await updateTask(taskId, { cwd: newCwd }, { source: 'cwd-rename-detector' });
+        // Only a session on this machine gets here (a remote one returned above): the folder is here.
+        const { folderRecord } = await import('../sessions/folder-record.js');
+        await updateTask(taskId, folderRecord(newCwd, '__local__'), { source: 'cwd-rename-detector' });
       } catch (err) {
         log.session.warn('cwd-rename-detector: updateTask failed', {
           sessionId: ctx.sessionId, taskId, error: err instanceof Error ? err.message : String(err),

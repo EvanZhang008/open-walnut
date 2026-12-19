@@ -27,6 +27,7 @@ import { isPersonSource, sendSourceOf } from './send-sent-by.js';
 import { heuristicShortTitle } from './task-title-brake.js';
 import { ownWordsOf } from './own-words.js';
 import { ASK_WALNUT_PROJECT, GENERAL_AGENT_ID, askProjectFor, resolveAskAgent, stampedAgentId, type AskAgentRef } from './ask-agent.js';
+import { folderRecord } from './folder-record.js';
 
 export interface QuickStartTaskMeta {
   /** Start the new task already marked unread. */
@@ -768,7 +769,8 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
         project,
         // A launch is local unless its creator picked the project's service (the draft's Sync chip).
         ...(taskMeta?.sync === 'project' ? {} : { source: 'local' as const }),
-        cwd,
+        // The folder and the host the launch runs it on (Task.cwd_host).
+        ...folderRecord(cwd, host),
         // 'none' is a sentinel meaning "don't write priority" — lets a caller
         // omit the field without clearing an existing value.
         ...(taskMeta?.priority && taskMeta.priority !== 'none' ? { priority: taskMeta.priority } : {}),
@@ -803,7 +805,7 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
       const made = await ensureTaskDirOnHost(task.id, '__local__');
       if ('error' in made) throw new QuickStartError(`The new task's own directory could not be made: ${made.error}`, made.status);
       cwd = made.path;
-      ({ task } = await updateTask(task.id, { cwd, ...(params.taskTitle?.trim() || wordsTitle ? {} : { title: defaultSessionTaskTitle(cwd) }) }, { source }));
+      ({ task } = await updateTask(task.id, { ...folderRecord(cwd, '__local__'), ...(params.taskTitle?.trim() || wordsTitle ? {} : { title: defaultSessionTaskTitle(cwd) }) }, { source }));
     }
     // Refined in the background, only while the task still wears the words: by the launch
     // auto-title below (the session's own model, the path that used to replace "Session: <folder>"),

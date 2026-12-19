@@ -50,7 +50,7 @@ export function tasksShallowEqual(a: Task, b: Task): boolean {
     'title', 'status', 'phase', 'priority', 'project',
     'parent_task_id', 'group_id', 'due_date', 'start_date', 'completed_at', 'updated_at',
     'sync_error', 'external_url', 'unread', 'source', 'sprint',
-    'cwd', 'session_id', 'plan_session_id', 'exec_session_id', 'summary_session_id',
+    'cwd', 'cwd_host', 'session_id', 'plan_session_id', 'exec_session_id', 'summary_session_id',
     // Session-resume touch updates ONLY this field now (the pin-bump side
     // effect was removed), so it must count as a UI-visible diff — without it
     // the Recent sort never refreshes live after chatting with a task.

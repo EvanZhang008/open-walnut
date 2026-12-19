@@ -160,7 +160,7 @@ import { WorkspacePreparingPanel } from '@/components/workspaces/WorkspacePrepar
 import { draftWorkspaceRequest, setDraftWorkspace } from '@/components/workspaces/draft-workspace-store';
 import { useCleanupNotices } from '@/components/workspaces/useCleanupNotices';
 import { rememberWorkspaceLaunch, waitingStartColumnOf, workspaceLaunchInfo, workspacePendingColumnId, workspacePendingTaskId } from '@/components/workspaces/preparing-columns';
-import { isWorkspaceStartPlace, workspaceOf } from '@/components/workspaces/workspace-text';
+import { taskStartPlace } from '@/components/workspaces/workspace-text';
 import { useFocusView } from '@/focus-spaces/useFocusView';
 import { FocusColumnCover } from '@/focus-spaces/FocusColumnCover';
 import { FocusBanner } from '@/focus-spaces/FocusBanner';
@@ -1311,10 +1311,11 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     const handleWaitUntil = (e: Event) => {
       const task = (e as CustomEvent<{ task?: Task }>).detail?.task;
       if (!task) return;
+      const place = taskStartPlace(task);
       const draftId = openDraftColumnRef.current({
         project: task.project || undefined,
         taskId: task.id, boundTaskTitle: task.title,
-        ...(task.cwd ? { cwd: task.cwd, host: null, cwdPinned: true } : {}),
+        ...(place.cwd ? { cwd: place.cwd, host: place.host, cwdPinned: true } : {}),
       });
       if (draftId) seedDraftComposer(draftId, waitUntilPrefix(), draftComposerKey(draftId));
     };
@@ -2011,10 +2012,11 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       });
       return;
     }
+    const place = taskStartPlace(task);
     openDraftColumnRef.current({
       project: task.project || undefined,
       taskId: task.id, boundTaskTitle: task.title,
-      ...(task.cwd ? { cwd: task.cwd, host: null, cwdPinned: true } : {}),
+      ...(place.cwd ? { cwd: place.cwd, host: place.host, cwdPinned: true } : {}),
     });
   }, [openSessionOrToast, showOperationError]);
   // The org page starts a chat with a node that has no session yet through here
@@ -3714,13 +3716,11 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     // any older session of the task.
     const waiting = waitingStartColumnOf(task);
     if (waiting) { openSessionOrToast(waiting); return; }
-    const ws = workspaceOf(task);
     const existing = resolveTaskSessionId(task);
     if (existing) { openSessionOrToast(existing); return; }
-    // A ready workspace is where its task's sessions run, on its own host: the draft says so.
-    const inWorkspace = isWorkspaceStartPlace(ws) ? ws! : undefined;
-    const taskCwd = inWorkspace?.cwd ?? task.cwd;
-    const taskHost = inWorkspace && inWorkspace.host !== '__local__' ? inWorkspace.host : null;
+    // A ready workspace is where its task's sessions run, on its own host; else its folder, on the
+    // host it was recorded with (a task moved to another host starts there): the draft says so.
+    const { cwd: taskCwd, host: taskHost } = taskStartPlace(task);
 
     // In-flight latch. `resolveTaskSessionId` above can't gate a SECOND click:
     // the task's session_id only lands after the launch round-trips (~270ms

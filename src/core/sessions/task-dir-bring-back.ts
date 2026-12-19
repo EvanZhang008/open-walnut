@@ -223,6 +223,6 @@ export async function continueOnJudgingHost(sessionId: string, opts: ContinueOpt
     return result
   }
   const { afterMoveOnHost } = await import('./folder-gone.js')
-  await afterMoveOnHost(sessionId, taskId, result.from, result.cwd, opts.why, pick, answer.folderMoved?.told === true)
+  await afterMoveOnHost(sessionId, taskId, result.from, result.cwd, opts.why, pick, answer.folderMoved?.told === true, record.host)
   return result
 }

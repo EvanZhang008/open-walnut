@@ -59,7 +59,7 @@ export interface SessionDelivery {
    * the queue takes the id once, ever (session-message-queue.ts enqueueMessage), not only while queued.
    */
   sendToSession(sessionId: string, message: string, taskId: string, opts?: { messageId?: string; onStored?: () => void; stillWanted?: () => boolean; onceById?: true }): Promise<void>;
-  getTask(taskId: string): Promise<{ id: string; cwd?: string; phase?: string; transferred_to?: string; org_role?: string; start_queue?: { routine_session_id?: string } | null } | null>;
+  getTask(taskId: string): Promise<{ id: string; cwd?: string; cwd_host?: string; phase?: string; transferred_to?: string; org_role?: string; start_queue?: { routine_session_id?: string } | null } | null>;
   /**
    * When `id` is a session id rather than a task id: its task ('' = a session
    * with no task). Undefined = no such session.
@@ -445,7 +445,8 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       ? sessions.reduce((a, b) => (Date.parse(b.lastActiveAt ?? '') > Date.parse(a.lastActiveAt ?? '') ? b : a))
       : null;
     const nonLocal = (h: string | undefined) => (h && h !== '__local__' && h !== 'local' ? h : undefined);
-    const host = lived ? nonLocal(lived.host) : nonLocal(job.check?.host);
+    // A task's folder recorded with its host (Task.cwd_host) goes with that host when no session lived.
+    const host = lived ? nonLocal(lived.host) : task?.cwd && task.cwd_host ? nonLocal(task.cwd_host) : nonLocal(job.check?.host);
     const cwd = task?.cwd || job.check?.cwd || WALNUT_HOME;
     let started: { sessionId?: string; queued?: true } | void;
     try {

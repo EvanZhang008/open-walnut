@@ -61,6 +61,7 @@ import { resolveTaskId, withOp } from './apply-fields.js';
 import { lookupDrained } from './ledger.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { SESSION_MODEL_CLI_MAP, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from '../types.js';
+import { folderRecord } from '../sessions/folder-record.js';
 
 const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -227,7 +228,7 @@ async function adoptRun(
   const effort = typeof record.effort === 'string' && VALID_SESSION_EFFORT_IDS.has(record.effort) ? record.effort as SessionEffort : undefined;
   const model = typeof record.model === 'string' && record.model ? (SESSION_MODEL_CLI_MAP[record.model] ?? record.model) : undefined;
   // The run's folder on its task, as quickStartSession files it (a queued create cannot carry it).
-  if (cwd && !task.cwd) await updateTaskRaw(taskId, { cwd }, { source: 'offline-handover' });
+  if (cwd && !task.cwd) await updateTaskRaw(taskId, { ...folderRecord(cwd, ctx.hostKey) }, { source: 'offline-handover' });
   let appendPrompt = '';
   try {
     const { buildSessionContext } = await import('../sessions/session-context.js');
