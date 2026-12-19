@@ -879,7 +879,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's Clear all at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after Clear all. Under the row, the panel of an Organize run. */}
-      <ThreadOrganize node={owner?.id} state={state} bar={(key) => <StayListBar sweep={sweep} cards={!!all?.length}>{cardsTree.key}{key}</StayListBar>} />
+      <ThreadOrganize node={owner?.id} state={state} bar={(key) => <StayListBar sweep={sweep} cards={!!all?.length} segmented={!!cardsTree.key}>{cardsTree.key}{key}</StayListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && !cardsTree.tree && <LoadingState size="section" title="Loading threads…" />}
       {cardsTree.body}

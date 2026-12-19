@@ -40,6 +40,12 @@ export interface ThreadListBarProps {
   clear: StayClear | null;
   /** The list's Clear all may come (thread-list-bar-model.ts keyMayCome): the row's room is kept while nothing is in it. */
   kept?: boolean;
+  /**
+   * A segmented switch is among its keys (the list's List / Tree, thread-cards-tree.tsx): on a phone a
+   * segment is drawn 44 px tall, so the row stands that tall and centres its count and every key on
+   * its middle line (thread-list-bar.css).
+   */
+  segmented?: boolean;
   /** The list's cards and what of a card takes the focus, for the focus after a press on Clear all (the Threads list's own when none). */
   door?: ClearDoor;
   /** More keys of the list, after Clear all (a key that is not there is passed as null, never as an empty element). */
@@ -49,7 +55,7 @@ export interface ThreadListBarProps {
 /** A row with nothing in it: watched by nothing (thread-sweep-stuck.ts reads the ref it is given once per ref). */
 const NO_ROW = { current: null };
 
-export function ThreadListBar({ sweep, clear, kept = false, door = LIST_ONWARD, children }: ThreadListBarProps) {
+export function ThreadListBar({ sweep, clear, kept = false, segmented = false, door = LIST_ONWARD, children }: ThreadListBarProps) {
   const swept = !!sweep && sweepDrawn(sweep);
   const more = Children.toArray(children);
   const row = barRow(swept, more.length + (clear ? 1 : 0), kept);
@@ -78,7 +84,7 @@ export function ThreadListBar({ sweep, clear, kept = false, door = LIST_ONWARD, 
     drawn();
   };
   return (
-    <div ref={rowRef} className={BAR_ROW} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', [LIST_BAR]: '' } : { 'data-testid': 'thread-list-bar-room' })}>
+    <div ref={rowRef} className={BAR_ROW} {...(segmented ? { 'data-segmented': '' } : {})} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', [LIST_BAR]: '' } : { 'data-testid': 'thread-list-bar-room' })}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {(more.length > 0 || clear) && (
         <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">

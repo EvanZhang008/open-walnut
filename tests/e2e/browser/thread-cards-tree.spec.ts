@@ -147,17 +147,23 @@ async function walk(page: Page, project: string): Promise<void> {
   // One row: no key wraps under another (a phone's switch is a 44 px touch target, its other keys shorter).
   const tops = await page.getByTestId('thread-list-bar-keys').evaluate((el) => Array.from(el.children).map((c) => { const r = c.getBoundingClientRect(); return [r.top, r.bottom] }))
   for (const [top] of tops) for (const [, bottom] of tops) expect(top < bottom, 'the keys stay on one row').toBe(true)
-  // Every key of the row on its middle line, the switch as tall as the keys beside it (a phone's segment is
-  // drawn 44 px elsewhere; here its finger target is a ::before, as a key's is).
+  // Every key of the row on its middle line. On a phone a segment is drawn 44 px tall (the finger rule
+  // at its one definition): the row stands that tall and centres the shorter keys beside it.
   const mids = tops.map(([top, bottom]) => (top + bottom) / 2)
   for (const m of mids) expect(Math.abs(m - mids[0]!), 'the keys share one middle line').toBeLessThan(2)
   // The sweep's count key at the row's left stands on the same line.
   const count = await page.getByTestId('thread-sweep-key').boundingBox()
   if (count) expect(Math.abs(count.y + count.height / 2 - mids[0]!), 'the count key shares the keys\' middle line').toBeLessThan(2)
   const seg = (await treeKey(page).boundingBox())!
-  expect(seg.height <= 32, 'the switch is drawn at the keys\' height').toBe(true)
+  const phone = (page.viewportSize()?.width ?? 1440) < 768
+  if (phone) expect(seg.height >= 44, 'a phone draws the segment 44 px tall').toBe(true)
+  else expect(seg.height <= 32, 'the switch is drawn at the keys\' height').toBe(true)
+  // Nothing under the row's line stands beside the keys: the sweep's lines start below them.
+  const under = await page.locator('.thread-sweep > :not(.thread-sweep-top)').first().boundingBox({ timeout: 2000 }).catch(() => null)
+  const keysBottom = Math.max(...tops.map(([, bottom]) => bottom))
+  if (under) expect(under.y >= keysBottom - 1, 'the sweep\'s lines start below the keys').toBe(true)
   // A tap 20 px above or below the middle of Tree still lands on it (44 px each way on a phone).
-  if ((page.viewportSize()?.width ?? 1440) < 768) {
+  if (phone) {
     for (const dy of [-20, 20]) {
       const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-testid]')?.getAttribute('data-testid') ?? null, [seg.x + seg.width / 2, seg.y + seg.height / 2 + dy])
       expect(hit, `a tap ${dy} px off the middle lands on Tree`).toBe('org-threads-view-tree')

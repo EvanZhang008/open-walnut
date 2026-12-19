@@ -48,15 +48,18 @@
 .org-threads:has(> [data-thread-list-bar]) > .org-thread-list { isolation: isolate; }
 /* Cards scrolled under it (thread-sweep-stuck.ts): an edge at its bottom, only then. */
 .thread-list-bar[data-stuck] { box-shadow: 0 -12px 0 var(--bg), 0 1px 0 var(--border); }
-/* The list's List / Tree switch among the keys (thread-cards-tree.tsx): on a phone a segment is drawn
-   44 px tall (choice-controls.css), taller than the 28 px keys beside it, so the row's keys stood off
-   its middle line and over the sweep's lines under its count. Here it keeps the keys' height and
-   takes its 44 px finger target the way a key does (buttons.css): a centred ::before, part of the
-   segment in hit testing. Its two segments never scroll, so the track lets the target out. */
+/* A bar row with a segmented switch among its keys (the list's List / Tree, thread-cards-tree.tsx;
+   ThreadListBar.tsx `segmented`). On a phone a segment is drawn 44 px tall (choice-controls.css, the
+   finger rule at its one definition), its track 48: the row stands 48 tall and centres the count and
+   every key on its middle line (standard.md: a strip taller than its keys centres them, never
+   stretches them). What the sweep writes under its count starts below that line, clear of the keys. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar-keys > .wn-seg { overflow: visible; }
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar-keys > .wn-seg > .wn-seg-item { min-height: 24px; }
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar-keys > .wn-seg > .wn-seg-item::before {
-    content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); z-index: 1;
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] { grid-template-rows: minmax(48px, auto); }
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] > .thread-list-bar-keys { min-height: 48px; }
+  /* The count's line wraps on a phone (its decisions key goes under the count): a zero-width strut, the
+     first item of its first line, makes that line 48 tall, so the count key is centred on the row's
+     middle line and what wraps comes under it. Its negative margin takes back the line's gap. */
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar[data-segmented] .thread-sweep-top::before {
+    content: ''; flex: none; width: 0; height: 48px; margin-right: -8px;
   }
 }
