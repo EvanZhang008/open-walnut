@@ -25,6 +25,9 @@ class FakeEl {
   rel = ''
   href = ''
   media = ''
+  /** What the browser made of a stylesheet link: one rule unless a test says otherwise. */
+  sheet: { cssRules: { length: number } } | null = { cssRules: { length: 1 } }
+  disabled = false
   removed = false
   constructor(tag: string) { this.tagName = tag.toUpperCase() }
   setAttribute(k: string, v: string) { this.attrs[k] = v }
@@ -57,6 +60,11 @@ function event(type: string, target?: unknown, payload?: unknown): FakeEvent {
   return { type, target, payload, defaultPrevented: false, preventDefault() { this.defaultPrevented = true } }
 }
 
+/** The server's answer for a file of the app: 200, with the type its name says (or the one given). */
+function answer(url: string, type = /\.css(?:\?|$)/.test(url) ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8') {
+  return { ok: true, headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? type : null) }, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }
+}
+
 /** One page load: a window and its document, sharing the tab's sessionStorage with the loads before it. */
 function page(store: Map<string, string> | null, clock = { t: 1_000_000 }, opts: { dark?: boolean } = {}) {
   const listeners: Record<string, { l: Listener; capture: boolean }[]> = {}
@@ -77,7 +85,7 @@ function page(store: Map<string, string> | null, clock = { t: 1_000_000 }, opts:
   const dispatched: FakeEvent[] = []
   const fetched: { url: string; cache?: string }[] = []
   const w = {
-    fetch: (url: string, init?: { cache?: string }) => { fetched.push({ url, cache: init?.cache }); return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }) },
+    fetch: (url: string, init?: { cache?: string }) => { fetched.push({ url, cache: init?.cache }); return Promise.resolve(answer(url)) },
     document: doc,
     // null: storage turned off for the site (every access throws, as Chrome's SecurityError).
     sessionStorage: store
@@ -214,6 +222,148 @@ describe('boot guard: a start whose code did not load', () => {
       ['http://walnut.test/assets/main-abcdefgh.js', 'reload'],
     ])
     expect(p.reloads()).toBe(1)
+  })
+
+  // WebKit's words for an address answered with a page name no file, and its preload link for it
+  // fires load: nothing is noted, and every reload got the same answer from WebKit's memory.
+  const NO_SCRIPT = new TypeError("'text/html' is not a valid JavaScript MIME type.")
+  function codeLinks(p: ReturnType<typeof page>, names: string[]) {
+    const files = names.map((name) => `http://walnut.test/assets/${name}`)
+    const links = files.map((href) => { const l = new FakeEl('link'); l.rel = 'modulepreload'; l.href = href; return l })
+    const foreign = new FakeEl('link'); foreign.rel = 'modulepreload'; foreign.href = 'https://cdn.example/lib.js'
+    const css = new FakeEl('link'); css.rel = 'stylesheet'; css.href = 'http://walnut.test/assets/App-abcdefgh.css'
+    p.doc.head.append(...links, foreign, css)
+    // Each fired load: also the one answered with a page.
+    for (const l of [...links, foreign, css]) p.loadOf(l)
+    return files
+  }
+  const THREE = ['main-abcdefgh.js', 'App-abcdefgh.js', 'SessionPanel-abcdefgh.js']
+
+  it('words that name no file, in a page that noted none: every code file the head names is asked past the cache before the load again, once, with a line of text meanwhile', async () => {
+    const store = new Map<string, string>()
+    const p = page(store)
+    const files = codeLinks(p, THREE)
+    p.guard.failed(NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    // This origin's code files only: not the stylesheet, not another origin's.
+    expect(p.fetched).toEqual(files.map((url) => ({ url, cache: 'reload' })))
+    expect(p.doc.body.find((e) => e.attrs['data-testid'] === 'boot-retrying')?.textContent).toBe('Loading the app again\u2026')
+    expect(p.reloads()).toBe(1)
+    // The next page of the same failure (the tab's storage is the same) asks for nothing.
+    const next = page(store)
+    codeLinks(next, THREE)
+    next.guard.failed(NO_SCRIPT)
+    next.runTimers()
+    await tick()
+    expect(next.fetched).toEqual([])
+    expect(next.reloads()).toBe(1)
+    // A start that lost nothing forgets it: the next failure is a new one.
+    const fine = page(store)
+    fine.guard.done()
+    const later = page(store)
+    const again = codeLinks(later, THREE)
+    later.guard.failed(NO_SCRIPT)
+    later.runTimers()
+    await tick()
+    expect(later.fetched).toHaveLength(again.length)
+  })
+
+  it('an answer that is still no script: the screen, and no load again that would fail the same way', async () => {
+    const p = page(new Map())
+    codeLinks(p, THREE)
+    p.setFetch(((url: string) => Promise.resolve(answer(url, 'text/html; charset=utf-8'))) as never)
+    p.guard.failed(NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    expect(p.reloads()).toBe(0)
+    expect(p.screen()).not.toBeNull()
+  })
+
+  it('still no script, heard from Vite\'s event first and from the start itself after it: the screen all the same; from the event alone (a chunk the console can do without): nothing', async () => {
+    const html = ((url: string) => Promise.resolve(answer(url, 'text/html; charset=utf-8'))) as never
+    const p = page(new Map())
+    codeLinks(p, THREE)
+    p.setFetch(html)
+    p.emit('vite:preloadError', undefined, NO_SCRIPT)
+    p.guard.failed(NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    expect(p.reloads()).toBe(0)
+    expect(p.screen()).not.toBeNull()
+
+    const lazy = page(new Map())
+    codeLinks(lazy, THREE)
+    lazy.setFetch(html)
+    lazy.emit('vite:preloadError', undefined, NO_SCRIPT)
+    lazy.runTimers()
+    await tick()
+    expect(lazy.reloads()).toBe(0)
+    expect(lazy.screen()).toBeNull()
+  })
+
+  it('six of those asks at once, and a limit for all of them together: then the page loads again with what came', async () => {
+    const p = page(new Map())
+    codeLinks(p, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((x) => `${x}-abcdefgh.js`))
+    let asked = 0
+    p.setFetch((() => { asked++; return new Promise(() => {}) }) as never)
+    p.guard.failed(NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    expect(asked).toBe(6)
+    expect(p.reloads()).toBe(0)
+    // The limit for all of them (8 s) runs out with none answered.
+    p.runTimers()
+    await tick()
+    expect(asked).toBe(6)
+    expect(p.reloads()).toBe(1)
+  })
+
+  it('a second refresh while those asks are on their way waits for them: the stale-build recovery\'s reload must not cut them off', async () => {
+    const p = page(new Map())
+    const files = codeLinks(p, THREE)
+    const answers: Array<() => void> = []
+    let asked = 0
+    p.setFetch(((url: string) => { asked++; return new Promise((resolve) => { answers.push(() => resolve(answer(url))) }) }) as never)
+    p.guard.failed(NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    expect(asked).toBe(files.length)
+    let second = false
+    void p.guard.refreshFailed().then(() => { second = true })
+    await tick()
+    expect(second).toBe(false)
+    for (const give of answers) give()
+    await tick()
+    expect(second).toBe(true)
+    expect(asked).toBe(files.length)
+  })
+
+  it('words that name the file (Chromium, Firefox) ask for that one alone, with the same links in the head', async () => {
+    const p = page(new Map())
+    codeLinks(p, THREE)
+    p.guard.failed(LOST_CHUNK)
+    p.emit('vite:preloadError', undefined, LOST_CHUNK)
+    p.runTimers()
+    await tick()
+    expect(p.fetched).toEqual([{ url: 'http://walnut.test/assets/App-abcdefgh.js', cache: 'reload' }])
+    expect(p.reloads()).toBe(1)
+  })
+
+  it('a failure the engine reports at the link is asked for alone, whatever its words name', async () => {
+    const p = page(new Map())
+    const good = new FakeEl('link'); good.rel = 'modulepreload'; good.href = 'http://walnut.test/assets/main-abcdefgh.js'
+    const lost = new FakeEl('link'); lost.rel = 'modulepreload'; lost.href = 'http://walnut.test/assets/App-abcdefgh.js'
+    p.doc.head.append(good, lost)
+    p.loadOf(good)
+    p.emit('error', lost)
+    p.guard.failed(new TypeError('Importing a module script failed.'))
+    p.runTimers()
+    await tick()
+    expect(p.fetched).toEqual([{ url: lost.href, cache: 'reload' }])
+    // And a later refresh in the same page (Try again, the stale-build recovery) asks for nothing more.
+    await p.guard.refreshFailed()
+    expect(p.fetched).toHaveLength(1)
   })
 
   it('waits for a preload link still loading before it asks past the cache: WebKit rejects the import first, then fails the link', async () => {
@@ -416,6 +566,157 @@ describe('boot guard: a start whose code did not load', () => {
     expect(guard.isLoadError(new Error('Unable to preload CSS for /assets/global-styles-abcdefgh.css'))).toBe(true)
     expect(guard.isLoadError(new TypeError('error loading dynamically imported module: /assets/x.js'))).toBe(true)
     expect(guard.isLoadError(new TypeError('Cannot read properties of undefined'))).toBe(false)
+  })
+
+  // What each engine was heard to say in the browser matrix (tests/e2e/browser/boot-fault-matrix.spec.ts),
+  // word for word. WebKit's words for an address that answered with a page were not on the list:
+  // the start was taken for code that threw, and ended on a failure screen with no load again.
+  it.each([
+    ['Chromium, any failed answer', 'Failed to fetch dynamically imported module: http://walnut.test/assets/main-abcdefgh.js'],
+    ['WebKit, no answer or an error answer', 'Importing a module script failed.'],
+    ['WebKit, a page in the script\'s place', "'text/html' is not a valid JavaScript MIME type."],
+    ['Firefox', 'error loading dynamically imported module: http://walnut.test/assets/main-abcdefgh.js'],
+    ['Vite, a stylesheet', 'Unable to preload CSS for /assets/App-abcdefgh.css'],
+    ['the guard, a stylesheet past its retries', 'Stylesheet did not load after 4 tries: http://walnut.test/assets/App-abcdefgh.css'],
+  ])('%s: a lost file, and the start loads again', (_who, words) => {
+    const p = page(new Map())
+    expect(p.guard.isLoadError(new TypeError(words))).toBe(true)
+    p.guard.failed(new TypeError(words))
+    expect(p.timers.map((t) => t.ms)).toEqual([1_000])
+    expect(p.screen()).toBeNull()
+  })
+})
+
+describe('boot guard: a stylesheet that loaded with nothing in it', () => {
+  // Chromium fires load, not error, for an answer that is no stylesheet (200 with a page's HTML):
+  // Vite took the stylesheet for in, and the console came up without it with nothing said.
+  const HREF = 'http://walnut.test/assets/global-styles-abcdefgh.css'
+  function hollowLink(p: ReturnType<typeof page>, sheet: FakeEl['sheet'] = { cssRules: { length: 0 } }) {
+    const before = new FakeEl('link'); before.rel = 'stylesheet'; before.href = 'http://walnut.test/assets/App-abcdefgh.css'
+    const link = new FakeEl('link'); link.rel = 'stylesheet'; link.href = HREF; link.sheet = sheet
+    p.doc.head.append(before, link)
+    p.loadOf(link)
+    return { before, link }
+  }
+
+  it.each([['no rule', { cssRules: { length: 0 } }], ['no sheet at all', null]] as const)('with %s: asked again in its place as one that failed, and the start waits for it', async (_what, sheet) => {
+    const p = page(new Map())
+    const { before, link } = hollowLink(p, sheet)
+    let settled = false
+    void p.guard.settled().then(() => { settled = true })
+    // At once: its request was answered, so there is no connection to give a moment to.
+    expect(p.timers.map((t) => t.ms)).toEqual([0])
+    p.runTimers()
+    await tick()
+    expect(p.fetched).toEqual([{ url: HREF, cache: 'reload' }])
+    const fresh = p.doc.head.children[1]!
+    expect(fresh).not.toBe(link)
+    expect(fresh.href).toBe(HREF)
+    expect(settled).toBe(false)
+    p.loadOf(fresh)
+    await tick()
+    expect(settled).toBe(true)
+    expect(link.removed).toBe(true)
+    expect(p.doc.head.children).toEqual([before, fresh])
+    // And nothing more is waited for.
+    expect(p.pendingTimers().filter((t) => t.ms <= 4_000)).toEqual([])
+  })
+
+  it('an address that keeps answering with a page is a lost stylesheet after its tries, with no link added for it', async () => {
+    const p = page(new Map())
+    let asks = 0
+    p.setFetch(((url: string) => { asks++; return Promise.resolve(answer(url, 'text/html; charset=utf-8')) }) as never)
+    hollowLink(p)
+    const outcome = p.guard.settled().then(() => 'loaded', (e: Error) => e)
+    for (let i = 0; i < 3; i++) { p.runTimers(); await tick() }
+    const error = await outcome
+    expect(String((error as Error).message)).toMatch(/did not load after 4 tries/)
+    expect(p.guard.isLoadError(error)).toBe(true)
+    expect(p.doc.head.children.some((c) => c.hasAttribute('data-walnut-retry'))).toBe(false)
+    // Three asks (the rest of the timers are each ask's own time limit), and no reload by itself:
+    // the start's wait takes the failure.
+    expect(asks).toBe(3)
+    expect(p.timers.map((t) => t.ms).filter((ms) => ms <= 4_000)).toEqual([0, 1_500, 4_000])
+    expect(p.reloads()).toBe(0)
+  })
+
+  it('a stylesheet that really is empty (no rule, or comments only) costs one ask and ends there: no second ask, no reload, no screen', async () => {
+    const p = page(new Map())
+    const { link } = hollowLink(p)
+    let settled = false
+    void p.guard.settled().then(() => { settled = true })
+    p.runTimers()
+    await tick()
+    const fresh = p.doc.head.children.find((c) => c.hasAttribute('data-walnut-retry'))!
+    // The server's answer is a stylesheet, and the browser makes the same empty sheet of it.
+    fresh.sheet = { cssRules: { length: 0 } }
+    p.loadOf(fresh)
+    await tick()
+    expect(settled).toBe(true)
+    expect(link.removed).toBe(true)
+    // The retry's own link is not read for rules, and the address is not asked for twice in one
+    // page, not even when another link for it loads empty later.
+    const later = new FakeEl('link'); later.rel = 'stylesheet'; later.href = HREF; later.sheet = { cssRules: { length: 0 } }
+    p.doc.head.append(later)
+    p.loadOf(later)
+    p.runTimers()
+    await tick()
+    expect(p.fetched).toEqual([{ url: HREF, cache: 'reload' }])
+    expect(p.doc.head.children.filter((c) => c.hasAttribute('data-walnut-retry'))).toEqual([fresh])
+    expect(p.pendingTimers().filter((t) => t.ms <= 4_000)).toEqual([])
+    // The console comes up as a start that lost nothing: no reload, no screen, no file told gone.
+    p.guard.done()
+    p.runTimers()
+    await tick()
+    expect(p.reloads()).toBe(0)
+    expect(p.screen()).toBeNull()
+    expect(p.dispatched.filter((e) => e.type === 'walnut:file-gone')).toEqual([])
+  })
+
+  it('a stylesheet whose rules the page may not read (another origin answered it) is left alone, and the read\'s error goes nowhere', async () => {
+    const p = page(new Map())
+    // The page's own address, answered from another origin (a redirect away): reading its rules throws.
+    let reads = 0
+    const redirected = new FakeEl('link'); redirected.rel = 'stylesheet'; redirected.href = HREF
+    redirected.sheet = { get cssRules(): { length: number } { reads++; throw Object.assign(new Error('The operation is insecure.'), { name: 'SecurityError' }) } }
+    // Another origin's own link (a font, a plugin's, an extension's): its sheet is not even looked at.
+    let foreignReads = 0
+    const foreign = new FakeEl('link'); foreign.rel = 'stylesheet'; foreign.href = 'https://fonts.example/inter.css'
+    Object.defineProperty(foreign, 'sheet', { get: () => { foreignReads++; throw Object.assign(new Error('The operation is insecure.'), { name: 'SecurityError' }) } })
+    p.doc.head.append(redirected, foreign)
+    expect(() => { p.loadOf(redirected); p.loadOf(foreign) }).not.toThrow()
+    expect(reads).toBe(1)
+    expect(foreignReads).toBe(0)
+    await expect(p.guard.settled()).resolves.toBeUndefined()
+    expect(p.timers).toHaveLength(0)
+    expect(p.fetched).toEqual([])
+    expect(p.doc.head.children.map((c) => c.href)).toEqual([HREF, 'https://fonts.example/inter.css'])
+    p.guard.done()
+    expect(p.reloads()).toBe(0)
+    expect(p.screen()).toBeNull()
+    expect(p.dispatched.filter((e) => e.type === 'walnut:file-gone')).toEqual([])
+  })
+
+  it('a link switched off has no sheet by design and is left alone', () => {
+    const p = page(new Map())
+    const off = new FakeEl('link'); off.rel = 'stylesheet'; off.href = HREF; off.sheet = null; off.disabled = true
+    p.doc.head.append(off)
+    p.loadOf(off)
+    expect(p.timers).toHaveLength(0)
+    expect(p.fetched).toEqual([])
+  })
+
+  it('one with a rule, one in the body (a model\'s markup) and one of another origin are left alone', () => {
+    const p = page(new Map())
+    const good = new FakeEl('link'); good.rel = 'stylesheet'; good.href = HREF
+    const inBody = new FakeEl('link'); inBody.rel = 'stylesheet'; inBody.href = 'http://walnut.test/assets/x-abcdefgh.css'; inBody.sheet = null
+    const foreign = new FakeEl('link'); foreign.rel = 'stylesheet'; foreign.href = 'chrome-extension://abc/inject.css'; foreign.sheet = null
+    const preload = new FakeEl('link'); preload.rel = 'modulepreload'; preload.href = 'http://walnut.test/assets/App-abcdefgh.js'; preload.sheet = null
+    p.doc.head.append(good, foreign, preload)
+    p.doc.body.append(inBody)
+    for (const link of [good, inBody, foreign, preload]) p.loadOf(link)
+    expect(p.timers).toHaveLength(0)
+    expect(p.fetched).toEqual([])
   })
 })
 
