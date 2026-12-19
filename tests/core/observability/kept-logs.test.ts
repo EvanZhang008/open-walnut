@@ -8,7 +8,8 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { accountKeptLogDir, chooseKeptLogDir } from '../../../src/lib/kept-log-dir.js'
+import { chooseKeptLogDir } from '../../../src/lib/kept-log-dir.js'
+import { accountKeptDir } from '../../../src/lib/kept-state-dir.js'
 import { besideName, prepareKeptFolder, pruneKeptFolder } from '../../../src/core/observability/kept-logs.js'
 import { KEPT_LOG_DIR, LOG_DIR, PHONE_LOG_DIR } from '../../../src/constants.js'
 
@@ -23,7 +24,7 @@ describe('chooseKeptLogDir', () => {
   })
 
   it('ignores a relative XDG_STATE_HOME, as the spec says', () => {
-    expect(accountKeptLogDir({ HOME: '/home/u', XDG_STATE_HOME: 'rel/state' })).toBe('/home/u/.local/state/open-walnut/logs')
+    expect(accountKeptDir({ HOME: '/home/u', XDG_STATE_HOME: 'rel/state' }, 'logs')).toBe('/home/u/.local/state/open-walnut/logs')
   })
 
   it('stays in the log dir of an isolated server, and without a home', () => {

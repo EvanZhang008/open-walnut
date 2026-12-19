@@ -22,7 +22,7 @@
  */
 import path from 'node:path'
 import type { LogDirLocalChoice } from './daemon-dir.js'
-import { accountKeptDir, chooseKeptDir } from './kept-state-dir.js'
+import { chooseKeptDir } from './kept-state-dir.js'
 
 type Env = Record<string, string | undefined>
 
@@ -31,9 +31,6 @@ export const SENT_KINDS = ['images', 'pastes'] as const
 export type SentKind = (typeof SENT_KINDS)[number]
 
 const OVERRIDE: Record<SentKind, string> = { images: 'WALNUT_KEPT_IMAGES_DIR', pastes: 'WALNUT_KEPT_PASTES_DIR' }
-
-/** `$XDG_STATE_HOME/open-walnut/<kind>`, `$HOME/.local/state/open-walnut/<kind>`, or null. */
-export const accountKeptSentDir = (env: Env, kind: SentKind): string | null => accountKeptDir(env, kind)
 
 /** The dir this process's `kind` files are really in, given its LOG dir choice (the same as `<log dir>/<kind>` when nothing is kept apart). */
 export function chooseKeptSentDir(env: Env, logDir: LogDirLocalChoice, kind: SentKind): string {

@@ -12,6 +12,8 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { chooseLocalLogDir, SHARED_DAEMON_DIR, type DaemonDirDeps } from '../../src/lib/daemon-dir.js'
+import { chooseKeptSentDir, SENT_KINDS } from '../../src/lib/kept-sent-dirs.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 
@@ -82,5 +84,46 @@ describe('the constants of a server with no overrides', () => {
     const c = read({ HOME: home, WALNUT_DAEMON_DIR: iso })
     expect(c.KEPT_IMAGES_DIR).toBe(path.join(iso, 'images'))
     expect(c.KEPT_PASTES_DIR).toBe(path.join(iso, 'pastes'))
+  })
+})
+
+/**
+ * The choice with a fake machine: the child process above reads the real /tmp/open-walnut, whose
+ * owner decides whether the log dir is that one or one under the home (there is no seam to give the
+ * child a scratch place of its own without touching the process manager's files). This one always
+ * runs both cases, with no file system.
+ */
+describe('the kept dirs for each log dir the machine can give', () => {
+  const ME = 501
+  const fake = (sharedOwner: number | null): DaemonDirDeps => ({
+    lstat: (p) => (p === SHARED_DAEMON_DIR && sharedOwner !== null
+      ? ({ uid: sharedOwner, mtimeMs: 0, isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false } as never)
+      : null),
+    readFile: () => null,
+    alive: () => false,
+    uid: () => ME,
+    userName: () => 'me',
+    platform: 'linux',
+    bootTimeMs: () => 1_000,
+    dirProblem: () => null,
+  })
+
+  it.each(SENT_KINDS)('%s: /tmp/open-walnut is ours or free, so the bytes go to the state dir, never to the scratch path', (kind) => {
+    for (const owner of [ME, null]) {
+      const env = { HOME: '/home/me' }
+      const log = chooseLocalLogDir(env, fake(owner))
+      expect(log).toEqual({ dir: SHARED_DAEMON_DIR, explicit: false, fallback: false })
+      const kept = chooseKeptSentDir(env, log, kind)
+      expect(kept).toBe(`/home/me/.local/state/open-walnut/${kind}`)
+      expect(kept).not.toBe(path.join(log.dir, kind))
+    }
+  })
+
+  it.each(SENT_KINDS)('%s: another user owns /tmp/open-walnut, so the log dir is already in the home and they stay in it', (kind) => {
+    const env = { HOME: '/home/me' }
+    const log = chooseLocalLogDir(env, fake(ME + 1))
+    expect(log.fallback).toBe(true)
+    expect(chooseKeptSentDir(env, log, kind)).toBe(path.join(log.dir, kind))
+    expect(log.dir.startsWith('/home/me/')).toBe(true)
   })
 })

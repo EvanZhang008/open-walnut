@@ -24,7 +24,6 @@ const ROOT = path.resolve(import.meta.dirname, '../..')
 const USES: Record<string, string> = {
   'src/constants.ts': 'defines them: IMAGES_DIR and PASTES_DIR are `<log dir>/<kind>`, KEPT_IMAGES_DIR and KEPT_PASTES_DIR where the bytes are',
   'src/core/kept-sent-files.ts': 'the one upkeep: moves, links, repairs; never removes',
-  'src/core/init.ts': 'makes the dirs at start (the link\'s target is made by keepSentFolders)',
   'src/web/routes/images.ts': 'person: THE writer of a person\'s picture (saveImageToDisk, through withRepairedFolder), under IMAGES_DIR; the staged phone pictures are read from MOBILE_STAGED_IMAGES_DIR',
   'src/web/routes/pastes.ts': 'person: THE writer of a person\'s paste, through withRepairedFolder, under PASTES_DIR',
   'src/core/sessions/quick-start-spill.ts': 'person: THE writer of a Quick Start message past the inline limit on this machine (the only copy of the full text), through withRepairedFolder, under PASTES_DIR; another host\'s staging copy stays in /tmp',
@@ -96,7 +95,19 @@ describe('nothing ages or removes what is kept', () => {
     expect(found).toEqual([])
   })
 
-  it('the upkeep module removes no file: its only unlink is the link to a kept dir that is gone', () => {
+  it('the one narrow removal: partial copies of a crashed move, by their exact name, and old ones only', () => {
+    const move = code.get('src/core/observability/kept-move.ts')!
+    const sweep = move.slice(move.indexOf('export async function sweepPartFiles'))
+    expect(sweep.match(/\.unlink\(/g)).toHaveLength(1)
+    expect(sweep).toContain('PART_FILE_RE.test(e.name)')
+    expect(sweep).toContain('PART_FILE_STALE_MS')
+    expect(move).toContain('PART_FILE_RE = /^\\..+\\.part-\\d+$/')
+    // no other file of src/ calls it but the upkeep
+    const users = [...code].filter(([f, t]) => /\bsweepPartFiles\(/.test(t) && f !== 'src/core/observability/kept-move.ts').map(([f]) => f)
+    expect(users).toEqual(['src/core/kept-sent-files.ts'])
+  })
+
+  it('the upkeep module removes no file itself: its only unlink is the link to a kept dir that is gone', () => {
     const own = code.get('src/core/kept-sent-files.ts')!
     expect(own).not.toMatch(/\.(?:rm|rmdir|rmSync|truncate)\(/)
     expect(own.match(/\.unlink\(/g)).toHaveLength(1)

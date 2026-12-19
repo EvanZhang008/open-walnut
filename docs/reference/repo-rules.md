@@ -394,13 +394,26 @@ The pictures a person attaches are saved in `IMAGES_DIR` (`/tmp/open-walnut/imag
 oversized pastes in `PASTES_DIR` (`/tmp/open-walnut/pastes`), the paths every message names. Each is
 a link every server start makes to `$XDG_STATE_HOME/open-walnut/images` and `.../pastes`
 (`src/lib/kept-sent-dirs.ts`, `src/core/kept-sent-files.ts`, one list of folders and one piece of
-code). Nothing ages or removes what is kept: a message may name the only copy, and so may a mirror
-under `remote/` or `mobile/`. A scratch path that is already a live link to another folder (a second
-server with another home on the same log dir) is that folder's store and is never re-pointed. A
-link that is gone or points at nothing is repaired on use: a route that finds no picture, or a
-writer, calls `repairSentFolderWithin` or `withRepairedFolder` (concurrent callers share one repair,
-and a route waits for it 2 s at most). A new writer of what a person sent saves through
-`saveImageToDisk`, the paste route or `placePictureNamed`, never into a temp dir of its own. Ratchets:
+code). Four writers save into them, all through `withRepairedFolder`: the picture upload and inline
+pictures (`saveImageToDisk`), the paste route, the pictures a companion's letter reply brings
+(`placePictureNamed`), and a Quick Start message past the inline limit that starts on this machine
+(`spillLargePromptToFile`, into `PASTES_DIR`; a session on another host keeps `/tmp`, because the host
+refuses a write under the server's own dir).
+
+Nothing ages or removes what a person sent: a message may name the only copy, and so may a mirror
+under `remote/` or `mobile/`. The one thing under the picture dir that IS aged is `drawings/`: the
+rendered drawings that `src/core/drawings/render-file.ts` removes after 7 idle days; they are renders,
+not what a person sent. The upkeep removes one other kind of file, a `.name.part-<pid>` partial copy
+a crashed move left, older than 24 h, by that exact name pattern and nothing else.
+
+A scratch path that is already a live link to another folder (a second server with another home on the
+same log dir) is that folder's store and is never re-pointed. A link that is gone or points at
+nothing is repaired on use: a route that finds no picture, or a writer, calls `repairSentFolderWithin`
+or `withRepairedFolder` (concurrent callers share one repair, and a route waits for it 2 s at most).
+Readers no route covers (an agent reading the path a message names) rely on a check every 5 minutes.
+The host process manager's `image.save` (phone attachments under `mobile/`) is not wrapped by the
+repair and relies on that same 5 minute check. A new writer of what a person sent goes through
+`withRepairedFolder`, never into a temp dir of its own. Ratchets:
 `tests/core/kept-sent-files-guard.test.ts`, and `tests/core/temp-dir-content-ratchet.test.ts`, where
 every place under a temp dir states why what it stores may be lost.
 

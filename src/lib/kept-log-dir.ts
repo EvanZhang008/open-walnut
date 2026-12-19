@@ -24,7 +24,7 @@
  */
 import path from 'node:path'
 import type { LogDirLocalChoice } from './daemon-dir.js'
-import { accountKeptDir, chooseKeptDir } from './kept-state-dir.js'
+import { chooseKeptDir } from './kept-state-dir.js'
 
 type Env = Record<string, string | undefined>
 
@@ -63,9 +63,6 @@ export const KEPT_LOG_FILES = {
 export function keptExitTrace(scratchTrace: string, logDir: string, keptDir: string): string {
   return path.resolve(keptDir) === path.resolve(logDir) ? scratchTrace : path.join(keptDir, KEPT_LOG_FILES.exitTrace)
 }
-
-/** `$XDG_STATE_HOME/open-walnut/logs`, `$HOME/.local/state/open-walnut/logs`, or null. */
-export const accountKeptLogDir = (env: Env): string | null => accountKeptDir(env, 'logs')
 
 /** This process's kept log dir, given its LOG dir choice. */
 export function chooseKeptLogDir(env: Env, logDir: LogDirLocalChoice): string {

@@ -20,7 +20,14 @@ export interface KeptDirChoice {
   name: string
   /** Where it stays when it is not kept apart: the log dir, or a folder in it. */
   scratch: string
-  /** An isolated server (or one whose log dir is already in the home dir) keeps it in `scratch`. */
+  /**
+   * The folder stays in `scratch`. The callers differ on purpose: the kept logs stay there only for an
+   * explicit isolated dir (tests, ephemeral and demo servers), and still go to the state dir when the
+   * log dir fell back into the home, so every server on an account bounds its logs in one place (age and
+   * size prune, Time Machine exclusion). What a person sent stays in `scratch` on a fallback too: that
+   * dir is under the home, which the system's temp cleanup does not empty, so a link to a second
+   * place would add nothing but a move.
+   */
   stayInScratch: boolean
   /** An env var that names the dir outright when absolute (a test or an ephemeral server that must act like a reboot). */
   override?: string

@@ -5,9 +5,9 @@
  */
 import os from 'node:os'
 import { describe, expect, it } from 'vitest'
-import { accountKeptSentDir, chooseKeptSentDir, SENT_KINDS } from '../../src/lib/kept-sent-dirs.js'
+import { chooseKeptSentDir, SENT_KINDS } from '../../src/lib/kept-sent-dirs.js'
 import { accountKeptDir, chooseKeptDir } from '../../src/lib/kept-state-dir.js'
-import { accountKeptLogDir, chooseKeptLogDir } from '../../src/lib/kept-log-dir.js'
+import { chooseKeptLogDir } from '../../src/lib/kept-log-dir.js'
 import type { LogDirLocalChoice } from '../../src/lib/daemon-dir.js'
 
 const shared: LogDirLocalChoice = { dir: '/tmp/open-walnut', explicit: false, fallback: false }
@@ -23,7 +23,7 @@ describe.each(SENT_KINDS)('chooseKeptSentDir(%s)', (kind) => {
   })
 
   it('ignores a relative XDG_STATE_HOME, as the spec says', () => {
-    expect(accountKeptSentDir({ HOME: '/home/dev', XDG_STATE_HOME: 'rel/state' }, kind)).toBe(`/home/dev/.local/state/open-walnut/${kind}`)
+    expect(accountKeptDir({ HOME: '/home/dev', XDG_STATE_HOME: 'rel/state' }, kind)).toBe(`/home/dev/.local/state/open-walnut/${kind}`)
   })
 
   it('never puts a non-isolated server\'s files under a temp dir when it has a home', () => {
@@ -50,8 +50,8 @@ describe('one chooser behind every kept dir', () => {
   it('the pictures, the pastes and the logs are siblings in the state dir', () => {
     const env = { HOME: '/home/dev', XDG_STATE_HOME: '/srv/state' }
     expect(accountKeptDir(env, 'images')).toBe('/srv/state/open-walnut/images')
-    expect(accountKeptLogDir(env)).toBe('/srv/state/open-walnut/logs')
-    expect(accountKeptSentDir(env, 'pastes')).toBe('/srv/state/open-walnut/pastes')
+    expect(accountKeptDir(env, 'logs')).toBe('/srv/state/open-walnut/logs')
+    expect(accountKeptDir(env, 'pastes')).toBe('/srv/state/open-walnut/pastes')
   })
 
   it('the kept log dir is the shared chooser with the log dir as its scratch', () => {
