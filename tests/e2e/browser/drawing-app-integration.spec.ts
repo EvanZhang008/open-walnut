@@ -4,7 +4,7 @@ import path from 'node:path'
 import { loadHome } from './draft-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { useDrawingFixture } from './plugin-fixture'
-import { taskRowFromSearch } from './home-search-open'
+import { taskRowFromSearch, waitForSessionLink } from './home-search-open'
 
 // Its own server with the real Drawing plugin linked (plugin-mic-server.ts, PW_PLUGIN_FIXTURE=drawing),
 // one per worker: the file's tests run in order on it.
@@ -72,12 +72,26 @@ async function toolbarShortcuts(page: Page): Promise<Record<string, string>> {
   })
 }
 
-async function documentOnScreen(page: Page) {
-  const scenePath = await workspace(page).getAttribute('data-drawing-path')
-  expect(scenePath).toBeTruthy()
-  const response = await page.request.get(`/api/drawings/file?path=${encodeURIComponent(scenePath!)}`)
-  expect(response.ok(), await response.text()).toBe(true)
-  return await response.json() as { path: string; title: string; revision: string; scene: { elements: Array<{ type: string; text?: string }> } }
+type DrawingDoc = { path: string; title: string; revision: string; scene: { elements: Array<{ type: string; text?: string }> } }
+
+/**
+ * The drawing on screen, read from the server once the path on screen names a file it has. A name
+ * Walnut picked follows the drawing's topmost text, so a save can rename the file (an agent's
+ * addition above the first label becomes that text), and the workspace shows the new path a render
+ * after the server moved it: read in between, the old path is gone ("Drawing not found", CI
+ * 2026-12-19). A path that never names a file still fails here.
+ */
+async function documentOnScreen(page: Page): Promise<DrawingDoc> {
+  let doc: DrawingDoc | null = null
+  await expect.poll(async () => {
+    const scenePath = await workspace(page).getAttribute('data-drawing-path')
+    if (!scenePath) return 'no drawing path on screen'
+    const response = await page.request.get(`/api/drawings/file?path=${encodeURIComponent(scenePath)}`)
+    if (!response.ok()) return `${scenePath}: ${response.status()} ${await response.text()}`
+    doc = await response.json() as DrawingDoc
+    return 'found'
+  }, { timeout: 30_000, message: 'the path on screen names a drawing the server has' }).toBe('found')
+  return doc!
 }
 
 /**
@@ -151,13 +165,15 @@ test.describe('Drawing real plugin acceptance', () => {
   })
 
   test('session pane saves under its task and the real agent op appends without overwriting', async ({ page }) => {
-    await loadHome(page)
-    if (await page.locator('.sidebar.collapsed').count()) await page.locator('.sidebar-collapse-btn').click()
     const seeded = await page.request.post('/api/sessions/quick-start', {
       data: { cwd: process.cwd(), message: `Drawing review fixture ${Date.now()}`, project: 'Drawing Fixture' },
     })
     expect(seeded.ok(), await seeded.text()).toBe(true)
     const { sessionId, taskId } = await seeded.json() as { sessionId: string; taskId: string }
+    // Its row opens the session only once the task names it: Home loads after the link.
+    await waitForSessionLink(page.request, taskId, sessionId)
+    await loadHome(page)
+    if (await page.locator('.sidebar.collapsed').count()) await page.locator('.sidebar-collapse-btn').click()
     const task = await taskRowFromSearch(page, taskId, taskId)
     await task.locator('.todo-item-title').click()
     const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sessionId}"]`)

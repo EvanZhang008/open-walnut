@@ -12,7 +12,7 @@
  * A query typed right after mount can also be wiped by a late state load, so it is typed again
  * until the row is there.
  */
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 export interface OpenFromSearchOpts {
   /** How long the page may take to draw the row (and open the panel): default 30 s. */
@@ -75,6 +75,25 @@ export async function openSessionFromTaskSearch(
     // A click that went through opens it: wait here, never click the row a second time.
     await expect(panel).toBeVisible({ timeout: 20_000 })
   })
+}
+
+/**
+ * Waits until task `taskId` names session `sessionId` on the server. A start through the API
+ * (POST /api/sessions/quick-start) answers with the session's id before its CLI is up; the task
+ * names its session only once the spawn is confirmed (src/core/sessions/start-link.ts), which a
+ * loaded host takes seconds to do. A click on the task's row before the page has that link only
+ * selects the task, and its session's panel never opens (2026-12-19, CI: the Drawing spec's click
+ * left Home on its first-start draft). Call it before Home loads, so the page reads its task list
+ * with the link in it. tests/scripts/api-start-row-click-ratchet.test.ts holds the specs to it.
+ */
+export async function waitForSessionLink(request: APIRequestContext, taskId: string, sessionId: string, opts: OpenFromSearchOpts = {}): Promise<void> {
+  await expect.poll(async () => {
+    const res = await request.get(`/api/tasks/${encodeURIComponent(taskId)}`)
+    if (!res.ok()) return `GET /api/tasks/${taskId}: ${res.status()}`
+    // session_id: the field a row's click reads first (resolveTaskSessionId).
+    const { task } = await res.json() as { task?: { session_id?: string } }
+    return task?.session_id === sessionId ? 'linked' : `names ${task?.session_id ?? 'no session'}`
+  }, { timeout: opts.readyMs ?? 60_000, message: `task ${taskId} names its session ${sessionId}` }).toBe('linked')
 }
 
 /** Why the Home task search could not be used: how many fields, the first one's box, value and
