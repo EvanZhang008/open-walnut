@@ -105,6 +105,13 @@ vi.mock('../../src/core/session-tracker.js', () => rec.stub([
     if ('model' in patch) rec.order.push(`model:${id}`)
     return null
   },
+  // A write judged on the row inside the write itself (the init clears marks an earlier start left:
+  // a refused start, a prompt waiting on a permission). No row here, so nothing is written; one that
+  // carried a model would still be told apart from the model write below.
+  updateSessionRecordConditionally: async (id: string, patch: unknown) => {
+    if (patch && typeof patch === 'object' && 'model' in patch) rec.order.push(`model:${id}`)
+    return null
+  },
   emitSessionStatusChanged: () => {},
 }))
 // Loading either real module is a failure of this file (see MACHINE SAFETY): the spawn reads both
