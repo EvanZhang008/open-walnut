@@ -290,7 +290,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (cards.length) stopTold = await writeUnderDoneCheck({ taskId: task.id, sessionId, threads: nowFile.threads, lines: replyIsCardNow() ? doneLines(cards) : cards, turnEnd: endAt, ...(input.doneBy ? { byMs: input.doneBy } : {}), write: async (held, made) => { await writtenByTurn({ sid: sessionId, at: endAt, row }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, blocks: [...blocks, reads[reads.length - 1]!.cards], said: !replyIsCardNow() && reads.some((r) => replyPartText(r.text) !== ''), place, own, held, ...(made ? { made } : {}), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) })); keepToldHeld(held, refused, task.id, replyIsCardNow() ? doneLines(cards) : cards); } });
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
   } catch (err) {
-    error = err instanceof Error ? err.message : String(err); if (read ? read.tagged || !!wrote.held?.length : /<walnut-card\b/.test([...(input.replies ?? []), input.reply ?? ''].join('\n'))) refuse(refusal.notApplied(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
+    error = err instanceof Error ? err.message : String(err); if (read ? read.tagged || !!wrote.held?.length : true) refuse(refusal.notApplied(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
     log.task.warn('reply card lines: not applied', { taskId: task.id, sessionId, error });
   } finally {
     if (read || error) {
