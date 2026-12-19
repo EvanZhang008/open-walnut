@@ -2054,7 +2054,19 @@ export class AcpSession {
     this._configOptions = result?.configOptions ?? this._configOptions.map((c) => (c.id === 'model' ? { ...c, currentValue: base } : c))
     this._models = result?.models ?? { ...this._models, currentModelId: base }
     const now = this._models.currentModelId ?? base
-    await updateSessionRecord(this.trackingId(), { acpModel: now, ...this.acpModelNamePatch(now) }).catch(() => {})
+    // Judged again in the write's own section: a model someone picked for this session meanwhile
+    // (acpConfig.model, written while the probe ran) keeps the record; the next load replays it.
+    // A person's pick through this object cannot land in the window: setConfigOption waits for
+    // establish, which runs this.
+    const fallback = this.cfg.acpConfig
+    const written = await updateSessionRecordConditionally(this.trackingId(), { acpModel: now, ...this.acpModelNamePatch(now) },
+      (current) => (current.acpConfig ?? fallback)?.model === undefined, { judgeStub: true }).catch(() => null)
+    if (!written) {
+      log.session.info('acp: a model was picked for the session while it moved to the engine default; the record keeps the pick', {
+        sessionId: this.trackingId(), engine: this.engineId, from: current, to: now,
+      })
+      return
+    }
     log.session.info('acp: loaded session moved to the engine default model', {
       sessionId: this.trackingId(), engine: this.engineId, from: current, to: now,
     })

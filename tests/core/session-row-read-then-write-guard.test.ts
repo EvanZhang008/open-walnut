@@ -38,7 +38,6 @@ const LISTED: Record<string, { writes: number; why: string }> = {
   'src/core/sessions/adopt-search-session.ts#claimSession(args.sessionId)': { writes: 1, why: 'adopts an orphaned AI search session: judges it has no task outside the lock, then links it to this one' },
   'src/providers/acp-session.ts#persistProviderConfig(sid)': { writes: 1, why: 'merges the changed provider config into the acpConfig read outside the lock' },
   'src/providers/acp-session.ts#forgetChosenMode(this.trackingId())': { writes: 1, why: 'judges the acpConfig read outside the lock holds a mode, then writes it without the mode' },
-  'src/providers/acp-session.ts#followEngineDefaultModel(this.trackingId())': { writes: 1, why: 'judges no model was picked (acpConfig.model) outside the lock, then moves the session to the engine default model' },
   'src/core/offline-handover.ts#applyRecord(record.sid)': { writes: 1, why: 'replays an offline stop: judges the row\'s stopRequest (same id, or a newer one) outside the lock, then writes its own' },
   'src/core/session-hooks/builtins.ts#askAndApplyTitle(sessionId)': { writes: 1, why: 'judges the title is still the launch placeholder outside the lock, then writes the AI title' },
   'src/core/session-tracker.ts#handSeedToHost(sid)': { writes: 1, why: 'judges host and judge outside the lock, then moves the seed to its host' },
