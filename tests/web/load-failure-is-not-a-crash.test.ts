@@ -124,6 +124,17 @@ describe('what the root boundary does with the error it caught', () => {
     expect(replace).toHaveBeenCalledTimes(2)
   })
 
+  it('a render crash whose words only happen to say "did not load after" is a crash: counted, and the second in a minute heals', () => {
+    // The guard's own words for a stylesheet past its retries are matched whole ("Stylesheet did
+    // not load after"): ordinary words a component or the server may also say are not a lost file.
+    const saysSo = new Error('The session did not load after 30 s')
+    expect(healCaughtError(saysSo)).toBe(false)
+    expect(JSON.parse(session.store.get(CRASH_LOG) ?? '[]')).toHaveLength(1)
+    expect(healCaughtError(saysSo)).toBe(true)
+    expect(replace).toHaveBeenCalledTimes(1)
+    expect(replace).toHaveBeenLastCalledWith('/')
+  })
+
   it('load failures between two render crashes do not add to their count', () => {
     expect(healCaughtError(RENDER_CRASH)).toBe(false)
     for (const error of LOAD_FAILURES) expect(healCaughtError(error)).toBe(false)

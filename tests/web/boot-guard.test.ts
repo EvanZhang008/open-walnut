@@ -8,6 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
+import ts from 'typescript'
 import { BOOT_GUARD_SOURCE, bootGuard as bootGuardPlugin, bootGuardScript } from '../../web/boot-guard'
 import type { BootGuard } from '../../web/src/utils/boot-guard'
 
@@ -238,17 +239,35 @@ describe('boot guard: a start whose code did not load', () => {
     return files
   }
   const THREE = ['main-abcdefgh.js', 'App-abcdefgh.js', 'SessionPanel-abcdefgh.js']
+  /** The line under the launch logo while every code file is asked for. */
+  const line = (p: ReturnType<typeof page>) => p.doc.body.find((e) => e.attrs['data-testid'] === 'boot-retrying')
+  /** A fetch whose answers wait to be given: what was asked for, and the giving. */
+  function heldFetch(p: ReturnType<typeof page>, type?: string) {
+    const asked: string[] = []
+    const give: Array<() => void> = []
+    p.setFetch(((url: string) => { asked.push(url); return new Promise((resolve) => { give.push(() => resolve(answer(url, type))) }) }) as never)
+    return { asked, giveAll: () => { for (const one of give.splice(0)) one() } }
+  }
 
   it('words that name no file, in a page that noted none: every code file the head names is asked past the cache before the load again, once, with a line of text meanwhile', async () => {
     const store = new Map<string, string>()
     const p = page(store)
     const files = codeLinks(p, THREE)
+    const held = heldFetch(p)
     p.guard.failed(NO_SCRIPT)
     p.runTimers()
     await tick()
-    // This origin's code files only: not the stylesheet, not another origin's.
-    expect(p.fetched).toEqual(files.map((url) => ({ url, cache: 'reload' })))
-    expect(p.doc.body.find((e) => e.attrs['data-testid'] === 'boot-retrying')?.textContent).toBe('Loading the app again\u2026')
+    // This origin's code files only: not the stylesheet, not another origin's. In one order in
+    // every document (by address), so a pass that runs out of time can be taken up later.
+    expect(held.asked).toEqual([...files].sort())
+    // The line is there while they are asked for, takes no click from what is under it, and goes
+    // when the asking ends: the load again follows at once, or (below) does not come at all.
+    expect(line(p)?.textContent).toBe('Loading the app again\u2026')
+    expect(line(p)!.style.cssText).toContain('pointer-events:none')
+    expect(p.reloads()).toBe(0)
+    held.giveAll()
+    await tick()
+    expect(line(p)).toBeNull()
     expect(p.reloads()).toBe(1)
     // The next page of the same failure (the tab's storage is the same) asks for nothing.
     const next = page(store)
@@ -300,6 +319,164 @@ describe('boot guard: a start whose code did not load', () => {
     await tick()
     expect(lazy.reloads()).toBe(0)
     expect(lazy.screen()).toBeNull()
+  })
+
+  it('the console comes up while every code file is asked for: no load again under it, and the line does not stay over it', async () => {
+    const p = page(new Map())
+    codeLinks(p, THREE)
+    const held = heldFetch(p)
+    // A chunk the console can do without (Vite's event alone).
+    p.emit('vite:preloadError', undefined, NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    expect(line(p)).not.toBeNull()
+    p.guard.done()
+    held.giveAll()
+    await tick()
+    expect(p.reloads()).toBe(0)
+    expect(line(p)).toBeNull()
+  })
+
+  it('still no script, and the start says only afterwards that it cannot run: the screen at once, not two more reloads that end on it', async () => {
+    const p = page(new Map())
+    codeLinks(p, THREE)
+    p.setFetch(((url: string) => Promise.resolve(answer(url, 'text/html; charset=utf-8'))) as never)
+    // Vite's event first, quietly; the start's own reader waits for the server's answer.
+    p.emit('vite:preloadError', undefined, NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    expect(p.screen()).toBeNull()
+    expect(p.reloads()).toBe(0)
+    p.guard.failed(NO_SCRIPT)
+    expect(p.screen()).not.toBeNull()
+    // No load again was set for it.
+    p.runTimers()
+    await tick()
+    expect(p.reloads()).toBe(0)
+  })
+
+  it('a stylesheet noted in the same page does not keep every code file from being asked for', async () => {
+    // Something in between that answers a page for the app's addresses does so for stylesheets
+    // and scripts alike: the stylesheet's preload link fails, the script's loads with a page.
+    const p = page(new Map())
+    const files = codeLinks(p, THREE)
+    const pre = new FakeEl('link'); pre.rel = 'preload'; pre.href = 'http://walnut.test/assets/main-abcdefgh.css'
+    p.doc.head.append(pre)
+    p.emit('error', pre)
+    p.guard.failed(NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    expect(p.fetched.map((f) => f.url)).toEqual([pre.href, ...[...files].sort()])
+    expect(p.reloads()).toBe(1)
+  })
+
+  it('nor does a stylesheet that is empty by design, which is noted on every load', async () => {
+    const p = page(new Map())
+    const files = codeLinks(p, THREE)
+    const empty = new FakeEl('link'); empty.rel = 'stylesheet'; empty.href = 'http://walnut.test/assets/empty-abcdefgh.css'; empty.sheet = { cssRules: { length: 0 } }
+    p.doc.head.append(empty)
+    p.loadOf(empty)
+    p.guard.failed(NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    expect(p.fetched.map((f) => f.url).filter((url) => url.endsWith('.js'))).toEqual([...files].sort())
+    expect(p.reloads()).toBe(1)
+  })
+
+  it('a code file noted in the page (its preload link failed) still does: that one is asked for alone', async () => {
+    const p = page(new Map())
+    codeLinks(p, THREE)
+    const lost = new FakeEl('link'); lost.rel = 'modulepreload'; lost.href = 'http://walnut.test/assets/lost-abcdefgh.js'
+    p.doc.head.append(lost)
+    p.emit('error', lost)
+    p.guard.failed(NO_SCRIPT)
+    p.runTimers()
+    await tick()
+    expect(p.fetched.map((f) => f.url)).toEqual([lost.href])
+  })
+
+  const EIGHT = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((x) => `${x}-abcdefgh.js`)
+
+  it('a pass the limit ended is gone on with from where it stopped, by the next load: not its first part again', async () => {
+    const store = new Map<string, string>()
+    // The timers' clock at the real time: the tab keeps when it asked, and the next document reads it.
+    const clock = { t: Date.now() }
+    const first = page(store, clock)
+    const files = codeLinks(first, EIGHT)
+    const asked: string[] = []
+    // A slow link: the first three answer, the rest have not when the limit comes.
+    first.setFetch(((url: string) => { asked.push(url); return files.indexOf(url) < 3 ? Promise.resolve(answer(url)) : new Promise(() => {}) }) as never)
+    first.guard.failed(NO_SCRIPT)
+    first.runTimers()
+    await tick()
+    expect(asked).toEqual(files)
+    first.runTimers()
+    await tick()
+    expect(first.reloads()).toBe(1)
+    // Kept beside when: the first address with no answer.
+    expect(store.get('walnut.bootAskedAll')).toMatch(new RegExp(`^\\d+ ${files[3]!.replace(/[.]/g, '\\.')}$`))
+
+    // The next document of the same failure asks from there on, and is through.
+    const next = page(store, clock)
+    codeLinks(next, EIGHT)
+    next.guard.failed(NO_SCRIPT)
+    next.runTimers()
+    await tick()
+    expect(next.fetched.map((f) => f.url)).toEqual(files.slice(3))
+    expect(next.reloads()).toBe(1)
+    expect(store.get('walnut.bootAskedAll')).toMatch(/^\d+$/)
+
+    // And the one after it asks for nothing: once for one failure.
+    const third = page(store, clock)
+    codeLinks(third, EIGHT)
+    third.guard.failed(NO_SCRIPT)
+    third.runTimers()
+    await tick()
+    expect(third.fetched).toEqual([])
+  })
+
+  it.each([
+    ['a pass that ran out of time: Try again goes on from where it stopped', (files: string[]) => `${Date.now()} ${files[5]}`, 5],
+    ['a pass that was through: Try again starts over', (_files: string[]) => String(Date.now()), 0],
+  ] as const)('%s', async (_what, kept, from) => {
+    // The reloads are used up, so the start that fails again shows the screen.
+    const store = new Map<string, string>([['walnut.bootReloads', JSON.stringify([Date.now(), Date.now(), Date.now()])]])
+    const p = page(store)
+    const files = codeLinks(p, EIGHT)
+    store.set('walnut.bootAskedAll', kept(files))
+    p.guard.failed(NO_SCRIPT)
+    expect(p.fetched).toEqual([])
+    p.screen()!.find((e) => e.tagName === 'BUTTON')!.fire('click')
+    await tick()
+    expect(p.fetched.map((f) => f.url)).toEqual(files.slice(from))
+    expect(p.reloads()).toBe(1)
+  })
+
+  it('a file noted while the asks were out gets a pass of its own before anyone who waited loads the page again', async () => {
+    const p = page(new Map())
+    const early = new FakeEl('link'); early.rel = 'modulepreload'; early.href = 'http://walnut.test/assets/early-abcdefgh.js'
+    const late = new FakeEl('link'); late.rel = 'modulepreload'; late.href = 'http://walnut.test/assets/late-abcdefgh.js'
+    p.doc.head.append(early)
+    p.emit('error', early)
+    const held = heldFetch(p)
+    p.guard.failed(new TypeError('Importing a module script failed.'))
+    p.runTimers()
+    await tick()
+    expect(held.asked).toEqual([early.href])
+    // Another file fails after the list was taken, and the stale-build recovery joins the pass.
+    p.doc.head.append(late)
+    p.emit('error', late)
+    let second = false
+    void p.guard.refreshFailed().then(() => { second = true })
+    held.giveAll()
+    await tick()
+    expect(held.asked).toEqual([early.href, late.href])
+    expect(second).toBe(false)
+    expect(p.reloads()).toBe(0)
+    held.giveAll()
+    await tick()
+    expect(second).toBe(true)
+    expect(p.reloads()).toBe(1)
   })
 
   it('six of those asks at once, and a limit for all of them together: then the page loads again with what came', async () => {
@@ -566,6 +743,10 @@ describe('boot guard: a start whose code did not load', () => {
     expect(guard.isLoadError(new Error('Unable to preload CSS for /assets/global-styles-abcdefgh.css'))).toBe(true)
     expect(guard.isLoadError(new TypeError('error loading dynamically imported module: /assets/x.js'))).toBe(true)
     expect(guard.isLoadError(new TypeError('Cannot read properties of undefined'))).toBe(false)
+    // The guard's own words for a stylesheet past its retries, whole: a crash that only happens
+    // to say "did not load after" is code that threw.
+    expect(guard.isLoadError(new Error('Stylesheet did not load after 4 tries: http://walnut.test/assets/App-abcdefgh.css'))).toBe(true)
+    expect(guard.isLoadError(new Error('The session did not load after 30 s'))).toBe(false)
   })
 
   // What each engine was heard to say in the browser matrix (tests/e2e/browser/boot-fault-matrix.spec.ts),
@@ -592,30 +773,126 @@ describe('boot guard: every import() the start\'s own files make has a reader fo
   // the page again. An import() whose promise nobody reads also reaches the window as a rejection
   // nobody handled, and the page's log sends that to the server as an error of the page, on a
   // start that recovered (2026-12-18, the browser matrix). So each import() the start's own files
-  // make is listed here with who reads its failure. A new one fails this test: give its promise a
-  // reader (one that leaves a lost file to the guard and throws anything else on), list it here,
-  // and add its file to the browser matrix (tests/e2e/browser/boot-fault-matrix.spec.ts FILES).
-  const READERS: Record<string, Array<[specifier: string, reader: string]>> = {
+  // make is listed here with who reads its failure, and the source is read as the compiler reads
+  // it (not by a pattern over its text), which finds:
+  //   - every import() call, whatever its specifier is written as. One that is not a plain string
+  //     (a template, a name) fails: the list below cannot say which file it asks for;
+  //   - what becomes of its promise. `caught`: its own chain ends in a catch (also where it is
+  //     returned from a callback of that chain). `handed on`: it is returned, kept under a name
+  //     or passed to a call, so its reader is elsewhere, and the entry here says where with a
+  //     line of that reader's source that must be there. `dropped`: a statement of its own with
+  //     no catch, which nobody reads, and which fails.
+  // A new import() fails this test: give its promise a reader (one that leaves a lost file to the
+  // guard and throws anything else on), list it here, and add its file to the browser matrix
+  // (tests/e2e/browser/boot-fault-matrix.spec.ts FILES).
+  type Fate = 'caught' | 'handed on' | 'dropped'
+  type Proof = Array<[file: string, line: RegExp]>
+  const SHELL_READY: Proof = [['web/src/boot-shell.ts', /return heldForItsReader\(Promise\.all\(\[app, styles\]\)/]]
+  const PLUGIN_READER: Proof = [
+    ['web/src/boot-shell.ts', /pluginLoader = heldForItsReader\(import\('\.\/plugins\/loader'\)\)/],
+    ['web/src/boot-shell.ts', /pluginLoader \?\?= heldForItsReader\(import\('\.\/plugins\/loader'\)\)/],
+    ['web/src/main.tsx', /loadPluginLoader\(\)\.then\(\(m\) => m\.initWebPlugins\(\)\)\.catch\(\(error: unknown\) => \{\s*if \(!bootGuard\(\)\.isLoadError\(error\)\) throw error;\s*\}\)/],
+  ]
+  const POPOUT_VIEW: Proof = [
+    // Started once and read by its own catch, then by the two that ask for it: the start, which
+    // joins it into shellReady, and the window's root, which draws it under React.lazy.
+    ['web/src/popout/popout-views.ts', /p = LOADERS\[view\]\(\)\.then\(/],
+    ['web/src/popout/popout-views.ts', /p\.catch\(\(\) => \{ started\.delete\(view\); \}\);/],
+    ['web/src/boot-shell.ts', /const viewIn = view\?\.catch\(/],
+    ['web/src/boot-shell.ts', /Promise\.all\(\[shell, viewIn\]\)/],
+  ]
+  const READERS: Record<string, Array<[specifier: string, fate: Fate, reader: string, proof?: Proof]>> = {
     'web/src/boot.ts': [
-      ['./main', 'the chain\'s own catch: bootGuard().failed'],
+      ['./main', 'caught', 'the chain\'s own catch: bootGuard().failed'],
     ],
     'web/src/boot-shell.ts': [
-      ['./popout/PopoutShell', 'joined into shellReady'],
-      ['./App', 'joined into shellReady'],
-      ['./plugins/loader', 'heldForItsReader; read by main.tsx startWebPlugins'],
-      ['./styles/global-styles', 'joined into shellReady (the dev server\'s order)'],
-      ['./styles/global-styles', 'joined into shellReady'],
-      ['./plugins/loader', 'heldForItsReader; read by main.tsx startWebPlugins'],
+      ['./popout/PopoutShell', 'handed on', 'joined into shellReady', [['web/src/boot-shell.ts', /Promise\.all\(\[shell, viewIn\]\)\.then\(\(\[s\]\) => s\) : shell;/], ...SHELL_READY]],
+      ['./App', 'handed on', 'joined into shellReady', SHELL_READY],
+      ['./plugins/loader', 'handed on', 'heldForItsReader; read by main.tsx startWebPlugins', PLUGIN_READER],
+      ['./styles/global-styles', 'handed on', 'joined into shellReady (the dev server\'s order)', SHELL_READY],
+      ['./styles/global-styles', 'handed on', 'joined into shellReady', SHELL_READY],
+      ['./plugins/loader', 'handed on', 'heldForItsReader; read by main.tsx startWebPlugins', PLUGIN_READER],
     ],
     'web/src/main.tsx': [
-      ['./api/ws', 'its own catch: a lost file is the guard\'s, anything else is thrown on'],
+      ['./api/ws', 'caught', 'its own catch: a lost file is the guard\'s, anything else is thrown on'],
     ],
+    // The pop-out window's entry: the one view it shows, asked for by the start (boot-shell.ts).
+    'web/src/popout/popout-views.ts': ['./PopoutAppView', './PopoutExtPanel', './PopoutExtTasks', './PopoutFileView', './PopoutGlobalNotes', './PopoutNote', './PopoutPhoneApps', './PopoutSession', './PopoutTask']
+      .map((specifier): [string, Fate, string, Proof] => [specifier, 'handed on', 'returned to loadPopoutView, which the start joins into shellReady', POPOUT_VIEW]),
   }
   const source = (file: string): string => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
-  const importsOf = (file: string): string[] => [...source(file).matchAll(/(?<!typeof )\bimport\(\s*(['"])([^'"]+)\1\s*\)/g)].map((m) => m[2]!)
 
-  it.each(Object.keys(READERS))('%s: its import() calls are the listed ones, in order', (file) => {
-    expect(importsOf(file)).toEqual(READERS[file]!.map(([specifier]) => specifier))
+  /** Every import() call of a source text, in order: its specifier (null when it is not a plain string) and what becomes of its promise. */
+  function importsOf(file: string, text: string): Array<{ specifier: string | null; written: string; fate: Fate }> {
+    const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    const chainCall = (node: ts.Node): ts.CallExpression | null => {
+      const member = node.parent
+      return ts.isPropertyAccessExpression(member) && member.expression === node && ts.isCallExpression(member.parent) && member.parent.expression === member ? member.parent : null
+    }
+    /** The function whose value this expression is: an arrow's own body, or what a `return` gives. */
+    const returnedBy = (node: ts.Node): ts.Node | null => {
+      if (ts.isArrowFunction(node.parent) && node.parent.body === node) return node.parent
+      if (!ts.isReturnStatement(node.parent)) return null
+      let fn: ts.Node = node.parent
+      while (fn.parent && !ts.isFunctionLike(fn)) fn = fn.parent
+      return ts.isFunctionLike(fn) ? fn : null
+    }
+    const fateOf = (call: ts.Node): Fate => {
+      let node = call
+      let caught = false
+      for (;;) {
+        const next = chainCall(node)
+        if (next) {
+          const name = (next.expression as ts.PropertyAccessExpression).name.text
+          if (name === 'catch' || (name === 'then' && next.arguments.length >= 2)) caught = true
+          node = next
+          continue
+        }
+        if (ts.isParenthesizedExpression(node.parent) || ts.isAsExpression(node.parent) || ts.isNonNullExpression(node.parent)) { node = node.parent; continue }
+        // Returned from a callback of a chain: that chain's promise takes it on, and its later catch reads it.
+        const fn = returnedBy(node)
+        const of = fn && ts.isCallExpression(fn.parent) && fn.parent.arguments.some((a) => a === fn) && ts.isPropertyAccessExpression(fn.parent.expression) ? fn.parent : null
+        if (of && ['then', 'catch', 'finally'].includes((of.expression as ts.PropertyAccessExpression).name.text)) { node = of; continue }
+        break
+      }
+      if (caught) return 'caught'
+      return ts.isVoidExpression(node.parent) || ts.isExpressionStatement(node.parent) ? 'dropped' : 'handed on'
+    }
+    const found: Array<{ specifier: string | null; written: string; fate: Fate }> = []
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const asked = node.arguments[0]
+        found.push({ specifier: asked && ts.isStringLiteral(asked) ? asked.text : null, written: node.getText(tree), fate: fateOf(node) })
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(tree)
+    return found
+  }
+
+  it.each(Object.keys(READERS))('%s: its import() calls are the listed ones, in order, each with a plain string and a promise somebody reads', (file) => {
+    const found = importsOf(file, source(file))
+    expect(found.filter((one) => one.specifier === null).map((one) => one.written), 'an import() whose specifier is not a plain string').toEqual([])
+    expect(found.filter((one) => one.fate === 'dropped').map((one) => one.written), 'an import() whose promise nobody reads').toEqual([])
+    expect(found.map((one) => [one.specifier, one.fate])).toEqual(READERS[file]!.map(([specifier, fate]) => [specifier, fate]))
+  })
+
+  it.each(Object.entries(READERS).flatMap(([file, list]) => list.filter(([, fate]) => fate === 'handed on').map(([specifier, , reader, proof]) => [`${file} ${specifier}`, reader, proof] as const)))('%s is handed on to a reader that is there: %s', (_which, _reader, proof) => {
+    expect(proof?.length, 'an import() handed on is listed with where its reader is').toBeGreaterThan(0)
+    for (const [file, line] of proof!) expect(source(file), `${file} no longer has ${line}`).toMatch(line)
+  })
+
+  it('reads what a text does with its import() calls: a template or a name for a specifier, and a promise dropped, are told from the rest', () => {
+    const read = (text: string) => importsOf('sample.ts', text).map((one) => [one.specifier, one.fate])
+    expect(read('void import(`./a`).catch(report)')).toEqual([[null, 'caught']])
+    expect(read('const name = "./a"; void import(name).catch(report)')).toEqual([[null, 'caught']])
+    expect(read('void import("./a").then(use)')).toEqual([['./a', 'dropped']])
+    expect(read('import("./a")')).toEqual([['./a', 'dropped']])
+    expect(read('void import("./a").then(use, report)')).toEqual([['./a', 'caught']])
+    expect(read('void start().then(() => import("./a")).catch(report)')).toEqual([['./a', 'caught']])
+    expect(read('void start().then(() => { return import("./a") })')).toEqual([['./a', 'dropped']])
+    expect(read('const a = import("./a"); export const load = () => import("./b").then(use); keep(import("./c"))')).toEqual([['./a', 'handed on'], ['./b', 'handed on'], ['./c', 'handed on']])
+    expect(read('let a: typeof import("./a") | null = null')).toEqual([])
   })
 
   it('shellReady and the plugin loader are held for their readers, and each reader leaves a lost file to the guard', () => {
@@ -625,6 +902,9 @@ describe('boot guard: every import() the start\'s own files make has a reader fo
     const main = source('web/src/main.tsx')
     // The plugin loader's reader, and the sign-out's: a lost file is not thrown on, the rest is.
     expect(main.match(/\.catch\(\(error: unknown\) => \{\s*if \(!bootGuard\(\)\.isLoadError\(error\)\) throw error;\s*\}\)/g)).toHaveLength(2)
+    // The sign-in page's reader draws the page for code that threw, and says what threw: held
+    // for its readers, shellReady's failure is reported by nobody else.
+    expect(main).toMatch(/if \(!bootGuard\(\)\.isLoadError\(error\)\) \{\s*(?:\/\/[^\n]*\n\s*)*console\.error\('\[boot\] the app failed to load', \{ error: String\(\(error as Error\)\?\.stack \?\? error\) \}\);\s*return undefined;\s*\}/)
   })
 })
 

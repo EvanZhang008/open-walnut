@@ -57,7 +57,12 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
   const ASK_MS = 20_000;
   /** Before a reload, how long the page's preload and stylesheet links still loading get to say how they ended. */
   const LINKS_SETTLE_MS = 3_000;
-  /** Where this tab keeps when it asked for every code file again (askAll): once for one failure, not before each of its reloads. */
+  /**
+   * Where this tab keeps when it asked for every code file again (askAll): once for one failure,
+   * not before each of its reloads. "<when>" for a pass that asked for all of them; "<when>
+   * <address>" for one that ran out of time, with the first address it had no answer for, where
+   * the next load, or Try again, goes on.
+   */
   const ASKED_ALL_KEY = 'walnut.bootAskedAll';
   /** That many of those asks at once: what a browser opens to one host over HTTP/1.1, so more would only wait inside it. */
   const ASK_ALL_AT_ONCE = 6;
@@ -76,7 +81,7 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     'is not a valid JavaScript MIME type', // WebKit: an answer that is not a script
     'error loading dynamically imported module', // Firefox
     'Unable to preload CSS', // Vite, for a stylesheet
-    'did not load after', // this guard, for a stylesheet past its retries (below)
+    'Stylesheet did not load after', // this guard, for a stylesheet past its retries (below): its whole opening, so a crash that only happens to say "did not load after" is not taken for a lost file
   ];
   const CSS_PRELOAD = /^Unable to preload CSS for (.+)$/;
   const doc = w.document;
@@ -90,15 +95,22 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
   const retries = new Map<string, Promise<void>>();
   /** Same-origin files of this page that failed to load (WebKit remembers the failure, above). */
   const failedUrls = new Set<string>();
-  /** Whether this page ever noted one. */
-  let notedAny = false;
-  /** A file that failed to load in this page, by its absolute address. */
-  const noteFailed = (href: string | null | undefined, how = 'did not load'): void => {
+  /**
+   * Whether this page ever noted a code file (a module's preload link, a module script, a module
+   * an import's words name). Only that says which code failed, so only that keeps every code file
+   * from being asked for (askAll). A stylesheet noted in the same page says nothing about code:
+   * something in between that answers a page for the app's addresses does so for stylesheets and
+   * scripts alike, and a stylesheet that is empty by design is noted on every load.
+   */
+  let notedCode = false;
+  const codeLink = (link: HTMLLinkElement): boolean => link.rel === 'modulepreload' || (link.rel === 'preload' && link.as === 'script');
+  /** A file that failed to load in this page, by its absolute address. `code`: a code file (above). */
+  const noteFailed = (href: string | null | undefined, code: boolean, how = 'did not load'): void => {
     if (!href || !sameOrigin(href)) return;
     const url = new URL(href, w.location.href).href;
     if (!failedUrls.has(url)) console.warn(`[boot] a file of the page ${how}`, { url });
     failedUrls.add(url);
-    notedAny = true;
+    if (code) notedCode = true;
   };
   /**
    * Asks the server again for one address, past the browser's cache, and gives its answer's content
@@ -173,14 +185,21 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     const theme = doc.documentElement.getAttribute('data-theme');
     return theme ? theme === 'dark' : !!w.matchMedia?.('(prefers-color-scheme: dark)').matches;
   };
-  /** One line under the launch logo while every code file is asked for again, so the wait does not look stuck. */
-  const say = (text: string): void => {
+  /**
+   * One line under the launch logo while every code file is asked for again, so the wait does not
+   * look stuck. Returns what takes it away: the asking's end does, whoever asked. The load again
+   * it announces then follows at once, or does not come at all (the console came up meanwhile,
+   * unsaved text holds the reload, the reload cannot be counted), and a line left over a console
+   * in use said something untrue for good. It never takes a click from what is under it.
+   */
+  const say = (text: string): (() => void) => {
     const line = doc.createElement('div');
     line.setAttribute('data-testid', 'boot-retrying');
     line.setAttribute('role', 'status');
     line.textContent = text;
-    line.style.cssText = `position:fixed;left:0;right:0;bottom:15%;z-index:2147483646;padding:0 24px;text-align:center;font:13px/20px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:${isDark() ? '#8e8e93' : '#6e6e73'}`;
+    line.style.cssText = `position:fixed;left:0;right:0;bottom:15%;z-index:2147483646;pointer-events:none;padding:0 24px;text-align:center;font:13px/20px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:${isDark() ? '#8e8e93' : '#6e6e73'}`;
     (doc.body ?? doc.documentElement).appendChild(line);
+    return () => { line.remove(); };
   };
   /**
    * Code of the app did not load, and the engine's words do not say which file. WebKit says
@@ -188,46 +207,78 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
    * no address in it, and its preload link for that file fires load, not error, so nothing is
    * noted either. It then hands every reloaded page the same answer from its memory: three
    * reloads, the server asked once, the failure screen (2026-12-19, the browser matrix). In a
-   * page that noted no file at all, the refresh before the reload then asks past the cache for
+   * page that noted no code file, the refresh before the reload then asks past the cache for
    * every code file the head names (askAll): the one that failed is among them.
    *   - Only then: a failure WebKit reports at the link (no answer, an error answer) is noted and
    *     asked alone, and Chromium's and Firefox's words name the file.
    *   - Once for one failure: the tab keeps when it did (ASKED_ALL_KEY, beside the reloads' count),
-   *     and the reloads after it ask for nothing. Try again, and a start that lost nothing, clear it.
+   *     and the reloads after it ask for nothing. A start that lost nothing clears it, and Try again
+   *     starts a pass that was through over.
    *   - A few at once, a limit for all of them together, a line of text meanwhile (the constants).
+   *     A pass the limit ended is not the whole of it: where it stopped is kept beside when, and
+   *     the next load (or Try again) goes on from there, so a slow link gets through the list in
+   *     a few passes instead of asking for its first part again each time.
    *   - An answer that is still no script means loading again would fail the same way: the refresh
    *     says so (true), and the start shows the screen instead.
    */
   let unnamedCodeFailure = false;
   let askedAllHere = false;
+  let noScriptVerdict = false;
   let startError: { error: unknown } | null = null;
-  const namesFile = (error: unknown): boolean => /(https?:\/\/[^\s]+|\/assets\/[^\s]+)/.test(messageOf(error));
-  const askedAllLately = (): boolean => {
+  /** The address an engine's words for a failed import carry: Chromium's and Firefox's do, WebKit's do not. */
+  const fileIn = (error: unknown): string | undefined => /(https?:\/\/[^\s]+|\/assets\/[^\s]+)/.exec(messageOf(error))?.[1];
+  /** This tab's last pass over every code file, while it is recent: `from` is the address it stopped before, null when it asked for all. */
+  const askedAll = (): { from: string | null } | null => {
     try {
-      const at = Number(w.sessionStorage.getItem(ASKED_ALL_KEY));
-      return at > 0 && now() - at < RELOADS_WINDOW_MS;
-    } catch { return false; }
+      const kept = w.sessionStorage.getItem(ASKED_ALL_KEY);
+      if (!kept) return null;
+      const cut = kept.indexOf(' ');
+      const at = Number(cut < 0 ? kept : kept.slice(0, cut));
+      if (!(at > 0) || now() - at >= RELOADS_WINDOW_MS) return null;
+      return { from: cut < 0 ? null : kept.slice(cut + 1) };
+    } catch { return null; }
+  };
+  const keepAskedAll = (from: string | null): void => {
+    try { w.sessionStorage.setItem(ASKED_ALL_KEY, from === null ? String(now()) : `${now()} ${from}`); } catch { /* once in this page all the same */ }
   };
   const forgetAskedAll = (): void => { try { w.sessionStorage.removeItem(ASKED_ALL_KEY); } catch { /* nothing kept */ } };
-  const askAll = (urls: string[]): Promise<{ answered: number; notScript: number }> => {
+  const askAll = (all: string[]): Promise<{ from: number; asked: number; answered: number; notScript: number }> => {
     askedAllHere = true;
-    try { w.sessionStorage.setItem(ASKED_ALL_KEY, String(now())); } catch { /* once in this page all the same */ }
-    say('Loading the app again\u2026');
+    // One order in every document (the head's own depends on which import came first), so a pass
+    // that ran out of time is taken up at the address it stopped before.
+    const urls = all.slice().sort();
+    const stopped = askedAll()?.from;
+    const from = stopped ? Math.max(0, urls.findIndex((url) => url >= stopped)) : 0;
+    // Kept as not yet through from the first ask: a pass cut off by a load of the page is one too.
+    keepAskedAll(urls[from]!);
+    const unsay = say('Loading the app again\u2026');
     return new Promise((resolve) => {
-      let next = 0;
+      const ended: boolean[] = [];
+      let next = from;
       let open = 0;
       let answered = 0;
       let notScript = 0;
       let over = false;
-      const end = (): void => { if (over) return; over = true; w.clearTimeout(limit); resolve({ answered, notScript }); };
+      const end = (): void => {
+        if (over) return;
+        over = true;
+        w.clearTimeout(limit);
+        let first = from;
+        while (first < urls.length && ended[first]) first++;
+        keepAskedAll(first < urls.length ? urls[first]! : null);
+        unsay();
+        resolve({ from, asked: next - from, answered, notScript });
+      };
       const limit = w.setTimeout(end, ASK_ALL_MS);
       const more = (): void => {
         if (over) return;
         if (next >= urls.length && open === 0) { end(); return; }
         while (open < ASK_ALL_AT_ONCE && next < urls.length) {
           open++;
-          void askedType(urls[next++]!).then((type) => {
+          const at = next++;
+          void askedType(urls[at]!).then((type) => {
             open--;
+            ended[at] = true;
             if (type !== null) { if (type === '' || /javascript|ecmascript/i.test(type)) answered++; else notScript++; }
             more();
           });
@@ -245,7 +296,9 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
   let refreshing: Promise<boolean> | null = null;
   const refresh = (): Promise<boolean> => {
     if (refreshing) return refreshing;
-    const one = refreshOnce();
+    // A file noted while the asks were out is not among them (the list was taken before): it gets
+    // a pass of its own, once, before anyone who waits on this one loads the page again.
+    const one = refreshOnce().then((verdict) => (failedUrls.size ? refreshOnce().then((again) => verdict || again) : verdict));
     refreshing = one;
     const over = (): void => { if (refreshing === one) refreshing = null; };
     one.then(over, over);
@@ -254,19 +307,23 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
   const refreshOnce = (): Promise<boolean> => linksSettled().then(() => {
     const urls = [...failedUrls];
     failedUrls.clear();
-    if (urls.length) {
-      return Promise.all(urls.map((url) => askPastCache(url))).then((ok) => {
+    const noted = urls.length
+      ? Promise.all(urls.map((url) => askPastCache(url))).then((ok) => {
         console.warn('[boot] asked past the cache for the files that failed', { urls, answered: ok.filter(Boolean).length });
-        return false;
+      })
+      : Promise.resolve();
+    return noted.then(() => {
+      // Every code file, where code failed and no code file was noted for it; a pass that was
+      // through all of them lately is not made again, one that ran out of time is gone on with.
+      const last = askedAll();
+      if (!unnamedCodeFailure || notedCode || askedAllHere || (last && last.from === null)) return false;
+      const all = codeFiles();
+      if (!all.length) return false;
+      const began = Date.now();
+      return askAll(all).then((got) => {
+        console.warn('[boot] asked past the cache for every code file of the page', { files: all.length, ...got, ms: Date.now() - began });
+        return got.notScript > 0;
       });
-    }
-    if (!unnamedCodeFailure || notedAny || askedAllHere || askedAllLately()) return false;
-    const all = codeFiles();
-    if (!all.length) return false;
-    const began = Date.now();
-    return askAll(all).then((got) => {
-      console.warn('[boot] asked past the cache for every code file of the page', { files: all.length, ...got, ms: Date.now() - began });
-      return got.notScript > 0;
     });
   });
   const refreshFailed = (): Promise<void> => refresh().then(() => undefined);
@@ -304,6 +361,13 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
    * ask ends it: the server says it is a stylesheet, the retry's own link takes its place, and that
    * link is never read for rules (the load listener below), nor its address asked again in this page
    * (`retries`). No reload comes of it.
+   *
+   * Not reading the retry's link for rules leaves one thing to the browser: that the new link
+   * gets what the ask past the cache just got, not the earlier answer from a store of its own.
+   * Measured for the worst of those, a page in the stylesheet's place sent with a year of
+   * `immutable` (2026-12-19, the browser matrix, "a page a cache is told to keep"): the ask
+   * replaces the kept answer in both engines. Chromium's new link then takes the stylesheet with
+   * no request of its own, WebKit's asks the server once more, and the console is up with it.
    */
   const askStylesheetAgain = (failed: HTMLLinkElement, atOnce = false): void => {
     const href = failed.href;
@@ -394,7 +458,8 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
       again.setAttribute('aria-disabled', 'true');
       again.style.cursor = 'default';
       keepReloadTimes([]);
-      forgetAskedAll();
+      // A pass over every code file that ran out of time is gone on with; one that was through starts over.
+      if (!askedAll()?.from) forgetAskedAll();
       askedAllHere = false;
       void refreshFailed().then(reload, reload);
     });
@@ -413,8 +478,12 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     if (reloading || shown || done) return;
     failedThisStart = true;
     console.error('[boot] the app failed to load', { error: String((error as Error | null)?.stack ?? error) });
+    // The asks already said that loading again would fail the same way (below). A start that says
+    // only now that it cannot run (its reader came after the server's answer) gets the screen at
+    // once, not two more reloads that end on it.
+    if (noScriptVerdict && isLoadError(error)) { if (!quiet) show(error); return; }
     if (isLoadError(error)) {
-      if (!namesFile(error)) unnamedCodeFailure = true;
+      if (!fileIn(error)) unnamedCodeFailure = true;
       const times = reloadTimes();
       if (times && times.length < RELOAD_WAITS_MS.length && keepReloadTimes([...times, now()])) {
         reloading = true;
@@ -427,8 +496,15 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
             // Loading again would fail the same way: the screen, when the start itself cannot run
             // (it may have said so after Vite's event did, quietly, and found the reload already
             // waiting); for a chunk the console can do without, nothing.
+            // A choice, with its cost: "the same way" holds while the next document names the
+            // same files. Where a deploy landed between this document and its files, and something
+            // in between answers a page for the old names, a load again would have read the new
+            // index.html and its new names, and this stops short of it: the person is on the
+            // screen, and its Try again (which always loads again) gets them there in one click.
+            // The other way round costs every such start three reloads it cannot win.
             if (stillNoScript && !done) {
               reloading = false;
+              noScriptVerdict = true;
               if (!quiet) show(error); else if (startError) show(startError.error);
               return;
             }
@@ -454,7 +530,7 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     // the ask past the cache says whether the address answers a stylesheet at all (an empty one
     // that does is taken as it is by the retry's own link, below).
     if (link.rel === 'stylesheet' && !link.hasAttribute('data-walnut-retry') && doc.head.contains(link) && sameOrigin(link.href) && hollow(link)) {
-      noteFailed(link.href, 'loaded with nothing in it');
+      noteFailed(link.href, false, 'loaded with nothing in it');
       askStylesheetAgain(link, true);
     }
   }, true);
@@ -467,12 +543,12 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
       if (!doc.head.contains(el)) return;
       endedLinks.add(el);
       const link = el as HTMLLinkElement;
-      if (!link.hasAttribute('data-walnut-retry')) noteFailed(link.href);
+      if (!link.hasAttribute('data-walnut-retry')) noteFailed(link.href, codeLink(link));
       // The page's own only: a stylesheet another origin put in (a browser extension) is not the start.
       if (link.rel === 'stylesheet' && !link.hasAttribute('data-walnut-retry') && sameOrigin(link.href)) askStylesheetAgain(link);
     } else if (el.tagName === 'SCRIPT') {
       const script = el as HTMLScriptElement;
-      noteFailed(script.src);
+      noteFailed(script.src, true);
       // The page's own only: a module script another origin put in (a browser extension) is not the start.
       if (script.type === 'module' && script.src && sameOrigin(script.src)) {
         failed(new Error(`Importing a module script failed: ${script.src}`));
@@ -494,8 +570,8 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
     }
     // Chromium's words name the module; WebKit's do not (its failed link was noted above, unless
     // the link loaded with something that is no script: unnamedCodeFailure).
-    noteFailed(/(https?:\/\/[^\s]+|\/assets\/[^\s]+)/.exec(messageOf(payload))?.[1]);
-    if (isLoadError(payload) && !namesFile(payload)) unnamedCodeFailure = true;
+    noteFailed(fileIn(payload), true);
+    if (isLoadError(payload) && !fileIn(payload)) unnamedCodeFailure = true;
     if (!done && isLoadError(payload)) failed(payload, true);
   });
 

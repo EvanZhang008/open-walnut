@@ -110,7 +110,12 @@ initStaleAssetRecovery();
  */
 function signInReady(): Promise<unknown> {
   return shellReady.catch((error: unknown) => {
-    if (!bootGuard().isLoadError(error)) return undefined;
+    if (!bootGuard().isLoadError(error)) {
+      // Code that threw: the sign-in page is drawn all the same. Said here, since shellReady is
+      // held for its readers (boot-shell.ts) and nothing else reports it until someone signs in.
+      console.error('[boot] the app failed to load', { error: String((error as Error)?.stack ?? error) });
+      return undefined;
+    }
     bootGuard().failed(error);
     return new Promise<never>(() => {});
   });
