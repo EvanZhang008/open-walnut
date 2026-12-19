@@ -40,8 +40,13 @@ function seeded(seed: number): () => number {
 
 /** Where the reader is: at the end, or a character and its line's distance from the box's visible top. */
 type Place = { end: true } | { end: false; dy: number; text: string }
-/** The noted character measured again: its line's distance from the visible top, and whether the box is at its end now. */
-type Again = { atEnd: boolean; dy: number; text: string }
+/** The noted character measured again: its line's distance from the visible top, and the box's scroll then. */
+type Again = { dy: number; text: string; scrollTop: number; scrollHeight: number; clientHeight: number }
+/**
+ * The steps that may take the held-at-the-end branch (below) at most: a quarter of them. More, and the
+ * branch is swallowing the walk, which then checks little.
+ */
+const HELD_AT_END_MOST = 1 / 4
 
 /**
  * In the page: note the reader's place (kept on the window, by its node and by its row and offset in
@@ -119,7 +124,7 @@ const place = (history: Locator, note: boolean) => history.evaluate((h, [noting,
     if (!found) return null
   }
   const top = lineTop(node, offset)
-  return top === null ? null : { atEnd: atEndNow, dy: Math.round(top - edge), text: textOf(node, offset) }
+  return top === null ? null : { dy: Math.round(top - edge), text: textOf(node, offset), scrollTop: h.scrollTop, scrollHeight: h.scrollHeight, clientHeight: h.clientHeight }
 }, [note, AT_END] as const) as Promise<Place | Again | null>
 
 /**
@@ -174,6 +179,7 @@ export function defineReadingPlaceWalk(): void {
     await settle(page, history, webkit)
     const say = (step: number, what: string) => console.log(`READING-PLACE-WALK ${browserName} seed ${SEED} step ${step}: ${what}`)
     say(0, `start ${start} px above the end, gap ${await gapOf(history)}`)
+    let heldAtEndSteps = 0
     for (let step = 1; step <= CLICKS; step++) {
       const full = step % 2 === 0
       const roll = random()
@@ -200,10 +206,22 @@ export function defineReadingPlaceWalk(): void {
         const moved = after!.dy - before!.dy
         // Wider rows are shorter: a line near the end may have no room to stand as high as it did, and
         // the box stops at its end with the line lower (useLineAnchor keeps it held for the exit, and
-        // the walk's next wheel lets it go). Only then may it be lower; never higher, never elsewhere.
-        const heldAtEnd = !full && after!.atEnd && moved > 0
-        if (!heldAtEnd) expect(Math.abs(moved), `step ${step}: px the line "${before!.text}" moved from the box's visible top (${before!.dy} -> ${after!.dy})`).toBeLessThanOrEqual(SLACK)
+        // the walk's next wheel lets it go). Only then may it be lower: the box within 1 px of its end,
+        // and the scroll that would bring the line back to its height past the box's furthest scroll.
+        // Never higher, never elsewhere.
+        const a = after!
+        const atEnd = a.scrollHeight - (a.scrollTop + a.clientHeight) <= 1
+        const furthest = a.scrollHeight - a.clientHeight
+        const heldAtEnd = !full && moved > 0 && atEnd && a.scrollTop + moved > furthest
+        if (heldAtEnd) {
+          heldAtEndSteps++
+          say(step, `held at the end: the line is ${moved} px lower, it would need scrollTop ${Math.round(a.scrollTop + moved)} of at most ${Math.round(furthest)}`)
+        } else {
+          expect(Math.abs(moved), `step ${step}: px the line "${before!.text}" moved from the box's visible top (${before!.dy} -> ${a.dy})`).toBeLessThanOrEqual(SLACK)
+        }
       }
     }
+    console.log(`READING-PLACE-WALK ${browserName} seed ${SEED}: held at the end in ${heldAtEndSteps} of ${CLICKS} steps`)
+    expect(heldAtEndSteps, `steps that took the held-at-the-end branch, of ${CLICKS}`).toBeLessThanOrEqual(Math.floor(CLICKS * HELD_AT_END_MOST))
   })
 }
