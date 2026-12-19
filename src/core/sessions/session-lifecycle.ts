@@ -1111,6 +1111,11 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
   const { getSessionByClaudeId, updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
   if (!record) throw new SessionControlError('Session not found', 404);
+  // Already replaced (an earlier Retry, or a stale screen's second press): refused before any host is
+  // dialled or any recovery runs; the task's current session is the one to retry.
+  if (record.archived) {
+    throw new SessionControlError('This session was already replaced by a new one; retry the task\'s current session', 409, { code: 'session_replaced' });
+  }
   // Each write below is judged again in its own section: a run that started while Retry checked the
   // host and the process (a send's resume, a rescue) is left as it is, never relabelled or replaced.
   const stillRetryable = (current: SessionRecord): boolean => current.process_status === 'error' || current.process_status === 'stopped';

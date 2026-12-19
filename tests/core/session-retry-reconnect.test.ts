@@ -199,6 +199,24 @@ describe('retrySession — two Retries of a session whose conversation never per
   })
 })
 
+describe('retrySession — a session already replaced', () => {
+  it('is refused at once, before any liveness check, and starts nothing', async () => {
+    const sid = 'retry-rc-archived'
+    await createSessionRecord(sid, 'task-rc-archived', 'proj', CWD, { initialProcessStatus: 'error' })
+    await updateSessionRecord(sid, { archived: true, archive_reason: 'retry' } as never)
+    let checked = 0
+    stub.onLiveness = async () => { checked++ }
+    const cap = captureLaunchEvents()
+    try {
+      await expect(retrySession(sid)).rejects.toMatchObject({ statusCode: 409, extra: { code: 'session_replaced' } })
+      expect(cap.events).toHaveLength(0)
+    } finally {
+      cap.stop()
+    }
+    expect(checked).toBe(0)
+  })
+})
+
 describe('retrySession — dead process, resumable conversation, EMPTY queue', () => {
   it('sends NO message and leaves the record resumable, stamped as user intent', async () => {
     const sid = 'retry-rc-empty'
