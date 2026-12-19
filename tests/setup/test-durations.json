@@ -1111,8 +1111,6 @@
   "tests/core/transfer/daemon-transfer-client.test.ts": 426,
   "tests/core/transfer/planner-transcript.test.ts": 281,
   "tests/core/transfer/transfer-jobs.test.ts": 360,
-  "tests/core/transfer/transfer-native-fork.test.ts": 621,
-  "tests/core/transfer/transfer-task.test.ts": 10927,
   "tests/core/transfer/workspace-instructions.test.ts": 253,
   "tests/core/triage-action.test.ts": 998,
   "tests/core/triage-batch.test.ts": 281,

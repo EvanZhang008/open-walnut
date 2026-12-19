@@ -1,10 +1,10 @@
 /**
- * Is a task still in use, so a handoff must not close it?
+ * Is a task still in use, so another session must not close it?
  *
  * 2026-10-28: a lead found a task's session refusing messages (the user had it
  * open in a terminal), took the task for broken, moved its work to a new task and
- * completed the one the user was working in. A handoff from a session now leaves
- * the source open when any of these holds:
+ * completed the one the user was working in. A session completing another task
+ * (sessions/complete-in-use.ts) is refused when any of these holds:
  *   - a person sent it a message in the last week (console, phone, CLI, a letter);
  *   - its session was found open in another process in the last week (a
  *     terminal's `claude -r`, the user's most often);

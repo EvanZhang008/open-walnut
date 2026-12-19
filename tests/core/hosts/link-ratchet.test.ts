@@ -386,7 +386,6 @@ const WALKS_NO_DIAL: Record<string, string> = {
   'src/core/session-service-preview.ts': 'matches a preview URL against the rows and the names their machines give',
   'src/core/sessions/mobile-launch.ts': 'reserved alias names; the picker list is pickableHosts with the config',
   'src/core/sessions/subscription-limits.ts': 'reads a file of limits by host',
-  'src/core/transfer/transfer.ts': 'checks a named target exists',
   'src/core/transfer/in-task.ts': 'checks a named target exists',
   'src/core/usage/session-budget.ts': 'asks the connected daemons only: a row that never connects is never asked',
   'src/providers/host-link-ledger.ts': 'a ledger file\'s own host keys',

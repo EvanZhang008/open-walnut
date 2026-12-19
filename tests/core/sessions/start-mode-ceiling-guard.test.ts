@@ -40,7 +40,6 @@ const NOT_A_SESSIONS_START: Record<string, { count: number; why: string }> = {
   'src/core/sessions/mobile-launch.ts': { count: 1, why: 'the companion relay: the primary sees no calling session across the bridge' },
   'src/core/sessions/engine-switch.ts': { count: 1, why: 'runs a switch whose mode requestEngineSwitch already capped (capSwitchMode)' },
   'src/core/sessions/session-controls.ts': { count: 1, why: 'the companion relay of a fork: no calling session crosses the bridge; a fork keeps its source\'s mode' },
-  'src/core/transfer/transfer.ts': { count: 1, why: 'the native fork of a transfer, whose mode transferTask capped when it planned it' },
   'src/core/health-monitor/fix-task.ts': { count: 2, why: 'Walnut\'s own repair task, named no mode' },
   'src/core/router/wake.ts': { count: 1, why: 'the router runtime wakes its own task, named no mode' },
   'src/core/router/service.ts': { count: 1, why: 'the router hands an item to a task with no conversation yet: that task starts with it, named no mode' },
@@ -80,7 +79,6 @@ const HANDS_CALLER_NOT_JOB: Record<string, { count: number; why: string }> = {
   'src/core/sessions/engine-switch.ts': { count: 1, why: 'an engine switch\'s first start runs the mode the switch capped, a job\'s included' },
   'src/core/sessions/task-start.ts': { count: 1, why: 'the move off a lost host names no mode: the conversation keeps its own' },
   'src/core/sessions/start-queue.ts': { count: 2, why: 'only a session\'s automatic start waits for a slot (waitForHostSlot refuses an outside caller)' },
-  'src/core/transfer/transfer.ts': { count: 1, why: 'task_transfer: a job does not need to loosen a transfer, so it stays capped' },
   'src/core/transfer/in-task.ts': { count: 1, why: 'task_transfer in the task: its engine switch or move; a job does not need to loosen it, so it stays capped' },
   'src/core/workspaces/manager.ts': { count: 1, why: 'a quick start\'s replay: only a task_start\'s pending start keeps its job (launch.ts taskStartPending)' },
 }
@@ -91,7 +89,6 @@ const CAPS_WITHOUT_JOB: Record<string, { count: number; why: string }> = {
   'src/core/sessions/quick-start.ts': { count: 2, why: 'the quick start: a job reaches it only through the generic api op, and stays capped' },
   'src/web/routes/sessions.ts': { count: 4, why: 'the web quick start and a plan\'s execution: no job starts work through them, capped' },
   'src/core/sessions/engine-switch.ts': { count: 1, why: 'an engine switch\'s mode: a job does not need to loosen it, so it stays capped' },
-  'src/core/transfer/transfer.ts': { count: 1, why: 'a transfer\'s mode: a job does not need to loosen it, so it stays capped' },
   'src/core/transfer/in-task.ts': { count: 1, why: 'a transfer\'s mode: a job does not need to loosen it, so it stays capped' },
 }
 

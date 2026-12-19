@@ -151,7 +151,7 @@ export interface SessionStartEvent {
    */
   resumeSessionAtMessageUuid?: string;
   /**
-   * TRANSFER (core/transfer/transfer.ts): resume from this absolute transcript file
+   * TRANSFER (the native fork of the retired new-task transfer; no caller sets it now): resume from this absolute transcript file
    * (`--resume <file> --fork-session`) instead of the parent's id. Only honored
    * together with forkedFromSessionId.
    */

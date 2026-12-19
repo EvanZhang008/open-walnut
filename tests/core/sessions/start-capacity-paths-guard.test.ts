@@ -17,7 +17,6 @@ const CALLERS: Record<string, string> = {
   'core/sessions/task-start.ts': 'Automatic unpinned starts persist through waitForHostSlot; explicit agent constraints fail.',
   'core/routines/run-start-deps.ts': 'Routine and isolated-trigger runs persist the original launch in start_queue.',
   'core/routines/run-placement.ts': 'Every routine tries capability-safe fallback through the shared admission lock.',
-  'core/transfer/transfer.ts': 'A transfer is an own move and keeps its host/files constraints.',
   'core/sessions/start-queue.ts': 'The persisted task or routine start replays; full waits remain queued.',
   'web/routes/triage-rules-v1.ts': 'Routing sends into the named durable target task.',
   'core/org/org-autostart.ts': 'Org task starts and Main ask starts both use the shared capacity queue.',

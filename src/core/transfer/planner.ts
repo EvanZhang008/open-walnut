@@ -2,17 +2,11 @@
  * What a transfer will do, decided before anything is touched.
  *
  * A transfer moves a task's conversation to another engine, host or folder, in the
- * same task (in-task.ts, 2026-12-18); planTransfer checks the pick. The history notes
- * below are the new-task transfer's (transfer.ts transferTask, no longer routed):
- *   carry: the conversation comes along. Claude to Claude in the same place
- *          forks the CLI's own transcript by id (lossless); elsewhere it does
- *          so from a private copy once the target's CLI is a version checked
- *          to resume a copied file (resumeFileGate), and until then replays it
- *          like any other pair: a transcript file plus a seed in the first message.
- *   brief: the new task starts from a handoff brief written from the
+ * same task (in-task.ts, 2026-12-18); planTransfer checks the pick:
+ *   carry: the conversation comes along.
+ *   brief: the next session starts from a handoff brief written from the
  *          conversation, not from the conversation itself.
- * When the host changes, the workspace (branch, uncommitted changes, untracked
- * files) is packed on the source host and moved to the target.
+ * When the host changes, the work moves with it (a task move, engine-switch.ts).
  */
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionEngine, type SessionMode, type SessionRecord, type Task } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
@@ -20,7 +14,6 @@ import { revokedWhy } from '../session-channel/revoked-hosts.js';
 
 export const LOCAL_HOST = '__local__';
 export type TransferMode = 'carry' | 'brief';
-export type HistoryMethod = 'native-copy' | 'replay' | 'brief';
 
 export interface TransferRequest {
   taskId: string;
@@ -37,8 +30,6 @@ export interface TransferRequest {
   permissionMode?: SessionMode;
   /** What the new task should do first, after taking the work over. */
   message?: string;
-  /** Ignored since every transfer keeps its task (in-task.ts); read only by the retired transferTask. */
-  keepSource?: boolean;
   callerSid?: string;
   /** Who wrote `message` as the route judged it (send-sent-by.ts startRouteSource): the person's typed words are his. */
   source?: string;
@@ -54,30 +45,9 @@ export interface TransferPlan {
     model?: string; effort?: SessionEffort; permissionMode?: SessionMode;
   };
   mode: TransferMode;
-  history: HistoryMethod;
   changesHost: boolean;
   changesEngine: boolean;
-  /** The workspace must be packed and moved (the host changes). */
-  moveWorkspace: boolean;
-  /** Same host and directory: a Claude to Claude fork resumes the source by id, nothing is staged. */
-  inPlace: boolean;
 }
-
-/**
- * Claude Code versions checked to resume a transcript FILE with --fork-session
- * and --session-id. None yet, and Walnut records no host's CLI version, so a
- * Claude to Claude carry to another place replays the conversation instead.
- * Before a version goes in, the private stage's owner stamp must also answer
- * for every target it would serve: a daemon shared by several Walnuts on one
- * host, and a local daemon a service manager restarted (no fresh stamp).
- */
-const CLI_RESUME_FILE_VERSIONS: readonly string[] = [];
-export interface ResumeFileGate { versions: readonly string[]; versionOn: (host: string) => Promise<string | null> }
-const CLOSED_GATE: ResumeFileGate = { versions: CLI_RESUME_FILE_VERSIONS, versionOn: async () => null };
-let resumeFileGate: ResumeFileGate = CLOSED_GATE;
-export function getResumeFileGate(): ResumeFileGate { return resumeFileGate; }
-/** Test-only: the allowlist and the target's CLI version. */
-export function __setResumeFileGateForTesting(gate: ResumeFileGate | null): void { resumeFileGate = gate ?? CLOSED_GATE; }
 
 export class TransferError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) {
@@ -155,23 +125,12 @@ export function planTransfer(
   const launch = targetLaunch(session, sourceEngine, engine, req);
 
   const mode: TransferMode = req.mode ?? 'carry';
-  // 'auto' without a host change keeps the source's directory (transfer.ts: no move, no place).
-  const inPlace = !changesHost && (cwd === 'auto' || cwd === sourceCwd);
-  const sourceNative = engineCaps(sourceEngine).historySource === 'provider-jsonl';
-  const targetNative = engineCaps(engine).historySource === 'provider-jsonl';
-  const history: HistoryMethod = mode === 'brief'
-    ? 'brief'
-    : sourceNative && targetNative && sourceEngine === engine
-      && (inPlace || resumeFileGate.versions.length > 0) ? 'native-copy' : 'replay';
   return {
     source: { task, session, engine: sourceEngine, host: sourceHost, cwd: sourceCwd },
     target: { engine, host, cwd, ...launch },
     mode,
-    history,
     changesHost,
     changesEngine,
-    moveWorkspace: changesHost,
-    inPlace,
   };
 }
 

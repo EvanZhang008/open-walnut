@@ -47,7 +47,7 @@ const ANSWERS: Record<string, Answer> = {
   host_mcp_list: { refused: { file: 'src/providers/host-mcp-core.ts', token: "'cwd_missing'" } },
   host_mcp_tools: { refused: { file: 'src/providers/host-mcp-core.ts', token: "'cwd_missing'" } },
   host_mcp_call: { refused: { file: 'src/providers/host-mcp-core.ts', token: "'cwd_missing'" } },
-  task_transfer: { made: { file: 'src/core/transfer/transfer.ts', token: 'ensureCwd' } },
+  task_transfer: { made: { file: 'src/core/sessions/engine-switch.ts', token: 'ensureCwd' } },
   trigger_create: { notAStart: 'the folder of a check script the daemon runs; a failing check is the trigger\'s own error, shown on its card' },
   trigger_test: { notAStart: 'runs the check once and returns its output to the caller' },
   trigger_update: { notAStart: 'changes a check\'s folder; the check reports its own failures' },

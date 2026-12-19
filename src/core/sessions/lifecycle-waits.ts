@@ -171,14 +171,6 @@ export const LIFECYCLE_WAITS: readonly LifecycleWait[] = [
     atEnd: 'settled as not sent (or unknown)',
     restart: 'resumes (SEND_QUEUE_DIR)',
   },
-  {
-    id: 'transfer-fork-confirm',
-    file: 'src/core/transfer/transfer.ts',
-    waitsFor: 'a task transfer: the new host\'s session to confirm',
-    limits: ['FORK_CONFIRM_MS'],
-    atEnd: 'the new task is kept for the user to check, with the reason (keepForUser)',
-    restart: 'ends as unconfirmed',
-  },
 ];
 
 /**

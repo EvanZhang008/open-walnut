@@ -36,7 +36,6 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/search/wiring.ts': 'search: the leader indexes the forwarded turns',
   'src/core/subagents/on-host.ts': 'the subagents registry: kept on the leader, its runs answer through forwarded facts',
   'src/core/triage/runs.ts': 'triage runs: the leader keeps them',
-  'src/core/transfer/transfer.ts': 'transfer: the leader orchestrates it and waits for the forwarded fork init',
   'src/core/session-projection.ts': "the session projection: the leader's copy for the companion",
   'src/core/host-slice-sync.ts': "the host slice: the leader's read copy for each host",
   'src/core/history-ready-refresh.ts': "first-paint views: the leader's cache, asked of the host's daemon",
@@ -167,7 +166,6 @@ const LATE_RULES: Record<string, LateRule> = {
   'src/core/subagents/on-host.ts': 'merges',
   // Settles a run once (settledTasks, and a COMPLETE run is never settled again): never starts one.
   'src/core/triage/runs.ts': 'own time',
-  'src/core/transfer/transfer.ts': 'merges',
   'src/core/session-projection.ts': 'merges',
   'src/core/host-slice-sync.ts': 'merges',
   'src/core/history-ready-refresh.ts': 'merges',

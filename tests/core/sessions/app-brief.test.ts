@@ -320,7 +320,6 @@ describe('guard: every place that hands a person session text redacts it', () =>
     // or be listed here with why it is not a person's view.
     const notAView: Record<string, string> = {
       'src/providers/daemon-core.ts': 'a parameter name, not a view',
-      'src/core/transfer/transfer.ts': 'a boolean flag',
       'src/core/session-hooks/builtins.ts': 'a parameter name, not a view',
       'src/core/session-message-queue.ts': 'the bus event to the server; src/web/server.ts redacts it before the browser',
       'src/core/session-channel/fact-keys.ts': 'a table of which fact keys a host may send, not a view',

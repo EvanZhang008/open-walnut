@@ -76,7 +76,6 @@ describe('the class: every list of hosts to pick from goes through pickableHosts
     'src/core/routines/clock-placement.ts': 'which hosts may run a clock',
     'src/core/self-repair/host-fix-record.ts': 'disabled rows',
     'src/core/sessions/external-session-import.ts': 'the import scan (drops twins itself)',
-    'src/core/transfer/transfer.ts': 'checks a named target exists',
     'src/core/transfer/in-task.ts': 'checks a named target exists',
     'src/core/usage/session-budget.ts': 'budgets of every host',
     'src/web/routes/browser-pair.ts': 'browser pairing per host',

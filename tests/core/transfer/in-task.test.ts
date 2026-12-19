@@ -201,7 +201,7 @@ describe('transferInTask: every transfer keeps the task', () => {
     const picks: Array<Parameters<typeof transferInTask>[0]> = [
       { taskId: 't-1', host: 'clouddev' }, { taskId: 't-1', host: '__local__', engine: 'codex' }, { taskId: 't-1', cwd: '/elsewhere' },
       { taskId: 't-1', mode: 'brief' }, { taskId: 't-1', model: 'haiku' }, { taskId: 't-1', effort: 'medium' },
-      { taskId: 't-1', permissionMode: 'accept' }, { taskId: 't-1', host: 'clouddev', engine: 'codex', cwd: '/x', mode: 'brief', keepSource: true },
+      { taskId: 't-1', permissionMode: 'accept' }, { taskId: 't-1', host: 'clouddev', engine: 'codex', cwd: '/x', mode: 'brief' },
     ];
     for (const p of picks) {
       const r = await transferInTask(p);

@@ -14,7 +14,6 @@ const SRC = path.join(import.meta.dirname, '..', '..', '..', 'src')
 
 /** Calls with none of the options, per file, and why each is fine. */
 const ALLOWED: Record<string, { count: number; why: string }> = {
-  'core/transfer/workspace.ts': { count: 1, why: 'moveWorkspace: an isolated workspace (task_transfer), never a shared checkout' },
   'core/transfer/target-base.ts': { count: 2, why: 'packAgainstTarget: the old way only where the target holds no copy to base on, or a copy lacks the base' },
 }
 

@@ -9,7 +9,6 @@ import {
   HOST_PROFILES_DIR, classifyHost, hostProfileSummary, probeIsStale, readHostProfile, recordProbedFacts,
   recordReach, recordRepoPath, repoKey, updateHostProfile, type HostFacts,
 } from '../../../src/core/hosts/host-profile.js';
-import { chooseTargetCwd } from '../../../src/core/transfer/workspace.js';
 
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -101,24 +100,5 @@ describe('learning a host over time', () => {
   it('a repository key never carries credentials', () => {
     expect(repoKey('https://user:token@github.com/Acme/Marina.git', 'marina')).toBe('https://github.com/acme/marina');
     expect(repoKey(undefined, 'notes')).toBe('dir:notes');
-  });
-});
-
-describe('choosing where the work lives on the target', () => {
-  const meta = { kind: 'git' as const, root: '/Users/me/src/marina', relCwd: 'packages/core', createdAt: '', remotes: [{ name: 'origin', url: 'git@github.com:acme/marina.git' }] };
-  it('a host that knows the repository reuses its checkout', async () => {
-    await recordRepoPath('devbox', repoKey(meta.remotes[0].url, 'marina'), '/home/dev/work/marina');
-    const p = await readHostProfile('devbox');
-    expect(chooseTargetCwd(meta, '/Users/me/src/marina/packages/core', p)).toEqual({
-      cwd: '/home/dev/work/marina/packages/core', repoRoot: '/home/dev/work/marina', known: true, key: 'git@github.com:acme/marina',
-    });
-  });
-  it('a host that does not gets a fresh folder under walnut-work in its home', async () => {
-    await recordProbedFacts('fresh', facts());
-    const p = await readHostProfile('fresh');
-    expect(chooseTargetCwd(meta, '', p)).toMatchObject({ repoRoot: '/home/dev/walnut-work/marina', known: false });
-  });
-  it('a host never probed falls back to the home shorthand', () => {
-    expect(chooseTargetCwd(null, '/tmp/scratch', null)).toMatchObject({ cwd: '~/walnut-work/scratch', known: false });
   });
 });

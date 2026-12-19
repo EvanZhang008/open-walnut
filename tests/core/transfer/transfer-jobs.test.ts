@@ -1,11 +1,15 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+const st = vi.hoisted(() => ({ tasks: [] as Array<Record<string, unknown>>, reads: 0 }));
+vi.mock('../../../src/core/task-manager.js', () => ({ listTasks: async () => { st.reads++; return st.tasks; } }));
+
 import {
-  getTransferJob, startTransferJob, waitForTransferJob, _resetTransferJobsForTesting, MAX_WAIT_MS,
+  getTransferJob, startTransferJob, unconfirmedTransferJob, waitForTransferJob, _resetTransferJobsForTesting, MAX_WAIT_MS,
 } from '../../../src/core/transfer/transfer-jobs.js';
 import { TransferError } from '../../../src/core/transfer/planner.js';
 import type { TransferResult } from '../../../src/core/transfer/transfer.js';
 
-beforeEach(() => _resetTransferJobsForTesting());
+beforeEach(() => { _resetTransferJobsForTesting(); st.tasks = []; st.reads = 0; });
 
 /** The delays of the timers set while `fn` runs: what a wait was told to wait. */
 async function timersSetBy(fn: () => Promise<unknown>): Promise<unknown[]> {
@@ -24,7 +28,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const result = { taskId: 'new', title: 'New', sourceTaskId: 't1', sourceCompleted: true, history: 'replay', target: { engine: 'codex', host: '__local__', cwd: '/w' } } as TransferResult;
+const result = { taskId: 'new', title: 'New', sourceTaskId: 't1', sourceCompleted: true, history: 'carried', target: { engine: 'codex', host: '__local__', cwd: '/w' } } as TransferResult;
 
 describe('transfer jobs', () => {
   it('a slow transfer answers "running" when the wait runs out, then done once it finishes', async () => {
@@ -77,5 +81,27 @@ describe('transfer jobs', () => {
     // A zero wait returns at once: no timer at all.
     expect(await timersSetBy(async () => { expect((await waitForTransferJob(job, 0)).state).toBe('running'); })).toEqual([]);
     void p;
+  });
+});
+
+// A transfer an older version ran as a new task, which a restart left pending: the job is gone, the task says so.
+describe('a transfer no job holds any more', () => {
+  const XF = 'xf-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+  it('a pending task for that id reads as unconfirmed; reading it changes nothing', async () => {
+    const made = { id: 'made', transferred_from: 'src-task', transfer_state: 'pending', transfer: { id: XF }, created_at: '2026-10-24T00:00:00Z' };
+    st.tasks = [made];
+    const before = JSON.stringify(st.tasks);
+    expect(await unconfirmedTransferJob(XF)).toMatchObject({ id: XF, state: 'unconfirmed', taskId: 'src-task', newTaskId: 'made', startedAt: '2026-10-24T00:00:00Z' });
+    expect(JSON.stringify(st.tasks)).toBe(before);
+  });
+
+  it('a done task, an unknown id, or a malformed id: none (a malformed id reads no task)', async () => {
+    st.tasks = [{ id: 'made', transfer_state: 'done', transfer: { id: XF } }];
+    expect(await unconfirmedTransferJob(XF)).toBeUndefined();
+    expect(await unconfirmedTransferJob('xf-ffffffff-ffff-4fff-8fff-ffffffffffff')).toBeUndefined();
+    const reads = st.reads;
+    expect(await unconfirmedTransferJob('../etc')).toBeUndefined();
+    expect(st.reads).toBe(reads);
   });
 });

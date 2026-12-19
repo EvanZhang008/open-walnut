@@ -1,6 +1,7 @@
 /**
- * Moving a task's workspace to another host: pack it where it is, put the pack
- * on the target, decide where the work lives there. The new session applies
+ * Moving a workspace to another host (a task move, task-work.ts; a session placed
+ * on another host; a subagent's work copy): put a pack made where the work is on
+ * the target, and say how to set it up there. The session there applies
  * the pack itself (clone, apply the patch, unpack untracked files, install what
  * is missing): an agent handles authentication, a missing tool or a conflict
  * far better than a fixed script, and every step it takes is visible.
@@ -16,7 +17,7 @@ import { interruptedByShutdown } from '../server-stopping.js';
 import type { PackMeta, PackReply } from './daemon-transfer-client.js';
 import { LOCAL_HOST } from './planner.js';
 import { WALNUT_HOME } from '../../constants.js';
-import { readHostProfile, recordReach, repoKey, type HostProfile } from '../hosts/host-profile.js';
+import { readHostProfile, recordReach } from '../hosts/host-profile.js';
 
 /**
  * Where a host keeps transfer files: beside this server's own data dir here (an
@@ -82,23 +83,6 @@ async function sshTargetOf(sourceHost: string): Promise<SshTarget | null> {
   const hostname = def?.hostname || sourceHost;
   if (!/^[A-Za-z0-9._-]+$/.test(hostname)) return null;
   return { host: hostname, ...(def?.user ? { user: def.user } : {}), ...(def?.port ? { port: def.port } : {}) };
-}
-
-export async function moveWorkspace(opts: {
-  transferId: string;
-  sourceHost: string;
-  sourceCwd: string;
-  targetHost: string;
-}): Promise<MovedWorkspace> {
-  const client = await import('./daemon-transfer-client.js');
-  const { withLinkWait, MOVE_LINK_WAIT_MS } = await import('./link-wait.js');
-  const sourceDir = `${transfersDir(opts.sourceHost)}/${opts.transferId}/pack`;
-  // A link that drops while the workspace is copied is waited for (link-wait.ts).
-  return withLinkWait(MOVE_LINK_WAIT_MS, async () => {
-    const pack: PackReply = await client.packWorkspace(opts.sourceHost, { cwd: opts.sourceCwd, outDir: sourceDir });
-    // Nothing reads this source copy once the target holds it (transfer.ts reads `moved` only).
-    return copyPack(pack, { sourceHost: opts.sourceHost, targetHost: opts.targetHost, bundleDir: `${transfersDir(opts.targetHost)}/${opts.transferId}/pack`, dropSource: true });
-  });
 }
 
 /**
@@ -178,31 +162,6 @@ export async function dropSourcePack(outDir: string, opts: { sourceHost: string;
     });
     return false;
   }
-}
-
-/** The folder a repository goes to on a host that has not seen it. */
-export function defaultWorkRoot(profile: HostProfile | null): string {
-  const home = profile?.probed?.home;
-  return `${home || '~'}/walnut-work`;
-}
-
-/**
- * Where the work lives on the target: a path the target already knows for
- * this repository, else a fresh folder under walnut-work named after it.
- * Returns the directory the session starts in (the repo root plus the source's
- * subdirectory) and whether the repository is expected to exist there already.
- */
-export function chooseTargetCwd(meta: PackMeta | null, sourceCwd: string, profile: HostProfile | null): {
-  cwd: string; repoRoot: string; known: boolean; key: string;
-} {
-  const folder = path.posix.basename(meta?.root || sourceCwd) || 'workspace';
-  const key = repoKey(meta?.remotes?.[0]?.url, folder);
-  const knownPath = profile?.observed.repoPaths[key]?.path;
-  const repoRoot = knownPath || `${defaultWorkRoot(profile)}/${folder}`;
-  const rel = meta?.relCwd ?? '';
-  // A repository the host does not have yet starts in its (empty) root, so the
-  // session can clone into it; a subdirectory there would make the root non-empty.
-  return { cwd: rel && knownPath ? `${repoRoot}/${rel}` : repoRoot, repoRoot, known: !!knownPath, key };
 }
 
 /** One shell word: single-quoted unless it is plain. */

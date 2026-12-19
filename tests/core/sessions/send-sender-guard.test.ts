@@ -151,7 +151,6 @@ const CALL_SITES: Record<string, number> = {
   'src/core/task-wait-until.ts': 2, // the wake, and the same id again onto its row still queued
   // A topic's wake: a `topic` envelope (source topic), an agent's row, never the user's own.
   'src/core/topics/topic-delivery.ts': 1,
-  'src/core/transfer/transfer.ts': 1,
   'src/core/transfer/in-task.ts': 1,              // a transfer that only changes settings sends its typed words with the route's source
   'src/core/usage-watch/runtime.ts': 1,              // a real-use alarm's note to the task that shipped the change (walnut message, source health-alarm)
   'src/core/workspaces/manager.ts': 3,              // workspace launch and its folder fallback keep the start's original source
@@ -401,7 +400,7 @@ describe('through the real queue', () => {
 
   it('every source found in the code is classified here', () => {
     expect(literals.filter((x) => !(x in SOURCE_SENDER)), 'a source the guard does not know: add it to SOURCE_SENDER').toEqual([]);
-    expect(literals).toEqual(expect.arrayContaining(['ui', 'mobile', 'walnut-notify', 'routine-trigger', 'transfer']));
+    expect(literals).toEqual(expect.arrayContaining(['ui', 'mobile', 'walnut-notify', 'routine-trigger', 'engine-switch']));
     // `peer` is no call-site literal: a session's send and its answer pick it beside the program's
     // own source (session-send-core.ts, programSendSource), so it is classified by name.
     expect(SOURCE_SENDER.peer).toBe('agent');

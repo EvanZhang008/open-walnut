@@ -138,7 +138,7 @@ const NOT_THREADS = new Set([
   'src/core/cloud-chat-outbox.ts', 'src/core/hosts/exec-grants.ts', 'src/core/hosts/host-exec-grant.ts', 'src/core/human-inbox/replica-state.ts',
   'src/core/leader/switch/home-sessions.ts', 'src/core/offline-handover.ts', 'src/core/peers/envelope-kit.ts', 'src/core/plugin-jobs/manager.ts',
   'src/core/session-auto-recover.ts', 'src/core/sessions/engine-switch-watch.ts', 'src/core/sessions/engine-switch.ts', 'src/core/sessions/owed-waits.ts',
-  'src/core/sessions/session-stop.ts', 'src/core/task-lines.ts', 'src/core/transfer/transfer.ts', 'src/core/types.ts', 'src/core/usage-watch/route.ts',
+  'src/core/sessions/session-stop.ts', 'src/core/task-lines.ts', 'src/core/types.ts', 'src/core/usage-watch/route.ts',
   'src/core/user-status.ts', 'src/core/worker-status.ts',
 ])
 

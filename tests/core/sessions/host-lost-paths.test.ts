@@ -67,12 +67,6 @@ const MARKERS: Record<string, { re: RegExp; files: Record<string, { count: numbe
       'src/web/routes/cloud-session-send.ts': { count: 1, way: 'a lost session gets "could not be reached ... move its task" instead' },
     },
   },
-  'transfer source gone': {
-    re: /'source_unreachable'/g,
-    files: {
-      'src/core/transfer/transfer.ts': { count: 1, way: 'a copy needs the source by nature; the answer names task_move' },
-    },
-  },
   'old host not gone yet': {
     re: /'host_unreachable'/g,
     files: {

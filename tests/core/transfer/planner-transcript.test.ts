@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { planTransfer, transferOptions, TransferError, __setResumeFileGateForTesting } from '../../../src/core/transfer/planner.js';
+import { describe, it, expect } from 'vitest';
+import { planTransfer, transferOptions, TransferError } from '../../../src/core/transfer/planner.js';
 import { renderTranscriptMarkdown, renderTranscriptMarkdownChunked, renderTranscriptSeed } from '../../../src/core/transfer/transcript.js';
 import type { SessionRecord, Task } from '../../../src/core/types.js';
 import type { SessionHistoryMessage } from '../../../src/core/session-history.js';
@@ -12,42 +12,28 @@ const claudeSession = {
 const hosts = new Set(['devbox', 'cloud']);
 
 describe('planning a transfer', () => {
-  afterEach(() => { __setResumeFileGateForTesting(null); });
-
-  it('Claude to Claude on another host replays the conversation while no CLI is checked to resume a copied file, and moves the workspace', () => {
+  it('another host changes the host and lets Walnut choose the folder', () => {
     const plan = planTransfer(task, claudeSession, { taskId: 'task-1', host: 'devbox' }, hosts);
-    expect(plan.history).toBe('replay');
-    expect(plan.moveWorkspace).toBe(true);
+    expect(plan).toMatchObject({ changesHost: true, changesEngine: false, mode: 'carry' });
     expect(plan.target.cwd).toBe('auto');
-    expect(planTransfer(task, claudeSession, { taskId: 'task-1', cwd: '/work/repo-copy' }, hosts).history).toBe('replay');
   });
 
-  it('Claude to Claude forks natively in place (a model change), and elsewhere once a CLI version is allowed', () => {
-    expect(planTransfer(task, claudeSession, { taskId: 'task-1', model: 'sonnet' }, hosts)).toMatchObject({ history: 'native-copy', inPlace: true });
+  it('a model change in the same place changes neither host, engine nor folder', () => {
+    expect(planTransfer(task, claudeSession, { taskId: 'task-1', model: 'sonnet' }, hosts)).toMatchObject({ changesHost: false, changesEngine: false, target: { cwd: '/work/repo' } });
     // 'auto' on the same host keeps the directory, and a home-relative cwd is the same place spelled the same way.
-    expect(planTransfer(task, claudeSession, { taskId: 'task-1', cwd: 'auto', model: 'sonnet' }, hosts)).toMatchObject({ history: 'native-copy', inPlace: true });
+    expect(planTransfer(task, claudeSession, { taskId: 'task-1', cwd: 'auto', model: 'sonnet' }, hosts).target.cwd).toBe('auto');
     const home = { ...claudeSession, cwd: '~/repo' } as SessionRecord;
-    expect(planTransfer(task, home, { taskId: 'task-1', cwd: '~/repo/', model: 'sonnet' }, hosts)).toMatchObject({ history: 'native-copy', inPlace: true });
-    expect(planTransfer(task, claudeSession, { taskId: 'task-1', host: 'devbox' }, hosts).inPlace).toBe(false);
-    __setResumeFileGateForTesting({ versions: ['9.9.9'], versionOn: async () => '9.9.9' });
-    expect(planTransfer(task, claudeSession, { taskId: 'task-1', host: 'devbox' }, hosts).history).toBe('native-copy');
-    expect(planTransfer(task, claudeSession, { taskId: 'task-1', cwd: '/work/repo-copy' }, hosts).history).toBe('native-copy');
+    expect(planTransfer(task, home, { taskId: 'task-1', cwd: '~/repo/', model: 'sonnet' }, hosts).target.cwd).toBe('~/repo');
   });
 
-  it('Claude to Codex on this machine replays the conversation and keeps the directory', () => {
+  it('Claude to Codex on this machine changes the engine and keeps the directory', () => {
     const plan = planTransfer(task, claudeSession, { taskId: 'task-1', engine: 'codex' }, hosts);
-    expect(plan.history).toBe('replay');
-    expect(plan.moveWorkspace).toBe(false);
+    expect(plan).toMatchObject({ changesHost: false, changesEngine: true });
     expect(plan.target).toMatchObject({ engine: 'codex', host: '__local__', cwd: '/work/repo' });
   });
 
-  it('Codex back to Claude replays (the Codex journal is not a Claude transcript)', () => {
-    const codex = { ...claudeSession, engine: 'codex' } as SessionRecord;
-    expect(planTransfer(task, codex, { taskId: 'task-1', engine: 'claude' }, hosts).history).toBe('replay');
-  });
-
-  it('brief mode always writes a brief', () => {
-    expect(planTransfer(task, claudeSession, { taskId: 'task-1', host: 'cloud', mode: 'brief' }, hosts).history).toBe('brief');
+  it('brief mode is kept in the plan', () => {
+    expect(planTransfer(task, claudeSession, { taskId: 'task-1', host: 'cloud', mode: 'brief' }, hosts).mode).toBe('brief');
   });
 
   it('the same harness keeps the source\'s model, effort and permissions; another harness keeps only the permissions', () => {

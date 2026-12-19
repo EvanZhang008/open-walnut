@@ -63,7 +63,6 @@ const SEES_QUIET_TURNS: Record<string, string> = {
   'src/replica/ask-launch.ts': 'a replica\'s own broadcast',
   'src/core/routines/run-start-deps.ts': 'waits for a routine run\'s own session to start; never compacted while idle',
   'src/core/sessions/auto-recover-env.ts': 'waits for the delivery of the one message it resent',
-  'src/core/transfer/transfer.ts': 'waits for a fork it just started',
   'src/session-server/server.ts': 'the session server\'s own broadcast',
   'src/web/routes/sessions.ts': 'waits for a session it just launched to start',
   'src/core/session-reconcile.ts': 'emits the settle edge of a turn whose result was missed; its readers are gated',

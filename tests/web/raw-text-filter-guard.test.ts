@@ -87,7 +87,6 @@ describe('only the raw view\'s read serves an assistant row\'s raw text', () => 
     'src/core/sessions/session-record-recovery.ts': 'IN: reads a session\'s ids',
     'src/core/sessions/session-rewind.ts': 'IN: rewind reads rows',
     'src/core/session-title-reconciler.ts': 'IN: a title from the first words',
-    'src/core/transfer/transfer.ts': 'IN: a move\'s transcript from `text`',
   }
   const walk = (dir: string, out: string[] = []): string[] => {
     for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {

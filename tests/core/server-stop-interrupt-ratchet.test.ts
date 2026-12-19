@@ -110,10 +110,6 @@ describe('a server stop is never a host offline', () => {
         why: 'a torn task item read from bytes already in hand; the old cron file\'s set-aside runs after the new session holds the task, and its failure is said in the move\'s record',
       },
       'src/core/transfer/source-in-use.ts': { marks: ['{   }', '{   }', '{   }'], why: 'local store reads for a refusal; no daemon call' },
-      'src/core/transfer/transfer.ts': {
-        marks: ['keepForUser(', 'keepForUser(', 'staged transcript could not be removed', 'return undefined', 'completing the source task failed', '{   }'],
-        why: 'task_transfer is an in-memory job a restart ends (transfer-jobs.ts); hostFailure words the stop for the kept task; the rest are cleanup, a torn JSON line, a local read',
-      },
     }
     const unlisted: string[] = []
     const used: Record<string, number> = {}
@@ -210,15 +206,14 @@ describe('a move a server stop cuts short is paused for the next boot', () => {
 })
 
 describe('a long transfer waits out a dropped link', () => {
-  const STEP = /\b(relayFile|copyPack|packWorkspace|applyPack|fetchFromHost|moveTaskWork|moveWorkspace)\(/g
+  const STEP = /\b(relayFile|copyPack|packWorkspace|applyPack|fetchFromHost|moveTaskWork)\(/g
   /** Each file that calls a long transfer step, its count, and how a dropped link is handled there. */
   const CALLERS: Record<string, { count: number; way: string }> = {
     'src/core/sessions/engine-switch.ts': { count: 1, way: 'task_move: runEngineSwitch runs a move under the link wait up to its start' },
     'src/core/transfer/task-work.ts': { count: 7, way: 'inside moveWork, which moveTaskWork runs under withLinkWait' },
     'src/core/transfer/move-resume.ts': { count: 1, way: 'copyNow, the probe pack, called from moveWork only' },
     'src/core/transfer/target-base.ts': { count: 3, way: 'packAgainstTarget: called from moveWork (under withLinkWait) and from start-placement\'s setUpOn (its own deadline)' },
-    'src/core/transfer/workspace.ts': { count: 4, way: 'moveWorkspace runs under withLinkWait; copyPack is called from waits only (and start-placement)' },
-    'src/core/transfer/transfer.ts': { count: 2, way: 'task_transfer: the transcript relay runs under withLinkWait, the workspace through moveWorkspace' },
+    'src/core/transfer/workspace.ts': { count: 2, way: 'copyPack\'s direct copy and relay: called from waits only (task-work under withLinkWait, work-copy) and start-placement (its own deadline)' },
     'src/core/transfer/engine-records.ts': { count: 1, way: 'a move\'s Claude Code records (carryEngineRecords), in its prepare: runEngineSwitch runs it under withLinkWait' },
     'src/core/sessions/start-placement.ts': { count: 3, way: 'a first start placed on another host: its own deadline (a start never hangs; task-start.ts runs it under noLinkWait), then it starts where the folder is' },
     'src/core/hosts/host-copy.ts': { count: 1, way: 'host_copy: its own deadline and grant gate; a dropped link answers "Copy it again"' },
@@ -249,7 +244,7 @@ describe('a long transfer waits out a dropped link', () => {
     const WRITE = /\b(writePart|writeFileInParts|writeTargetFile)\(/g
     const WRITERS: Record<string, { count: number; way: string }> = {
       'src/core/transfer/daemon-transfer-client.ts': { count: 2, way: 'relayFile and writeFileInParts, each part through partRetry (part-retry.ts)' },
-      'src/core/transfer/transfer.ts': { count: 3, way: 'writeTargetFile: in parts that wait inside a wait; task_transfer writes its transcript under withLinkWait' },
+      'src/core/transfer/transfer.ts': { count: 2, way: 'writeTargetFile: in parts that wait inside a wait, else whole or in parts with one try each' },
       'src/core/transfer/engine-records.ts': { count: 1, way: 'a move\'s Claude Code records in prepare, under withLinkWait (runEngineSwitch); each part through partRetry' },
       'src/core/sessions/engine-switch-io.ts': { count: 1, way: 'the switch\'s transcript, in prepare: a move runs it under withLinkWait (runEngineSwitch), a plain switch keeps one try' },
       'src/core/plugins/plugin-host-push.ts': { count: 1, way: 'a plugin\'s hosts.push, its own deadline; no wait: a dropped link fails the push and the target stays as it was' },
@@ -269,7 +264,6 @@ describe('a long transfer waits out a dropped link', () => {
     const client = read('src/core/transfer/daemon-transfer-client.ts')
     for (const fn of ['export async function relayFile(', 'export async function writeFileInParts(']) expect(body(client, fn)).toContain('partRetry(')
     expect(body(read('src/core/transfer/transfer.ts'), 'export async function writeTargetFile(')).toMatch(/if \(currentLinkWait\(\)\) \{[\s\S]*writeFileInParts\(host, filePath, bytes\)/)
-    expect(read('src/core/transfer/transfer.ts')).toContain('withLinkWait(MOVE_LINK_WAIT_MS, () => writeTargetFile(')
   })
 
   it('a move runs under the wait up to its new session\'s start; from the start on, and the steps with their own deadline, leave it', () => {
@@ -331,8 +325,6 @@ describe('a long transfer waits out a dropped link', () => {
   it('the moves run under the link wait, and the client waits inside one', () => {
     const work = read('src/core/transfer/task-work.ts')
     expect(body(work, 'export async function moveTaskWork(')).toContain('withLinkWait(MOVE_LINK_WAIT_MS, () => moveWork(opts))')
-    expect(body(read('src/core/transfer/workspace.ts'), 'export async function moveWorkspace(')).toContain('withLinkWait(MOVE_LINK_WAIT_MS,')
-    expect(read('src/core/transfer/transfer.ts')).toContain('withLinkWait(MOVE_LINK_WAIT_MS, () => relayFile(')
     const client = read('src/core/transfer/daemon-transfer-client.ts')
     expect(body(client, 'async function connectionFor(')).toMatch(/currentLinkWait\(\)[\s\S]*awaitLink\(/)
     // A part a lost link cut is not counted as a failed part inside a wait (relay and file writes alike).

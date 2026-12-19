@@ -82,11 +82,11 @@ describe('one live session after a move or switch: every path goes through the o
     }
   });
 
-  it('task_transfer judges the source turn by its owner too', () => {
-    const src = fs.readFileSync(path.join(SRC, 'core/transfer/transfer.ts'), 'utf8');
-    expect(src).toMatch(/turnHold\(session, \{ queue: false, owner: true \}\)/);
-    // A transfer that completes its source ends the source's CLI through its owner as well.
-    expect(src).toMatch(/if \(sourceCompleted\) \{[\s\S]*?endReplacedSession\(session/);
+  it('task_transfer hands every switch or move to the funnel, so the owner judges the source turn there', () => {
+    const src = fs.readFileSync(path.join(SRC, 'core/transfer/in-task.ts'), 'utf8');
+    expect(src).toContain('requestEngineSwitch({');
+    // No session of its own: the funnel starts the new one and retires the old through its owner.
+    expect(src).not.toMatch(/\b(startSessionForTask|forkSessionToTask|quickStartSession|endReplacedSession)\(/);
   });
 });
 

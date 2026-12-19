@@ -6,8 +6,8 @@
  * GET /transfers/:id reads it back (bounded too).
  *
  * In memory on purpose: a transfer is one server's work, a restart ends it,
- * and what it made (the new task, the source's links) is already stored. A
- * Claude to Claude transfer whose new task still reads `transfer_state:
+ * and what it changed is already stored in the task. A new task an older
+ * version's Claude to Claude transfer made that still reads `transfer_state:
  * 'pending'` once no job holds it is `unconfirmed`: nobody knows whether its
  * fork started, so nothing completes or removes anything on its own.
  */

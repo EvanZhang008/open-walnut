@@ -195,8 +195,9 @@ describe('every way a host reaches this leader is classified for a revoke', () =
     for (const work of ['hostGone(', 'switchHostBlocker(', 'runEngineSwitch(']) if (sw.includes(work)) expect(sw.indexOf('revokedWhy(host'), work).toBeLessThan(sw.indexOf(work))
     const plan = bodyOf(read('src/core/transfer/planner.ts'), 'export function planTransfer(')
     expect(plan.indexOf('revokedWhy(host')).toBeGreaterThan(-1)
-    const transfer = read('src/core/transfer/transfer.ts')
-    expect(transfer.indexOf('planTransfer(task')).toBeLessThan(transfer.indexOf('moveWorkspace({'))
+    const transfer = read('src/core/transfer/in-task.ts')
+    expect(transfer.indexOf('planTransfer(task')).toBeGreaterThan(-1)
+    expect(transfer.indexOf('planTransfer(task')).toBeLessThan(transfer.indexOf('requestEngineSwitch({'))
     // A revoke reads the twin snapshot before the ban names the machine's other keys (R2-N1).
     const revoke = bodyOf(read('src/core/session-channel/leader-issue.ts'), 'export async function revokeHostDoorNow(')
     expect(revoke.indexOf('daemonTwinsReady()')).toBeGreaterThan(-1)
