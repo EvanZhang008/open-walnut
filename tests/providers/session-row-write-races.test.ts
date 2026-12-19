@@ -373,6 +373,21 @@ describe('a send clearing the stale error of the session it resumes', () => {
     expect(row?.activity).not.toBe('Processing follow-up...')
   })
 
+  it('still clears the stale error when only a status field changed meanwhile, the row still in error', async () => {
+    const before = (await tracker.getSessionByClaudeId(SID))?.statusRevision
+    let meanwhile: number | undefined
+    sendPort(async () => {
+      meanwhile = (await tracker.updateSessionRecord(SID, { mode: 'plan' } as never)).statusRevision
+    })
+    await runner.syncPhaseAfterSend(SID, 'ui', false)
+    // A status-only change: the revision moved, no new error came.
+    expect(meanwhile).toBeDefined()
+    expect(meanwhile).not.toBe(before)
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row?.errorMessage).toBeUndefined()
+    expect(row).toMatchObject({ mode: 'plan', activity: 'Processing follow-up...' })
+  })
+
   it('still clears the stale error once the session runs again', async () => {
     sendPort(async () => {
       await tracker.updateSessionRecord(SID, { process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner' } as never)
