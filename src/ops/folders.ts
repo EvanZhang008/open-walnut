@@ -10,7 +10,8 @@
 
 import { isInboxProject, projectOrInbox } from '../core/inbox-project.js';
 import { z } from 'zod';
-import { defineOp, type WalnutOp } from './registry.js';
+import { defineOp, type ResultErrorKind, type WalnutOp } from './registry.js';
+import { safeCode } from '../core/usage-watch/normalize.js';
 import { withOutcome } from './outcome.js';
 import { LIST_MAX } from '../lib/zod-rules.js';
 import { OwnRefusalError, badInput } from './own-refusal.js';
@@ -31,7 +32,18 @@ interface FolderMoveBody {
   project?: string;
   moved_task_ids?: string[];
   moved_folder_ids?: string[];
-  failed?: Array<{ id: string; error: string }>;
+  failed?: Array<{ id: string; error: string; code?: string }>;
+}
+
+/**
+ * Whose folder_move's tasks that did not move are (WalnutOp.resultErrorKind): the caller's side
+ * when every one was refused by design (each kept its refusal's code, task-manager.ts moveFolderToProject),
+ * else Walnut's own fault (2026-12-19: the kind was one fixed fault, as task_create's was, rq-46126050b7ab).
+ */
+export function folderMoveFailureKind(result: unknown): ResultErrorKind {
+  const failed = (result as FolderMoveBody | undefined)?.failed ?? []
+  const codes = failed.map((f) => safeCode(f.code))
+  return failed.length && codes.every(Boolean) ? { code: codes[0]!, fault: false } : { code: 'not_moved', fault: true }
 }
 
 defineOp({
@@ -154,8 +166,8 @@ defineOp({
       : 'Nothing else is required.';
     return withOutcome({ ...(moved ?? {}) }, outcome, next);
   },
-  // Tasks that did not move are Walnut's own fault: the caller named the move, it did not happen.
-  resultErrorKind: { code: 'not_moved', fault: true },
+  // Tasks that did not move are Walnut's own fault, unless each was refused by design.
+  resultErrorKind: folderMoveFailureKind,
   resultError: (result) => {
     const failed = (result as FolderMoveBody | undefined)?.failed ?? [];
     return failed.length

@@ -180,8 +180,9 @@ export interface WalnutOp {
    * Whose a resultError is, for real use (core/usage-watch/normalize.ts failureClass): its code, and
    * whether it is Walnut's own fault (a session that did not start, tasks that did not move) or a
    * refusal by design (settings a rule refused). Every op with a resultError names it
-   * (tests/core/usage-watch/caller-side.test.ts). A function of the result where one op's failure
-   * can be either (task_create: a start no host had room for is by design, a start that broke is not).
+   * (tests/core/usage-watch/caller-side.test.ts). One that can be Walnut's fault is a function of
+   * the result, never a fixed fault: the same op's failure can be either (task_create: a start no host
+   * had room for is by design, one that broke is not; tests/core/usage-watch/result-error-kinds.test.ts).
    */
   resultErrorKind?: ResultErrorKind | ((result: unknown) => ResultErrorKind)
   /**

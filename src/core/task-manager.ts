@@ -75,6 +75,7 @@ import { holdWhenProjectLocal, projectOwnsHold, projectOwnsTaskHold, PARENT_MADE
 import { syncRulesFor } from './private-tasks/provider-rules.js';
 import { isPrivateTaskBlocked } from './private-tasks/sync-guard.js';
 import { isPermitRefusal, leaderPermitActive } from './leader/switch/doors.js';
+import { codedRefusalOf } from '../lib/coded-refusal.js';
 import { holdDurablyUntilDoorsOpen, KEEP_RETRY_MS, registerDeferredReplay } from './deferred-door-work.js';
 import type { IntegrationSync, RegisteredPlugin } from './integration-types.js';
 import { privacyJudgeAvailable, startSyncGate } from './private-tasks/sync-gate.js';
@@ -8924,8 +8925,9 @@ export interface FolderMoveResult {
   moved_task_ids: string[];
   moved_folder_ids: string[];
   /** Per-task failures. Present ONLY when non-empty: the folder still moved, and
-   *  re-running the same call retries exactly these rows. */
-  failed?: Array<{ id: string; error: string }>;
+   *  re-running the same call retries exactly these rows. `code`: the move was refused
+   *  by design (a coded refusal, lib/coded-refusal.ts), not broken. */
+  failed?: Array<{ id: string; error: string; code?: string }>;
 }
 
 /**
@@ -9015,7 +9017,7 @@ export async function moveFolderToProject(
     return { group_id: groupId, project: target, moved_task_ids: [], moved_folder_ids: [] };
   }
 
-  const failed: Array<{ id: string; error: string }> = [];
+  const failed: Array<{ id: string; error: string; code?: string }> = [];
   const failedIds = new Set<string>();
   const movedTaskIds: string[] = [];
 
@@ -9030,8 +9032,10 @@ export async function moveFolderToProject(
       movedTaskIds.push(id);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      // A refusal by design keeps its code: real use counts it as the caller's side (ops/folders.ts).
+      const refused = codedRefusalOf(err);
       failedIds.add(id);
-      failed.push({ id, error: message });
+      failed.push({ id, error: message, ...(refused ? { code: refused.code } : {}) });
       log.task.warn('folder move: member task failed to move (batch continues)', {
         groupId, taskId: id, to: target, error: message,
       });
