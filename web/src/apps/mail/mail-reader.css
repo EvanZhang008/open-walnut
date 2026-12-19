@@ -681,16 +681,6 @@
   color: var(--warning);
 }
 
-.mail-invite-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-text);
-  font: inherit;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
 .mail-invite-actions {
   /* Beside the text when there is room, its own line when not, and wrapped inside a narrow reader:
      a button never sits outside the card. */

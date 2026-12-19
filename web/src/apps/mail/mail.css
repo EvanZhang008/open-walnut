@@ -786,16 +786,16 @@
   .mail-mailbox-fetch[data-state='running'] { animation: none; opacity: 0.75; }
 }
 
-.mail-load-older {
-  padding: 10px;
-  border: none;
+/* The list's foot, the last row inside .mail-rows (which clears the notice stack): Load older is
+   the family's link key filling its line (buttons.css .btn-block), stretched to the foot's height,
+   so the whole foot takes the click as it always did. The 4 px at its sides and under it are
+   the key's focus ring (2 px, 2 px out), which the scroller would cut at its edges. */
+.mail-list-foot {
+  display: flex;
+  min-height: 39px;
+  padding: 0 4px 4px;
   border-top: 1px solid var(--border);
-  background: none;
-  color: var(--accent-text);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
 }
-.mail-load-older:hover:not(:disabled) { text-decoration: underline; }
 
 /* ── add-account dialog ── */
 
@@ -1255,19 +1255,6 @@
 .mail-row.flash-target {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-/* `Show the row`, in the answer strip: the sentence names a row that can be 620px up the column, and a
-   scan of the whole list is the cost this removes. */
-.mail-row-strip .mail-row-strip-jump {
-  flex: 0 0 auto;
-  border: none;
-  background: none;
-  padding: 0 4px;
-  color: var(--accent-text);
-  cursor: pointer;
-  font: inherit;
-  text-decoration: underline;
 }
 
 /* A folder whose list is filtered to unread only. Without this the sidebar row of a filtered folder was

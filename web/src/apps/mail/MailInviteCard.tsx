@@ -189,7 +189,7 @@ export function MailInviteCard({ accountId, messageId, kind }: Props) {
         {loadError && (
           <p className="mail-invite-reason" data-testid="mail-invite-load-error">
             Could not check your calendar: {loadError}{' '}
-            <button type="button" className="mail-invite-link" onClick={() => { void load(); }}>Try again</button>
+            <button type="button" className="btn btn-link btn-link-inline" onClick={() => { void load(); }}>Try again</button>
           </p>
         )}
         {note && (

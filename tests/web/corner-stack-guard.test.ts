@@ -17,6 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { sourceLiterals } from '../helpers/source-literals';
+import { className as classOf, elements, has as hasClass } from './key-row-scan';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -400,6 +401,7 @@ describe('one corner for every notice', () => {
       '.mail-add-dialog': 'a centred dialog',
       '.mail-setup-options': 'a list inside that dialog',
       '.mail-group-foot': 'the end of one sender group, a row inside .mail-rows, which takes the room',
+      '.mail-list-foot': 'Load older, the last row inside .mail-rows, which takes the room',
       '.mail-unsub-list': 'a list inside the unsubscribe dialog',
       '.tp-cols-popover': 'a popover the person opens, placed by its trigger',
       '.tp-proj-popover': 'a popover the person opens, placed by its trigger',
@@ -443,6 +445,15 @@ describe('one corner for every notice', () => {
     const pane = read('web/src/apps/mail/MailAccountsPane.tsx');
     expect(pane.indexOf('data-testid="mail-add-account"')).toBeLessThan(pane.indexOf('className="mail-accounts-scroll"'));
     expect(pane.indexOf('data-testid="mail-sync-line"')).toBeLessThan(pane.indexOf('className="mail-accounts-scroll"'));
+    // Mail's Load older is the last row inside the list's scroller, never a bar under it (2026-12-19:
+    // under the flat list it stood where the stack covers the pane's left).
+    for (const f of ['web/src/apps/mail/MailMessageList.tsx', 'web/src/apps/mail/MailGroupedList.tsx']) {
+      const feet = elements(read(f)).filter((el) => hasClass(classOf(el.attrs), 'mail-list-foot'));
+      expect(feet.length, f).toBe(1);
+      const around: string[] = [];
+      for (let up = feet[0]!.parent; up; up = up.parent) around.push(classOf(up.attrs));
+      expect(around.some((cls) => hasClass(cls, 'mail-rows')), `${f}: the foot stands inside .mail-rows`).toBe(true);
+    }
     // A full-bleed page keeps no scrollbar gutter, in the main window and an app's own window alike:
     // one definition (content-area-style.ts), never an inline copy.
     expect(read('web/src/components/layout/content-area-style.ts')).toMatch(/scrollbarGutter: 'auto'/);

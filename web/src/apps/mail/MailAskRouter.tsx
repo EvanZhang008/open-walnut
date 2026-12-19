@@ -25,7 +25,7 @@ export function MailAskRouter({ message, bodyText }: { message: MailMessageDto; 
     <div className="mail-route-foot mail-ask-router" data-testid="mail-reader-ask-router-row">
       <button
         type="button"
-        className="mail-router-link"
+        className="btn btn-link btn-sm mail-router-link"
         data-testid="mail-reader-ask-router"
         title="Ask the router about this mail: why it went here, or where it should go"
         aria-haspopup="dialog"

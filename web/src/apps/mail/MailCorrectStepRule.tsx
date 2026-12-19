@@ -77,7 +77,7 @@ function OptionRow(props: StepRuleProps & { option: RuleOption; name: string }) 
             <span aria-hidden="true"> · </span>
             <button
               type="button"
-              className="mail-correct-link"
+              className="btn btn-link btn-link-inline"
               aria-expanded={open}
               data-testid="mail-correct-samples"
               onClick={() => props.onToggleSamples(option.key)}
@@ -103,7 +103,7 @@ function OptionRow(props: StepRuleProps & { option: RuleOption; name: string }) 
       ) : shadow ? (
         <p className="mail-correct-shadow" data-testid="mail-correct-shadow">
           <span>{shadowSentence(shadow)}</span>{' '}
-          <button type="button" className="mail-correct-link" data-testid="mail-correct-keep-earlier" onClick={() => props.onKeepEarlier(option.key)}>
+          <button type="button" className="btn btn-link btn-link-inline" data-testid="mail-correct-keep-earlier" onClick={() => props.onKeepEarlier(option.key)}>
             {COPY.keepEarlier}
           </button>
         </p>
@@ -157,10 +157,10 @@ export function MailCorrectStepRule(props: StepRuleProps) {
         <p className="mail-correct-field-error" role="alert" data-testid="mail-correct-save-error" data-kind={error.kind}>
           {error.message}
           {error.kind === 'changed' && (
-            <>{' '}<button type="button" className="mail-correct-link" data-testid="mail-correct-reload" onClick={props.onReload}>Reload</button></>
+            <>{' '}<button type="button" className="btn btn-link btn-link-inline" data-testid="mail-correct-reload" onClick={props.onReload}>Reload</button></>
           )}
           {error.kind === 'network' && (
-            <>{' '}<button type="button" className="mail-correct-link" data-testid="mail-correct-try-again" onClick={props.onSave}>Try again</button></>
+            <>{' '}<button type="button" className="btn btn-link btn-link-inline" data-testid="mail-correct-try-again" onClick={props.onSave}>Try again</button></>
           )}
         </p>
       )}

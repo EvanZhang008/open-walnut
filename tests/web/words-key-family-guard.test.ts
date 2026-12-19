@@ -61,8 +61,6 @@ const STILL_HAND_MADE: string[] = [
   'approval-what-open', 'apps-card-add',
   'ask-object-inline-btn', 'chat-queue-clear',
   'edit-diff-expand', 'error-suggestion-link', 'ext-panel-link',
-  'mail-correct-link', 'mail-invite-link',
-  'mail-load-older', 'mail-route-link', 'mail-router-link', 'mail-row-strip-jump',
   'notes-phone-back', 'org-thread-link', 'passage-comment-card-remove',
   'permission-command-showall', 'permission-note-draft-clear', 'permission-request-input-toggle',
   'phone-needs-you-more', 'phone-search-cancel', 'phone-status-row-btn', 'phone-topbar-text-btn',

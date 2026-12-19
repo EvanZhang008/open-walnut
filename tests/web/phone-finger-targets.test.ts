@@ -359,9 +359,15 @@ describe('an overlay portalled to the body joins the phone layer', () => {
     const scoped = (d: Decl | undefined) => !!d && d.selectors.every((s) => /^:is\(\.app-shell-navigation,\s*\.is-phone-layer\)\s/.test(s));
     const row = find(list, /\.mail-correct-choice$/, 'min-height');
     expect(px44(row?.value) && scoped(row), 'a choice row: 44 px tall').toBe(true);
+    // A sentence link is the family's (.btn-link-inline: 44 px on a phone, above): the card draws none of its own.
+    const step = read('apps/mail/MailCorrectStepRule.tsx');
+    for (const id of ['mail-correct-samples', 'mail-correct-keep-earlier', 'mail-correct-reload', 'mail-correct-try-again']) {
+      const tag = step.match(new RegExp(`<button\\b[^>]*data-testid="${id}"`))?.[0] ?? '';
+      expect(/className="btn btn-link btn-link-inline"/.test(tag), `${id}: the family's sentence link`).toBe(true);
+    }
     for (const prop of ['min-height', 'min-width']) {
-      const link = find(list, /\.mail-correct-link$/, prop);
-      expect(px44(link?.value) && scoped(link), `a sentence link: ${prop} 44 px`).toBe(true);
+      const link = phoneDecls('styles/buttons.css').find((d) => d.prop === prop && d.selectors.some((s) => /^\.btn-link\.btn-link-inline$/.test(s)));
+      expect(px44(link?.value), `a sentence link: ${prop} 44 px`).toBe(true);
     }
   });
 });

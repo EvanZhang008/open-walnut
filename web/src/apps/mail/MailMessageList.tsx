@@ -345,24 +345,27 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
             skipWarning={skipWarning}
           />
         ))}
+        {/* The list's last row, inside the scroller (which clears the notice stack), as in the grouped list. */}
+        {!search.active && snapshot.nextBefore !== null && rows.length > 0 && (
+          <div className="mail-list-foot">
+            <button
+              type="button"
+              className="btn btn-link btn-sm btn-block mail-load-older"
+              data-testid="mail-load-older"
+              aria-busy={snapshot.olderLoading || undefined}
+              disabled={snapshot.olderLoading}
+              onClick={() => { void loadOlderMailMessages(); }}
+            >
+              {snapshot.olderLoading ? 'Loading…' : 'Load older'}{/* empty-state-ok: button label */}
+            </button>
+          </div>
+        )}
       </div>
       </>}
       {/* A SIBLING of the rows, never inside one: the menu portals to <body> for stacking, but React
           events still bubble through the owning tree, so a press inside it would reach the row's own
           click handler and open the message this menu exists to leave closed. */}
       {menu.node}
-
-      {!grouped && !search.active && snapshot.nextBefore !== null && rows.length > 0 && (
-        <button
-          type="button"
-          className="mail-load-older"
-          data-testid="mail-load-older"
-          disabled={snapshot.olderLoading}
-          onClick={() => { void loadOlderMailMessages(); }}
-        >
-          {snapshot.olderLoading ? 'Loading…' : 'Load older'}{/* empty-state-ok: button label */}
-        </button>
-      )}
 
       {/* The answer to ONE row action, as a strip the LIST gives up rather than a card painted over it.
           It was a floated card at the foot of the pane, which kept the rows from moving (the thing a
@@ -379,7 +382,7 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
           {snapshot.rowNote.pair && rowInList(visible, snapshot.rowNote.pair) && (
             <button
               type="button"
-              className="mail-row-strip-jump"
+              className="btn btn-link btn-sm"
               data-testid="mail-row-note-jump"
               onClick={() => { showMailRow(snapshot.rowNote!.pair!); }}
             >

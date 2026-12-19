@@ -66,27 +66,30 @@ export function MailRouteLine({ route, surface, subject, routingArea, routingCov
   const row = surface === 'row';
   // A row says where its mail went, or that something is wrong; the quiet states are the reader's.
   if (row && !rowShowsRoute(view, routingArea)) return null;
+  // A letter's lead is a link: the family's, inside the lead (which keeps its place in the line).
   const lead = view.link?.kind === 'letter' ? (
-    <button
-      type="button"
-      className="mail-route-link mail-route-lead"
-      data-testid={`${row ? 'mail-row' : 'mail-reader'}-route-letter`}
-      title={view.title}
-      aria-label="Open the letter"
-      onPointerDown={stop}
-      onMouseDown={stop}
-      onKeyDown={stopActivation}
-      onClick={(event) => { event.stopPropagation(); event.preventDefault(); go(view.link!); }}
-    >
-      {view.lead}
-    </button>
+    <span className="mail-route-lead">
+      <button
+        type="button"
+        className="btn btn-link btn-link-inline mail-route-link"
+        data-testid={`${row ? 'mail-row' : 'mail-reader'}-route-letter`}
+        title={view.title}
+        aria-label="Open the letter"
+        onPointerDown={stop}
+        onMouseDown={stop}
+        onKeyDown={stopActivation}
+        onClick={(event) => { event.stopPropagation(); event.preventDefault(); go(view.link!); }}
+      >
+        {view.lead}
+      </button>
+    </span>
   ) : <span className="mail-route-lead">{view.lead}</span>;
   // The target's name tells one routed mail from the next and is what the person clicks, so on a row
   // it is a title (text-fit.css .wn-title: wraps, never cut); the reader shows every word anyway.
   const name = view.name ? (view.link ? (
     <button
       type="button"
-      className={`mail-route-link${row ? ' wn-title' : ''}`}
+      className={`btn btn-link btn-link-inline mail-route-link${row ? ' wn-title' : ''}`}
       data-testid={`${row ? 'mail-row' : 'mail-reader'}-route-link`}
       title={view.title}
       aria-label={view.link.kind === 'vp' ? `Open ${view.name} in Org` : view.link.kind === 'letter' ? 'Open the letter' : `Open task ${view.name}`}
@@ -165,7 +168,7 @@ export function MailRouteLine({ route, surface, subject, routingArea, routingCov
   const next = action ? (
     <button
       type="button"
-      className="mail-router-link"
+      className="btn btn-link btn-sm mail-router-link"
       data-testid="mail-reader-route-action"
       data-action={action.kind}
       onKeyDown={stopActivation}
@@ -181,7 +184,7 @@ export function MailRouteLine({ route, surface, subject, routingArea, routingCov
       {view.by.routerId ? (
         <button
           type="button"
-          className="mail-route-link mail-route-by-name"
+          className="btn btn-link btn-link-inline btn-link-quiet mail-route-link"
           data-testid="mail-reader-route-router"
           aria-label={`Open ${view.by.name} in Org`}
           onKeyDown={stopActivation}

@@ -45,8 +45,6 @@
 }
 .mail-route-by + .mail-route-reader { margin-top: 1px; }
 .mail-route-by-name { color: var(--fg-secondary); }
-.mail-route-by .mail-route-link { color: var(--fg-secondary); }
-.mail-route-by .mail-route-link:hover { color: var(--accent-text); text-decoration: underline; }
 
 .mail-route-mark {
   flex: 0 0 auto;
@@ -74,8 +72,7 @@
 .mail-route-link,
 .mail-route-detail { min-width: 0; }
 
-.mail-route-name,
-.mail-route-link { color: var(--fg-secondary); }
+.mail-route-name { color: var(--fg-secondary); }
 
 .mail-route-sep { display: none; }
 .mail-route-detail { grid-column: 2 / -1; }
@@ -109,20 +106,12 @@
 .mail-route-row .mail-route-sep { display: block; flex: 0 0 12px; box-sizing: border-box; padding-left: 4px; }
 .mail-route-row .mail-route-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.mail-route-link {
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  color: var(--accent-text);
-  cursor: pointer;
-  text-align: left;
-}
-.mail-route-link:hover { text-decoration: underline; }
-.mail-route-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  border-radius: 2px;
+/* A route's target, a letter's lead and the router's name are the family's link in a sentence
+   (buttons.css .btn-link-inline; the router's name the quiet one): only their place in the line is
+   here. On a row the link keeps the line's height on a phone too (the family's sentence link is
+   44 px there): the row is the finger's target, and the reader's line gives the link its own 44 px. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .mail-route-row .mail-route-link.btn-link-inline { min-width: 0; min-height: 0; vertical-align: baseline; }
 }
 
 /* Words take the text twin of a tone, never its fill: at 12px the fills read 3.55:1 (red), 2.2:1
@@ -137,8 +126,4 @@
 
 /* The reader's line foot: the next step on one row under the line's words (6px mark + 4px gap). */
 .mail-route-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 2px 0 0; padding-left: 10px; font-size: var(--font-size-sm); }
-.mail-router-link {
-  padding: 0; border: none; background: none; font: inherit; color: var(--accent-text); cursor: pointer;
-}
-.mail-router-link:hover { text-decoration: underline; }
-.mail-router-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
+/* Its keys (Ask router, Open router) are the family's small link key (buttons.css). */

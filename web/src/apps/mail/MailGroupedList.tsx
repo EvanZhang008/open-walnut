@@ -371,15 +371,18 @@ export function MailGroupedList({ snapshot, scope: scopeProp, menu, name, degrad
               )}
               {important.error && <p className="mail-inline-error">{important.error}</p>}
               {important.nextBefore && important.rows.length > 0 && (
-                <button
-                  type="button"
-                  className="mail-load-older"
-                  data-testid="mail-load-older"
-                  disabled={important.olderLoading}
-                  onClick={() => { void loadGroupPage(scope, IMPORTANT_ID, '', 'older', unreadOnly); }}
-                >
-                  {important.olderLoading ? 'Loading…' : 'Load older'}{/* empty-state-ok: button label */}
-                </button>
+                <div className="mail-list-foot">
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm btn-block mail-load-older"
+                    data-testid="mail-load-older"
+                    aria-busy={important.olderLoading || undefined}
+                    disabled={important.olderLoading}
+                    onClick={() => { void loadGroupPage(scope, IMPORTANT_ID, '', 'older', unreadOnly); }}
+                  >
+                    {important.olderLoading ? 'Loading…' : 'Load older'}{/* empty-state-ok: button label */}
+                  </button>
+                </div>
               )}
             </div>
           </>

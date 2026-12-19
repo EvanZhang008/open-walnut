@@ -55,28 +55,9 @@
   /* A choice is a row a finger takes: 44 px tall, its radio centred on it. */
   :is(.app-shell-navigation, .is-phone-layer) .mail-correct-choice { min-height: 44px; align-items: center; }
   :is(.app-shell-navigation, .is-phone-layer) .mail-correct-choice > .wn-check { margin-top: 0; }
-  /* A link inside a sentence: the line it stands in grows to the 44 px it offers. */
-  :is(.app-shell-navigation, .is-phone-layer) .mail-correct-link {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
-    vertical-align: middle;
-  }
+  /* A link inside a sentence (Show 5, Keep my earlier rule first, Reload, Try again) is the
+     family's (buttons.css .btn-link-inline): the line it stands in grows to the 44 px it offers. */
 }
-
-.mail-correct-link {
-  background: none;
-  border: none;
-  padding: 0 2px;
-  min-height: 24px;
-  font: inherit;
-  color: var(--accent-text);
-  cursor: pointer;
-}
-.mail-correct-link:hover { text-decoration: underline; }
-.mail-correct-link:disabled { color: var(--btn-off-text); cursor: default; text-decoration: none; }
 
 .mail-correct :focus-visible,
 .mail-learn-dialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
