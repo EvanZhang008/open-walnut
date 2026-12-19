@@ -151,6 +151,9 @@ async function countedPass(): Promise<number> {
   try { return await syncUserStatuses(null) } finally { probe.counting = false }
 }
 
+/** The warning of a pass that left its rows to the next one: the cross-process lock was held past its wait. */
+const LOCK_LEFT = 'user-status: a chunk could not take the task store\'s lock in time, the pass\'s rows left to the next pass'
+
 /** A status a pass never derives for a fresh task: written over its stored one, it is changed back. */
 const STALE: UserStatus = { state: 'waiting', kind: 'outside', waitingOn: 'A stale status' }
 
@@ -248,10 +251,34 @@ describe('a pass writes its changed statuses in chunks', () => {
     // Each of its rows queued for the next pass, which derives it again.
     expect(marked.sort()).toEqual(all.map((t) => t.id).sort())
     expect(warn.mock.calls.filter((c) => c[0] === 'user-status: a chunk write failed, its rows written one at a time')).toHaveLength(0)
-    const lines = warn.mock.calls.filter((c) => c[0] === 'user-status: a chunk could not take the task store\'s lock in time, its rows left to the next pass')
+    const lines = warn.mock.calls.filter((c) => c[0] === LOCK_LEFT)
     expect(lines).toHaveLength(1)
     expect(lines[0]![1]).toMatchObject({ rows: 3 })
     expect(await syncUserStatuses(null)).toBe(3)
+  })
+
+  it('once a chunk cannot take the cross-process lock in time, the pass tries no chunk after it: every row goes to the next pass', async () => {
+    const all = await tasks(2 * STATUS_WRITE_CHUNK + 5)
+    // The lock stays held by another process for as long as the pass would ask.
+    probe.lockTimeouts = 100
+    probe.counting = true
+    const warn = vi.spyOn(log.task, 'warn')
+    const emit = vi.spyOn(bus, 'emit')
+    const marked: string[] = []
+    expect(await syncUserStatuses(null, Date.now(), (id) => marked.push(id))).toBe(0)
+    probe.counting = false
+    probe.lockTimeouts = 0
+    // One wait for the lock, the first chunk's: no later chunk and no row alone asked again.
+    expect(probe.locks).toBe(1)
+    expect(statusAnnouncements(emit)).toEqual([])
+    for (const t of all) expect((await getTask(t.id)).user_status, t.title).toBeUndefined()
+    expect(marked.sort()).toEqual(all.map((t) => t.id).sort())
+    expect(warn.mock.calls.filter((c) => c[0] === 'user-status: a chunk write failed, its rows written one at a time')).toHaveLength(0)
+    const lines = warn.mock.calls.filter((c) => c[0] === LOCK_LEFT)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]![1]).toMatchObject({ rows: all.length })
+    // The lock free again, the next pass writes them all.
+    expect(await syncUserStatuses(null)).toBe(all.length)
   })
 
   it('a chunk is one transaction the loop never leaves, and a writer that queues meanwhile goes before the next chunk', async () => {

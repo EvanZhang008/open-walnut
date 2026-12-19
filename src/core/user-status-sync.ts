@@ -1762,11 +1762,13 @@ async function derivePass(
       );
     } catch (err) {
       // Another process held the cross-process lock past its wait (file-lock.ts): nothing of the chunk
-      // ran, and a row at a time would wait that long again for each. Its rows go to the next pass.
+      // ran, and each chunk after it, or a row at a time, would wait that long again. This chunk's
+      // rows and every row still to write go to the next pass.
       if (err instanceof FileLockTimeoutError) {
-        for (const { task } of chunk) { skipped(task.id, err); leftIfClaimed(task.id); follow(task.id); }
-        log.task.warn('user-status: a chunk could not take the task store\'s lock in time, its rows left to the next pass', { rows: chunk.length, error: errText(err) });
-        continue;
+        const left = toWrite.slice(i);
+        for (const { task } of left) { skipped(task.id, err); leftIfClaimed(task.id); follow(task.id); }
+        log.task.warn('user-status: a chunk could not take the task store\'s lock in time, the pass\'s rows left to the next pass', { rows: left.length, error: errText(err) });
+        break;
       }
       // Rolled back whole (a statement, the store): its rows written one at a time, as before chunks,
       // so a row that cannot be written loses only its own status.
