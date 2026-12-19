@@ -63,7 +63,7 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  if (ids.task) await request.delete(`/api/tasks/${ids.task}`).catch(() => {})
+  if (ids.task) await request.delete(`/api/tasks/${ids.task}?force=true`).catch(() => {})
 })
 
 test('a panel reopened on its Threads view says what it waits for, offers Retry when the task read failed, and draws the threads once it is read', async ({ page, request }) => {

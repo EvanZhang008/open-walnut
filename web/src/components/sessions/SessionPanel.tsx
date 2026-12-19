@@ -1016,7 +1016,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   });
   // Retry reads again what failed: the task's own record, or the conversation's when that names no task yet.
   const taskViewFailed = taskView === 'failed' ? (linkedTaskId ? 'task' as const : 'record' as const) : null;
-  const readTaskViewAgain = useCallback(() => {
+  const readTaskViewAgain = useLeanCallback(() => {
     if (linkedTaskId) setTaskReadRound((n) => n + 1);
     else setRecordReadRound((n) => n + 1);
   }, [linkedTaskId]);
