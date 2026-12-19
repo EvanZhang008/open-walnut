@@ -108,9 +108,44 @@ export async function pageToAsk(block: Locator, item: Locator, max = 12): Promis
   return item
 }
 
+/** The task as the server stores it now: its phase and user status (null: no such task there, a routed one). */
+async function storedStatusOf(request: APIRequestContext, taskId: string): Promise<{ phase?: string; state?: string } | null> {
+  const response = await request.get(`/api/tasks/${taskId}`)
+  if (response.status() === 404) return null
+  expect(response.ok()).toBe(true)
+  const task = ((await response.json()) as { task?: { phase?: string; user_status?: { state?: string } } }).task
+  return task ? { phase: task.phase, state: task.user_status?.state } : null
+}
+
+/**
+ * A turn's end moves the task's phase to NEED_ACTION at once, but the status sync stores its
+ * hand-back HANDBACK_SETTLE_MS (20 s) later (src/core/user-status-sync.ts handBackSettlesAt): until
+ * then its stored status, and with it its row, still reads Working or Waiting.
+ */
+const inHandBackHold = (s: { phase?: string; state?: string } | null): boolean =>
+  !!s && s.phase === 'NEED_ACTION' && (s.state === 'working' || s.state === 'waiting')
+
+/**
+ * Wait out a task's hand-back hold (above), so a row looked for under Needs you right after its
+ * turn gets its window from the store, not from the turn's end, which the hold outlasts. Returns
+ * at once when the task is not held, or once `card` is drawn.
+ */
+export async function waitOutHandBackHold(request: APIRequestContext, taskId: string, card?: Locator): Promise<void> {
+  if (!inHandBackHold(await storedStatusOf(request, taskId))) return
+  // The calling test gets the hold on top of its own time, never a default timeout cut short.
+  test.info().setTimeout(test.info().timeout + 60_000)
+  await expect.poll(async () => (!!card && (await card.count()) > 0) || !inHandBackHold(await storedStatusOf(request, taskId)), {
+    timeout: 60_000, message: `task ${taskId}: its turn's hand-back is stored (it still reads Working or Waiting)`,
+  }).toBe(true)
+}
+
+const pageOf = (scope: Page | Locator): Page => typeof (scope as Locator).page === 'function' ? (scope as Locator).page() : scope as Page
+
 export async function showSectionCard(scope: Page | Locator, key: StatusSectionKey, taskId: string, maxClicks = 40): Promise<Locator> {
   const card = statusSectionCard(scope, key, taskId)
   const more = scope.getByTestId(`status-section-${key}-more`).first()
+  // A task whose turn just ended reaches Needs you only once its hand-back is stored.
+  if (key === 'needs') await waitOutHandBackHold(pageOf(scope).request, taskId, card)
   for (let i = 0; i < maxClicks && (await card.count()) === 0; i++) {
     if ((await more.count()) === 0) break
     if (await more.isDisabled()) { await expect(more).toBeEnabled({ timeout: 15_000 }).catch(() => undefined); continue }
@@ -192,12 +227,8 @@ export async function expectHandedBackToRead(page: Page, taskId: string, card: L
   // The poll below may wait out the hand-back hold (HANDBACK_SETTLE_MS, 20 s) and work still
   // running: the calling test gets that time on top of its own, never a default timeout cut short.
   test.info().setTimeout(test.info().timeout + 60_000)
-  await expect.poll(async () => {
-    const response = await page.request.get(`/api/tasks/${taskId}`)
-    expect(response.ok()).toBe(true)
-    return (await response.json()).task.user_status?.state
   // Until then it reads Working while work it started still runs (a background agent the turn
   // resumed can outlive the turn by tens of seconds), or Waiting a moment on its report.
-  }, { timeout: 60_000 }).toBe('read')
+  await expect.poll(async () => (await storedStatusOf(page.request, taskId))?.state, { timeout: 60_000 }).toBe('read')
   await expect(card).not.toHaveClass(/needs-action/)
 }
