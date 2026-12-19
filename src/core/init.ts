@@ -14,8 +14,6 @@ import {
   COMMANDS_DIR,
   GLOBAL_SKILLS_DIR,
   SESSION_STREAMS_DIR,
-  IMAGES_DIR,
-  REMOTE_IMAGES_DIR,
   MEMORY_FILE,
   LEGACY_MEMORY_FILE,
 } from '../constants.js';
@@ -44,11 +42,6 @@ async function migrateLegacyMemoryFile(): Promise<void> {
       error: err instanceof Error ? err.message : String(err),
     });
   }
-}
-
-/** A catch handler that swallows EEXIST and nothing else. */
-function onlyExists(err: unknown): void {
-  if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err;
 }
 
 /**
@@ -85,11 +78,10 @@ export async function initDirectories(): Promise<void> {
   await ensureDir(COMMANDS_DIR);
   await ensureDir(GLOBAL_SKILLS_DIR);
   await ensureDir(SESSION_STREAMS_DIR);
-  // A link to the kept pictures whose target is gone makes mkdir fail with EEXIST: the server's start
-  // (keepSentFolders, core/kept-sent-files.ts) makes the target again, so only that one never stops
-  // a boot. Any other error (a full disk, no permission) is still one.
-  await ensureDir(IMAGES_DIR).catch(onlyExists);
-  await ensureDir(REMOTE_IMAGES_DIR).catch(onlyExists);
+  // The picture and paste dirs are not made here: each is a link to a kept dir, and a link whose
+  // target is gone makes `mkdir <link>/remote` fail with ENOENT, which would stop the boot before the
+  // start's keepSentFolders (core/kept-sent-files.ts) can repair it. That step makes each folder and
+  // its subfolders once the link is healthy.
   await migrateLegacyMemoryFile();
   ensureMemoryFile();
   await seedConfigDefaults();

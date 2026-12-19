@@ -26,16 +26,16 @@
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { promisify } from 'node:util'
 import { KEPT_LOG_DIR, LOG_DIR, LOG_PREFIX, SERVER_LOG_DIR } from '../../constants.js'
 import { KEPT_LOG_FILES, KEPT_LOG_KINDS } from '../../lib/kept-log-dir.js'
-import { execFile } from '../../lib/spawn-off-thread.js'
 import { log } from '../../logging/index.js'
 import { todayFileName } from '../../logging/logger.js'
 import { moveOne, myUid, prepareKeptFile, prepareKeptFolder, samePlace } from './kept-move.js'
+import { excludeFromTimeMachine } from './time-machine.js'
 
 // The move itself lives in kept-move.ts; its callers and tests name it here.
 export { besideName, prepareKeptFile, prepareKeptFolder } from './kept-move.js'
+export { excludeFromTimeMachine }
 
 /** A phone problem is often looked at weeks later. The companion's phone wrote about 1.2 MB on 2026-12-10. */
 export const KEPT_LOG_MAX_AGE_DAYS = 30
@@ -152,28 +152,6 @@ export async function trimLineLog(file: string, maxBytes: number = EXIT_TRACE_MA
     await fsp.unlink(part).catch(() => {}) // only there when the rename did not happen
   }
   return true
-}
-
-const execFileP = promisify(execFile)
-
-/**
- * Keep a folder out of Time Machine (macOS; anywhere else a no-op answering false). The exclusion
- * is the sticky kind, an attribute on the folder itself, so it holds wherever a backup disk is
- * added later, and asking again is harmless.
- */
-export async function excludeFromTimeMachine(
-  dir: string,
-  platform: NodeJS.Platform = process.platform,
-  run: (cmd: string, args: string[], opts: { timeout: number }) => Promise<unknown> = execFileP,
-): Promise<boolean> {
-  if (platform !== 'darwin') return false
-  try {
-    await run('tmutil', ['addexclusion', dir], { timeout: 15_000 })
-    return true
-  } catch (err) {
-    log.web.warn('kept logs: could not exclude a kept folder from Time Machine', { dir, error: String(err) })
-    return false
-  }
 }
 
 /**

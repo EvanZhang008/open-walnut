@@ -12,8 +12,12 @@
  *                            it under a name that says so. Nothing is removed unless its bytes are
  *                            in the kept dir (observability/kept-move.ts).
  *   startKeptSentFilesUpkeep every 6 h: the same again (a link the system's temp cleanup took, a
- *                            real dir an older release made), and the cache folders kept out of
- *                            Time Machine.
+ *                            real dir an older release made), the cache folders kept out of Time
+ *                            Machine, and the partial copies of a crashed move older than 24 h
+ *                            removed (the one thing removed here, by its exact name pattern). Every
+ *                            5 min a cheap check (one lstat and stat per folder) repairs a link that
+ *                            is gone, for the readers no route covers (an agent reading the path a
+ *                            message names; the process manager's `image.save`).
  *   repairSentFolder()       for a reader that found nothing, or a writer about to save: makes the
  *                            link again when it is gone or points at nothing. Concurrent callers
  *                            share one repair and each looks again after it; a pause of 30 s
@@ -22,7 +26,8 @@
  *                            repair when the write fails with EEXIST or ENOENT.
  *
  * Nothing ages the kept dirs: a picture or a paste a message names may be the only copy, and so
- * may a mirror under `remote/` or `mobile/`. A scratch path that is already a link to another
+ * may a mirror under `remote/` or `mobile/`. (`drawings/` under the picture dir is aged by its own
+ * sweep, core/drawings/render-file.ts: renders, not what a person sent.) A scratch path that is already a link to another
  * live folder (a second server whose home differs, on the same log dir) is that folder's store
  * and is never re-pointed.
  *
@@ -36,8 +41,8 @@ import { IMAGES_DIR, KEPT_IMAGES_DIR, KEPT_PASTES_DIR, PASTES_DIR } from '../con
 import { SENT_KINDS, type SentKind } from '../lib/kept-sent-dirs.js'
 import { withDeadline } from '../lib/with-deadline.js'
 import { log } from '../logging/index.js'
-import { excludeFromTimeMachine } from './observability/kept-logs.js'
-import { prepareKeptFolder } from './observability/kept-move.js'
+import { prepareKeptFolder, sweepPartFiles } from './observability/kept-move.js'
+import { excludeFromTimeMachine } from './observability/time-machine.js'
 
 export { SENT_KINDS, type SentKind }
 
@@ -48,6 +53,8 @@ export const REPAIR_DEADLINE_MS = 2_000
 /** The start waits this long for the move; after it the server listens and the move goes on. */
 export const START_DEADLINE_MS = 15_000
 const UPKEEP_EVERY_MS = 6 * 60 * 60 * 1000
+/** How often a link that is gone is looked for between route calls. */
+export const LINK_CHECK_EVERY_MS = 5 * 60 * 1000
 const REPAIR_PAUSE_MS = 30 * 1000
 
 export interface SentPlaces { scratch: string; kept: string }
@@ -65,11 +72,13 @@ interface SentFolder {
   what: string
   /** Folders of the kept dir that are caches. */
   caches: readonly string[]
+  /** Folders made in it once the link is healthy (a writer needs them, and `mkdir <dead link>/x` fails with ENOENT). */
+  subfolders: readonly string[]
 }
 
 const FOLDERS: Record<SentKind, SentFolder> = {
-  images: { places: () => ({ scratch: IMAGES_DIR, kept: KEPT_IMAGES_DIR }), what: 'pictures', caches: PICTURE_CACHE_FOLDERS },
-  pastes: { places: () => ({ scratch: PASTES_DIR, kept: KEPT_PASTES_DIR }), what: 'pastes', caches: [] },
+  images: { places: () => ({ scratch: IMAGES_DIR, kept: KEPT_IMAGES_DIR }), what: 'pictures', caches: PICTURE_CACHE_FOLDERS, subfolders: ['remote'] },
+  pastes: { places: () => ({ scratch: PASTES_DIR, kept: KEPT_PASTES_DIR }), what: 'pastes', caches: [], subfolders: [] },
 }
 
 /** This process's places for `kind`; null for places it cannot name (a test's partial constants). */
@@ -114,26 +123,36 @@ export function keepSentFolder(kind: SentKind, given?: SentPlaces): Promise<stri
 async function keepNow(kind: SentKind, places: SentPlaces): Promise<string> {
   const { scratch, kept } = places
   try {
-    if (samePath(scratch, kept)) {
-      await fsp.mkdir(scratch, { recursive: true })
-      return scratch
-    }
-    const place = await prepareKeptFolder(scratch, kept, FOLDERS[kind].what, { keepLiveLink: true })
-    // Fell back to the scratch dir with our link still there and its target gone: a link to nothing
-    // fails every save, so it goes and the scratch dir is real again, as before.
-    if (samePath(place, scratch) && (await fsp.lstat(scratch).catch(() => null))?.isSymbolicLink() && !(await fsp.stat(scratch).catch(() => null))) {
-      await fsp.unlink(scratch).catch(() => {})
-      await fsp.mkdir(scratch, { recursive: true }).catch(() => {})
-    }
-    // prepareKeptFolder says itself that it fell back. A link that is not there with the kept dir
-    // made is the other way it fails (a dir of another account, a file we cannot move).
-    if (!samePath(place, scratch) && !(await storeIsLive(places))) {
-      warnOnce(kind, `kept ${FOLDERS[kind].what}: the scratch dir could not be made a link to the kept dir; they stay in the scratch dir until the next try`, { scratch, kept })
-    }
+    await keepWhole(kind, places)
   } catch (err) {
     warnOnce(kind, `kept ${FOLDERS[kind].what}: could not keep the scratch dir, they stay there until the next try`, { scratch, kept, error: String(err) })
   }
+  // Only now, with the link as healthy as it is going to be: never `mkdir <link to nothing>/remote`.
+  // A scratch path that is not there at all (no log dir to put the link in) is left alone.
+  if (await fsp.stat(scratch).then(() => true, () => false)) {
+    for (const sub of FOLDERS[kind].subfolders) await fsp.mkdir(path.join(scratch, sub), { recursive: true }).catch(() => {})
+  }
   return scratch
+}
+
+async function keepWhole(kind: SentKind, places: SentPlaces): Promise<void> {
+  const { scratch, kept } = places
+  if (samePath(scratch, kept)) {
+    await fsp.mkdir(scratch, { recursive: true })
+    return
+  }
+  const place = await prepareKeptFolder(scratch, kept, FOLDERS[kind].what, { keepLiveLink: true })
+  // Fell back to the scratch dir with our link still there and its target gone: a link to nothing
+  // fails every save, so it goes and the scratch dir is real again, as before.
+  if (samePath(place, scratch) && (await fsp.lstat(scratch).catch(() => null))?.isSymbolicLink() && !(await fsp.stat(scratch).catch(() => null))) {
+    await fsp.unlink(scratch).catch(() => {})
+    await fsp.mkdir(scratch, { recursive: true }).catch(() => {})
+  }
+  // prepareKeptFolder says itself that it fell back. A link that is not there with the kept dir
+  // made is the other way it fails (a dir of another account, a file we cannot move).
+  if (!samePath(place, scratch) && !(await storeIsLive(places))) {
+    warnOnce(kind, `kept ${FOLDERS[kind].what}: the scratch dir could not be made a link to the kept dir; they stay in the scratch dir until the next try`, { scratch, kept })
+  }
 }
 
 /**
@@ -155,7 +174,7 @@ export async function keepSentFolders(opts: SentDeps & { deadlineMs?: number } =
   return late
 }
 
-interface RepairState { inflight: Promise<void> | null; last: number }
+interface RepairState { inflight: Promise<void> | null; inflightForced: boolean; last: number }
 const repairs = new Map<string, RepairState>()
 
 export interface RepairOptions {
@@ -170,23 +189,26 @@ export interface RepairOptions {
  * Make the link again when the folder's scratch path is gone, points at nothing, or is a real dir.
  * One repair at a time per folder: every caller that comes while it runs awaits the same one and
  * then looks for its file again. The 30 s pause starts when a repair is really attempted, not when
- * the link is found intact. Never rejects.
+ * the link is found intact. A forced caller (a writer whose save just failed) never joins a run
+ * that may have returned on the pause: it gets a real attempt, after the one in flight. Never rejects.
  */
 export function repairSentFolder(kind: SentKind, opts: RepairOptions = {}): Promise<void> {
   const places = opts.at ?? ownPlaces(kind)
   if (!places || samePath(places.scratch, places.kept)) return Promise.resolve()
   let state = repairs.get(places.scratch)
-  if (!state) repairs.set(places.scratch, (state = { inflight: null, last: 0 }))
-  if (state.inflight) return state.inflight
+  if (!state) repairs.set(places.scratch, (state = { inflight: null, inflightForced: false, last: 0 }))
   const st = state
-  const run = (async () => {
+  if (st.inflight && (!opts.force || st.inflightForced)) return st.inflight
+  const after = st.inflight ?? Promise.resolve()
+  const run: Promise<void> = after.then(async () => {
     if (await storeIsLive(places)) return
     if (!opts.force && Date.now() - st.last < REPAIR_PAUSE_MS) return
     st.last = Date.now()
     await (opts.keep ?? keepSentFolder)(kind, places)
-  })().catch((err) => { log.web.warn('kept sent files: a repair failed', { kind, error: String(err) }) })
-    .finally(() => { st.inflight = null })
+  }).catch((err) => { log.web.warn('kept sent files: a repair failed', { kind, error: String(err) }) })
+    .finally(() => { if (st.inflight === run) { st.inflight = null; st.inflightForced = false } })
   st.inflight = run
+  st.inflightForced = !!opts.force
   return run
 }
 
@@ -215,7 +237,20 @@ export async function withRepairedFolder<T>(kind: SentKind, op: () => Promise<T>
   }
 }
 
-let upkeepTimer: NodeJS.Timeout | null = null
+/** What a test replaces: the places, the move, the Time Machine call, and the timer. */
+export interface SentTimers {
+  /** Like setTimeout; the handle's `unref` is called when it has one. Answers a function that cancels. */
+  timer?: (fn: () => void, ms: number) => () => void
+}
+
+const realTimer = (fn: () => void, ms: number): (() => void) => {
+  const t = setTimeout(fn, ms)
+  t.unref?.()
+  return () => clearTimeout(t)
+}
+
+let cancelUpkeep: (() => void) | null = null
+let cancelCheck: (() => void) | null = null
 
 /** Keep the caches of the kept dir out of Time Machine: what a person sent is backed up, what is fetched or drawn again is not. */
 async function excludeCaches(kind: SentKind, deps: SentDeps): Promise<void> {
@@ -227,35 +262,60 @@ async function excludeCaches(kind: SentKind, deps: SentDeps): Promise<void> {
   }
 }
 
-/** One round: every folder kept again, the caches kept out of Time Machine. */
+/** The partial copies a crashed move left, older than 24 h: the one thing the upkeep removes (kept-move.ts sweepPartFiles). */
+async function sweepParts(kind: SentKind, deps: SentDeps): Promise<void> {
+  const places = deps.places?.[kind] ?? ownPlaces(kind)
+  if (!places || samePath(places.scratch, places.kept)) return
+  const gone = await sweepPartFiles(places.kept)
+  if (gone > 0) log.web.info('kept sent files: partial copies of a crashed move removed', { kind, files: gone })
+}
+
+/** One round: every folder kept again, the caches kept out of Time Machine, old partial copies swept. */
 export async function keptSentFilesUpkeepOnce(deps: SentDeps = {}): Promise<void> {
   for (const kind of SENT_KINDS) {
     await (deps.keep ?? keepSentFolder)(kind, deps.places?.[kind])
     await excludeCaches(kind, deps)
+    await sweepParts(kind, deps)
   }
 }
 
 /**
- * The round every 6 h. Idempotent. The start's own keepSentFolders is the first move, so the first
- * thing this does is the Time Machine exclusion, never a second move.
+ * The cheap check between route calls: one lstat and stat per folder, and a repair only for one
+ * that is not live (a link the temp cleanup took, which an agent reading the path a message names,
+ * or the process manager's `image.save`, would otherwise meet for hours). Never rejects.
  */
-export function startKeptSentFilesUpkeep(deps: SentDeps = {}): void {
-  if (upkeepTimer) return
+export async function checkSentLinksOnce(deps: SentDeps = {}): Promise<void> {
+  await Promise.all(SENT_KINDS.map((kind) => repairSentFolder(kind, { at: deps.places?.[kind], keep: deps.keep })))
+}
+
+/**
+ * The round every 6 h and the link check every 5 min. Idempotent. The start's own keepSentFolders
+ * is the first move, so the first thing this does is the Time Machine exclusion, never a second move.
+ */
+export function startKeptSentFilesUpkeep(deps: SentDeps & SentTimers = {}): void {
+  if (cancelUpkeep) return
   const warn = (err: unknown) => log.web.warn('kept sent files: upkeep failed', { error: String(err) })
-  const run = () => {
-    upkeepTimer = setTimeout(() => {
-      void keptSentFilesUpkeepOnce(deps).catch(warn).finally(run)
-    }, UPKEEP_EVERY_MS)
-    upkeepTimer.unref?.()
+  const timer = deps.timer ?? realTimer
+  const every = (ms: number, work: () => Promise<void>): (() => void) => {
+    let cancel: () => void = () => {}
+    let stopped = false
+    const arm = () => {
+      cancel = timer(() => { void work().catch(warn).finally(() => { if (!stopped) arm() }) }, ms)
+    }
+    arm()
+    return () => { stopped = true; cancel() }
   }
-  run()
+  cancelUpkeep = every(UPKEEP_EVERY_MS, () => keptSentFilesUpkeepOnce(deps))
+  cancelCheck = every(LINK_CHECK_EVERY_MS, () => checkSentLinksOnce(deps))
   void Promise.all(SENT_KINDS.map((kind) => excludeCaches(kind, deps))).catch(warn)
 }
 
-/** Test seam: stop the timer a test started. */
+/** Test seam: stop the timers a test started. */
 export function stopKeptSentFilesUpkeep(): void {
-  if (upkeepTimer) clearTimeout(upkeepTimer)
-  upkeepTimer = null
+  cancelUpkeep?.()
+  cancelCheck?.()
+  cancelUpkeep = null
+  cancelCheck = null
 }
 
 /** Test seam: forget the pauses, the warnings and any repair in flight. */

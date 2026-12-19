@@ -141,7 +141,7 @@ async function withBuildboxConfig(): Promise<void> {
   await fs.writeFile(CONFIG_FILE, 'hosts:\n  buildbox:\n    hostname: build.example.com\n    user: alice\n    label: Build box\n', 'utf-8');
 }
 
-/** Image files only: the store's first open makes the empty dirs under IMAGES_DIR (initDirectories),
+/** Image files only: the picture store's start makes the empty dirs under IMAGES_DIR (keepSentFolders),
  *  and the route reads the task's project (the Inbox's included) before the gate. */
 async function imageFiles(): Promise<string[]> {
   return fs.readdir(IMAGES_DIR, { recursive: true, withFileTypes: true })

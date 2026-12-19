@@ -90,6 +90,25 @@ describe('the repair of the link', () => {
     expect(found).toEqual(Array(10).fill(true))
   })
 
+  it('a forced repair never joins a run that may have returned on the pause: it gets an attempt of its own, after that run', async () => {
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    let entered!: () => void
+    const inside = new Promise<void>((r) => { entered = r })
+    const keep = vi.fn(async () => {
+      if (keep.mock.calls.length === 1) { entered(); await held }
+      return at.scratch // an attempt that fixes nothing, so a forced one has something to do
+    })
+    const first = repairSentFolder('images', { at, keep })
+    await inside // the first run is in its attempt
+    const sharing = repairSentFolder('images', { at, keep }) // an unforced caller shares it
+    const forced = repairSentFolder('images', { at, keep, force: true })
+    expect(keep).toHaveBeenCalledTimes(1)
+    release()
+    await Promise.all([first, sharing, forced])
+    expect(keep).toHaveBeenCalledTimes(2) // the forced one was not skipped by the pause
+  })
+
   it('a route waits for the repair for its deadline and no longer; the repair goes on and is done once its work is', async () => {
     let release!: () => void
     const held = new Promise<void>((r) => { release = r })

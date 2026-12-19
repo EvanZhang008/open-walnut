@@ -9,7 +9,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  keepSentFolder, keepSentFolders, keptSentFilesUpkeepOnce, resetSentFilesStateForTest, SENT_KINDS,
+  checkSentLinksOnce, keepSentFolder, keepSentFolders, keptSentFilesUpkeepOnce, LINK_CHECK_EVERY_MS, resetSentFilesStateForTest, SENT_KINDS,
   startKeptSentFilesUpkeep, stopKeptSentFilesUpkeep,
 } from '../../src/core/kept-sent-files.js'
 import { log } from '../../src/logging/index.js'
@@ -181,6 +181,30 @@ describe.each(SENT_KINDS)('the %s store', (kind) => {
     expect(await fsp.readlink(scratch)).toBe(keptB)
   })
 
+  it('makes the folders a writer needs (remote/ for the picture dir) once the link is healthy, under a link whose target was gone', async () => {
+    await fsp.mkdir(path.dirname(scratch), { recursive: true })
+    await fsp.symlink(kept, scratch) // a link to nothing: mkdir <link>/remote would fail with ENOENT
+    await keepSentFolder(kind, places())
+    expect(await fsp.readlink(scratch)).toBe(kept)
+    expect((await fsp.stat(path.join(scratch, 'remote')).then((s) => s.isDirectory(), () => false))).toBe(kind === 'images')
+  })
+
+  it('the upkeep removes the partial copies of a crashed move older than a day and nothing else', async () => {
+    const old = new Date(Date.now() - 2 * DAY)
+    await write(path.join(kept, P1), 'a picture')
+    await write(path.join(kept, '.x.png.part-77'), 'half a copy')
+    await fsp.utimes(path.join(kept, '.x.png.part-77'), old, old)
+    await write(path.join(kept, '.mine.png.part-77.keep'), 'a person\'s file with a similar name')
+    await fsp.utimes(path.join(kept, '.mine.png.part-77.keep'), old, old)
+    await fsp.mkdir(path.dirname(scratch), { recursive: true })
+
+    await keptSentFilesUpkeepOnce({ places: allPlaces(), exclude: async () => true })
+
+    expect(await exists(path.join(kept, '.x.png.part-77'))).toBe(false)
+    expect(await text(path.join(kept, '.mine.png.part-77.keep'))).toBe('a person\'s file with a similar name')
+    expect(await text(path.join(kept, P1))).toBe('a picture')
+  })
+
   it('the upkeep keeps the folders again and keeps only the cache folders out of Time Machine', async () => {
     await write(path.join(kept, P1), 'one')
     await fsp.mkdir(path.dirname(scratch), { recursive: true })
@@ -244,5 +268,47 @@ describe('the start and the timer', () => {
   it('a move that finishes in time is not late, and one that throws is not a wait either', async () => {
     expect(await keepSentFolders({ keep: async () => '', deadlineMs: 5_000 })).toEqual([])
     expect(await keepSentFolders({ keep: async () => { throw new Error('disk') }, deadlineMs: 5_000 })).toEqual([])
+  })
+
+  it('the link check repairs a link that is gone and leaves a live one alone (one lstat and stat each)', async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'kept-sent-check-'))
+    try {
+      const places = Object.fromEntries(SENT_KINDS.map((k) => [k, { scratch: path.join(root, 'log', k), kept: path.join(root, 'state', k) }]))
+      await fsp.mkdir(path.join(root, 'log'), { recursive: true })
+      const keep = vi.fn(async (kind: string, p?: { scratch: string; kept: string }) => keepSentFolder(kind as 'images', p))
+
+      await checkSentLinksOnce({ places, keep })
+      expect(keep).toHaveBeenCalledTimes(SENT_KINDS.length) // both links were missing
+      for (const k of SENT_KINDS) expect(await fsp.readlink(path.join(root, 'log', k))).toBe(path.join(root, 'state', k))
+
+      keep.mockClear()
+      await checkSentLinksOnce({ places, keep })
+      expect(keep).not.toHaveBeenCalled() // live: nothing to do
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('the upkeep starts a 6 h round and a 5 min link check on its timer, and re-arms each after it runs', async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'kept-sent-timer-'))
+    try {
+      // One dir for both places of each kind: a round only makes it, whatever the process's own places are.
+      const places = Object.fromEntries(SENT_KINDS.map((k) => [k, { scratch: path.join(root, k), kept: path.join(root, k) }]))
+      const armed: Array<{ fn: () => void; ms: number; cancelled: boolean; fired: boolean }> = []
+      const timer = (fn: () => void, ms: number) => { const t = { fn, ms, cancelled: false, fired: false }; armed.push(t); return () => { t.cancelled = true } }
+      startKeptSentFilesUpkeep({ exclude: async () => true, timer, places })
+
+      expect(armed.map((t) => t.ms).sort((a, b) => a - b)).toEqual([LINK_CHECK_EVERY_MS, 6 * 60 * 60 * 1000])
+      expect(LINK_CHECK_EVERY_MS).toBe(5 * 60 * 1000)
+      // The check's timer fires (no real waiting): it looks at the folders, then arms itself again.
+      const check = armed.find((t) => t.ms === LINK_CHECK_EVERY_MS)!
+      check.fired = true
+      check.fn()
+      await vi.waitFor(() => expect(armed.filter((t) => t.ms === LINK_CHECK_EVERY_MS)).toHaveLength(2))
+      stopKeptSentFilesUpkeep()
+      expect(armed.filter((t) => !t.cancelled && !t.fired)).toEqual([]) // stopping cancels every timer still armed
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true })
+    }
   })
 })
