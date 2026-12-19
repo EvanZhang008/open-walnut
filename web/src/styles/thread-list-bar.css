@@ -18,7 +18,8 @@
    counts on it: what the sweep says is one item in row 1 that spans both columns, only its first line
    (the count) keeps to column 1, and the keys are laid over column 2 of that same row. Keys taller
    than the count's line would stand over the lines the sweep draws under its count. Held by
-   tests/e2e/browser/thread-clear-all-top.spec.ts (two keys at 390 px). */
+   tests/e2e/browser/thread-clear-all-top.spec.ts (two keys at 390 px). A narrow row with three keys
+   draws them tight, or on a line of their own (`data-fit`, at the end of this file). */
 .thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 28px; margin-left: 8px; }
 /* On the new Threads screen (org-requests.css) the list's rows stand 16 px apart: the row keeps the
    Threads list's 8 px to what follows it, so the room it keeps is the same on both screens. */
@@ -64,3 +65,29 @@
     content: ''; flex: none; width: 0; height: 48px; margin-right: -8px;
   }
 }
+
+/* A narrow row with three keys or more (thread-list-bar-model.ts barFit, ThreadListBar.tsx `data-fit`):
+   its keys drawn tight (each the standard's .btn-tight) a little closer together, beside the count. A
+   row that still has no room for the count beside them (`stacked`) keeps the count on its first line and
+   puts the keys on the line under it, at its right, then the sweep's other lines, each the row's whole
+   width (an exception to the two columns above). On a phone the count's line keeps its 48 px strut
+   there, so the 44 px of the count key and of the keys under it never meet. Held by
+   tests/e2e/browser/thread-list-bar-short-pane.spec.ts. */
+.thread-list-bar[data-fit] > .thread-list-bar-keys { gap: 4px; margin-left: 6px; }
+/* What the sweep says of the card in his focus, a live region always in the count's line: empty, it
+   gives back the line's gap, so it never takes a line of its own after a count that fills its line (in
+   WebKit it did, 4 px of the line's row gap, as Clear all came). */
+.thread-list-bar .thread-sweep-note:empty { margin-left: -8px; }
+/* The count key keeps its own width there: never squeezed under its words (a phone's .btn min-width
+   replaces the flex item's own minimum), so the row reads its width as it is (useBarFit.ts). */
+.thread-list-bar[data-fit] .thread-sweep-top > .btn { flex-shrink: 0; }
+/* Stacked: the count first, the line he reads first; the keys on the line under it, at its right; then
+   the sweep's other lines. The sweep's own box steps aside (display: contents: it draws nothing of its
+   own, and its parts are found by their own names) so its parts and the keys share the row's lines. */
+.thread-list-bar[data-fit='stacked'] > .thread-sweep { display: contents; }
+.thread-list-bar[data-fit='stacked'] > .thread-sweep > .thread-sweep-top { grid-column: 1 / -1; grid-row: 1; }
+.thread-list-bar[data-fit='stacked'] > .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin: 4px 0 0; }
+.thread-list-bar[data-fit='stacked'] > .thread-sweep > .thread-sweep-refused,
+.thread-list-bar[data-fit='stacked'] > .thread-sweep > .thread-sweep-older,
+.thread-list-bar[data-fit='stacked'] > .thread-sweep > .thread-sweep-undone,
+.thread-list-bar[data-fit='stacked'] > .thread-sweep > .org-thread-error { grid-column: 1 / -1; margin-top: 4px; }

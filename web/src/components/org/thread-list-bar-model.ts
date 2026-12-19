@@ -67,6 +67,38 @@ export function barKeptAtTop(rowPx: number, viewPx: number, was?: boolean): bool
  */
 export const listRowOf = (root: Element): HTMLElement | null => Array.from(root.children).find((el): el is HTMLElement => el.classList.contains(BAR_ROW) && el.getAttribute('data-testid') === 'thread-list-bar') ?? null;
 
+/**
+ * How the row lays out its keys and the sweep's count (`data-fit`). `line`: as it always did, the count
+ * at the left, the keys at the right of the same line. A narrow row with three keys or more (Clear all,
+ * List / Tree, Organize: about 266 px of 356 in the Org side bar at its default width beside the chat)
+ * squeezed the count key until its words ran past its edges. There the keys are drawn tight (`tight`:
+ * the standard's tight key, and Clear all without its number, as on a card) and the count keeps the
+ * line beside them; only a row that still has no room for both puts the keys on a line of their own
+ * under the count (`stacked`: the count stays first).
+ */
+export type BarFit = 'line' | 'tight' | 'stacked';
+/** Below this width (px) a row with three keys or more draws them tight. */
+export const BAR_TIGHT_BELOW = 420;
+/** How much room a stacked row must have to spare before it goes back to one line (px): a count that grows or shrinks by a digit while he reads never flips it to and fro. */
+export const BAR_FIT_BAND = 12;
+
+/** What the row measures: its width inside, the count key's own width (0: none), the keys' width, and what a Clear all that may come will take beside them (0: it is there, or will not come). */
+export interface BarRoom { many: boolean; row: number; count: number; keys: number; reserve: number; gap: number }
+
+/**
+ * The row's layout, from what it measures and the layout it has now. Measured with the Clear all that
+ * may come counted (`reserve`), so the key's coming and going never changes it. From `line` a narrow
+ * row goes `tight` first (its keys were measured at their full width); from `stacked` it goes back to
+ * one line only with BAR_FIT_BAND to spare. A row not laid out (no width, or not a number): `line`. Pure.
+ */
+export function barFit(m: BarRoom, was: BarFit): BarFit {
+  if (!m.many || !(m.row > 0) || m.row >= BAR_TIGHT_BELOW) return 'line';
+  if (was === 'line') return 'tight';
+  const need = (m.count > 0 ? m.count + m.gap : 0) + m.keys + m.reserve;
+  // A tight row stacks only past a pixel: widths read whole, one at a time, may add up a pixel apart.
+  return need <= m.row + (was === 'stacked' ? -BAR_FIT_BAND : 1) ? 'tight' : 'stacked';
+}
+
 /** The key's words: the stay's own "Clear all" (stay-words.ts) and how many cards it lets go. Pure. */
 export const clearKeyWords = (n: number): string => `${CLEAR_ALL_WORD} (${n})`;
 

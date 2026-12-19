@@ -15,7 +15,9 @@
  * with the cards (`data-scrolls-away`). With nothing in it, in a list where the key
  * may come (`kept`), its room is kept, empty and unmarked (the same element, named as the room and
  * not as the bar), so the key's coming and going moves no card; else there is no row
- * (thread-list-bar-model.ts barRow).
+ * (thread-list-bar-model.ts barRow). In a narrow row with three keys or more its keys are drawn tight
+ * (Clear all without its number, as on a card) beside the count; only a row with no room for both puts
+ * them on a line of their own under it (barFit, useBarFit.ts).
  *
  * After a press on the key the focus follows one rule (thread-list-bar-model.ts focusAfterClear),
  * read once the list stands still: the key keeps it while it is still drawn, else the first card that
@@ -26,11 +28,12 @@ import { Children, useLayoutEffect, useReducer, useRef, useState, type ReactNode
 import { useExperimental } from '@/hooks/useExperimental';
 import { LIST_ONWARD } from './ack-stay-focus';
 import type { StayClear } from './ack-stay-release';
-import { clearAllName } from './stay-words';
+import { CLEAR_ALL_WORD, clearAllName } from './stay-words';
 import { LIST_BAR } from './thread-focus';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { BAR_ROW, barKeptAtTop, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
+import { BarKeysTight, useBarFit } from './useBarFit';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import { useHoldsPresses, useStayClear } from './useAckStay';
 import type { ThreadSweep } from './useThreadSweep';
@@ -89,6 +92,11 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
     return () => ro.disconnect();
   }, [row]);
   const keptAtTop = row === 'bar' && atTop;
+  // Three keys or more, counting a Clear all that may come: in a narrow row they are drawn tight, and only
+  // a row that still has no room for the count beside them stacks them under it (thread-list-bar-model.ts
+  // barFit). Counted with the key that may come, so its coming and going never changes the layout.
+  const fit = useBarFit(rowRef, row === 'bar' && more.length + (clear || kept ? 1 : 0) >= 3, kept, !!clear);
+  const tight = fit !== 'line';
   // Cards scrolled under it: only a row kept at the top has any.
   useBarStuck(keptAtTop ? rowRef : NO_ROW);
   // His press on Clear all: the list it was pressed in and the cards it let go (letGoBy, read before it runs), read once the press is drawn (the key gone or still there).
@@ -116,12 +124,12 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
     drawn();
   };
   return (
-    <div ref={rowRef} className={BAR_ROW} {...(segmented ? { 'data-segmented': '' } : {})} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', ...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' }) } : { 'data-testid': 'thread-list-bar-room' })}>
+    <div ref={rowRef} className={BAR_ROW} {...(tight ? { 'data-fit': fit } : {})} {...(segmented ? { 'data-segmented': '' } : {})} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', ...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' }) } : { 'data-testid': 'thread-list-bar-room' })}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {(more.length > 0 || clear) && (
         <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">
-          {clear && <button ref={keyRef} type="button" className="btn btn-sm" data-testid="thread-list-clear" aria-label={clearAllName(clear.n)} onClick={(e) => press(e.currentTarget)}>{clearKeyWords(clear.n)}</button>}
-          {more}
+          {clear && <button ref={keyRef} type="button" className={tight ? 'btn btn-sm btn-tight' : 'btn btn-sm'} data-testid="thread-list-clear" aria-label={clearAllName(clear.n)} onClick={(e) => press(e.currentTarget)}>{tight ? CLEAR_ALL_WORD : clearKeyWords(clear.n)}</button>}
+          <BarKeysTight.Provider value={tight}>{more}</BarKeysTight.Provider>
         </div>
       )}
     </div>

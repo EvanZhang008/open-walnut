@@ -24,7 +24,7 @@
  * per node (useThreadOrganize.ts), so the panel that shows it (ThreadOrganizeRun.tsx) is drawn by
  * whoever draws the list.
  */
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { OrganizeActionId, OrganizeActionRow } from '@/api/org-organize';
 import { MenuCaret } from '@/components/controls';
 import { SpinnerGlyph } from '@/components/settings/settings-glyphs';
@@ -36,6 +36,7 @@ import { ThreadOrganizePrompt } from './ThreadOrganizePrompt';
 import { RunAllConfirm, StaleConfirm } from './ThreadOrganizeRun';
 import { CONFIRM_STALE_TITLE, ORGANIZE_WORDS, requestOf, runAllSteps, runAllWords } from './thread-organize-model';
 import { REPLACE_TITLE, replaceWords } from './thread-organize-undo';
+import { BarKeysTight } from './useBarFit';
 import type { OrganizeRunHandle } from './useThreadOrganize';
 import '@/styles/thread-organize.css';
 
@@ -44,6 +45,8 @@ export function ThreadOrganizeKey({ node, handle }: { node: string; handle: Orga
   // Compact off: its row and the confirm say so, with the name of the switch.
   const knows = { compactOff: !useExperimental(COMPACT_ID) };
   const [menuOpen, setMenuOpen] = useState(false);
+  // A narrow bar row draws its keys tight (useBarFit.ts): the count keeps its line beside them.
+  const tight = useContext(BarKeysTight);
   const [promptDialog, setPromptDialog] = useState<OrganizeActionRow | null>(null);
   const confirm = useConfirm();
   const toKey = (): void => keyRef.current?.focus({ preventScroll: true });
@@ -81,15 +84,17 @@ export function ThreadOrganizeKey({ node, handle }: { node: string; handle: Orga
       <button
         ref={keyRef}
         type="button"
-        className="btn btn-sm org-organize-key"
+        className={tight ? 'btn btn-sm btn-tight org-organize-key' : 'btn btn-sm org-organize-key'}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         aria-busy={handle.busy || undefined}
+        // In a narrow bar row (tight) a run shows its spinner alone, named for the screen reader: the key never widens while it runs.
+        {...(handle.busy && tight ? { 'aria-label': 'Organizing' } : {})}
         data-testid="thread-organize-key"
         onClick={() => setMenuOpen(!menuOpen)}
       >
         {handle.busy && <SpinnerGlyph />}
-        {handle.busy ? 'Organizing' : ORGANIZE_WORDS} <MenuCaret />
+        {handle.busy ? (tight ? null : 'Organizing') : ORGANIZE_WORDS} <MenuCaret />
       </button>
       {menuOpen && (
         <ThreadOrganizeMenu
