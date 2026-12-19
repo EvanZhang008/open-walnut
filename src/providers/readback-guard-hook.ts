@@ -63,17 +63,17 @@ import {
   NOTICE_NUMBER_KEYS_MAX, NOTICE_CLAIM_NUMBERS_MAX, NOTICE_CLAIM_READS_MAX, NOTICE_BARE_NUMBERS_MAX,
   WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD_STATE, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_HIS_WORDS, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_PUTS_READ, DECISION_DECIDES_READ, CHECKED_LINE, NOT_CHECKED_LINE, NOTHING_TO_CHECK, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, PLACES_A_TURN_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
+import { HIS_RULE_AWK, HIS_RULE_VARS, awkString, awkNames } from './readback-his-rule-awk.js'
 import { CANT_READ, CANT_READ_NOT, CANT_READ_FAILED, CANT_READ_ASK, CANT_READ_SENTENCE_END, OUTSIDE_READ_TOOLS, OUTSIDE_READ_COMMAND } from '../lib/readback-cant-read.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
 import { NO_ACTION_TAG, OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js'
 
 /** An ERE as an awk regex literal. */
 const re = (src: string): string => `/${src.replace(/\//g, '\\/')}/`
-const names = (xs: readonly string[]): string => `^(${xs.join('|')})$`
-/** An awk string literal. */
+const names = awkNames
 /** A shell single-quoted word. */
 const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
-const str = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`
+const str = awkString
 
 /**
  * What every hold at a turn end opens with: the mark that keeps the note out of every chat, and the words by which
@@ -225,7 +225,7 @@ function load(   line, f) {
   # wrote or a reply told something else ("c n": this turn's was counted, so a turn another hook held counts once);
   # IH how often this turn's reply was held for it, EIH before the last turn end.
   hzero(); hsave()
-  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; NP = 0; NO = 0; NPT = 0; PBY = 0; ASKED = " "; NQ = 0; LM = 0; DM = 0; RO = 0; ERO = 0; LOADED = 1
+  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; NP = 0; NO = 0; NPT = 0; PBY = 0; ASKED = " "; NQ = 0; LM = 0; DM = 0; RO = 0; ERO = 0; RDY = 0; LOADED = 1
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
@@ -238,9 +238,10 @@ function load(   line, f) {
     else if (f[1] == "m") { if (f[2] + 0 > LM) LM = f[2] + 0; DM = 1 }
     # (RO: a read outside the machine since the message that started the turn; ERO: before the last turn end.)
     else if (f[1] == "o") RO = 1
-    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; RO = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
-    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) { RN = RV; DM = f[1] == "V" && LM > LV; RO = 0 } NA = 1; NT = fit(NT f[3] " ") } }
-    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT) ("rs" in CT) ("rp" in CT); EIH = IH; IH = 0; ERO = RO; RO = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
+    else if (f[1] == "y") RDY += f[2]
+    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; RO = 0; RDY = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
+    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) { RN = RV; DM = f[1] == "V" && LM > LV; RO = 0; RDY = 0 } NA = 1; NT = fit(NT f[3] " ") } }
+    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT) ("rs" in CT) ("rp" in CT) ("gs" in CT) ("gp" in CT); EIH = IH; IH = 0; ERO = RO; RO = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
     else if (f[1] == "h") { HC[f[2]] = f[4] + 0; RH[f[2]] = f[5] + 0; HS[f[2]] = f[6] + 0; HW[f[2]] = f[7] }
     else if (f[1] == "g") { HS[f[2]] = 1; EHS[f[2]] = 1 }
@@ -258,7 +259,7 @@ function load(   line, f) {
   close(F)
 }
 # The turn the last turn end closed goes on (another Stop hook held it, or a tool call came after it).
-function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; if (substr(EK, 3, 1) == "1") CT["n"] = 1; if (substr(EK, 4, 1) == "1") CT["d"] = 1; if (substr(EK, 5, 1) == "1") CT["rs"] = 1; if (substr(EK, 6, 1) == "1") CT["rp"] = 1; if (EIH > IH) IH = EIH; if (ERO) RO = 1; hback() }
+function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; if (substr(EK, 3, 1) == "1") CT["n"] = 1; if (substr(EK, 4, 1) == "1") CT["d"] = 1; if (substr(EK, 5, 1) == "1") CT["rs"] = 1; if (substr(EK, 6, 1) == "1") CT["rp"] = 1; if (substr(EK, 7, 1) == "1") CT["gs"] = 1; if (substr(EK, 8, 1) == "1") CT["gp"] = 1; if (EIH > IH) IH = EIH; if (ERO) RO = 1; hback() }
 # The cause holds of the two sites: none; kept as the ones before a turn end; back from them (a hold after the turn
 # end counts on from them, so it wins); a source read came after them.
 function hzero(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); HC[x] = 0; RH[x] = 0; HS[x] = 0; HW[x] = "" } }
@@ -410,7 +411,8 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
   c = callof(s); tn = CTN; ti = CTI; op = COP; ar = CAR; cmd = CCMD; srv = CSRV; name = CNAME
   if (c == "nosrc") { seen(s, ti, 1); return }
   if (c == "none") return
-  if (c == "wop") { wop(s, ti, op, ar); return }
+  # (A read of where his rules are kept is kept for the rule check of this turn: lib/readback-his-rule.ts.)
+  if (c == "wop") { if (op ~ HROPRE) keeprd(s, 1); else if (op ~ WSRC || op ~ WRELAY) keeprd(s, 0); wop(s, ti, op, ar); return }
   low = tolower(cmd != "" ? cmd : dec(ti))
   k = ""
   if (cmd != "") { cmd = substr(noheredoc(cmd), 1, 20000); if (cmd !~ /(^|[^A-Za-z0-9_-])walnut +tools +call /) k = kindof(cmd) }
@@ -432,6 +434,8 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
   if (outside(tn, op, srv, cmd)) print "o\t" NOW >> F
   load()
   seen(s, ti, 0)
+  # (A file the session wrote itself is none of his rules.)
+  if (tn !~ /^(Write|Edit|MultiEdit|NotebookEdit)$/) keeprd(s, tolower(cmd != "" ? cmd : tn == "Read" ? dec(rawval(ti, "file_path")) : "") ~ HRFILERE)
   if (name != "") { sn = snake(name); rn = nouns(sn) }
   for (i = 1; i <= NW; i++) {
     if (WID[i] in DN) continue
@@ -876,8 +880,15 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     print "c\tr" site >> F; CT["r" site] = 1
     return "Walnut readback: " who " says it cannot read or sign in (\"" cr "\"), tried no read outside this machine in this turn, and names no failed read of its own. " CRASK " Asked once."
   }
+  # Cites the user's own rule (\"the rule you set on 12-15\") with nothing read this turn that holds it: its words, its
+  # date, the words it quotes as his (2026-12-17, lib/readback-his-rule.ts). Once a turn at each site.
+  if (!(("g" site) in CT) && (cr = hisrule(HRTEXT != "" ? HRTEXT : text)) != "") {
+    print "c\tg" site >> F; CT["g" site] = 1
+    return "Walnut readback: " who " cites a rule of the user (\"" HRWORDS "\"), and " cr ". " HRASK " Asked once."
+  }
   return ""
 }
+${HIS_RULE_AWK}
 # The turn's end: only the writes still open stay.
 function compact(   i, N, k, x) {
   N = F ".new"; printf "" > N
@@ -888,6 +899,8 @@ function compact(   i, N, k, x) {
   else if (NA) { if (LR && !RN) print "t\t" LR > N; if (RN && !RV) { print "v\t" LV > N; print "t\t" LR > N } print "v\t" LV "\t" substr(NT, 2) > N; if (LR && RV) print "t\t" LR > N }
   else if (LR) print "t\t" LR > N
   if (RO) print "o\t" NOW > N
+  # (After the u and v lines, which start the count again: a turn held at its end goes on with what it kept.)
+  if (RDY > 0) print "y\t" RDY > N
   if ("s" in CT) print "c\ts" > N
   if ("p" in CT) print "c\tp" > N
   if ("ks" in CT) print "c\tks" > N
@@ -897,6 +910,8 @@ function compact(   i, N, k, x) {
   if ("d" in CT) print "c\td" > N
   if ("rs" in CT) print "c\trs" > N
   if ("rp" in CT) print "c\trp" > N
+  if ("gs" in CT) print "c\tgs" > N
+  if ("gp" in CT) print "c\tgp" > N
   for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (HC[x] > 0) print "h\t" x "\t" NOW "\t" HC[x] "\t" RH[x] "\t" HS[x] "\t" HW[x] > N }
   # What the reads of the last day named, the newest 6 KB, oldest first.
   for (i = NR; i >= 1 && (k += length(RL[i])) < 6000; i--); for (i++; i <= NR; i++) print RL[i] > N
@@ -933,6 +948,12 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     gsub(/\n[ \t]*(Reply when done:|\[Rich output mode)[^\n]*/, "\n", p)
     # One read late (WRB_LATE) starts a turn: any before it ended with no Stop that could run.
     L = ENVIRON["WRB_LATE"] == "1"; if (L) print "e\t" NOW >> F
+    # (This turn's message starts what the rule check reads, with the rules and notes Walnut put in it; a notice in a
+    # turn already started adds to it, as its reads count on: load()'s RDY.)
+    if (p !~ /[^ \t\r\n]/) load()
+    if (!PA && !NA) { printf "" > (F ".rr"); close(F ".rr"); printf "%s\n", substr(norm(d, 1), 1, HRPKEEP) > (F ".rd") }
+    else printf "%s\n", substr(norm(d, 1), 1, HRPKEEP) >> (F ".rd")
+    close(F ".rd")
     # (A reply or a note from another task or session: a source line may name it, for what its words carried.)
     r = d
     while ((i = index(r, "<walnut-message")) > 0) {
@@ -955,7 +976,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     # Even right after another hook's hold: what is held once (each write, a cause per turn) is in the state,
     # and the turn that hold went on is still the one the person's message started.
     if (LE && s ~ /"stop_hook_active"[ \t]*:[ \t]*true/) goon()
-    STX = rawval(s, "last_assistant_message"); x = dec(STX); SLEN = plen(x); DQ = deccard(tolower(x)); STX = dec(cut(STX, Q, Q, 1))
+    STX = rawval(s, "last_assistant_message"); x = dec(STX); HRTEXT = x; SLEN = plen(x); DQ = deccard(tolower(x)); STX = dec(cut(STX, Q, Q, 1))
     r = claim("s", STX, "Your reply", "answer from what you read")
     # A reply held here is shown in no chat (HELDNOTE), so the next one is all the person reads: one less than half
     # as long as a held reply of some length is asked once to be written whole.
@@ -987,8 +1008,8 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     # A tool call after a turn end and before any new message: that turn goes on.
     if (LE) goon()
     tn = dec(rawval(s, "tool_name")); ti = toolinput(s)
-    if (tn == "Bash") { ti = dec(rawval(ti, "command")); if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); DQ = decop(ti); gsub(HISWORDS, " ", ti) }
-    else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; DQ = decop(ti); gsub(HISWORDS, " ", ti); ti = dec(cut(ti, Q, Q, 1)) }
+    if (tn == "Bash") { ti = dec(rawval(ti, "command")); if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti) }
+    else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti); ti = dec(cut(ti, Q, Q, 1)) }
     else exit 0
     NC = op ~ FACTCHECKED
     r = claim("p", ti, "Your " op " message", "then call " op " again with what you read")
@@ -1088,6 +1109,7 @@ ${PATTERNS}
   CRASK = ${str(CANT_READ_ASK)}
   CRSELF = ${str('\u6211')}
   CRENDRE = ${str(CANT_READ_SENTENCE_END)}
+${HIS_RULE_VARS}
   OUTTOOL = ${str(names(OUTSIDE_READ_TOOLS))}
   OUTCMDRE = ${str(OUTSIDE_READ_COMMAND)}
   SRCLINERE = ${str(SOURCE_LINE)}
@@ -1160,7 +1182,7 @@ const PROGRAM_FILE = `rb-${createHash('sha256').update(PROGRAM_TEXT).digest('hex
  */
 const PLACE = `d="\${TMPDIR:-/tmp}/walnut-readback-$(id -u)"; p="$d/${PROGRAM_FILE}"`
 const OWN = '[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || exit 0'
-const AWK = '[ -O "$p" ] && WRB_DIR="$d" LC_ALL=C awk -f "$p" 2>/dev/null'
+const AWK = 'umask 077; [ -O "$p" ] && WRB_DIR="$d" LC_ALL=C awk -f "$p" 2>/dev/null'
 /**
  * A turn's end, or the call after it, moves each rewritten state file over its old one (a rename is
  * whole), with what other calls appended after the turn end read it (its `.done` holds the bytes it read).
@@ -1193,7 +1215,9 @@ export const READBACK_GUARD_COMMAND = [
  * nothing (a turn with no tool call at all on a host just started or just cleaned). Only a turn's end
  * rewrites the state file, so only it swaps it.
  */
-export const READBACK_CHECK_COMMAND = [PLACE, OWN, RUN].join('\n')
+/** (What the rule check kept of a turn's reads goes a day after its last read: lib/readback-his-rule.ts.) */
+const SWEEP = 'find "$d" -type f -name "*.r[dr]" -mmin +1440 -exec rm -f {} + 2>/dev/null'
+export const READBACK_CHECK_COMMAND = [PLACE, OWN, AWK, SWAP, SWEEP, 'exit 0'].join('\n')
 export const READBACK_PRE_COMMAND = [PLACE, OWN, AWK, 'exit 0'].join('\n')
 /**
  * The UserPromptSubmit command. A session's first prompt on a host comes before any tool call, so

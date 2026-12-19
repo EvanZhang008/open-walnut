@@ -920,7 +920,8 @@ describe('readback check: a cause told with nothing read stays on the turn until
   // Split per example: each hook run costs a shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST.
   it.each(CAUSES_NOT_TOLD)('a cause asked for, called unknown or unchecked, taken back, or a question is none it gives (2026-12-11): %s', (text) => {
     const s = session()
-    s.ask('why?')
+    // (A reply that says he told it to is a citation of his words: his message holds them, src/lib/readback-his-rule.ts.)
+    s.ask(/you told me/.test(text) ? 'why? I told you to skip the test' : 'why?')
     expect(s.stop(text), text).toBeNull()
     expect(s.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text }), text).toBeUndefined()
   })
