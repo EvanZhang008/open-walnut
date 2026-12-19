@@ -20,11 +20,6 @@
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
     user-select: none;
-    /* A press shows in its first frame and is gone in the first after it. The row's own
-       `transition: background 0.15s` (globals.css) would fade both; it never ran on a row while
-       dnd-kit's inline transition stood on it (until 2026-12-19, SameOrderSortableContext.tsx).
-       tests/e2e/browser/list-row-press-instant.spec.ts */
-    transition: none;
   }
 
   .app-shell-navigation .todo-panel .todo-panel-item:active {
@@ -110,9 +105,9 @@
     inset: -11px -4px;
   }
 
+  /* In place in its first frame, like a press (no transition on the row: globals.css .todo-panel-item). */
   .app-shell-navigation .todo-panel .todo-panel-item.phone-row-highlight {
     background: var(--accent-subtle);
-    transition: background 0.2s;
   }
 
   .app-shell-navigation .task-session-pill.task-session-pill-phone {

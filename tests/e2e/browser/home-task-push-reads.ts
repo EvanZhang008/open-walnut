@@ -79,7 +79,8 @@ type Reader = { at: string; most: number; exact?: boolean }
  * by in the commit, 'getClientRects div.todo-panel-item' (2026-12-19, the first kind below: 7 rows'
  * styles written and that one read in its first push). Each list now keeps its array while its order
  * is the same (web/src/components/common/SameOrderSortableContext.tsx): a push that changes no order
- * writes no row's style, and that kind's list is empty.
+ * writes no such style on anything in the list, a project's group or a tier's line as well as a row,
+ * and leaves none standing; that kind's list is empty.
  */
 const PUSH_READERS: Record<Kind, Record<string, Reader>> = {
   'row drawn anew, the list off its top': {},
@@ -205,24 +206,44 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
     expect(off.top, 'by a few pixels').toBeGreaterThan(-8)
     const over: string[] = []
     const seen = { framesAt }
-    // Every write of a row's inline style in the list during a push, as `from > to`: a push that
-    // changes no order of a sortable list writes none (components/common/SameOrderSortableContext.tsx).
+    // What a sortable hook writes on its element, a transition and a transform in its inline style,
+    // on whatever stands in the list: a row or a card, a project's group, a tier's line, its project
+    // label or a folder's chip. Each such write during a push, as `from > to`, and after the push
+    // every element that carries an inline transition of its transform. A push that changes no order
+    // of a sortable list writes none and leaves none standing
+    // (components/common/SameOrderSortableContext.tsx). Standing is looked for as well as written: a
+    // list handed a new array on every draw (the projects and their rows were) had the style on its
+    // elements from their second draw on, which no later push wrote.
     const watchStyles = () => page.evaluate((sel) => {
-      const w = window as unknown as { __rowStyles: string[]; __rowStylesStop?: () => void }
+      const w = window as unknown as { __listStyles: string[]; __listStylesStop?: () => string[] }
       const box = document.querySelector(sel) as HTMLElement
-      w.__rowStylesStop?.()
-      w.__rowStyles = []
-      const o = new MutationObserver((rs) => {
-        for (const r of rs) {
-          const el = r.target as Element
-          if (!el.hasAttribute('data-task-id')) continue
-          w.__rowStyles.push(`${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}${el.closest('.todo-pinned-subgroup') ? ' of a tier' : ''}: "${r.oldValue ?? ''}" > "${el.getAttribute('style') ?? ''}"`)
+      w.__listStylesStop?.()
+      w.__listStyles = []
+      const name = (el: Element) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}${el.closest('.todo-pinned-subgroup') ? ' of a tier' : ''}`
+      const moves = (style: string) => { const probe = document.createElement('div'); probe.setAttribute('style', style); return `${probe.style.transition}|${probe.style.transform}` }
+      // The records of one delivery: each element's style before the first of them against its style now.
+      const note = (rs: MutationRecord[]) => {
+        const before = new Map<Element, string>()
+        for (const r of rs) if (!before.has(r.target as Element)) before.set(r.target as Element, r.oldValue ?? '')
+        for (const [el, was] of before) {
+          const now = el.getAttribute('style') ?? ''
+          if (moves(was) !== moves(now)) w.__listStyles.push(`${name(el)}: "${was}" > "${now}"`)
         }
-      })
+      }
+      const o = new MutationObserver(note)
       o.observe(box, { subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true })
-      w.__rowStylesStop = () => { o.disconnect() }
+      w.__listStylesStop = () => {
+        note(o.takeRecords())
+        o.disconnect()
+        delete w.__listStylesStop
+        return [...box.querySelectorAll<HTMLElement>('[style]')].filter((el) => /\btransform\b/.test(el.style.transition)).map((el) => `${name(el)}: "${el.getAttribute('style') ?? ''}"`)
+      }
     }, LIST)
-    const stylesWritten = () => page.evaluate(() => { const w = window as unknown as { __rowStyles: string[]; __rowStylesStop?: () => void }; w.__rowStylesStop?.(); return w.__rowStyles })
+    const stylesAfter = () => page.evaluate(() => {
+      const w = window as unknown as { __listStyles: string[]; __listStylesStop?: () => string[] }
+      const standing = w.__listStylesStop?.() ?? ['the watch was not on']
+      return { written: w.__listStyles, standing }
+    })
     // A row of the open project, after the row held, drawn anew: nothing at or above the row held
     // changes, the keeper owes no read, and the row held stays where it was.
     await countPushes(page, browserName, pushes, seen, {
@@ -231,10 +252,11 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
         prior: watchStyles,
         still: async () => {
           expect(await placeOf(pinnedRow), 'the row held where it was').toEqual(off)
-          const written = await stylesWritten()
-          console.log(`PUSH-READS ${browserName} rows' inline styles written in this push: ${written.length}${written.length ? `: ${written.join(' | ')}` : ''}`)
+          const { written, standing } = await stylesAfter()
+          console.log(`PUSH-READS ${browserName} sortable styles in this push: ${written.length} written${written.length ? ` (${written.join(' | ')})` : ''}, ${standing.length} standing after it${standing.length ? ` (${standing.join(' | ')})` : ''}`)
           // Said with the push's reads at the end, not here: the log then has both.
-          for (const w of written) over.push(`row drawn anew, the list off its top: a row's inline style written by a push that changed no order of a sortable list (${w})`)
+          for (const w of written) over.push(`row drawn anew, the list off its top: an inline style written by a push that changed no order of a sortable list (${w})`)
+          for (const st of standing) over.push(`row drawn anew, the list off its top: an inline transition standing on an element of the list at rest (${st})`)
         },
       },
     }, over)

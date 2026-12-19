@@ -1,5 +1,12 @@
+import type { UniqueIdentifier } from '@dnd-kit/core';
 import { SortableContext, type SortableContextProps } from '@dnd-kit/sortable';
 import { useSameOrder } from '@/hooks/useSameSet';
+
+interface SameOrderSortableContextProps extends Omit<SortableContextProps, 'items'> {
+  /** The ids themselves. dnd-kit also takes `{ id }` objects; a list of those built for each draw
+   *  never holds the items of the draw before, and would be handed on as new every time. */
+  items: UniqueIdentifier[];
+}
 
 /**
  * dnd-kit's SortableContext, handed the same `items` array for as long as the ids and their order
@@ -19,7 +26,11 @@ import { useSameOrder } from '@/hooks/useSameSet';
  * pinned card at its top edge (tests/e2e/browser/home-task-push-reads.ts).
  *
  * Every sortable list in web/src is drawn through this one (tests/web/sortable-same-order.test.ts).
+ *
+ * With that inline style gone, nothing overrides a stylesheet transition on a sortable element at
+ * rest any more, and none is written on one: its press, hover and marks show in their first frame
+ * (tests/web/sortable-rest-transitions.test.ts).
  */
-export function SameOrderSortableContext({ items, children, ...rest }: SortableContextProps) {
+export function SameOrderSortableContext({ items, children, ...rest }: SameOrderSortableContextProps) {
   return <SortableContext {...rest} items={useSameOrder(items)}>{children}</SortableContext>;
 }

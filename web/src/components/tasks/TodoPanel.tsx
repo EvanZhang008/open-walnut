@@ -4,9 +4,8 @@ import { useState, useMemo, useEffect, useLayoutEffect, useRef, memo, startTrans
 import { MicField, MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { useSameSet } from '@/hooks/useSameSet';
+import { sameOrder, useSameSet } from '@/hooks/useSameSet';
 import { useDeferredQuery } from '@/hooks/useDeferredQuery';
-import { sameOrder } from './useStableOrder';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { useScrollAnchor } from '@/hooks/useScrollAnchor';
 import { useRowsStillUnderBar } from './useRowsStillUnderBar';

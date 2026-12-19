@@ -15,16 +15,11 @@
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
 import { usePhoneOverlayDepth } from '@/hooks/usePhoneOverlayHistory';
+import { sameOrder } from '@/hooks/useSameSet';
 
 export const HOLD_AFTER_TOUCH_MS = 2000;
 export const MOMENTUM_MS = 160;
 const AUTO_APPLY_POLL_MS = 400;
-
-export function sameOrder(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
 
 /** Do the ids both lists share appear in the same relative order? */
 export function sameRelativeOrder(a: readonly string[], b: readonly string[]): boolean {

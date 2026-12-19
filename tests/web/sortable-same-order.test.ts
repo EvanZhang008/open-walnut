@@ -202,6 +202,12 @@ describe('every sortable list in web/src', () => {
     expect(fromSortable(files.find(({ file }) => file === KEEPER)!.text), 'the keeper is the one that takes it').toContain('SortableContext')
   })
 
+  it('is handed its ids themselves: a list of { id } objects built for a draw never holds the items of the draw before', () => {
+    const keeper = files.find(({ file }) => file === KEEPER)!.text
+    expect(keeper, 'the keeper takes ids only').toMatch(/\bitems: UniqueIdentifier\[\]/)
+    expect(keeper, 'and not dnd-kit\'s own props, whose items may be objects').not.toMatch(/\}: SortableContextProps\)/)
+  })
+
   it('and the scan sees the lists the app has', () => {
     const lists = files.flatMap(({ file, text }) => [...text.matchAll(/<SameOrderSortableContext[\s>]/g)].map(() => file))
     // The tiers, Recent, the main list's projects and their rows, the status sections, the Tasks page's rail, the watched threads.
