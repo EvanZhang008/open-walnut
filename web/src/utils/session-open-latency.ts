@@ -11,7 +11,7 @@ import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets';
 
 export type OpenHistorySource = 'memory' | 'idb' | 'snapshot' | 'ready' | 'preview' | 'network' | 'stream' | 'unknown';
 export type OpenHistoryStage = 'historyEffect' | 'idbStart' | 'idbReady' | 'historyReady' | 'historyUnreadable' | 'historyFailed' | 'historyAdopted' | 'contentDetected' | 'historyCurrent';
-interface OpenAttempt { at: number; source?: OpenHistorySource; entry: string; id: number; stages: Partial<Record<OpenHistoryStage, number>>; timeout?: ReturnType<typeof setTimeout>; engine?: () => string; settle?: () => void; hiddenDuringOpen?: boolean; viewportSeen?: boolean; outsideViewportAtAttach?: boolean; viewportEnteredMs?: number; longestFrameGap?: { ms: number; endedMs: number }; notVisible?: NotVisibleProbe; chatHiddenNow?: () => boolean; hiddenByPage?: boolean; emptyShown?: () => boolean; panel?: HTMLElement; panelShown?: () => boolean; wait?: OpenWait }
+interface OpenAttempt { at: number; source?: OpenHistorySource; entry: string; id: number; stages: Partial<Record<OpenHistoryStage, number>>; timeout?: ReturnType<typeof setTimeout>; engine?: () => string; settle?: () => void; hiddenDuringOpen?: boolean; viewportSeen?: boolean; outsideViewportAtAttach?: boolean; viewportEnteredMs?: number; longestFrameGap?: { ms: number; endedMs: number }; notVisible?: NotVisibleProbe; chatHiddenNow?: () => boolean; panelHiddenNow?: () => boolean; hiddenByPage?: boolean; emptyShown?: () => boolean; panel?: HTMLElement; panelShown?: () => boolean; wait?: OpenWait }
 const attempts = new Map<string, OpenAttempt>();
 /**
  * One open's wait for its history to be current (the chatCurrent and chatCurrentMount budgets):
@@ -32,6 +32,8 @@ interface OpenWait {
   /** The panel already stood when the open began: its history may be current with no new read. */
   mountedAtOpen: boolean;
   firstMs?: number; firstOutcome?: string;
+  /** Current with no first content: its panel in the window, its messages kept out of it (messagesKeptOff). */
+  messagesOff?: boolean;
   /** A full read was sent for this open (sessionOpenCurrentRecorder), or it takes the next one to land. */
   bound: boolean; takesNextLanding: boolean;
   /** No read was needed: a panel already standing, with none on its way, at its first content. */
@@ -154,7 +156,7 @@ function notCounted(wait: OpenWait, left = false): string | undefined {
   if (wait.entry.endsWith(':visible')) return 'already-shown';
   if (!wait.seen && wait.attempt.viewportSeen !== true) return 'not-visible';
   // A chat he left is timed to the leaving: how the page hides it then is no matter.
-  if (!left && wait.attempt.chatHiddenNow?.() === true) return 'hidden-by-page';
+  if (!left && (wait.attempt.panelHiddenNow ?? wait.attempt.chatHiddenNow)?.() === true) return 'hidden-by-page';
   return undefined;
 }
 
@@ -182,15 +184,32 @@ function endWait(wait: OpenWait, kind: 'current' | 'left' | 'not current', ms: n
 
 /**
  * Current once its full read is drawn (or none was needed), its first content is in (or it has
- * nothing to show), and its chat's rows have stopped changing: then it ends. A chat whose rows still
- * change ends at the frame after the commit that says they stopped (noteSessionRowsSettled).
+ * nothing to show, or the page keeps its messages out of the window), and its chat's rows have
+ * stopped changing: then it ends. A chat whose rows still change ends at the frame after the commit
+ * that says they stopped (noteSessionRowsSettled).
  */
 function tryCurrent(wait: OpenWait): void {
   if (wait.done) return;
   const read = wait.drawnMs !== undefined || wait.noRead === true;
-  const first = wait.firstMs !== undefined || nothingToShow(wait.attempt);
-  if (!read || !first || !viewsSettled(wait)) return;
+  if (!read || !viewsSettled(wait)) return;
+  if (wait.firstMs === undefined && !nothingToShow(wait.attempt)) {
+    if (!messagesKeptOff(wait)) return;
+    wait.messagesOff = true;
+  }
   endCurrent(wait);
+}
+
+/**
+ * Its panel is in the window and its rows are in and standing still, yet no message of it is in the
+ * window: the page keeps them out (its thread cards in the chat's place, threads-only.css, or above
+ * its rows). No first content comes for it, so its rows standing still end it. A view of the panel
+ * must have said so: with none yet, its rows are still to come.
+ */
+function messagesKeptOff(wait: OpenWait): boolean {
+  const { panel } = wait.attempt;
+  if (!wait.seen || wait.attempt.stages.historyAdopted === undefined || !panel) return false;
+  const mine = [...(rowsSettled.get(wait.sessionId)?.values() ?? [])].some(({ el }) => !el || typeof panel.contains !== 'function' || panel.contains(el));
+  return mine && !hasVisibleSessionContent(panel);
 }
 
 /** The open's chat views (the ones inside its panel; every one of the chat when it has none) all say their rows stopped changing. */
@@ -206,7 +225,7 @@ function viewsSettled(wait: OpenWait): boolean {
 /** Its history is current: the full read drawn after the first content and the rows still, or none needed. */
 function endCurrent(wait: OpenWait): void {
   const ms = Math.max(wait.firstMs ?? 0, wait.drawnMs ?? 0, wait.settledMs ?? 0);
-  endWait(wait, 'current', wait.landedMs ?? ms, { currentMs: Math.round(ms), ...(wait.settledMs !== undefined ? { settledMs: wait.settledMs } : {}), ...readTimes(wait), ...(wait.change ?? {}), ...(wait.noRead ? { noRead: true } : {}) },
+  endWait(wait, 'current', wait.landedMs ?? ms, { currentMs: Math.round(ms), ...(wait.settledMs !== undefined ? { settledMs: wait.settledMs } : {}), ...readTimes(wait), ...(wait.change ?? {}), ...(wait.noRead ? { noRead: true } : {}), ...(wait.messagesOff ? { messagesOff: true } : {}) },
     [[isPersonsOpen(wait.entry) ? 'chatCurrent' : 'chatCurrentMount', ms]], notCounted(wait));
 }
 
@@ -310,10 +329,10 @@ function cameBack(sessionId: string, panel: HTMLElement): void {
   const live = attempts.get(sessionId);
   const attempt: OpenAttempt = live ?? {
     at: performance.now(), entry: 'restore', id: ++sequence, stages: {}, panel,
-    chatHiddenNow: () => chatHiddenByPage(panel), emptyShown: () => !!panel.querySelector?.('.session-history-empty'),
+    chatHiddenNow: () => chatHiddenByPage(panel), panelHiddenNow: () => panelHiddenByPage(panel), emptyShown: () => !!panel.querySelector?.('.session-history-empty'),
   };
   const wait = startWait(sessionId, attempt, 'restore', true, performance.now());
-  wait.seen = panelInViewport(panel);
+  wait.seen = panelInWindow(panel);
   // A read already on its way (or held for the page to show, which sends it a task after this
   // commit) is the one it waits for; with none, it is current once its rows are.
   if (readsOnTheirWay(sessionId)) wait.takesNextLanding = true; else wait.noRead = true;
@@ -564,18 +583,39 @@ function hiddenByStyle(el: HTMLElement): boolean {
   return getComputedStyle(el).visibility === 'hidden';
 }
 
-/** The panel, or the conversation inside it, is hidden by the page. */
+/** The panel, or the conversation inside it, is hidden by the page: no message of it can show (the first content's rule). */
 function chatHiddenByPage(panel: HTMLElement): boolean {
   if (hiddenByStyle(panel)) return true;
   const scroller = panel.querySelector?.<HTMLElement>('.session-history');
   return !!scroller && hiddenByStyle(scroller);
 }
 
-function panelInViewport(panel: HTMLElement): boolean {
-  if (document.visibilityState === 'hidden' || chatHiddenByPage(panel)) return false;
+/**
+ * The panel is hidden by the page: the panel itself, or its conversation with nothing in its place
+ * (a peek tab over it). The chat's thread cards shown instead of its conversation (threads-only.css:
+ * its body is hidden until the ⋮ menu's Show chat) are the panel shown: an open's wait rule.
+ */
+function panelHiddenByPage(panel: HTMLElement): boolean {
+  if (!chatHiddenByPage(panel)) return false;
+  if (hiddenByStyle(panel)) return true;
+  const cards = panel.querySelector?.<HTMLElement>('.threads-only-view');
+  return !cards || hiddenByStyle(cards);
+}
+
+function inWindow(panel: HTMLElement): boolean {
   const box = panel.getBoundingClientRect();
   return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight
     && box.right > 0 && box.left < innerWidth;
+}
+
+/** Its conversation can show in the window: the first content's rule. */
+function panelInViewport(panel: HTMLElement): boolean {
+  return document.visibilityState !== 'hidden' && !chatHiddenByPage(panel) && inWindow(panel);
+}
+
+/** The panel is in the window, its messages there or not (its thread cards in their place): the open's wait is seen. */
+function panelInWindow(panel: HTMLElement): boolean {
+  return document.visibilityState !== 'hidden' && !panelHiddenByPage(panel) && inWindow(panel);
 }
 
 const CONTENT_BODIES = '.session-msg-user .session-msg-content > .markdown-body, .session-msg-assistant .session-msg-content > .markdown-body, .session-msg-assistant .session-msg-content > .rich-blocks-box .markdown-body, [data-stream-reply] .markdown-body';
@@ -656,7 +696,7 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
       attempt.viewportSeen = true;
       attempt.viewportEnteredMs = Math.round(performance.now() - attempt.at);
     }
-    if (visible && attempt.wait && !attempt.wait.done) attempt.wait.seen = true;
+    if (attempt.wait && !attempt.wait.done && (visible || panelInWindow(panel))) attempt.wait.seen = true;
   };
   const pageShown = () => isShown(shown ?? null);
   /** This panel times the chat's open. An open of a chat on two pages (a Home column behind, the Org
@@ -664,7 +704,7 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
   const attachEngine = (opened = false) => {
     const attempt = attempts.get(sessionId);
     if (opened && attempt?.panel && attempt.panel !== panel && attempt.panelShown?.() && !pageShown()) return;
-    if (attempt) { attempt.panelShown = pageShown; attempt.engine = engine; attempt.settle = disconnect; attempt.panel = panel; attempt.chatHiddenNow = () => chatHiddenByPage(panel); attempt.emptyShown = () => !!panel.querySelector?.('.session-history-empty'); noteViewport(attempt); }
+    if (attempt) { attempt.panelShown = pageShown; attempt.engine = engine; attempt.settle = disconnect; attempt.panel = panel; attempt.chatHiddenNow = () => chatHiddenByPage(panel); attempt.panelHiddenNow = () => panelHiddenByPage(panel); attempt.emptyShown = () => !!panel.querySelector?.('.session-history-empty'); noteViewport(attempt); }
   };
   const report = (attempt: OpenAttempt) => {
     if (stopped || reported === attempt.id || attempts.get(sessionId) !== attempt) return;
@@ -727,7 +767,7 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
   // Only a chat left unfinished reads the panel's style: every page switch and tab return comes here.
   const back = () => {
     if (!leftUnfinished.has(sessionId) || waits.has(sessionId)) return;
-    if (document.visibilityState !== 'hidden' && pageShown() && !chatHiddenByPage(panel)) cameBack(sessionId, panel);
+    if (document.visibilityState !== 'hidden' && pageShown() && !panelHiddenByPage(panel)) cameBack(sessionId, panel);
   };
   const onVisibility = () => {
     const attempt = attempts.get(sessionId);

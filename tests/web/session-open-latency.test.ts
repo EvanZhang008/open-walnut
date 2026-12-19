@@ -857,6 +857,86 @@ describe('the chat-current clocks stop where the person stopped waiting', () => 
     expect(samples('chatCurrent')).toEqual([2_000, 120_000]);
   });
 
+  describe("a chat in the window whose messages are not: current when its rows stand still, never at the first content's 30 s timeout", () => {
+    // Seen on a copy of real data in WebKit: an open of a chat shown as its thread cards had no
+    // message in the window, so its first content timed out as not-visible and its wait gave no sample.
+    const open = (sid: string, h: ReturnType<typeof harness>, rowsEl: Element) => {
+      (h.panel as unknown as { contains: (el: unknown) => boolean }).contains = (el) => el === rowsEl;
+      beginSessionOpen(sid, 'home-column');
+      stops.push(observeSessionOpen(h.panel, sid, () => 'claude'));
+      const view = {};
+      noteSessionRowsSettled(sid, view, false, rowsEl);
+      const read = sessionOpenCurrentRecorder(sid);
+      h.paint(16);
+      h.paint(300); sessionOpenStageRecorder(sid)('historyAdopted');
+      h.paint(900); read(change);
+      expect(samples('chatCurrent'), 'its rows still change').toEqual([]);
+      h.paint(1_200); noteSessionRowsSettled(sid, view, true, rowsEl);
+      return () => noteSessionRowsSettled(sid, view, null);
+    };
+    /** The panel's conversation and its thread cards, each shown or hidden by style (display: none). */
+    const layout = (h: ReturnType<typeof harness>, conversation: boolean, cards: boolean | null) => {
+      const shown = (on: boolean) => ({ checkVisibility: () => on }) as unknown as HTMLElement;
+      (h.panel as unknown as { querySelector: (s: string) => unknown }).querySelector = (s: string) =>
+        s === '.session-history' ? shown(conversation) : s === '.threads-only-view' && cards !== null ? shown(cards) : null;
+    };
+
+    it('shown as its thread cards, its conversation hidden behind them (threads-only.css): current at its rows standing still; its first content is still no sample', async () => {
+      const h = harness();
+      layout(h, false, true);
+      const done = open('kept-cards', h, {} as Element);
+      expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 1_200, settledMs: 1_200, drawnMs: 900, messagesOff: true, counted: ['chatCurrent'] })]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(samples('chatCurrent')).toEqual([1_200]);
+      expect(samples('chatOpen'), 'no message of it was on screen').toEqual([]);
+      expect(log.info).toHaveBeenCalledWith('session-open', expect.stringContaining('first content '), expect.objectContaining({ outcome: 'not-visible' }));
+      done();
+    });
+
+    it('only its thread cards in the window, every message row below it: current at its rows standing still', async () => {
+      const h = harness();
+      const done = open('kept-below', h, {} as Element);
+      expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 1_200, messagesOff: true, counted: ['chatCurrent'] })]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(samples('chatCurrent')).toEqual([1_200]);
+      done();
+    });
+
+    it('its conversation hidden with nothing in its place (a peek tab over it): still not seen, no sample', async () => {
+      const h = harness();
+      layout(h, false, null);
+      const done = open('kept-peek', h, {} as Element);
+      expect(rows('current')).toEqual([]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(rows('current')).toEqual([expect.objectContaining({ excluded: 'not-visible', counted: [] })]);
+      expect(samples('chatCurrent')).toEqual([]);
+      done();
+    });
+
+    it('its thread cards hidden too: not seen, no sample', async () => {
+      const h = harness();
+      layout(h, false, false);
+      const done = open('kept-none', h, {} as Element);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(samples('chatCurrent')).toEqual([]);
+      done();
+    });
+
+    it('no view of its rows has spoken yet: its rows are still to come, so it waits for its first content', () => {
+      const h = harness();
+      beginSessionOpen('kept-no-view', 'home-column');
+      stops.push(observeSessionOpen(h.panel, 'kept-no-view', () => 'claude'));
+      const read = sessionOpenCurrentRecorder('kept-no-view');
+      h.paint(16);
+      h.paint(300); sessionOpenStageRecorder('kept-no-view')('historyAdopted');
+      h.paint(900); read(change);
+      expect(samples('chatCurrent')).toEqual([]);
+      h.show(); h.paint(1_000); h.paint(1_016);
+      expect(rows('current')).toEqual([expect.not.objectContaining({ messagesOff: true })]);
+      expect(samples('chatCurrent')).toEqual([1_016]);
+    });
+  });
+
   it('a reload or a closed tab during a slow open: left then, before the last report goes', () => {
     const h = harness();
     beginSessionOpen('rv-reload', 'home-column');
