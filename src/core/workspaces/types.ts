@@ -77,8 +77,9 @@ export interface TaskWorkspace {
   /** The folder it was made from (the task's cwd at the time). */
   anchor: string
   /**
-   * The task moved off it to another host (a move or transfer, 2026-12-18): its work went along,
-   * and no start, placement or prompt reads it any more (`leftWorkspace`). It stays on its host as
+   * The task no longer runs in it (2026-12-18/19): a move to another host (its work went along) or a
+   * transfer to a folder outside it on the same host (sessions/engine-switch-place.ts). No start,
+   * placement or prompt reads it any more (`leftWorkspace`; the console's isWorkspaceStartPlace). It stays on its host as
    * it was, and the task's completion cleans it up by the usual rules. An older Walnut ignores it.
    */
   left?: { to_host: string; at: string }

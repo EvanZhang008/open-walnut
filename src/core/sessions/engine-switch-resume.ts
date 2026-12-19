@@ -27,6 +27,7 @@ import { landHeldRows, stashSwitchContext, type HeldRow } from './engine-switch-
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { normalizeHost } from '../transfer/planner.js';
 import { isSupersededSession } from './engine-switch-marker.js';
+import { takeoverPlace } from './engine-switch-place.js';
 import {
   CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, estimateTokens, readActiveContext, renderOwnTurns, type ActiveContext,
 } from './engine-switch-context.js';
@@ -228,15 +229,18 @@ export async function resumeEarlier(
     movedRequests = await retargetRequestsToSession(old.claudeSessionId, prev.claudeSessionId).catch(() => 0);
     // A put that fails leaves them in the switch's transit, which the sweep puts here.
     await landHeldRows(prev.claudeSessionId, held, state.id);
-    await tm.updateTaskRaw(taskId, {
+    await tm.updateTaskRaw(taskId, (cur) => ({
       // The task is on the engine its user picked now: a fallback start's note is done.
       engine_fallback: null,
+      // Its folder, and the isolated workspace it leaves (engine-switch-place.ts).
+      // Judged by where the resumed session runs (a bare start in its chain skips planResume's folder check).
+      ...takeoverPlace(cur, { move: state.move, to: { ...state.to, ...(state.to.cwd && prev.cwd ? { cwd: prev.cwd } : {}) } }, old.host, normalizeHost(prev.host)),
       engine_switch: {
         ...state, state: 'done', resumed: true, message: undefined, display_text: undefined, held_rows: undefined,
         resume_session_id: undefined, resume_message: undefined,
         session_id: prev.claudeSessionId, carried_turns: plan.missedTurns, trimmed_turns: 0, ...(transcriptPath ? { transcript_path: transcriptPath } : {}),
       },
-    }, { source: 'engine-switch', emitEvent: true });
+    }), { source: 'engine-switch', emitEvent: true });
   } catch (err) {
     log.session.warn('engine switch: a step after the resume failed (the resumed session carries on)', {
       taskId, sessionId: prev.claudeSessionId, error: err instanceof Error ? err.message : String(err),

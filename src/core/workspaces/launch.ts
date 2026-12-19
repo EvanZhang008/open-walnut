@@ -122,7 +122,7 @@ export async function requestTaskStartWorkspace(
 ): Promise<DeferredTaskStart | null> {
   const ws = task.workspace
   if (ws?.left) {
-    throw new QuickStartError(`This task's isolated workspace stayed on ${ws.host === '__local__' ? 'its old machine' : ws.host} when the task moved; it gets a new one only once that one is cleaned up (the task's completion).`, 409)
+    throw new QuickStartError(`This task left its isolated workspace (${ws.root ?? ws.cwd ?? 'its worktree'} on ${ws.host === '__local__' ? 'this machine' : ws.host}) when it moved or changed folder; it gets a new one only once that one is cleaned up (the task's completion).`, 409)
   }
   if (ws && (isLaunchReady(ws) || ws.state === 'creating')) return null
   if (ws?.state === 'removing') throw new QuickStartError('This task\'s workspace is being removed; start the session after it is gone.', 409)

@@ -408,6 +408,8 @@ describe('task_move', () => {
     expect((await getStore()).queues[newSid]?.map((r) => r.id)).toContain('qm-wait');
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', move: true, from_host: '__local__', session_id: newSid });
     expect(W.stops).toEqual([sid]);
+    // task.cwd names no host: a move leaves it as it was (engine-switch-place.ts), a remote path in it would read as this Mac's.
+    expect((await getTask(taskId)).cwd).toBeUndefined();
   }, 120_000);
 
   it('a task that worked IN the shared checkout carries only the files its session changed there', async () => {
@@ -2172,12 +2174,14 @@ describe('task_transfer keeps the task (2026-12-18: "the trasnfer shoudl always 
 
   it('a workspace move that fails keeps the task in its workspace', async () => {
     const { taskId, wt } = await taskInWorkspace();
+    const cwdBefore = (await getTask(taskId)).cwd;
     W.failStart = true;
     const { transferInTask } = await import('../../../src/core/transfer/in-task.js');
     await expect(transferInTask({ taskId, host: 'cloud' })).rejects.toMatchObject({ code: 'start_failed' });
     const kept = (await getTask(taskId)).workspace;
     expect(kept).toMatchObject({ state: 'ready', root: wt });
     expect(kept?.left).toBeUndefined();
+    expect((await getTask(taskId)).cwd).toBe(cwdBefore);
     expect((await taskConversation(taskId))?.claudeSessionId).toBe('ws-sid');
   }, 120_000);
 
@@ -2198,7 +2202,10 @@ describe('task_transfer keeps the task (2026-12-18: "the trasnfer shoudl always 
     expect(message).toContain('the word is HERON');
     expect(message).toContain('Go on here.');
     expect(await getSessionByClaudeId(sid)).toMatchObject({ archived: true, supersededBy: res.sessionId });
-    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', to: { engine: 'claude', cwd: other } });
+    const after = await getTask(taskId);
+    expect(after.engine_switch).toMatchObject({ state: 'done', to: { engine: 'claude', cwd: other } });
+    // 2026-12-19 (the release rehearsal): the task's own folder followed the session, so a fresh start runs there.
+    expect(after.cwd).toBe(other);
     expect(W.packs).toEqual([]);
   }, 120_000);
 

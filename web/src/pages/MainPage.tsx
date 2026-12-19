@@ -160,7 +160,7 @@ import { WorkspacePreparingPanel } from '@/components/workspaces/WorkspacePrepar
 import { draftWorkspaceRequest, setDraftWorkspace } from '@/components/workspaces/draft-workspace-store';
 import { useCleanupNotices } from '@/components/workspaces/useCleanupNotices';
 import { rememberWorkspaceLaunch, waitingStartColumnOf, workspaceLaunchInfo, workspacePendingColumnId, workspacePendingTaskId } from '@/components/workspaces/preparing-columns';
-import { isWorkspaceUsable, workspaceOf } from '@/components/workspaces/workspace-text';
+import { isWorkspaceStartPlace, workspaceOf } from '@/components/workspaces/workspace-text';
 import { useFocusView } from '@/focus-spaces/useFocusView';
 import { FocusColumnCover } from '@/focus-spaces/FocusColumnCover';
 import { FocusBanner } from '@/focus-spaces/FocusBanner';
@@ -3724,7 +3724,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     const existing = resolveTaskSessionId(task);
     if (existing) { openSessionOrToast(existing); return; }
     // A ready workspace is where its task's sessions run, on its own host: the draft says so.
-    const inWorkspace = isWorkspaceUsable(ws) ? ws! : undefined;
+    const inWorkspace = isWorkspaceStartPlace(ws) ? ws! : undefined;
     const taskCwd = inWorkspace?.cwd ?? task.cwd;
     const taskHost = inWorkspace && inWorkspace.host !== '__local__' ? inWorkspace.host : null;
 

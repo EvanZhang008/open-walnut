@@ -49,6 +49,7 @@ import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registr
 import { engineHostBlocker, LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
 import { contextFingerprint, planResume, resumeEarlier } from './engine-switch-resume.js';
+import { takeoverPlace } from './engine-switch-place.js';
 import { recordedSessionMode } from './acp-recorded-mode.js';
 import { hostGone } from './host-lost.js';
 import { revokedWhy } from '../session-channel/revoked-hosts.js';
@@ -961,10 +962,8 @@ async function handOver(
   await tm.updateTaskRaw(taskId, (cur) => ({
     // The task is on the engine its user picked now: a fallback start's note is done.
     engine_fallback: null,
-    // Off its isolated workspace: the task runs where its work went now; the worktree stays on its host as it was.
-    ...(prepared.leftWorkspace && cur.workspace && !cur.workspace.left && normalizeHost(cur.workspace.host) === prepared.leftWorkspace.host
-      // A start it held, or a resume it owed after a remake, would run there: they go with the task, not to it.
-      ? { workspace: { ...cur.workspace, pending_start: undefined, remade: cur.workspace.remade ? { ...cur.workspace.remade, resume: false } : undefined, left: { to_host: host, at: new Date().toISOString() } } } : {}),
+    // Its folder, and the isolated workspace it leaves (engine-switch-place.ts).
+    ...takeoverPlace(cur, state, old.host, host),
     engine_switch: {
       ...state, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, session_id: sessionId,
       error: undefined, interrupted: undefined, carried_turns: prepared.carried.carriedTurns, trimmed_turns: prepared.carried.trimmedTurns,
@@ -1006,8 +1005,6 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   let moved: string[] | undefined;
   let clearable: Pick<import('../transfer/task-work.js').MovedWork, 'clearable'> | undefined;
   let leftCopies: import('../transfer/task-work.js').LeftCopy[] | undefined;
-  /** A move off the task's isolated workspace: the task leaves it on that host (handOver marks task.workspace left). */
-  let leftWorkspace: { host: string; root: string } | undefined;
   const { isLaunchReady } = await import('../workspaces/decisions.js');
   const ws = state.move && task.workspace && isLaunchReady(task.workspace) && !task.workspace.left && normalizeHost(task.workspace.host) === oldHost ? task.workspace : undefined;
   const wsRoot = ws ? (ws.root ?? ws.cwd) : undefined;
@@ -1022,7 +1019,6 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     moved = [`Nothing was copied: ${label(oldHost)} could not be reached (${state.from_host_lost.error}). Its task directory, commits and uncommitted changes stay there.`];
     // Its isolated workspace stays there too: the task runs here now, so it no longer steers the task's starts.
     if (wsRoot) {
-      leftWorkspace = { host: oldHost, root: wsRoot };
       moved.push(`${wsRoot}: the task's isolated workspace stayed on ${label(oldHost)} with its work; the task no longer runs in it.`);
     }
     moveMeta = {
@@ -1047,8 +1043,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
       onApplied: (piece) => { progress.applying.delete(piece.dest); progress.applied.push(piece); },
     });
     cwd = work.cwd;
-    // The task runs on the new host now, so its workspace is left behind either way; one the session did not run in stayed as it was.
-    if (wsRoot) leftWorkspace = { host: oldHost, root: wsRoot };
+    // The task runs on the new host now, so its workspace is left behind either way (handOver, engine-switch-place.ts); one the session did not run in stayed as it was.
     moved = wsRoot && !work.ownRootMoved
       ? [...work.summary, `${wsRoot}: the task's isolated workspace stayed on ${label(oldHost)} as it was (the session did not run in it, so nothing of it rode); the task no longer runs in it.`]
       : work.summary;
@@ -1177,7 +1172,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const mode = state.to.permission_mode ?? (recordedSessionMode(old).chosen ? old.mode : undefined);
   const { model, effort } = kept;
   return {
-    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, model, effort, left, moved, clearable, leftCopies, records, leftWorkspace,
+    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, model, effort, left, moved, clearable, leftCopies, records,
     ...(fork ? { fork } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };

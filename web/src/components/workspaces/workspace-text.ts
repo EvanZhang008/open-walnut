@@ -16,6 +16,12 @@ export function isWorkspaceUsable(ws: TaskWorkspace | undefined): boolean {
   return !!ws && (ws.state === 'ready' || ws.state === 'kept') && !!ws.cwd;
 }
 
+/** A new session of its task starts in it: usable, and the task has not left it (a move or a transfer
+ *  to another folder marks it left; it can still be removed). As the server reads it (workspaces/launch.ts). */
+export function isWorkspaceStartPlace(ws: TaskWorkspace | undefined): boolean {
+  return isWorkspaceUsable(ws) && !ws!.left;
+}
+
 export function hostName(host: string | undefined): string {
   // The server's own machine: a Mac for most, a Linux box for others.
   return !host || host === '__local__' ? 'this computer' : host;

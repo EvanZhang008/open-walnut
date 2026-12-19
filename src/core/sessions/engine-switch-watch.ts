@@ -217,14 +217,18 @@ async function resumeSwitches(): Promise<number> {
         const { retargetRequestsToSession } = await import('../session-requests.js');
         await retargetRequestsToSession(sw.from_session_id, to).catch(() => 0);
         await landHeldRows(to, [], sw.id, { release: !!sw.move });
-        await updateTaskRaw(task.id, {
+        const [{ takeoverPlace }, { normalizeHost }] = await Promise.all([import('./engine-switch-place.js'), import('../transfer/planner.js')]);
+        const holder = await getSessionByClaudeId(to).catch(() => null);
+        await updateTaskRaw(task.id, (cur) => ({
           // The task is on the engine its user picked now: a fallback start's note is done.
           engine_fallback: null,
+          // Its folder, and the isolated workspace it leaves, as the cut run would have written them (engine-switch-place.ts).
+          ...takeoverPlace(cur, sw, replaced?.host ?? sw.from_host, normalizeHost(holder?.host ?? sw.to.host)),
           engine_switch: {
             ...sw, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, error: undefined, interrupted: undefined,
             resume_session_id: undefined, resume_message: undefined, session_id: to, ...(sw.resume_session_id === to ? { resumed: true } : {}),
           },
-        }, { source: 'engine-switch', emitEvent: true });
+        }), { source: 'engine-switch', emitEvent: true });
         continue;
       }
       // A start the cut run made that never confirmed is stopped through its owner first: one that
