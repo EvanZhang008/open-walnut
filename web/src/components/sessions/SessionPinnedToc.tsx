@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { lineStart, pointInTime } from '@/utils/time';
 import { ICON_CHEVRON_LEFT, ICON_CROSS, ICON_QUOTE } from '@/components/common/Icons';
 import { useRowPresence, type RowPresence } from '@/hooks/useRowPresence';
@@ -54,10 +54,15 @@ interface SessionPinnedTocProps {
   /** The timeline draws such a row in this very render (hooks/useRowPresence.ts drawsRow): the
    *  backing is there in the commit that brings the row, so the rail never fades into it. */
   barRowDrawn?: boolean;
-  /** As this outline mounts, such a row comes with it, inside a fold that is open too: read
-   *  once, for the same reason (a fold opens and shuts later without the timeline knowing). */
+  /** As the outline's box comes into the page, such a row comes with it, inside a fold that is
+   *  open too: read once, as the box mounts, for the same reason (a fold opens and shuts later
+   *  without the timeline knowing). */
   barRowComing?: boolean;
 }
+
+/** Whether the outline draws its box at all: with nothing pinned here and nowhere else it draws
+ *  nothing. The timeline asks the same question before it works out what to tell the box. */
+export const outlineDraws = (entries: readonly TocEntry[], moreCount: number): boolean => entries.length > 0 || moreCount > 0;
 
 /** Close-out delay: a diagonal mouse path from the rail to a row would otherwise
  *  leave the panel for a frame and collapse it under the cursor. */
@@ -66,12 +71,39 @@ const COLLAPSE_DELAY_MS = 140;
 /** A row's day and clock: a bare "3:08 PM" on a row from two days ago read as this afternoon. */
 const timeLabel = (ts: string | undefined): string => lineStart(pointInTime(ts));
 
+/**
+ * The outline's box. A component of its own because it comes into the page later than the outline
+ * does: the outline is mounted with the chat and draws nothing until the first pin. What the box
+ * wears from its first commit (useRowPresence reads `barRowComing` as its caller mounts) has to be
+ * read when the box mounts, not when the outline did.
+ */
+function TocBox({ open, onShow, onHide, barRows, barRowDrawn, barRowComing, children }: {
+  open: boolean;
+  onShow: () => void;
+  onHide: () => void;
+  barRows: RowPresence | undefined;
+  barRowDrawn: boolean;
+  barRowComing: boolean;
+  children: ReactNode;
+}) {
+  const barRowInPage = useRowPresence(barRows, barRowComing);
+  return (
+    <div
+      className={`session-toc${barRowDrawn || barRowInPage ? ' is-over-bars' : ''}${open ? ' is-open' : ''}`}
+      onMouseEnter={onShow}
+      onMouseLeave={onHide}
+      onFocus={onShow}
+      onBlur={onHide}
+    >
+      {children}
+    </div>
+  );
+}
+
 export const SessionPinnedToc = memo(function SessionPinnedToc({
   entries, onJump, onUnpin, canGoBack, onBack, moreCount = 0, onMore, barRows, barRowDrawn = false, barRowComing = false,
 }: SessionPinnedTocProps) {
   const [open, setOpen] = useState(false);
-  const barRowInPage = useRowPresence(barRows, barRowComing);
-  const overBars = barRowDrawn || barRowInPage;
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(closeTimer.current), []);
@@ -94,16 +126,10 @@ export const SessionPinnedToc = memo(function SessionPinnedToc({
 
   // Nothing pinned here and nowhere else: no outline at all. The feature
   // announces itself by appearing with the first mark.
-  if (entries.length === 0 && moreCount === 0) return null;
+  if (!outlineDraws(entries, moreCount)) return null;
 
   return (
-    <div
-      className={`session-toc${overBars ? ' is-over-bars' : ''}${open ? ' is-open' : ''}`}
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onFocus={show}
-      onBlur={hide}
-    >
+    <TocBox open={open} onShow={show} onHide={hide} barRows={barRows} barRowDrawn={barRowDrawn} barRowComing={barRowComing}>
       <button
         type="button"
         className="session-toc-rail"
@@ -168,6 +194,6 @@ export const SessionPinnedToc = memo(function SessionPinnedToc({
           )}
         </div>
       )}
-    </div>
+    </TocBox>
   );
 });

@@ -17,12 +17,17 @@
  *   4. a row the timeline draws at its top is known in the timeline's own render (drawsRow), so the
  *      class is in the very commit that brings the row: the rail's opacity is a 0.12s transition,
  *      and a class that came after the commit's layout effects, one of which had the page styled,
- *      would fade the rail in where `:has(` drew it whole. The same for an outline that mounts
- *      with a row inside a fold the reader left open (the open state outlives the chat's remount),
- *      or inside a words row of such a fold (tests/web/step-rows.test.ts: each of the two says
- *      what it draws, and says what the page shows);
- *   5. every row that wears the class carries the ref (one writer, read in the source), and the
- *      timeline hands the outline both the rows and what it draws.
+ *      would fade the rail in where `:has(` drew it whole. The same for an outline whose box
+ *      comes into the page with a row inside a fold the reader left open (the open state outlives
+ *      the chat's remount), or inside a words row of such a fold (tests/web/step-rows.test.ts:
+ *      each of the two says what it draws, and says what the page shows). The box comes with the
+ *      outline, or later: the outline is mounted with the chat and draws nothing until the first
+ *      pin;
+ *   5. the timeline looks at its rows for this only when an outline's box is drawn and a row was
+ *      handed the bar, and a list whose rows did not change costs one row (useRowsDrawn);
+ *   6. every row that wears the class carries the ref (one writer, read in the source), the
+ *      timeline hands the outline both the rows and what it draws, and the stylesheet still has
+ *      the rules of the class.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -31,10 +36,11 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act, memo, StrictMode, useLayoutEffect, type ReactNode } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-const { createRowPresence, drawsRow, useRowPresence } = await import('../../web/src/hooks/useRowPresence')
-const { SessionPinnedToc } = await import('../../web/src/components/sessions/SessionPinnedToc')
+const { createRowPresence, drawsRow, useRowPresence, useRowsDrawn } = await import('../../web/src/hooks/useRowPresence')
+const { SessionPinnedToc, outlineDraws } = await import('../../web/src/components/sessions/SessionPinnedToc')
 const { ProcessFoldRow, drawnFoldBody, openTurnFold, turnFoldKey, _clearTurnFolds } = await import('../../web/src/components/sessions/TurnFolds')
 type RowPresence = ReturnType<typeof createRowPresence>
+type Entries = Parameters<typeof outlineDraws>[0]
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
 const ENTRIES = [{ key: 'pin-1', msgId: 'm1', label: 'A marked place', role: 'assistant' as const }]
@@ -82,13 +88,15 @@ function LooksAtLayout() {
   useLayoutEffect(() => { seenAtLayout.push(!!document.querySelector('.session-toc.is-over-bars')) })
   return null
 }
-/** The chat's scroll box as SessionChatHistory draws it: the outline first, told what the timeline draws, the rows after it. */
-function Chat({ rows, children }: { rows: RowPresence; children?: ReactNode }) {
+/**
+ * The chat's scroll box as SessionChatHistory draws it: the outline first, told what the timeline
+ * draws (asked the way the timeline asks: useRowsDrawn, read only where the outline draws its
+ * box), the rows after it. `entries` empty: the outline is mounted and draws nothing.
+ */
+function Chat({ rows, entries = ENTRIES, children }: { rows: RowPresence; entries?: Entries; children?: ReactNode[] }) {
+  const { drawn, coming } = useRowsDrawn(rows, children ?? [], { read: outlineDraws(entries, 0), made: 1, into: (el) => drawnFoldBody(el, null) })
   return h('div', { className: 'session-history' },
-    h(SessionPinnedToc, {
-      entries: ENTRIES, onJump: noop, canGoBack: false, onBack: noop, barRows: rows,
-      barRowDrawn: drawsRow(children, rows), barRowComing: drawsRow(children, rows, (el) => drawnFoldBody(el, null)),
-    }),
+    h(SessionPinnedToc, { entries, onJump: noop, canGoBack: false, onBack: noop, barRows: rows, barRowDrawn: drawn, barRowComing: coming }),
     h(Reader, { rows }),
     h(LooksAtLayout),
     children)
@@ -108,26 +116,27 @@ const pageHasBarRow = () => !!host.querySelector('.session-history .session-msg-
 const draw = (node: ReactNode) => act(async () => { root!.render(node) })
 const click = (el: Element) => act(async () => { el.dispatchEvent(new window.Event('click', { bubbles: true })) })
 
+// The three folds whose own wrapper wears no bar while the rows inside may: shut, their rows
+// are not in the page (TurnFolds.tsx draws the body only when open).
+const FOLDS: Array<{ name: string; wrap: (rows: RowPresence) => ReactNode }> = [
+  {
+    name: 'the running turn\'s steps',
+    wrap: (rows) => h('div', { key: 'turn-k1', className: 'session-msg-bare', 'data-testid': 'session-step-group-row' },
+      h(ProcessFoldRow, { foldId: 'k1', foldKey: turnFoldKey('k1'), testId: 'step-group-fold', findMembers: undefined, running: true, phrase: 'Ran 2 tools' }, barRows(rows, 2))),
+  },
+  {
+    name: 'the messages received while it ran',
+    wrap: (rows) => h('div', { key: 'qf-q1', className: 'session-msg-bare', 'data-testid': 'session-received-fold-row' },
+      h(ProcessFoldRow, { foldId: 'q1', foldKey: 'queued:q1', testId: 'received-fold', findMembers: undefined, phrase: 'Received 2 messages' }, barRows(rows, 2))),
+  },
+  {
+    name: 'the live tail before its first saved row',
+    wrap: (rows) => h('div', { key: 'turn-t1', className: 'session-msg-bare', 'data-turn-fold-index': -1 },
+      h(ProcessFoldRow, { foldId: 't1', foldKey: turnFoldKey('t1'), testId: 'turn-fold', findMembers: undefined, running: true, lead: 'Working', phrase: 'Ran 1 tool' }, barRows(rows, 2))),
+  },
+]
+
 describe('the outline over the question bars', () => {
-  // The three folds whose own wrapper wears no bar while the rows inside may: shut, their rows
-  // are not in the page (TurnFolds.tsx draws the body only when open).
-  const FOLDS: Array<{ name: string; wrap: (rows: RowPresence) => ReactNode }> = [
-    {
-      name: 'the running turn\'s steps',
-      wrap: (rows) => h('div', { key: 'turn-k1', className: 'session-msg-bare', 'data-testid': 'session-step-group-row' },
-        h(ProcessFoldRow, { foldId: 'k1', foldKey: turnFoldKey('k1'), testId: 'step-group-fold', findMembers: undefined, running: true, phrase: 'Ran 2 tools' }, barRows(rows, 2))),
-    },
-    {
-      name: 'the messages received while it ran',
-      wrap: (rows) => h('div', { key: 'qf-q1', className: 'session-msg-bare', 'data-testid': 'session-received-fold-row' },
-        h(ProcessFoldRow, { foldId: 'q1', foldKey: 'queued:q1', testId: 'received-fold', findMembers: undefined, phrase: 'Received 2 messages' }, barRows(rows, 2))),
-    },
-    {
-      name: 'the live tail before its first saved row',
-      wrap: (rows) => h('div', { key: 'turn-t1', className: 'session-msg-bare', 'data-turn-fold-index': -1 },
-        h(ProcessFoldRow, { foldId: 't1', foldKey: turnFoldKey('t1'), testId: 'turn-fold', findMembers: undefined, running: true, lead: 'Working', phrase: 'Ran 1 tool' }, barRows(rows, 2))),
-    },
-  ]
   it('wears the class exactly while a row with the bar is in the page', async () => {
     const { rows } = counted()
     await draw(h(Chat, { rows }))
@@ -210,6 +219,43 @@ describe('the outline over the question bars', () => {
     await draw(h(Chat, { rows }, [FOLDS[0]!.wrap(rows)]))
     expect(seenAtLayout).toEqual([false])
     expect(overBars()).toBe(false)
+  })
+
+  it('wears the class in the very commit that first draws its box, with a row inside a fold left open', async () => {
+    const { rows } = counted()
+    openTurnFold(turnFoldKey('k1'))
+    // The chat is open with nothing pinned: the outline is there and draws nothing.
+    await draw(h(Chat, { rows, entries: [] }))
+    expect(toc(), 'no box yet').toBeNull()
+    // The first pin and the row come in one commit.
+    seenAtLayout = []
+    await draw(h(Chat, { rows }, [FOLDS[0]!.wrap(rows)]))
+    expect(pageHasBarRow()).toBe(true)
+    expect(seenAtLayout[0], 'at the first layout effect of the commit that first drew the box').toBe(true)
+    await click(host.querySelector('.process-fold .tool-run-toggle')!)
+    expect(overBars(), 'the fold shut: the rows say').toBe(false)
+    // The pin goes and comes back, the fold shut: no class, at no moment.
+    await draw(h(Chat, { rows, entries: [] }, [FOLDS[0]!.wrap(rows)]))
+    expect(toc()).toBeNull()
+    seenAtLayout = []
+    await draw(h(Chat, { rows }, [FOLDS[0]!.wrap(rows)]))
+    expect(seenAtLayout).toEqual([false])
+    expect(overBars()).toBe(false)
+  })
+
+  it('wears the class in the commit that first draws its box over rows that were there before it', async () => {
+    const { rows } = counted()
+    // Rows first (at the top, and inside a fold the reader opened), nothing pinned.
+    for (const before of [barRows(rows, 2), [FOLDS[1]!.wrap(rows)]]) {
+      openTurnFold('queued:q1')
+      await draw(h(Chat, { rows, entries: [] }, before))
+      expect(toc()).toBeNull()
+      expect(pageHasBarRow()).toBe(true)
+      seenAtLayout = []
+      await draw(h(Chat, { rows }, before))
+      expect(seenAtLayout[0], 'at the first layout effect of the commit that first drew the box').toBe(true)
+      await draw(null)
+    }
   })
 
   it('drawsRow looks through plain elements, and into a component only where it is told what that draws', () => {
@@ -316,6 +362,93 @@ describe('the outline over the question bars', () => {
   })
 })
 
+describe('the timeline looks at its rows only for an answer that is read', () => {
+  /** A list that counts every look at it (its length, its rows, its methods) and says which rows were looked at. */
+  function watched(list: ReactNode[]): { list: ReactNode[]; looks: () => number; rowsSeen: () => number[] } {
+    let looks = 0
+    const seen: number[] = []
+    const proxy = new Proxy(list, {
+      get(target, key, receiver) {
+        looks++
+        if (typeof key === 'string' && /^\d+$/.test(key)) seen.push(Number(key))
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    return { list: proxy, looks: () => looks, rowsSeen: () => seen }
+  }
+  let answer = { drawn: false, coming: false }
+  let intoAsked = 0
+  /** The timeline's question, asked at each render as the timeline asks it. */
+  function Asks({ rows, list, read, made }: { rows: RowPresence; list: ReactNode[]; read: boolean; made: number }) {
+    answer = useRowsDrawn(rows, list, { read, made, into: (el) => { intoAsked++; return drawnFoldBody(el, null) } })
+    return null
+  }
+  const plain = (n: number, from = 0): ReactNode[] => Array.from({ length: n }, (_, i) => h('div', { key: `p${from + i}`, className: 'session-msg-bare' }))
+  const ask = async (rows: RowPresence, list: ReactNode[], read: boolean, made: number) => {
+    const w = watched(list)
+    intoAsked = 0
+    await draw(h(Asks, { rows, list: w.list, read, made }))
+    return w
+  }
+
+  it('not at all where no outline box is drawn: the split\'s left half, the question map in its corner, nothing pinned', async () => {
+    const rows = createRowPresence()
+    openTurnFold(turnFoldKey('k1'))
+    const w = await ask(rows, [...plain(40), ...barRows(rows, 3), FOLDS[0]!.wrap(rows)], false, 5)
+    expect(answer).toEqual({ drawn: false, coming: false })
+    expect(w.looks(), 'looks at the list').toBe(0)
+    expect(intoAsked).toBe(0)
+  })
+
+  it('not at all where no row was handed the bar: a stack page, a chat without questions', async () => {
+    const rows = createRowPresence()
+    const w = await ask(rows, plain(200), true, 0)
+    expect(answer).toEqual({ drawn: false, coming: false })
+    expect(w.looks(), 'looks at the list').toBe(0)
+  })
+
+  it('a list whose rows did not change costs the one row found before; a changed one is walked again', async () => {
+    const rows = createRowPresence()
+    const page = () => [...plain(50), barRow(rows, 'r1'), ...plain(10, 50)]
+    const first = await ask(rows, page(), true, 1)
+    expect(answer.drawn).toBe(true)
+    expect(first.rowsSeen(), 'walked up to the row').toEqual(Array.from({ length: 51 }, (_, i) => i))
+    // The reply goes on: the same rows, built again, a word longer.
+    for (let again = 0; again < 3; again++) {
+      const next = await ask(rows, [...page(), ...plain(again + 1, 60)], true, 1)
+      expect(answer.drawn).toBe(true)
+      expect(next.rowsSeen(), 'only the row it was found at').toEqual([50])
+    }
+    // Rows loaded above it: found again, by a walk.
+    const moved = await ask(rows, [...plain(5, 100), ...page()], true, 1)
+    expect(answer.drawn).toBe(true)
+    expect(moved.rowsSeen()).toEqual([50, ...Array.from({ length: 56 }, (_, i) => i)])
+    const kept = await ask(rows, [...plain(5, 100), ...page()], true, 1)
+    expect(kept.rowsSeen()).toEqual([55])
+    // The row gone: the whole list says no.
+    const gone = await ask(rows, plain(61), true, 1)
+    expect(answer).toEqual({ drawn: false, coming: false })
+    expect(gone.rowsSeen().length).toBeGreaterThanOrEqual(61)
+  })
+
+  it('looks into the open folds only in the render that brings the outline\'s box', async () => {
+    const rows = createRowPresence()
+    openTurnFold(turnFoldKey('k1'))
+    const page = () => [...plain(3), FOLDS[0]!.wrap(rows)]
+    await ask(rows, page(), true, 1)
+    expect(answer, 'the box comes with this render').toEqual({ drawn: false, coming: true })
+    expect(intoAsked).toBeGreaterThan(0)
+    await ask(rows, page(), true, 1)
+    expect(answer, 'the box was there: the rows\' refs say from here on').toEqual({ drawn: false, coming: false })
+    expect(intoAsked).toBe(0)
+    // The box goes (the last pin removed) and comes back.
+    await ask(rows, page(), false, 1)
+    expect(intoAsked).toBe(0)
+    await ask(rows, page(), true, 1)
+    expect(answer).toEqual({ drawn: false, coming: true })
+  })
+})
+
 describe('every row that wears the bar carries the ref', () => {
   const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name)
@@ -341,12 +474,32 @@ describe('every row that wears the bar carries the ref', () => {
 
   it('and the timeline hands the outline the rows and what it draws', () => {
     const history = fs.readFileSync(path.join(ROOT, 'web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
-    expect(history).toMatch(/const barRowDrawn = drawsRow\(bodyRows, barRows\);/)
+    // Read only where an outline's box is drawn: the corner's own three conditions.
+    expect(history).toMatch(/const outlineBox = !leftHalf && !\(threadMap\.shape && mapCounts\) && outlineDraws\(tocEntries, pagePins\.other\);/)
+    expect(history, 'the corner draws by the same conditions').toMatch(/\{leftHalf \? null : threadMap\.shape && mapCounts \? \(\s*<ThreadMap\b/)
     // Both rows that draw their children only while open (TurnFolds ProcessFoldRow, StepRows FoldedWordsRow).
-    expect(history).toMatch(/const barRowComing = barRowDrawn \|\| drawsRow\(bodyRows, barRows, \(el\) => drawnFoldBody\(el, readerOpened\) \?\? drawnWordsBody\(el, readerOpened\)\);/)
+    expect(history).toMatch(/const \{ drawn: barRowDrawn, coming: barRowComing \} = useRowsDrawn\(barRows, bodyRows, \{\s*read: outlineBox,\s*made: barRowsMade\.current,\s*into: \(el\) => drawnFoldBody\(el, readerOpened\) \?\? drawnWordsBody\(el, readerOpened\),\s*\}\);/)
+    // Counted from nothing at each render, where the bar is handed: after the stack page's return, which hands none.
+    expect(history).toMatch(/const barRowsMade = useRef\(0\);\s*barRowsMade\.current = 0;/)
+    const writer = history.slice(history.indexOf('const threadWrapperProps = useCallback('))
+    expect(writer.slice(0, writer.indexOf('}, ['))).toMatch(/if \(stackMode\) \{[\s\S]*?: base;\s*\}\s*if \(!info \|\| info\.depth < 1\) return base;\s*barRowsMade\.current \+= 1;\s*return \{/)
     const outline = /<SessionPinnedToc\b[\s\S]*?\/>/.exec(history)?.[0] ?? ''
     expect(outline).toMatch(/\bbarRows=\{barRows\}/)
     expect(outline).toMatch(/\bbarRowDrawn=\{barRowDrawn\}/)
     expect(outline).toMatch(/\bbarRowComing=\{barRowComing\}/)
+  })
+
+  it('and the stylesheet still has the rules of the class the outline wears', () => {
+    // Without them the bars run through the rail again, and nothing else here would say so.
+    const css = fs.readFileSync(path.join(ROOT, 'web/src/styles/thread-stack-page.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => m[1]!.split(',').map((sel) => ({ sel: sel.trim().replace(/\s+/g, ' '), body: m[2]!.replace(/\s+/g, ' ').trim() })))
+    const body = (sel: string) => rules.find((r) => r.sel === sel)?.body ?? '(no such rule)'
+    expect(body('.session-toc.is-over-bars .session-toc-rail')).toMatch(/opacity: 1; background: var\(--bg\);/)
+    expect(body('.session-toc.is-over-bars .session-toc-rail .session-toc-tick')).toBe('opacity: 0.55;')
+    expect(body('.session-history .session-toc.is-over-bars:hover .session-toc-rail')).toBe('opacity: 0;')
+    expect(body('.session-history .session-toc.is-over-bars.is-open .session-toc-rail')).toBe('opacity: 0;')
+    // And the outline writes that very class.
+    const toc = fs.readFileSync(path.join(ROOT, 'web/src/components/sessions/SessionPinnedToc.tsx'), 'utf8')
+    expect(toc).toMatch(/className=\{`session-toc\$\{barRowDrawn \|\| barRowInPage \? ' is-over-bars' : ''\}/)
   })
 })

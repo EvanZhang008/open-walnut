@@ -39,7 +39,7 @@ import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, noCard
 import { watchOpenedRows } from './opened-row-reveal';
 import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, type TimelineContent } from './phone-turn-start';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
-import { createRowPresence, drawsRow } from '@/hooks/useRowPresence';
+import { createRowPresence, useRowsDrawn } from '@/hooks/useRowPresence';
 import { TimelineBottomPills, useFlagStore } from './PhoneTimelinePills';
 import { SessionMessage, SessionThinking, StableMarkdownBody, ToolRunShell, StreamRunMembers, streamRunSummary, streamRunHasCallingTool, runRowKey, isToolOnlyMessage, isThinkingOnlyMessage, isTextPlusMergeableTools, isTextPlusStepTools, mergeThinkingOnly, trailingThinkingOnlyStart, MergedHistoryToolRun, SystemGroupRun, systemGroupMemberFromHistory, type SystemGroupMember, type StreamRunMember } from './SessionMessage';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
@@ -82,7 +82,7 @@ import { bubbleIndexOf, cardLiveRounds, liveLineOwners, midTurnQuestionLines, sp
 import { getFinishedAgentIds, subscribeFinishedAgentIds } from '@/cache/finished-agents-store';
 import { groupStreamingBlocks, collectLanes, isLaneChild, isRunMemberBlock, trailingThinkingStart, type GroupedStreamItem } from '@/stream/group-blocks';
 import { TeamCard } from './TeamCard';
-import { SessionPinnedToc, type TocEntry } from './SessionPinnedToc';
+import { SessionPinnedToc, outlineDraws, type TocEntry } from './SessionPinnedToc';
 import { ThreadMap } from './ThreadMap';
 import type { MapArchiveApi } from './ThreadMapArchive';
 import { placePins } from './outline-order';
@@ -2651,6 +2651,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   /** The rows wearing a question's bar that are in the page: each carries its ref, and the
    *  outline's rail reads it instead of asking the page with `:has(` (hooks/useRowPresence.ts). */
   const [barRows] = useState(createRowPresence);
+  /** How many rows this render has handed the bar (threadWrapperProps counts): with none, the
+   *  outline's question is answered without a look at the rows. */
+  const barRowsMade = useRef(0);
+  barRowsMade.current = 0;
 
   /**
    * Row wrapper props. Conversation Mode: a question's rows wear the grey
@@ -2669,6 +2673,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         : base;
     }
     if (!info || info.depth < 1) return base;
+    barRowsMade.current += 1;
     return {
       className: `${baseClass ? `${baseClass} ` : ''}session-msg--threaded`,
       // The class and the ref go together: a row with the bar that the outline does not know of
@@ -7162,10 +7167,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   });
   const bodyRows = [...pageRows, boundaryEl, ...streamRows];
   // A row wearing the bar among them: the outline knows in this render, not after the rows' refs.
-  // One inside a fold (and inside a words row there) counts only for an outline that mounts now:
-  // the fold shuts on its own later.
-  const barRowDrawn = drawsRow(bodyRows, barRows);
-  const barRowComing = barRowDrawn || drawsRow(bodyRows, barRows, (el) => drawnFoldBody(el, readerOpened) ?? drawnWordsBody(el, readerOpened));
+  // One inside a fold (and inside a words row there) counts only for an outline whose box comes
+  // with this render: the fold shuts on its own later. The rows are looked at only where an
+  // outline's box is drawn (hooks/useRowPresence.ts useRowsDrawn): not in the split's left half,
+  // not under the question map, which has the outline's corner in a session with questions, not
+  // with nothing pinned; and a stack page hands the bar to no row.
+  const outlineBox = !leftHalf && !(threadMap.shape && mapCounts) && outlineDraws(tocEntries, pagePins.other);
+  const { drawn: barRowDrawn, coming: barRowComing } = useRowsDrawn(barRows, bodyRows, {
+    read: outlineBox,
+    made: barRowsMade.current,
+    into: (el) => drawnFoldBody(el, readerOpened) ?? drawnWordsBody(el, readerOpened),
+  });
 
   return (
     <RowDisclosureScope.Provider value={sessionId}>
