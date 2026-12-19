@@ -1879,6 +1879,8 @@ describe('Category C: Streaming event dedup regression', () => {
   // these tests silently ran the ordinary mock-claude and asserted against the
   // replay mock's output — which is what the dedup logic under test needs.
   let replayDaemon: MockDaemon;
+  /** The sessions this test started on the replay daemon. */
+  let replaySessions: ClaudeCodeSession[] = [];
 
   beforeEach(async () => {
     replayDaemon = await createMockDaemon();
@@ -1888,13 +1890,23 @@ describe('Category C: Streaming event dedup regression', () => {
 
   afterEach(async () => {
     delete process.env.MOCK_REPLAY_COUNT;
+    // The replay CLI exits right after its result. With its daemon stopped below, no exit event
+    // reaches the session, so its liveness check (every 3 s) found the exit after the test and
+    // wrote the death into whichever store was there then: another test's, or a folder being
+    // removed (tests/setup/store-open-late.ts failed a later test on it). Detached here, before
+    // the daemon goes, the session checks and writes nothing more.
+    for (const session of replaySessions) session.detach();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(replaySessions.filter((s) => (s as any).livenessTimer !== null)).toEqual([]);
+    replaySessions = [];
     await localDaemonIs(null);
     await replayDaemon.stop();
   });
 
-  /** Point a session at the replay daemon instead of the shared one. */
-  const useReplayDaemon = <T extends { _testDaemonUrl?: string }>(t: T): T => {
+  /** Point a session at the replay daemon instead of the shared one; it is detached when the test ends. */
+  const useReplayDaemon = (t: ClaudeCodeSession): ClaudeCodeSession => {
     t._testDaemonUrl = `ws://127.0.0.1:${replayDaemon.port}`;
+    replaySessions.push(t);
     return t;
   };
 
