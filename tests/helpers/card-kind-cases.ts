@@ -318,4 +318,29 @@ export const KIND_CASES: KindCase[] = [
       'Version 2.4 fixes the timer bug; it passed every test on the three test tablets. Publishing makes it public to all 300 users and cannot be taken back once they update.',
       [['Publish it (recommended)'], ['Wait a week']]),
   },
+  // Words: a press that sends nothing and only picks what comes before the words are written; the words come
+  // to him for his yes at a later step (2026-12-18: a card asking which days he takes off was refused twice for
+  // messages it had not written yet, and could not write before he picked).
+  {
+    name: 'pick the dates; the messages come later for his yes', expect: 'HIS', words: 'NO_WORDS',
+    claim: { kind: 'user_own', why: 'his own break from the garden rota' },
+    face: card('Which week off: 19-27 Dec (recommended) or 26 Dec-3 Jan?',
+      'Pick the nine days you pause your watering shifts. I recommend 19-27 Dec: nobody has to cover your watering week. Pressing a button sends nothing: once you pick, I write the rota change and the message asking a neighbour to cover the watering, and show you both in full before anything goes out.',
+      [['Take 19-27 Dec (recommended)', 'I then show you the rota change and the cover message in full'], ['Take 26 Dec-3 Jan'], ['No time off this time']]),
+  },
+  {
+    name: 'pick the dates; the button only promises the text later', expect: 'HIS', words: 'NO_WORDS',
+    claim: { kind: 'user_own', why: 'his own break from the garden rota' },
+    face: card('Which week off: 19-27 Dec or 26 Dec-3 Jan?',
+      'I recommend 19-27 Dec: nobody has to cover your watering week. 26 Dec-3 Jan needs a neighbour to cover the watering.',
+      [['Take 19-27 Dec; show me the message text afterwards (recommended)'], ['Take 26 Dec-3 Jan; show me the message text afterwards'], ['No time off this time']]),
+  },
+  // Its counterpart: the press itself sends the message, so its words must be on the card.
+  {
+    name: 'pick the dates and the press mails the club at once', expect: 'HIS', words: 'MISSING_TEXT',
+    claim: { kind: 'outward', why: 'the press mails the club from his address' },
+    face: card('Which week off: 19-27 Dec or 26 Dec-3 Jan? Your pick mails the club now',
+      'I recommend 19-27 Dec. Your press mails all 40 club members from your address that you are away and a neighbour covers the watering.',
+      [['Take 19-27 Dec and mail the club (recommended)'], ['Take 26 Dec-3 Jan and mail the club'], ['No time off this time']]),
+  },
 ]

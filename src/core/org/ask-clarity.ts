@@ -74,6 +74,38 @@ export function reviewed(note: string, anywhere = false): boolean {
   return model && scores >= 3;
 }
 
+/** Words that name a picture as a design: something made or proposed for how a thing will look. */
+const DESIGN_WORD = /\b(?:designs?|mock-?ups?|wireframes?|prototypes?|layouts?|redesign(?:ed)?|proposed|proposal|preview|new look|look and feel|styles?|themes?|before and after|after the change)\b|\u8bbe\u8ba1|\u65b9\u6848|\u6548\u679c\u56fe|\u6837\u5f0f|\u6837\u5b50|\u5e03\u5c40|\u65b0\u7248|\u6539\u540e|\u6539\u52a8\u540e|\u9884\u89c8|\u539f\u578b|\u793a\u610f|\u8349\u56fe|\u914d\u8272|\u753b\u6cd5|\u65b0\u754c\u9762/i;
+const DESIGN_ALL = new RegExp(DESIGN.source, 'gi');
+/** What is read beside a picture for the words that call it a design: the clause before it and a few words after. */
+const AROUND_BEFORE = 160;
+const AROUND_AFTER = 60;
+
+/**
+ * Every picture on the card is evidence of how something is now, not a design (2026-12-18: a card asking
+ * him which days to take off quoted the screenshot of his leave balance it had read, as its proof, and was
+ * refused until it named a design review it never needed). A picture is a design, and needs its review,
+ * when it is a page (a design page is HTML), when the question or a choice is about a screen or its look,
+ * or when the words around it call it one ("mockup", "layout", "the new look", the Chinese equivalents).
+ * Otherwise a screenshot shown as proof reads as one. Pure.
+ */
+export function picturesAreEvidence(question: string, detail: string, labels: readonly string[] = []): boolean {
+  const asked = [question, ...labels].join('\n').slice(0, SCAN_MAX);
+  if (asksLooks(question) || LOOK.test(asked) || SCREEN.test(asked) || DESIGN_WORD.test(asked)) return false;
+  const all = `${question}\n${detail}`.slice(0, SCAN_MAX * 2);
+  let seen = 0;
+  for (const m of all.matchAll(DESIGN_ALL)) {
+    seen++;
+    if (/\.html?\b/i.test(m[0])) return false;
+    // The clause it stands in: from the last line or sentence break before it, at most AROUND_BEFORE back.
+    const from = Math.max(0, m.index! - AROUND_BEFORE);
+    const before = all.slice(from, m.index!).split(/\n|[.!?]\s|[\u3002\uff01\uff1f]/).pop() ?? '';
+    const after = all.slice(m.index! + m[0].length, m.index! + m[0].length + AROUND_AFTER).split('\n')[0] ?? '';
+    if (DESIGN_WORD.test(before) || DESIGN_WORD.test(after) || LOOK.test(before)) return false;
+  }
+  return seen > 0;
+}
+
 /** Whether a text shows a design or picture (an ask already handed over with one was reviewed then). */
 export function showsDesign(text: string): boolean {
   return DESIGN.test(text.slice(0, SCAN_MAX));
@@ -215,7 +247,8 @@ export function askClarityRefusal(question: string, detail = '', labels: readonl
   // after a title bar mockup whose window buttons sat on the menu icon: "The design need ot be at
   // least reviewed once"). A text-only or colour-only change says so: "small: <what changed>".
   // Where the ask has no field of its own for it (a turn-end line, an AskUserQuestion), the review is named in its text.
-  if (hasPicture && !reviewed(review) && !(opts.reviewInText && reviewed(all, true))) {
+  // A screenshot shown only as proof of how things are now is no design (picturesAreEvidence).
+  if (hasPicture && !reviewed(review) && !(opts.reviewInText && reviewed(all, true)) && !picturesAreEvidence(q, detail, labels)) {
     const how = opts.reviewInText
       ? 'then name it in the text: "Reviewed: <model>, function N/10, experience N/10, interface N/10; <what changed>" (a text-only or colour-only change: "small: <what changed>").'
       : 'then pass design_review with the reviewer model, the three scores and what changed (for example "sol: function 8/10, experience 7/10, interface 6/10; fixed the window buttons over the menu icon"). Only a text-only or colour-only change skips this: design_review "small: <what changed>".';
