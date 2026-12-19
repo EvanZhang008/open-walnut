@@ -30,7 +30,7 @@ export function itemWorkText(goal: string, item: InboxLetterItem): string {
 export async function taskPlanFingerprint(id: string): Promise<string> {
   const task = await exactItemTask(id);
   const conversation = await taskConversation(id);
-  return fingerprint({ phase: task.phase, project: task.project, cwd: task.cwd, ...(task.cwd_host ? { cwd_host: task.cwd_host } : {}), workspace: task.workspace,
+  return fingerprint({ phase: task.phase, project: task.project, cwd: task.cwd, ...(task.cwd_place ? { cwd_place: task.cwd_place } : {}), workspace: task.workspace,
     last_start: task.last_start, conversation: conversation && { id: conversation.claudeSessionId, cwd: conversation.cwd, host: conversation.host, engine: conversation.engine } });
 }
 export async function prepareInboxItem(letterId: string, itemId: string, raw: unknown, origin: string): Promise<InboxItemPrepareResponse> {

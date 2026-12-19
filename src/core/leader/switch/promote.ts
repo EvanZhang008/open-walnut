@@ -23,7 +23,9 @@
  *      becomes the old machine's standby folder (the new leader's batches go there, for the
  *      switch back). The trial's self-check scans the home for what is left (self-check.ts);
  *   5. between machines (the copy came over a daemon link), the old leader's own daemon's sessions
- *      name the old machine's host key, and this machine's sessions name none (session-hosts.ts);
+ *      name the old machine's host key, and this machine's sessions name none (session-hosts.ts),
+ *      and so do the checks (check-hosts.ts) and the tasks' recorded folders and workspaces
+ *      (task-hosts.ts), those two before the path rewrite;
  *      each machine's description follows it the same way, and the old machine gets its host row
  *      (machine-facts.ts);
  *   6. promoted.json becomes 'promoted' (the switch's commit makes it 'led').
@@ -41,6 +43,7 @@ import { readPromoted, writePromoted } from './records.js'
 import { pathRoots, rewriteHomePaths, type PathRoot, type RewriteDone } from './home-paths.js'
 import { homePathRules, LEDGER_RULE } from './home-path-rules.js'
 import { moveCheckHosts, type CheckHostsResult } from './check-hosts.js'
+import { moveTaskHosts, type TaskHostsResult } from './task-hosts.js'
 import { moveSessionHosts, type SessionHostsResult } from './session-hosts.js'
 import { moveMachineFacts, oldMachineRowKey, type MachineFactsResult } from './machine-facts.js'
 import { keepSwitchService, validSwitchServiceRun } from '../../host-server/switch-held.js'
@@ -91,6 +94,8 @@ export interface PromoteResult {
   sessionHosts?: SessionHostsResult
   /** Checks whose host the switch between machines moved (check-hosts.ts). */
   checkHosts?: CheckHostsResult
+  /** Tasks' recorded folders and workspaces whose host the switch between machines moved (task-hosts.ts). */
+  taskHosts?: TaskHostsResult
   /** The old machine's row the sessions and checks went to (machine-facts.ts: not always its host key), between machines. */
   oldRow?: string
   /** Between machines: the machines' descriptions moved to their keys (machine-facts.ts). */
@@ -228,6 +233,10 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
   const checkHosts = oldRow
     ? moveCheckHosts(o.home, o.switchId, { oldMachine: oldRow, homeFrom: o.previousHome, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}) })
     : undefined
+  // The tasks' folders and workspaces the same way, before the rewrite too (it moves a folder in the data home, which stays here).
+  const taskHosts = oldRow
+    ? moveTaskHosts(o.home, o.switchId, { oldMachine: oldRow, homeFrom: o.previousHome, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}) })
+    : undefined
   o.afterCheckHosts?.()
   const rewritten = rewriteHomePaths(o.home, homePathRules({ skipLedgerRewrite: o.skipLedgerRewrite }), {
     roots: moveRoots(o),
@@ -254,7 +263,7 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
     keepSwitchService(path.join(o.home, HOST_SERVERS_FILE), o.oldMachineService.rowKey ?? machineFacts.oldHost, o.switchId, o.oldMachineService)
   }
   writePromoted(o.home, { switchId: o.switchId, state: 'promoted', from: o.previousHome, at: new Date().toISOString() })
-  return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(checkHosts ? { checkHosts } : {}), ...(oldRow ? { oldRow } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }
+  return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(checkHosts ? { checkHosts } : {}), ...(taskHosts ? { taskHosts } : {}), ...(oldRow ? { oldRow } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }
 }
 
 /** The switch log's line for a promotion: what moved, and where the old leader's sessions and checks run now. */
@@ -265,7 +274,7 @@ export function describePromotion(r: PromoteResult): string {
   const cwd = r.checkHosts && r.checkHosts.cwdMissing.length
     ? `; ${r.checkHosts.cwdMissing.length} check(s) run a script from the data home but their folder is on the old machine, not here: ${r.checkHosts.cwdMissing.slice(0, 5).map((c) => `${c.id} (${c.cwd})`).join(', ')}${r.checkHosts.cwdMissing.length > 5 ? ', ...' : ''}`
     : ''
-  return `copy is the new home${r.movedAside ? ` (what was there is kept at ${r.movedAside})` : ''}; ${r.ledgerRows} ledger rows moved to it; ${moved} old-machine paths rewritten in ${r.rewritten.length} files${where('session', r.sessionHosts)}${where('check', r.checkHosts)}${cwd}`
+  return `copy is the new home${r.movedAside ? ` (what was there is kept at ${r.movedAside})` : ''}; ${r.ledgerRows} ledger rows moved to it; ${moved} old-machine paths rewritten in ${r.rewritten.length} files${where('session', r.sessionHosts)}${where('check', r.checkHosts)}${where('task folder', r.taskHosts)}${cwd}`
 }
 
 /**

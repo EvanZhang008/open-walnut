@@ -340,8 +340,9 @@ async function resolveTarget(session: string, callerSid?: string): Promise<{
       const { getSessionByClaudeId } = await import('../session-tracker.js');
       own = (await getSessionByClaudeId(callerSid).catch(() => null))?.taskId === task.id;
     }
-    // The task's folder, with the host it was recorded on (Task.cwd_host): a check run in it runs there.
-    return { target: task.id, own, ...(task.cwd ? { cwd: task.cwd, ...(task.cwd_host && task.cwd_host !== '__local__' ? { cwdHost: task.cwd_host } : {}) } : {}) };
+    // The task's folder, with the host it was recorded on when known (Task.cwd_place): a check run in it runs there.
+    const folderHost = task.cwd ? await (await import('../sessions/folder-host.js')).folderHostNow(task) : undefined;
+    return { target: task.id, own, ...(task.cwd ? { cwd: task.cwd, ...(folderHost && folderHost !== '__local__' ? { cwdHost: folderHost } : {}) } : {}) };
   }
   if (!callerSid) {
     throw new SessionControlError('no calling session; pass session: <taskId>', 400);

@@ -3,6 +3,7 @@
  * so a state reads the same everywhere.
  */
 import type { TaskWorkspace } from '../../../../src/core/workspaces/types';
+import { recordedFolderHost, type FolderPlace } from '../../../../src/core/sessions/folder-record';
 
 export type { TaskWorkspace };
 
@@ -25,15 +26,19 @@ export function isWorkspaceStartPlace(ws: TaskWorkspace | undefined): boolean {
 /**
  * Where the console starts a new session of a task that names no other place (its ▶, a draft bound
  * to it): its workspace, on that workspace's host, while it can start in it; else its recorded
- * folder, on the host the folder was recorded with (Task.cwd_host). `host` null: this computer, or
- * a folder recorded with no host (an older row), which the server reads here as it always did.
- * `cwd` undefined: the task records no folder.
+ * folder, on the host the folder was recorded with (Task.cwd_place, read as the server reads it:
+ * folder-record.ts recordedFolderHost, bound to that folder, the host still one `usable` names).
+ * `host` null: this computer, or a host not known (an older row), which the server reads here as
+ * it always did. `cwd` undefined: the task records no folder.
  */
-export function taskStartPlace(task: { cwd?: string; cwd_host?: string; workspace?: TaskWorkspace }): { cwd?: string; host: string | null } {
+export function taskStartPlace(
+  task: { cwd?: string; cwd_place?: FolderPlace; workspace?: TaskWorkspace },
+  usable?: (host: string) => boolean,
+): { cwd?: string; host: string | null } {
   const ws = workspaceOf(task);
   if (isWorkspaceStartPlace(ws)) return { cwd: ws!.cwd, host: remoteHost(ws!.host) };
   if (!task.cwd) return { host: null };
-  return { cwd: task.cwd, host: remoteHost(task.cwd_host) };
+  return { cwd: task.cwd, host: remoteHost(recordedFolderHost(task, usable)) };
 }
 
 function remoteHost(host: string | undefined): string | null {

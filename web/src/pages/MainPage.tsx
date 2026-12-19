@@ -64,7 +64,7 @@ import {
   DEFAULT_META, LEGACY_LAUNCHER_PIN_TIER_KEY, freshLauncherMeta, readLastLaunchPath, rememberLaunchPath,
 } from '@/components/sessions/task-meta-constants';
 import { TriagePanel } from '@/components/triage/TriagePanel';
-import { fetchAskWalnutLaunch, fetchSession, fetchSessionsForTask, fetchWorkingDirs, forkSessionInWalnut, quickStartSession, QuickStartGateError } from '@/api/sessions';
+import { fetchAskWalnutLaunch, fetchSession, fetchSessionsForTask, fetchWorkingDirs, forkSessionInWalnut, hostConfiguredNow, quickStartSession, QuickStartGateError } from '@/api/sessions';
 import { fetchProjectDetail, saveProjectMetadata } from '@/api/projects';
 import { adoptAgentSearchSession } from '@/api/agentSearch';
 import { fetchTask, recordSuggestFeedback, updateTask, SUGGEST_RULES_VERSION } from '@/api/tasks';
@@ -1311,7 +1311,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     const handleWaitUntil = (e: Event) => {
       const task = (e as CustomEvent<{ task?: Task }>).detail?.task;
       if (!task) return;
-      const place = taskStartPlace(task);
+      const place = taskStartPlace(task, hostConfiguredNow);
       const draftId = openDraftColumnRef.current({
         project: task.project || undefined,
         taskId: task.id, boundTaskTitle: task.title,
@@ -2012,7 +2012,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       });
       return;
     }
-    const place = taskStartPlace(task);
+    const place = taskStartPlace(task, hostConfiguredNow);
     openDraftColumnRef.current({
       project: task.project || undefined,
       taskId: task.id, boundTaskTitle: task.title,
@@ -3720,7 +3720,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     if (existing) { openSessionOrToast(existing); return; }
     // A ready workspace is where its task's sessions run, on its own host; else its folder, on the
     // host it was recorded with (a task moved to another host starts there): the draft says so.
-    const { cwd: taskCwd, host: taskHost } = taskStartPlace(task);
+    const { cwd: taskCwd, host: taskHost } = taskStartPlace(task, hostConfiguredNow);
 
     // In-flight latch. `resolveTaskSessionId` above can't gate a SECOND click:
     // the task's session_id only lands after the launch round-trips (~270ms

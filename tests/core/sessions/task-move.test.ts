@@ -410,9 +410,9 @@ describe('task_move', () => {
     expect((await getStore()).queues[newSid]?.map((r) => r.id)).toContain('qm-wait');
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', move: true, from_host: '__local__', session_id: newSid });
     expect(W.stops).toEqual([sid]);
-    // The task records the moved folder with its host (Task.cwd_host, engine-switch-place.ts)...
+    // The task records the moved folder with its host (Task.cwd_place, engine-switch-place.ts)...
     const moved = await getTask(taskId);
-    expect(moved).toMatchObject({ cwd: dest, cwd_host: 'cloud' });
+    expect(moved).toMatchObject({ cwd: dest, cwd_place: { host: 'cloud', cwd: dest } });
     // ...so its next fresh start that names no host (the console's Start, an unnamed task_start)
     // runs there, not in the Mac's folder it left.
     const { resolveTaskLaunchReadOnly } = await import('../../../src/core/sessions/task-launch-plan.js');
@@ -2213,7 +2213,7 @@ describe('task_transfer keeps the task (2026-12-18: "the trasnfer shoudl always 
     const after = await getTask(taskId);
     expect(after.engine_switch).toMatchObject({ state: 'done', to: { engine: 'claude', cwd: other } });
     // 2026-12-19 (the release rehearsal): the task's own folder followed the session, so a fresh start runs there.
-    expect(after).toMatchObject({ cwd: other, cwd_host: '__local__' });
+    expect(after).toMatchObject({ cwd: other, cwd_place: { host: '__local__', cwd: other } });
     expect(W.packs).toEqual([]);
   }, 120_000);
 

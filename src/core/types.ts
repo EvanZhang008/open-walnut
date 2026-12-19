@@ -1298,24 +1298,28 @@ export interface Task {
   /** Task-level working directory override. Takes precedence over project default_cwd in session resolution. */
   cwd?: string;
   /**
-   * The host `cwd` lives on: a host alias as config.hosts names it, or '__local__' for the machine
-   * the Walnut server runs on (transfer/planner.ts normalizeHost). Written with every write of
-   * `cwd` (sessions/folder-record.ts folderRecord; tests/core/sessions/task-cwd-host-guard.test.ts).
-   * Absent: a row an older Walnut wrote, or a folder a person picked with no host: the host is
-   * unknown, and a start finds it as before (sessions/launch-place.ts: where the task's sessions ran
-   * in it, else the project's default host). Payload blob, local-only, never pushed to sync backends.
-   * An older Walnut ignores it and reads `cwd` as it always did, so a task moved to another host
-   * (whose `cwd` now names that host's folder) resolves there by where its sessions ran: a start
-   * naming that host takes the folder, one naming no host gives way to the project's default folder
-   * on the default host, and the console's Start (folder, no host) is refused by the spawn's folder
-   * check on this machine ("Working directory no longer exists", the session panel then offers the
-   * task's own directory): never a start in another machine's path. A folder an older Walnut
-   * changes keeps the host recorded before; its own folder writes (the task directory of the
-   * session's host, a renamed local folder, another folder in the same task on the same host) stay
-   * on that host. Named as the leader names hosts, as `workspace.host` is. A raw write that changes
-   * the folder without naming its host clears it (task-manager.ts prepareRawUpdate).
+   * Where `cwd` lives: the folder as it was recorded and its host (a host alias as config.hosts
+   * names it, or '__local__' for the machine the leading Walnut server runs on, named as the leader
+   * names hosts, as `workspace.host` is; a leader switch swaps the two machines' names:
+   * leader/switch/task-hosts.ts). Written with every write of `cwd` (sessions/folder-record.ts
+   * folderRecord; ratchet tests/core/sessions/task-cwd-host-guard.test.ts) and read only through
+   * its twin recordedFolderHost: the host is trusted only while `cwd_place.cwd` is still
+   * `cwd` (trailing slashes aside) and the host is still configured. Otherwise, and on a row with no
+   * place (an older Walnut's, or a folder a person picked with no host), the host is not known and a
+   * start finds it exactly as before (sessions/launch-place.ts: where the task's sessions ran in the
+   * folder, else the project's default host). Payload blob, local-only, never pushed to sync backends.
+   *
+   * An older Walnut keeps the field (the payload round-trips) but never reads it, and reads `cwd` as
+   * it always did: a task moved to another host (its `cwd` now that host's folder) resolves by where
+   * its sessions ran, so a start naming that host takes the folder, one naming no host gives way to
+   * the project's default folder, and the console's Start (folder, no host) is refused by the spawn's
+   * folder check on this machine ("Working directory no longer exists"; the session panel then
+   * offers the task's own directory). A folder the older version writes into `cwd` (a routine run
+   * placed on another host, a folder change after a move) no longer matches `cwd_place.cwd`, so after
+   * an upgrade the old host is not paired with it; only the very same path on another host would
+   * still read as the recorded host's.
    */
-  cwd_host?: string;
+  cwd_place?: import('./sessions/folder-record.js').FolderPlace;
   /** Set by the cwd rename detector / turn-end check when task.cwd no longer exists on disk.
    *  UI surfaces a warning; cleared when cwd is updated to a valid path. */
   cwd_missing?: boolean;

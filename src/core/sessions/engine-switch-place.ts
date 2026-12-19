@@ -7,15 +7,17 @@
  * the new session in folder-c, but task.cwd still named folder-b, so a later fresh start of
  * the task (task-start.ts recordedPlace) went back to folder-b. The same day a move to another
  * host kept task.cwd on the old host's folder (task.cwd named no host then), and the user's lead
- * decided the task records the host with its folder (Task.cwd_host).
+ * decided the task records the host with its folder (Task.cwd_place).
  *
  * - A move to another host: task.cwd becomes the folder the new session runs in there, and
- *   task.cwd_host that host, so a later fresh start that names no host (the console's Start, an
+ *   task.cwd_place that host, so a later fresh start that names no host (the console's Start, an
  *   unnamed task_start) goes to it (launch-place.ts).
  * - Another folder on the same host (`to.cwd`, not a move): task.cwd becomes that folder, with
  *   its host, unless it is inside the isolated workspace the task keeps (the workspace is its
  *   place then).
- * - An engine switch in the same place writes no folder.
+ * - An engine switch in the same place writes no folder; nor does any switch of a VP or lead, which
+ *   runs in its own task directory while its task.cwd is the folder its subtasks inherit
+ *   (org-own-folder.ts).
  * - The task's isolated workspace on the host it ran on is left when the task no longer runs
  *   in it (a move, or another folder outside it): kept as a record (its cleanup still sees it),
  *   and no start, placement or prompt reads it (workspaces/launch.ts).
@@ -24,6 +26,7 @@ import type { EngineSwitchState, Task, TaskRawPatch } from '../types.js';
 import { insideRoot, isLaunchReady } from '../workspaces/decisions.js';
 import { normalizeHost } from '../transfer/planner.js';
 import { folderRecord } from './folder-record.js';
+import { runsInOwnFolder } from './org-own-folder.js';
 
 /** The workspace the task leaves with this switch, or undefined (`fromHost`: where the old session ran). */
 export function workspaceLeftBy(task: Pick<Task, 'workspace'>, state: Pick<EngineSwitchState, 'move' | 'to'>, fromHost: string | undefined): (NonNullable<Task['workspace']> & { cwd: string }) | undefined {
@@ -37,7 +40,7 @@ export function workspaceLeftBy(task: Pick<Task, 'workspace'>, state: Pick<Engin
 /** The task row's part of a switch done: its folder, and the workspace it leaves. `toHost`: the host the
  *  session that took over runs on; `ranIn`: the folder it runs in (its row's; a resume's earlier session's),
  *  else the folder the switch asked for (`state.to.cwd`). */
-export function takeoverPlace(cur: Pick<Task, 'workspace'>, state: Pick<EngineSwitchState, 'move' | 'to'>, fromHost: string | undefined, toHost: string, ranIn?: string | null): TaskRawPatch {
+export function takeoverPlace(cur: Pick<Task, 'workspace' | 'org_role'>, state: Pick<EngineSwitchState, 'move' | 'to'>, fromHost: string | undefined, toHost: string, ranIn?: string | null): TaskRawPatch {
   // A move, or a folder the switch asked for: the task records where the new session runs.
   const folder = state.move || state.to.cwd ? ranIn || state.to.cwd : undefined;
   const left = workspaceLeftBy(cur, { move: state.move, to: { ...state.to, ...(folder ? { cwd: folder } : {}) } }, fromHost);
@@ -46,8 +49,11 @@ export function takeoverPlace(cur: Pick<Task, 'workspace'>, state: Pick<EngineSw
   // the worktree's cleanup.
   const ws = cur.workspace;
   const inKept = !left && !!folder && isLaunchReady(ws) && !ws.left && normalizeHost(ws.host) === normalizeHost(toHost) && insideRoot(ws.root ?? ws.cwd, folder);
+  // A VP or lead runs in its own task directory whatever task.cwd says (org-own-folder.ts): its
+  // task.cwd is the folder its subtasks inherit and work in, so its own session's folder is never it.
+  const ownFolder = runsInOwnFolder(cur);
   return {
-    ...(folder && !inKept ? { ...folderRecord(folder, toHost), cwd_missing: null } : {}),
+    ...(folder && !inKept && !ownFolder ? { ...folderRecord(folder, toHost), cwd_missing: null } : {}),
     // A start it held, or a resume it owed after a remake, would run there: they go with the task, not to it.
     ...(left ? { workspace: { ...left, pending_start: undefined, remade: left.remade ? { ...left.remade, resume: false } : undefined, left: { to_host: toHost, at: new Date().toISOString() } } } : {}),
   };

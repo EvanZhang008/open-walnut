@@ -430,7 +430,7 @@ export function inheritedTier(
  *
  * A later start from the board runs a task on the project's default host, so a
  * create records a cwd only when it belongs to that host (createTimeFolder records
- * its host with it when the create knows it, Task.cwd_host), otherwise a restart
+ * its host with it when the create knows it, Task.cwd_place), otherwise a restart
  * sends a path to a machine it does not exist on:
  *   - the create names a host: record its cwd only if that host IS the default;
  *   - it names only a cwd: that cwd (its start runs on the default host too);
@@ -448,7 +448,7 @@ export async function createTimeCwd(
 }
 
 /**
- * createTimeCwd as the task row records it, with its host (Task.cwd_host) when the create knows
+ * createTimeCwd as the task row records it, with its host (Task.cwd_place) when the create knows
  * it: the host it named (the default one), or the caller's own, whose folder it is. A folder named
  * with no host is recorded with none (`null`): a start finds its host as for an older row.
  */
@@ -456,7 +456,7 @@ export async function createTimeFolder(
   req: PlacementRequest,
   caller: CallerPlacement,
   decision: PlacementDecision,
-): Promise<{ cwd: string; cwd_host: string | null } | undefined> {
+): Promise<{ cwd: string; cwd_place: import('./folder-record.js').FolderPlace | null } | undefined> {
   const place = await createTimePlace(req, caller, decision);
   if (!place) return undefined;
   const { folderRecord } = await import('./folder-record.js');

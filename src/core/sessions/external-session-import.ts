@@ -1221,7 +1221,7 @@ async function importCandidate(
     priority: 'none',
     // A plugin's claimed run is its program's work, not a person's (PROGRAM_RUN_TAG).
     tags: opts.onRequest ? [] : isClaimedImport(host, candidate.sessionId) ? [HOLDER_TAG, PROGRAM_RUN_TAG] : [HOLDER_TAG],
-    // The folder on the host the session ran on (Task.cwd_host).
+    // The folder on the host the session ran on (Task.cwd_place).
     ...(candidate.cwd ? folderRecord(candidate.cwd, host) : {}),
     ...(groupId ? { group_id: groupId } : {}),
     description: opts.onRequest

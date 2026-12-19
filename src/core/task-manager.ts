@@ -94,6 +94,12 @@ import {
 import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 import { keepStoreWork } from '../lib/kept-work.js';
 import { normalizeHost } from './transfer/planner.js';
+import type { FolderPlace } from './sessions/folder-record.js';
+
+/** A recorded folder place as stored: its host by the one name each machine has (Task.cwd_place). */
+function placeOf(p: FolderPlace): FolderPlace {
+  return { host: normalizeHost(p.host), cwd: p.cwd };
+}
 
 // CJK detection regex — used only for log enrichment so that "plugin not loaded"
 // warnings flag the cases that an external sync plugin's validateContent would
@@ -2662,8 +2668,8 @@ export interface AddTaskInput {
   tags?: string[];
   depends_on?: string[];
   cwd?: string;
-  /** The host `cwd` lives on (Task.cwd_host; sessions/folder-record.ts). Kept only with a `cwd`. */
-  cwd_host?: string | null;
+  /** Where `cwd` lives (Task.cwd_place; sessions/folder-record.ts folderRecord). Kept only with a `cwd`. */
+  cwd_place?: FolderPlace | null;
   sprint?: string;
   /** Create the task directly inside an existing folder of the target project
    *  (one write, one event). The folder must exist and belong to that project. */
@@ -4872,7 +4878,7 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
       ...(parentTask ? { parent_task_id: parentTask.id } : {}),
       // A program's run (types.ts PLUGIN_RUN_TAG) is marked only by `program_run`, which the route sets.
       ...(() => { const tags = withPluginRunMarker(normalizeTags(input.tags), input.program_run === true); return tags.length ? { tags } : {} })(),
-      ...(input.cwd ? { cwd: input.cwd, ...(input.cwd_host ? { cwd_host: normalizeHost(input.cwd_host) } : {}) } : {}),
+      ...(input.cwd ? { cwd: input.cwd, ...(input.cwd_place ? { cwd_place: placeOf(input.cwd_place) } : {}) } : {}),
       ...(input.group_id ? { group_id: input.group_id } : {}),
       ...(input.sprint ? { sprint: input.sprint } : {}),
       ...(input.walnut_agent ? { walnut_agent: true } : {}),
@@ -6137,9 +6143,9 @@ export interface UpdateTaskInput {
   remove_depends_on?: string[];   // Remove specific dependency IDs
   set_depends_on?: string[];      // Replace all dependencies (overwrite)
   cwd?: string;                   // Task-level cwd override. Empty string clears.
-  /** The host `cwd` lives on (Task.cwd_host), read only with `cwd`: named, it is recorded; not
+  /** Where `cwd` lives (Task.cwd_place), read only with `cwd`: named, it is recorded; not
    *  named, a changed folder's host is unknown (a person picking a folder names none). */
-  cwd_host?: string | null;
+  cwd_place?: FolderPlace | null;
   cwd_missing?: boolean;          // Flag when the cwd no longer exists on disk.
   /** Mark/unmark as an Ask Walnut (Personal-AI) task — see Task.walnut_agent. */
   walnut_agent?: boolean;
@@ -6760,11 +6766,11 @@ export async function updateTask(
       // The spawn-time pre-flight will re-flag it if the new path also doesn't exist.
       if (task.cwd_missing && newCwd) task.cwd_missing = undefined;
     }
-    // Its host (Task.cwd_host): the one the write names; none named, a new folder's is unknown and
+    // Its place (Task.cwd_place): the one the write names; none named, a new folder's is unknown and
     // the same folder keeps the one it had. A cleared folder has none.
-    if (!newCwd) task.cwd_host = undefined;
-    else if (updates.cwd_host !== undefined) task.cwd_host = updates.cwd_host ? normalizeHost(updates.cwd_host) : undefined;
-    else if (newCwd !== oldCwd) task.cwd_host = undefined;
+    if (!newCwd) task.cwd_place = undefined;
+    else if (updates.cwd_place !== undefined) task.cwd_place = updates.cwd_place ? placeOf(updates.cwd_place) : undefined;
+    else if (newCwd !== oldCwd) task.cwd_place = undefined;
   }
   if (updates.cwd_missing !== undefined) {
     task.cwd_missing = updates.cwd_missing || undefined;
@@ -10704,15 +10710,15 @@ function prepareRawUpdate(
     });
     delete safeUpdates.source;
   }
-  // The folder's host (Task.cwd_host) goes with its folder: a raw write that changes or clears the
+  // The folder's place (Task.cwd_place) goes with its folder: a raw write that changes or clears the
   // folder without naming a host (a sync pull, a replica's queued write, an older caller) leaves it
   // not known, never the old folder's host. Named, it is normalized.
   if (safeUpdates.cwd !== undefined) {
     const next = (safeUpdates.cwd as string | null) || undefined;
-    if (!next) safeUpdates.cwd_host = null;
-    else if (!('cwd_host' in safeUpdates) && next !== task.cwd) safeUpdates.cwd_host = null;
+    if (!next) safeUpdates.cwd_place = null;
+    else if (!('cwd_place' in safeUpdates) && next !== task.cwd) safeUpdates.cwd_place = null;
   }
-  if (typeof safeUpdates.cwd_host === 'string') safeUpdates.cwd_host = normalizeHost(safeUpdates.cwd_host);
+  if (safeUpdates.cwd_place && typeof safeUpdates.cwd_place === 'object') safeUpdates.cwd_place = placeOf(safeUpdates.cwd_place as FolderPlace);
   if (safeUpdates.priority !== undefined) {
     safeUpdates.priority = sanitizePriority(safeUpdates.priority as string);
   }

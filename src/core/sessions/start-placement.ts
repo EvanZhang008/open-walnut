@@ -96,7 +96,7 @@ const SKIP_WORDS: Record<PlacementSkip, string> = {
   'auto-recover': 'Walnut resumes it where it ran', recovery: 'Walnut resumes it where it ran', restart: 'Walnut resumes it where it ran',
   'folder-gone': 'Walnut resumes it where it ran', 'engine-fallback': 'it starts on the fallback engine where it was to run',
   'names-host': 'the start names this host', 'names-folder': 'the start names its folder', 'tagged-here': HERE_TAG_WORDS,
-  'inbox-attempt': 'its start was confirmed as planned', 'org-own-folder': 'a VP or lead runs on its project\'s default host',
+  'inbox-attempt': 'its start was confirmed as planned', 'org-own-folder': 'a VP or lead runs in its own task directory, on the host its start plan names',
   'router-area': 'a router area runs only on this machine', 'no-folder': 'it has no folder', 'walnut-data': 'it works in Walnut\'s own data folder',
 };
 
@@ -118,7 +118,8 @@ async function skipOf(
   if (params.host !== undefined) return 'names-host';
   if (params.cwd !== undefined) return 'names-folder';
   if (params.startAttemptId) return 'inbox-attempt';
-  // A VP or lead stays on its project's default host, in its own task directory (org-own-folder.ts).
+  // A VP or lead is not placed by load: it runs in its own task directory (org-own-folder.ts) on the
+  // host its plan names (its recorded folder's host, else where it ran, else its project's default host).
   const { runsInOwnFolder } = await import('./org-own-folder.js');
   if (runsInOwnFolder(task)) return 'org-own-folder';
   if (!launch.cwd) return 'no-folder';

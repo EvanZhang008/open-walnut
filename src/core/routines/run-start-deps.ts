@@ -162,8 +162,8 @@ export function defaultRunStartDeps(): RunStartDeps {
         const claimed = await updateTaskRaw(opts.existingTaskId!, (cur) => {
           if (cur.phase === 'COMPLETE' || cur.start_queue?.at !== opts.queuedAt) return null;
           claimedRecord = cur.routine_start ? { ...cur.routine_start, launch, attempt_at: new Date().toISOString() } : undefined;
-          // The run's folder on the host admission placed it on (Task.cwd_host).
-          return { start_queue: null, ...folderRecord(launch.cwd, launch.host), ...(claimedRecord ? { routine_start: claimedRecord } : {}) };
+          // The run's folder on the host admission placed it on (Task.cwd_place; no host: this machine).
+          return { start_queue: null, ...folderRecord(launch.cwd, launch.host ?? '__local__'), ...(claimedRecord ? { routine_start: claimedRecord } : {}) };
         }, { source: 'start-queue', emitEvent: true, push: false }).catch((error) => { slot(); throw error; });
         if (!claimed.changed) {
           slot();

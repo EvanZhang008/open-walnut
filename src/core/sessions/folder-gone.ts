@@ -46,6 +46,7 @@ import { execHostOf, readHostOf } from './session-row-owner.js'
 import { nestedToldOf } from './told-copies.js'
 import { goesOnFolder, stopFenceOf, type FolderWaitPick } from './folder-wait.js'
 import { folderRecord } from './folder-record.js'
+import { folderHostNow } from './folder-host.js'
 import { normalizeHost } from '../transfer/planner.js'
 export { FOLDER_GONE_RE, isFolderGoneReason } from './folder-gone-words.js'
 
@@ -205,7 +206,8 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
       const task = await getTask(record.taskId).catch(() => null)
       // The task's folder, on this session's host (a folder of the same path recorded on another
       // host is not the one that is gone).
-      if (task && task.cwd === cwd && !task.cwd_missing && (!task.cwd_host || task.cwd_host === normalizeHost(host))) {
+      const known = task && task.cwd === cwd ? await folderHostNow(task) : undefined
+      if (task && task.cwd === cwd && !task.cwd_missing && (!known || known === normalizeHost(host))) {
         await updateTask(task.id, { cwd_missing: true }, { source: 'folder-gone' }).catch(() => {})
       }
     }
@@ -519,7 +521,7 @@ async function moveTaskCwd(taskId: string, from: string, to: string, host: strin
   try {
     const { getTask, updateTask } = await import('../task-manager.js')
     const task = await getTask(taskId)
-    if (task.cwd === from) await updateTask(taskId, folderRecord(to, host), { source: 'folder-gone' })
+    if (task.cwd === from) await updateTask(taskId, folderRecord(to, host ?? '__local__'), { source: 'folder-gone' })
   } catch { /* the task's own folder is unchanged */ }
 }
 

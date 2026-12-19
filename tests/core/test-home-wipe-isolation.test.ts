@@ -231,6 +231,7 @@ const EXEMPT: Record<string, string> = {
   'src/core/leader/switch/home-path-rules.ts': 'the leader switch rewrites the promoted home\'s ledger once, with no server running on it: opened and closed in one call',
   'src/core/leader/switch/source-job.ts': 'the leader switch preflight counts the old home\'s split prompt rows: one read-only connection, closed before it returns',
   'src/core/leader/switch/session-hosts.ts':'the leader switch moves the promoted home\'s session hosts once, with no server running on it: opened and closed in one call',
+  'src/core/leader/switch/task-hosts.ts':'the leader switch moves the promoted home\'s task folder hosts once, with no server running on it: opened and closed in one call',
   'src/core/leader/switch/home-paths.ts': 'the leader switch scans and rewrites the promoted home\'s absolute paths, with no server running on it: each database opened and closed in one call',
   'src/core/standby/sqlite-pin.ts': 'the standby pin worker: read-only connections opened for one batch and closed with it',
   'src/lib/hybrid-search/embed-worker.ts': 'an embedding worker\'s read-only connection, ended with the worker',

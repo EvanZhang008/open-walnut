@@ -447,7 +447,7 @@ export async function linkLaneAsks(opts: { now?: number } = {}): Promise<LaneAsk
             priority: 'none',
             project,
             source: 'local',
-            cwd: WALNUT_HOME,
+            ...folderRecord(WALNUT_HOME, '__local__'),
             walnut_agent: true,
             ...(agent.id !== 'general' ? { agent_id: agent.id } : {}),
             // One session per task: the ask holds the chat's current segment; the

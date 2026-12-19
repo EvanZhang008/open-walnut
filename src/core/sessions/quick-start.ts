@@ -769,8 +769,8 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
         project,
         // A launch is local unless its creator picked the project's service (the draft's Sync chip).
         ...(taskMeta?.sync === 'project' ? {} : { source: 'local' as const }),
-        // The folder and the host the launch runs it on (Task.cwd_host).
-        ...folderRecord(cwd, host),
+        // The folder and the host the launch runs it on (Task.cwd_place; no host: this machine).
+        ...folderRecord(cwd, host ?? '__local__'),
         // 'none' is a sentinel meaning "don't write priority" — lets a caller
         // omit the field without clearing an existing value.
         ...(taskMeta?.priority && taskMeta.priority !== 'none' ? { priority: taskMeta.priority } : {}),

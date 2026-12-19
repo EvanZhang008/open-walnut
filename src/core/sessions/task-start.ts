@@ -25,7 +25,7 @@ import { deferTaskStart, requestTaskStartWorkspace, willDeferStart, workspaceCwd
 import { isLaunchReady } from '../workspaces/decisions.js';
 import { cliHostOf } from './session-row-owner.js';
 import { clause } from '../../utils/format.js';
-import { normalizeHost } from '../transfer/planner.js';
+import { folderHostNow } from './folder-host.js';
 
 export interface SessionStartParams {
   taskIdPrefix: string;
@@ -718,7 +718,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       source: 'task-start', shouldUpdate: (current) => current.last_start?.id === task.last_start?.id
         && (!params.queuedAt || current.start_queue?.at === params.queuedAt)
         && (!params.startAttemptId || stableJson(current.last_start) === stableJson(task.last_start)
-          && current.phase !== 'COMPLETE' && current.phase === task.phase && current.cwd === task.cwd && current.cwd_host === task.cwd_host && current.project === task.project),
+          && current.phase !== 'COMPLETE' && current.phase === task.phase && current.cwd === task.cwd && stableJson(current.cwd_place ?? null) === stableJson(task.cwd_place ?? null) && current.project === task.project),
     }));
     if (!claimed.changed) {
       if (params.queuedAt && !(await getTask(task.id).catch(() => null))?.start_queue) {
@@ -1116,32 +1116,36 @@ async function cancelUnconfirmedStart(task: Task, record?: Awaited<ReturnType<ty
 /**
  * The cwd a task has on record for a start that names none: its own, else the
  * nearest ancestor's, walking the parent chain only while it stays in the task's
- * project. An older row stores a cwd with no host (Task.cwd_host), read as a folder
+ * project. An older row stores a cwd with no host (Task.cwd_place), read as a folder
  * on its project's default host; a parent in another project recorded a path on THAT
  * project's host, and handing it down would pair it with this project's host
  * (2026-10-02: a leader on a remote host filed a task into a project whose
  * default host is the local box, and the first start died on a path that only
  * exists remotely).
  */
-export async function recordedCwd(task: Pick<Task, 'id' | 'project' | 'cwd' | 'cwd_host' | 'parent_task_id' | 'workspace'>): Promise<string | undefined> {
+export async function recordedCwd(task: Pick<Task, 'id' | 'project' | 'cwd' | 'cwd_place' | 'parent_task_id' | 'workspace'>): Promise<string | undefined> {
   return (await recordedPlace(task))?.cwd;
 }
 
 /**
  * recordedCwd with the task that recorded it, and the host when the record names one: a ready
- * workspace (`workspace: true`), or a folder recorded with its host (Task.cwd_host). Which host a
+ * workspace (`workspace: true`), or a folder recorded with its host (Task.cwd_place, while still
+ * bound to that folder and the host configured: folder-host.ts). Which host a
  * folder recorded with none lives on (an older row): launch-place.ts.
  */
-export async function recordedPlace(task: Pick<Task, 'id' | 'project' | 'cwd' | 'cwd_host' | 'parent_task_id' | 'workspace'>): Promise<{ cwd: string; ownerId: string; host?: string; workspace?: true } | undefined> {
+export async function recordedPlace(task: Pick<Task, 'id' | 'project' | 'cwd' | 'cwd_place' | 'parent_task_id' | 'workspace'>): Promise<{ cwd: string; ownerId: string; host?: string; workspace?: true } | undefined> {
   const project = projectOrInbox(task.project).toLowerCase();
-  let current: Pick<Task, 'id' | 'project' | 'cwd' | 'cwd_host' | 'parent_task_id' | 'workspace'> | undefined = task;
+  let current: Pick<Task, 'id' | 'project' | 'cwd' | 'cwd_place' | 'parent_task_id' | 'workspace'> | undefined = task;
   const seen = new Set<string>();
   while (current && !seen.has(current.id)) {
     if (projectOrInbox(current.project).toLowerCase() !== project) return undefined;
     // A ready isolated workspace is where the task's work lives (core/workspaces).
     const ws = workspaceCwdOf(current);
     if (ws) return { cwd: ws, ownerId: current.id, host: current.workspace!.host, workspace: true };
-    if (current.cwd) return { cwd: current.cwd, ownerId: current.id, ...(current.cwd_host ? { host: normalizeHost(current.cwd_host) } : {}) };
+    if (current.cwd) {
+      const host = await folderHostNow(current);
+      return { cwd: current.cwd, ownerId: current.id, ...(host ? { host } : {}) };
+    }
     seen.add(current.id);
     current = current.parent_task_id ? await getTask(current.parent_task_id).catch(() => undefined) : undefined;
   }

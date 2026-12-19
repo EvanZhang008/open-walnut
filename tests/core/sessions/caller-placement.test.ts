@@ -338,18 +338,18 @@ describe('against the real store', () => {
     expect(await createTimeCwd({ launch_host: 'devbox', launch_cwd: '/home/me/x' }, caller, decision)).toBe('/home/me/x')
   })
 
-  it('records the folder with its host only when the create knows the host (Task.cwd_host)', async () => {
+  it('records the folder with its host only when the create knows the host (Task.cwd_place)', async () => {
     const { sid } = await seedCaller({ project: 'willow' })
     const caller = await resolveCallerPlacement(sid)
     const decision = decidePlacement({}, caller)
     // The caller's own folder, on its own host.
-    expect(await createTimeFolder({}, caller, decision)).toEqual({ cwd: '/repo/marina', cwd_host: '__local__' })
+    expect(await createTimeFolder({}, caller, decision)).toEqual({ cwd: '/repo/marina', cwd_place: { host: '__local__', cwd: '/repo/marina' } })
     // A host named with it.
-    expect(await createTimeFolder({ launch_host: '__local__', launch_cwd: '/explicit' }, caller, decision)).toEqual({ cwd: '/explicit', cwd_host: '__local__' })
+    expect(await createTimeFolder({ launch_host: '__local__', launch_cwd: '/explicit' }, caller, decision)).toEqual({ cwd: '/explicit', cwd_place: { host: '__local__', cwd: '/explicit' } })
     // A folder named alone: its host is not known.
-    expect(await createTimeFolder({ launch_cwd: '/explicit' }, caller, decision)).toEqual({ cwd: '/explicit', cwd_host: null })
+    expect(await createTimeFolder({ launch_cwd: '/explicit' }, caller, decision)).toEqual({ cwd: '/explicit', cwd_place: null })
     await setProjectMetadata('willow', { default_host: 'devbox' })
-    expect(await createTimeFolder({ launch_host: 'devbox', launch_cwd: '/home/me/x' }, caller, decision)).toEqual({ cwd: '/home/me/x', cwd_host: 'devbox' })
+    expect(await createTimeFolder({ launch_host: 'devbox', launch_cwd: '/home/me/x' }, caller, decision)).toEqual({ cwd: '/home/me/x', cwd_place: { host: 'devbox', cwd: '/home/me/x' } })
   })
 
   it('never records a cwd that is just the default the task would get anyway', async () => {

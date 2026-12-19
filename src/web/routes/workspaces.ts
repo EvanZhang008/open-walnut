@@ -195,8 +195,9 @@ async function scriptsPlace(q: Request['query']): Promise<{ project?: string; ho
       host = ws.host
     } else if (!cwd) {
       cwd = task.cwd
-      // On the host it was recorded on (Task.cwd_host), unless the request names one.
-      if (cwd && task.cwd_host && !str(q.host)) host = hostOf(task.cwd_host)
+      // On the host it was recorded on (Task.cwd_place), when known, unless the request names one.
+      const known = cwd && !str(q.host) ? await (await import('../../core/sessions/folder-host.js')).folderHostNow(task) : undefined
+      if (known) host = hostOf(known)
     }
   }
   if (!cwd && project && !taskId) {

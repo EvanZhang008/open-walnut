@@ -50,7 +50,7 @@ export function tasksShallowEqual(a: Task, b: Task): boolean {
     'title', 'status', 'phase', 'priority', 'project',
     'parent_task_id', 'group_id', 'due_date', 'start_date', 'completed_at', 'updated_at',
     'sync_error', 'external_url', 'unread', 'source', 'sprint',
-    'cwd', 'cwd_host', 'session_id', 'plan_session_id', 'exec_session_id', 'summary_session_id',
+    'cwd', 'session_id', 'plan_session_id', 'exec_session_id', 'summary_session_id',
     // Session-resume touch updates ONLY this field now (the pin-bump side
     // effect was removed), so it must count as a UI-visible diff — without it
     // the Recent sort never refreshes live after chatting with a task.
@@ -111,7 +111,7 @@ export function tasksShallowEqual(a: Task, b: Task): boolean {
   // The pull request watcher's snapshots and the task's two switches (pull-requests/pr-watch.ts),
   // and the change watcher's snapshots (changes/watch.ts), written raw: the PR pill, the change
   // link pills and their cards draw them.
-  for (const k of ['transferred_to', 'transferred_from', 'transfer', 'watched_at', 'background_at', 'link_names', 'legacy_session_ids', 'engine_fallback', 'pr_status', 'change_status', 'pr_auto_complete', 'pr_wake', 'threads_on', 'threads_only', 'pure_leader', 'director', 'launch_source', 'self_router'] as const) {
+  for (const k of ['cwd_place', 'transferred_to', 'transferred_from', 'transfer', 'watched_at', 'background_at', 'link_names', 'legacy_session_ids', 'engine_fallback', 'pr_status', 'change_status', 'pr_auto_complete', 'pr_wake', 'threads_on', 'threads_only', 'pure_leader', 'director', 'launch_source', 'self_router'] as const) {
     if (JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)) return false;
   }
   if (a.router_area_id !== b.router_area_id || a.router_paused !== b.router_paused) return false;
