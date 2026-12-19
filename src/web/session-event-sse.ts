@@ -46,7 +46,11 @@ export function withoutHeldWords<T extends { blocks: Array<{ type: string; conte
   const script = liveHoldScript()
   // Progress lines in another language (a tool followed them) are no row of the phone's either.
   const steps = offLanguageStepIndices(snapshot.blocks, script)
-  if (steps.length) snapshot = { ...snapshot, blocks: snapshot.blocks.filter((_, i) => !steps.includes(i)) }
+  if (steps.length) {
+    // The births (session-stream-buffer.ts StreamSnapshot.births) stay in step with the blocks kept.
+    const births = (snapshot as { births?: Array<number | null> }).births
+    snapshot = { ...snapshot, blocks: snapshot.blocks.filter((_, i) => !steps.includes(i)), ...(births ? { births: births.filter((_, i) => !steps.includes(i)) } : {}) }
+  }
   if (!snapshot.isStreaming) return snapshot
   // With nothing to hold, the reply is still read: a phone that attaches part way through a reply a
   // turn-end check sends back later drew its beginning from this snapshot (takeBack names all of it).

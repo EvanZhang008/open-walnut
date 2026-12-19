@@ -30,6 +30,7 @@
  */
 import { splitPendingMarkup } from '@open-walnut/pending-markup';
 import { placeSystemRow } from '@open-walnut/compaction-notice';
+import { serverClockNow } from '@/utils/server-clock';
 
 // ── Block types (moved here from useSessionStream so the reducer, the hook,
 //    the cache, and components all share one source; the hook re-exports them
@@ -51,6 +52,33 @@ export interface StreamingTextBlock {
    *  tool_call is gone (background subagent continuing after turn end). */
   subagentType?: string;
   taskDescription?: string;
+}
+
+/**
+ * A text or thinking block's birth: when its first delta arrived, on the Walnut server's clock. A
+ * block this tab opened from a delta is stamped with the tab's estimate of that clock
+ * (utils/server-clock.ts; the browser's own clock until the first host status frame); a block that
+ * came in the server's snapshot takes the server's own time (takeSnapshotBirths). A history row
+ * older than it (with a slack: promote-blocks.ts ROW_CLOCK_SLACK_MS) cannot be its twin by content.
+ *
+ * Kept beside the block, not on it: it is a note about the block, not part of what the block is.
+ * Two copies of one block (the chat's and the cache's, stamped a few ms apart; the server's) stay the
+ * same block to every sameness check and test. The reducer gives each rewrite of a block its birth;
+ * takeSnapshotBirths and carryBornAt give a snapshot's copies theirs. A block copied anywhere else,
+ * or one from an older server's snapshot that this tab never streamed, has none, and matches by
+ * content as before.
+ */
+const births = new WeakMap<StreamingBlock, number>();
+
+/** The block's birth (see `births`), if this tab noted one. */
+export function bornAtOf(block: StreamingBlock): number | undefined {
+  return births.get(block);
+}
+
+/** Note `at` as the block's birth (nothing when undefined); returns the block. */
+export function noteBornAt<B extends StreamingBlock>(block: B, at: number | undefined): B {
+  if (at !== undefined) births.set(block, at);
+  return block;
 }
 
 export interface StreamingToolCallBlock {
@@ -243,8 +271,9 @@ export function writeMainText(
   msgId: string | undefined,
   completedLen: number,
 ): StreamingBlock[] {
-  const next: StreamingTextBlock = { type: 'text', content, ...(msgId ? { msgId } : {}) };
   const target = mainTextMergeTarget(blocks, msgId, completedLen);
+  const next: StreamingTextBlock = noteBornAt({ type: 'text', content, ...(msgId ? { msgId } : {}) },
+    target >= 0 ? births.get(blocks[target]) : serverClockNow());
   if (target >= 0) {
     const updated = [...blocks];
     updated[target] = next;
@@ -284,10 +313,10 @@ export function flushMainTextBuffer(
   const last = idx >= 0 ? blocks[idx] : undefined;
   if (last && last.type === 'text' && idx >= completedLen) {
     const updated = [...blocks];
-    updated[idx] = { type: 'text', content: textBuffer, ...(last.msgId ? { msgId: last.msgId } : {}) };
+    updated[idx] = noteBornAt({ type: 'text', content: textBuffer, ...(last.msgId ? { msgId: last.msgId } : {}) }, births.get(last));
     return updated;
   }
-  return [...blocks, { type: 'text', content: textBuffer }];
+  return [...blocks, noteBornAt({ type: 'text', content: textBuffer }, serverClockNow())];
 }
 
 /**
@@ -346,10 +375,10 @@ export function appendMainThinking(
     last && last.type === 'thinking' && (!msgId || !last.msgId || last.msgId === msgId);
   if (sameMessage && last.type === 'thinking' && idx >= completedLen) {
     const updated = [...blocks];
-    updated[idx] = { type: 'thinking', content: last.content + incoming, ...(msgId ? { msgId } : {}) };
+    updated[idx] = noteBornAt({ type: 'thinking', content: last.content + incoming, ...(msgId ? { msgId } : {}) }, births.get(last));
     return updated;
   }
-  return [...blocks, { type: 'thinking', content: incoming, ...(msgId ? { msgId } : {}) }];
+  return [...blocks, noteBornAt({ type: 'thinking', content: incoming, ...(msgId ? { msgId } : {}) }, serverClockNow())];
 }
 
 /** Reasoning a client held back for its next flush, put onto a snapshot it adopts: the
@@ -368,6 +397,64 @@ export function foldCarriedThinking(
     && (!carried.msgId || !last.msgId || last.msgId === carried.msgId)
     && last.content.endsWith(carried.text)) return blocks;
   return appendMainThinking(blocks, carried.text, carried.msgId, completedLen);
+}
+
+/**
+ * Note a server snapshot's births (src/web/session-stream-buffer.ts StreamSnapshot.births: the
+ * server's own clock when the block's first delta reached it, so no estimate) beside its blocks.
+ * Only when in step with the blocks: an older server sends none, and a copy that dropped some
+ * blocks without them leaves them out of step; then the blocks get none here (carryBornAt may
+ * still give them the held ones) and match by content as before.
+ */
+export function takeSnapshotBirths(blocks: readonly StreamingBlock[], snapshotBirths: ReadonlyArray<number | null> | undefined): void {
+  if (!Array.isArray(snapshotBirths) || snapshotBirths.length !== blocks.length) return;
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    const at = snapshotBirths[i];
+    if ((b.type === 'text' || b.type === 'thinking') && typeof at === 'number' && Number.isFinite(at)) births.set(b, at);
+  }
+}
+
+/**
+ * A snapshot's block with no birth of its own (an older server's, or one it never saw open): give each the birth of the
+ * block this tab already held, so a reconnect does not take the time floor off the blocks it
+ * re-adopts (cache/promote-blocks.ts ROW_CLOCK_SLACK_MS). The same block: the held block at the same
+ * index (lists of the same length) with the same kind, lane and msgId, one content a prefix of the
+ * other; or, for a block with a msgId, the first held block of that kind, lane and msgId; the earlier
+ * when both. A block nothing held gets none.
+ * Returns a new array of the same `next` blocks.
+ */
+export function carryBornAt(held: readonly StreamingBlock[] | undefined, next: readonly StreamingBlock[]): StreamingBlock[] {
+  if (!held || held.length === 0) return [...next];
+  let byMsg: Map<string, number> | undefined;
+  const keyOf = (b: StreamingTextBlock | StreamingThinkingBlock) => `${b.type}\u0000${b.parentToolUseId ?? ''}\u0000${b.msgId}`;
+  // By index only when the two lists are the same length: a held list some absorbed blocks left can
+  // put a NEWER block at the same index, and a birth too late refuses the block's own row.
+  const byIndex = held.length === next.length;
+  for (let i = 0; i < next.length; i++) {
+    const b = next[i];
+    if ((b.type !== 'text' && b.type !== 'thinking') || births.has(b)) continue;
+    const h = byIndex ? held[i] : undefined;
+    const hAt = h ? births.get(h) : undefined;
+    let at: number | undefined;
+    if (h && hAt !== undefined && (h.type === 'text' || h.type === 'thinking') && h.type === b.type
+      && h.msgId === b.msgId && h.parentToolUseId === b.parentToolUseId
+      && (b.content.startsWith(h.content) || h.content.startsWith(b.content))) at = hAt;
+    if (b.msgId) {
+      if (!byMsg) {
+        byMsg = new Map();
+        for (const x of held) {
+          const xAt = births.get(x);
+          if ((x.type === 'text' || x.type === 'thinking') && x.msgId && xAt !== undefined && !byMsg.has(keyOf(x))) byMsg.set(keyOf(x), xAt);
+        }
+      }
+      const mAt = byMsg.get(keyOf(b));
+      // The earlier of the two: an early birth only falls back toward the old rule.
+      if (mAt !== undefined && (at === undefined || mAt < at)) at = mAt;
+    }
+    noteBornAt(b, at);
+  }
+  return [...next];
 }
 
 // ── Subagent lanes ──────────────────────────────────────────────────────────
@@ -396,7 +483,7 @@ export function appendLaneText(
     if (b.type === 'text' && b.parentToolUseId === parentToolUseId) {
       if (!msgId || !b.msgId || b.msgId === msgId) {
         const updated = [...blocks];
-        updated[i] = { ...b, content: b.content + delta, ...(msgId ? { msgId } : {}) };
+        updated[i] = noteBornAt({ ...b, content: b.content + delta, ...(msgId ? { msgId } : {}) }, births.get(b));
         return updated;
       }
       break; // same lane, different message → new block
@@ -405,11 +492,11 @@ export function appendLaneText(
   }
   return [
     ...blocks,
-    {
+    noteBornAt({
       type: 'text', content: delta, ...(msgId ? { msgId } : {}), parentToolUseId,
       ...(subagentType ? { subagentType } : {}),
       ...(taskDescription ? { taskDescription } : {}),
-    },
+    }, serverClockNow()),
   ];
 }
 
@@ -425,14 +512,14 @@ export function appendLaneThinking(
     if (b.type === 'thinking' && b.parentToolUseId === parentToolUseId) {
       if (!msgId || !b.msgId || b.msgId === msgId) {
         const updated = [...blocks];
-        updated[i] = { ...b, content: b.content + delta, ...(msgId ? { msgId } : {}) };
+        updated[i] = noteBornAt({ ...b, content: b.content + delta, ...(msgId ? { msgId } : {}) }, births.get(b));
         return updated;
       }
       break;
     }
     if ((b.type === 'text' || b.type === 'tool_call') && b.parentToolUseId === parentToolUseId) break;
   }
-  return [...blocks, { type: 'thinking', content: delta, ...(msgId ? { msgId } : {}), parentToolUseId }];
+  return [...blocks, noteBornAt({ type: 'thinking', content: delta, ...(msgId ? { msgId } : {}), parentToolUseId }, serverClockNow())];
 }
 
 // ── Tool calls ──────────────────────────────────────────────────────────────

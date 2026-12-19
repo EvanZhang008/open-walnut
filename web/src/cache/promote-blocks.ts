@@ -25,7 +25,10 @@
  *                    streaming block stamped with it, regardless of content
  *                    divergence from truncation / '\n'-joins / path rewriting)
  *   · text/thinking→ verbatim content equality — fallback for id-less blocks
- *                    (legacy events, snapshots taken before id threading)
+ *                    (legacy events, snapshots taken before id threading), and
+ *                    only against a row not older than the block's first delta
+ *                    (ROW_CLOCK_SLACK_MS): a turn written hours ago with the
+ *                    same words is not its twin
  *   · system       → the CLI line's uuid (a notice announcing a real JSONL line —
  *                    compact_boundary, api_error — carries it, and the parser
  *                    writes the same uuid as the history row's msgId). Its own
@@ -61,15 +64,20 @@
  * nor allowed to block pure-UI GC).
  */
 
-import { isPendingPermissionBlock, type StreamingBlock } from '@/stream/stream-reducer';
+import { bornAtOf, isPendingPermissionBlock, type StreamingBlock } from '@/stream/stream-reducer';
 import type { SessionHistoryMessage } from '@/types/session';
 import { sendUuidsOfRow } from '@/utils/send-uuids';
 
 /** Build the set of evidence keys present in a batch of persisted messages. */
 export interface DeltaEvidence {
   toolUseIds: Set<string>;
-  /** Multiset of text/thinking contents (a value = remaining count still claimable). */
-  texts: Map<string, number>;
+  /** Multiset of text/thinking contents: for each content, the `timestamp` of every row still
+   *  claimable, in row order (one string; a list only when several rows have the same words). A
+   *  block claims one by its own birth (claimText); a time is parsed only then. */
+  texts: Map<string, string | string[]>;
+  /** The live turn's rows the page read below its watermark (turnRowsBelow), and which of them
+   *  this pass has claimed: only a block with a birth may claim one, and only by that birth. */
+  turn?: { pool: TurnPool; used?: Map<string, Set<number>> };
   /** msgIds of delta messages carrying text. A SET, not a multiset: one message
    *  id may claim MANY streaming blocks (text split across tool calls streams as
    *  several blocks of the same msgId; history collapses them into one message). */
@@ -103,17 +111,19 @@ export interface DeltaEvidence {
  *  GROUPABLE_TOOL_NAMES — all three must agree on what "lane parent" means). */
 const GROUPABLE_STREAM_PARENTS = new Set(['Task', 'Agent']);
 
-export function buildDeltaEvidence(delta: SessionHistoryMessage[]): DeltaEvidence {
+export function buildDeltaEvidence(delta: SessionHistoryMessage[], withTexts = true): DeltaEvidence {
   const toolUseIds = new Set<string>();
-  const texts = new Map<string, number>();
+  const texts = new Map<string, string | string[]>();
   const textMsgIds = new Set<string>();
   const thinkingMsgIds = new Set<string>();
   const systemMsgIds = new Set<string>();
   const finishedBgParents = new Set<string>();
   const userLineIds = new Set<string>();
-  const bump = (s: string | undefined) => {
-    if (!s) return;
-    texts.set(s, (texts.get(s) ?? 0) + 1);
+  const bump = (s: string, at: string) => {
+    const held = texts.get(s);
+    if (held === undefined) texts.set(s, at);
+    else if (typeof held === 'string') texts.set(s, [held, at]);
+    else held.push(at);
   };
   // Recurses into tools[].childMessages: history grouping (groupInlineChildren)
   // moves inline-subagent messages OUT of the flat list and under their parent
@@ -128,8 +138,12 @@ export function buildDeltaEvidence(delta: SessionHistoryMessage[]): DeltaEvidenc
         continue;
       }
       for (const u of sendUuidsOfRow(m)) userLineIds.add(u);
-      if (m.text) bump(m.text);
-      if (m.thinking) bump(m.thinking);
+      if (withTexts) {
+        // A row read from an old cache may lack its time: '' (undated, claimable by any block).
+        const at = m.timestamp ?? '';
+        if (m.text) bump(m.text, at);
+        if (m.thinking) bump(m.thinking, at);
+      }
       if (m.msgId && m.text) textMsgIds.add(m.msgId);
       if (m.msgId && m.thinking) thinkingMsgIds.add(m.msgId);
       if (m.tools) {
@@ -150,26 +164,154 @@ export function buildDeltaEvidence(delta: SessionHistoryMessage[]): DeltaEvidenc
  *  so content-matching against all of history could claim an old twin for a
  *  new block. Ids are globally unique — safe at any scope. */
 export function buildIdOnlyEvidence(messages: SessionHistoryMessage[]): DeltaEvidence {
-  const ev = buildDeltaEvidence(messages);
-  ev.texts = new Map();
-  return ev;
+  return buildDeltaEvidence(messages, false);
 }
 
-/** Try to claim a text/thinking block's content from the multiset (consumes one). */
-function claimText(ev: DeltaEvidence, content: string): boolean {
-  const n = ev.texts.get(content);
-  if (n && n > 0) {
-    ev.texts.set(content, n - 1);
+/**
+ * How much older than a block's birth a row with its words may be and still be its twin by content.
+ *
+ * The two times come from different machines. A row's `timestamp` is written by the host the
+ * session runs on (Claude Code's own clock, a remote host for a remote session). A block's birth is
+ * the Walnut server's clock: its own, exact, for a block that came in the server's snapshot
+ * (src/web/session-stream-buffer.ts StreamSnapshot.births); as this tab estimates it for a block
+ * the tab opened from a delta (utils/server-clock.ts: the browser's clock corrected by the skew the
+ * host status frames measure; the browser's own clock until the first frame, so a browser clock
+ * far ahead of the server's before then stamps births late). The row is written after the block's
+ * first delta streamed, so on equal clocks it is never older; the slack covers the clocks'
+ * difference. Same reasoning and value as components/sessions/optimistic-dedup.ts
+ * BUBBLE_CLOCK_SLACK_MS (a sent bubble and its row).
+ *
+ * Kept small: a row with the same words written before the block by more than this (a turn written
+ * while the laptop slept, read back by the reread after the wake; an "ok" from two minutes ago) is
+ * not its twin and does not hide it. The cost: a session host whose clock is behind by more than
+ * this loses the content claim, and its id-less block shows beside its row (twice, never hidden);
+ * a block with a msgId is still absorbed by its id when its row lands.
+ */
+export const ROW_CLOCK_SLACK_MS = 10_000;
+
+/** Try to claim a text/thinking block's content from the multiset (consumes one row). A block that
+ *  knows its birth only takes a row not older than it by more than ROW_CLOCK_SLACK_MS (or a row with
+ *  no time); a block with no birth (an older server's snapshot, a copy made outside the reducer)
+ *  takes the first row, as before. Only a block with a birth may take one of the turn's rows below
+ *  the watermark (turnTexts). */
+function claimText(ev: DeltaEvidence, content: string, bornAt: number | undefined): boolean {
+  const floor = bornAt === undefined ? undefined : bornAt - ROW_CLOCK_SLACK_MS;
+  // The turn's rows below the watermark first: they were written before the ones past it, and a
+  // block takes the oldest row it may (as within one pool).
+  if (floor !== undefined && ev.turn !== undefined && claimFromTurn(ev.turn, content, floor)) return true;
+  return claimFrom(ev.texts, content, floor);
+}
+
+/** claimFrom over the turn's pool, which is shared by every pass over the same history (memoized):
+ *  a claim is noted in this pass's `used`, never taken out of the pool. */
+function claimFromTurn(turn: NonNullable<DeltaEvidence['turn']>, content: string, floor: number): boolean {
+  const times = turn.pool.texts.get(content);
+  if (times === undefined) return false;
+  const used = turn.used?.get(content);
+  for (let k = 0; k < times.length; k++) {
+    if (used?.has(k) || !rowNotOlder(times[k], floor)) continue;
+    if (used) used.add(k);
+    else (turn.used ??= new Map()).set(content, new Set([k]));
     return true;
   }
   return false;
+}
+
+function claimFrom(texts: Map<string, string | string[]>, content: string, floor: number | undefined): boolean {
+  const held = texts.get(content);
+  if (held === undefined) return false;
+  if (typeof held === 'string') {
+    if (!rowNotOlder(held, floor)) return false;
+    texts.delete(content);
+    return true;
+  }
+  for (let k = 0; k < held.length; k++) {
+    if (!rowNotOlder(held[k], floor)) continue;
+    held.splice(k, 1);
+    if (held.length === 0) texts.delete(content);
+    return true;
+  }
+  return false;
+}
+
+/** The live turn's rows below the watermark, as content evidence (turnRowsBelow). Read only. */
+export interface TurnPool {
+  texts: Map<string, string[]>;
+  lengths: Set<number>;
+}
+
+/** One pool per history array (a new array per fetch), for the watermark and floor it was read for. */
+const turnPools = new WeakMap<readonly SessionHistoryMessage[], { end: number; floor: number; pool: TurnPool | undefined }>();
+
+/**
+ * The live turn's rows that sit below the watermark: a page that did not see the turn begin (it
+ * was reloaded, or opened, mid-turn) set its watermark at the history it first read, so the rows
+ * the turn wrote before then are below it, and their blocks (from the server's snapshot) showed
+ * beside them. With a birth, a row is the turn's when it is not older than the turn's first block's
+ * birth minus the slack. Read back from the watermark, stopping at the first row that is older,
+ * undated, or the person's own (the turn begins at an ask; below the watermark the rows are in the
+ * order they were written), so the previous turn's last words and the ask itself never enter it.
+ * Undefined when there are none. Every page asks; on one that saw the turn begin, the row below
+ * the watermark is the ask or older, and nothing is read. Memoized per history array.
+ */
+export function turnRowsBelow(
+  messages: readonly SessionHistoryMessage[], watermark: number, blocks: readonly StreamingBlock[], completedLen: number,
+): TurnPool | undefined {
+  if (watermark <= 0) return undefined;
+  // The turn's first words: its first text or thinking block (no birth there, no pool).
+  let birth: number | undefined;
+  for (let i = Math.max(0, completedLen); i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b.type === 'text' || b.type === 'thinking') { birth = bornAtOf(b); break; }
+  }
+  if (birth === undefined) return undefined;
+  const floor = birth - ROW_CLOCK_SLACK_MS;
+  const end = Math.min(watermark, messages.length);
+  const held = turnPools.get(messages);
+  if (held && held.end === end && held.floor === floor) return held.pool;
+  let i = end;
+  while (i > 0 && messages[i - 1].role !== 'user' && rowTime(messages[i - 1].timestamp ?? '') >= floor) i--;
+  let pool: TurnPool | undefined;
+  if (i < end) {
+    const texts = buildDeltaEvidence(messages.slice(i, end) as SessionHistoryMessage[]).texts;
+    const lists = new Map<string, string[]>();
+    const lengths = new Set<number>();
+    for (const [text, at] of texts) {
+      lists.set(text, typeof at === 'string' ? [at] : at);
+      lengths.add(text.length);
+    }
+    pool = { texts: lists, lengths };
+  }
+  turnPools.set(messages, { end, floor, pool });
+  return pool;
+}
+
+/** A row's time is not before the floor (no floor, or a row with no readable time: it is). */
+function rowNotOlder(timestamp: string, floor: number | undefined): boolean {
+  if (floor === undefined) return true;
+  return !(rowTime(timestamp) < floor);
+}
+
+/** Row times, each parsed once: the render filter runs on every render while a turn streams, over
+ *  the same rows each time, and a Date.parse per claim made it 10% slower on a 3000-row chat
+ *  (measured 2026-12-19). Emptied whole when it reaches its bound. */
+const rowTimes = new Map<string, number>();
+function rowTime(timestamp: string): number {
+  let at = rowTimes.get(timestamp);
+  if (at === undefined) {
+    if (rowTimes.size >= 4_096) rowTimes.clear();
+    at = Date.parse(timestamp);
+    rowTimes.set(timestamp, at);
+  }
+  return at;
 }
 
 /** The lengths of the evidence texts still claimable: a join-run can only
  *  claim a text of its own length. */
 function textLengthsOf(ev: DeltaEvidence): Set<number> {
   const lengths = new Set<number>();
-  for (const [text, n] of ev.texts) if (n > 0) lengths.add(text.length);
+  for (const text of ev.texts.keys()) lengths.add(text.length);
+  if (ev.turn) for (const n of ev.turn.pool.lengths) lengths.add(n);
   return lengths;
 }
 
@@ -210,11 +352,13 @@ export function computeAbsorbedIndices(
   boundary: number,
   fullEvidence?: DeltaEvidence,
   finishedAgentIds?: ReadonlySet<string>,
+  turnPool?: TurnPool,
 ): AbsorbedResult {
   const absorbed = new Set<number>();
   const unmatched: AbsorbedResult['unmatched'] = [];
   if (blocks.length === 0) return { absorbed, unmatched };
   const ev = buildDeltaEvidence(delta);
+  if (turnPool) ev.turn = { pool: turnPool };
   const full = fullEvidence;
   // Only blocks before the boundary are eligible; a live turn's blocks
   // (index >= boundary) are structurally excluded so a delta can never reach
@@ -306,7 +450,7 @@ export function computeAbsorbedIndices(
       // Content equality is irrelevant here; divergence (truncation, '\n'-joins,
       // image-path rewriting) is exactly what the id was introduced to bypass.
       if (b.msgId && (ev.textMsgIds.has(b.msgId) || full?.textMsgIds.has(b.msgId))) { absorbed.add(i); continue; }
-      if (claimText(ev, b.content)) { absorbed.add(i); continue; }
+      if (claimText(ev, b.content, bornAtOf(b))) { absorbed.add(i); continue; }
       if (laneParent) {
         // Lane text never participates in a main-lane join-run (a subagent's
         // text joined with main text would never match history anyway).
@@ -336,7 +480,8 @@ export function computeAbsorbedIndices(
         run.push(nb.content);
         runIdx.push(j);
         runLen += 1 + nb.content.length;
-        if (lengths.has(runLen) && claimText(ev, run.join('\n'))) {
+        // The run is one row, written after its first block began: that block's birth is the floor.
+        if (lengths.has(runLen) && claimText(ev, run.join('\n'), bornAtOf(b))) {
           joined = true;
           break;
         }
@@ -354,7 +499,7 @@ export function computeAbsorbedIndices(
       // an id in textMsgIds alone means the thinking was redacted, and removing
       // the streamed copy would vanish it with nothing to replace it.
       if (b.msgId && (ev.thinkingMsgIds.has(b.msgId) || full?.thinkingMsgIds.has(b.msgId))) { absorbed.add(i); continue; }
-      if (claimText(ev, b.content)) { absorbed.add(i); continue; }
+      if (claimText(ev, b.content, bornAtOf(b))) { absorbed.add(i); continue; }
       if (laneFinished) { absorbed.add(i); continue; }
       // Thinking is frequently absent from persisted history (redacted); don't
       // flag as a bug, but keep it rather than blind-delete.

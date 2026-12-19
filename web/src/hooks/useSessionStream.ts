@@ -32,6 +32,9 @@ import {
   isPendingPermissionBlock,
   lastMainLaneText,
   accumulatorAfterSnapshot,
+  bornAtOf,
+  noteBornAt,
+  takeSnapshotBirths,
   type StreamingBlock,
   type StreamingPermissionBlock,
 } from '@/stream/stream-reducer';
@@ -122,7 +125,7 @@ function seedOnAdopt(
     if (!alsoCache || !next) return;
     const last = lastMainLaneText(snapshot.blocks, snapCompletedLen);
     const blocks = last && last.msgId === next.msgId && last.content !== next.buffer
-      ? snapshot.blocks.map((b) => (b === last ? { ...last, content: next.buffer } : b))
+      ? snapshot.blocks.map((b) => (b === last ? noteBornAt({ ...last, content: next.buffer }, bornAtOf(last)) : b))
       : snapshot.blocks;
     initStreamState(alsoCache, blocks, snapshot.isStreaming, snapshot.completedLen);
   };
@@ -415,6 +418,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
         if (activeSessionId.current !== sessionId) return;
         subscribedTo.current = sessionId;
         if (!snapshot) return;
+        takeSnapshotBirths(snapshot.blocks, snapshot.births);
         log.info('stream', `subscribe snapshot: blocks=${snapshot.blocks.length} isStreaming=${snapshot.isStreaming}`, { sessionId });
         // Snapshot's own boundary, computed BEFORE the deferred updater runs
         // (see doResubscribe for why reading the ref synchronously is wrong).
@@ -477,6 +481,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
         resubscribePending.current = false;
         if (activeSessionId.current !== sid) return;
         if (snapshot) {
+          takeSnapshotBirths(snapshot.blocks, snapshot.births);
           // Snapshot's own boundary, computed BEFORE the updater runs: React
           // defers setBlocks callbacks, so anything reading completedLen.current
           // synchronously below would otherwise see the PREVIOUS turn's value.

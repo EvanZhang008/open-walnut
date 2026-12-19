@@ -31,7 +31,7 @@ import type { StreamingBlock } from '@/stream/stream-reducer';
 import { lastMainLaneIndex } from '@/stream/stream-reducer';
 import { GROUPABLE_STREAM_TOOLS } from '@/stream/group-blocks';
 import type { SessionHistoryMessage } from '@/types/session';
-import { computeAbsorbedIndices, buildIdOnlyEvidence, type DeltaEvidence } from '@/cache/promote-blocks';
+import { computeAbsorbedIndices, buildIdOnlyEvidence, turnRowsBelow, type DeltaEvidence } from '@/cache/promote-blocks';
 import { sentBackBlockIndices } from '@/stream/sent-back';
 import { replyAsRead } from '../../../src/core/sessions/reply-as-read';
 import { memoByText } from '../../../src/lib/bounded-cache';
@@ -128,8 +128,11 @@ export function computeRenderFilter(input: RenderFilterInput): RenderFilterResul
   const tailIsAgentCall = tail?.type === 'tool_call' && GROUPABLE_STREAM_TOOLS.has(tail.name);
   const liveTail = tailIdx >= (input.completedLen ?? 0) && !tailIsAgentCall ? tailIdx : -1;
   const boundary = liveTail >= 0 ? liveTail : blocks.length;
+  // A page that did not see this turn begin: the turn's rows it read below the watermark, for the
+  // blocks that know their birth (promote-blocks.ts turnRowsBelow).
+  const turnPool = turnRowsBelow(messages, watermark, blocks, input.completedLen ?? 0);
   const { absorbed, unmatched } = computeAbsorbedIndices(
-    blocks, contentDelta as SessionHistoryMessage[], boundary, fullEv, input.finishedAgentIds,
+    blocks, contentDelta as SessionHistoryMessage[], boundary, fullEv, input.finishedAgentIds, turnPool,
   );
   // The guarded tail is absorbed after all once history holds its whole text
   // under the same msgId, ending on a word boundary: the persisted copy then

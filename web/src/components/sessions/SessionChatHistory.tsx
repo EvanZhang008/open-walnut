@@ -1144,7 +1144,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // matching starts trusting only what arrives AFTER this point — safe
   // direction: an unmatched stale block lingers as a brief duplicate rather
   // than a new block being claimed by an old twin). Each turn start
-  // (isStreaming false→true) advances it to the current length.
+  // (isStreaming false→true) advances it to the current length. A block that
+  // knows its birth may also claim the live turn's rows below it (a page
+  // reloaded mid-turn: cache/promote-blocks.ts turnRowsBelow).
   useLayoutEffect(() => {
     if (!watermarkInitialized.current && loadedMessages.length > 0) {
       watermarkInitialized.current = true;

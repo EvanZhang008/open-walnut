@@ -118,9 +118,29 @@ export interface StreamSnapshot {
    *  (snapshot-adoption heuristics). Resets only when the entry is pruned;
    *  a fresh entry restarts at 1, and `seq === 0` means "no buffer". */
   seq: number
+  /**
+   * When each block's first delta reached this server (ms, this server's clock), by index: a
+   * number for a text or thinking block, null for any other. The browser takes it as the block's
+   * birth (web/src/stream/stream-reducer.ts takeSnapshotBirths) and keeps it beside the block, not
+   * in it: a history row older than the birth by more than a slack is not the block's twin by
+   * content (web/src/cache/promote-blocks.ts ROW_CLOCK_SLACK_MS). Beside the blocks so a client
+   * that does not know it sees the blocks it always saw. Absent from an older server, and dropped
+   * by any copy that does not keep the blocks in step: the browser then matches as before.
+   */
+  births?: Array<number | null>
 }
 
 // ── Buffer implementation ──
+
+/** Each text or thinking block's birth (StreamSnapshot.births). The buffer grows a block in place,
+ *  so the object a delta opened keeps its birth until the buffer drops it. A line a host replays after
+ *  this server restarted is born at the replay, later than its row: an id-less block then shows
+ *  beside its row (never hidden); a Claude Code line carries its message id and matches by it. */
+const births = new WeakMap<StreamingBlock, number>()
+function born<B extends StreamingBlock>(block: B): B {
+  births.set(block, Date.now())
+  return block
+}
 
 const PRUNE_INTERVAL_MS = 5 * 60_000  // check every 5 min
 const STALE_THRESHOLD_MS = 10 * 60_000 // prune after 10 min idle
@@ -202,7 +222,7 @@ class SessionStreamBuffer {
     entry.pendingMarkup = undefined
     const anchor = this.lastMainLaneBlock(entry.blocks)
     if (anchor?.type === 'text') anchor.content += pending
-    else entry.blocks.push({ type: 'text', content: pending })
+    else entry.blocks.push(born({ type: 'text', content: pending }))
   }
 
   /**
@@ -268,10 +288,10 @@ class SessionStreamBuffer {
         }
         if (b.type === 'tool_call' && b.parentToolUseId === parentToolUseId) break // lane's text flow interrupted
       }
-      entry.blocks.push({
+      entry.blocks.push(born({
         type: 'text', content: delta, ...(msgId ? { msgId } : {}), parentToolUseId,
         ...(subagentType ? { subagentType } : {}), ...(taskDescription ? { taskDescription } : {}),
-      })
+      }))
       return
     }
 
@@ -298,7 +318,7 @@ class SessionStreamBuffer {
       const carried = entry.pendingMarkup ?? ''
       entry.pendingMarkup = undefined
       entry.textAccumulator = carried + delta
-      entry.blocks.push({ type: 'text', content: entry.textAccumulator, ...(msgId ? { msgId } : {}) })
+      entry.blocks.push(born({ type: 'text', content: entry.textAccumulator, ...(msgId ? { msgId } : {}) }))
     }
   }
 
@@ -448,7 +468,7 @@ class SessionStreamBuffer {
         }
         if ((b.type === 'text' || b.type === 'tool_call') && b.parentToolUseId === parentToolUseId) break
       }
-      entry.blocks.push({ type: 'thinking', content: delta, ...(msgId ? { msgId } : {}), parentToolUseId })
+      entry.blocks.push(born({ type: 'thinking', content: delta, ...(msgId ? { msgId } : {}), parentToolUseId }))
       return
     }
 
@@ -464,7 +484,7 @@ class SessionStreamBuffer {
       if (msgId && !anchor.msgId) anchor.msgId = msgId
     } else {
       entry.thinkingAccumulator = delta
-      entry.blocks.push({ type: 'thinking', content: delta, ...(msgId ? { msgId } : {}) })
+      entry.blocks.push(born({ type: 'thinking', content: delta, ...(msgId ? { msgId } : {}) }))
     }
   }
 
@@ -690,6 +710,7 @@ class SessionStreamBuffer {
       isStreaming: isStr,
       completedLen,
       seq: entry.seq,
+      births: entry.blocks.map((b) => births.get(b) ?? null),
     }
   }
 
@@ -791,5 +812,7 @@ export function budgetSnapshotBlocks(
     ...snapshot,
     blocks: kept,
     completedLen: Math.max(0, snapshot.completedLen - dropped),
+    // In step with the blocks kept.
+    ...(snapshot.births ? { births: snapshot.births.slice(start) } : {}),
   }
 }

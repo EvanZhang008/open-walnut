@@ -10,11 +10,14 @@
  *
  * `sameBoundary`: the turn boundary (completedLen) did not move with them. A kept array draws
  * nothing, and the boundary is read at render time, so a moved one takes a new array.
+ *
+ * Taken blocks keep the birth of the block the chat held (stream-reducer.ts carryBornAt): a server
+ * snapshot's copies have none.
  */
-import type { StreamingBlock } from '@/stream/stream-reducer';
+import { carryBornAt, type StreamingBlock } from '@/stream/stream-reducer';
 import { sameJson } from '@/utils/same-json';
 
 export function restoredBlocks(prev: StreamingBlock[], cached: readonly StreamingBlock[], sameBoundary = true): StreamingBlock[] {
   if (sameBoundary && prev.length === cached.length && prev.every((b, i) => b === cached[i] || sameJson(b, cached[i]))) return prev;
-  return [...cached];
+  return carryBornAt(prev, cached);
 }

@@ -12,10 +12,15 @@
 // stop discarding events for non-current sessions and accumulate them here.
 
 import { wsClient } from '@/api/ws';
+import { serverClockNow } from '@/utils/server-clock';
 import { toolResultFailed } from '@/api/chat';
 import {
   applyMainTextDelta,
   appendMainThinking,
+  bornAtOf,
+  carryBornAt,
+  noteBornAt,
+  takeSnapshotBirths,
   appendLaneText,
   appendLaneThinking,
   appendToolCall,
@@ -168,6 +173,8 @@ interface PendingDelta {
   kind: 'text' | 'thinking';
   msgId: string | undefined;
   text: string;
+  /** When the run's first delta came (serverClockNow): the birth of a block the fold opens. */
+  at: number;
 }
 
 /** Server snapshot returned by the `session:stream-subscribe` RPC — the single
@@ -181,6 +188,9 @@ export interface StreamSnapshot {
    *  the next turn's markStreaming and its first delta carries the PREVIOUS
    *  turn's blocks with isStreaming=true — deriving mislabels them "live". */
   completedLen?: number;
+  /** Each block's birth on the server's clock, by index (null: none). See the server's
+   *  StreamSnapshot.births; taken by stream-reducer.ts takeSnapshotBirths. */
+  births?: Array<number | null>;
   /** Monotonic server-side mutation counter for this session's buffer
    *  (0 = no buffer). Seq-based adoption compares this against the
    *  last-applied seq instead of guessing freshness from block lengths. */
@@ -231,7 +241,8 @@ export function initStreamState(
   const boundary = completedLen ?? (isStreaming ? 0 : blocks.length);
   const lastText = lastMainLaneText(blocks, boundary);
   streamStates.set(sid, {
-    blocks: blocks.map((b) => ({ ...b })),
+    // Each copy keeps its block's birth; one with none takes the one this cache noted (carryBornAt).
+    blocks: carryBornAt(streamStates.get(sid)?.blocks, blocks.map((b) => noteBornAt({ ...b }, bornAtOf(b)))),
     textBuffer: lastText ? lastText.content : '',
     isStreaming,
     // Prefer the server-authoritative boundary (snapshot.completedLen): a
@@ -310,6 +321,7 @@ function settle(state: StreamState): void {
   const p = state.pending;
   if (!p) return;
   state.pending = undefined;
+  const opened = state.blocks.length;
   if (p.kind === 'text') {
     const next = applyMainTextDelta(state.blocks, state.textBuffer, p.text, p.msgId, state.completedLen);
     state.blocks = next.blocks;
@@ -317,6 +329,8 @@ function settle(state: StreamState): void {
   } else {
     state.blocks = appendMainThinking(state.blocks, p.text, p.msgId, state.completedLen);
   }
+  // A block the fold opened was born at the run's first delta, not at the fold.
+  if (state.blocks.length > opened) noteBornAt(state.blocks[state.blocks.length - 1], p.at);
 }
 
 /** The session's state with every earlier delta folded in: what every handler
@@ -343,7 +357,7 @@ function bufferMainDelta(state: StreamState, kind: PendingDelta['kind'], delta: 
     return;
   }
   settle(state);
-  state.pending = { kind, msgId, text: delta };
+  state.pending = { kind, msgId, text: delta, at: serverClockNow() };
 }
 
 /** Tracks in-flight background fetches to avoid duplicate HTTP requests. */
@@ -723,7 +737,9 @@ function registerGlobalListeners(): void {
         .sendRpc('session:stream-subscribe', { sessionId: sid })
         .then((snapshot: unknown) => {
           const snap = snapshot as StreamSnapshot | null;
-          if (snap) initStreamState(sid, snap.blocks, snap.isStreaming, snap.completedLen);
+          if (!snap) return;
+          takeSnapshotBirths(snap.blocks, snap.births);
+          initStreamState(sid, snap.blocks, snap.isStreaming, snap.completedLen);
         })
         .catch(() => {});
     }

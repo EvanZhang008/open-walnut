@@ -52,8 +52,8 @@ describe('buildDeltaEvidence', () => {
       asstText('hello'), // duplicate → count 2
     ]);
     expect(ev.toolUseIds.has('toolu_1')).toBe(true);
-    expect(ev.texts.get('hello')).toBe(2);
-    expect(ev.texts.get('pondering')).toBe(1);
+    expect(ev.texts.get('hello')).toHaveLength(2);
+    expect(ev.texts.get('pondering')).toBe('');
   });
 });
 
@@ -415,7 +415,7 @@ describe('buildDeltaEvidence — childMessages recursion', () => {
     const ev = buildDeltaEvidence(delta);
     expect(ev.toolUseIds.has('toolu_parent')).toBe(true);
     expect(ev.toolUseIds.has('toolu_child')).toBe(true);
-    expect(ev.texts.get('subagent narration')).toBe(1);
+    expect(ev.texts.has('subagent narration')).toBe(true);
     expect(ev.textMsgIds.has('msg_sub')).toBe(true);
   });
 

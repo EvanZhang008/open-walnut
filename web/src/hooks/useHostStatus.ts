@@ -17,6 +17,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
+import { serverClockNow, setServerClockSkew } from '@/utils/server-clock';
 import { checkHostReadiness, fetchHostStatus, type HostStatus } from '@/api/hosts';
 import { blockingReadinessProblem } from '@open-walnut/host-problem';
 import { wsClient } from '@/api/ws';
@@ -58,8 +59,6 @@ function buriedBy(next: HostStatus): boolean {
   if (typeof next.at === 'number' && next.at > t.at) { tombstones.delete(next.host); return false; }
   return true;
 }
-/** Server clock minus this browser's clock, from the latest frame (serverNow ?? at). */
-let skewMs = 0;
 
 /**
  * Fields a server frame measures at its own clock: the clock itself, the elapsed time of the
@@ -119,12 +118,13 @@ function keptAsSame(prev: HostStatus | undefined, next: HostStatus): boolean {
  * against Date.now(), so a laptop whose clock drifts does not show 'SSH · 8h'.
  */
 export function serverNow(): number {
-  return Date.now() + skewMs;
+  return serverClockNow();
 }
 
 function noteClock(next: HostStatus): void {
   const t = typeof next.serverNow === 'number' ? next.serverNow : next.at;
-  if (typeof t === 'number' && Number.isFinite(t)) skewMs = t - Date.now();
+  // Server clock minus this browser's clock, from the latest frame (serverNow ?? at).
+  if (typeof t === 'number' && Number.isFinite(t)) setServerClockSkew(t - Date.now());
 }
 
 /**
@@ -584,7 +584,7 @@ export function __resetHostStatusForTests(): void {
   unsupported = false;
   hydration = 'never';
   pushSeen = false;
-  skewMs = 0;
+  setServerClockSkew(0);
   touchedDuringHydrate.clear();
   removedDuringHydrate.clear();
   tombstones.clear();
