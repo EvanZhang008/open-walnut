@@ -12,7 +12,6 @@ import { stripQuestionTag } from '@/utils/question-tag';
 import { isMidTurn, rowOwnerOf } from '@/utils/tagged-reply-split';
 import { isStrictAskRow } from '@/utils/ask-answer';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
-import { experimentalOn } from '@/hooks/useExperimental';
 import { sessionDraftKey } from '@/utils/composer-insert';
 import {
   displayTitleOf, metaOf, openBelow, viewStatusOf,
@@ -488,9 +487,8 @@ export function deriveThreadStats(
         out.turnEnds.delete(head);
         out.openMidTurn.delete(head);
       }
-      // The takeaway reads its last paragraph: never the no-action line, nor (threads_list_hidden, as
-      // the page holds it now) the agent's own thread list.
-      out.lastAnswer.set(key, stripTurnMarker(text, false, experimentalOn('threads_list_hidden')));
+      // The takeaway reads its last paragraph: never the no-action line.
+      out.lastAnswer.set(key, stripTurnMarker(text));
       const at = r.timestamp ? Date.parse(r.timestamp) : NaN;
       if (Number.isFinite(at)) out.answeredAt.set(key, at);
     } else if (head && !out.answered.has(head) && !out.turnEnds.has(head)) {

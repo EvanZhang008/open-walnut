@@ -17,18 +17,8 @@
  * follows with no tool between) is dropped, and a late word of it stays out. With no script (the `reply_language_gate` experiment off, or a setting that names no script
  * the check reads), nothing is held. Pure: one per stream, fed in the stream's order; shared by the
  * server and the web.
- *
- * Experiment threads_list_hidden (core/sessions/thread-list-stop.ts) holds through the same hold: a
- * reply whose thread list the hide changes (listChanges, judged on the text so far when a list line
- * ends: a list line out, or a list he asked for kept without ids) is held like a reply in another language, dropped when the Stop check sends it back, and at the turn's end
- * let go with its list lines hidden (listHiddenRest). A view passes the switch as it reads it
- * (the LiveReplyHold constructor); without it, or with it off, nothing here changes.
  */
 import { countReplyWords, replyMissesScript, STOP_MIN_WORDS } from '../core/sessions/reply-language-count.js'
-import { headingSoFar, splitInternalLines } from './internal-lines.js'
-import { threadListSendBack } from './thread-list-hide.js'
-import { isThreadListLine } from './thread-list-lines.js'
-import { CLOSING_TAG, isWrapperOpen, LIST_ID_SO_FAR, MADE_UP_WRAPPER_LINE, TAG_START_SO_FAR, THREAD_HEADING, TITLE_ITEM_SO_FAR } from './thread-line-patterns.js'
 import type { Script } from './reply-language.js'
 
 export type LiveVerdict = 'wait' | 'show' | 'hold'
@@ -46,12 +36,8 @@ const MIXED_MIN_WORDS = 40
 const MIXED_SHARE = 0.3
 const SURE_WORDS = 80
 
-/**
- * How the words of a reply so far read for `script`: not judged yet, in his language, or not.
- * `listHidden` (threads_list_hidden on): a reply that holds an agent's own thread list is held too.
- */
-export function liveReplyVerdict(text: string, script: Script | null | undefined, listHidden = false): LiveVerdict {
-  if (listHidden && listChanges(text)) return 'hold'
+/** How the words of a reply so far read for `script`: not judged yet, in his language, or not. */
+export function liveReplyVerdict(text: string, script: Script | null | undefined): LiveVerdict {
   if (!script) return 'show'
   const c = countReplyWords(text)
   const words = c.han + c.latin
@@ -160,92 +146,16 @@ function stepRowIndices(rows: ReadonlyArray<{ role: string; text: string; kind?:
 export function judgeAgainAt(judgedLen: number): number {
   return judgedLen + Math.max(48, Math.floor(judgedLen / 10))
 }
-/**
- * With threads_list_hidden on, whether the hide changes the reply so far: a list line taken out, or a
- * list that is the whole answer kept without its ids (review 2026-12-14: that one streamed its raw ids
- * live). Either way the live views hold it, and let it go as the hide reads it (listHiddenRest).
- */
-function listChanges(text: string): boolean {
-  return text.includes('th-') && splitInternalLines(text, true).text !== splitInternalLines(text, false).text
-}
 
 /** Sent-back message ids remembered per stream: a turn holds a reply at most twice. */
 const MAX_SENT_BACK = 32
 
-/**
- * `list`: held for its thread list (threads_list_hidden); `langHold`: held for its language too, as
- * last judged; `line`: the line the reply ends in, not ended yet.
- */
-interface Current { id: string | undefined; text: string; pending: string; judgedLen: number; verdict: LiveVerdict; list?: true; langHold?: boolean; line?: string }
-
-/**
- * With threads_list_hidden on, whether a list line that just ended makes the live views hold the reply:
- * the hide changes it, now or once more words follow (a trailing block today's rule hides while it is
- * the reply's end shows again then, and the words went out raw: review r3). A list line in code never.
- */
-const listLineHolds = (text: string) => listChanges(text) || listChanges(`${text}\n\nMore words.`)
-
-/** A line that is so far a tag of Walnut's: it may be a wrapper the hide drops with the list in it. */
-const WALNUT_TAG_SO_FAR = /^\s{0,3}<(?:w(?:a(?:l(?:n(?:u(?:t(?:-[^\n]*)?)?)?)?)?)?)?$/iu
-
-/** The line `text` ends in, not ended yet: kept as it grows, so no increment reads the whole reply. */
-const lastLineOf = (text: string) => text.slice(text.lastIndexOf('\n') + 1)
-
-/**
- * How many characters at the end of `text` wait for the line they end in: a line not ended yet that may
- * still turn out to be a thread list line (it names a thread, ends in the start of an id, is only a
- * list mark, a number, `Thread `, a short list item, a thread heading, a tag of Walnut's so far, or a
- * made-up wrapper or any tag's start so far: what showed of it could not be taken back), with a thread
- * heading or a wrapper tag right above it (Walnut's, or one a session made up: review listkept r1, the
- * phone printed `<garden-status>`), which the hide drops with the list.
- */
-function openListLine(text: string, line = lastLineOf(text)): number {
-  if (!(line.includes('th-') || /th?$/.test(line) || LIST_ID_SO_FAR.test(line) || TITLE_ITEM_SO_FAR.test(line) || headingSoFar(line) || THREAD_HEADING.test(line)
-    || WALNUT_TAG_SO_FAR.test(line) || TAG_START_SO_FAR.test(line) || MADE_UP_WRAPPER_LINE.test(line))) return 0
-  const at = text.length - line.length
-  let from = at
-  for (let end = at - 1; end > 0;) {
-    const start = text.lastIndexOf('\n', end - 1) + 1
-    const above = text.slice(start, end).replace(/\r$/u, '')
-    if (above.trim()) {
-      if (!THREAD_HEADING.test(above) && !isWrapperOpen(above) && !(MADE_UP_WRAPPER_LINE.test(above) && !CLOSING_TAG.test(above))) break
-      from = start
-    }
-    end = start - 1
-  }
-  return text.length - from
-}
-
-/**
- * The held words `pending` at the end of `full` as the reply lets them go with the thread list hidden:
- * the rest of the hidden reply after what already showed, or, when what showed is not its start, the
- * held words without their list lines.
- */
-export function listHiddenRest(full: string, pending: string): string {
-  const shown = full.slice(0, full.length - pending.length)
-  const view = splitInternalLines(full, true).text
-  // The blank lines after what showed may be folded in the hidden reply: they went out already.
-  const base = shown.trimEnd()
-  if (view.startsWith(base)) {
-    const rest = view.slice(base.length)
-    const gap = shown.slice(base.length)
-    return rest.startsWith(gap) ? rest.slice(gap.length) : rest.trimStart()
-  }
-  // Each held line is judged whole: the first one with the part of it that showed (review r3: `1` showed,
-  // then `. th-...` was let go as no list line).
-  const tail = shown.slice(shown.lastIndexOf('\n') + 1)
-  const [first = '', ...more] = pending.split('\n')
-  const rest = more.filter((l) => !isThreadListLine(l))
-  if (!isThreadListLine(tail + first)) return [first, ...rest].join('\n')
-  return rest.length ? (tail.trim() ? '\n' : '') + rest.join('\n') : ''
-}
+/** The reply judged now: its words, those held, and its last verdict. */
+interface Current { id: string | undefined; text: string; pending: string; judgedLen: number; verdict: LiveVerdict }
 
 export class LiveReplyHold {
   private cur: Current | null = null
   private readonly sent: string[] = []
-
-  /** `listHidden`: experiment threads_list_hidden as the view reads it now (absent: off, as before). */
-  constructor(private readonly listHidden: () => boolean = () => false) {}
 
   /** Whether `id` is a reply the check sent back. */
   isSentBack(id: string | undefined): boolean {
@@ -263,19 +173,12 @@ export class LiveReplyHold {
     const c = this.cur
     if (!c || c.id === id) return ''
     if (c.verdict === 'hold' && c.pending) {
-      // A list he asked for (kept without ids, which the Stop check never sends back), held only for its
-      // ids: let go as the hide reads it, as the history shows it.
-      if (c.list && !c.langHold && !threadListSendBack(c.text)) {
-        this.cur = null
-        return listHiddenRest(c.text, c.pending)
-      }
       if (c.id) this.remember(c.id)
       this.cur = null
       return ''
     }
     this.cur = null
-    // A last line that waited to show whether it is a list line, never judged: judged here.
-    return c.pending && this.listHidden() && listChanges(c.text) ? listHiddenRest(c.text, c.pending) : c.pending
+    return c.pending
   }
 
   /**
@@ -289,29 +192,13 @@ export class LiveReplyHold {
     const c = this.cur
     c.text += delta
     c.pending += delta
-    const list = this.listHidden()
-    // With the list hidden, the lines this increment ended are judged: the whole reply's hide runs only
-    // when one is a list line (review r3: run on every line once a thread was named, a 108 KB reply cost
-    // seconds of the event loop).
-    let listed = false
-    const nl = delta.lastIndexOf('\n')
-    const open = c.line ?? ''
-    c.line = nl >= 0 ? delta.slice(nl + 1) : open + delta
-    if (list && !c.list && nl >= 0) {
-      const ended = `${open}${delta.slice(0, nl)}`.split('\n').map((l) => l.replace(/\r$/u, ''))
-      listed = ended.some((l) => isThreadListLine(l)) && listLineHolds(c.text)
-    }
-    if (listed || c.verdict === 'wait' || c.text.length >= judgeAgainAt(c.judgedLen)) {
-      const lang = liveReplyVerdict(c.text, script)
-      if (listed) c.list = true
-      if (c.list) c.langHold = lang === 'hold'
-      c.verdict = c.list ? 'hold' : lang
+    if (c.verdict === 'wait' || c.text.length >= judgeAgainAt(c.judgedLen)) {
+      c.verdict = liveReplyVerdict(c.text, script)
       c.judgedLen = c.text.length
     }
     if (c.verdict !== 'show') return out
-    const keep = list ? Math.min(openListLine(c.text, c.line), c.pending.length) : 0
-    out += c.pending.slice(0, c.pending.length - keep)
-    c.pending = c.pending.slice(c.pending.length - keep)
+    out += c.pending
+    c.pending = ''
     return out
   }
 
@@ -327,19 +214,13 @@ export class LiveReplyHold {
       const whole = !c.pending || text.endsWith(c.pending)
       // Words this stream missed (no phone listened while they came) are the reply's too: a reply
       // sent back later names all of it (shownOfSentBack).
-      if (whole && text.length > c.text.length) { c.text = text; c.line = lastLineOf(text) }
+      if (whole && text.length > c.text.length) c.text = text
       return whole ? text.slice(0, text.length - c.pending.length) : ''
     }
-    const list = this.listHidden()
-    const verdict = liveReplyVerdict(text, script, list)
+    const verdict = liveReplyVerdict(text, script)
     if (c?.pending) return verdict === 'show' ? text : ''
-    // With the list hidden, a last line not ended yet that may be a list line waits for its end.
-    const keep = verdict === 'show' && list ? openListLine(text) : 0
-    const shown = verdict === 'show' ? text.slice(0, text.length - keep) : ''
-    this.cur = {
-      id, text, pending: text.slice(shown.length), judgedLen: text.length, verdict, line: lastLineOf(text),
-      ...(verdict === 'hold' && list && listChanges(text) ? { list: true as const, langHold: liveReplyVerdict(text, script) === 'hold' } : {}),
-    }
+    const shown = verdict === 'show' ? text : ''
+    this.cur = { id, text, pending: text.slice(shown.length), judgedLen: text.length, verdict }
     return shown
   }
 
@@ -370,13 +251,11 @@ export class LiveReplyHold {
     return t
   }
 
-  /** The turn ended without a send-back: the held words, to show now (a held thread list without its list lines). */
+  /** The turn ended without a send-back: the held words, to show now. */
   flush(): string {
     const c = this.cur
     if (!c) return ''
-    // A list line still waiting for its end was never judged: judged here.
-    const hide = !!c.pending && (c.list === true || (this.listHidden() && listChanges(c.text)))
-    const out = hide ? listHiddenRest(c.text, c.pending) : c.pending
+    const out = c.pending
     c.pending = ''
     return out
   }

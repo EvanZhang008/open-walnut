@@ -32,7 +32,7 @@ import { cliAnswers, cliTakes, filedUnder, flow, questionAfter, resultEnds, setT
 
 const SID = '5e55104a-0000-4000-8000-0000000ea230'
 // QA's production set of the day: every experiment on, with the few it turned off.
-const FLAGS = { every_experiment: true, threads_auto_merge: false, inbox_needs_threads: false, router_chat_sources: false, threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true, threads_merge_lossless: true, threads_followup_joins: true, threads_holding_ack: true }
+const FLAGS = { every_experiment: true, threads_auto_merge: false, inbox_needs_threads: false, router_chat_sources: false, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true, threads_merge_lossless: true, threads_followup_joins: true, threads_holding_ack: true }
 const PROJECT = 'Bean patch'
 
 let lead = ''

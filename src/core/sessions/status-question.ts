@@ -349,14 +349,13 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     // The asks its tree already holds, so it does not ask the user the same again (same-ask.ts).
     const { sameAskQuestionFor } = await import('../same-ask-tree.js');
     const sameAsk = await sameAskQuestionFor(taskId);
-    // Its open threads, each asked where it stands (status-thread-question.ts); with threads_reminder
-    // on, the ones that need a line now and all of them every few questions (status-thread-remind.ts).
+    // Its open threads, each asked where it stands (status-thread-question.ts).
     const { threadQuestionFor } = await import('./status-thread-question.js');
     const { readThreadLines } = await import('./status-threads.js');
     // The turn it asks about began then (org/reply-card-op.ts answerBound): read once, for the question and its answer.
     const askedMidTurn = why === 'watch' && sessionRunner.isTurnRunning(sessionId);
     const bound = (await import('../org/reply-card-op.js')).answerBound(sessionId, rec, turnEndedMs, askedMidTurn);
-    const threads = await threadQuestionFor(task, lang ? uiLanguageName(lang) : undefined, { sessionId, bound, ...(rec?.lastCompactAt ? { compactedAt: rec.lastCompactAt } : {}) });
+    const threads = await threadQuestionFor(task, lang ? uiLanguageName(lang) : undefined, { sessionId, bound });
     // What it handed the nodes above it to put before the user: its ask may be one (handed-asks.ts).
     const { handedAsksOf, handedAskQuestion } = await import('../handed-asks.js');
     const handed = handedAskQuestion(await handedAsksOf(taskId));

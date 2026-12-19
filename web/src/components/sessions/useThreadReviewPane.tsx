@@ -10,7 +10,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { useReviewSidebar } from '@/hooks/useReviewSidebar';
-import { useExperimental } from '@/hooks/useExperimental';
 import type { ImageAttachment } from '@/api/chat';
 import type { SessionHistoryMessage } from '@/types/session';
 import type { ThreadMark } from '@/utils/thread-mark-hit';
@@ -79,8 +78,7 @@ export function useThreadReviewPane(a: ThreadReviewPaneArgs): ThreadReviewPane {
   const base = useMemo(() => (turns ? buildReviewEntries({
     keys, tree: a.tree, metaIndex: a.metaIndex, numbers: a.numbers, turns, markStates: a.markStates,
   }) : []), [turns, keys, a.tree, a.metaIndex, a.numbers, a.markStates]);
-  const listHidden = useExperimental('threads_list_hidden');
-  const entries = useMemo(() => withLiveAnswers(withSentQuestions(base, a.sentText), a.liveText, listHidden), [base, a.sentText, a.liveText, listHidden]);
+  const entries = useMemo(() => withLiveAnswers(withSentQuestions(base, a.sentText), a.liveText), [base, a.sentText, a.liveText]);
 
   const { markViewed, openCard, quoteInChat, sessionId } = a;
   const select = useCallback((key: string, via: string) => {

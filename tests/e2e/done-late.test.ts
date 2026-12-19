@@ -35,7 +35,7 @@ const model = { calls: 0 }
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden plan helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_done_has_result: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_done_has_result: true })
   // The Stop check waits 300 ms for the read; the read may take 30 s; the model answers once the test lets it.
   setDoneReadTimes({ capMs: 30_000, stopWaitMs: 300 })
   setDoneJudgeOverride(async (input) => {

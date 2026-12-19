@@ -13,7 +13,7 @@ import { followHoldingAck, forgetHoldingAck, holdingAckMoment, holdingAckNow, ho
 import { forgetReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { holdingAckRead } from '../../../src/core/org/thread-view.js'
 
-const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_tag: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true }
+const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_tag: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true }
 const MOMENT = '2026-12-08T05:10:00.250Z'
 
 afterEach(() => { vi.useRealTimers(); forgetHoldingAck(); forgetReplyIsCard(); setExperimentConfigReader(undefined as never) })

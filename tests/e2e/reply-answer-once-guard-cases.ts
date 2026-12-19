@@ -35,7 +35,7 @@ import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cliTakes, filedUnder, flow, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
-const FLAGS = { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true }
+const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true }
 
 /** The kinds of line a reply may carry: each state, the said state, the opening line, and each attribute that makes a line another kind. */
 export const KIND_ATTRIBUTES = ['merge', 'under', 'apart'] as const

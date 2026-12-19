@@ -39,8 +39,8 @@ function webFiles(dir = path.join(ROOT, 'web/src'), out: string[] = []): string[
 const LIVE: Record<string, { drawnIn: string; strip: RegExp } | { why: string }> = {
   'web/src/hooks/useSessionStream.ts': { drawnIn: 'web/src/components/sessions/StreamingBlockView.tsx', strip: /stripTurnMarker\(.*, true\)/ },
   'web/src/stream/stream-reducer.ts': { drawnIn: 'web/src/components/sessions/StreamingBlockView.tsx', strip: /stripTurnMarker\(.*, true\)/ },
-  'web/src/components/quickbar/useQuickReceipts.ts': { drawnIn: 'web/src/components/quickbar/QuickBarReceipts.tsx', strip: /stripTurnMarker\(r\.reply, r\.state === 'thinking', listHidden\)/ },
-  'web/src/components/quickbar/QuickBarAsk.tsx': { drawnIn: 'web/src/components/quickbar/QuickBarAsk.tsx', strip: /stripTurnMarker\(t\.answer, !t\.done, listHidden\)/ },
+  'web/src/components/quickbar/useQuickReceipts.ts': { drawnIn: 'web/src/components/quickbar/QuickBarReceipts.tsx', strip: /stripTurnMarker\(r\.reply, r\.state === 'thinking'\)/ },
+  'web/src/components/quickbar/QuickBarAsk.tsx': { drawnIn: 'web/src/components/quickbar/QuickBarAsk.tsx', strip: /stripTurnMarker\(t\.answer, !t\.done\)/ },
   'web/src/cache/session-cache.ts': { drawnIn: 'web/src/components/sessions/StreamingBlockView.tsx', strip: /stripTurnMarker\(.*, true\)/ },
   'web/src/voice/stream-reader.ts': { why: 'voice mode: whole sentences only, spoken, never drawn; the server cleans each into plain speech (POST /api/v1/voice/spoken)' },
   'web/src/hooks/useChat.ts': { why: 'the notes and plugin chats: a model call of Walnut\'s own, never a session, so no line of Walnut\'s is ever in it' },
@@ -48,7 +48,7 @@ const LIVE: Record<string, { drawnIn: string; strip: RegExp } | { why: string }>
 /** Live surfaces that take streamed words from another keeper (the card stream, the review pane). */
 const DRAWN: Record<string, RegExp> = {
   'src/lib/card-stream.ts': /stripCardTags\(words, true\)/,
-  'web/src/components/sessions/ThreadReviewSidebar.tsx': /answerExcerpt\(stripTurnMarker\(text, true, listHidden\)\)/,
+  'web/src/components/sessions/ThreadReviewSidebar.tsx': /answerExcerpt\(stripTurnMarker\(text, true\)\)/,
 }
 
 describe('live words never show a line of Walnut\'s half written', () => {

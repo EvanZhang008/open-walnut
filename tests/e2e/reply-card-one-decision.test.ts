@@ -44,7 +44,7 @@ import { holdsDecisionId } from '../../src/core/org/ask-id-words.js'
 import { HELD_BY_THREAD } from '../../src/core/org/thread-holds.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000dec1d'
-const SWITCHES = { threads_reminder: true, threads_one_card: true }
+const SWITCHES = { threads_one_card: true }
 let taskId = ''
 
 beforeAll(async () => {

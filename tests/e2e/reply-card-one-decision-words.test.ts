@@ -51,7 +51,7 @@ const line = (thread: string, ask: string, options: string) => `<walnut-card thr
 
 describe('a decision a card asks, asked again in the status answer with no id', () => {
   it('word for word, case and spaces aside: one card, the task asks nothing of its own, nothing told', async () => {
-    await setTag(true, { threads_reminder: true, threads_one_card: true })
+    await setTag(true, { threads_one_card: true })
     await say('Raised bed or straight in the ground for the tomatoes? Put it to me as a decision.')
     const rows = await cliTakes()
     const tomatoes = filedUnder(rows[0])

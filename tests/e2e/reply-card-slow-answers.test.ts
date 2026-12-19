@@ -66,7 +66,7 @@ beforeAll(async () => {
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_tag: true, threads_reminder: true } }) })
+  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_tag: true } }) })
   expect(put.status).toBe(200)
   await vi.waitFor(() => { expect(replyTagNow()).toBe(true) }, { timeout: 5000 })
   taskId = (await addTask({ title: 'Orchard plan helper', project: 'Orchard' })).task.id

@@ -36,7 +36,7 @@ const SETTING = 'the night setting of the heater, 12 or 15 degrees'
 /** What the gap read and the ask read read, in order. */
 const firstReads: string[] = []
 const askReads: string[] = []
-const ON = { threads_kept_by_walnut: true, threads_reminder: true, threads_card_full: true, threads_ask_is_needs: true }
+const ON = { threads_kept_by_walnut: true, threads_card_full: true, threads_ask_is_needs: true }
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bakery card reader', project: 'Bakery' })

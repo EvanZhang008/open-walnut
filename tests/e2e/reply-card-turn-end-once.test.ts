@@ -43,7 +43,7 @@ const QUIET = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden work.'
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden compost helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)
 

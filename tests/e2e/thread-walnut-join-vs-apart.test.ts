@@ -62,7 +62,7 @@ beforeAll(async () => {
   process.env.WALNUT_FOR_NOW_JUDGE_MS = '1500'
   vi.spyOn(log.task, 'info')
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_layers_auto: true, threads_followup_joins: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_layers_auto: true, threads_followup_joins: true })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(true) }, { timeout: 5000 })
   setAuditReadOverride('file', async (input) => {
     model.fileReads += 1

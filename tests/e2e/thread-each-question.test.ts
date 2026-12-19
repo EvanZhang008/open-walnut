@@ -49,7 +49,7 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 async function switches(each: boolean, tag = false): Promise<void> {
-  await setTag(tag, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: each })
+  await setTag(tag, { threads_kept_by_walnut: true, threads_each_question: each })
   await vi.waitFor(() => { expect(eachQuestionNow()).toBe(each) }, { timeout: 5000 })
 }
 

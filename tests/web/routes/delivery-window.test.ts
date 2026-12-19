@@ -109,8 +109,11 @@ describe('a held note says whether its sender was told', () => {
     // Held after the tell: its sender is not told yet.
     await holdQuietNote(sid, { key: 'eeeeeeee-1111-4111-8111-999999999999', label: 'VP' },
       { at: Date.now(), mid: 'qm-fresh', text: 'FYI 2.', from: 'eeeeeeee-1111-4111-8111-999999999999', whole: true, fromTask: 't-vp', task: 't-stopped', by: 'session' })
-    const { holdBelowNotice } = await import('../../../src/core/org/thread-below-notice.js')
-    await holdBelowNotice(sid, { messageId: 'qm-below', at: Date.now(), taskId: 't-child', taskTitle: 'Child', threadId: 'th-1', threadTitle: 'A thread', words: 'It moved.', rule: { afterMs: 3600_000, count: 6 } })
+    // A batched notice Walnut made (a direction notice's part, org/direction-notice.ts).
+    const { DIRECTION_HELD_KEY, renderDirections } = await import('../../../src/core/org/direction-notice.js')
+    const { holdFoldedNotice } = await import('../../../src/core/sessions/held-notices.js')
+    await holdFoldedNotice(sid, DIRECTION_HELD_KEY, { at: Date.now(), mid: `qm-below@${sid}`, task: 't-child', text: 'It moved.', batch: { afterMs: 3600_000, count: 6 } },
+      (parts, dropped) => renderDirections(parts, dropped), { now: Date.now() })
     for (const mid of ['qm-from-session', 'qm-from-script', 'qm-from-walnut', 'qm-fresh', `qm-below@${sid}`]) {
       await recordDelivery({ step: 'held', id: mid, sessionId: sid, taskId: 't-stopped', at: new Date(at).toISOString() })
     }

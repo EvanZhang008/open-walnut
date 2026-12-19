@@ -50,7 +50,7 @@ const SID = '5e55104a-0000-4000-8000-00000000b0a7'
 const placedRows = (): Array<Record<string, unknown>> => vi.mocked(log.task.info).mock.calls.filter(([m]) => m === 'one matter: placed').map(([, d]) => d as Record<string, unknown>)
 
 async function switches(layers: boolean, more: Record<string, boolean> = {}): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_layers: layers, ...more })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_layers: layers, ...more })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(threadsLayersNow()).toBe(layers) }, { timeout: 5000 })
 }
 const threadsOf = async (taskId = flow.taskId) => (await readThreads(taskId)).threads

@@ -4,17 +4,8 @@
  * once it does, once a tool shows it was no final reply, or at the turn's end; a reply the
  * turn-end check sent back never goes out. Non-ASCII test data is written as \u escapes.
  */
-import { describe, expect, it, vi } from 'vitest'
-
-// The whole reply's hide, counted (review r3: run on every line once a thread was named).
-const hideRuns = vi.hoisted(() => ({ n: 0 }))
-vi.mock('../../src/lib/internal-lines.js', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../src/lib/internal-lines.js')>()
-  return { ...real, splitInternalLines: (...a: Parameters<typeof real.splitInternalLines>) => (hideRuns.n++, real.splitInternalLines(...a)) }
-})
-
-import { LiveReplyHold, listHiddenRest, liveReplyVerdict, offLanguageStepIndices, offLanguageStepTexts, stepMissesScript, withoutOffLanguageStepRows } from '../../src/lib/reply-language-live.js'
-import { stripTurnMarker } from '../../src/lib/turn-end-marker.js'
+import { describe, expect, it } from 'vitest'
+import { LiveReplyHold, liveReplyVerdict, offLanguageStepIndices, offLanguageStepTexts, stepMissesScript, withoutOffLanguageStepRows } from '../../src/lib/reply-language-live.js'
 
 // "The fence is up and the deer stay out now." in the user's script.
 const ZH = '\u56f4\u680f\u5df2\u7ecf\u88c5\u597d\u4e86\uff0c\u73b0\u5728\u9e7f\u8fdb\u4e0d\u6765\u4e86\u3002'
@@ -299,171 +290,12 @@ describe('a progress line in another language (words a tool call follows)', () =
   })
 })
 
-const chunked = (h: LiveReplyHold, id: string, text: string, size: number) => {
-  let out = ''
-  for (let i = 0; i < text.length; i += size) out += h.text(id, text.slice(i, i + size), null)
-  return out
-}
-
-describe('threads_list_hidden: a reply holding an agent\'s own thread list (the same hold)', () => {
+describe('an agent\'s own thread list streams out as written', () => {
   const LIST = 'The beds are dug.\n\nth-00000000aa01: needs | wire or wood for the trellis | unknown\nth-00000000aa02: answered | seeds ordered | unknown'
 
-  it('off (the default), nothing changes: the list streams out as written', () => {
+  it('with no script, nothing is held', () => {
     expect(liveReplyVerdict(LIST, null)).toBe('show')
-    expect(liveReplyVerdict(LIST, null, false)).toBe('show')
     const h = new LiveReplyHold()
     expect(stream(h, 'm1', LIST, null) + h.flush()).toBe(LIST)
-    const off = new LiveReplyHold(() => false)
-    expect(stream(off, 'm1', LIST, null) + off.flush()).toBe(LIST)
-  })
-
-  it('on, the list is held: never a raw id out, dropped when the Stop check sends it back', () => {
-    expect(liveReplyVerdict(LIST, null, true)).toBe('hold')
-    const h = new LiveReplyHold(() => true)
-    const out = stream(h, 'm1', LIST, null)
-    expect(out).not.toContain('th-')
-    expect(out).toBe('The beds are dug.\n\n')
-    h.sentBack(['m1'])
-    expect(h.flush()).toBe('')
-    // The rewrite streams out once it holds no list.
-    expect(stream(h, 'm2', 'The beds are dug, and the seeds are ordered.', null) + h.flush()).toBe('The beds are dug, and the seeds are ordered.')
-  })
-
-  it('on, a reply the turn ends on with its list still in it goes out with its list lines hidden', () => {
-    const h = new LiveReplyHold(() => true)
-    const out = stream(h, 'm1', LIST, null) + h.flush()
-    // The blank line after the words that showed went out before the list began.
-    expect(out).toBe('The beds are dug.\n\n')
-    // A list that is the whole answer stays, as words: no id, state word or field separator (lib/thread-list-lines.ts).
-    const whole = new LiveReplyHold(() => true)
-    const said = stream(whole, 'm1', 'th-00000000aa01: needs | trellis | unknown\nth-00000000aa02: working | seeds | unknown', null) + whole.flush()
-    expect(said).toBe('trellis\nseeds')
-  })
-
-  it('on, prose naming a thread is no list: it streams out (its line waits only for its end)', () => {
-    const prose = 'Garden lights (th-00000000aa04): working on the wiring now, half done.\nNext I water them.'
-    const h = new LiveReplyHold(() => true)
-    const out = stream(h, 'm1', prose, null)
-    expect(out.startsWith('Garden lights (th-00000000aa04): working on the wiring now, half done.\n')).toBe(true)
-    expect(out + h.flush()).toBe(prose)
-  })
-
-  it('on, with a language hold too: the list is held after words in his language showed', () => {
-    const h = new LiveReplyHold(() => true)
-    const text = `${ZH2}\n\nth-00000000aa01: needs | wire or wood | unknown\nth-00000000aa02: answered | seeds | unknown`
-    const out = stream(h, 'm1', text, 'han')
-    expect(out).not.toContain('th-')
-    expect((out + h.flush()).trimEnd()).toBe(ZH2)
-  })
-
-  it('on, a view opening part way through a list reply draws none of it', () => {
-    const h = new LiveReplyHold(() => true)
-    expect(h.adopt('m1', LIST, null)).toBe('')
-    expect(h.flush()).toBe('The beds are dug.')
-  })
-
-  it('on, a list that is the whole answer is held live too, and let go without raw ids (review r2)', () => {
-    const whole = '- th-1a2b3c4d: working | login fix | unknown\n- th-5e6f7a8b: needs | pick the database | unknown'
-    expect(liveReplyVerdict(whole, null, true)).toBe('hold')
-    const h = new LiveReplyHold(() => true)
-    const live = chunked(h, 'm1', whole, 3)
-    expect(live).toBe('')
-    expect(h.flush()).toBe('- login fix\n- pick the database')
-    const lead = new LiveReplyHold(() => true)
-    const text = 'Here is where your threads stand.\n\n- th-1a2b3c4d: working | login fix\n- th-5e6f7a8b: needs | pick'
-    const said = chunked(lead, 'm1', text, 3)
-    expect(said).toBe('Here is where your threads stand.\n\n')
-    expect(said + lead.flush()).toBe('Here is where your threads stand.\n\n- login fix\n- pick')
-  })
-
-  it('on, a list he asked for held only for its ids goes out when another message follows (it is never sent back)', () => {
-    const h = new LiveReplyHold(() => true)
-    expect(chunked(h, 'm1', '- th-1a2b3c4d: working | login fix | unknown', 5)).toBe('')
-    expect(h.text('m2', 'And the beds are dug.', null)).toBe('- login fix' + 'And the beds are dug.')
-    expect(h.isSentBack('m1')).toBe(false)
-  })
-
-  it('on, a list mark that came in alone waits with the line: no empty bullet while the list is held', () => {
-    const v = 'The beds are dug.\n\n- th-1a2b3c4d: needs | wire or wood | unknown\n- th-5e6f7a8b: answered | title Seeds | ordered | unknown\n'
-    const h = new LiveReplyHold(() => true)
-    const out = chunked(h, 'm1', v, 7) + h.flush()
-    expect(out).toBe('The beds are dug.\n\n')
   })
 })
-
-describe('threads_list_hidden: the live end lets no raw id out, token by token too (review r3)', () => {
-  const A = 'th-1a2b3c4d', B = 'th-5e6f7a8b'
-  // Pieces as a model streams them: a number apart from its mark, "Thread" apart from the id.
-  const TOKENS: Record<string, string[]> = {
-    numbered: ['The', ' beds', ' are', ' dug', '.', '\n\n', '1', '.', ' th', '-', '1a2b', '3c4d', ':', ' needs', ' |', ' wire', ' or', ' wood', ' |', ' unknown', '\n', '2', '.', ' th', '-', '5e6f', '7a8b', ':', ' working', ' |', ' seeds', ' |', ' unknown'],
-    threadWord: ['Done', '.', '\n\n', '-', ' Thread', ' th', '-', '1a2b', '3c4d', ':', ' needs', ' |', ' pick', ' |', ' unknown'],
-  }
-  const TEXTS: Record<string, string> = {
-    titleFirst: `Done.\n\n- Garden lights (${A}): working | wiring | unknown\n- Seeds (${B}): needs | pick | unknown`,
-    headed: `Done with it.\n\nThreads:\n- ${A}: done | x | unknown\n- ${B}: needs | y | unknown`,
-    nested: `Steps:\n1. Wire the lights\n   - ${A}: working | wiring | unknown\n2. Plant seeds`,
-    wrapped: `The beds are dug.\n\n<walnut-turn-status>\n- ${A} \u00b7 waiting \u00b7 the trellis wood is on order\n- ${B} \u00b7 waiting \u00b7 pick the seed mix\n</walnut-turn-status>`,
-    backtick: `Done.\n\n- \`${A}\`: needs | pick | unknown`,
-  }
-  const runs: Array<[string, string[]]> = Object.entries(TOKENS)
-  for (const [k, v] of Object.entries(TEXTS)) for (const size of [1, 3, 7]) runs.push([`${k} in pieces of ${size}`, v.match(new RegExp(`[\\s\\S]{1,${size}}`, 'gu'))!])
-  for (const [label, pieces] of runs) {
-    it(label, () => {
-      const full = pieces.join('')
-      const h = new LiveReplyHold(() => true)
-      let live = ''
-      for (const p of pieces) {
-        live += h.text('m1', p, null)
-        expect(live, `after ${JSON.stringify(p)}`).not.toMatch(/th-[0-9a-f]|Thread|\(\s*$/u)
-      }
-      live += h.flush()
-      expect(live).not.toMatch(/th-[0-9a-f]/u)
-      // What went out live is what the history shows: no `1`, `- Thread`, `- <title> (`, `Threads:`
-      // or empty wrapper left over, and an item under a list keeps its own indent.
-      expect(live.trimEnd()).toBe(stripTurnMarker(full, false, true))
-    })
-  }
-
-  // Review listkept r1 M1: a wrapper tag a session made up around its list went out live before the list's first line
-  // ended, so the phone, the lane, the quick box and voice read `<garden-status>`.
-  it('a made-up wrapper around the list never goes out live, nor a tag as far as it has come: it waits with the list', () => {
-    const full = `The trellis wood is cut.\n\n<garden-status>\n- ${A}: answered | the wood is cut | known\n- Rain barrel (${B}): waiting | the lid is on order | unknown\n</garden-status>\n\nThat is all for today.`
-    for (const size of [1, 3, 6, 7]) {
-      const h = new LiveReplyHold(() => true)
-      let live = ''
-      for (const p of full.match(new RegExp(`[\\s\\S]{1,${size}}`, 'gu'))!) {
-        live += h.text('m1', p, null)
-        expect(live, `pieces of ${size}, after ${JSON.stringify(p)}`).not.toMatch(/<|th-[0-9a-f]/u)
-      }
-      expect(live).toBe('The trellis wood is cut.\n\n')
-    }
-    // A tag that wraps no list goes out once a line of words follows it.
-    const notes = 'Notes.\n\n<garden-notes>\nThe beds are dug.\nThe hose is mended'
-    expect(chunked(new LiveReplyHold(() => true), 'm1', notes, 4)).toBe(notes)
-  })
-
-  it('the held words are each judged as a whole line, the first with the part of it that showed', () => {
-    const full = `The beds are dug.\n\n1. ${A}: needs | wire or wood | unknown\n2. ${B}: working | seeds | unknown`
-    const shownLen = 'The beds are dug.\n\n1'.length
-    expect(listHiddenRest(full, full.slice(shownLen))).toBe('')
-    const more = `${full}\nAnd the hose is fixed.`
-    expect(listHiddenRest(more, more.slice(shownLen))).toBe('\nAnd the hose is fixed.')
-  })
-
-  it('a long reply naming a thread early runs the whole reply\'s hide only for a list line', () => {
-    const lines = Array.from({ length: 400 }, (_v, i) => `Line ${i}: the beds, the seeds and the watering, nothing more.`)
-    const text = [`Status: ${A} is the trellis thread.`, ...lines].join('\n')
-    const h = new LiveReplyHold(() => true)
-    hideRuns.n = 0
-    expect(chunked(h, 'm1', text, 23) + h.flush()).toBe(text)
-    expect(hideRuns.n).toBe(0)
-    // A list line in it: judged once it ends (two strips: the view on and off), then held.
-    const listed = `${text}\n- ${B}: needs | pick | unknown\n${lines.slice(0, 50).join('\n')}`
-    const g = new LiveReplyHold(() => true)
-    hideRuns.n = 0
-    const out = chunked(g, 'm1', listed, 23)
-    expect(out).not.toContain(B)
-    expect(hideRuns.n).toBeLessThanOrEqual(2)
-  })
-})
-

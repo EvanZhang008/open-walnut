@@ -85,7 +85,7 @@ describe('a card line never replaces the op\'s fuller summary', () => {
   }, 40_000)
 
   it('a later turn\'s answered line with other words goes above the op\'s summary, which stays whole (switch on)', async () => {
-    await setTag(true, { threads_reminder: true, threads_line_words_current: true })
+    await setTag(true, { threads_line_words_current: true })
     await vi.waitFor(() => { expect(lineWordsCurrentNow()).toBe(true) }, { timeout: 5000 })
     await questionAfter(await noticeTurnEnds(NOTICE, `The hook came.\n\n${line(id, SHORT)}`))
     const t = await rack(id)
@@ -120,7 +120,7 @@ describe('a card line never replaces the op\'s fuller summary', () => {
   }, 40_000)
 
   it('after a restart, a line in the turn after the op\'s writes as usual: the bound came from the record', async () => {
-    await setTag(true, { threads_reminder: true, threads_line_words_current: false })
+    await setTag(true, { threads_line_words_current: false })
     await vi.waitFor(() => { expect(lineWordsCurrentNow()).toBe(false) }, { timeout: 5000 })
     await vi.waitFor(async () => { expect((await getSessionByClaudeId(SID))?.turnEnds?.last).toEqual(expect.any(String)) }, { timeout: 5000 })
     restart()

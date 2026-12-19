@@ -272,15 +272,13 @@ enum TimelineTurnShape {
         }
     }
 
-    /// No failed tool, no question to the person, no plan, no error in the turn. A refused Walnut op
-    /// a later call of it on the same target made good is no failed tool (`TimelineMadeGood`).
+    /// No failed tool, no question to the person, no plan, no error in the turn.
     private static func isClean(_ messages: [ChatMessage], _ from: Int, _ to: Int) -> Bool {
         let rows = messages[(from + 1)..<to]
-        let goodOn = TimelineMadeGood.inForce
         for n in rows.indices {
             let m = rows[n]
             if m.kind == .tool, personFacingTools.contains(m.text) { return false }
-            if isFailure(m), !(goodOn && TimelineMadeGood.madeGood(rows, n)) { return false }
+            if isFailure(m) { return false }
         }
         return true
     }

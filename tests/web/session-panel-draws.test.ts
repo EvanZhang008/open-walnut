@@ -620,12 +620,10 @@ const BODY_STORES: Record<string, number> = {
 }
 
 const HISTORY_STORES: Record<string, number> = {
-  '(body)': 17,
+  '(body)': 16,
   'useReleaseOffscreenLayers': 1,
   'useSessionStream': 3,
-  'useStreamReplyRows': 1,
   'useThreadMapLayout>useThreadMapCollapsed': 1,
-  'useThreadReviewPane': 1,
   'useThreadReviewPane>useReviewSidebar>usePageView>useView': 1,
   'useThreadReviewPane>useReviewSidebar>useReviewSidebarCollapsed': 1,
   'useWrittenReplies': 1,

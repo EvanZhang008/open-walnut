@@ -47,7 +47,7 @@ const PROD = ['task_threads', 'threads_sqlite', 'threads_pop_up', 'letters_as_th
   'threads_ack_stays', 'threads_box_input', 'threads_feed_stable', 'threads_holding_ack', 'threads_card_reasons', 'threads_reply_said']
 
 async function switches(joins: boolean): Promise<void> {
-  await setTag(true, { ...Object.fromEntries(PROD.map((k) => [k, true])), threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_followup_joins: joins, threads_branch_keeps_parent: true })
+  await setTag(true, { ...Object.fromEntries(PROD.map((k) => [k, true])), threads_kept_by_walnut: true, threads_each_question: true, threads_followup_joins: joins, threads_branch_keeps_parent: true })
   await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins); expect(branchKeepsParentNow()).toBe(true) }, { timeout: 5000 })
 }
 

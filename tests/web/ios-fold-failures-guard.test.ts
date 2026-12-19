@@ -51,8 +51,7 @@ describe('the iOS fold failure count has one rule', () => {
     const uses = hits(/[^\n]*\bisFailure\b[^\n]*/).map((h) => h.replace(/:\d+: /, ': '))
     expect(uses).toEqual([
       'Timeline/TimelineTurnShape.swift: static func isFailure(_ m: ChatMessage) -> Bool {',
-      // A refusal a later call made good is no failure (TimelineMadeGood): still only the yes/no question.
-      'Timeline/TimelineTurnShape.swift: if isFailure(m), !(goodOn && TimelineMadeGood.madeGood(rows, n)) { return false }',
+      'Timeline/TimelineTurnShape.swift: if isFailure(m) { return false }',
     ])
   })
 

@@ -42,7 +42,6 @@ import { MERGE_UNTITLED_LINE, MERGES_ASKED_MAX, mergeQuestionPart, readMergeLine
 import { answerSteps } from './status-thread-pre.js';
 import { CARD_KEEPS_LINE, cardPart } from './status-thread-card.js';
 import { ASKED_MARK, CARD_ASKS_MARK, askedRule, noteLineAsks, REFUSED_RULE, refusedMark } from './status-thread-asked.js';
-import { inStateOrder, OVERDUE_WORDS, REMIND_LIST_MAX, reminderItem, reminderPart, type ReminderMark } from './status-thread-remind.js';
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
 import type { OwnThreadWrite, OwnWriteRefused, OwnWritesOut } from '../org/threads-store.js';
 import type { TurnBound } from '../org/reply-card-op.js';
@@ -60,7 +59,7 @@ export interface ThreadRef { id: string; title: string; untitled?: boolean; reti
  * One thread as the question lists it (linesAreCards marks `untitled` and `wrote`): `upTo` its
  * newest message then, `hisAt` his newest message in any thread then (a reaction is judged on it).
  */
-export type ListedThread = Pick<OrgThread, 'id' | 'title' | 'state'> & { untitled?: boolean; retitle?: boolean; wrote?: boolean; upTo?: string; hisAt?: string; acked?: boolean; joined?: JoinedMessage; held?: HeldTitle; card?: string; asked?: boolean; cardAsks?: boolean; refused?: string; near?: string[]; besideOnly?: boolean; reminder?: ReminderMark; overdue?: boolean; own?: boolean };
+export type ListedThread = Pick<OrgThread, 'id' | 'title' | 'state'> & { untitled?: boolean; retitle?: boolean; wrote?: boolean; upTo?: string; hisAt?: string; acked?: boolean; joined?: JoinedMessage; held?: HeldTitle; card?: string; asked?: boolean; cardAsks?: boolean; refused?: string; near?: string[]; besideOnly?: boolean; own?: boolean };
 /** The report's fields the thread lines fill (readThreadLines), each written to the threads, never stored with the report. */
 export const THREAD_REPORT_KEYS = ['threads', 'threads_new', 'ask_thread', 'thread_titles', 'threads_seen', 'threads_split', 'joins_checked', 'threads_merge', 'merges_checked'] as const;
 export type ThreadReportKey = typeof THREAD_REPORT_KEYS[number];
@@ -143,15 +142,12 @@ export function linesAreOwn(task: Pick<Task, 'org_role' | 'threads_on'> | null |
  * threads_reply_tag on (org/threads-kept.ts linesAreCards), the line is the thread's summary, an
  * untitled thread is named, and a reaction of his is asked. Pure.
  */
-export function threadQuestionBlock(open: readonly ListedThread[], langName?: string, opts: { org?: boolean; his?: readonly HisWords[]; omitted?: number; spoken?: readonly SpokenThread[] } = {}): { block: string; refs: Map<string, ThreadRef> } {
+export function threadQuestionBlock(open: readonly ListedThread[], langName?: string, opts: { org?: boolean; his?: readonly HisWords[]; spoken?: readonly SpokenThread[] } = {}): { block: string; refs: Map<string, ThreadRef> } {
   const kept = linesAreCards();
   const refs = new Map<string, ThreadRef>();
   const joins: Array<{ ref: string; joined: JoinedMessage }> = [];
   const merges: Array<{ ref: string; held: HeldTitle; likeRef: string }> = [];
-  // A reminder's short items (threads_reminder, status-thread-remind.ts) come after the ones asked a
-  // line, grouped by state, with a cap of their own.
-  const full = open.filter((t) => !t.reminder).slice(0, THREAD_LIST_MAX);
-  const shown = [...full, ...inStateOrder(open.filter((t) => t.reminder)).slice(0, REMIND_LIST_MAX)];
+  const shown = open.slice(0, THREAD_LIST_MAX);
   const refById = new Map(shown.map((t, i) => [t.id, `t${i + 1}`]));
   const listed = shown.map((t, i) => {
     const ref = `t${i + 1}`;
@@ -162,30 +158,27 @@ export function threadQuestionBlock(open: readonly ListedThread[], langName?: st
     // Asked again by its title when its other thread is not listed; not while it waits its turn. His
     // own question (threads_each_question) is asked its title again, never a merge.
     const untitled = t.untitled && !(t.held && likeRef && !t.held.own);
-    const marks = kept ? { ...(untitled ? { untitled: true } : {}), ...(t.retitle && !untitled ? { retitle: true } : {}), ...(t.wrote && !t.reminder ? { wrote: true } : {}) } : {};
+    const marks = kept ? { ...(untitled ? { untitled: true } : {}), ...(t.retitle && !untitled ? { retitle: true } : {}), ...(t.wrote ? { wrote: true } : {}) } : {};
     const joined = t.joined && joins.length < JOINS_ASKED_MAX ? t.joined : undefined;
     if (joined) joins.push({ ref, joined });
     refs.set(ref, { id: t.id, title: t.title, ...marks, ...(t.upTo !== undefined ? { upTo: t.upTo } : {}), ...(t.hisAt !== undefined ? { hisAt: t.hisAt } : {}), ...(joined ? { joined: joined.messageId } : {}), ...(held && !held.own ? { mergeInto: held.like } : {}), ...(t.own ? { own: true } : {}) });
     const title = t.title.replace(/\s+/g, ' ').trim();
-    if (t.reminder) return reminderItem(ref, title, t.reminder);
     // The threads listed beside an untitled one as its possible subject (status-thread-title.ts nearThreads).
     const near = marks.untitled ? (t.near ?? []).map((id) => refById.get(id)).filter((r): r is string => !!r) : [];
-    const said = [t.state, ...(t.state === 'needs' ? [joined ? NEEDS_JOIN_WORDS : NEEDS_NO_LINE] : []), ...(near.length ? [`he wrote in ${near.join(', ')} just before it: merge it into one only if it is that subject`] : []), ...(t.acked ? [ACKED_WORDS] : []), ...(t.overdue ? [OVERDUE_WORDS] : []), ...(marks.untitled ? ['untitled'] : []), ...(marks.retitle ? [RETITLE_WORDS] : []), ...(marks.wrote ? ['he wrote elsewhere since your answer here'] : []), ...(t.refused ? [refusedMark(t.refused)] : t.asked ? [ASKED_MARK] : t.cardAsks ? [CARD_ASKS_MARK] : [])].join(', ');
+    const said = [t.state, ...(t.state === 'needs' ? [joined ? NEEDS_JOIN_WORDS : NEEDS_NO_LINE] : []), ...(near.length ? [`he wrote in ${near.join(', ')} just before it: merge it into one only if it is that subject`] : []), ...(t.acked ? [ACKED_WORDS] : []), ...(marks.untitled ? ['untitled'] : []), ...(marks.retitle ? [RETITLE_WORDS] : []), ...(marks.wrote ? ['he wrote elsewhere since your answer here'] : []), ...(t.refused ? [refusedMark(t.refused)] : t.asked ? [ASKED_MARK] : t.cardAsks ? [CARD_ASKS_MARK] : [])].join(', ');
     return `${ref} "${title.slice(0, cutEnd(title, TITLE_SHOWN_MAX))}" (${said}${t.acked ? '' : cardPart(t.card)})`;
   });
   const words = langName ? ` (titles and progress in ${langName})` : '';
   const split = [splitQuestionPart(joins, words), mergeQuestionPart(merges)].filter(Boolean).map((x) => `\n${x}`).join('');
   const asked = shown.some((t) => (t.asked && !t.refused) || t.cardAsks) ? `\n${askedRule(!!opts.org, oneCardNow())}` : '';
   const refused = shown.some((t) => t.refused) ? `\n${REFUSED_RULE}` : '';
-  const remind = reminderPart(shown.slice(full.length).map((t, i) => ({ state: t.state, text: listed[full.length + i], ...(t.reminder?.acked ? { acked: true } : {}) })), opts.omitted ?? 0);
-  const lines = listed.slice(0, full.length);
-  if (kept) return { block: keptBlock(lines, refs, words, !!opts.org, opts.his ?? [], remind, opts.spoken ?? []) + asked + refused + split, refs };
+  if (kept) return { block: keptBlock(listed, refs, words, !!opts.org, opts.his ?? [], opts.spoken ?? []) + asked + refused + split, refs };
   // threads_explicit_open: a thread is opened by thread_create alone, never by this answer (QA 2026-12-18 N2).
   const newLine = explicitOpenNow() ? '' : `A subject you now follow that no thread covers: FOR_USER_THREAD_NEW: <working | waiting> | <title> | <one line on where it stands> (at most ${THREAD_NEW_MAX}).`;
   const rule = 'What needs the user\'s decision stays on FOR_USER_ASK, never a thread line.';
   // Its ask lives on a thread only with threads_one_card on (org/one-card.ts, thread-report-ask.ts).
   const askLine = oneCardNow() ? ' With a FOR_USER_ASK, the thread it is about: FOR_USER_ASK_THREAD: <ref>.' : '';
-  const head = (lines.length ? `\nThis task's open threads (one per subject the user follows here): ${lines.join('; ')}.` : '') + (remind ? `\n${remind}` : '');
+  const head = listed.length ? `\nThis task's open threads (one per subject the user follows here): ${listed.join('; ')}.` : '';
   const block = head
     ? `${head}\nOne line per thread: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <one line on where it stands>${words}. ${[CARD_KEEPS_LINE, newLine, rule].filter(Boolean).join(' ')}${askLine}`
     : newLine ? `\n${newLine.replace(/\.$/, '')}${words}. ${rule}` : '';
@@ -195,17 +188,16 @@ export function threadQuestionBlock(open: readonly ListedThread[], langName?: st
 const shownTitle = (title: string): string => { const t = title.replace(/\s+/g, ' ').trim(); return t.slice(0, cutEnd(t, TITLE_SHOWN_MAX)); };
 
 /** The block with threads_kept_by_walnut on: the line is what his card says, so it says how to write it. */
-function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadRef>, words: string, org: boolean, his: readonly HisWords[], remind = '', spoken: readonly SpokenThread[] = []): string {
+function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadRef>, words: string, org: boolean, his: readonly HisWords[], spoken: readonly SpokenThread[] = []): string {
   const refs = [...byRef.values()];
   // threads_explicit_open: no new subject is opened from this answer (thread_create alone).
   const newLine = explicitOpenNow() ? '' : `A subject you now follow that none of these threads covers (one subject is one thread: a subject one covers is its line): FOR_USER_THREAD_NEW: <working | waiting> | <title> | <one line on where it stands> (at most ${THREAD_NEW_MAX}).`;
   // A node opens no thread from this question, so it needs no list of what its reply already keeps.
   const said = org ? '' : spokenPart(spoken, shownTitle);
-  if (!listed.length && !remind) return org || !newLine ? '' : `\n${said ? `${said}\n` : ''}${newLine.replace(/\.$/, '')}${words}. What needs the user's decision stays on FOR_USER_ASK, never a thread line.`;
+  if (!listed.length) return org || !newLine ? '' : `\n${said ? `${said}\n` : ''}${newLine.replace(/\.$/, '')}${words}. What needs the user's decision stays on FOR_USER_ASK, never a thread line.`;
   const parts = [
     ...(listed.length ? [`This task's open threads (one per subject the user follows here): ${listed.join('; ')}.`] : []),
     ...(said ? [said] : []),
-    ...(remind ? [remind] : []),
     (replyIsCardNow() ? (explicitOpenNow() ? TLDR_LINE_FORMAT : LATEST_LINE_FORMAT) : `One line per thread, which Walnut writes as its state and the summary on his card: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <where it stands for him, latest first, readable alone by someone who never saw this chat: the result or the question itself (name the task by its title and where it stands, never only that it was given, sent or told), then at most one sentence of background; a proof's path or URL when there is one>`) + `${words}.`
       + withDoneKinds(` working: you are on it now; waiting: a team or something outside has it (both hidden from him); answered: the result he asked for is in (shown to him); done: finished, or nothing left for him. ${CARD_KEEPS_LINE}`, settleNow()),
   ];

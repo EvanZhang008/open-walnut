@@ -99,9 +99,10 @@ final class ServerClientSettings {
     var threadsOn: Bool { experimental[Self.threadsExperimentID] ?? true }
     nonisolated static let threadsExperimentID = "threads"
 
-    /// The experiment threads_list_hidden (`ThreadListLines`): an agent's own thread list leaves every
-    /// reply. Read where a view reads its settings and passed down as an argument (observed: a flip redraws).
-    var listHidden: Bool { isOn(ThreadListLines.experimentID) }
+    /// The thread list hide (`ThreadListLines`), passed down where a view reads its settings. Off: the
+    /// server retired its experiment (`threads_list_hidden`), so an agent's own thread list shows as the
+    /// server shows it, whatever an older choice left in the server's config says.
+    var listHidden: Bool { false }
 
     /// The pure thread rules that read a switch with its recorded moment take it from here
     /// (`OrgHoldingAck.since`), as the server and the web hand theirs in.
@@ -112,8 +113,6 @@ final class ServerClientSettings {
         let readFrom = OrgHoldingAck.readMoment(onAt: experimentalOn)
         if heldReadFrom != readFrom { heldReadFrom = readFrom }
         if drivesRules, OrgHoldingAck.readFrom != readFrom { OrgHoldingAck.readFrom = readFrom }
-        // A refusal made good keeps no reminder turn drawn (web turn-end-marker.ts madeGood).
-        if drivesRules, TimelineMadeGood.inForce != isOn(TimelineMadeGood.experimentID) { TimelineMadeGood.inForce = isOn(TimelineMadeGood.experimentID) }
     }
 
     /// The server takes a Follow up's box (`threadRe`, `threadReAt`: server box-ref.ts THREAD_BOX_CAP).

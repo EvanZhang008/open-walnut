@@ -30,7 +30,7 @@ import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js
 import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0d17'
-const FLAGS = { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true }
+const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true }
 const SUMMER = 'Turn the compost heap every 2 weeks in summer, when it runs warm.'
 
 const thread = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!

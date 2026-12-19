@@ -74,7 +74,7 @@ function ends(sid: string): Array<{ source?: string; result?: string }> {
 
 beforeAll(async () => {
   await startFlow({ sid: '5e55104a-0000-4000-8000-0000000f0500', title: 'Seed bed helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   flow.statusAnswer = QUIET
 }, 40_000)

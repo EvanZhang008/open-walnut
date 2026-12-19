@@ -563,23 +563,6 @@ class SessionStreamBuffer {
   }
 
   /**
-   * The queue rows of every line the buffered turn took (its `user_line` blocks). Undefined when the
-   * turn ended, took no line the CLI named, or took one with no rows named: who started it is then
-   * unknown. For core/sessions/reminder-quiet.ts.
-   */
-  turnLineRowIds(sessionId: string): string[] | undefined {
-    const entry = this.buffers.get(sessionId)
-    if (!entry || entry.turnEnded) return undefined
-    const ids: string[] = []
-    for (const b of entry.blocks) {
-      if (b.type !== 'user_line') continue
-      if (!b.rowIds?.length) return undefined
-      ids.push(...b.rowIds)
-    }
-    return ids.length ? ids : undefined
-  }
-
-  /**
    * What the held turn took and did, read the moment it ends (its blocks stay until the next turn's
    * first data, so a finished turn still answers): the rows of each line it took (undefined for a line
    * that named none), whether a line came before any output (else something else began the turn, or

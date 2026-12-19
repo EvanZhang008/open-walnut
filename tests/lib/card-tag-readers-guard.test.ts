@@ -39,7 +39,7 @@ import path from 'node:path'
 import { CARD_SHOW_READ, cardOpenLine, cardTagLine, hasCardLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
 import { CARD_STREAM_READ, cardStreamParts } from '../../src/lib/card-stream.js'
 import { readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
-import { splitInternalLines, stripInternalLines, threadListView } from '../../src/lib/internal-lines.js'
+import { splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
 import { hiddenLinesOf } from '../../src/lib/reply-parts.js'
 import { NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { hasWordsBeyondControl, withoutWalnutControl } from '../../src/lib/walnut-control-text.js'
@@ -101,7 +101,6 @@ const DROPS: Record<string, (t: string) => string> = {
   'card-tag.ts readCardTags': (t) => readCardTags(t).text,
   'internal-lines.ts stripInternalLines': (t) => stripInternalLines(t),
   'internal-lines.ts splitInternalLines': (t) => splitInternalLines(t).text,
-  'internal-lines.ts threadListView': (t) => threadListView(t, false).text,
   'turn-end-marker.ts stripTurnMarker': (t) => stripTurnMarker(t),
   'turn-end-marker.ts readTurnMarker': (t) => readTurnMarker(t).text,
   'walnut-control-text.ts withoutWalnutControl': (t) => withoutWalnutControl(t),
@@ -156,14 +155,8 @@ const NOT_A_READER: Record<string, string> = {
   'internal-lines.ts isStatusReportLine': 'judges one line',
   'internal-lines.ts threadLineForm': 'judges one line (which form of a thread block it is)',
   'internal-lines.ts hasVersionTag': 'judges one line',
-  'thread-list-hide.ts threadListSendBack': 'answers which send-back, if any (experiment threads_list_hidden), through the strip\'s own view (threadListView)',
   'internal-lines.ts codeLinesOf': 'says which lines are code, shows none',
-  'thread-list-hide.ts listPiecesAsShown': 'the pieces of a reply with their list lines as the whole reply\'s hide reads them, through the strip\'s own view (threadListView)',
   'thread-list-lines.ts isThreadListLine': 'judges one line',
-  'thread-list-lines.ts listLineSoFar': 'judges one line',
-  'thread-list-lines.ts listLineWords': 'one list line as words, a line the hide already judged',
-  'thread-list-lines.ts listLineCut': 'one list line as words and what it loses for them, a line the hide already judged',
-  'thread-list-lines.ts hideListLines': 'the lines of what a reply shows, which the strip (internal-lines.ts reportView) gives it with the card line already off',
   'reply-parts.ts hiddenLinesOf': 'gives the lines a strip took out, for the developer\'s fold: the card line belongs there',
   'reply-parts.ts replyPartsOf': 'cuts a reply where a strip took lines out, for a chat that draws them in place (experiment chat_hidden_parts): the card line is one of those runs',
   'turn-end-marker.ts turnStartsOf': 'reads rows through readTurnMarker',
@@ -179,7 +172,7 @@ const NOT_A_READER: Record<string, string> = {
   'message-about.ts sentToTasks': 'reads a tool call',
   'message-about.ts messageAbout': 'reads rows the history parse already stripped (part 2 covers its caller)',
 }
-const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-merge-line.ts', 'src/lib/card-said-places.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/reply-parts.ts', 'src/lib/thread-list-lines.ts', 'src/lib/thread-list-hide.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
+const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-merge-line.ts', 'src/lib/card-said-places.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/reply-parts.ts', 'src/lib/thread-list-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
 
 describe('1. every reader of the shared text modules drops the card line, or is a raw tasks-line reader', () => {
   it('every exported function of those modules is classified', () => {
@@ -258,14 +251,14 @@ describe('2. every call of a raw tasks-line reader is given text with the card l
     for (const [file, line] of ALREADY_OFF) expect(calls.some((c) => c.file === file && c.line === line), `${file}: ${line}`).toBe(true)
     // The history parse: the row's text is the split's, before any tasks line is read.
     const parse = read('src/core/history-parse.ts')
-    const split = parse.indexOf('const reply = msg.role === \'assistant\' ? splitInternalLines(text, opts?.threadListHidden === true) : null;')
+    const split = parse.indexOf('const reply = msg.role === \'assistant\' ? splitInternalLines(text) : null;')
     expect(split).toBeGreaterThan(0)
     expect(parse.indexOf('text: reply ? reply.text : text,')).toBeGreaterThan(split)
     expect(parse.indexOf('const tag = readAboutTag(row.text);')).toBeGreaterThan(split)
     // The tail of a stream file and an ACP engine's rows: `reply` is the split's answer, read before the tasks line.
     for (const [file, splitLine] of [
-      ['src/core/sessions/reply-as-read.ts', 'const reply = splitInternalLines(written.trim(), listHidden)'],
-      ['src/providers/acp-journal-projector.ts', 'const reply = splitInternalLines(m.text, listHidden)'],
+      ['src/core/sessions/reply-as-read.ts', 'const reply = splitInternalLines(written.trim())'],
+      ['src/providers/acp-journal-projector.ts', 'const reply = splitInternalLines(m.text)'],
     ]) {
       const source = read(file)
       expect(source.indexOf(splitLine), file).toBeGreaterThan(0)
@@ -352,7 +345,7 @@ describe('4. the phone\'s twins drop the card line the same way', () => {
 
   it('every way the phone shows a reply\'s text goes through that strip', () => {
     const marker = read('ios-native/Walnut/Timeline/TimelineTurnShape.swift')
-    // With the switch threads_list_hidden its caller passes (listHidden), as the server's does.
+    // With the phone's thread list switch its caller passes (listHidden, always off now).
     expect(marker).toContain('let text = MessageAboutTag.strip(InternalLines.strip(text, listHidden: listHidden, keptBlockWrappers: .drop))')
     expect(marker).toContain('let text = MessageAboutTag.strip(InternalLines.strip(text, streaming: true, listHidden: listHidden, keptBlockWrappers: .drop), streaming: true)')
   })
@@ -481,9 +474,9 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
     // The read and the strip are one expression, or the strip is the next thing done to the value read.
     expect(lines('src/core/sessions/thread-title.ts').some((l) => l.includes('answer: stripInternalLines(data.result ?? \'\')'))).toBe(true)
     expect(lines('src/core/sessions/thread-takeaway.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(data.result)'))).toBe(true)
-    expect(lines('src/core/push-notification.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(data.result, false, { listHidden: threadListHiddenNow() })'))).toBe(true)
-    expect(lines('src/web/server.ts').some((l) => l.includes('stripInternalLines(rawResult, false, { listHidden: threadListHiddenNow() })'))).toBe(true)
-    expect(lines('src/web/routes/quick-main-follow.ts').some((l) => l.includes('stripInternalLines(text.trim() ? text : result, false, { listHidden: threadListHiddenNow() })'))).toBe(true)
+    expect(lines('src/core/push-notification.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(data.result)'))).toBe(true)
+    expect(lines('src/web/server.ts').some((l) => l.includes('stripInternalLines(rawResult)'))).toBe(true)
+    expect(lines('src/web/routes/quick-main-follow.ts').some((l) => l.includes('stripInternalLines(text.trim() ? text : result)'))).toBe(true)
     expect(lines('src/core/session-hooks/builtins.ts').some((l) => l.includes('noticeText(lastMessage)'))).toBe(true)
     // Its other reads are the card write's own: the words go to the reader of the lines and nowhere else.
     const reads = lines('src/core/session-hooks/builtins.ts').filter((l) => /\bp\.result\b/.test(l))
@@ -537,7 +530,6 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
   const CALLS: Array<[string, string, string, string]> = [
     ['src/lib/internal-lines.ts', 'stripCardTags', 'text', 'the whole reply'],
     ['src/lib/internal-lines.ts', 'stripCardTags', 'stripReportLines', 'the whole reply, its report off'],
-    ['src/lib/internal-lines.ts', 'stripCardTags', 'text', 'the whole reply (threadListView, experiment threads_list_hidden)'],
     ['src/lib/turn-end-marker.ts', 'stripCardTags', 'text', 'the whole reply'],
     ['src/lib/walnut-control-text.ts', 'cardLinesOf', 'lines', 'every line of the text'],
     ['src/lib/card-stream.ts', 'cardSpans', 'lines', 'every line of the turn\'s last message so far'],
@@ -560,8 +552,6 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-only-reply.ts', 'hasCardLine', 'text', 'the whole message (the parser\'s and the stream-convergence sentinel\'s card-only rule)'],
     ['src/core/org/reply-card-unread.ts', 'hasCardLine', 'text', 'each whole message of a turn end that reads no lines, the reply too (a line in any of them is told as not read)'],
     ['src/providers/claude-code-session.ts', 'hasCardLine', 'text', 'a withheld result\'s whole text (is its end said?)'],
-    ['src/core/sessions/reminder-quiet.ts', 'hasCardLine', 'reply', 'the buffered turn\'s whole last reply (a threads reminder\'s turn carries a thread line?)'],
-    ['src/core/sessions/reminder-quiet.ts', 'hasCardLine', 'tail', 'the Stop hook\'s shape, tags whole (the same question)'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of a hidden run drawn in place (hiddenItems): a tag over lines is one item'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'readCardTags', 'tag', 'one whole tag, every line cardSpans gave it'],

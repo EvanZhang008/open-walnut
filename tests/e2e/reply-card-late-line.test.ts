@@ -61,7 +61,7 @@ const LINE = '<walnut-card thread="TH" state="needs" title="Tomato bed" ask="Rai
 
 describe('a decision line later than the status answer\'s read', () => {
   it('lands between the read and the store: the stored answer stops asking it at once, one card is left', async () => {
-    await setTag(true, { threads_reminder: true, threads_one_card: true })
+    await setTag(true, { threads_one_card: true })
     await say('Raised bed or straight in the ground for the tomatoes? Put it to me as a decision.')
     let rows = await cliTakes()
     const tomatoes = filedUnder(rows[0])

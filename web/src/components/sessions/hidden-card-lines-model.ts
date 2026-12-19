@@ -161,8 +161,8 @@ export function hiddenItems(text: string): string[] {
  * close: the shared parser's rule, src/lib/card-lines-out.ts isCardLinesOnly, says so) or a line of
  * a thread block the strip takes out with
  * it (internal-lines.ts threadLineForm: a thread's status line, a list item naming one, the wrapper
- * tag around them, their heading or a rule, and with threads_list_hidden on a line of an agent's own
- * thread list or the id cut off one it keeps), a line indented under one, and every other line that
+ * tag around them, their heading or a rule, or a line of an agent's own thread list), a line indented
+ * under one, and every other line that
  * is one of Walnut's tags (`<walnut-...>`: the tasks line, the turn-end marker). Every other item (the
  * status report, a version tag) is a run of marks, as before. Pure.
  */

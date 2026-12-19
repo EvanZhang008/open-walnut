@@ -55,7 +55,7 @@ export function apartBareWalk(who: Who, sid: string): void {
     setAuditReadOverride('join', async (input) => [...input.matchAll(/^(\d+)\. A:/gm)].map(([, i]) => `${i} UNSURE: not read`).join('\n'))
     await startFlow({ sid, title: 'Allotment helper', project: 'Allotment', task: (base) => makeChat(who, base, 'Allotment') })
     process.env.WALNUT_THREAD_JOIN_SECS = '180'
-    await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: true, threads_apart_own_card: true, threads_reply_is_card: true, reply_turn_threads: true, reply_thread_line: true })
+    await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: true, threads_apart_own_card: true, threads_reply_is_card: true, reply_turn_threads: true, reply_thread_line: true })
     await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(true) }, { timeout: 5000 })
     await say('Why does the north plot cost more to water than the south one?')
     const rows = await cliTakesAndAnswers()

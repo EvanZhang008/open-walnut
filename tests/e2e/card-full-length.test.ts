@@ -44,7 +44,7 @@ const refOf = (prompt: string, title: string): string => {
 const line = (id: string, summary: string) => `<walnut-card thread="${id}" state="answered" title="Garden beds" summary="${summary}"/>`
 
 async function switches(tag: boolean, full: boolean): Promise<void> {
-  await setTag(tag, { threads_kept_by_walnut: true, threads_reminder: true, threads_card_full: full })
+  await setTag(tag, { threads_kept_by_walnut: true, threads_card_full: full })
 }
 
 /** He asks; the turn ends with `reply`; the status question after it is answered with `status`. Returns his thread. */

@@ -30,9 +30,9 @@
 import { ABOUT_TAG_NAME, aboutStart } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
 import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
-  THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, TITLE_ITEM_SO_FAR, WALNUT_TAG_LINE,
+  THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE,
   WALNUT_WRAPPER_LINE, SELF_CLOSING, MADE_UP_WRAPPER_LINE, isWrapperOpen, TAG_START_SO_FAR, wrapperPairs, isClientReadTagLine } from './thread-line-patterns.js';
-import { hideListLines, isThreadListLine, listLineSoFar, type ListView } from './thread-list-lines.js';
+import { isThreadListLine } from './thread-list-lines.js';
 import { hiddenLinesOf } from './reply-parts.js';
 
 /**
@@ -178,23 +178,11 @@ function threadStateOf(line: string): string | null {
 }
 
 /**
- * What the thread list rule cuts off the start of a list line it keeps without its id
- * (thread-list-lines.ts listLineWords: `th-...: ` before the state): a hidden piece of its own, right
- * before the line it was cut from (replySteps). Only the id, with what may stand before and after it.
- */
-const isCutThreadId = (line: string) => {
-  const m = THREAD_ID.exec(line);
-  if (!m || TABLE_OR_QUOTE.test(line) || !ID_FIRST.test(line.slice(0, m.index))) return false;
-  const rest = line.slice(m.index + m[0].length);
-  return (THREAD_AFTER_ID.exec(rest)?.[0].length ?? 0) === rest.length;
-};
-
-/**
- * The forms of a line the strip below takes out of a reply as a thread's line (reportView): a thread's
+ * The forms of a line the strip below takes out of a reply as a thread's line (stripReportLines): a thread's
  * line (its id and state, or a tag of Walnut's naming a thread), a list item naming a thread, a wrapper
  * tag line around them (`<walnut-turn-status>`, a tag a session made up), the heading over them and a
- * rule above it; and, with experiment threads_list_hidden on, a line of an agent's own thread list
- * (thread-list-lines.ts isThreadListLine) and the id it cuts off a list line it keeps. One list, read
+ * rule above it; and a line of an agent's own thread list (thread-list-lines.ts isThreadListLine), which
+ * pairs a wrapper around a kept block. One list, read
  * by the chat that draws hidden lines in place (web hidden-card-lines-model.ts hiddenRuns, experiment
  * chat_hidden_parts), which folds every form into one closed line and never draws one bare
  * (2026-12-14: a run of them read as broken rendering). A card line is card-tag.ts's own
@@ -203,7 +191,6 @@ const isCutThreadId = (line: string) => {
  */
 export const THREAD_LINE_FORMS = {
   list: isThreadListLine,
-  id: isCutThreadId,
   status: isThreadStatusLine,
   item: (line: string) => THREAD_ITEM.test(line),
   wrapper: (line: string) => isWrapper(line) || isMadeUpWrapper(line) || TAG_START_SO_FAR.test(line),
@@ -250,12 +237,10 @@ export const headingSoFar = (line: string): boolean => {
 export const FENCE = /^\s{0,3}(`{3,}|~{3,})([^\n\r\u2028\u2029]*)$/u;
 /** Four spaces (or a tab) in: an indented code block, whose lines are code. */
 export const INDENTED_CODE = /^(?: {4}|\t)/u;
-/** With the list hidden, a last line that may still become a list line ("1", "- Thread", "- Rain barrel"): the hide decides how much of it waits. */
-const listItemSoFar = (line: string) => listLineSoFar(line) || TITLE_ITEM_SO_FAR.test(line);
 /**
  * Which lines are code, by index: a fence line, a line inside a fence (it closes on a fence of its
  * mark, at least as long, with no info string: a nested ``` inside ```` stays code), or an indented
- * line. The one reader of code the strip and a card's pieces share (thread-list-hide.ts). Pure.
+ * line. Pure.
  */
 export function codeLinesOf(lines: readonly string[]): boolean[] {
   let open: string | null = null;
@@ -327,10 +312,7 @@ const evidenceIn = (lines: readonly string[]) => lines.flatMap((l) => [...l.matc
  * answer), and when it is the tail of a longer list. Sentences, not lines: a real answer is often one
  * line of several. `streaming`: a last line that is only the start of a field name, a thread's line,
  * its heading or a tag around them is held back, so it never flashes up while it is being written.
- *
- * Experiment threads_list_hidden: with `listHidden` on, an agent's own list of thread ids and states
- * goes too (thread-list-lines.ts holds the rule); off, or not passed, is the rule above byte for byte.
- * Both switches of the strip are one options object (StripOptions).
+ * The strip's switch is an options object (StripOptions).
  */
 export function stripInternalLines(text: string, streaming = false, opts: StripOptions = {}): string {
   // A thread's card line (card-tag.ts) never shows: taken off first, so it is no line of a thread
@@ -340,8 +322,6 @@ export function stripInternalLines(text: string, streaming = false, opts: StripO
 
 /** How the strip runs (stripInternalLines); nothing passed is today's rule byte for byte. */
 export interface StripOptions {
-  /** The threads_list_hidden switch as the caller read it (thread-list-lines.ts holds the rule). */
-  listHidden?: boolean;
   /**
    * 'drop': when a thread block stays (the keep rules above), the wrapper tag lines around it (a
    * `<walnut-...>` open or close tag on a line of its own, one a session made up) go all the same.
@@ -349,50 +329,15 @@ export interface StripOptions {
    * the sanitizer drops the unknown element and keeps its text, so the block's lines read as one
    * paragraph and the tag is gone anyway (2026-12-14). Without the tag each line is drawn as a line.
    * The text every screen is served (splitInternalLines, stripTurnMarker) drops them; the shared cases
-   * both clients run (tests/fixtures/internal-lines/cases.json) keep the default, 'keep'. With
-   * `listHidden` too, they go before the list rule reads the lines: a list line it keeps (proof, a
-   * list he asked for, the whole reply) holds its pair open, so the tag would stay with it.
+   * both clients run (tests/fixtures/internal-lines/cases.json) keep the default, 'keep'.
    */
   keptBlockWrappers?: 'keep' | 'drop';
-  /**
-   * With `listHidden`: the text is a card's piece whose kept list lines are already their words
-   * (thread-list-lines.ts ListHideOptions keptAsWords). Only the cards mode's piece read passes it.
-   */
-  listKeptAsWords?: boolean;
 }
-
-/** The report, the version tags, a trailing thread block and, with the switch on, the list lines (reportView). */
-const stripReportLines = (text: string, streaming: boolean, opts: StripOptions): string => reportView(text, streaming, opts).text;
-
-/**
- * What the list rule does to a reply with the switch on (thread-list-hide.ts reads it): the text,
- * the list lines it takes out, whether it is only a list, and the list lines it keeps.
- */
-export function threadListView(text: string, streaming: boolean): ReportView {
-  return reportView(stripCardTags(text, streaming), streaming, { listHidden: true });
-}
-
-/** What the hide did to a reply (ListView), with the text he reads. */
-export interface ReportView extends ListView { text: string }
-
 
 /** Everything the comment above describes: the report, the version tags, a trailing thread block. */
-function reportView(text: string, streaming: boolean, opts: StripOptions): ReportView {
-  const hideList = opts.listHidden === true;
+function stripReportLines(text: string, streaming: boolean, opts: StripOptions): string {
   const dropKeptWrappers = opts.keptBlockWrappers === 'drop';
-  const as = (t: string): ReportView => ({ text: t, removed: 0, onlyList: false, kept: [], keptAs: [], bare: false });
-  // With the list hidden, while it streams in, a last line that is a tag as far as it has come (`<`,
-  // `</thread-sta`) is read as not there yet: it never shows, and the lines above it read as they will
-  // once it is whole (listkept 2026-12-15: a list he asked for went for the frame its wrapper's closing
-  // tag took to come in, a trailing block while a tag of Walnut's may be coming, and came back).
-  // A tag typed inside code (`<div` in an html block) is code: it shows as it comes (review listkept r1).
-  if (hideList && streaming) {
-    const cut = text.lastIndexOf('\n');
-    if (TAG_START_SO_FAR.test(text.slice(cut + 1)) && !codeLinesOf(text.split('\n')).at(-1)) return cut < 0 ? as('') : reportView(text.slice(0, cut + 1), streaming, opts);
-  }
-  // With the list hidden, a last line that may still become a list line ("1", "- Thread") waits too.
-  if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('th-') && !(dropKeptWrappers && text.includes('</')) && !(streaming && (streamingTailMayHold(text)
-    || (hideList && listItemSoFar(text.slice(text.lastIndexOf('\n') + 1).replace(/\r$/u, '')))))) return as(text);
+  if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('th-') && !(dropKeptWrappers && text.includes('</')) && !(streaming && streamingTailMayHold(text))) return text;
   const lines = text.split('\n');
   const bare = (l: string) => l.replace(/\r$/u, '');
   // Which lines are code (a fence or an indented block), and the version tags cut off the rest.
@@ -402,9 +347,9 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   const first = out.findIndex((l) => bare(l).trim());
   // Nothing but blank lines once the version tags are cut (a reply that was only a tag): no report to look for,
   // and every scan below walks down to `first`, which would read past the start.
-  if (first < 0) return as('');
+  if (first < 0) return '';
   // A text that opens with the report: the answer to Walnut's own question, left whole.
-  if (isField(first)) return as(out.join('\n') === text ? text : out.join('\n'));
+  if (isField(first)) return out.join('\n') === text ? text : out.join('\n');
   const last = out.length - 1;
   // The lines of a tag of Walnut's that names a thread, to its closing tag (one that spans lines).
   const inThreadTag: boolean[] = [];
@@ -537,9 +482,7 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   // The wrapper tag lines of a block that stays, when they go too (dropKeptWrappers).
   const wrapperGone = new Set<number>();
   if (threads) {
-    // With the list hidden, a made-up wrapper over the block is no words either (listkept4: while it streamed, a
-    // list he asked for under `<garden-status>` went from its first id-first item on, then came back at the end).
-    const words = out.slice(0, start).map(bare).filter((l, j) => l.trim() && !aboutAt[j] && !WALNUT_TAG_LINE.test(l) && !(hideList && MADE_UP_WRAPPER_LINE.test(l)));
+    const words = out.slice(0, start).map(bare).filter((l, j) => l.trim() && !aboutAt[j] && !WALNUT_TAG_LINE.test(l));
     const wrapped = wrappedFrom(start);
     const lead = words[words.length - 1] ?? '';
     const keptTags = out.slice(start).map(bare).filter((l, j) => aboutAt[start + j] || (WALNUT_TAG_LINE.test(l) && !inThreadTag[start + j] && !isWrapper(l)));
@@ -576,54 +519,13 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   // goes with the report, so the closed line that held `<walnut` holds it until its name comes in.
   // A tag line in code stays only as code: with the report gone, its fence may be gone too.
   const keepTag = (l: string, i: number) => aboutAt[i] || (!code[i] && WALNUT_TAG_LINE.test(l) && TAG_NAME.test(l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i === end && tagComing(l)))));
-  // What shows before the report: a kept block's wrapper tag lines out first (dropKeptWrappers), so the
-  // list rule below reads the lines he would read (their indexes in `out`: shownAt; null when none went).
+  // What shows before the report: a kept block's wrapper tag lines out (dropKeptWrappers).
   const before = start < 0 ? out.length : start;
-  const shownAt = wrapperGone.size ? [...out.keys()].filter((i) => i < before && !wrapperGone.has(i)) : null;
-  const shownLines = shownAt ? shownAt.map((i) => out[i]) : out.slice(0, before);
-  // threads_list_hidden: the list lines of what shows go (hideListLines). While it streams in, its last
-  // line waits while it may still become a list line (the end is in what shows).
-  const holdAt = streaming && end >= first && end < before ? (shownAt ? shownAt.indexOf(end) : end) : -1;
-  const list = hideList ? hideListLines(shownLines, shownAt ? shownAt.map((i) => code[i]) : code, holdAt, { streaming, keptAsWords: opts.listKeptAsWords === true }) : null;
-  // The list rule takes thread lines off what shows after the report was found: report fields it leaves at the end go
-  // too, in this read (2026-12-16 review: a second read found them there and took them, a list item carried on
-  // under one with them).
-  const head = list ? (list.removed ? withoutTrailingFields(list.lines) : list.lines) : shownLines;
+  const head = wrapperGone.size ? [...out.keys()].filter((i) => i < before && !wrapperGone.has(i)).map((i) => out[i]) : out.slice(0, before);
   let kept = start < 0 ? head : [...head, ...out.slice(start).filter((l, j) => !wrapperGone.has(start + j) && keepTag(bare(l), start + j))];
   if (streaming && kept.length > 1 && FIELD_START.test(bare(kept[kept.length - 1])) && kept[kept.length - 1].trim().length >= 4) kept = kept.slice(0, -1);
   const joined = kept.join('\n');
-  return { text: joined === text ? text : joined.replace(TRAILING_SPACE, ''), removed: list?.removed ?? 0, onlyList: list?.onlyList ?? false, kept: list?.kept ?? [], keptAs: list?.keptAs ?? [], bare: list?.bare ?? false };
-}
-
-/**
- * Lines with the report's fields at their end taken off (each field line, the lines that carry its value on, blank
- * lines and Walnut's tag lines between them), Walnut's own tags after them kept, as the report rule takes them
- * (reportView, its fields alone). For the lines the thread list rule leaves. Pure.
- */
-function withoutTrailingFields(lines: readonly string[]): string[] {
-  const bare = (l: string) => l.replace(/\r$/u, '');
-  const code = codeLinesOf(lines);
-  const isField = (i: number) => !code[i] && STATUS_FIELD_LINE.test(bare(lines[i]));
-  const aboutAt = aboutTagLines(lines, code);
-  const skipped = (i: number) => !bare(lines[i]).trim() || aboutAt[i] || (!code[i] && WALNUT_TAG_LINE.test(bare(lines[i])));
-  const carried = (i: number) => {
-    for (let j = i - 1; j >= 0; j--) {
-      if (!bare(lines[j]).trim() || aboutAt[j]) continue;
-      if (isField(j)) return true;
-      if ((code[j] && !INDENTED_CODE.test(bare(lines[j]))) || !CONTINUATION.test(bare(lines[j]))) return false;
-    }
-    return false;
-  };
-  let start = -1;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (skipped(i)) continue;
-    if (isField(i)) { start = i; continue; }
-    if ((!code[i] || INDENTED_CODE.test(bare(lines[i]))) && CONTINUATION.test(bare(lines[i])) && carried(i)) continue;
-    break;
-  }
-  if (start < 0) return [...lines];
-  const tags = lines.slice(start).filter((l, j) => aboutAt[start + j] || (!code[start + j] && WALNUT_TAG_LINE.test(bare(l)) && TAG_NAME.test(bare(l)) && !isWrapper(bare(l))));
-  return [...lines.slice(0, start), ...tags];
+  return joined === text ? text : joined.replace(TRAILING_SPACE, '');
 }
 
 /**
@@ -631,8 +533,8 @@ function withoutTrailingFields(lines: readonly string[]): string[] {
  * the text (`hidden`, absent when nothing was): every parse that hides Walnut's lines from a chat row
  * calls this, so a developer's chat can show them folded (tests/lib/hidden-lines.test.ts).
  */
-export function splitInternalLines(text: string, listHidden = false): { text: string; hidden?: string } {
-  const shown = stripInternalLines(text, false, { listHidden, keptBlockWrappers: 'drop' });
+export function splitInternalLines(text: string): { text: string; hidden?: string } {
+  const shown = stripInternalLines(text, false, { keptBlockWrappers: 'drop' });
   if (shown === text) return { text };
   const hidden = hiddenLinesOf(text, shown);
   return hidden ? { text: shown, hidden } : { text: shown };

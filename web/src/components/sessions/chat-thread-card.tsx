@@ -57,7 +57,7 @@ import type { ChatPiece } from '../../../../src/lib/card-chat-pieces';
 import type { OrgThread } from '@/api/org-threads';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
+import { useExperimentalFlags } from '@/hooks/useExperimental';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -132,16 +132,14 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // The description its thread's card draws, its time: the head's line reads its `latest` by it, as the Threads list does (freshLatest).
   const names = useCardNames(), replyCard = replyIsCardIn(useExperimentalFlags());
   const headDesc = useMemo(() => { if (!names || !replyCard || !t) return null; const s = cardView(t, shared, { reply: true }).summary; return s.whole ? s : null; }, [names, replyCard, t, shared]);
-  const listHidden = useExperimental('threads_list_hidden');
-  // A piece's kept list lines are already their words (thread-list-lines.ts ListHideOptions keptAsWords).
-  const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming, listHidden, { keptAsWords: true }), [piece.text, streaming, listHidden]);
+  const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming), [piece.text, streaming]);
   // Its thread's Description, decided once for its head and its row (thread-description-row.tsx).
   const description = useChatCardDescription(t, words);
   // The row's entry for this thread, by its id now or as the part named it: when its turn filed the part.
   const turnAt = rowThreads?.find((e) => e.id === at.id || e.id === piece.thread)?.turnAt;
   const own = useMemo(
-    () => (t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt, listHidden }, { words, closed: piece.closed }) : null),
-    [t, shared, now, rowAt, rowStreaming, turnAt, listHidden, words, piece.closed],
+    () => (t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt }, { words, closed: piece.closed }) : null),
+    [t, shared, now, rowAt, rowStreaming, turnAt, words, piece.closed],
   );
   const key = pressKey(piece.thread, rowAt);
   // The thread's other cards in this chat (chat-card-fold.ts): it takes over the box of an older card with

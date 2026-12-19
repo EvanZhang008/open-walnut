@@ -53,7 +53,7 @@ beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden pond helper', project: 'Garden' })
   base = flow.base
   taskId = flow.taskId
-  await setTag(true, { threads_reminder: true, threads_seen_check: true })
+  await setTag(true, { threads_seen_check: true })
   expect(await seenCheckOn()).toBe(true)
   // The judge, asked once per claim: SAME only for the hedge answer, and it keeps what it was asked.
   setSeenJudgeOverride(async (input) => {

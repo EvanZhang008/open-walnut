@@ -1,6 +1,6 @@
 /**
  * The patterns of a thread's line in a reply, shared by the strip of Walnut's lines (internal-lines.ts)
- * and the thread list hide (thread-list-lines.ts, experiment threads_list_hidden): one copy both read.
+ * and its reading of an agent's own thread list line (thread-list-lines.ts): one copy both read.
  *
  * Every pattern here runs in Unicode mode (`u`) and writes digits, word ends and "any character" out
  * ([0-9], (?![A-Za-z0-9_]), [^\n\r\u2028\u2029]): so it counts and folds as the phone's ICU does
@@ -56,19 +56,6 @@ export const EVIDENCE_TAIL = /[.,;:!?\u3002\uff0c\uff1b\uff1a\uff01\uff1f]+$/u;
 
 /** While a reply streams in, the start of a thread's line: a list mark, bold, then its id as far as it has come. */
 export const THREAD_ID_SO_FAR = /^\s{0,3}(?:(?:[-*+]|[0-9]+[.)])(?:\s+|$))?\*{0,2}(?:t(?:h(?:-[0-9a-f]{0,31})?)?)?$/u;
-/**
- * The thread list hide's (switch on) start of a list line while it streams in: ID_FIRST's whole prefix as
- * far as it has come (a list mark, or a number with its mark not come yet, bold, `Thread ` or a part of
- * it, a backtick or a quote), then the id as far as it has come (review r3: a backtick or `Thread `
- * before the id let part of it flash). THREAD_ID_SO_FAR stays today's rule's own.
- */
-export const LIST_ID_SO_FAR = /^\s{0,3}(?:[0-9]+|(?:(?:[-*+]|[0-9]+[.)])(?:\s+|$))?(?:\*\*?)?(?:t(?:h(?:r(?:e(?:a(?:d)?)?)?)?)?|\u7ebf|(?:thread\s+|\u7ebf\u7a0b\s*)?[`"]?(?:t(?:h(?:-[0-9a-f]{0,31})?)?)?))$/iu;
-/**
- * A list item that may still become a title-first list line ("- Garden lights (th-..."): a list mark,
- * then a short title with no sentence mark so far. The live hold (reply-language-live.ts) waits for its
- * end, as it cannot take back a title the hide then drops.
- */
-export const TITLE_ITEM_SO_FAR = /^\s{0,3}(?:[-*+]|[0-9]+[.)])\s+(?:\*\*)?(?:[^\n\u3002\uff01\uff1f\uff1b\uff0c!?;,.]|\.(?!\s)){0,61}$/u;
 /** A line that is only an opening or closing tag of Walnut's (a wrapper), never a self-closing one. */
 export const WALNUT_WRAPPER_LINE = /^\s{0,3}<\/?walnut-[a-z0-9-]+(?![A-Za-z0-9_])[^>]*[^/>]?>\s*$/iu;
 /**
@@ -87,8 +74,8 @@ export const SELF_CLOSING = /\/>\s*$/u;
  * A line that is only an opening or closing tag a session made up, its name with a hyphen as a custom
  * element's (`<thread-status>`, `</open-threads>`): no element of HTML has one, so it is never markup he
  * meant, and never one of Walnut's own (WALNUT_WRAPPER_LINE). Around a thread block it is a wrapper too
- * (internal-lines.ts), and around a kept list it goes with the list (thread-list-lines.ts): kept, it
- * opened a raw-HTML block and glued the block's lines into one paragraph (2026-12-15 QA).
+ * (internal-lines.ts): kept, it opened a raw-HTML block and glued the block's lines into one paragraph
+ * (2026-12-15 QA).
  */
 export const MADE_UP_WRAPPER_LINE = /^\s{0,3}<\/?(?!walnut-)[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:\s[^<>]*)?>\s*$/iu;
 export const CLOSING_TAG = /^\s*<\//u;
@@ -96,8 +83,8 @@ export const CLOSING_TAG = /^\s*<\//u;
 export const wrapperName = (line: string): string | undefined => /^\s*<\/?([A-Za-z][A-Za-z0-9-]*)/u.exec(line)?.[1].toLowerCase();
 /**
  * For each closing tag line `isTag` takes, the index of the opening one of its name it closes (the
- * nearest still open), else -1; -1 for every other line. The made-up wrappers that go with a list
- * (thread-list-lines.ts) and the kept wrapper pairs that go (internal-lines.ts) pair their tags here.
+ * nearest still open), else -1; -1 for every other line. The kept wrapper pairs that go
+ * (internal-lines.ts) pair their tags here.
  */
 export function wrapperPairs(lines: readonly string[], isTag: (i: number) => boolean): number[] {
   const open: number[] = [];
@@ -112,8 +99,8 @@ export function wrapperPairs(lines: readonly string[], isTag: (i: number) => boo
 export const isWrapperOpen = (line: string): boolean => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line) && !CLOSING_TAG.test(line);
 /**
  * While a reply streams in, a line that is any tag's start as far as it has come (no `>` yet: `<`,
- * `</thread-sta`, `<garden-status class="x"`): it may still become a MADE_UP_WRAPPER_LINE, so the hide, the
- * strip's cut of a last line and the live hold wait for it (one pattern for the three).
+ * `</thread-sta`, `<garden-status class="x"`): it may still become a MADE_UP_WRAPPER_LINE, so the strip
+ * reads it as a wrapper's line (internal-lines.ts THREAD_LINE_FORMS).
  */
 export const TAG_START_SO_FAR = /^\s{0,3}<\/?(?:[A-Za-z][A-Za-z0-9-]*(?:\s[^<>\n]*)?)?\r?$/u;
 /** While a reply streams in, an id as far as it has come at the line's end ("title (th-3"). */

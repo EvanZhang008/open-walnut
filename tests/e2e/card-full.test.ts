@@ -38,7 +38,7 @@ const read: string[] = []
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden app reviews', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_card_full: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_card_full: true })
   setAuditReadOverride('whole', async (input) => {
     const card = /<<[0-9a-f]+>> card\n([\s\S]*)\n<<[0-9a-f]+>> end/.exec(input)?.[1] ?? ''
     read.push(card)
@@ -113,10 +113,10 @@ describe('an answered card that only counts is written, and its session is told 
     expect(hint).toMatch(/long for the user to read/)
     const on = await op('thread_update', { id, reply: LONG, state: 'answered' })
     expect(on).not.toContain('long for the user to read')
-    await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_card_full: false })
+    await setTag(true, { threads_kept_by_walnut: true, threads_card_full: false })
     await vi.waitFor(async () => { expect(await cardFullOn()).toBe(false) }, { timeout: 5000 })
     const off = await op('thread_update', { id, reply: `${LONG}\n9. The gate was oiled.`, state: 'answered' })
     expect(off).toContain(JSON.stringify(longTextHint(`${LONG}\n9. The gate was oiled.`)).slice(1, -1))
-    await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_card_full: true })
+    await setTag(true, { threads_kept_by_walnut: true, threads_card_full: true })
   }, 60_000)
 })

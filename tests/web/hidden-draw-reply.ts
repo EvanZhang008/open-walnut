@@ -17,16 +17,16 @@ export const trimmed = (t: string): string[] => t.split('\n').map((l) => l.trim(
 
 export type DrawnReply = ReplyDrawn & { words: string }
 
-export function drawReply(raw: string, listHidden: boolean, row: 'live' | 'saved' | 'ready'): DrawnReply {
-  const split = row === 'live' ? { text: stripTurnMarker(raw, true, listHidden), hidden: '' } : splitInternalLines(raw, listHidden)
+export function drawReply(raw: string, row: 'live' | 'saved' | 'ready'): DrawnReply {
+  const split = row === 'live' ? { text: stripTurnMarker(raw, true), hidden: '' } : splitInternalLines(raw)
   const about = row === 'live' ? null : readAboutTag(split.text)
   const served = about?.tagged ? { ...split, text: about.text } : split
-  const text = stripTurnMarker(served.text, false, listHidden)
+  const text = stripTurnMarker(served.text, false)
   // A saved row not read yet stands in for its about line with the line its ids make.
   const standIn = row === 'saved' && about?.tagged ? aboutTagLine(about.ids) : ''
   const known = trimmed(`${served.hidden ?? ''}\n${hiddenLinesOf(served.text, text)}\n${standIn}`)
   const written = row === 'saved' ? served.text : raw
-  const takenOf = (t: string) => trimmed(hiddenLinesOf(t, stripTurnMarker(t, false, listHidden)))
+  const takenOf = (t: string) => trimmed(hiddenLinesOf(t, stripTurnMarker(t, false)))
   const live = row !== 'live' ? [] : [...(written.endsWith('\n') ? [] : takenOf(finishedLines(written))), ...tagLinesSoFar(written)]
   const hidden = new Set([...known, ...takenOf(written), ...live])
   const parts = replyPartsOf(written, text, (line) => hidden.has(line.trim()))

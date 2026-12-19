@@ -3,8 +3,8 @@
  * reply: src/core/sessions/held-notices-sweep.ts deliverDueQuietNotes. A session's wake=false note
  * and a script's no-reply note go on their own once the oldest held for a target waited 15 minutes
  * or 10 wait (hold-limits.ts QUIET_NOTE_BATCH; 2026-12-11, the user; from 12-08 to 12-11 they never
- * did); Walnut's own and a sender's tell never do; a batched notice (threads_below,
- * org/thread-below-notice.ts) goes by its own rule, and what else waits rides with it.
+ * did); Walnut's own and a sender's tell never do; a batched notice (PartMeta.batch,
+ * org/direction-notice.ts) goes by its own rule, and what else waits rides with it.
  * tests/core/sessions/quiet-notes-never-alone.test.ts is the class guard. Pinned here:
  *  - an idle target's notes go at 15 minutes in ONE quiet message, not a minute before; its next
  *    message before then carries them; an idle target holding only a tell is parked;
@@ -89,7 +89,7 @@ import { STOP_PARKED_REASON } from '../../../src/core/relay-fates.js';
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { KEPT_QUIET_ROW_PREFIX, QUIET_ROW_PREFIX, endQuietTurn, isHeldNotesRowId, isQuietRowId, isQuietTurn, isRidingQuietRowId, quietTurnRow, resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js';
-import { holdBelowNotice } from '../../../src/core/org/thread-below-notice.js';
+import { DIRECTION_HELD_KEY, renderDirections, type DirectionPart } from '../../../src/core/org/direction-notice.js';
 import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js';
 import { COLD_HOLD_MAX_MS, stopColdHold, sweepColdHolds } from '../../../src/core/sessions/cold-hold.js';
 import { TELL_AFTER_BASE_MS as TELL } from '../../../src/core/sessions/hold-limits.js';
@@ -143,15 +143,14 @@ const scriptNote = (mid: string, at: number) => holdQuietNote(TARGET, { key: 'au
   { at, mid, text: 'Paused your job. No reply needed.', task: 't-target', by: 'script' });
 
 /**
- * A threads_below batched notice (org/thread-below-notice.ts), the one held part that goes on its
- * own: due a max hold after `at` here. Resolves to its message id.
+ * A batched notice (PartMeta.batch; the held direction notice's key and words, org/direction-notice.ts),
+ * a held part that goes on its own by its own rule: due a max hold after `at` here. Resolves to its message id.
  */
 async function batchNote(id: string, at: number, sid = TARGET): Promise<string> {
-  await holdBelowNotice(sid, {
-    messageId: id, at, taskId: 't-below', taskTitle: 'Bed', threadId: 'th-1', threadTitle: 'Beds', words: `His words ${id}.`,
-    rule: { afterMs: COLD_HOLD_MAX_MS, count: 12 },
-  });
-  return `${id}@${sid}`;
+  const mid = `${id}@${sid}`;
+  const part: DirectionPart = { at, mid, task: 't-below', text: `His words ${id}.`, batch: { afterMs: COLD_HOLD_MAX_MS, count: 12 } };
+  await holdFoldedNotice<DirectionPart>(sid, DIRECTION_HELD_KEY, part, (parts, dropped) => renderDirections(parts, dropped), { now: at });
+  return mid;
 }
 
 /** Sessions whose process the runner holds alive. */

@@ -49,7 +49,7 @@ beforeAll(async () => {
   await startFlow({ sid: '5e55104a-0000-4000-8000-0000000f0700', title: 'Greenhouse helper', project: 'Garden' })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
   daemon = await createMockDaemon({ streamsDir: streams })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Greenhouse work.'
   const put = await fetch(`${flow.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { sessions_attach_read_on: true } }) })

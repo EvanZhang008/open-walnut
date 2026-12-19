@@ -56,7 +56,7 @@ let helper = ''
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard week planner', project: 'Orchard' })
   setAnsweredJudgeOverride(judge, confirm)
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_id: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_id: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true })
   // Production's switches: one reply is the card (it needs one matter), so holding words read as such.
   await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true); expect(oneIdNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   // A helper of the planner's own team that keeps Threads; its session takes no row (the flow's runner takes none).

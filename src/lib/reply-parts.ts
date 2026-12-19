@@ -2,11 +2,8 @@
  * A reply as written lined up with the reply as the chat shows it (internal-lines.ts stripInternalLines):
  * which lines Walnut left out and where, for the developer's fold (hiddenLinesOf) and for a chat that draws
  * the hidden runs in place (replyPartsOf, experiment chat_hidden_parts). It only compares the two texts, so
- * any hiding works; the one rule it knows of a hiding is how a kept thread-list line reads as its words
- * (thread-list-lines.ts listLineCut), so the words line up with the line they came from. Pure and shared
- * with the web client.
+ * any hiding works. Pure and shared with the web client.
  */
-import { isThreadListLine, listLineCut } from './thread-list-lines.js';
 
 /** A line as two texts are compared: its trailing white space (and a `\r`) does not count. */
 const lineKey = (l: string) => l.replace(/\s+$/, '');
@@ -21,9 +18,8 @@ interface ReplyStep { hidden: boolean; line: string }
  * it stands (so the kept lines, joined, are `shown` again), and between them the lines of `raw`
  * that `shown` leaves out. Any hiding works, since it only compares the two texts: a line is
  * hidden when no line of `shown` stands for it in the longest run they share. A line whose start
- * alone was cut (a `[Q4]:` tag before the words, an old version tag, a kept list line's id) or a
- * kept list line drawn as its words (listLineCut) gives what it lost as a hidden line right before
- * the line it was cut from, so the words are drawn once and the cut part folds as a thread line.
+ * alone was cut (a `[Q4]:` tag before the words, an old version tag) gives what it lost as a hidden
+ * line right before the line it was cut from, so the words are drawn once and the cut part folds.
  */
 function replySteps(raw: string, shown: string): ReplyStep[] {
   const rawLines = raw.split('\n');
@@ -42,24 +38,10 @@ function replySteps(raw: string, shown: string): ReplyStep[] {
   const steps: ReplyStep[] = [];
   for (let j = 0; j < head; j++) steps.push(kept(j));
   // What a raw line loses when a shown line stands for it ('' for nothing), null when it does not:
-  // the same line, a kept list line as its words (the last line of a reply still streaming in may be
-  // its open form), or one the hiding cut only the start of. The list reading comes first: a list
-  // line whose words end it would otherwise lose `th-...: waiting |`, its separator left hanging
-  // (review listkept r2 L2). The list reading is once per raw line.
-  const cuts = new Map<string, { words: string[]; lost: string[] } | null>();
-  const listCut = (r: string) => {
-    if (!cuts.has(r)) {
-      const forms = isThreadListLine(r) ? [listLineCut(r), listLineCut(r, true)] : null;
-      cuts.set(r, forms && { words: forms.map((f) => lineKey(f.words)), lost: forms.map((f) => f.lost) });
-    }
-    return cuts.get(r)!;
-  };
+  // the same line, or one the hiding cut only the start of.
   const standsFor = (r: string, sh: string): string | null => {
     if (r === sh) return '';
     if (!sh.trim()) return null;
-    const list = listCut(r);
-    const at = list ? list.words.indexOf(sh) : -1;
-    if (at >= 0) return list!.lost[at];
     return r.endsWith(sh) ? r.slice(0, r.length - sh.length).trim() : null;
   };
   const stands = (r: string, sh: string) => standsFor(r, sh) !== null;

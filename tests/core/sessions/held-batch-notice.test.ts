@@ -1,13 +1,13 @@
 /**
- * His words on a thread of a task below reach the leader in batches (experiment threads_below,
- * src/core/org/thread-below-notice.ts; held-notices-store.ts quietDueAt; held-notices-sweep.ts
- * deliverDueQuietNotes). Pinned here:
- *  - the rule: 4 hours and 20 messages by default (one such notice keeps 20), config.yaml's org.below_notice_minutes and
- *    org.below_notice_messages when sane, a count never above what one notice keeps;
- *  - one notice per leader session holds every message, quoted, each once (a replay holds nothing);
- *  - an idle leader gets it on its own once its count of messages wait, or once the oldest waited its minutes,
- *    not a minute before, through the real cold-hold lap and send path; other quiet notes keep the
- *    cold hold's max.
+ * A batched notice (a held part with its own batch rule, PartMeta.batch: today the direction notice,
+ * src/core/org/direction-notice.ts) in the held-notices store: held-notices-store.ts quietDueAt and
+ * capParts; held-notices-sweep.ts deliverDueQuietNotes. Pinned here:
+ *  - one notice per session holds every message, each once (a replay holds nothing);
+ *  - none of its messages is pushed out by the fold cap or ages out while the batch waits; the byte
+ *    bound cuts the oldest to a line naming them, and past the hard bound the oldest go with their fate;
+ *  - an idle target gets it on its own once its count of messages wait, or once the oldest waited its
+ *    minutes, not a minute before, through the real cold-hold lap and send path; other quiet notes
+ *    keep the cold hold's max; a stopped target is never started for a batch alone.
  * Real held-notices file, session store, queue and bus; only the runner's "is a turn running" answer
  * is scripted. Invented garden data.
  */
@@ -17,7 +17,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 
 vi.mock('../../../src/constants.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/constants.js')>();
-  return { ...actual, ...createMockConstants('walnut-below-notice') };
+  return { ...actual, ...createMockConstants('walnut-batch-notice') };
 });
 
 // The leader's task is there (a session whose task is gone is never woken for a note: held-notices-sweep.ts).
@@ -35,24 +35,31 @@ import { resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js
 import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js';
 import { COLD_HOLD_MAX_MS, stopColdHold, sweepColdHolds } from '../../../src/core/sessions/cold-hold.js';
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js';
-import { _clearHeldNotices, heldNoteState } from '../../../src/core/sessions/held-notices.js';
-import { _resetHeldStoreForTesting, FOLD_PARTS_MAX, foldCapOf, held, quietDueAt } from '../../../src/core/sessions/held-notices-store.js';
+import { _clearHeldNotices, heldNoteState, holdFoldedNotice, noteKnown } from '../../../src/core/sessions/held-notices.js';
+import { _resetHeldStoreForTesting, FOLD_PARTS_MAX, held, quietDueAt } from '../../../src/core/sessions/held-notices-store.js';
 import { _resetQuietDelivery, startHeldNotices, stopHeldNotices } from '../../../src/core/sessions/held-notices-sweep.js';
-import { BELOW_NOTICE_KEY, BELOW_WORDS_MAX, belowRuleOf, holdBelowNotice, renderBelow } from '../../../src/core/org/thread-below-notice.js';
-import { hisNewWords } from '../../../src/core/org/thread-below-heard.js';
-import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js';
+import { DIRECTION_HELD_KEY as KEY, renderDirections, type DirectionPart } from '../../../src/core/org/direction-notice.js';
 
 const LEADER = 'aaaaaaaa-1111-4222-8333-555555555555';
 const MIN = 60_000;
-const RULE = belowRuleOf(undefined);
+const RULE = { afterMs: 240 * MIN, count: 20 };
+/** The most of one message a part quotes here (as a notice's writer caps its words). */
+const WORDS_MAX = 600;
 
 let sends: string[] = [];
 const alive = new Set<string>();
 
-const hold = (i: number, at: number, words = `Move the rhubarb crown ${i}?`) => holdBelowNotice(LEADER, {
-  messageId: `tm-garden-${i}`, at, taskId: 'task-beds', taskTitle: 'Raised beds', threadId: 'th-rhubarb', threadTitle: 'Rhubarb  bed', words, rule: RULE,
-});
-const partsHeld = () => (held.get(LEADER)?.get(BELOW_NOTICE_KEY)?.parts ?? []) as Array<{ text: string; mid: string; title: string }>;
+type Part = DirectionPart & { title: string };
+const hold = async (i: number, at: number, words = `Move the rhubarb crown ${i}?`) => {
+  const mid = `tm-garden-${i}@${LEADER}`;
+  if (noteKnown(mid)) return false;
+  const chars = [...words];
+  const text = chars.length > WORDS_MAX ? `${chars.slice(0, WORDS_MAX).join('')}…` : words;
+  const part: Part = { at, mid, task: 'task-beds', title: 'Raised beds (task-beds) · thread th-rhubarb "Rhubarb bed"', text, batch: RULE };
+  await holdFoldedNotice<Part>(LEADER, KEY, part, (parts, dropped) => renderDirections(parts, dropped), { now: at });
+  return true;
+};
+const partsHeld = () => (held.get(LEADER)?.get(KEY)?.parts ?? []) as Array<{ text: string; mid: string; title: string }>;
 
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -70,7 +77,7 @@ beforeEach(async () => {
   await createSessionRecord(LEADER, 't-lead', 'Acme', '/tmp', { initialProcessStatus: 'idle' });
   alive.add(LEADER);
   await startHeldNotices();
-  bus.subscribe('below-notice-test', (e) => {
+  bus.subscribe('batch-notice-test', (e) => {
     if (e.name === EventNames.SESSION_SEND) sends.push((e.data as { sessionId: string }).sessionId);
   }, { global: true, interest: [EventNames.SESSION_SEND] });
 });
@@ -79,7 +86,7 @@ afterEach(async () => {
   stopColdHold();
   resetQuietTurnsForTest();
   _resetOrgEnabledForTesting();
-  bus.unsubscribe('below-notice-test');
+  bus.unsubscribe('batch-notice-test');
   vi.restoreAllMocks();
   await stopHeldNotices();
   await _resetHeldStoreForTesting();
@@ -87,59 +94,17 @@ afterEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {});
 });
 
-describe('the batch\'s words', () => {
-  // 2026-12-11 (the org reflection): a VP answered each batch by telling him his words had reached their task.
-  it('ask for the agent-ack line, never a note to him that his words arrived', () => {
-    const text = renderBelow([{ at: Date.now(), mid: 'm@s', task: 't', text: 'hi', title: 'T (t) · thread th-1 "x"' }]);
-    expect(text).toContain('answer with the agent-ack line alone');
-    expect(text).toContain('never tell him his words reached their task');
-  });
-});
-
-describe('the batch rule', () => {
-  it('4 hours and 20 messages by default, the count capped by what a notice keeps; the configured values when sane', () => {
-    expect(RULE).toEqual({ afterMs: 240 * MIN, count: 20 });
-    expect(belowRuleOf({ below_notice_minutes: 2.5, below_notice_messages: 3 })).toEqual({ afterMs: 150_000, count: 3 });
-    expect(belowRuleOf({ below_notice_minutes: -1, below_notice_messages: 0 })).toEqual(RULE);
-    expect(belowRuleOf({ below_notice_minutes: 'soon', below_notice_messages: 2.5 })).toEqual(RULE);
-    expect(belowRuleOf({ below_notice_messages: 500 }).count).toBe(foldCapOf(BELOW_NOTICE_KEY));
-    // Its own cap, above the one every other folded notice keeps.
-    expect(foldCapOf(BELOW_NOTICE_KEY)).toBe(20);
-    expect(foldCapOf('quiet-note:someone')).toBe(FOLD_PARTS_MAX);
-  });
-});
-
-describe('his new words a write filed', () => {
-  const T0 = Date.parse('2026-12-08T09:00:00.000Z')
-  const at = (m: number) => new Date(T0 + m * MIN).toISOString()
-  const f = (messages: OrgThread['messages']): ThreadsFile => ({ version: 1, taskId: 'task-beds', threads: [{ id: 'th-rhubarb', title: 'Rhubarb bed', state: 'working', createdAt: at(0), updatedAt: at(0), messages } as OrgThread] })
-  const m = (id: string, via: string, extra: Record<string, unknown> = {}) => ({ id, at: at(1), text: `Words of ${id}`, via, ...extra }) as OrgThread['messages'][number]
-
-  it('his chat, follow-up and letter words, and a post he made now; never an agent\'s reply, a split, an import or what was there', () => {
-    const before = f([m('tm-0', 'chat')])
-    const after = f([m('tm-0', 'chat'), m('tm-1', 'chat'), m('tm-2', 'follow-up'), m('tm-3', 'letter'), m('tm-4', 'import'), m('tm-5', 'split'),
-      m('tm-6', 'chat', { delivery: { state: 'pending', by: 'task:task-plan' } }), m('tm-7', 'chat', { mergedFrom: 'th-other' }), m('tm-8', 'chat', { delivery: { state: 'pending' } })])
-    expect(hisNewWords(before, after).map((x) => x.messageId)).toEqual(['tm-1', 'tm-2', 'tm-3', 'tm-8'])
-    expect(hisNewWords(before, after, true).map((x) => x.messageId)).toEqual(['tm-1', 'tm-2', 'tm-3', 'tm-4', 'tm-8'])
-  })
-})
-
-describe('one notice per leader session', () => {
-  it('holds each message once, quoted with its task and thread, words capped', async () => {
+describe('one notice per session', () => {
+  it('holds each message once, words as held', async () => {
     const t0 = Date.now() - MIN;
     expect(await hold(1, t0)).toBe(true);
     expect(await hold(1, t0)).toBe(false);
-    await hold(2, t0 + 1000, 'line one\n\nline two')
-    await hold(3, t0 + 2000, '\u5408'.repeat(BELOW_WORDS_MAX + 10));
+    await hold(2, t0 + 1000, 'line two');
     const parts = partsHeld();
-    expect(parts.map((p) => p.mid)).toEqual([`tm-garden-1@${LEADER}`, `tm-garden-2@${LEADER}`, `tm-garden-3@${LEADER}`]);
-    expect(parts[0]!.title).toBe('Raised beds (task-beds) · thread th-rhubarb "Rhubarb bed"');
-    expect([...parts[2]!.text]).toHaveLength(BELOW_WORDS_MAX + 1);
-    const text = held.get(LEADER)!.get(BELOW_NOTICE_KEY)!.text;
-    expect(text).toContain('3 messages of his on threads of tasks below you');
-    expect(text).toContain('> Move the rhubarb crown 1?');
-    expect(text).toContain('> line one\n>\n> line two');
-    expect(text).toContain('nothing waits on an answer');
+    expect(parts.map((p) => p.mid)).toEqual([`tm-garden-1@${LEADER}`, `tm-garden-2@${LEADER}`]);
+    const text = held.get(LEADER)!.get(KEY)!.text;
+    expect(text).toContain('- Move the rhubarb crown 1?');
+    expect(text).toContain('- line two');
   });
 });
 
@@ -148,12 +113,12 @@ describe('never lost to the cap', () => {
     // 2026-12-12, the Reflection VP's audit: 12 of his thread messages copied to a project lead were
     // pushed out by the cap while the batch waited for the lead.
     const t0 = Date.now() - 10 * MIN;
-    const n = foldCapOf(BELOW_NOTICE_KEY) + 5;
+    const n = FOLD_PARTS_MAX + 5;
     for (let i = 0; i < n; i++) await hold(i, t0 + i * 1000);
     expect(partsHeld().map((p) => p.mid)).toEqual(Array.from({ length: n }, (_, i) => `tm-garden-${i}@${LEADER}`));
     for (const i of [0, 4]) expect((await heldNoteState(`tm-garden-${i}@${LEADER}`)).state).toBe('waiting');
     const { expiredByAge, HOLD_MAX_MS } = await import('../../../src/core/sessions/held-notices-store.js');
-    expect(expiredByAge(held.get(LEADER)!.get(BELOW_NOTICE_KEY)!, Date.now() + HOLD_MAX_MS + MIN)).toBe(false);
+    expect(expiredByAge(held.get(LEADER)!.get(KEY)!, Date.now() + HOLD_MAX_MS + MIN)).toBe(false);
   });
 
   it('a script\'s notes with their message ids past the cap are all kept; Walnut\'s own are capped', async () => {
@@ -189,7 +154,7 @@ describe('never lost to the cap', () => {
   });
 });
 
-describe('his words held for a stopped leader, far past what one message holds', () => {
+describe('a batch held for a stopped leader, far past what one message holds', () => {
   // 2026-12-13: a stopped Main's batch read "3 older ones could not be kept" (pushed out on 12-12,
   // before the count cap was lifted), and 38 copied to another leader on 12-09 were lost the same way.
   it('none is ever dropped: each keeps its place, and the oldest name their task, thread and message', async () => {
@@ -197,7 +162,7 @@ describe('his words held for a stopped leader, far past what one message holds',
     const { WHOLE_HELD_MAX_BYTES } = await import('../../../src/core/sessions/held-notices-store.js');
     await updateSessionRecord(LEADER, { process_status: 'stopped' });
     alive.delete(LEADER);
-    const words = '\u6211'.repeat(BELOW_WORDS_MAX);
+    const words = '\u6211'.repeat(WORDS_MAX);
     const n = Math.ceil(WHOLE_HELD_MAX_BYTES / Buffer.byteLength(words)) * 2;
     const t0 = Date.now() - 10 * MIN;
     for (let i = 0; i < n; i++) await hold(i, t0 + i, words);
@@ -209,17 +174,17 @@ describe('his words held for a stopped leader, far past what one message holds',
     expect(parts.filter((p) => !(p as { cut?: true }).cut).reduce((b, p) => b + Buffer.byteLength(p.text), 0)).toBeLessThanOrEqual(WHOLE_HELD_MAX_BYTES);
     for (const p of cut) expect(Buffer.byteLength(p.text)).toBeLessThan(400);
     expect(parts[0]!.text).toContain('message tm-garden-0');
-    expect(parts[0]!.text).toContain('task-beds');
+    expect(parts[0]!.text).toContain('task task-beds');
     expect(parts.at(-1)!.text).toBe(words);
     for (let i = 0; i < n; i++) expect((await heldNoteState(`tm-garden-${i}@${LEADER}`)).state).not.toBe('dropped');
     // The notice it reads says nothing was lost.
-    expect(held.get(LEADER)?.get(BELOW_NOTICE_KEY)?.text).not.toContain('could not be kept');
+    expect(held.get(LEADER)?.get(KEY)?.text).not.toContain('could not be kept');
   });
 
   it('the cut lines are kept on disk: a restart reads them back cut, never dropped', async () => {
     const { WHOLE_HELD_MAX_BYTES, openStore } = await import('../../../src/core/sessions/held-notices-store.js');
-    const words = 'x'.repeat(BELOW_WORDS_MAX);
-    const n = Math.ceil(WHOLE_HELD_MAX_BYTES / BELOW_WORDS_MAX) + 10;
+    const words = 'x'.repeat(WORDS_MAX);
+    const n = Math.ceil(WHOLE_HELD_MAX_BYTES / WORDS_MAX) + 10;
     const t0 = Date.now() - 10 * MIN;
     for (let i = 0; i < n; i++) await hold(i, t0 + i, words);
     expect(partsHeld()[0]).toMatchObject({ cut: true });
@@ -238,7 +203,7 @@ describe('his words held for a stopped leader, far past what one message holds',
     expect(partsHeld().length).toBeLessThan(n);
     expect((await heldNoteState(`tm-garden-0@${LEADER}`)).state).toBe('dropped');
     expect((await heldNoteState(`tm-garden-${n - 1}@${LEADER}`)).state).not.toBe('dropped');
-    expect(held.get(LEADER)?.get(BELOW_NOTICE_KEY)?.text).toContain('each is still on its own thread');
+    expect(held.get(LEADER)?.get(KEY)?.text).toContain('could not be kept');
   });
 });
 
@@ -282,20 +247,6 @@ describe('a stopped leader', () => {
   });
 });
 
-describe('late filings', () => {
-  it('words he wrote over an hour before they were filed are no news: no leader is told', async () => {
-    const { tellBelow } = await import('../../../src/core/org/thread-below-notice.js')
-    const old = new Date(Date.now() - 72 * 3_600_000).toISOString()
-    expect(await tellBelow('task-beds', [{ messageId: 'tm-old', at: old, threadId: 'th-rhubarb', threadTitle: 'Rhubarb bed', words: 'Move the rhubarb?' }])).toBe(0)
-    expect(held.get(LEADER)?.get(BELOW_NOTICE_KEY)).toBeUndefined()
-  })
-
-  it('each message says its day as well as its time', async () => {
-    await hold(1, Date.parse('2026-12-05T14:03:00.000Z'))
-    expect(held.get(LEADER)!.get(BELOW_NOTICE_KEY)!.text).toContain('12-05 14:03 UTC')
-  })
-})
-
 describe('when it goes on its own', () => {
   it('one short of the count: due its minutes after the oldest, not a minute before; then one message with all of them', async () => {
     const t0 = Date.now() - 2 * MIN;
@@ -309,7 +260,7 @@ describe('when it goes on its own', () => {
     expect(sends).toEqual([LEADER]);
     const rows = await getQueue(LEADER);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.message).toContain(`${RULE.count - 1} messages of his`);
+    expect(rows[0]!.message).toContain(`${RULE.count - 1} times a leader outside your line`);
     expect(rows[0]!.message).toContain('a batch of them reached its time');
     expect(rows[0]!.message).not.toContain('waited 60 minutes');
     expect(partsHeld()).toEqual([]);
@@ -324,7 +275,7 @@ describe('when it goes on its own', () => {
     expect(quietDueAt(LEADER, COLD_HOLD_MAX_MS)).toBe(-Infinity);
     await sweepColdHolds(t0 + 20_000);
     expect(sends).toEqual([LEADER]);
-    expect((await getQueue(LEADER))[0]!.message).toContain(`${RULE.count} messages of his`);
+    expect((await getQueue(LEADER))[0]!.message).toContain(`${RULE.count} times a leader outside your line`);
     expect((await getQueue(LEADER))[0]!.message).toContain('reached its number of messages');
   });
 

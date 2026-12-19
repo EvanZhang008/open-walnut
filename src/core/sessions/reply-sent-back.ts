@@ -1,6 +1,6 @@
 /**
- * A reply the turn-end reply-language check sent back (reply-language-stop.ts), or the threads
- * reminder's hold (reminder-quiet.ts, `source`), leaves the live chat at once. The reply streamed while it was written, so without this the user read it in his open
+ * A reply the turn-end reply-language check sent back (reply-language-stop.ts) leaves the live chat
+ * at once. The reply streamed while it was written, so without this the user read it in his open
  * chat for the 10 to 15 seconds the rewrite takes (2026-12-02, CEO for the user: when the reply is
  * held, he sees nothing of it). The saved history leaves it out by itself (history-parse.ts
  * `sentBack`); this is the live side:

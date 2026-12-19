@@ -319,13 +319,10 @@ async function tailTranscript(sessionId: string, want: TailWant, seen: { stopped
     // One read per window size, shared by every caller asking that size while nothing changed.
     // This caller waits for a window no longer than its budget has left: the read goes on for the
     // next poll, and the page is answered from the windows already read (readTailWindowPage).
-    // The rows kept per window are parsed with threads_list_hidden as read here, which is in their key.
-    const { threadListHiddenNow } = await import('../../core/sessions/thread-list-switch.js')
-    const listHidden = threadListHiddenNow()
     const read = (tailBytes: number): Promise<TailRead | null> => {
       const left = answerBy - TAIL_ANSWER_MARGIN_MS - Date.now()
       if (left <= 0) return Promise.reject(new BridgeTimeoutError('the read\'s budget ended before this window'))
-      const window = coalescedSessionRead(host, sessionId, () => readTailViaBridge(host, sessionId, tailBytes, listHidden), `${sessionId}\u0000tail:${tailBytes}${listHidden ? '\u0000lh' : ''}`)
+      const window = coalescedSessionRead(host, sessionId, () => readTailViaBridge(host, sessionId, tailBytes), `${sessionId}\u0000tail:${tailBytes}`)
       return withDeadline(window, left, () => { throw new BridgeTimeoutError('the read\'s budget ended on this window') })
     }
     const transcript = await readTailWindowPage(sessionId, want, read)
@@ -353,14 +350,14 @@ async function tailTranscript(sessionId: string, want: TailWant, seen: { stopped
  * older host ignores it and answers the raw tail). A host from before `cut` whose window is short
  * is asked the file's size (transcript-tail-window.ts tailReadOf).
  */
-async function readTailViaBridge(host: string, sessionId: string, tailBytes: number, listHidden: boolean): Promise<TailRead | null> {
+async function readTailViaBridge(host: string, sessionId: string, tailBytes: number): Promise<TailRead | null> {
   const { bridgeRequest } = await import('../ws/bridge-registry.js')
   // Each window is bounded on its own, inside the page's TAIL_READ_BUDGET_MS, so a growing read
   // answers well within the phone's 30 s request timeout.
   const res = await bridgeRequest(host, 'read-history', { sid: sessionId, tailBytes, lean: true }, TAIL_WINDOW_READ_MS)
   if (res.ok !== true) throw new ReadRefusedError(typeof res.error === 'string' ? res.error : 'read-history refused')
   if (typeof res.main !== 'string') return null
-  return tailReadOf(res, tailBytes, () => bridgeRequest(host, 'status', { sid: sessionId }, TAIL_STATUS_MS), listHidden)
+  return tailReadOf(res, tailBytes, () => bridgeRequest(host, 'status', { sid: sessionId }, TAIL_STATUS_MS))
 }
 
 // ─── POST /sessions/:id/messages and GET /sessions/:id/messages/:messageId ──

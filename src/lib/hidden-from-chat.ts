@@ -39,9 +39,10 @@ export function sentBackForLanguage(content: unknown): boolean {
 }
 
 /**
- * Words every note of the threads reminder's hold carries (core/sessions/reminder-quiet.ts): the reply
- * before such a note was words on no thread in a turn the reminder alone started, so it is no reply
- * in any chat; what follows it (the ack line, or a thread's line) is the turn's end.
+ * Words every note of the threads reminder's hold carried (a check since removed; a transcript may
+ * still hold one): the reply before such a note was words on no thread in
+ * a turn the reminder alone started, so it is no reply in any chat; what follows it (the ack line, or
+ * a thread's line) is the turn's end.
  */
 export const SENT_BACK_FOR_THREADS = 'turn was started by Walnut\'s thread reminder'
 
@@ -81,9 +82,9 @@ export function readbackHoldKind(content: unknown): string {
 const READBACK_REASON_START = 'Walnut readback: '
 
 /**
- * Words every note of the thread list's hold carries (core/sessions/thread-list-stop.ts, experiment
- * threads_list_hidden): the reply before such a note held the agent's own list of thread ids and
- * states, and the user reads only the rewrite after it.
+ * Words every note of the thread list's hold carried (a retired experiment that sent a reply holding the
+ * agent's own list of thread ids and states back once): the reply before such a note, in a transcript
+ * written then, is still dropped, and the user reads only the rewrite after it. No note says it now.
  */
 export const SENT_BACK_FOR_THREAD_LIST = 'was sent back for its own list of threads'
 

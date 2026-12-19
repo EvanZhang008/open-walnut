@@ -43,7 +43,7 @@ let helper = ''
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard week planner', project: 'Orchard' })
   setAnsweredJudgeOverride(judge, confirm)
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_id: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true, threads_card_stream: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_id: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true, threads_card_stream: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(cardStreamNow()).toBe(true) }, { timeout: 5000 })
   helper = (await addTask({ title: 'Mend the orchard fence', project: 'Orchard', parent_task_id: flow.taskId })).task.id
   await createSessionRecord(HELPER_SID, helper, 'Orchard', WALNUT_HOME)

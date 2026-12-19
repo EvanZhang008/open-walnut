@@ -41,7 +41,7 @@ import { cliTakes, filedUnder, flow, noticeTurnEnds, questionAfter, say, setTag,
 
 const SID = '5e55104a-0000-4000-8000-0000000b0801'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000b0802'
-const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true, threads_box_input: true, threads_working_by_task: true }
+const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true, threads_box_input: true, threads_working_by_task: true }
 // threads_working_by_task: the list route names each thread's group (`group`, thread-group-fields.ts) only with it on.
 const LONG = 'The north bed gets the tomatoes and the beans: the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking which compost the farm shop has in stock this week.'
 const HANDED = 'The pond pump question went to the pump task with your words: it will say whether the filter or the impeller is worn, and order the part that is worn.'

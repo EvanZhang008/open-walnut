@@ -29,7 +29,7 @@ import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, 
 
 const SID = '5e55104a-0000-4000-8000-0000000b2601'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000b2602'
-const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
+const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
 const HANDOFF = 'I passed the oven to the repair task; it reports back once the thermostat is checked.'
 const RESULT = 'The repair task is done: a new thermostat, the oven holds 220 degrees and bakes rye as well.'
 let worker = ''

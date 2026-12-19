@@ -28,7 +28,6 @@
  */
 import type { NextFunction, Request, Response } from 'express'
 import type { SessionHistoryMessage } from '../core/session-history.js'
-import { threadListHiddenNow } from '../core/sessions/thread-list-switch.js'
 
 type HostAnswer = 'history' | 'v1-history' | 'v1-transcript'
 
@@ -123,9 +122,7 @@ const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(r
 function createStreamReads(deps: AwaySessionReadsDeps) {
   const inFlight = new Map<string, Promise<StreamRead>>()
   return (sid: string, kind: 'history' | 'raw', tailBytes: number): Promise<StreamRead> => {
-    // threads_list_hidden decides the parsed rows: a read with it on never joins one with it off.
-    const listHidden = kind === 'history' && threadListHiddenNow()
-    const key = `${kind}\u0000${sid}\u0000${tailBytes}${listHidden ? '\u0000lh' : ''}`
+    const key = `${kind}\u0000${sid}\u0000${tailBytes}`
     const held = inFlight.get(key)
     if (held) return held
     const run = (async (): Promise<StreamRead> => {
@@ -146,7 +143,7 @@ function createStreamReads(deps: AwaySessionReadsDeps) {
       await yieldToLoop()
       const prepared = hh.streamFileForParse(main)
       await yieldToLoop()
-      return { ok: true, messages: hh.hostHistoryMessages(prepared, listHidden) }
+      return { ok: true, messages: hh.hostHistoryMessages(prepared) }
     })()
     inFlight.set(key, run)
     const clear = () => { if (inFlight.get(key) === run) inFlight.delete(key) }
@@ -176,7 +173,7 @@ export function awaySessionReads(deps: AwaySessionReadsDeps) {
       if (!r.ok) { failure = r; throw new Error(r.error) }
       if (!('main' in r)) return null
       // Empty and cut: the newest line is larger than the window, so a larger one holds rows.
-      return tailReadOf(r, tailBytes, deps.hostSessionStatus && (() => deps.hostSessionStatus!(sid)), threadListHiddenNow())
+      return tailReadOf(r, tailBytes, deps.hostSessionStatus && (() => deps.hostSessionStatus!(sid)))
     }
     let page: Awaited<ReturnType<typeof readTailWindowPage>> = null
     try {

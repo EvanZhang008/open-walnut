@@ -42,7 +42,7 @@ const BED = 'The raised bed takes 40 cm of soil: two parts topsoil, one part com
 const HOSE = 'A 15 m hose reaches the bed from the tap by the shed, with a metre to spare along the path.'
 const HELLO = 'Here is where both stand.'
 const BYE = 'Tell me if the shed tap moves.'
-const SWITCHES = { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true }
+const SWITCHES = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
 
 /** Cut a text into pieces of about `n` characters, as a stream delivers it (a tag split across pieces too). */
 const piecesOf = (text: string, n = 17): string[] => Array.from({ length: Math.ceil(text.length / n) }, (_, i) => text.slice(i * n, (i + 1) * n))

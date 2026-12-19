@@ -63,7 +63,6 @@ export function askTranscript(turns: readonly AskTurn[]): string {
 
 export function QuickBarAsk({ turns, onTask }: { turns: readonly AskTurn[]; onTask: (taskId: string) => void }) {
   const [making, setMaking] = useState<'idle' | 'making' | string>('idle');
-  const listHidden = useExperimental('threads_list_hidden');
   const endRef = useRef<HTMLDivElement | null>(null);
   // Experiment chat_send_keeps_place: a question sent while he reads an earlier answer leaves the
   // answers where he reads (send-keeps-place.ts). How far they were from their end when last scrolled.
@@ -108,7 +107,7 @@ export function QuickBarAsk({ turns, onTask }: { turns: readonly AskTurn[]; onTa
             <div className="qb-ask-q">{t.question}</div>
             {t.failed
               ? <div className="qb-ask-a qb-ask-failed" role="status">{t.failed}</div>
-              : t.answer ? <AgentText text={stripTurnMarker(t.answer, !t.done, listHidden)} className="qb-ask-a" unknownSource compact /> : <div className="qb-ask-a">{t.done ? '' : 'Thinking…'}</div>}
+              : t.answer ? <AgentText text={stripTurnMarker(t.answer, !t.done)} className="qb-ask-a" unknownSource compact /> : <div className="qb-ask-a">{t.done ? '' : 'Thinking…'}</div>}
           </div>
         ))}
         <div ref={endRef} />

@@ -1648,9 +1648,6 @@ export interface Config {
    *  the Org page lists Directors (default 'fold' / true; only the other value is written). */
   org?: {
     name?: string; founder_title?: string; enabled?: boolean; directors_layout?: 'fold' | 'sections'; directors_projects?: boolean;
-    /** threads_below (org/thread-below-notice.ts): his words on threads of tasks below a leader reach it batched,
-     *  after this many minutes (default 15) or this many messages (default 5), whichever comes first. */
-    below_notice_minutes?: number; below_notice_messages?: number;
     /** His own version of an Organize action's prompt, per action id (org/organize/prompts.ts); absent: the action's default. */
     organize_prompts?: Record<string, { text: string; at: string; by?: string }>;
   };

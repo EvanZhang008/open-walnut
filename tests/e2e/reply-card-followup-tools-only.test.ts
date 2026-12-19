@@ -43,7 +43,7 @@ const feedAt = (s: ClaudeCodeSession, lines: Array<[number, string]>) => { for (
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Cold frame helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)
 

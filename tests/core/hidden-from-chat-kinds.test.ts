@@ -14,8 +14,6 @@ import { describe, expect, it } from 'vitest'
 import * as hidden from '../../src/lib/hidden-from-chat.js'
 import { SENT_BACK_WORDS, sentBackKind, sentBackReply, type SentBackKind } from '../../src/lib/hidden-from-chat.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
-import { REMINDER_QUIET_REASON } from '../../src/core/sessions/reminder-quiet.js'
-import { THREAD_LIST_BARE_REASON, THREAD_LIST_REASON } from '../../src/core/sessions/thread-list-stop.js'
 import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
 import { parseSessionMessages } from '../../src/core/session-history.js'
 import { sentBackAbout, sentBackAfter } from '../../web/src/components/sessions/hidden-line-words.js'
@@ -26,8 +24,12 @@ const stop = (reason: string) => `Stop hook feedback:\n${reason}`
 /** Every note each kind's check writes, as Claude Code files it. */
 const NOTES: Record<SentBackKind, string[]> = {
   language: [replyLanguageStopReason('Talk to the user in Chinese.'), replyLanguageStopReason('Talk to the user in Chinese.', true)],
-  threads: [`${REMINDER_QUIET_REASON}write the ack line.`],
-  thread_list: [`${THREAD_LIST_REASON}write it again.`, `${THREAD_LIST_BARE_REASON}write it again.`],
+  // A retired check's notes, as transcripts written then still hold them.
+  threads: [`${hidden.HIDDEN_FROM_CHAT_MARK} This ${hidden.SENT_BACK_FOR_THREADS}, and a line here is on no thread: he never reads it. Write no word about this note.write the ack line.`],
+  thread_list: [
+    `${hidden.HIDDEN_FROM_CHAT_MARK} Your reply ${hidden.SENT_BACK_FOR_THREAD_LIST}, lines of thread ids and states. Write the reply again whole.`,
+    `${hidden.HIDDEN_FROM_CHAT_MARK} Your reply ${hidden.SENT_BACK_FOR_THREAD_LIST}: that list is only thread ids and states.`,
+  ],
   readback: [`${HELD_NOTE}Walnut readback: Your reply gives a cause ("because of a lease timeout"), and nothing was read.`, `${QUIET_NOTE}Walnut readback: one more update before the looking is done.`],
 }
 

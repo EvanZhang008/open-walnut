@@ -47,14 +47,12 @@ describe('a tag a client reads stays in the served text', () => {
  */
 describe('a reply keeps its tie to its question through every strip path', () => {
   const paths: Record<string, (text: string) => string> = {}
-  for (const listHidden of [false, true]) {
-    paths[`history read, list hidden ${listHidden}`] = (t) => readAboutTag(splitInternalLines(t, listHidden).text).text
-    for (const streaming of [false, true]) {
-      paths[`chat draw, streaming ${streaming}, list hidden ${listHidden}`] = (t) => stripTurnMarker(t, streaming, listHidden)
-      for (const kept of ['keep', 'drop'] as const) {
-        paths[`strip, streaming ${streaming}, list hidden ${listHidden}, kept wrappers ${kept}`] = (t) =>
-          stripAboutTag(stripInternalLines(t, streaming, { listHidden, keptBlockWrappers: kept }), streaming)
-      }
+  paths['history read'] = (t) => readAboutTag(splitInternalLines(t).text).text
+  for (const streaming of [false, true]) {
+    paths[`chat draw, streaming ${streaming}`] = (t) => stripTurnMarker(t, streaming)
+    for (const kept of ['keep', 'drop'] as const) {
+      paths[`strip, streaming ${streaming}, kept wrappers ${kept}`] = (t) =>
+        stripAboutTag(stripInternalLines(t, streaming, { keptBlockWrappers: kept }), streaming)
     }
   }
   const after: Record<string, string> = {

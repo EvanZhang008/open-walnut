@@ -46,7 +46,7 @@ import { cliTakesAndAnswers, filedUnder, flow, setTag, say, startFlow, stopFlow,
 const SID = '5e55104a-0000-4000-8000-00000000f023'
 
 async function switches(joins: boolean, own = true, done = false): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: joins, threads_apart_own_card: own, threads_done_has_result: done })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: joins, threads_apart_own_card: own, threads_done_has_result: done })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins) }, { timeout: 5000 })
 }
 const threads = async () => (await readThreads(flow.taskId)).threads

@@ -25,7 +25,6 @@ import { ReplyThreadsContext } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { writtenIsShown } from './chat-thread-card-model';
 import { useWrittenReply } from './written-replies';
-import { useExperimental } from '@/hooks/useExperimental';
 
 /**
  * The pieces of this reply with the mode on, one card per thread by the reply's own merge lines (chatCards: read
@@ -36,8 +35,6 @@ import { useExperimental } from '@/hooks/useExperimental';
  */
 export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText'>, written: string | undefined, shown: string | undefined, eligible: boolean): ChatCards | null {
   const on = useChatCardsOn();
-  // The threads_list_hidden switch: the row's words and its pieces lose the agent's own thread list lines alike.
-  const listHidden = useExperimental('threads_list_hidden');
   // A card's state and foot come from the chat's threads: no card before they are read.
   const settled = useChatThreadsSettled();
   const { remember } = useWrittenReply(message.msgId);
@@ -46,7 +43,7 @@ export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' |
   useEffect(() => {
     if (on && message.msgId && message.rawText !== undefined) remember?.(message.msgId, message.rawText);
   }, [on, remember, message.msgId, message.rawText]);
-  return useMemo(() => (on && settled && eligible && written && writtenIsShown(written, shown ?? '', streaming, listHidden) ? chatCardsWhileWritten(written, streaming, listHidden) : null), [on, settled, eligible, written, shown, streaming, listHidden]);
+  return useMemo(() => (on && settled && eligible && written && writtenIsShown(written, shown ?? '', streaming) ? chatCardsWhileWritten(written, streaming) : null), [on, settled, eligible, written, shown, streaming]);
 }
 
 /** The ids, as they are now, of the threads this reply draws as cards: their lines under the reply are not drawn again. */
@@ -74,15 +71,13 @@ export function ChatCardPieces({ pieces: chat, msgId, rowAt, rowThreads, streami
 }) {
   // The piece still written while the reply streams is the one holding its last words, wherever a fold put it.
   const { pieces, tail } = chat;
-  const listHidden = useExperimental('threads_list_hidden');
   return (
     <>
       {pieces.map((p, i) => {
         // The first piece keeps the reply's own scope, so nothing of it is built again when a card arrives below it.
         const scope = i === 0 ? msgId : `${msgId ?? ''}:p${i}`;
         if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowId={msgId} rowThreads={rowThreads} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === tail} md={md} />;
-        // A piece's kept list lines are already their words (thread-list-lines.ts ListHideOptions keptAsWords).
-        const text = stripTurnMarker(stripQuestionTag(p.text), streaming && i === tail, listHidden, { keptAsWords: true });
+        const text = stripTurnMarker(stripQuestionTag(p.text), streaming && i === tail);
         return text ? <RichMarkdown key={`w${i}`} text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} /> : null;
       })}
     </>

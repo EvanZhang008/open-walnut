@@ -3879,17 +3879,10 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // And a turn that took the user's own words and ends on the agent-ack line alone goes back to
       // answer him (sessions/ack-on-person.ts).
       const { ackOnPersonAtStop } = await import('../../core/sessions/ack-on-person.js')
-      // And, with threads_reminder_quiet on, a turn Walnut's thread reminder alone started that ends in
-      // words on no thread goes back once; its reply leaves every chat (sessions/reminder-quiet.ts).
-      const { reminderQuietAtStop } = await import('../../core/sessions/reminder-quiet.js')
-      // And, with threads_list_hidden on, a reply that holds the agent's own list of thread ids and states
-      // goes back once to drop it; its reply leaves every chat and the rewrite takes its place
-      // (sessions/thread-list-stop.ts).
-      const { threadListAtStop } = await import('../../core/sessions/thread-list-stop.js')
       // The reply the checks judge, as the stream has it now: a late answer takes nothing newer.
       const candidate = await heldReplyCandidate(sid)
       // A stop that follows a hold (`again`, the hook's stop_hook_active): this check alone, so no
-      // other check holds a turn twice (the threads reminder's hold included: it asks once); `again` in
+      // other check holds a turn twice; `again` in
       // the answer tells the hook this server knew the field.
       if (req.query.again === 'true') {
         const language = await replyLanguageAtStop(sid, req.query.reply_lang, { again: true })
@@ -3902,7 +3895,7 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // Each within its deadline: a check still running then holds nothing this stop, so the hook gets
       // an answer before its own timeout loses all of them (core/sessions/hook-checks-within.ts).
       const { checksWithin } = await import('../../core/sessions/hook-checks-within.js')
-      const { values: { requests, asks, owed, summaries, cards, language, ack, quiet, list } } = await checksWithin('open items at stop', {
+      const { values: { requests, asks, owed, summaries, cards, language, ack } } = await checksWithin('open items at stop', {
         requests: () => unansweredAtStop(sid),
         asks: () => askUnansweredAtStop(sid, { asked: req.query.asked, answered: req.query.answered }),
         owed: () => owedAtStop(sid),
@@ -3911,17 +3904,10 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
         cards: () => cardLinesAtStop(sid, req.query.last_lines),
         language: () => replyLanguageAtStop(sid, req.query.reply_lang),
         ack: () => ackOnPersonAtStop(sid),
-        quiet: () => reminderQuietAtStop(sid, req.query.last_lines),
-        list: () => threadListAtStop(sid),
       }, STOP_CHECKS_MS)
-      if ((language || quiet || list) && sid) await sendReplyBackLive(sid, candidate, quiet ? 'reminder-quiet' : list ? 'thread-list-stop' : 'reply-language-stop')
-      // The hidden note goes first: its mark keeps the whole line out of every chat. The reminder's
-      // hold takes the reply out and asks for the ack line, so a translation of it is not asked too.
-      // The thread list's hold asks for the reply again whole, in his language; its turn counts as held
-      // only when its note is the one sent (thread-list-stop.ts).
-      const hidden = quiet?.reason ?? list?.reason ?? language?.reason
-      if (list && !quiet) list.hold()
-      const reason = [hidden, ack?.reason, requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
+      if (language && sid) await sendReplyBackLive(sid, candidate)
+      // The hidden note goes first: its mark keeps the whole line out of every chat.
+      const reason = [language?.reason, ack?.reason, requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
       const threads = [...(summaries?.threads ?? []), ...(cards?.reason ? cards.threads : [])]
       res.json({ stop: reason ? {
         reason, ...(requests ? { requests: requests.requests } : {}), ...(asks ? { asks: asks.asks } : {}), ...(owed ? { owedUser: owed.asks } : {}),

@@ -115,7 +115,7 @@ export async function stopFlow(): Promise<void> {
 }
 
 /** The experiment, with the reminder switch as the test wants it (on: what production runs with the tag). */
-export async function setTag(on: boolean, more: Record<string, boolean> = { threads_reminder: true }): Promise<void> {
+export async function setTag(on: boolean, more: Record<string, boolean> = {}): Promise<void> {
   const put = await fetch(`${flow.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_reply_tag: on, ...more } }) })
   expect(put.status).toBe(200)
   await vi.waitFor(() => { expect(replyTagNow()).toBe(on) }, { timeout: 5000 })

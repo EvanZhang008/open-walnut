@@ -101,24 +101,24 @@ describe('the hidden view never draws a bare card line: it is inside a fold, or 
     const reply = `The tomato beds are dug.\n${shape}`
     let had = 0
     for (let n = 'The tomato beds are dug.'.length + 1; n <= reply.length; n++) {
-      const live = drawReply(reply.slice(0, n), false, 'live')
+      const live = drawReply(reply.slice(0, n), 'live')
       noCardText(live.words)
       for (const p of live.parts) if (p.kind === 'marks') for (const item of p.items) noCardText(item)
       if (had) expect(live.fold.length, `at ${n}: ${JSON.stringify(reply.slice(0, n).slice(-60))}`).toBeGreaterThan(0)
       had = live.fold.length
     }
     // Saved, the closed line holds it as written.
-    const saved = drawReply(reply, false, 'ready')
+    const saved = drawReply(reply, 'ready')
     expect(saved.fold.join('\n')).toContain(trimmed(shape).at(-1)!)
   })
 
   it('a line merely starting a tag while it streams is in neither the words nor the closed line until it reads as one of Walnut\'s', () => {
     for (const half of ['<', '<w', '<walnut-']) {
-      const live = drawReply(`The beds are dug.\n${half}`, false, 'live')
+      const live = drawReply(`The beds are dug.\n${half}`, 'live')
       expect([live.words, live.fold], half).toEqual(['The beds are dug.', []])
     }
-    expect(drawReply('The beds are dug.\n<walnut-c', false, 'live').fold).toEqual(['<walnut-c'])
-    expect(drawReply(`The beds are dug.\n${AFTER}`, false, 'live').fold).toEqual([AFTER])
+    expect(drawReply('The beds are dug.\n<walnut-c', 'live').fold).toEqual(['<walnut-c'])
+    expect(drawReply(`The beds are dug.\n${AFTER}`, 'live').fold).toEqual([AFTER])
   })
 })
 
@@ -269,19 +269,12 @@ describe('the shared cases the phone ports (tests/fixtures/hidden-lines/no-card-
   it.each(held.map((c) => [`held: ${c.name}`, c] as const))('%s', (_name, c) => expect(heldEndLine(c.raw)?.text ?? null).toBe(c.line))
 })
 
-// Review rawline r2 H1: a rebase dropped the list switch on the way into the held cards; the chat then drew the
-// agent's own thread list inside its card. The held path passes every argument chatCards takes.
-describe('the held cards pass the thread-list switch on', () => {
+// Review rawline r2 H1: the held path passes every argument chatCards takes.
+describe('the held cards draw as chatCards does', () => {
   const list = `${SOIL}: working | the soil test is out | unknown`
-  // A part that is only the agent's list, in a reply with words of its own: with the switch on it draws no card.
   const raw = ['The beds are dug. Mulch goes on next.', cardOpenLine(BEDS), list, cardTagLine(BEDS, 'answered')].join('\n')
-  for (const listHidden of [false, true]) {
-    it(`draws as chatCards does with the list ${listHidden ? 'hidden' : 'shown'}, whole and while written`, () => {
-      expect(chatCardsWhileWritten(raw, false, listHidden)).toEqual(chatCards(raw, false, listHidden))
-      expect(chatCardsWhileWritten(raw, true, listHidden)).toEqual(chatCards(raw, true, listHidden))
-    })
-  }
-  it('the switch changes what is drawn (the case above can fail)', () => {
-    expect(chatCards(raw, false, true)).not.toEqual(chatCards(raw, false, false))
+  it('whole and while written', () => {
+    expect(chatCardsWhileWritten(raw, false)).toEqual(chatCards(raw, false))
+    expect(chatCardsWhileWritten(raw, true)).toEqual(chatCards(raw, true))
   })
 })

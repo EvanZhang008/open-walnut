@@ -49,7 +49,7 @@ async function inHisView(): Promise<OrgThread[]> {
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Balcony basil helper', project: 'Garden' })
-  await setTag(true, { threads_reminder: true, threads_one_card: true, threads_join_later: true, threads_decision_one_card: true })
+  await setTag(true, { threads_one_card: true, threads_join_later: true, threads_decision_one_card: true })
   await vi.waitFor(() => { expect(decisionOneCardNow()).toBe(true); expect(joinLaterNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)
 afterAll(stopFlow)

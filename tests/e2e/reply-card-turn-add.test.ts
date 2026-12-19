@@ -38,7 +38,7 @@ async function stored(id: string): Promise<OrgThread> {
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden bed helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(cardStreamNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)
 

@@ -418,14 +418,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_reminder',
-    name: 'Thread reminders now and then',
-    description: 'Instead of asking an agent about every open thread after each turn, Walnut asks only about the threads that need a line now (the ones it is working on, the ones you just wrote in) and reminds it of the rest now and then (every fifth question, sooner when one went overdue), the way a to-do list is kept. Off: the question after each turn lists the threads, as before. "Every experiment on" does not turn this on: its effect is measured alone, so it keeps its own switch.',
-    summary: 'Agents get a reminder of their open threads now and then, not a question about each one after every turn.',
-    default: false,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_audit',
     name: 'Thread check by a small model',
     description: 'A few times a day a small, cheap model reads each agent\'s open threads and looks for two cards on one subject, cards that have not moved, summaries too short to read alone, and decisions for you that are not in Needs you. It changes nothing itself: it tells the agent that keeps the cards, which fixes them, and it counts what it found each day. Off: nothing reads the threads on a schedule. "Every experiment on" does not turn this on: it calls a model on a schedule, so it keeps its own switch.',
@@ -1031,13 +1023,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_below',
-    name: 'A leader hears your words on its tasks\' threads, in batches',
-    description: 'When you write on a thread of a task below a leader (Main, a VP, a lead), wherever you wrote it, its nearest leader that is open and keeps Threads is told what you said (only that one, not every leader up to Main), in one notice for several messages: it goes once 20 of your messages wait or the oldest waited 4 hours, whichever comes first (both can be changed in config.yaml, org.below_notice_messages and org.below_notice_minutes). It rides the leader\'s next message, or goes on its own as a quiet turn; it is kept over a restart and retried until it goes. An agent\'s words are never told as yours. The leader\'s Threads can also list every open thread of its tasks below. Off: the leader gets one line per answered thread on its next message, as before.',
-    summary: 'A leader is told your words on its tasks\' threads, batched by 15 minutes or 5 messages.',
-    default: false,
-  },
-  {
     id: 'threads_node_closes_finished',
     name: 'Finished threads close without your click',
     description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; nothing is marked as read for you. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in For your information. Off: a node closes a thread only after you reacted to it, as before.',
@@ -1174,20 +1159,6 @@ export const EXPERIMENTAL_FEATURES = [
     name: 'A hidden window rests',
     summary: 'A hidden Walnut window or tab stops drawing what its chats stream and stops reading the server on each change.',
     description: 'While the app\'s window is hidden or covered (or the tab is in the background), its open chats keep what streams in without drawing it, and the reads a change asks for (a tool\'s decision labels, a session\'s record, a routine, a node\'s threads, the update check) wait. Shown again, the chats show everything that came meanwhile, and each waiting read runs once. Off: a hidden window draws and reads as a shown one does, as before.',
-    default: false,
-  },
-  {
-    id: 'threads_reminder_quiet',
-    name: 'A threads reminder adds no chat line',
-    summary: 'A threads reminder\'s turn puts its result on threads; a refused Walnut call fixed later no longer keeps a turn shown.',
-    description: 'When Walnut reminds an agent that keeps Threads about threads overdue for a reply, and that reminder alone started the turn, a reply that ends in plain words on no thread is sent back once, out of your chat: the agent puts what you must read on its thread and ends with only its acknowledgement line, so the turn folds away. A reply that carries a thread\'s line, or a turn that also took your message, is never held. Also, in your chat, a turn that ended on the acknowledgement line folds away even when one of Walnut\'s own calls was refused, as long as a later call of it on the same thread or task went through; any other failure keeps the turn shown. Off: both stay as before.',
-    default: false,
-  },
-  {
-    id: 'threads_list_hidden',
-    name: 'An agent\'s own thread list never shows',
-    summary: 'A reply that lists thread ids and states goes back once to drop the list; a list still in it never shows.',
-    description: 'Some agents end a reply with their own list of thread ids and states ("th-...: needs | ..."). With this on, such a reply is sent back to the agent once, out of your chat, to write it again without the list, and the rewrite takes its place. If the rewrite still holds the list, its lines are hidden from your chat and never drawn as a card, even a line that waits on you: what waits on your decision is on that thread\'s own card. Off: a list stays shown when a line of it waits on you, as before.',
     default: false,
   },
   {

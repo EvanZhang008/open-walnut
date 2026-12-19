@@ -89,7 +89,7 @@ afterAll(async () => {
 
 /** `tag`: card lines on, where the check reads only the reply's own turn; off, no turn bound (as before card lines). */
 async function switches(each: boolean, tag = false): Promise<void> {
-  await setTag(tag, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: each })
+  await setTag(tag, { threads_kept_by_walnut: true, threads_each_question: each })
   await vi.waitFor(() => { expect(eachQuestionNow()).toBe(each) }, { timeout: 5000 })
 }
 

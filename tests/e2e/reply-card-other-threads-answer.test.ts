@@ -42,7 +42,7 @@ chat.sid = SID
 async function setFlags(stream: boolean, extra: Record<string, boolean> = {}): Promise<void> {
   const experimental = {
     reply_thread_line: true, reply_turn_threads: true, threads_reply_tag: true, threads_kept_by_walnut: true, threads_one_matter: true,
-    threads_reply_is_card: true, threads_card_stream: stream, threads_reminder: true, ...extra,
+    threads_reply_is_card: true, threads_card_stream: stream, ...extra,
   }
   const put = await fetch(`${chat.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental }) })
   expect(put.status).toBe(200)

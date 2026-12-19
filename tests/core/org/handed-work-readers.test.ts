@@ -12,7 +12,6 @@ import { noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed
 import { REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { _handedWorkBuildsForTesting, handedWorkOf, setHandedWorkRead, type StampedTask } from '../../../src/core/org/thread-at-work.js'
 import { threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
-import { overdueTimes, pickForReminder } from '../../../src/core/sessions/status-thread-remind.js'
 import { needName } from '../../../src/core/sessions/status-thread-pick.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -48,16 +47,12 @@ describe('F1: every reader of the reply clock asks whether a handed task works',
     expect(shownToHim(t, new Set(), threeHours)).toBe(false)
   })
 
-  it('the status question: no overdue time, no overdue mark, no overdue rank while the task works', () => {
+  it('the status question: no overdue rank while the task works', () => {
     // Its summary written after his message, so the rank reads the clock (not a summary behind him).
     const t = { ...handedCard(), reply: 'The gate task has it.', replyAt: at(4), by: BY, updatedAt: at(4) } as OrgThread
-    expect(overdueTimes([t], threeHours)).toHaveLength(1)
     expect(needName(t, threeHours)).toBe('overdue')
     setHandedWorkRead(() => handedWorkOf([working]))
-    expect(overdueTimes([t], threeHours)).toEqual([])
     expect(needName(t, threeHours)).not.toBe('overdue')
-    const { picked } = pickForReminder([t], true, threeHours, new Map())
-    expect(picked.every((x) => !(x as { overdue?: boolean }).overdue)).toBe(true)
   })
 
   it('once the task stops, every reader runs the clock again, from when it stopped', () => {
@@ -66,7 +61,6 @@ describe('F1: every reader of the reply clock asks whether a handed task works',
     expect(threadOverdue(t, Date.parse(at(120)) + REPLY_DUE_MS - 1)).toBeNull()
     const o = threadOverdue(t, Date.parse(at(120)) + REPLY_DUE_MS + 1)!
     expect(o.since).toBe(at(120))
-    expect(overdueTimes([t], Date.parse(at(120)) + REPLY_DUE_MS + 1)).toEqual([Date.parse(at(120)) + REPLY_DUE_MS])
   })
 })
 

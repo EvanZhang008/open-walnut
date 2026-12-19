@@ -56,7 +56,7 @@ const MISSING = 'your reply holds no card line for thread'
 const LONG_TURN_TIMES = 5
 
 async function switches(replyIsCard: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_reply_is_card: replyIsCard, reply_turn_threads: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_reply_is_card: replyIsCard, reply_turn_threads: true })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(replyIsCardNow()).toBe(replyIsCard) }, { timeout: 5000 })
 }
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!

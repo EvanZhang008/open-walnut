@@ -62,7 +62,6 @@ const STATE_NOT_AN_INPUT: Record<string, string> = {
   './instruction-diff.js': 'constant word lists of the parser',
   './prompt-inputs.js': 'the key itself',
   '../../logging/index.js': 'the logger: it writes lines, never words of a prompt',
-  '../../lib/internal-lines.js': 'the reader of threads_list_hidden: it hides lines of a reply in a chat, never words of a prompt',
 };
 
 describe('promptInputsKey reads what the prompt builder reads', () => {

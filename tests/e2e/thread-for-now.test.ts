@@ -45,7 +45,7 @@ const SID = '5e55104a-0000-4000-8000-00000000f0a1'
 const JUDGE_MS = 1500
 
 async function switches(one: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: one })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: one })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(one) }, { timeout: 5000 })
 }
 const threads = async () => (await readThreads(flow.taskId)).threads

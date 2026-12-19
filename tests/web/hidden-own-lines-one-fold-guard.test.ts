@@ -67,40 +67,38 @@ const cuts = (raw: string, streaming?: boolean) => raw.split('\n').flatMap((_l, 
 })
 
 describe('one closed line per reply holds everything Walnut hid of its own lines (experiment chat_hidden_parts)', () => {
-  it('a reply that updates two threads, and a kept list with its ids cut off, each draw one closed line after unbroken words', () => {
+  it('a reply that updates two threads, and an agent\'s own kept list, each draw one closed line after unbroken words', () => {
     const two = replies().at(-1)!.text
-    const drawn = drawReply(two, false, 'ready')
+    const drawn = drawReply(two, 'ready')
     expect(faultsOf(drawn)).toEqual([])
     expect(drawn.parts.map((p) => p.kind)).toEqual(['words'])
     expect(drawn.fold).toHaveLength(6)
     const list = 'Where things stand:\n\nth-0a1b2c3d4e5f: waiting | the seed order is placed with /srv/garden/order.txt | known\nth-1b2c3d4e5f60: done | the hedge is cut, see /srv/garden/hedge.txt | known\nth-2c3d4e5f6071: working | the pond liner is in /srv/garden/pond.txt | known\nth-3d4e5f607182: waiting | the bulbs, /srv/garden/bulbs.txt | known'
-    const kept = drawReply(list, true, 'ready')
+    const kept = drawReply(list, 'ready')
     expect(faultsOf(kept)).toEqual([])
     expect(kept.parts.filter((p) => p.kind === 'words')).toHaveLength(1)
   })
 
-  it('over the shared cases, saved and live at every cut, list switch off and on: one closed line at the end, nothing of Walnut\'s outside it', () => {
+  it('over the shared cases, saved and live at every cut: one closed line at the end, nothing of Walnut\'s outside it', () => {
     let replyCount = 0
     let withFold = 0
     const bad: string[] = []
     for (const { text: raw, streaming } of replies()) {
-      for (const listHidden of [false, true]) {
-        replyCount++
-        let had: string[] = []
-        for (const cut of cuts(raw, streaming)) {
-          const live = drawReply(cut, listHidden, 'live')
-          for (const f of faultsOf(live)) bad.push(`${f}\n  live cut of: ${cut.slice(0, 160)}`)
-          // Once there, the closed line stays at every later cut, unless the strip shows its lines
-          // again (a block that turns out to ask him stays in the words: not this guard's rule).
-          const words = new Set(trimmed(live.words))
-          if (had.length && !live.fold.length && !had.every((l) => trimmed(l).every((x) => words.has(x)))) bad.push(`the closed line went away at a later cut: ${cut.slice(0, 160)}`)
-          had = live.fold
-        }
-        for (const row of ['saved', 'ready'] as const) {
-          const drawn = drawReply(raw, listHidden, row)
-          for (const f of faultsOf(drawn)) bad.push(`${f}\n  ${row} row of: ${raw.slice(0, 160)}`)
-          if (drawn.fold.length) withFold++
-        }
+      replyCount++
+      let had: string[] = []
+      for (const cut of cuts(raw, streaming)) {
+        const live = drawReply(cut, 'live')
+        for (const f of faultsOf(live)) bad.push(`${f}\n  live cut of: ${cut.slice(0, 160)}`)
+        // Once there, the closed line stays at every later cut, unless the strip shows its lines
+        // again (a block that turns out to ask him stays in the words: not this guard's rule).
+        const words = new Set(trimmed(live.words))
+        if (had.length && !live.fold.length && !had.every((l) => trimmed(l).every((x) => words.has(x)))) bad.push(`the closed line went away at a later cut: ${cut.slice(0, 160)}`)
+        had = live.fold
+      }
+      for (const row of ['saved', 'ready'] as const) {
+        const drawn = drawReply(raw, row)
+        for (const f of faultsOf(drawn)) bad.push(`${f}\n  ${row} row of: ${raw.slice(0, 160)}`)
+        if (drawn.fold.length) withFold++
       }
     }
     expect(bad.slice(0, 8), `${bad.length} faults`).toEqual([])
@@ -110,24 +108,22 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
 
   // 2026-12-15 review: cut only at line ends, the guard missed the closed line coming and going while
   // a card line was typed (`<walnut-card` counted, `<walnut-card o` did not, `open="` did again).
-  it('live at every character, list switch off and on: once the closed line is there it stays, and nothing of Walnut\'s stands outside it', () => {
+  it('live at every character: once the closed line is there it stays, and nothing of Walnut\'s stands outside it', () => {
     const bad: string[] = []
     let tagged = 0
     for (const { text: raw } of replies()) {
       if (!raw.includes('<walnut-')) continue
       tagged++
-      for (const listHidden of [false, true]) {
-        let had: string[] = []
-        for (let n = 1; n <= raw.length; n++) {
-          const cut = raw.slice(0, n)
-          const live = drawReply(cut, listHidden, 'live')
-          for (const f of faultsOf(live)) bad.push(`${f}\n  live cut of: ${JSON.stringify(cut.slice(-80))}`)
-          // Unless the strip shows its lines again (a tag that turns out to ask him, one it keeps): the
-          // line it held so far has grown into a line of the words.
-          const words = trimmed(live.words)
-          if (had.length && !live.fold.length && !had.every((l) => trimmed(l).every((x) => words.some((w) => w.startsWith(x))))) bad.push(`the closed line went away at character ${n}: ${JSON.stringify(cut.slice(-80))}`)
-          had = live.fold
-        }
+      let had: string[] = []
+      for (let n = 1; n <= raw.length; n++) {
+        const cut = raw.slice(0, n)
+        const live = drawReply(cut, 'live')
+        for (const f of faultsOf(live)) bad.push(`${f}\n  live cut of: ${JSON.stringify(cut.slice(-80))}`)
+        // Unless the strip shows its lines again (a tag that turns out to ask him, one it keeps): the
+        // line it held so far has grown into a line of the words.
+        const words = trimmed(live.words)
+        if (had.length && !live.fold.length && !had.every((l) => trimmed(l).every((x) => words.some((w) => w.startsWith(x))))) bad.push(`the closed line went away at character ${n}: ${JSON.stringify(cut.slice(-80))}`)
+        had = live.fold
       }
     }
     expect(bad.slice(0, 8), `${bad.length} faults`).toEqual([])
@@ -136,7 +132,7 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
 
   it('a reply opening with a card line has its closed line from the line\'s first tag name on, at every character after', () => {
     const raw = '<walnut-card open="th-0a1b2c3d4e5f"/>\nThe beds are dug.\n<walnut-about tasks="abc-123"/>'
-    const counts = Array.from({ length: raw.length }, (_x, i) => drawReply(raw.slice(0, i + 1), false, 'live').fold.length)
+    const counts = Array.from({ length: raw.length }, (_x, i) => drawReply(raw.slice(0, i + 1), 'live').fold.length)
     const first = counts.findIndex((c) => c > 0)
     expect(first).toBe('<walnut-c'.length - 1)
     expect(counts.slice(first).every((c) => c > 0)).toBe(true)
@@ -149,13 +145,11 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
     const bad: string[] = []
     let about = 0
     for (const { text: raw } of [...replies(), { text: 'The beds are dug.\n<walnut-about tasks="abc-123"/>' }]) {
-      for (const listHidden of [false, true]) {
-        const saved = drawReply(raw, listHidden, 'saved')
-        const ready = drawReply(raw, listHidden, 'ready')
-        if (raw.includes('<walnut-about')) about++
-        const label = (d: ReplyDrawn) => (d.fold.length ? foldWords(d.fold).label : '')
-        if (raw.includes('<walnut-about') && label(saved) !== label(ready)) bad.push(`${label(saved) || 'no closed line'} before the read, ${label(ready)} after: ${raw.slice(0, 120)}`)
-      }
+      const saved = drawReply(raw, 'saved')
+      const ready = drawReply(raw, 'ready')
+      if (raw.includes('<walnut-about')) about++
+      const label = (d: ReplyDrawn) => (d.fold.length ? foldWords(d.fold).label : '')
+      if (raw.includes('<walnut-about') && label(saved) !== label(ready)) bad.push(`${label(saved) || 'no closed line'} before the read, ${label(ready)} after: ${raw.slice(0, 120)}`)
     }
     expect(bad.slice(0, 8), `${bad.length} faults`).toEqual([])
     expect(about).toBeGreaterThan(2)
@@ -165,16 +159,14 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
   // opened a raw-HTML block once the words around the cut ids were one part).
   it('a kept list in a made-up tag: the words hold no tag, each kept line its own line, the tag lines in the closed line', () => {
     const raw = ['<walnut-card open="th-0a1b2c3d4e5f"/>', 'Turn the compost every two weeks.', '', '<thread-status>', 'th-0a1b2c3d4e5f: answered | water the tomatoes every 2 days | known', 'th-1b2c3d4e5f60: answered | the plan is in /srv/garden/beds.md | known', '</thread-status>', '<walnut-card thread="th-0a1b2c3d4e5f" state="answered"/>'].join('\n')
-    for (const listHidden of [false, true]) {
-      for (const row of ['live', 'saved', 'ready'] as const) {
-        const drawn = drawReply(raw, listHidden, row)
-        const words = drawn.parts.flatMap((p) => (p.kind === 'words' ? [p.text] : [])).join('\n')
-        expect(words, `${row} list ${listHidden}`).not.toMatch(/thread-status/u)
-        // A kept line, as written or as its words (thread-list-lines.ts listLineWords), on a line of its own.
-        expect(words.split('\n').filter((l) => /tomatoes|beds\.md/u.test(l)), `${row} list ${listHidden}`).toHaveLength(listHidden ? 1 : 2)
-        expect(faultsOf(drawn)).toEqual([])
-        if (row === 'ready') expect(drawn.fold).toEqual(expect.arrayContaining(['<thread-status>', '</thread-status>']))
-      }
+    for (const row of ['live', 'saved', 'ready'] as const) {
+      const drawn = drawReply(raw, row)
+      const words = drawn.parts.flatMap((p) => (p.kind === 'words' ? [p.text] : [])).join('\n')
+      expect(words, row).not.toMatch(/thread-status/u)
+      // Each kept line as written, on a line of its own.
+      expect(words.split('\n').filter((l) => /tomatoes|beds\.md/u.test(l)), row).toHaveLength(2)
+      expect(faultsOf(drawn)).toEqual([])
+      if (row === 'ready') expect(drawn.fold).toEqual(expect.arrayContaining(['<thread-status>', '</thread-status>']))
     }
   })
 

@@ -5,13 +5,12 @@
  * turn ended. Each cause is fixed in the rule that had it (internal-lines.ts, message-about.ts, turn-end-marker.ts):
  * a kept block judged by the report's fields that go anyway; the Brief cut after the block search; a rule line between
  * parts of the report; wrapper pairs that go read as lines; a tasks line or a wrapper between a field and the list
- * under it; a tag kept in code whose fence went; every tasks line and a run of markers taken in one read; report
- * fields the thread list rule leaves at the end. No loop: a second pass would hide a new cause (the owner, 2026-12-16).
+ * under it; a tag kept in code whose fence went; every tasks line and a run of markers taken in one read. No loop: a
+ * second pass would hide a new cause (the owner, 2026-12-16).
  *
  * The guard over the class: generated replies (two seeds, the same every run) of every line shape the strip reads,
  * through every entry point a screen uses, each option of it; and no word a first pass shows is taken by a second.
- * With the thread list hidden (experiment threads_list_hidden) a residue of the list rule's own keep choice remains
- * (stage3/hidefix-port.md, "Known residue"): it is a ratchet, never more. Invented garden data.
+ * Invented garden data.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -49,17 +48,12 @@ function replies(seed: number, count: number, shapes: readonly string[] = SHAPES
   return Array.from({ length: count }, () => Array.from({ length: 2 + Math.floor(rnd() * 8) }, () => shapes[Math.floor(rnd() * shapes.length)]).join('\n'))
 }
 
-const STRIPS: Array<[string, boolean, (x: string) => string]> = [
-  ['stripInternalLines', false, (x) => stripInternalLines(x)],
-  ['stripInternalLines, kept wrappers dropped', false, (x) => stripInternalLines(x, false, { keptBlockWrappers: 'drop' })],
-  ['stripInternalLines, list hidden', true, (x) => stripInternalLines(x, false, { listHidden: true, keptBlockWrappers: 'drop' })],
-  ['stripTurnMarker', false, (x) => stripTurnMarker(x, false, false)],
-  ['stripTurnMarker, list hidden', true, (x) => stripTurnMarker(x, false, true)],
-  ['splitInternalLines', false, (x) => splitInternalLines(x).text],
-  ['splitInternalLines, list hidden', true, (x) => splitInternalLines(x, true).text],
+const STRIPS: Array<[string, (x: string) => string]> = [
+  ['stripInternalLines', (x) => stripInternalLines(x)],
+  ['stripInternalLines, kept wrappers dropped', (x) => stripInternalLines(x, false, { keptBlockWrappers: 'drop' })],
+  ['stripTurnMarker', (x) => stripTurnMarker(x, false)],
+  ['splitInternalLines', (x) => splitInternalLines(x).text],
 ]
-/** The list rule's own residue with the thread list hidden, over REPLIES: only ever lower (a ratchet). */
-const LIST_RESIDUE_MAX = 34
 const REPLIES = [ASK, NOW, BRIEF, ...replies(1216, 10000), ...replies(7, 10000)]
 /**
  * The same shapes with the tasks tag written over three lines (2026-12-16, the phone's review: a field's value carried
@@ -68,8 +62,6 @@ const REPLIES = [ASK, NOW, BRIEF, ...replies(1216, 10000), ...replies(7, 10000)]
  */
 const SPAN_TAG = '<walnut-about\ntasks="mvm0n3bu-6910"\n/>'
 const SPAN_REPLIES = [...replies(1216, 5000, SHAPES.map((x) => (x.startsWith('<walnut-about') ? SPAN_TAG : x))), ...replies(7, 5000, [...SHAPES, SPAN_TAG])]
-/** The list rule's own residue with the thread list hidden, over SPAN_REPLIES: only ever lower (a ratchet). */
-const SPAN_LIST_RESIDUE_MAX = 19
 /** A line of the session's own words among the shapes: what no strip may take on a second pass. */
 const WORDS_LINE = /^(?:Watered|The hedge|Mulch|See \/home|Here is|Two things|All good|- compost|1\. dig)/
 
@@ -93,10 +85,9 @@ describe('the strip is idempotent in one pass (finding 4 of the phone review, 20
     expect(stripTurnMarker(`${WORDS}\n<walnut-turn status="agent-ack"/>\n\n<walnut-turn status="agent-ack"/>`)).toBe(WORDS)
   })
 
-  it.each(STRIPS)('%s: one pass, and a second changes nothing, over generated replies', (_name, listHidden, strip) => {
+  it.each(STRIPS)('%s: one pass, and a second changes nothing, over generated replies', (_name, strip) => {
     const changed = REPLIES.filter((x) => { const once = strip(x); return strip(once) !== once })
-    if (listHidden) expect(changed.length).toBeLessThanOrEqual(LIST_RESIDUE_MAX)
-    else expect(changed.slice(0, 3)).toEqual([])
+    expect(changed.slice(0, 3)).toEqual([])
   })
 
   it('a field\'s value carried on under a tasks tag of three lines: one pass, as under the one-line tag', () => {
@@ -106,13 +97,12 @@ describe('the strip is idempotent in one pass (finding 4 of the phone review, 20
     expect(stripTurnMarker(once)).toBe(once)
   })
 
-  it.each(STRIPS)('%s: one pass over generated replies with the tasks tag over three lines', (_name, listHidden, strip) => {
+  it.each(STRIPS)('%s: one pass over generated replies with the tasks tag over three lines', (_name, strip) => {
     const changed = SPAN_REPLIES.filter((x) => { const once = strip(x); return strip(once) !== once })
-    if (listHidden) expect(changed.length).toBeLessThanOrEqual(SPAN_LIST_RESIDUE_MAX)
-    else expect(changed.slice(0, 3)).toEqual([])
+    expect(changed.slice(0, 3)).toEqual([])
   })
 
-  it.each(STRIPS)('%s: no word a first pass shows is taken by a second', (_name, _listHidden, strip) => {
+  it.each(STRIPS)('%s: no word a first pass shows is taken by a second', (_name, strip) => {
     const taken: string[] = []
     for (const x of REPLIES) {
       const once = strip(x)
@@ -133,11 +123,9 @@ describe('the strip is idempotent in one pass (finding 4 of the phone review, 20
 })
 
 describe('the phone runs the same guard', () => {
-  it('its test uses the same generator, seeds and residue ratchet (ios-native/WalnutTests/InternalLinesIdempotentTests.swift)', () => {
+  it('its test uses the same generator and seeds (ios-native/WalnutTests/InternalLinesIdempotentTests.swift)', () => {
     const swift = fs.readFileSync(path.join(import.meta.dirname, '../../ios-native/WalnutTests/InternalLinesIdempotentTests.swift'), 'utf8')
     expect(swift).toContain('Replies.replies(seed: 1216, count: 10000) + Replies.replies(seed: 7, count: 10000)')
-    expect(swift).toContain(`listResidueMax = ${LIST_RESIDUE_MAX}`)
-    expect(swift).toContain(`spanListResidueMax = ${SPAN_LIST_RESIDUE_MAX}`)
     expect(swift).toContain(JSON.stringify(SPAN_TAG))
     for (const shape of SHAPES) if (shape) expect(swift, shape).toContain(JSON.stringify(shape).replaceAll('\u00b7', '\\u{00B7}'))
   })

@@ -38,7 +38,7 @@ const REPLY_1 = 'Two spades deep, and take the stones out before you sow.'
 const REPLY_2 = 'Yes, a bucket of sharp sand per metre keeps the roots straight.'
 
 async function switches(home: boolean, apart = true): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_requests: true, threads_apart_own_card: apart, threads_matter_home: home })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_requests: true, threads_apart_own_card: apart, threads_matter_home: home })
   // matterHomeNow reads the three it needs, threads_apart_own_card among them (review r1, M2).
   await vi.waitFor(() => { expect(matterHomeNow()).toBe(home && apart) }, { timeout: 5000 })
 }

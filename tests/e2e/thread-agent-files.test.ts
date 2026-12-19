@@ -38,7 +38,7 @@ const settled = (id: string) => vi.waitFor(async () => expect((await thread(id))
 beforeAll(async () => {
   process.env.WALNUT_FOR_NOW_JUDGE_MS = '1500'
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_each_question: true, threads_agent_files: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_each_question: true, threads_agent_files: true })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(agentFilesNow()).toBe(true) }, { timeout: 5000 })
   // The turn end's judge reads every new thread as the subject of its first candidate: a SAME, which only proposes.
   setAuditReadOverride('join', async (input) => [...input.matchAll(/^(\d+)\. A: /gm)].map(([, n]) => `${n} SAME: both about the garden`).join('\n'))

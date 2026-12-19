@@ -42,7 +42,7 @@ function judge(ms: number): void {
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Vegetable bed helper', project: 'Garden' })
-  await setTag(true, { threads_reminder: true, threads_card_whole: true })
+  await setTag(true, { threads_card_whole: true })
 }, 40_000)
 
 afterAll(async () => {

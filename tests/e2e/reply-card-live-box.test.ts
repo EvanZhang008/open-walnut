@@ -57,7 +57,7 @@ let stopHost: () => void = () => {}
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bakery helper', project: 'Bakery' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(cardStreamNow()).toBe(true) }, { timeout: 5000 })
   bus.subscribe('test-live-box', (e) => {
     const d = e.data as { taskId?: string; kind?: string; queued?: Record<string, Record<string, string[]>> }

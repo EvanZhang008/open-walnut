@@ -12,7 +12,6 @@ import { registerMemoryHolder } from '../core/observability/memory-ledger.js'
 import { viaJudgingHost } from '../core/sessions/host-history-reads.js'
 import { noteTranscriptLinesParsed } from './line-parse-count.js'
 import { readHostOf } from '../core/sessions/session-row-owner.js'
-import { threadListHiddenNow } from '../core/sessions/thread-list-switch.js'
 import { sameStreamEpoch } from './stream-epoch-core.js'
 
 interface JournalReader {
@@ -365,7 +364,7 @@ async function readJournalStreaming(
             if (current === entry) foldCache.delete(key)
             return null
           }
-          // Kept as folded: serveEntry shows them per read, with threads_list_hidden as it is then.
+          // Kept as folded: serveEntry shows them per read.
           entry.legacy = { messages: foldAcpJournal(runtimeId, records), size }
         } else {
           log.session.warn('acp history: legacy journal exceeds the materialization bound — legacy-era user prompts omitted', {
@@ -434,7 +433,7 @@ function releaseFullFoldSlot(): void {
 }
 
 function serveEntry(entry: FoldCacheEntry): AcpSessionHistoryState {
-  const messages = shownAcpMessages(entry.legacy ? entry.legacy.messages : entry.fold.messages, threadListHiddenNow())
+  const messages = shownAcpMessages(entry.legacy ? entry.legacy.messages : entry.fold.messages)
   return {
     // DEEP copy, not a slice: the fold keeps mutating its message OBJECTS on
     // later incremental reads (continuation chunks do `text +=` in place), and
@@ -577,14 +576,14 @@ async function readJournalWholeFile(
       windowBytes: ACP_TAIL_WINDOW_BYTES,
     })
     return {
-      messages: projectAcpJournalHistory(runtimeId, parseAcpJournal(tail), threadListHiddenNow()),
+      messages: projectAcpJournalHistory(runtimeId, parseAcpJournal(tail)),
       journalExists: true,
       windowed: true,
     }
   }
   if (content === null) return null
   return {
-    messages: projectAcpJournalHistory(runtimeId, parseAcpJournal(content), threadListHiddenNow()),
+    messages: projectAcpJournalHistory(runtimeId, parseAcpJournal(content)),
     journalExists: true,
   }
 }

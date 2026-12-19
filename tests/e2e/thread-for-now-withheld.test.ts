@@ -38,7 +38,7 @@ const SID = '5e55104a-0000-4000-8000-00000000f0b2'
 const HOLD = 'is the thread Walnut opened for his message, and your reply did not place it yet'
 
 async function switches(layers: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_layers: layers })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_layers: layers })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(threadsLayersNow()).toBe(layers) }, { timeout: 5000 })
 }
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!

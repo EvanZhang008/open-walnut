@@ -54,7 +54,7 @@ describe('a decision line after his words on its thread', () => {
   const SINCE = 'Dropped the planter comparison, as he asked.'
 
   it('the first decision goes up on its thread', async () => {
-    await setTag(true, { threads_reminder: true, threads_one_card: true })
+    await setTag(true, { threads_one_card: true })
     await say('Terracotta trough or self-watering planter for the basil? Put it to me as a decision.')
     const rows = await cliTakes()
     basil = filedUnder(rows[0])

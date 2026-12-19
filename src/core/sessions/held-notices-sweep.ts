@@ -31,7 +31,7 @@
  * never started for them. What a wait sets off (a sender's tell, a drop for a completed
  * task) keeps its 60-minute base (hold-limits.ts TELL_AFTER_BASE_MS, RIDER_DROP_AFTER_MS).
  * From 2026-12-08 (the CEO node: seven agent-ack turns in one night, each a note sent alone past its
- * one-hour max hold) to 12-11 no note ever went alone. A batched notice (org/thread-below-notice.ts)
+ * one-hour max hold) to 12-11 no note ever went alone. A batched notice (org/direction-notice.ts)
  * goes alone by its own rule, and Walnut's own wake=false notes by the quiet notes' (since 12-13); a
  * sender's tell and Walnut's riding status notices never do: they ride.
  * The cold hold's lap (deliverDueQuietNotes, cold-hold.ts) looks at what waits: its task complete,
@@ -408,7 +408,7 @@ export const QUIET_WAITS = {
     tellAfter: 1,
   },
   /**
-   * Stopped, holding only a batched notice (his words below a thread, a direction): a batch alone
+   * Stopped, holding only a batched notice (a direction): a batch alone
    * starts no session, so it rides the session's next message (2026-12-12: Main's stopped session
    * held 20 of his words copied from threads below for ten hours, read as going within 15 minutes).
    */
@@ -503,7 +503,7 @@ export function longWaitStep(ageMs: number): number {
  * A batch held past its own time (its target stopped: a batch alone never starts it; or a task held
  * for the user that no quiet turn can carry): said once it first waits past that time, then at the
  * long-wait steps after it, with the reason and the time it fell due. Until then it waits by its own
- * rule, which its hold's log line names (org/thread-below-notice.ts tellBelow). 2026-12-14, the VP:
+ * rule (org/direction-notice.ts DIRECTION_BATCH). 2026-12-14, the VP:
  * an audit read 119 thread copies up to 17.8 hours late and could not tell one waiting for its
  * stopped leader from one waiting for its 4 hours or 20 messages: such a wait left no line at all.
  */
@@ -761,7 +761,7 @@ async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, now
     });
     // Off the file before the lap goes on: a crash after the row is stored never sends them twice.
     await notes.markTold(row.id);
-    // One line a delivery, so a rule can be read off the log and tuned (quiet notes: 15 min / 10; threads_below: 4 h / 20).
+    // One line a delivery, so a rule can be read off the log and tuned (quiet notes: 15 min / 10; direction notices: 15 min / 10).
     log.session.info('held quiet notes delivered on their own: a batch fell due', {
       sessionId: sid, why: due.why, notes: due.notes, parts: due.parts, bytes: body.length, quiet: !!rowId, started: rec.process_status !== 'idle',
     });

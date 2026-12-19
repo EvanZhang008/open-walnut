@@ -44,7 +44,7 @@ let fence = ''
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden plan helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true })
   await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)
 

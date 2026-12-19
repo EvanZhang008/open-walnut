@@ -37,11 +37,6 @@ const WINDOWS: Window[] = [
     line: "process.env.WALNUT_THREAD_REPLY_GATHER_MS = '1000'",
     why: 'the unit test of the window rule itself, under fake timers: it reads when a wake is due and never lets one fire',
   },
-  {
-    file: 'tests/e2e/threads-below.test.ts',
-    line: "process.env.WALNUT_THREAD_REPLY_GATHER_MS = '800'",
-    why: 'its cases count the leader\'s held notice of his words, not the owner\'s reply rows; no case waits on two replies sharing a wake',
-  },
   ...['thread-reply-leaves-needs', 'thread-fold-under-task', 'thread-count-one-rule'].map((name) => ({
     file: `tests/e2e/${name}.test.ts`,
     line: "process.env.WALNUT_THREAD_REPLY_GATHER_MS = '600000'",

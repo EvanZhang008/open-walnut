@@ -20,7 +20,7 @@ import { forgetHoldingAck, heldReadWrite, holdingAckSince, readHoldingAck } from
 import { forgetReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { HELD_READ_BY_HIM_KEY, heldForHisAct, heldReadMoment, setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-view.js'
 
-const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_tag: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true }
+const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_tag: true, threads_reply_is_card: true, threads_card_boxes: true, threads_holding_ack: true }
 const FIRST = '2026-12-09T00:00:00.000Z'
 const LONG = 'The north bed gets the tomatoes and the beans; the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking the compost.'
 const held = (at: string) => ({ text: LONG, at, part: true, interim: true as const })

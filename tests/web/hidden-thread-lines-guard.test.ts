@@ -4,14 +4,14 @@
  * own). With hidden parts shown, every line Walnut hides from a reply as a thread's line is folded
  * into one closed line (hidden-card-lines-model.ts hiddenRuns), never drawn bare. The members are read
  * from the source, so a NEW form fails here until it is folded:
- *   1. every line test the strip makes (src/lib/internal-lines.ts reportView), every line test of the
- *      thread list rule (src/lib/thread-list-lines.ts hideListLines, experiment threads_list_hidden)
- *      and every pattern of a thread's line (src/lib/thread-line-patterns.ts) is a form of
- *      THREAD_LINE_FORMS, or listed below with why the line it tests is no line that is hidden;
+ *   1. every line test the strip makes (src/lib/internal-lines.ts stripReportLines), every line test of
+ *      an agent's own thread list line (src/lib/thread-list-lines.ts isThreadListLine) and every pattern
+ *      of a thread's line (src/lib/thread-line-patterns.ts) is a form of THREAD_LINE_FORMS, or listed
+ *      below with why the line it tests is no line that is hidden;
  *   2. every form has a sample here, reads as that form, and folds;
- *   3. over the shared cases both clients run (tests/fixtures/internal-lines/cases.json) and the list
- *      rule's cases (list-hidden-cases.json), made-up replies, each split as the server serves it with
- *      the list switch off and on, and the card line forms, every hidden line is folded or is one of
+ *   3. over the shared cases both clients run (tests/fixtures/internal-lines/cases.json) and the thread
+ *      list cases (list-hidden-cases.json), made-up replies, each split as the server serves it, and the
+ *      card line forms, every hidden line is folded or is one of
  *      Walnut's other lines (the status report, a version tag), which stay marks as before; a line that is
  *      one of Walnut's own tags always folds (tests/web/hidden-walnut-tags-guard.test.ts).
  */
@@ -63,7 +63,7 @@ const NOT_A_FORM: Record<string, string> = {
   LEADING_SPACE: 'measures indent only',
   ENDS_WITH_COLON: 'reads the words before the block (a lead-in), which stay',
   LEAD_IN: 'reads the words before the block (a lead-in), which stay',
-  THREAD_ID: 'the id inside the forms status, list and id; alone, a line as far as it has come while streaming: held back',
+  THREAD_ID: 'the id inside the forms status and list; alone, a line as far as it has come while streaming: held back',
   THREAD_TAG_LINE: 'a form through status (threadStateOf reads it)',
   TAG_NAME: 'reads a thread tag\'s name, to find its closing line (inThreadTag): the tag\'s lines are the form status',
   WRAPPER_NAME: 'reads a wrapper line\'s name, to pair its opening with its closing line: the lines are the form wrapper',
@@ -91,48 +91,28 @@ const NOT_A_FORM: Record<string, string> = {
   keepTag: 'Walnut\'s own tags kept after the report',
   // The patterns of a thread's line (thread-line-patterns.ts), each a part of a form or no hidden line.
   THREAD_STATE: 'the state word inside the forms status and list',
-  TABLE_OR_QUOTE: 'a table row or a quote: never a thread line (the forms status, list and id say no)',
-  ID_FIRST: 'what may stand before the id: a part of the forms status, list and id',
+  TABLE_OR_QUOTE: 'a table row or a quote: never a thread line (the forms status and list say no)',
+  ID_FIRST: 'what may stand before the id: a part of the forms status and list',
   TITLE_FIRST: 'a title before the id: a part of the forms status and list',
   TITLE_ID_CLOSE: 'the bracket after a title-first id: a part of the forms status and list',
-  THREAD_AFTER_ID: 'what may stand after the id: a part of the forms status, list and id',
+  THREAD_AFTER_ID: 'what may stand after the id: a part of the forms status and list',
   EVIDENCE: 'proof a block or a list line holds: decides whether it stays, never a line it hides',
   EVIDENCE_TAIL: 'trims proof only',
   THREAD_ID_SO_FAR: 'a thread line as far as it has come while streaming: held back, never drawn',
-  LIST_ID_SO_FAR: 'a list line as far as it has come while streaming: held back, never drawn',
-  TITLE_ITEM_SO_FAR: 'a list item as far as it has come while streaming: held back, never drawn',
   ID_SO_FAR_END: 'an id as far as it has come while streaming: held back, never drawn',
   WALNUT_WRAPPER_LINE: 'the form wrapper (isWrapper, isWrapperOpen)',
   CLOSING_TAG: 'the closing line of a wrapper: the form wrapper',
   MADE_UP_WRAPPER_LINE: 'a wrapper tag a session made up (isMadeUpWrapper): the form wrapper',
   isMadeUpWrapper: 'the form wrapper',
   inBlock: 'decides whether a made-up tag pair wraps thread lines (the forms status, item and list), never a line it hides',
-  // The line tests of the thread list rule (thread-list-lines.ts hideListLines, withoutEmptiedWrappers).
-  isLeadIn: 'reads the words before a list (a lead-in), which stay',
-  listEvidenceIn: 'decides whether a list line stays (without its id), never a line it hides',
-  waitsFrom: 'a list line as far as it has come while streaming: held back, never drawn',
-  listLineWords: 'the words a kept list line is drawn as; the line itself is the form list',
-  reportView: 'the strip itself, read again without a last line that is a tag as far as it has come',
-  withoutWrapperSoFar: 'a made-up wrapper or a tag as far as it has come at the end while streaming: held back, never drawn',
-  fromPool: 'reads which list lines the whole reply kept, for a piece of it: decides whether a list line stays',
-  madeUpWrappers: 'decides which tags a session made up around its list (`<thread-status>`) go with it; each such line is the form wrapper (MADE_UP_WRAPPER_LINE)',
-  shapeOf: 'reads which lines are list lines, a heading over them and a made-up wrapper (the forms list, heading, wrapper), and whether a lead-in is over one',
-  LIST_ITEM_LINE: 'reads a list item above a list line as part of its run, to find its lead-in: never a line it hides',
-  introduced: 'walks the lines above a list line to its lead-in: decides whether it stays, never a line it hides',
-  introducedAt: 'walks the lines above a list line to its lead-in: decides whether it stays, never a line it hides',
-  withoutEmptiedWrappers: 'takes out a wrapper pair the hide emptied: the form wrapper',
+  // The line tests of an agent's own thread list line (thread-list-lines.ts isThreadListLine).
+  afterIdOf: 'the words after a list line\'s id: a part of the form list',
+  LIST_FIELDS: 'the fields after a list line\'s state: a part of the form list',
   wrapperName: 'reads a wrapper\'s name, to pair it: the form wrapper',
-  headingOver: 'a heading over list lines: the form heading',
-  headingGoes: 'a heading over list lines: the form heading',
-  gone: 'a list line that goes: the form list',
-  next: 'walks lines only',
-  passOver: 'walks the lines above a list to its lead-in',
-  b: 'drops a line end only',
 }
 
 const SAMPLES: Record<ThreadLineForm, string> = {
   list: 'th-0a1b2c3d4e5f: waiting | the seed order is placed | known',
-  id: 'th-0a1b2c3d4e5f:',
   status: '**th-0a1b2c3d4e5f** (Seed order): waiting, the nursery has not answered',
   item: '- th-0a1b2c3d4e5f (Seed order): placed with the nursery',
   wrapper: '<walnut-turn-status>',
@@ -142,16 +122,16 @@ const SAMPLES: Record<ThreadLineForm, string> = {
 
 describe('every thread line Walnut hides is folded, never drawn bare (experiment chat_hidden_parts)', () => {
   it('every line test of the strip is a form, or listed with why it is none', () => {
-    const strip = body('reportView')
+    const strip = body('stripReportLines')
     const calls = [...strip.matchAll(/\b((?:is|carries|heading|tag|thread|asks|evidence|wrapped|report|sentence|keep)[A-Za-z]*)\(/gu)].map((m) => m[1])
     expect(unlistedOf([...patternTests(strip), ...calls]), 'a new line test of the strip: add its form to THREAD_LINE_FORMS, or list it here with why it is no thread line').toEqual([])
   })
 
-  it('every line test of the thread list rule is a form, or listed with why it is none', () => {
-    const rule = body('hideListLines', LIST_SOURCE) + body('shapeOf', LIST_SOURCE) + body('withoutEmptiedWrappers', LIST_SOURCE)
+  it('every line test of an agent\'s own thread list line is a form, or listed with why it is none', () => {
+    const rule = body('isThreadListLine', LIST_SOURCE) + body('afterIdOf', LIST_SOURCE)
     const known = new Set([...declared(LIST_SOURCE), ...PATTERN_EXPORTS])
     const calls = [...rule.matchAll(/\b([A-Za-z_$][\w$]*)\(/gu)].map((m) => m[1]).filter((n) => known.has(n))
-    expect(calls).toContain('isThreadListLine')
+    expect(calls).toContain('afterIdOf')
     expect(unlistedOf([...patternTests(rule), ...calls]), 'a new line test of the list rule: add its form to THREAD_LINE_FORMS, or list it here with why it is no hidden line').toEqual([])
   })
 
@@ -188,8 +168,8 @@ describe('every thread line Walnut hides is folded, never drawn bare (experiment
     const WRAPPED = ['The beds are dug.\n\n<walnut-turn-status>\nth-0a1b2c3d4e5f: done | the plan is in /srv/garden/plan.txt | known\nth-1b2c3d4e5f60: done | the hedge is cut | known\n</walnut-turn-status>',
       '<walnut-turn-status>\nth-1b2c3d4e5f60: done | the hedge is cut | known\n**th-0a1b2c3d4e5f**: waiting | the seed order | known\n</walnut-turn-status>']
     const replies = [...cases.filter((c) => !c.streaming).map((c) => c.text), ...listCases.map((c) => c.text), ...WRAPPED, ...CARDS.map((c) => `The beds are dug.\n\n${c}`)]
-    // Each as the shared strip leaves it, and as the server serves it with the list switch off and on.
-    const hiddenOf = [(t: string) => hiddenLinesOf(t, stripInternalLines(t)), (t: string) => splitInternalLines(t).hidden ?? '', (t: string) => splitInternalLines(t, true).hidden ?? '']
+    // Each as the shared strip leaves it, and as the server serves it.
+    const hiddenOf = [(t: string) => hiddenLinesOf(t, stripInternalLines(t)), (t: string) => splitInternalLines(t).hidden ?? '']
     let folded = 0
     for (const [text, hide] of replies.flatMap((t) => hiddenOf.map((h) => [t, h] as const))) {
       const hidden = hide(text)

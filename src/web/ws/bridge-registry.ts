@@ -33,7 +33,6 @@ import { toolDetail, toolInputPreview, toolResultPreview, toolResultText } from 
 import { cliErrorRowText } from '../../core/sessions/cli-error-reply.js'
 import { LiveReplyHold } from '../../lib/reply-language-live.js'
 import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
-import { threadListHiddenNow } from '../../core/sessions/thread-list-switch.js'
 import { log } from '../../logging/index.js'
 import { noteSessionContentChanged } from './bridge-read-history.js'
 import {
@@ -264,8 +263,7 @@ const held = new Map<string, { hold: LiveReplyHold; msgId?: string }>()
 function heldOf(sessionId: string): { hold: LiveReplyHold; msgId?: string } {
   let h = held.get(sessionId)
   if (h) { held.delete(sessionId); held.set(sessionId, h); return h }
-  // threads_list_hidden: a reply holding an agent's own thread list is held too (reply-language-live.ts).
-  h = { hold: new LiveReplyHold(threadListHiddenNow) }
+  h = { hold: new LiveReplyHold() }
   held.set(sessionId, h)
   while (held.size > MAX_HELD) held.delete(held.keys().next().value as string)
   return h

@@ -69,7 +69,7 @@ const SURFACES: { surface: string; file: string; wired: RegExp[] }[] = [
   { surface: 'the Threads list card, its rows, boxes and live words (ThreadReplyDescription)', file: 'web/src/components/org/thread-reply-card.tsx',
     wired: [/function ThreadReplyDescription\(\{ text: given, title, source \}: \{ text: string; title: string \| null;/, /const text = bodyWithoutTitle\(given, title\);/, /if \(given\.trim\(\) && !text\.trim\(\)\) return null;/] },
   { surface: 'the Threads list card, its unread and conversation rows, the request view reply (Answer)', file: 'web/src/components/org/thread-card-text.tsx',
-    wired: [/title: string \| null;/, /bodyWithoutTitle\(stripTurnMarker\(stripQuestionTag\(text\), false, listHidden\), title\)/, /\{body\.trim\(\) && <Fold className="org-thread-answer-body"/] },
+    wired: [/title: string \| null;/, /bodyWithoutTitle\(stripTurnMarker\(stripQuestionTag\(text\)\), title\)/, /\{body\.trim\(\) && <Fold className="org-thread-answer-body"/] },
   { surface: 'the Threads list card, its summary and stand-in', file: 'web/src/components/org/OrgThreads.tsx',
     wired: [/const summaryShown = standInFrom \? plainLine\(bodyWithoutTitle\(standInFrom, t\.title\)\) : bodyWithoutTitle\(card\.summary\.text, t\.title\);/, /\{summaryShown\.trim\(\) && <CardWords testId="org-thread-reply"><AgentText text=\{summaryShown\}/, /<AgentText text=\{summaryShown\} compact pictures shortLinks \{\.\.\.threadStandInSource/] },
   { surface: 'the popped card, its summary', file: 'web/src/components/org/PoppedThreadCard.tsx',

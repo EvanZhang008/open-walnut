@@ -21,7 +21,6 @@ import type { SessionRecord } from './types.js';
 import { HISTORY_CACHE_SCHEMA, rewindCutsKey, type SessionHistoryMessage } from './history-parse.js';
 import { HISTORY_PARSER_VERSION } from './history-parser-version.js';
 import { legacyHintCutoff } from './sessions/legacy-hint-lines.js';
-import { threadListHiddenNow } from './sessions/thread-list-switch.js';
 import { decodeReadyRowsCapped, type ReadyViewConnection } from './history-ready-view.js';
 import { READY_MAX_ROWS } from '../providers/history-ready-core.js';
 import { cliHostOf } from './sessions/session-row-owner.js';
@@ -78,8 +77,6 @@ async function askOnce(conn: ReadyViewConnection, record: Pick<SessionRecord, 'c
       rows: SUBAGENT_VIEW_ROWS,
       budgetMs: SUBAGENT_VIEW_BUDGET_MS,
       legacyHintCutoffMs: legacyHintCutoff(),
-      // Only when on; an older daemon ignores it and parses off, as today (history-ready-view.ts).
-      ...(threadListHiddenNow() ? { threadListHidden: true } : {}),
       interactive: true,
     }, SUBAGENT_VIEW_BUDGET_MS + SUBAGENT_VIEW_REPLY_SLACK_MS);
     if (!res.ok) return typeof res.error === 'string' ? res.error : 'error';

@@ -51,7 +51,6 @@ import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, isPersonSendSource, queueSe
 import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
 import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
 import { notePersonRow } from './sessions/ack-on-person-rows.js';
-import { noteSendRow } from './sessions/reminder-rows.js';
 import { ambientTestRun } from './test-run.js';
 import { dropRepeatedHintBlocks, foldTidyIntoThreads, hintBlocksIn, replaceHintedText } from './hints/hint-format.js';
 import { noteUserActivity } from './self-update/idle-gate.js';
@@ -640,8 +639,6 @@ export async function sendMessageToSession(
     }
     // His words: the turn that takes this row may not end on the agent-ack line alone (sessions/ack-on-person.ts).
     if (msg.sentBy === 'person') notePersonRow(msg.id, message);
-    // The threads reminder's: a turn it alone started may end with no line in his chat (sessions/reminder-quiet.ts).
-    noteSendRow(msg.id, opts?.source);
     const source = opts?.source ?? 'unknown';
     // An ask into a lead's team from outside it (the user, the main agent, another team) is the
     // lead's to know: its next team note lists it (org/team-asks.ts). Fire and forget.

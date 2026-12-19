@@ -58,7 +58,7 @@ beforeAll(async () => {
   process.env.WALNUT_FOR_NOW_JUDGE_MS = '1500'
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
   // Production's shape: each message of his opens its own thread "for now"; the status question offers the merge of an untitled one.
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(eachQuestionNow()).toBe(false) }, { timeout: 5000 })
   setAuditReadOverride('join', async (input) => [...input.matchAll(/^(\d+)\. A: /gm)].map(([, n]) => `${n} ${model.judge === 'different' ? 'DIFFERENT: another plant' : 'UNSURE: not sure'}`).join('\n'))
   flow.statusAnswer = WORKING

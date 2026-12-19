@@ -45,11 +45,6 @@ describe('hiddenLinesOf', () => {
     expect(hiddenLinesOf('A\nB', '')).toBe('A\nB')
   })
 
-  // Review listkept r2 L2: a kept list line whose words end it folds as its id and state, with no `|` left hanging.
-  it('a kept list line whose words end the line folds as the list line it lost, its separator off', () => {
-    expect(splitInternalLines('th-00000000aa01: waiting | needs a pump', true)).toEqual({ text: 'needs a pump', hidden: 'th-00000000aa01: waiting' })
-    expect(splitInternalLines('th-00000000aa01: waiting | needs a pump | known', true)).toEqual({ text: 'needs a pump', hidden: 'th-00000000aa01: waiting | known' })
-  })
   it('a long rewrite in the middle still answers (compared by set past the table size)', () => {
     const shown = Array.from({ length: 600 }, (_, i) => `kept ${i}`)
     const raw = shown.flatMap((l, i) => (i % 2 ? [l] : [l, `hid ${i}`]))

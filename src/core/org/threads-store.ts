@@ -45,7 +45,6 @@ import { threadsRequestsNow } from './thread-requests-switch.js';
 import { replySaidNow } from './reply-said-switch.js';
 import type { SaidLine } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js';
-import { threadsBelowNow } from './thread-below-switch.js';
 import { threadsReadableNow } from './thread-readable-switch.js';
 import { requestWords, wordsMark, type ReadableVersion } from './thread-readable.js';
 import { hisNewWords, type HeardWords } from './thread-below-heard.js';
@@ -228,8 +227,8 @@ interface WriteOpts {
   /** Gets the places of those words the write refused (thread-requests-said.ts), once it is down: the turn's end tells them. */
   saidOut?: SaidRefusal[];
   /**
-   * threads_below: false, the new words are an agent's, never told to the nearest leader above as his;
-   * 'posted', he wrote them now on the node's own Threads (filed as `import`, told too).
+   * threads_request_readable: false, the new words are an agent's, never read as his;
+   * 'posted', he wrote them now on the node's own Threads (filed as `import`, read too).
    */
   heard?: boolean | 'posted';
   /**
@@ -315,11 +314,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     const titled = mutate;
     mutate = (cur) => { const r = titled(cur); const file = withTurnWrites(cur, r.file, turn); if (file !== r.file) noteTurnMarked(); return { ...r, file }; };
   }
-  // threads_below: his new words this write files, told to the nearest leader above once it is written.
-  // threads_request_readable: the requests they joined get their readable version once he stops typing.
-  const below = threadsBelowNow();
+  // threads_request_readable: his new words this write files; the requests they joined get their
+  // readable version once he stops typing.
   const readable = requests && threadsReadableNow();
-  const hear = (below || readable) && opts.heard !== false && !opts.move;
+  const hear = readable && opts.heard !== false && !opts.move;
   let heard: HeardWords[] = [];
   const marks = opts.marksOnly;
   // What the write did to its threads' identity, from the step's last run (told below unless the door tells it).
@@ -408,12 +406,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
         if (own.length) await (await import('../push/thread-push.js')).onThreadsEnteredNeeds(taskId, own);
       })
       .catch(() => {});
-  }
-  if (heard.length && below) {
-    const words = heard;
-    // Never fails or slows the write: held for the nearest leader above, batched (thread-below-notice.ts).
-    void import('./thread-below-notice.js').then((m) => m.tellBelow(taskId, words))
-      .catch((err) => log.task.warn('threads below: the nearest leader above was not told his words', { taskId, error: err instanceof Error ? err.message : String(err) }));
   }
   if (heard.length && readable) {
     const reqs = heard.filter((w) => w.req !== undefined);

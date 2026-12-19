@@ -533,10 +533,6 @@ export interface ParseSessionMessagesOptions {
   /** The legacy-hint cutoff (ms, legacy-hint-lines.ts) for this parse only: a session daemon
    *  serving several servers passes the asking server's value here and never sets a global. */
   legacyHintCutoffMs?: number;
-  /** Experiment threads_list_hidden as the asking server read it (lib/internal-lines.ts): an agent's
-   *  own thread list leaves a reply's text. A parse argument, never a global: a daemon serving several
-   *  servers gets it per request, and every cache of a parse keys on it. Absent: off. */
-  threadListHidden?: boolean;
   /** Retain up to this many characters of EVERY tool result (an engine switch
    *  carries the whole active context, sessions/engine-switch-context.ts). A
    *  one-off read: list reads never pass it. */
@@ -2093,7 +2089,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
 
     // A reply as a person reads it: Walnut's own lines (a status report, an old version tag) left
     // out, and kept beside it for a developer's chat to show folded (ui.show_hidden_lines).
-    const reply = msg.role === 'assistant' ? splitInternalLines(text, opts?.threadListHidden === true) : null;
+    const reply = msg.role === 'assistant' ? splitInternalLines(text) : null;
     // A message of nothing but thread card lines (lib/card-tag.ts: what a session writes when
     // Walnut sent a missing line back) is no row: the reply before it stays the turn's last words.
     // Its lines go to that reply's `hidden`, after the reply's own, so a developer's fold under it

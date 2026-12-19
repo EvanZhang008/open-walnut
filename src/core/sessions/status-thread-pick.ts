@@ -19,10 +19,7 @@ import type { OrgThread } from '../org/threads-model.js';
 
 type Pickable = OrgThread & { asked?: boolean; joined?: unknown; held?: { like: string }; wrote?: boolean; untitled?: boolean; retitle?: boolean; near?: readonly string[]; besideOnly?: boolean };
 
-/**
- * The ranks needRank gives, by name (lower is more need). The table is the one list of them: the
- * reminder (status-thread-remind.ts ASKED_BETWEEN) places each by name, so a new one must be placed.
- */
+/** The ranks needRank gives, by name (lower is more need). The table is the one list of them. */
 export const NEED_RANK = { asks: 0, joined: 1, behind: 2, overdue: 3, owed: 4, title: 5, wrote: 6, rest: 7 } as const;
 export type NeedName = keyof typeof NEED_RANK;
 /** Ranks from here on are no need of a line: they go round by when they were listed last. */
@@ -36,8 +33,6 @@ const listedAt = new Map<string, Map<string, number>>();
  * here" held for 68 of 91 threads, his words on the thread itself for 10. A card an older build
  * stored asking him to decide out of his Needs you is asked first, as a dropped line is
  * (status-thread-asked.ts; the tidy check reads the same words, thread-capture.ts).
- * `overdue: false` leaves the overdue clock out: with threads_reminder on, an overdue thread brings
- * the reminder instead of a line of its own each turn (status-thread-remind.ts).
  * A question of his that holds only holding words is owed whatever its state and description
  * (owesAnswer), and one handed to tasks that all stopped waits on the node for its result now, as
  * his words after the summary do (resultDue). 2026-12-12: once a status answer's words became an
@@ -45,16 +40,16 @@ const listedAt = new Map<string, Map<string, number>>();
  * rest, so the question after its task finished left it out, behind the 12 that still waited or as a
  * short reminder item already written.
  */
-export function needRank(t: Pickable, now: number, opts: { overdue?: boolean } = {}): number {
-  return NEED_RANK[needName(t, now, opts)];
+export function needRank(t: Pickable, now: number): number {
+  return NEED_RANK[needName(t, now)];
 }
 
 /** needRank by name. Pure. */
-export function needName(t: Pickable, now: number, opts: { overdue?: boolean } = {}): NeedName {
+export function needName(t: Pickable, now: number): NeedName {
   if (t.asked || (t.state !== 'needs' && asksHimNow(t.reply))) return 'asks';
   if (t.joined || t.held) return 'joined';
   if (summaryBehindHim(t) || resultDue(t)) return 'behind';
-  if (opts.overdue !== false && threadOverdue(t, now)) return 'overdue';
+  if (threadOverdue(t, now)) return 'overdue';
   // Holding words the node answered past after his last message are owed no more (answered-since.ts).
   if (summaryOwed(t) || (owesAnswer(t) && !owesNothingSince(t))) return 'owed';
   if (t.untitled || t.retitle) return 'title';
@@ -91,15 +86,11 @@ export function noteListed(taskId: string, ids: readonly string[], now: number =
   if (listedAt.size > TASKS_MAX) listedAt.delete(listedAt.keys().next().value!);
 }
 
-/**
- * `listed` (newest first) by need first, newest within a need, the rest by when last listed.
- * `rotate` (threads_reminder): within a need too the one listed longest ago first, so a reminder
- * with more needs than places does not drop the same ones each time. Pure.
- */
-export function byNeed<T extends Pickable>(listed: readonly T[], now: number = Date.now(), last: ReadonlyMap<string, number> = new Map(), opts: { rotate?: boolean } = {}): T[] {
+/** `listed` (newest first) by need first, newest within a need, the rest by when last listed. Pure. */
+export function byNeed<T extends Pickable>(listed: readonly T[], now: number = Date.now(), last: ReadonlyMap<string, number> = new Map()): T[] {
   const rows = listed.map((t, i) => ({ t, i, r: needRank(t, now), seen: last.get(t.id) ?? -1 }));
   const sorted = rows.sort((a, b) => Math.min(a.r, ROUND) - Math.min(b.r, ROUND)
-    || (a.r >= ROUND ? a.seen - b.seen || a.r - b.r : a.r - b.r || (opts.rotate ? a.seen - b.seen : 0)) || a.i - b.i).map((x) => x.t);
+    || (a.r >= ROUND ? a.seen - b.seen || a.r - b.r : a.r - b.r) || a.i - b.i).map((x) => x.t);
   // A held title's thread is asked beside the one it reads like (status-thread-title.ts).
   const out: T[] = [];
   const placed = new Set<string>();

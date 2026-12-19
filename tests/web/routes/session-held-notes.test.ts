@@ -55,8 +55,7 @@ import { DROP_TELL_KEY, QUIET_NOTE_KEY, _heldChangeQueuedForTesting, _resetHeldS
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { RIDING_NOTICES_KEY, holdRidingNotice } from '../../../src/core/sessions/wake-policy.js'
 import { QUIET_NOTE_BATCH } from '../../../src/core/sessions/hold-limits.js'
-import { BELOW_NOTICE_KEY, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js'
-import { DIRECTION_HELD_KEY } from '../../../src/core/org/direction-notice.js'
+import { DIRECTION_HELD_KEY, renderDirections, type DirectionPart } from '../../../src/core/org/direction-notice.js'
 import { buildWalnutMessage, buildWalnutNote } from '../../../src/core/peers/walnut-message-tag.js'
 import { renderFoldedTopic } from '../../../src/core/topics/topic-text.js'
 import { HELD_TITLE_MAX, heldKindOf, listHeldNotes } from '../../../src/core/sessions/held-notes-list.js'
@@ -110,7 +109,8 @@ describe('GET /api/sessions/:id/held-notes', () => {
       { at: T0 + 120_000, title: 'The task title changed', text: 'Its title is now X.', mid: 'm-walnut-1', by: 'walnut' })
     await holdRidingNotice(SID, buildWalnutNote('Child task moved to In progress.'), T0 + 180_000)
     await holdRidingNotice(SID, buildWalnutNote('Child task moved to Waiting.'), T0 + 200_000)
-    await holdBelowNotice(SID, { messageId: 'msg-below-1', at: T0 + 240_000, taskId: 'task-child', taskTitle: 'Child task', threadId: 'th-1', threadTitle: 'Budget', words: 'Please cut the build fleet by half.', rule: { afterMs: 3_600_000, count: 10 } })
+    await holdFoldedNotice<DirectionPart>(SID, DIRECTION_HELD_KEY, { at: T0 + 240_000, mid: `msg-dir-1@${SID}`, task: 'task-child', text: 'Lead: ops gave your worker Child task direction directly.', batch: { afterMs: 3_600_000, count: 10 } },
+      (parts, dropped) => renderDirections(parts, dropped), { now: T0 + 240_000 })
     await holdFoldedNotice(SID, 'topic:tp-1', { at: T0 + 300_000, lines: ['Alice: the offsite moved to 10am'], topic: 'tp-1' },
       (parts, dropped) => renderFoldedTopic({ id: 'tp-1', title: 'Offsite' }, parts, dropped))
     await holdFoldedNotice(SID, DROP_TELL_KEY, { at: T0 + 360_000, text: notice('A note you sent is not delivered yet.\nDetails.'), whole: true, told: [], minutes: 60 },
@@ -129,7 +129,7 @@ describe('GET /api/sessions/:id/held-notes', () => {
       // Each riding row keeps its own time.
       ['Child task moved to In progress.', 'Walnut', 'walnut', '2026-12-10T04:25:00.000Z'],
       ['Child task moved to Waiting.', 'Walnut', 'walnut', '2026-12-10T04:25:20.000Z'],
-      ['Child task (task-child) · thread th-1 "Budget"', 'Your message on a thread below', 'walnut', '2026-12-10T04:26:00.000Z'],
+      ['Lead: ops gave your worker Child task direction directly.', 'Direction your workers were given from outside your line', 'walnut', '2026-12-10T04:26:00.000Z'],
       ['Alice: the offsite moved to 10am', 'Topic: Offsite', 'walnut', '2026-12-10T04:27:00.000Z'],
       ['A note you sent is not delivered yet.', 'Walnut', 'walnut', '2026-12-10T04:28:00.000Z'],
       ['Subtask "Child task" completed.', 'Walnut', 'walnut', '2026-12-10T04:29:00.000Z'],
@@ -138,13 +138,13 @@ describe('GET /api/sessions/:id/held-notes', () => {
     expect(res.body.count).toBe(notes.length)
     expect(notes[0].mid).toBe('m-script-1')
     // Riding the next message is what every one of them does: the line says so, a note's `why` only
-    // what is more. A threads-below batch goes on its own at its time; a script's or a session's
+    // what is more. A batched notice (a direction notice) goes on its own at its time; a script's or a session's
     // note goes on its own once the oldest held waited QUIET_NOTE_BATCH.afterMs, and says when
     // (the words op_result gives), and so does Walnut's own wake=false note since 2026-12-13 (a held
     // note is a held note); Walnut's riding notices and the plain keys say nothing more.
-    expect(notes.find((n) => n.key === BELOW_NOTICE_KEY)?.why).toMatch(/goes on its own with its batch/)
+    expect(notes.find((n) => n.key === DIRECTION_HELD_KEY)?.why).toMatch(/goes on its own with its batch/)
     const goes = `it goes on its own at ${new Date(T0 + QUIET_NOTE_BATCH.afterMs).toISOString()}, with every note held for its target`
-    const quiet = notes.filter((n) => n.key.startsWith('quiet-note:') && n.key !== BELOW_NOTICE_KEY)
+    const quiet = notes.filter((n) => n.key.startsWith('quiet-note:') && n.key !== DIRECTION_HELD_KEY)
     expect(quiet.map((n) => n.by).sort()).toEqual(['script', 'session', 'session', 'walnut'])
     for (const n of quiet) expect(n.why).toContain(goes)
     // The same time for a person, as a time (the chat says it in its own words, HeldNotesLine.tsx).
@@ -287,7 +287,7 @@ describe('GET /api/sessions/:id/held-notes', () => {
 
   it('every hold call\'s key in src/ is of a kind HELD_KINDS knows', () => {
     const root = path.resolve(__dirname, '../../../src')
-    const consts: Record<string, string> = { QUIET_NOTE_KEY, BELOW_NOTICE_KEY, DIRECTION_HELD_KEY, DROP_TELL_KEY, RIDING_NOTICES_KEY }
+    const consts: Record<string, string> = { QUIET_NOTE_KEY, DIRECTION_HELD_KEY, DROP_TELL_KEY, RIDING_NOTICES_KEY }
     const keys: Array<{ file: string; expr: string; prefix: string }> = []
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

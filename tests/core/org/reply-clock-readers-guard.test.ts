@@ -48,8 +48,6 @@ const READERS: Record<string, 'passes' | 'registered'> = {
   'src/core/org/thread-view.ts overdueLine': 'passes',
   'src/core/org/thread-view.ts overdueShown': 'registered',
   'src/core/sessions/status-thread-pick.ts needName': 'registered',
-  'src/core/sessions/status-thread-remind.ts overdueTimes': 'registered',
-  'src/core/sessions/status-thread-remind.ts pickForReminder': 'registered',
 }
 
 describe('every reader of the reply clock takes the handed work', () => {
@@ -98,7 +96,7 @@ describe('every reader of the reply clock takes the handed work', () => {
 
   it('every file that sums with the reply clock\'s interval is listed', () => {
     const uses = ALL.filter((f) => /\bREPLY_DUE_MS\b/.test(code(f)))
-    // thread-view.ts defines and runs it; the reminder and the status question read its result only.
-    expect(uses.sort()).toEqual(['src/core/org/thread-recheck.ts', 'src/core/org/thread-view.ts', 'src/core/sessions/status-thread-remind.ts'])
+    // thread-view.ts defines and runs it; the reminder reads its result only.
+    expect(uses.sort()).toEqual(['src/core/org/thread-recheck.ts', 'src/core/org/thread-view.ts'])
   })
 })

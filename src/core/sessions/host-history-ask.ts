@@ -163,8 +163,7 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
   if (keptOnDisk(member)) saveKeptAnswer(host, key, { version: answer.version, chars: answer.chars, wire: answer.wire })
   // The last whole conversation the host answered: what a later failed read shows after a restart (history-disk-cache.ts).
   if (member === 'readSessionHistory' && answer.wire.k === 'rows' && !answer.wire.meta?.windowed && Array.isArray(value) && value.length > 0) {
-    // Its host parsed it with the switch it holds, a copy of this server's (threads_list_hidden).
-    void Promise.all([import('../history-disk-cache.js'), import('./thread-list-switch.js')]).then(([{ writeHistoryCache }, { threadListHiddenNow }]) => writeHistoryCache(sid, value as SessionHistoryMessage[], undefined, answer.wire.k === 'rows' ? answer.wire.meta?.orphans : undefined, undefined, undefined, threadListHiddenNow())).catch(() => {})
+    void import('../history-disk-cache.js').then(({ writeHistoryCache }) => writeHistoryCache(sid, value as SessionHistoryMessage[], undefined, answer.wire.k === 'rows' ? answer.wire.meta?.orphans : undefined)).catch(() => {})
   }
   return value
 }

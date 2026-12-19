@@ -426,33 +426,30 @@ describe('a thread block the keep rules leave in a reply is served as lines, its
     expect(splitInternalLines(text).text).toBe(text)
   })
   // 2026-12-15 review: a block with more words after it is no block of the reply's end, so no keep rule
-  // ran and its tag stayed as text. Its pair goes all the same, the list switch off or on; its lines stay.
+  // ran and its tag stayed as text. Its pair goes all the same; its lines stay.
   const MORE = 'The bulbs go in next week.'
   it.each([
     ['a block that waits on him', [`${A}: needs | oak or pine for the bed edge? | known`]],
     ['a block with a path', [PATH_LINE, PLAIN_LINE]],
     ['a block in a tag of another name', [PLAIN_LINE], 'walnut-status'],
-  ] as Array<[string, string[], string?]>)('%s, with more words after it: served with no tag of Walnut\'s, the list switch off or on', (_label, lines, tag) => {
+  ] as Array<[string, string[], string?]>)('%s, with more words after it: served with no tag of Walnut\'s', (_label, lines, tag) => {
     const text = [WORDS, '', ...wrapped(lines, tag), '', MORE].join('\n')
-    for (const listHidden of [false, true]) {
-      for (const served of [splitInternalLines(text, listHidden).text, stripTurnMarker(text, false, listHidden), stripTurnMarker(text, true, listHidden)]) {
-        expect(served, `list ${listHidden}`).not.toMatch(/<\/?walnut-/u)
-        expect(served.split('\n')[0]).toBe(WORDS)
-        expect(served.split('\n').at(-1)).toBe(MORE)
-      }
-      expect(splitInternalLines(text, listHidden).hidden ?? '', `list ${listHidden}`).toContain(`<${tag ?? 'walnut-turn-status'}>`)
+    for (const served of [splitInternalLines(text).text, stripTurnMarker(text, false), stripTurnMarker(text, true)]) {
+      expect(served).not.toMatch(/<\/?walnut-/u)
+      expect(served.split('\n')[0]).toBe(WORDS)
+      expect(served.split('\n').at(-1)).toBe(MORE)
     }
-    // With the list switch off, every line of the block stays as written.
+    expect(splitInternalLines(text).hidden ?? '').toContain(`<${tag ?? 'walnut-turn-status'}>`)
+    // Every line of the block stays as written.
     for (const line of lines) expect(splitInternalLines(text).text.split('\n')).toContain(line)
   })
   // 2026-12-15 QA: a kept list in a tag the session made up (`<thread-status>`): kept, the tag opened a raw-HTML
-  // block and its lines read as one paragraph. Its pair goes, the switch off or on; every line stays a line.
+  // block and its lines read as one paragraph. Its pair goes; every line stays a line.
   it('a kept list in a tag a session made up is served without the tag, one line per line', () => {
     const made = (lines: string[]) => [WORDS, '', '<thread-status>', ...lines, '</thread-status>']
     const text = made([PATH_LINE, PLAIN_LINE]).join('\n')
     expect(splitInternalLines(text).text).toBe([WORDS, '', PATH_LINE, PLAIN_LINE].join('\n'))
-    expect(splitInternalLines(text, true).text).toBe([WORDS, '', PATH_NO_ID].join('\n'))
-    for (const listHidden of [false, true]) expect(stripTurnMarker(text, false, listHidden)).not.toMatch(/thread-status/u)
+    expect(stripTurnMarker(text, false)).not.toMatch(/thread-status/u)
     // Its tag lines are thread lines for the chat's closed line.
     expect(threadLineForm('<thread-status>')).toBe('wrapper')
     expect(threadLineForm('</thread-status>')).toBe('wrapper')
@@ -464,21 +461,5 @@ describe('a thread block the keep rules leave in a reply is served as lines, its
   it('an opening tag line with no closing one stays where it is, as before', () => {
     const text = [WORDS, '<walnut-turn-status>', MORE].join('\n')
     expect(splitInternalLines(text).text).toBe(text)
-  })
-  // With threads_list_hidden on too: the list rule keeps a list line with proof the words lack (or every
-  // line of a reply that is only the list) as words (no id, state word, separator or known), and what it
-  // keeps holds the tag's pair open, so the tag would stay with it. The served text drops it all the same.
-  const PATH_NO_ID = 'the seed list is saved to /srv/garden/seeds.txt'
-  const PLAIN_NO_ID = 'the hedge is cut'
-  it.each([
-    ['a kept block with a path', [WORDS, '', ...wrapped([PATH_LINE, PLAIN_LINE])].join('\n'), [WORDS, '', PATH_NO_ID].join('\n')],
-    ['a reply that is only a block', wrapped([PLAIN_LINE, PATH_LINE]).join('\n'), [PLAIN_NO_ID, PATH_NO_ID].join('\n')],
-  ])('with the thread list hidden too, %s: served with no tag of Walnut\'s, one line per line', (_label, text, served) => {
-    expect(splitInternalLines(text, true).text).toBe(served)
-    expect(stripTurnMarker(text, false, true)).toBe(served)
-    // The shared strip's default keeps the tag, as the list rule alone leaves it (main's behaviour).
-    const keep = stripInternalLines(text, false, { listHidden: true }).split('\n')
-    expect(keep.filter((l) => !/^<\/?walnut-turn-status>$/u.test(l))).toEqual(served.split('\n'))
-    expect(keep.filter((l) => /^<\/?walnut-turn-status>$/u.test(l))).toHaveLength(2)
   })
 })

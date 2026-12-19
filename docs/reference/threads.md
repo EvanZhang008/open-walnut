@@ -350,35 +350,14 @@ yet. "Every experiment on" turns it on.
 - **Off**: nothing new is written; what was written is kept (an older build spreads the fields
   through its rewrite) and read by nobody.
 
-## A leader holds its tasks' threads (`threads_below`, 2026-12-08)
+## A leader hears of his answers below it
 
-Step 1b of the new model. A leader (Main, a VP, a lead) holds every thread of the tasks below it,
-and his words on them reach it in batches.
-
-- **The list**: `GET /api/v1/tasks/:id/threads?below=all` (with `threads_pop_up` on, so a reply on a
-  row reaches its owner) adds `below_threads`: every other open thread of the tasks below, a done
-  task's too (`src/core/org/thread-below-list.ts`), as summary rows (id, title, state, owner, message
-  count, the newest message's first 160 characters), at most 200, newest change first, `below_more`
-  for the rest. Never counted; the threads that wait on him stay listed above it (`thread-popup.ts`).
-- **The notice**: every message of his a write files on a thread of a task below (his chat filed
-  under it, a post on the task's own Threads, a reply from a card above, a follow-up, a letter
-  answer) is found at the one threads write (`threads-store.ts` mutateThreads,
-  `thread-below-heard.ts`) and held for the session of its NEAREST open leader that keeps Threads
-  (the parent task, else the node, its VP, Main; a stopped one passes it to the nearest one alive,
-  and with none alive the nearest holds it; only that one: telling every leader up to Main woke Main
-  and the VPs on every reply anywhere, 2026-12-09) as ONE quiet notice
-  (`thread-below-notice.ts`, key `quiet-note:threads-below`) quoting his words, its task and thread.
-  An agent's words are never told as his (a card reply with `delivery.by`, a post whose caller is a
-  session). It rides the leader's next message, or goes on its own once 20 of his messages wait or
-  the oldest waited 4 hours, whichever comes first (15 minutes and 5 until 12-10, 60 and 10 until
-  12-11; each still woke leaders for turns answered only with agent-ack) (`held-notices-store.ts` quietDue, on the cold
-  hold's lap), worded and logged by that reason ("held quiet notes delivered on their own: a batch
-  fell due", with `why`, `parts` and `bytes`). Kept on disk over a restart and retried until it goes,
-  like every held notice. A leader that cannot take a quiet turn (it waits on him, runs a long turn,
-  or is stopped) gets it on its next message; one notice keeps the newest 20 and says how many older
-  ones it dropped. `org.below_notice_minutes` and `org.below_notice_messages` in config.yaml change
-  the rule (the count at most 20).
-- **Off**: the leader gets one line per answered thread on its next message, as before.
+When he answers a thread of a task below a leader (Main, a VP, a lead), each open leader above that
+task that keeps Threads gets one line per answered thread on its next message
+(`thread-reply.ts` tellAbove, `thread-answered-notes.ts`). An experiment that told the nearest
+leader his words in batches instead, and listed every open thread below on its Threads
+(`threads_below`, 2026-12-08), was removed on 2026-12-18; a choice of it left in config.yaml, and
+its `org.below_notice_*` keys, are ignored, and a notice it held still goes out with the held notes.
 
 ## A readable version of his request (`threads_request_readable`, 2026-12-08)
 
@@ -908,8 +887,7 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
 The Threads plan of 2026-11-25, five parts, each its own switch that "Every experiment on" never
 turns on (`ownSwitchOnly`), so each is measured alone: `threads_reply_tag` (the chat reply carries
 one hidden line and is the thread's reply), `threads_related` (a new thread comes with up to five
-related ones), `threads_one_id` (a hand-off keeps one thread id), `threads_reminder` (a reminder now
-and then in place of the question after every turn), `threads_audit` (a small model reads the open
+related ones), `threads_one_id` (a hand-off keeps one thread id), `threads_audit` (a small model reads the open
 threads on a schedule and reports). `threads_auto_merge` (2026-11-29, its own switch too) lets the
 check merge a pair it read as one matter twice (below, under threads_audit). One more, measured
 alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
@@ -1228,7 +1206,7 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   Walnut can ask it: a line carries the summary, the state and his reaction, and whether his new
   message reacted to earlier answers is asked in the status question after the turn, where the
   answer costs no chat message. That question asks it once after each new message of his, also on a
-  thread whose first need was asked already (`lineNeed`), with `threads_reminder` on or off.
+  thread whose first need was asked already.
   `tests/core/org/stop-checks-guard.test.ts` reads the checks from the route's own source, so a new
   one fails there until it is classified.
 - **The hook's five seconds.** The check runs beside the hook's other checks, never before them,
@@ -1427,55 +1405,6 @@ hand-off route reaches the one decision). Limits: a thread handed on twice reads
 first node only while its pointer is kept (a week); a task_start with no message of its own gets
 the line on its next message; a thread announced in the message that then stays (it changed in
 the moment between) is not corrected to the task.
-
-### threads_reminder
-
-A reminder of the open threads now and then, in place of a line for every thread after every turn
-(2026-11-25, the user, translated: "like that To Do": remind the agent of the threads it still has
-open and of the ones nobody touched for long, the way Claude Code reminds a session of its to-do
-list). It changes only which threads the status question at a turn's end lists; the answer's lines,
-the reply's card lines (`threads_reply_tag`) and every write rule stay as they are.
-
-- **Asked at every turn end:** a thread in the node's hands (new, working), since any turn may have
-  finished it (a subtask's report, a background job's end, a peer's note); `thread-recheck.ts`
-  leaves a quiet working thread to that line while the node's work carries on. Also a line its
-  last answer dropped for asking him. An overdue one is marked so.
-- **Asked once, until the thread changes again:** every need the question ranks first, each placed
-  by name in `ASKED_BETWEEN` (his word after the summary, a summary owed, a card asking him outside
-  needs, a joined message, a held title, an untitled or stale-asking title); a reaction to check on
-  an answer in his sight (answered), once after each new message of his; a thread Walnut's overdue
-  note named since it was last listed. A need asked with nothing moved since is asked again at the
-  reminder: a line that changes nothing writes nothing, so it would otherwise be asked every turn.
-  Nothing to ask: no thread block (a task keeps its one new-subject line).
-- **The reminder** is one question in five (`REMIND_EVERY`), the first after a restart, a session of
-  the task not reminded before, or a compaction, and sooner when a thread went overdue since the
-  last one (`threadOverdue`'s reply clock, at most once per 30 minutes). Every need in full (more
-  than 12: the one listed longest ago first), every other open thread short and grouped by state
-  (`answered: t5 "Orchard fence" 2h, t6 ...; pending: ...`, titles cut to 40 characters, at most 60),
-  with one rule: a line only for a thread that moved. A reminder by count or by an overdue thread
-  leaves out the short items the node wrote since the last reminder and says how many.
-- **With reply card lines** a thread the reply spoke for is left out of both; when every open thread
-  was spoken for the question asks nothing about threads and is not counted.
-- **Bytes**, measured on saved copies of the eight nodes with the most open threads (kept by
-  Walnut): today's block is 3.0 to 4.5 KB on every turn. With the switch on: nothing on a quiet
-  turn with nothing in hand (1.4 to 2.0 KB on the two nodes with threads in hand); 1.2 to 3.6 KB on
-  a turn with one new message of his; 1.7 to 3.9 KB at a reminder (6.3 KB by count, 7.8 KB after a
-  restart, on the one node with 65 open threads).
-
-Code: `src/core/sessions/status-thread-remind.ts` (when, which, the short items),
-`status-thread-question.ts` (`threadQuestionOf`, pure, and `threadQuestionFor`, which reads the file
-and records the listing at the time of the read; re-exported from `status-threads.ts`),
-`status-thread-pick.ts` (`NEED_RANK`, `needName`, `byNeed`'s `rotate`), `status-threads.ts`
-(the block's words), `status-question.ts` (passes the session and its last compaction). Tests:
-`tests/core/sessions/status-thread-remind.test.ts` (the rules, the switch off, the overdue note's
-carry-on case, and a guard that every need name is placed), `tests/e2e/threads-reminder.test.ts`
-(ten questions on a real server, a turn on a peer's note, card lines, then off).
-
-Limits: the record of the last reminder and of when each thread was listed is in memory, so a
-restart brings the reminder early. A question that gets no answer still counts. A need asked once
-and left unanswered waits up to four questions for the reminder. A node with many answers he has
-not reacted to lists each of them again after every message of his (on the 65-thread node that
-turn costs about as much as today's).
 
 ### threads_close_settled
 

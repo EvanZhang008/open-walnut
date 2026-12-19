@@ -25,7 +25,6 @@
 import { bus, EventNames } from '../../core/event-bus.js'
 import { toolDetail, toolResultPreview, toolInputPreview } from '../../core/tool-summary.js'
 import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
-import { threadListHiddenNow } from '../../core/sessions/thread-list-switch.js'
 import { LiveReplyHold } from '../../lib/reply-language-live.js'
 import { drawnBefore } from '../../core/sessions/caught-up.js'
 
@@ -63,8 +62,7 @@ const THINKING_FLUSH_MS = 120
 export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter): LaneTurnFrameRelay {
   let laneSessionId: string | null = null
   // The words of a reply held while they do not read in the user's language; read his script now.
-  // And, with threads_list_hidden on, a reply holding an agent's own thread list (reply-language-live.ts).
-  const hold = new LiveReplyHold(threadListHiddenNow)
+  const hold = new LiveReplyHold()
   liveHoldScript()
   const releaseText = (step = false): void => {
     // Before a tool: a progress line, dropped when it reads in another language (stepMissesScript).

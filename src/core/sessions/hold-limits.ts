@@ -27,7 +27,7 @@ export const COLD_HOLD_MAX_COUNT = 10;
  * When the quiet notes held for one target go on their own, all of them in one message: once the
  * oldest waited `afterMs`, or `count` of them wait (every sender together), whichever comes first.
  * The same numbers as the cold hold. Walnut's own notices and a sender's tells never count and never
- * go alone; a batched notice (org/thread-below-notice.ts) keeps its own rule.
+ * go alone; a batched notice (org/direction-notice.ts) keeps its own rule.
  */
 export const QUIET_NOTE_BATCH: Readonly<{ afterMs: number; count: number }> = Object.freeze({
   afterMs: COLD_HOLD_MAX_MS,

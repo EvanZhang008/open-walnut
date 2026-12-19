@@ -13,7 +13,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-th
 import { byNeed, needName, needRank, noteListed, lastListed, resetListed } from '../../../src/core/sessions/status-thread-pick.js'
 import { setHandedWorkRead } from '../../../src/core/org/handed-work-read.js'
 import { listForQuestion, THREAD_LIST_MAX, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
-import { pickForReminder } from '../../../src/core/sessions/status-thread-remind.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -68,10 +67,6 @@ describe('the question lists the threads that need a line', () => {
     // Its task stopped: the node owes the result now, as his words after a summary.
     setHandedWorkRead(() => (id) => (id === 'task-hens' ? { working: false, at: ago(3) } : undefined))
     expect(needName(held, NOW)).toBe('behind')
-    // Listed in full at a reminder, after its own write since the last reminder.
-    const listedBefore = new Map([[held.id, NOW - 10 * 60_000]])
-    const atReminder = pickForReminder([held], true, NOW, listedBefore, NOW - 60 * 60_000).picked
-    expect(atReminder.map((t) => [t.id, t.reminder])).toEqual([[held.id, undefined]])
     // Its result filled the question: a plain answered card.
     const filled = { ...held, messages: [{ ...held.messages[0], answer: { text: 'A new bolt; it closes tight.', at: ago(2) } }] } as OrgThread
     expect(needName(filled, NOW)).toBe('rest')

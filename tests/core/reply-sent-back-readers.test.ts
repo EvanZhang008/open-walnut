@@ -85,7 +85,7 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
       .sort()
     expect(files, 'a new sender of phone text-delta frames: hold them (LiveReplyHold), then list it').toEqual(Object.keys(SENDERS).sort())
     for (const [f, how] of Object.entries(SENDERS)) if (how.startsWith('holds')) {
-      expect(read(f), f).toMatch(/new LiveReplyHold\((?:threadListHiddenNow)?\)/)
+      expect(read(f), f).toMatch(/new LiveReplyHold\(\)/)
       expect(read(f), f).toMatch(/\.toolStarts\(liveHoldScript\(\)\)/)
     }
   })
@@ -106,13 +106,11 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     expect(read('src/web/routes/quick-main-follow.ts')).toMatch(/case EventNames\.SESSION_REPLY_SENT_BACK/)
     // Both holds of the Stop route (the first and the `again` one) take the reply out.
     // Each takes only the reply the Stop call was about (read before its checks ran).
-    // The first stop's hold is the language one, the threads reminder's (sessions/reminder-quiet.ts) or the thread list's (sessions/thread-list-stop.ts).
-    expect(read('src/web/routes/api-v1.ts').match(/if \(language && sid\) await sendReplyBackLive\(sid, candidate\)/g)).toHaveLength(1)
-    expect(read('src/web/routes/api-v1.ts').match(/if \(\(language \|\| quiet \|\| list\) && sid\) await sendReplyBackLive\(sid, candidate, /g)).toHaveLength(1)
+    expect(read('src/web/routes/api-v1.ts').match(/if \(language && sid\) await sendReplyBackLive\(sid, candidate\)/g)).toHaveLength(2)
     expect(read('src/web/routes/api-v1.ts')).toContain('const candidate = await heldReplyCandidate(sid)')
     // The views that cannot take a word back hold the reply and drop it when it is sent back.
     for (const f of ['src/web/session-event-sse.ts', 'src/web/routes/lane-turn-sse.ts', 'src/web/routes/chat.ts', 'src/web/routes/quick-main-follow.ts', 'web/src/voice/voice-answer.ts']) {
-      expect(read(f), f).toMatch(/new LiveReplyHold\((?:threadListHiddenNow)?\)/)
+      expect(read(f), f).toMatch(/new LiveReplyHold\(\)/)
       expect(read(f), f).toMatch(/\.sentBack\(/)
     }
     // 2026-12-02: a progress line in another language (words a tool call follows) never goes out either:

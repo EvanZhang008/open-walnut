@@ -91,8 +91,7 @@ async function readActiveContextHere(record: SessionRecord): Promise<ActiveConte
  */
 export async function readCachedContext(record: SessionRecord): Promise<ActiveContext> {
   const { readHistoryCache } = await import('../history-disk-cache.js');
-  const { threadListHiddenNow } = await import('./thread-list-switch.js');
-  const cached = await readHistoryCache(record.claudeSessionId, threadListHiddenNow()).catch(() => null);
+  const cached = await readHistoryCache(record.claudeSessionId).catch(() => null);
   const messages = cached?.messages ?? [];
   const cut = lastCompactionIndex(messages);
   return { messages: cut >= 0 ? messages.slice(cut) : messages, compacted: cut >= 0, source: 'history-cache' };

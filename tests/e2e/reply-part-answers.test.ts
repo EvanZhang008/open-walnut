@@ -25,7 +25,7 @@ import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.
 import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2501'
-const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
+const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
 const FENCE = 'The fence is two metres of welded mesh, so the deer stay out; the posts go in on Monday.'
 const SEEDS = 'Order Charlotte seed potatoes, about 5 kg, from the shop by the station before Friday.'
 const line = (thread: string, more = '') => `<walnut-card thread="${thread}" state="answered"${more}/>`

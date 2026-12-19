@@ -36,7 +36,7 @@ const openIds = async () => (await threads()).filter((t) => !t.closed && !t.merg
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bakery helper', project: 'Bakery' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_join_later: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_join_later: true })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(joinLaterNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)
 afterAll(stopFlow)

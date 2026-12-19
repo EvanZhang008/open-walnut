@@ -40,7 +40,6 @@ import { openingsAlone } from './card-open-inline.js';
 import { plainStateLine } from './card-merge-line.js';
 import { CARD_STREAM_READ } from './card-stream.js';
 import { stripTurnMarker } from './turn-end-marker.js';
-import { listPiecesAsShown } from './thread-list-hide.js';
 
 /** One drawn piece of a reply: words as the chat draws them, or one thread's part in its card. */
 export type ChatPiece =
@@ -87,9 +86,9 @@ interface CardPart { thread: string; ended: boolean; tag?: CardTag }
  * The reply cut into what the chat draws, in order; null when it holds no thread's part (draw it as
  * today). `streaming`: the reply is still being written: a tag that started and has not closed is
  * cut off with what follows (as stripCardTags does), and an opening's words with no end line yet
- * are its card's. `listHidden`: the threads_list_hidden switch as the caller read it. Pure.
+ * are its card's. Pure.
  */
-export function chatCardPieces(raw: string, streaming = false, listHidden = false): ChatPiece[] | null {
+export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | null {
   if (!raw.includes(HEAD)) return null;
   const { lines, spans } = replyLines(raw, streaming);
   if (!spans.length) return null;
@@ -187,17 +186,9 @@ export function chatCardPieces(raw: string, streaming = false, listHidden = fals
   }
   const pieces: ChatPiece[] = [];
   let drawnCard = false;
-  // threads_list_hidden: each piece keeps only the list lines the WHOLE reply's hide keeps (its proof, the
-  // list he asked for), as words (thread-list-hide.ts listPiecesAsShown); a part left with none, ended or
-  // still written: no card (review listkept r1: an open part that was only a list drew an empty frame).
-  const said = out.map((p) => blankTrimmed(p.lines));
-  const asShown = listPiecesAsShown(said, raw, streaming, listHidden);
-  for (const [k, p] of out.entries()) {
+  for (const p of out) {
     const part = p.owner ? parts.get(p.owner) : undefined;
-    const words = said[k];
-    const listed = asShown[k];
-    if (part && listed === '') continue;
-    const text = listed ?? words;
+    const text = blankTrimmed(p.lines);
     if (!part) {
       if (!text) continue;
       const prev = pieces[pieces.length - 1];
@@ -241,11 +232,10 @@ export function replyMerges(raw: string, streaming = false): ReadonlyMap<string,
 export interface ChatCards { pieces: ChatPiece[]; tail: number }
 
 /**
- * The reply's pieces folded by its own merges (chatCardPieces, replyMerges, foldCardPieces); null: draw it as today.
- * `listHidden`: the threads_list_hidden switch; a part that is only the agent's own list is gone before the fold. Pure.
+ * The reply's pieces folded by its own merges (chatCardPieces, replyMerges, foldCardPieces); null: draw it as today. Pure.
  */
-export function chatCards(raw: string, streaming = false, listHidden = false): ChatCards | null {
-  const pieces = chatCardPieces(raw, streaming, listHidden);
+export function chatCards(raw: string, streaming = false): ChatCards | null {
+  const pieces = chatCardPieces(raw, streaming);
   return pieces && foldCardPieces(pieces, replyMerges(raw, streaming));
 }
 

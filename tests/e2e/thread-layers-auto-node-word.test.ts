@@ -46,7 +46,7 @@ beforeAll(async () => {
   process.env.WALNUT_LAYERS_AUTO_SETTLE_MS = '20'
   process.env.WALNUT_FOR_NOW_JUDGE_MS = '1500'
   await startFlow({ sid: SID, title: 'Orchard helper', project: 'Orchard' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_layers_auto: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_layers_auto: true })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true) }, { timeout: 5000 })
   setAuditReadOverride('file', async (input) => {
     calls.push({ read: 'file', input })

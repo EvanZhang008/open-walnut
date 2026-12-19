@@ -18,7 +18,7 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const SKIP_DIRS = new Set(['node_modules', 'fixtures', 'test-results'])
 
 /** The calls that put an item on hold, and the reads that drop one past its age. */
-const HOLD = /^(holdQuietNote|holdRidingNotice|holdBelowNotice|holdFoldedNotice|holdNotice)$/
+const HOLD = /^(holdQuietNote|holdRidingNotice|holdFoldedNotice|holdNotice)$/
 const READERS = /^(listHeldNotes|pendingHeldNotices)$/
 const ROUTE = /\/held-notes\b/
 const PIN = /\bvi\.(useFakeTimers|setSystemTime)\(/

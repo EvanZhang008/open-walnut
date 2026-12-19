@@ -23,7 +23,7 @@
  * (tool-summary.ts thinkingLine reads 160 characters of it, after folding whitespace).
  *
  * These rows are for the projection of words only: never hand them to a reader of a tool's arguments
- * or result (lib/turn-end-marker.ts madeGood, turn-wrote.ts callsOp read the whole rows).
+ * or result (turn-wrote.ts callsOp reads the whole rows).
  */
 import type { SessionHistoryMessage, SessionHistoryTool } from '../session-history.js'
 

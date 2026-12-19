@@ -71,7 +71,7 @@ import { _clearHeldNotices, heldNoticeKeys, holdFoldedNotice, holdNotice } from 
 import { QUIET_NOTE_KEY, _resetHeldStoreForTesting, batchDue, goesAlone, held } from '../../../src/core/sessions/held-notices-store.js';
 import { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS, QUIET_NOTE_BATCH, RIDER_DROP_AFTER_MS, TELL_AFTER_BASE_MS } from '../../../src/core/sessions/hold-limits.js';
 import { DROP_TELL_KEY, _resetQuietDelivery, deliverDueQuietNotes, flushDropTells, startHeldNotices, stopHeldNotices } from '../../../src/core/sessions/held-notices-sweep.js';
-import { BELOW_NOTICE_KEY, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js';
+import { DIRECTION_HELD_KEY, renderDirections, type DirectionPart } from '../../../src/core/org/direction-notice.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -165,7 +165,6 @@ const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
   'src/core/topics/topic-delivery.ts': { calls: 1, kinds: ['a topic\'s folded posts'] },
   'src/core/topics/topic-replies.ts': { calls: 1, kinds: ['a topic not taken'] },
   // A batch: the one held part that goes alone, by its owner's design (BATCHED).
-  'src/core/org/thread-below-notice.ts': { calls: 1, kinds: ['BATCHED'] },
   'src/core/org/direction-notice.ts': { calls: 1, kinds: ['BATCHED'] },
 };
 
@@ -175,16 +174,11 @@ const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
  * passed on in request rq-924af4a49517): "leader also get a notification, but can batch them only
  * sned after x min or x messagef ... so far I think it make sense to be 15min and 5message. we can
  * adjust later". 12-10, the VP: 60 minutes or 10 messages (the 15 and 5 woke leaders 27 times in 12
- * hours, each turn answered only with agent-ack); 12-11: 4 hours or 20 messages (one such notice keeps
- * 20). 12-11, the user, for the quiet notes: 15 minutes or 10 (QUIET_NOTE_BATCH, not a batch rule
+ * hours, each turn answered only with agent-ack); 12-11: 4 hours or 20 messages (that first batch, a
+ * leader's notice of his words on threads below it, was removed with its experiment). 12-11, the user, for the quiet notes: 15 minutes or 10 (QUIET_NOTE_BATCH, not a batch rule
  * of a part: it is tested by class above). A new member fails here until it is listed.
  */
 const BATCHED: Record<string, { key: string; owner: string; rule: string }> = {
-  'src/core/org/thread-below-notice.ts': {
-    key: 'BELOW_NOTICE_KEY',
-    owner: 'threads_below, lead task e7d47ac7 (commit acfe00b298)',
-    rule: 'his words on threads below a leader, sent once 20 messages or 4 hours are held (org.below_notice_messages, org.below_notice_minutes)',
-  },
   // 12-12, the VP (rq of the org reflection mxklp916-9df3): hold them like the quiet notes, batched.
   'src/core/org/direction-notice.ts': {
     key: 'DIRECTION_HELD_KEY',
@@ -484,7 +478,7 @@ describe('Walnut\'s own wake=false sends are marked its own', () => {
 
 describe('the held parts that go on their own are the quiet notes and the listed batches', () => {
   it('goesAlone: every part under a quiet note key (a quiet note of anyone, a batch); nothing else', () => {
-    const keys = [`${QUIET_NOTE_KEY}${SENDER}`, `${QUIET_NOTE_KEY}automation: x@local`, `${QUIET_NOTE_KEY}Walnut (t)@local`, BELOW_NOTICE_KEY,
+    const keys = [`${QUIET_NOTE_KEY}${SENDER}`, `${QUIET_NOTE_KEY}automation: x@local`, `${QUIET_NOTE_KEY}Walnut (t)@local`, DIRECTION_HELD_KEY,
       DROP_TELL_KEY, 'riding-notices', 'topic:tp', 'topic-not-taken:tp', 'subtask-completed:t', 'request-timeout:r', 'overdue:r'];
     const metas: Array<Record<string, unknown>> = [
       {}, { by: 'session', from: SENDER, whole: true, mid: 'm' }, { by: 'script', mid: 'm' }, { by: 'walnut' }, { topic: 'tp' },
@@ -509,10 +503,8 @@ describe('the held parts that go on their own are the quiet notes and the listed
     await TARGETS['idle, a quiet turn open to it']!();
     const t0 = Date.now();
     await KINDS['every rider at once']!.hold(TARGET, t0);
-    await holdBelowNotice(TARGET, {
-      messageId: 'tm-own-clock', at: t0, taskId: 't-below', taskTitle: 'Bed', threadId: 'th-1', threadTitle: 'Beds', words: 'His words.',
-      rule: { afterMs: 5 * 24 * HOUR, count: 12 },
-    });
+    const part: DirectionPart = { at: t0, mid: `tm-own-clock@${TARGET}`, task: 't-below', text: 'His words.', batch: { afterMs: 5 * 24 * HOUR, count: 12 } };
+    await holdFoldedNotice<DirectionPart>(TARGET, DIRECTION_HELD_KEY, part, (parts, dropped) => renderDirections(parts, dropped), { now: t0 });
     for (const [age, ms] of Object.entries({ '15 min': QUIET_NOTE_BATCH.afterMs, ...AGES })) {
       await lap(t0 + ms);
       expect(sends, `a batch not due yet, at ${age}`).toEqual([]);

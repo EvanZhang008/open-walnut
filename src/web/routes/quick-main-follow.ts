@@ -25,7 +25,6 @@ import { bus, EventNames, type BusEvent } from '../../core/event-bus.js'
 import { toolDetail } from '../../core/tool-summary.js'
 import { isQuietTurn } from '../../core/sessions/quiet-turn.js'
 import { stripInternalLines } from '../../lib/internal-lines.js'
-import { threadListHiddenNow } from '../../core/sessions/thread-list-switch.js'
 import { LiveReplyHold } from '../../lib/reply-language-live.js'
 import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
 import { drawnBefore } from '../../core/sessions/caught-up.js'
@@ -70,8 +69,8 @@ export function followMainReply(
   /** The running turn ended; waiting MID_TURN_NEXT_MS to see whether the next one is the reply. */
   let held: { timer: ReturnType<typeof setTimeout>; last: FollowLine } | null = null
   const early: BusEvent[] = []
-  /** The words of a reply held while they do not read in the user's language, or hold a thread list (threads_list_hidden). */
-  let hold = new LiveReplyHold(threadListHiddenNow)
+  /** The words of a reply held while they do not read in the user's language */
+  let hold = new LiveReplyHold()
   liveHoldScript()
   const say = (delta: string) => {
     if (!delta) return
@@ -97,7 +96,7 @@ export function followMainReply(
     midTurn = false
     gen = undefined
     text = ''
-    hold = new LiveReplyHold(threadListHiddenNow)
+    hold = new LiveReplyHold()
     onLine({ type: 'reset' })
   }
 
@@ -159,7 +158,7 @@ export function followMainReply(
         const result = typeof d.result === 'string' ? d.result : ''
         // The streamed words when there were any (the result is only the turn's last message),
         // as a person reads them: no status report lines (internal-lines.ts).
-        const last: FollowLine = { type: 'result', text: stripInternalLines(text.trim() ? text : result, false, { listHidden: threadListHiddenNow() }) }
+        const last: FollowLine = { type: 'result', text: stripInternalLines(text.trim() ? text : result) }
         if (midTurn) {
           held = { timer: setTimeout(() => finish(last), MID_TURN_NEXT_MS), last }
           held.timer.unref?.()

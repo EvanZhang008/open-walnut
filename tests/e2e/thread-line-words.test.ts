@@ -51,7 +51,7 @@ const line = (thread: string, state: string, summary: string, title = '') => `<w
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Balcony garden helper', project: 'Garden' })
-  await setTag(true, { threads_reminder: true, threads_line_words_current: true, ack_means_known: true })
+  await setTag(true, { threads_line_words_current: true, ack_means_known: true })
   await vi.waitFor(() => { expect(lineWordsCurrentNow()).toBe(true) }, { timeout: 5000 })
   flow.statusAnswer = WORKING
 }, 40_000)

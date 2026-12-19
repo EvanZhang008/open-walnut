@@ -18,7 +18,6 @@
 import { emitSse } from './sse-channels.js'
 import { LiveReplyHold, offLanguageStepIndices } from '../lib/reply-language-live.js'
 import { liveHoldScript } from '../core/reply-language-gate-setting.js'
-import { threadListHiddenNow } from '../core/sessions/thread-list-switch.js'
 import { translatedStep, translateSteps } from '../core/sessions/step-translate.js'
 
 export function sessionChannelKey(sessionId: string): string {
@@ -32,8 +31,7 @@ const holds = new Map<string, LiveReplyHold>()
 function holdOf(sid: string): LiveReplyHold {
   let h = holds.get(sid)
   if (h) { holds.delete(sid); holds.set(sid, h); return h }
-  // threads_list_hidden: a reply holding an agent's own thread list is held too (reply-language-live.ts).
-  h = new LiveReplyHold(threadListHiddenNow)
+  h = new LiveReplyHold()
   holds.set(sid, h)
   if (holds.size > MAX_HELD) holds.delete(holds.keys().next().value as string)
   return h

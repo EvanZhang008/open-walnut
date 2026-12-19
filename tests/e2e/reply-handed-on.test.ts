@@ -46,7 +46,7 @@ import { cliAnswers, cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAft
 
 const SID = '5e55104a-0000-4000-8000-0000000a2502'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000a2503'
-const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
+const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
 const HANDOFF = 'I passed this to the fence task with your words; it reports back when the posts are in.'
 const RESULT = 'The fence task is done: two metres of welded mesh, posts set in concrete on Monday.'
 let worker = ''

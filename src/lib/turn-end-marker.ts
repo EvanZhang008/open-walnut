@@ -67,8 +67,7 @@ export const PERSON_WAIT_TURN_END = 'end your turn with one plain sentence on wh
 export const ACK_LINE_ONLY = `answer with only the agent-ack line, ${NO_ACTION_TAG}, so the user's chat gets no line`;
 /**
  * What a node says when a thread write keeps failing for a cause only the user can clear: the one
- * report of that failure, so neither the note nor the reminder's Stop hold (reminder-quiet.ts) asks
- * it away.
+ * report of that failure, so the note never asks it away.
  */
 export const WRITE_STILL_FAILS = 'if a write still fails after its fix, one line instead on what failed and what the user must do';
 /**
@@ -124,17 +123,15 @@ export function readTurnMarker(text: string | undefined): TurnMarker {
 /**
  * The text as the screen shows it: the marker line never prints. While a message
  * is still streaming, a last line that is so far only the START of the marker is
- * held back too, so the tag never flashes up character by character. `listHidden`: the
- * threads_list_hidden switch as the caller read it (internal-lines.ts stripInternalLines).
- * `piece.keptAsWords`: the text is a card's piece in cards mode (StripOptions listKeptAsWords).
+ * held back too, so the tag never flashes up character by character.
  */
-export function stripTurnMarker(text: string, streaming = false, listHidden = false, piece: { keptAsWords?: boolean } = {}): string {
+export function stripTurnMarker(text: string, streaming = false): string {
   // Walnut's own lines (the status report, an old version tag) never print (internal-lines.ts),
   // and go first, as in the history parse: the tasks line of an Org chat (message-about.ts) is
   // read among the last lines, which a report after it would push out. The tasks line goes
   // next: it may follow the marker.
   // A kept thread block's wrapper tag goes too (StripOptions): kept, it ran the block's lines together.
-  text = stripAboutTag(stripInternalLines(text, streaming, { listHidden, keptBlockWrappers: 'drop', listKeptAsWords: piece.keptAsWords === true }), streaming);
+  text = stripAboutTag(stripInternalLines(text, streaming, { keptBlockWrappers: 'drop' }), streaming);
   const read = readTurnMarker(text);
   if (read.noAction) return read.text;
   if (!streaming) return text;
@@ -150,7 +147,7 @@ export interface MarkerTurnMessage {
   text: string;
   injected?: boolean;
   systemVariant?: 'compact' | 'error' | 'info';
-  /** `input`: the call's arguments as the CLI recorded them (madeGood reads its target). */
+  /** `input`: the call's arguments as the CLI recorded them. */
   tools?: { name: string; isError?: boolean; result?: unknown; input?: unknown }[];
   /** The CLI started a turn here on a line the chat does not show (a background agent's
    *  `<task-notification>`, history-parse.ts): the turn opens on this row. */
@@ -227,70 +224,13 @@ export function spanEndsInAnswer<M>(messages: readonly M[], from: number, to: nu
   return m.role === 'assistant' && (m.tools?.length ?? 0) === 0;
 }
 
-/** How the CLI names one of Walnut's own ops (`mcp__walnut__thread_update`). */
-const WALNUT_OP_PREFIX = 'mcp__walnut__';
-
-/**
- * The arguments that name what a Walnut op acts on, read from the ops' own inputs (src/ops/): a
- * thread op's thread (`id`; `thread`, `thread_id` are read as it, arg-hints.ts) and whose threads
- * (`task`), a task op's task (`id`, `task`, `task_id`), task_send's receiver (`to`) or the request it
- * answers (`in_reply_to`). ONE list: a new op whose target has another name is never made good until
- * it is named here.
- */
-const TARGET_KEYS = ['id', 'thread', 'thread_id', 'task', 'task_id', 'to', 'in_reply_to'] as const;
-
-/** The call's target, its target arguments' values in TARGET_KEYS order; '' when it names none. */
-function targetOf(input: unknown): string {
-  if (!input || typeof input !== 'object') return '';
-  const args = input as Record<string, unknown>;
-  const parts: string[] = [];
-  for (const key of TARGET_KEYS) {
-    const v = args[key];
-    if (typeof v === 'string' ? v.trim() : typeof v === 'number') parts.push(String(v).trim());
-  }
-  return parts.join('\u0000');
-}
-
-type MadeGoodCall = { name: string; isError?: boolean; input?: unknown };
-
-/**
- * A failed call of one of Walnut's own ops that a LATER call of the same op ON THE SAME TARGET in the
- * same turn made good (it succeeded): Walnut refused it and named the fix, the session wrote it again,
- * so the refusal is no failure the person must see (2026-12-13: two reminder turns that ended on the
- * ack line stayed drawn for a refused thread_update the next call made good). A success on another
- * target (task_send to task B after task A refused it, thread 2 written after thread 1 was refused)
- * makes nothing good: the first write is still undone. A call with no target argument, or a row that
- * carries no input, is never made good, nor is a failure of any other tool (a Bash call names no op
- * here: `walnut tools call` is not told apart). Applied only when the caller asks (experiment
- * threads_reminder_quiet). The phone's TimelineTurnShape.swift needs the same exception. Pure.
- */
-function madeGood(calls: readonly MadeGoodCall[], n: number): boolean {
-  const { name, input } = calls[n];
-  if (!name.startsWith(WALNUT_OP_PREFIX)) return false;
-  const target = targetOf(input);
-  if (!target) return false;
-  for (let k = n + 1; k < calls.length; k++) {
-    if (calls[k].name === name && !calls[k].isError && targetOf(calls[k].input) === target) return true;
-  }
-  return false;
-}
-
-/** How noActionRows reads a turn beyond its defaults. */
-export interface NoActionOptions {
-  /** A refused Walnut op that a later call of it on the same target made good is no failure
-   *  (madeGood). Off by default: every failure keeps the turn drawn. The web sets it from the
-   *  experiment threads_reminder_quiet. */
-  madeGood?: boolean;
-}
-
 /** Tools that put something in front of the person: their turn never folds away. */
 const PERSON_FACING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
 /**
  * Which history rows are a clean acknowledgement: the main assistant's LAST row
  * of a FINISHED turn that something other than a person started (`isPerson`),
- * holding the line and nothing else, in a turn with no failed tool (with `options.madeGood`, a
- * refused Walnut op a later call of it on the same target made good is none), no question
+ * holding the line and nothing else, in a turn with no failed tool, no question
  * to the person, no plan and no error line. A turn a person started, or a line
  * with words before it, is never one: the words are an answer.
  *
@@ -313,7 +253,6 @@ export function noActionRows(
   isRoutedQuestion: (name: string, result: unknown) => boolean = () => false,
   isSent: (m: MarkerTurnMessage) => boolean = (m) => !m.injected,
   isPerson: (m: MarkerTurnMessage) => boolean = () => false,
-  options: NoActionOptions = {},
 ): Set<number> {
   const out = new Set<number>();
   const bounds = turnStartsOf(messages, (m) => isSent(m));
@@ -350,8 +289,7 @@ export function noActionRows(
         calls.push(t);
       }
     }
-    const good = options.madeGood ? (n: number) => madeGood(calls, n) : () => false;
-    if (calls.some((t, n) => t.isError && !isRoutedQuestion(t.name, t.result) && !good(n))) return;
+    if (calls.some((t) => t.isError && !isRoutedQuestion(t.name, t.result))) return;
     out.add(last);
   });
   return out;

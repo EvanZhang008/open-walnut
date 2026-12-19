@@ -28,7 +28,7 @@
  * target holds of whole notes is bounded by WHOLE_HELD_MAX_BYTES: past it a new wake=false note is
  * refused at its send, never cut. A topic's fold (topics/topic-delivery.ts) is `whole` too: the
  * member's read mark moved past its posts, which go back to the topic as unread if it is dropped.
- * A part with a message id (a script's note, his words below a thread, a direction notice) is not
+ * A part with a message id (a script's note, a direction notice) is not
  * pushed out by the cap (neverPushedOut). The words one key holds of such parts not kept whole are
  * bounded by WHOLE_HELD_MAX_BYTES: past it the oldest batched ones keep a line naming them (their
  * words are on a thread or in a chat), a script's note goes with its fate; past
@@ -126,7 +126,7 @@ export interface PartMeta {
   /** A quiet note's sender kind (quiet-notes.ts QuietNoteBy): see quietWatched. */
   by?: string;
   /**
-   * A batched notice (org/thread-below-notice.ts): it goes on its own (goesAlone) by its own rule,
+   * A batched notice (org/direction-notice.ts): it goes on its own (goesAlone) by its own rule,
    * once its key holds `count` parts or its oldest part waited `afterMs`, whichever comes first
    * (batchDue). Every other quiet note goes alone too, by QUIET_NOTE_BATCH.
    */
@@ -194,7 +194,7 @@ export function quietWatched(key: string, part: unknown): boolean {
 
 /**
  * Does this held part go out on its own once its rule falls due (batchDue): a batched notice
- * (PartMeta.batch, org/thread-below-notice.ts) by its own rule, and a quiet note a session or a script
+ * (PartMeta.batch, org/direction-notice.ts) by its own rule, and a quiet note a session or a script
  * sent by QUIET_NOTE_BATCH (2026-12-11, the user: a held note waits at most 15 minutes, or until 10
  * wait; on 12-10 eight such notes to an idle task waited up to 21 hours, one saying "offsite tomorrow
  * 9am"). Before, from 2026-12-08 (the CEO node: seven turns in one night, each a note sent alone past
@@ -348,7 +348,7 @@ export function keptWhole(part: unknown): boolean {
 
 /**
  * A part that is someone's message: kept whole (keptWhole), or carrying its message id (a script's
- * no-reply note, his words below a thread copied to a leader). The fold cap never pushes it out
+ * no-reply note, a batched notice's part). The fold cap never pushes it out
  * (the byte bound cuts a batched one's words to a line naming them, or pushes a script's out: capParts), or a script's note past its age (expiredByAge): it is delivered, or dropped for a target that is gone
  * (2026-12-12, the Reflection VP's audit: 12 of his thread messages copied to a project lead were
  * pushed out by the cap while the batch waited for the lead). Walnut's own notices (no id, or
@@ -359,7 +359,7 @@ export function neverPushedOut(part: unknown): boolean {
   const m = metaOf(part);
   if (typeof m.mid !== 'string' || !m.mid) return false;
   // Walnut's own quiet notes carry an id too (session-send-core.ts) but never go alone: they stay
-  // capped and age out. A batched one (his words below a thread) goes by its batch: kept.
+  // capped and age out. A batched one (a direction notice) goes by its batch: kept.
   return m.by !== 'walnut' || !!m.batch;
 }
 
@@ -381,20 +381,11 @@ export function wholeBytesHeld(sid: string): number {
 
 /**
  * A notice past its age limit that may go: none of its parts is a task's own note nor a batched
- * notice's (his words below a thread, a direction: their batch sends them). A script's note that
+ * notice's (a direction: its batch sends it). A script's note that
  * old goes with its fate: it waited three days on a target that could not take it.
  */
 export function expiredByAge(v: Held, now: number): boolean {
   return now - v.at > HOLD_MAX_MS && !(v.parts ?? []).some((p) => keptWhole(p) || (neverPushedOut(p) && !!metaOf(p).batch));
-}
-
-/**
- * How many parts a folded notice under `key` keeps: FOLD_PARTS_MAX, but a key listed here keeps its
- * own (12-11, the VP: a leader's batch of his words below goes at 20 messages, org/thread-below-notice.ts).
- */
-const FOLD_CAPS: ReadonlyMap<string, number> = new Map([[`${QUIET_NOTE_KEY}threads-below`, 20]]);
-export function foldCapOf(key: string): number {
-  return FOLD_CAPS.get(key) ?? FOLD_PARTS_MAX;
 }
 
 /** The newest `cap` of `all`, but every part that is someone's message kept (neverPushedOut): `out` is what the cap pushes out, oldest first; `kept` says which stay. */
@@ -403,7 +394,7 @@ function capParts(all: unknown[], cap: number): { parts: unknown[]; out: unknown
   // Parts with an id that are not kept whole: never pushed out by the count. What they cost the notice
   // (words, title, a line each) is bounded (WHOLE_HELD_MAX_BYTES), so a rider stays a size a CLI takes
   // as one message (at most about HELD_ID_HARD_MAX_BYTES a key, short parts and cut lines included). Past it, the
-  // oldest whose words can be read at their source (a batched part: his words on a thread, a
+  // oldest whose words can be read at their source (a batched part: a
   // direction in the worker's chat) keep their place and id, their words cut to a line naming them
   // (2026-12-13: 3 of his thread messages copied to a stopped Main, and 38 to a leader on 12-09, had
   // been pushed out unread with nothing left of them). One with no other source (a script's note)
@@ -477,7 +468,7 @@ export function slotOf(sid: string): Map<string, Held> {
 }
 
 /**
- * Store a folded notice of `all` parts under `key`, the newest foldCapOf(key) kept (and every part
+ * Store a folded notice of `all` parts under `key`, the newest FOLD_PARTS_MAX kept (and every part
  * that is a task's own note, however many). Returns the parts pushed out (the caller records them
  * dropped). Without a render (two restored halves meeting) the two texts are kept side by side.
  * `allAt` is when each of `all` was held: kept beside the parts while one has no time of its own.
@@ -486,7 +477,7 @@ export function setFolded(
   slot: Map<string, Held>, key: string, all: unknown[], droppedBefore: number,
   render: Held['render'], at: number, olderText?: string, allAt?: readonly number[],
 ): unknown[] {
-  const { parts, out, kept } = capParts(all, foldCapOf(key));
+  const { parts, out, kept } = capParts(all, FOLD_PARTS_MAX);
   const dropped = droppedBefore + out.length;
   const text = render ? render(parts, dropped) : [olderText, slot.get(key)?.text].filter(Boolean).join('\n\n');
   const partsAt = allAt?.length === all.length && parts.some((p) => ownAt(p) === undefined) ? allAt.filter((_, i) => kept[i]) : undefined;

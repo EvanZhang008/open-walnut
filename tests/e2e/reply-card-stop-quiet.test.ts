@@ -11,9 +11,8 @@
  * The same real turn end as tests/e2e/reply-card-real-flow.test.ts (tests/helpers/reply-card-flow.ts),
  * and the session's Stop hook as its CLI calls it. Three answered threads, then his message on a
  * new subject: the hook holds nothing (a missing line still goes back, alone and in the line's own
- * words), and the status question of that turn asks whether he reacted to the earlier answers, with
- * the reminder switch on and off and with threads_kept_by_walnut on and off; its answer marks the
- * one he reacted to known. With the tag off the hook sends back today's words.
+ * words), and the status question of that turn asks whether he reacted to the earlier answers,
+ * with threads_kept_by_walnut on and off; its answer marks the one he reacted to known. With the tag off the hook sends back today's words.
  * The checks are listed in tests/core/org/stop-checks-guard.test.ts.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -67,7 +66,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
   let gate = ''
 
   it('three subjects are answered, each by its line, and their answers are kept under his messages', async () => {
-    await setTag(true, { threads_reminder: true })
+    await setTag(true)
     flow.statusAnswer = WORKING
     for (const [text, answer, title, set] of [
       ['How tall should the orchard fence be?', 'Two metres keeps the deer out.', 'Orchard fence height', (id: string) => { fence = id }],
@@ -90,7 +89,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
     await readTime('Inward: the path outside is narrow.')
   }, 90_000)
 
-  it('reminder on: the hook holds nothing, and the question of that turn asks whether he reacted; its answer marks the one he did known', async () => {
+  it('the hook holds nothing, and the question of that turn asks whether he reacted; its answer marks the one he did known', async () => {
     // The session says he reacted to the fence answer, and gives no line for a thread that did not move.
     flow.statusAnswer = (prompt) => `FOR_USER_STATE: working\nFOR_USER_THREAD_SEEN: ${refOf(prompt, 'Orchard fence height')}\nFOR_USER_NOW: Planning the garden.`
     const { id: barrel, hook, q } = await newSubject('Two metres is fine, thanks. Now: where does the rain barrel go?', 'By the shed downpipe.', 'Rain barrel place')
@@ -126,8 +125,8 @@ describe('his message on a new subject after answered threads: no turn is sent b
     await questionAfter(endedAt)
   }, 40_000)
 
-  it('reminder off: the same, the question lists the answered threads and asks his reaction', async () => {
-    await setTag(true, { threads_reminder: false })
+  it('the next new subject: the same, the question lists the answered threads and asks his reaction', async () => {
+    await setTag(true)
     flow.statusAnswer = WORKING
     const { hook, q } = await newSubject('Next: what goes in the cold frame?', 'Lettuce, from February.', 'Cold frame crops')
     expect(hook).toEqual({})
@@ -137,8 +136,8 @@ describe('his message on a new subject after answered threads: no turn is sent b
     expect(saidOf(q.prompt, 'Orchard fence height')).not.toContain('he wrote elsewhere')
   }, 40_000)
 
-  it('with threads_kept_by_walnut on too, reminder on: the same', async () => {
-    await setTag(true, { threads_reminder: true, threads_kept_by_walnut: true })
+  it('with threads_kept_by_walnut on too: the same', async () => {
+    await setTag(true, { threads_kept_by_walnut: true })
     flow.statusAnswer = WORKING
     const { hook, q } = await newSubject('And the herb bed, sun or shade?', 'Sun, by the south wall.', 'Herb bed place')
     expect(hook).toEqual({})
@@ -147,7 +146,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
   }, 40_000)
 
   it('tag off: the hook sends the turn back with today\'s words, as before', async () => {
-    await setTag(false, { threads_reminder: true, threads_kept_by_walnut: false })
+    await setTag(false, { threads_kept_by_walnut: false })
     resetSummaryNudges()
     await say('Last one: when do we prune the apple trees?')
     const rows = await cliTakes()

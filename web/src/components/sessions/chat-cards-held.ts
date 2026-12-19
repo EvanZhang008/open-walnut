@@ -11,13 +11,13 @@ import { heldEndLine } from '../../../../src/lib/card-held-line';
  * that closes as it read changes nothing above the words. A part the held line makes no card of is drawn as
  * chatCards draws it: a line that cannot read so far keeps its words plain. Pure.
  */
-export function chatCardsWhileWritten(raw: string, streaming: boolean, listHidden = false): ChatCards | null {
+export function chatCardsWhileWritten(raw: string, streaming: boolean): ChatCards | null {
   const held = streaming ? heldEndLine(raw) : null;
-  if (!held) return chatCards(raw, streaming, listHidden);
-  const pieces = chatCardPieces(held.text, true, listHidden);
+  if (!held) return chatCards(raw, streaming);
+  const pieces = chatCardPieces(held.text, true);
   const last = pieces?.[pieces.length - 1];
   // The line read in its place is the reply's last: its part, when it makes a card, is the last piece.
-  if (!pieces || last?.kind !== 'card' || last.thread !== held.thread) return chatCards(raw, streaming, listHidden);
+  if (!pieces || last?.kind !== 'card' || last.thread !== held.thread) return chatCards(raw, streaming);
   const writing: ChatPiece = { kind: 'card', thread: last.thread, text: last.text, closed: false };
   return foldCardPieces([...pieces.slice(0, -1), writing], replyMerges(raw, true));
 }
