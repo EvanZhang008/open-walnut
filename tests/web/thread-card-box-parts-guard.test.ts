@@ -70,7 +70,10 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   // A box of his the server marked answered past (toldWaits, result_since): its time line is its time alone.
   'waits',
   // The new words alone of a box held above the box he pressed in (thread-box-held-above.ts newPartOf): drawn with no bubble, field or menu.
-  'part']
+  'part',
+  // The thread's own first message on a thread opened from his chat message that took in older merged ones
+  // (core/org/thread-card-boxes.ts ownFirstMarked): drawn first (opensThread), nothing else of the box changes.
+  'opens']
 
 /**
  * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as

@@ -123,3 +123,69 @@ describe('the thread\'s own first post heads its card', () => {
     expect(keys(boxesInTimeOrder(b))).toEqual(['opener', W1])
   })
 })
+
+// 2026-12-19, QA on his data copy: a thread opened from his chat message (no opener) took in 14 older
+// merged messages and drew its own first message after them all. Its own first message heads the card.
+describe('a thread opened from his chat message heads its card with its own first message', () => {
+  const OWN = 'tm-00000000b0a1'
+  const CHAT_ID = 'th-garden0chat1'
+  const older = [
+    merged(W1, 75, 'Is the heater still under warranty?', { text: 'No, it ran out in March.', minAgo: 70 }),
+    merged(W2, 60, 'What does a new one cost?', { text: 'About two hundred for the larger one.', minAgo: 55 }),
+    merged(W3, 38, 'Can the old one be fixed?', { text: 'Only its thermostat is gone.', minAgo: 30 }),
+  ]
+  const chatOpened = (own: Partial<M>, extra: Partial<T> = {}, before: M[] = older): T => ({
+    id: CHAT_ID, title: 'Greenhouse heater', state: 'answered', replyIs: 'reply', from: 'chat',
+    messages: [...before, { id: OWN, at: at(9), text: 'Order the larger heater?', via: 'chat', readsNothing: true, ...own } as M], ...extra,
+  } as T)
+  // Each kind of box its own first message is drawn as.
+  const KINDS = [
+    ['an answer he has not read', { answer: { text: 'Ordered, it comes on Friday.', at: at(5), part: true } }, {}],
+    ['his question still waiting', {}, { state: 'pending' }],
+    ['holding words', { answer: { text: 'Still comparing the two prices.', at: at(5), interim: true } }, { state: 'working' }],
+  ] as const
+
+  it.each(KINDS)('%s: drawn first, the merged ones after it in time order; the model keeps time order; the newest readers take it', (_name, own, extra) => {
+    const t = chatOpened(own as Partial<M>, extra as Partial<T>)
+    const b = boxesOf(t)
+    expect(keys([...b.open, ...b.earlier]).filter((k) => k !== OWN).every((k) => [W1, W2, W3].includes(k))).toBe(true)
+    // The model in time order: its own first message, the newest, last.
+    expect(keys(b.open).at(-1)).toBe(OWN)
+    const drawn = boxesInTimeOrder(b)
+    expect(keys(drawn)[0]).toBe(OWN)
+    expect(keys(drawn).slice(1)).toEqual(keys(drawn).slice(1).slice().sort((x, y) => [W1, W2, W3].indexOf(x) - [W1, W2, W3].indexOf(y)))
+    expect(keys(timeLineOf(drawn, b.earlier).shown.map((x) => x.b))[0]).toBe(OWN)
+    // The newest-box readers still take it: the card's one field, the chat card's Reply.
+    expect(newestBox(drawn)?.key).toBe(OWN)
+    if (inputBoxes(b).length) expect(cardDraftBox(b)).toBe(OWN)
+    expect(replyTargetOf(t as unknown as OrgThread, new Set(), NOW, null)).toEqual({ threadId: CHAT_ID, re: OWN })
+  })
+
+  it('read or not, it heads the line and the Earlier list', () => {
+    const answered = { answer: { text: 'Ordered, it comes on Friday.', at: at(5), part: true } }
+    const read = (m: M): M => ({ ...m, readAt: at(4) })
+    // His merged ones read, his own not.
+    const a = boxesOf(chatOpened(answered, {}, older.map(read)))
+    const line = timeLineOf(boxesInTimeOrder(a), a.earlier)
+    expect(keys([...line.hidden, ...line.shown.map((x) => x.b)])).toEqual([OWN, W1, W2, W3])
+    // Every one read: the first of Earlier, as drawn.
+    const all = boxesOf(chatOpened({ ...answered, readAt: at(4) }, {}, older.map(read)))
+    expect(keys(all.earlier)).toEqual([W1, W2, W3, OWN])
+    expect(keys(openerFirst(all.earlier))).toEqual([OWN, W1, W2, W3])
+    expect(keys(timeLineOf(all.open, all.earlier).hidden)).toEqual([OWN, W1, W2, W3])
+  })
+
+  it('on a card waiting on his decision: it heads the card, the decision by its time', () => {
+    const t = chatOpened({ answer: { text: 'Ordered, it comes on Friday.', at: at(5), part: true } }, { state: 'needs', needsAt: at(3), ask: 'Larger or repair?' } as Partial<T>)
+    const b = boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), 'after', NOW)
+    expect(b.decision).toBeTruthy()
+    expect(keys(boxesInTimeOrder(b))[0]).toBe(OWN)
+  })
+
+  it('with no older merged message nothing is marked: the order is time order', () => {
+    const t = chatOpened({ answer: { text: 'Ordered.', at: at(5), part: true } }, {}, older.map((m) => ({ ...m, mergedFrom: undefined })))
+    const b = boxesOf(t)
+    expect([...b.open, ...b.earlier].some((x) => x.opens)).toBe(false)
+    expect(keys(boxesInTimeOrder(b))).toEqual([W1, W2, W3, OWN])
+  })
+})
