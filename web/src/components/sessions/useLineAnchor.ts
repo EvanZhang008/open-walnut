@@ -104,12 +104,23 @@ export interface LineAnchorDoor {
    *  height): no move of the reader, so the line kept for the width the box left stays kept, and
    *  the next change of size does not read it as another writer's place. */
   held(by: number): void;
+  /**
+   * Run `run` once this hook is done with the box's size: now when the box has the size it last
+   * saw and no line is being put back, else once its handling of the new size ends (the chase
+   * done or let go, or a resize that put nothing back). For a hold that reads the reader's place
+   * in a commit that also changes the box's size (the review column reaching back as full screen
+   * opens it): read before the line was put back, that place is the one the browser left the box
+   * at in the new width, and the reader's line or end is lost. The same `run` asked again while
+   * it waits runs once. One still waiting when the box goes runs then.
+   */
+  settled(run: () => void): void;
 }
 
 export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized }: UseLineAnchorArgs): LineAnchorDoor {
   const door = useRef<LineAnchorDoor['held']>(() => {});
+  const settledDoor = useRef<LineAnchorDoor['settled']>((run) => run());
   /** One object for the component's life: what it calls is the running effect's. */
-  const api = useRef<LineAnchorDoor>({ held: (by) => door.current(by) });
+  const api = useRef<LineAnchorDoor>({ held: (by) => door.current(by), settled: (run) => settledDoor.current(run) });
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -145,6 +156,17 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     let chasing = false;
     /** The running chase's places moved by another hold's scroll (the door): set by each chase. */
     let chaseHeld: (by: number) => void = () => {};
+    /** What waits for this hook to be done with the box's size (`settled`). */
+    const waiting = new Set<() => void>();
+    const runWaiting = () => {
+      const runs = [...waiting];
+      waiting.clear();
+      for (const run of runs) run();
+    };
+    /** Done with the size: no chase runs and the box has the size last seen (a hidden box waits to show). */
+    const settledNow = () => {
+      if (waiting.size > 0 && !chasing && el.clientWidth === w && el.clientHeight === h) runWaiting();
+    };
 
     const offEnd = () => el.scrollHeight - el.clientHeight - el.scrollTop > 2;
     /** The anchor to keep: the same character while its line has not moved (see the header). */
@@ -217,12 +239,13 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
         following = held ? false : isAtBottom.current;
         topAtRead = el.scrollTop;
         revertTo = NaN;
+        settledNow();
       };
       const tick = () => {
         chaseRaf = 0;
         if (el.clientWidth !== w || el.clientHeight !== h) { chasing = false; return; } // the next resize takes over
         const now = el.scrollTop;
-        if (Math.abs(now - left) > 1 && Math.abs(now - before) > 1) { chasing = false; held = null; origin = null; revertTo = NaN; readSoon(); return; }
+        if (Math.abs(now - left) > 1 && Math.abs(now - before) > 1) { chasing = false; held = null; origin = null; revertTo = NaN; readSoon(); settledNow(); return; }
         step();
         left = wrote();
         if (++frames < CHASE_FRAMES) { chaseRaf = requestAnimationFrame(tick); return; }
@@ -246,9 +269,14 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       revertTo = NaN;
       if (chasing) stopChase();
       if (was) readSoon();
+      settledNow();
     };
 
     const ro = new ResizeObserver(() => {
+      resized();
+      settledNow();
+    });
+    const resized = () => {
       const nw = el.clientWidth;
       const nh = el.clientHeight;
       // Its first size and place, should this come before the frame's read (a later resize
@@ -305,7 +333,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       // The box leaves a width: the line read there is kept for when it comes back to it.
       if (widthChanged && !origin) origin = { w: from, a, at: top };
       chase(() => putBack(a), a);
-    });
+    };
     ro.observe(el);
     // Rows change (a stream, a row opening, older rows above): the anchor is read again.
     // A new row lets go of a kept line: the box shows what came since.
@@ -324,11 +352,17 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // go of the line, and of the line kept for the width the box left (2026-12-19, WebKit, trunk:
     // after a round of full screen the chat stood 183368 px from its end, 908 before).
     door.current = (by) => { if (origin) origin.at += by; topAtRead += by; if (chasing) chaseHeld(by); };
+    settledDoor.current = (run) => {
+      drawnAs();
+      if (chasing || el.clientWidth !== w || el.clientHeight !== h) waiting.add(run);
+      else run();
+    };
     readSoon();
     // Shown again: the anchor is read again (a read while away was skipped).
     const unwatch = shown?.watch((now) => { if (now) readSoon(); });
     return () => {
       door.current = () => {};
+      settledDoor.current = (run) => run();
       unwatch?.();
       ro.disconnect();
       mo.disconnect();
@@ -337,6 +371,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       for (const t of READER_HOLD_INPUTS) el.removeEventListener(t, onInput);
       if (readRaf) cancelAnimationFrame(readRaf);
       stopChase();
+      runWaiting();
     };
   }, [containerRef, isAtBottom, selectionActive, onResized, shown]);
   return api.current;

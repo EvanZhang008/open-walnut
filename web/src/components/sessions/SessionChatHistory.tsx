@@ -5290,45 +5290,59 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const reviewFetchedFor = useRef<string | null>(null);
   const anchorsForReview = threadsApi.anchors;
   const metaForReview = threadsApi.metaIndex;
+  /** The reach back as this commit has it: run by the line anchor once it is done with the box's size. */
+  const reviewReach = useRef<() => void>(() => {});
+  const runReviewReach = useRef(() => reviewReach.current()).current;
   useEffect(() => {
-    if (!review.on) { reviewFetchedFor.current = null; return; }
-    // The reader went to the live end, which drew the tail only (useWindowEnd.ts `endTaken`): no
-    // reach back undoes it. A press or a jump widens the window again, and this reaches back then.
-    if (windowEnd.endTaken.current) return;
-    // The questions that have a card: a passage in a reply, not hidden
-    // (allPassageMarks keeps the same ones).
-    const asks = anchorsForReview.filter((a) => a.quote?.exact && a.parent && !fileOfParent(a.parent)
-      && metaOf({ headId: a.msgId }, metaForReview)?.hidden !== true);
-    if (asks.length === 0) return;
-    const at = new Map<string, number>();
-    messages.forEach((m, i) => { const id = m.msgId ?? m.walnutMessageId; if (id) at.set(id, i); });
-    let earliest = -1;
-    let unfetched = false;
-    for (const a of asks) {
-      const i = at.get(a.parent);
-      if (i === undefined) { unfetched = true; continue; }
-      if (earliest < 0 || i < earliest) earliest = i;
+    if (!review.on) { reviewFetchedFor.current = null; reviewReach.current = () => {}; return; }
+    reviewReach.current = reachBack;
+    // The column opens with full screen, in the commit that widens the box: the line anchor puts the
+    // reader's line back (or keeps the end) in that frame's ResizeObserver, after this effect. Read
+    // before it, the box stands where the browser left it in the new width, off its end: the reader
+    // following the end was taken for one who left it, and that place was held while the rows came
+    // in above (2026-12-19, the heavy Home: 0 and 2400 px from the end, both 944 after a round).
+    // So the place is read once the line anchor is done (useLineAnchor `settled`).
+    lineAnchor.settled(runReviewReach);
+    function reachBack(): void {
+      // The reader went to the live end, which drew the tail only (useWindowEnd.ts `endTaken`): no
+      // reach back undoes it. A press or a jump widens the window again, and this reaches back then.
+      if (windowEnd.endTaken.current) return;
+      // The questions that have a card: a passage in a reply, not hidden
+      // (allPassageMarks keeps the same ones).
+      const asks = anchorsForReview.filter((a) => a.quote?.exact && a.parent && !fileOfParent(a.parent)
+        && metaOf({ headId: a.msgId }, metaForReview)?.hidden !== true);
+      if (asks.length === 0) return;
+      const at = new Map<string, number>();
+      messages.forEach((m, i) => { const id = m.msgId ?? m.walnutMessageId; if (id) at.set(id, i); });
+      let earliest = -1;
+      let unfetched = false;
+      for (const a of asks) {
+        const i = at.get(a.parent);
+        if (i === undefined) { unfetched = true; continue; }
+        if (earliest < 0 || i < earliest) earliest = i;
+      }
+      // Where the reader is stays put; one following the live end keeps following.
+      const keepPlace = () => {
+        const el = containerRef.current;
+        if (!el) return;
+        if (el.scrollHeight - el.scrollTop - el.clientHeight > 2) isAtBottom.current = false;
+        holdPlace();
+      };
+      if (earliest >= 0 && earliest < hiddenCount && messages.length - earliest > truncationOffset) {
+        log.info('threads', 'review column: the window reaches back to the earliest question', {
+          sessionId, rows: messages.length - earliest, hidden: hiddenCount,
+        });
+        keepPlace();
+        setTruncationOffset(messages.length - earliest);
+      }
+      if (unfetched && (olderHidden > 0 || olderWindowed) && !phase2Pending && reviewFetchedFor.current !== sessionId) {
+        reviewFetchedFor.current = sessionId;
+        log.info('threads', 'review column: a question is older than the rows fetched, fetching the rest', { sessionId });
+        keepPlace();
+        loadFullHistory();
+      }
     }
-    // Where the reader is stays put; one following the live end keeps following.
-    const keepPlace = () => {
-      const el = containerRef.current;
-      if (!el) return;
-      if (el.scrollHeight - el.scrollTop - el.clientHeight > 2) isAtBottom.current = false;
-      holdPlace();
-    };
-    if (earliest >= 0 && earliest < hiddenCount && messages.length - earliest > truncationOffset) {
-      log.info('threads', 'review column: the window reaches back to the earliest question', {
-        sessionId, rows: messages.length - earliest, hidden: hiddenCount,
-      });
-      keepPlace();
-      setTruncationOffset(messages.length - earliest);
-    }
-    if (unfetched && (olderHidden > 0 || olderWindowed) && !phase2Pending && reviewFetchedFor.current !== sessionId) {
-      reviewFetchedFor.current = sessionId;
-      log.info('threads', 'review column: a question is older than the rows fetched, fetching the rest', { sessionId });
-      keepPlace();
-      loadFullHistory();
-    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lineAnchor and runReviewReach are one object each for the component's life
   }, [review.on, messages, anchorsForReview, metaForReview, hiddenCount, truncationOffset, olderHidden, olderWindowed, phase2Pending, loadFullHistory, sessionId]);
   const markTips = useThreadMarks({
     sessionId, panelKey: quotePanelKey, enabled: stackMode || convMode, containerRef, specs: markSpecs,

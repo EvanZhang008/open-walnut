@@ -19,37 +19,10 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js';
 import { useLineAnchor, type LineAnchorDoor } from '../../web/src/components/sessions/useLineAnchor';
 import { lineAnchorDrift, readLineAnchor, type LineAnchor } from '../../web/src/components/sessions/line-anchor';
 import { releaseRows, type FrameClock } from '../../web/src/components/sessions/release-offscreen-layers';
-import { chat, installPage, page, RELEASE, six, type Chat } from './reader-anchor-model';
+import { chat, page, RELEASE, six, type Chat } from './reader-anchor-model';
+import { installLineAnchorPage } from './line-anchor-model';
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: () => true, useExperimentalFlags: () => ({}), experimentalOn: () => true }));
-
-/** A Range over one text node: each paragraph of the model is one line, so its text's line is the paragraph's box. */
-class LineRange {
-  node: Node | null = null;
-  setStart(n: Node) { this.node = n; }
-  setEnd() {}
-  selectNodeContents(n: Node) { this.node = n; }
-  getClientRects() { return [this.getBoundingClientRect()]; }
-  getBoundingClientRect() { return (this.node!.parentElement as HTMLElement).getBoundingClientRect(); }
-}
-
-const NodeFilter = { SHOW_ELEMENT: 0x1, SHOW_TEXT: 0x4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 };
-type Filter = { acceptNode(n: Node): number };
-/** A TreeWalker that honours its filter as the DOM does (linkedom's ignores it). */
-function treeWalker(root: Node, show: number, filter?: Filter) {
-  const out: Node[] = [];
-  const visit = (n: Node) => {
-    for (const c of Array.from(n.childNodes)) {
-      const shown = (c.nodeType === 1 && show & NodeFilter.SHOW_ELEMENT) || (c.nodeType === 3 && show & NodeFilter.SHOW_TEXT);
-      const verdict = !shown ? NodeFilter.FILTER_SKIP : filter ? filter.acceptNode(c) : NodeFilter.FILTER_ACCEPT;
-      if (verdict === NodeFilter.FILTER_ACCEPT) out.push(c);
-      if (verdict !== NodeFilter.FILTER_REJECT) visit(c);
-    }
-  };
-  visit(root);
-  let i = 0;
-  return { nextNode: () => out[i++] ?? null };
-}
 
 /** The release pass's frames, run only when the test says so (the chase's are the page's). */
 function passFrames() {
@@ -64,12 +37,7 @@ const FULL = { width: 900, above: 50 };
 /** The chase's frames (useLineAnchor CHASE_FRAMES), and some to spare. */
 const CHASE_FRAMES = 6;
 
-beforeAll(() => {
-  installPage();
-  const w = window as unknown as { Node: typeof Node };
-  Object.assign(globalThis, { Node: w.Node, NodeFilter });
-  Object.assign(document, { createRange: () => new LineRange(), createTreeWalker: treeWalker });
-});
+beforeAll(installLineAnchorPage);
 beforeEach(() => page.reset());
 
 describe('a hold told through the line anchor\'s door while its chase runs', () => {
