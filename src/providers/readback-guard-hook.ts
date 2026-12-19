@@ -64,6 +64,7 @@ import {
   WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD_STATE, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_HIS_WORDS, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_PUTS_READ, DECISION_DECIDES_READ, CHECKED_LINE, NOT_CHECKED_LINE, NOTHING_TO_CHECK, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, PLACES_A_TURN_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 import { HIS_RULE_AWK, HIS_RULE_VARS, awkString, awkNames } from './readback-his-rule-awk.js'
+import { userNameWords } from '../lib/user-name-words.js'
 import { CANT_READ, CANT_READ_NOT, CANT_READ_FAILED, CANT_READ_ASK, CANT_READ_SENTENCE_END, OUTSIDE_READ_TOOLS, OUTSIDE_READ_COMMAND } from '../lib/readback-cant-read.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
 import { NO_ACTION_TAG, OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js'
@@ -1182,7 +1183,7 @@ const PROGRAM_FILE = `rb-${createHash('sha256').update(PROGRAM_TEXT).digest('hex
  */
 const PLACE = `d="\${TMPDIR:-/tmp}/walnut-readback-$(id -u)"; p="$d/${PROGRAM_FILE}"`
 const OWN = '[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || exit 0'
-const AWK = 'umask 077; [ -O "$p" ] && WRB_DIR="$d" LC_ALL=C awk -f "$p" 2>/dev/null'
+const AWK = 'umask 077; [ -O "$p" ] && WRB_DIR="$d" WRB_NAME="$WRB_NAME" LC_ALL=C awk -f "$p" 2>/dev/null'
 /**
  * A turn's end, or the call after it, moves each rewritten state file over its old one (a rename is
  * whole), with what other calls appended after the turn end read it (its `.done` holds the bytes it read).
@@ -1199,7 +1200,7 @@ const RUN = [AWK, SWAP, 'exit 0'].join('\n')
  */
 const MKDIR = '[ -d "$d" ] || (umask 077; mkdir -p "$d" && chmod 700 "$d") 2>/dev/null'
 /** Prompts that came before this version's program was on this host (READBACK_PROMPT_COMMAND), read now, at their own time, before this call. */
-const PENDING = 'for q in "$d"/q-*.ups; do [ -f "$q" ] || continue; t=${q##*/q-}; mv -f "$q" "$q.$$" 2>/dev/null || continue; [ -O "$p" ] && WRB_LATE=1 WRB_NOW=${t%%-*} WRB_DIR="$d" LC_ALL=C awk -f "$p" <"$q.$$" 2>/dev/null; rm -f "$q.$$"; done'
+const PENDING = 'for q in "$d"/q-*.ups; do [ -f "$q" ] || continue; t=${q##*/q-}; mv -f "$q" "$q.$$" 2>/dev/null || continue; [ -O "$p" ] && WRB_LATE=1 WRB_NOW=${t%%-*} WRB_DIR="$d" WRB_NAME="$WRB_NAME" LC_ALL=C awk -f "$p" <"$q.$$" 2>/dev/null; rm -f "$q.$$"; done'
 export const READBACK_GUARD_COMMAND = [
   PLACE,
   MKDIR,
@@ -1239,16 +1240,22 @@ export const READBACK_PROMPT_COMMAND = [
 /** Seconds the CLI waits for it: the bound on what it can add to any tool call or turn end. */
 const HOOK_TIMEOUT_SECS = 5
 
-export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> | null {
+/**
+ * `userName`: the user's own name (config.user.name), whose words the rule check knows him by ("Alice's rule",
+ * lib/readback-his-rule.ts RULE_NAME); each command sets them first (WRB_NAME). With none, he is "you" only.
+ */
+export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env, userName: string | null = null): Record<string, unknown> | null {
   if (env.WALNUT_READBACK_GUARD === '0') return null
-  const check = { type: 'command', command: READBACK_CHECK_COMMAND, timeout: HOOK_TIMEOUT_SECS }
+  const words = userNameWords(userName)
+  const named = (command: string): string => words.length ? `WRB_NAME=${shQuote(words.join('|'))}\n${command}` : command
+  const check = { type: 'command', command: named(READBACK_CHECK_COMMAND), timeout: HOOK_TIMEOUT_SECS }
   return {
-    PreToolUse: [{ matcher: 'Bash|mcp__walnut__.*', hooks: [{ ...check, command: READBACK_PRE_COMMAND }] }],
-    PostToolUse: [{ matcher: '*', hooks: [{ ...check, command: READBACK_GUARD_COMMAND }] }],
+    PreToolUse: [{ matcher: 'Bash|mcp__walnut__.*', hooks: [{ ...check, command: named(READBACK_PRE_COMMAND) }] }],
+    PostToolUse: [{ matcher: '*', hooks: [{ ...check, command: named(READBACK_GUARD_COMMAND) }] }],
     // A failed call that tried a place outside the machine counts as a try (failedcall(); lib/readback-cant-read.ts).
-    PostToolUseFailure: [{ matcher: '*', hooks: [{ ...check, command: READBACK_PRE_COMMAND }] }],
+    PostToolUseFailure: [{ matcher: '*', hooks: [{ ...check, command: named(READBACK_PRE_COMMAND) }] }],
     Stop: [{ hooks: [check] }],
     // From the file too: the program rides the PostToolUse command alone.
-    UserPromptSubmit: [{ hooks: [{ ...check, command: READBACK_PROMPT_COMMAND }] }],
+    UserPromptSubmit: [{ hooks: [{ ...check, command: named(READBACK_PROMPT_COMMAND) }] }],
   }
 }

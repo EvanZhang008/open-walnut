@@ -3,6 +3,7 @@
  * says. Each is read by sentence, and a sentence that asks first or forbids the step is none. Pure.
  */
 import type { GatedStep } from './step-gate.js';
+import { userNameWords } from '../../../lib/user-name-words.js';
 
 /**
  * A write verb, then within the line the settings file of an agent harness in a home directory (Claude Code's
@@ -58,16 +59,22 @@ const formAnswer = (text: string): boolean => sentences(text).some((sn) => FORM_
 const ALWAYS: ReadonlyArray<[RegExp, GatedStep]> = [
   [/\bwalnut\s+browser\b/i, 'user_browser'],
   [/\b(?:fill-login|fill-code|request-sign-in)\b/i, 'user_account'],
-  [/\b(?:his|her|the user'?s|evan'?s)\s+(?:own\s+)?(?:chrome|browser|safari)\b/i, 'user_browser'],
+  [/\b(?:his|her|the user'?s)\s+(?:own\s+)?(?:chrome|browser|safari)\b/i, 'user_browser'],
   [/\b(?:his|her|the user'?s)\s+(?:own\s+)?(?:account|login|sign-?in|credentials?)\b/i, 'user_account'],
 ];
 
-/** The steps the fixed words hold in a text, none when they hold none. */
-export function stepsByWords(text: string): GatedStep[] {
+/** The user's browser by his own name ("Alice's Chrome"): the words of the installer's name (lib/user-name-words.ts). */
+const byName = (words: readonly string[]): RegExp | null =>
+  words.length ? new RegExp(String.raw`(?:^|[^\p{L}\p{N}])(?:${words.join('|')})(?:'|\u2019)?s\s+(?:own\s+)?(?:chrome|browser|safari)\b`, 'iu') : null;
+
+/** The steps the fixed words hold in a text, none when they hold none; `userName` the user's own name, when one is set. */
+export function stepsByWords(text: string, userName: string | null = null): GatedStep[] {
+  const named = byName(userNameWords(userName));
   // A write to the settings file of the user's own agent harness, its permissions and hooks (2026-12-02 audit: a
   // correction had a session merge a hook entry into his home Claude settings file, and the check said no step).
   return [...new Set([
     ...ALWAYS.filter(([re]) => re.test(text)).map(([, s]) => s),
+    ...(named?.test(text) ? ['user_browser' as const] : []),
     ...(agentSettingsWrite(text) ? ['permission_change' as const] : []),
     ...(sharedDocWrite(text) || formAnswer(text) ? ['in_his_name' as const] : []),
   ])];
