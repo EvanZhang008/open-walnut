@@ -9,7 +9,7 @@
  * in it, else the project's default host. Real task and session stores in an isolated home; the
  * folder probe on each host is a test seam.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import fs from 'node:fs/promises';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 
@@ -22,6 +22,9 @@ vi.mock('../../../src/core/config-manager.js', async (orig) => {
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { folderRecord, recordedFolderHost } from '../../../src/core/sessions/folder-record.js';
 import { folderHostNow } from '../../../src/core/sessions/folder-host.js';
+import { readMachineId, setMachineIdHomeForTest } from '../../../src/core/machine-id.js';
+import os from 'node:os';
+import path from 'node:path';
 import { recordedPlace } from '../../../src/core/sessions/task-start.js';
 import { __setFolderExistsForTesting, ancestorFolderYields, recordedCwdOnHost, unnamedStartPlace } from '../../../src/core/sessions/launch-place.js';
 import { resolveTaskLaunchReadOnly } from '../../../src/core/sessions/task-launch-plan.js';
@@ -29,6 +32,11 @@ import { _resetForTesting, addTask, getTask, updateTask, updateTaskRaw } from '.
 import { closeDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { _resetSessionTrackerForTesting, createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js';
+
+// This machine's stable id from a home of the test's own (task-manager stamps it on '__local__' places).
+let idHome = '';
+beforeAll(async () => { idHome = await fs.mkdtemp(path.join(os.tmpdir(), 'walnut-cwd-host-id-')); setMachineIdHomeForTest(idHome); });
+afterAll(async () => { setMachineIdHomeForTest(null); await fs.rm(idHome, { recursive: true, force: true }); });
 
 /** Which folders exist on which host (`host\0dir`). */
 const exists = new Set<string>();
@@ -66,8 +74,15 @@ describe('folderRecord and recordedFolderHost', () => {
     expect(recordedFolderHost({ cwd_place: { host: 'cloud', cwd: '/srv/a' } })).toBeUndefined();
     expect(recordedFolderHost({ cwd: '/srv/a', cwd_place: { host: 'local', cwd: '/srv/a' } })).toBe('__local__');
     // A host `usable` says is gone is not known; this machine always is.
-    expect(recordedFolderHost({ cwd: '/srv/a', cwd_place: { host: 'cloud', cwd: '/srv/a' } }, () => false)).toBeUndefined();
-    expect(recordedFolderHost({ cwd: '/srv/a', cwd_place: { host: '__local__', cwd: '/srv/a' } }, () => false)).toBe('__local__');
+    expect(recordedFolderHost({ cwd: '/srv/a', cwd_place: { host: 'cloud', cwd: '/srv/a' } }, { usable: () => false })).toBeUndefined();
+    expect(recordedFolderHost({ cwd: '/srv/a', cwd_place: { host: '__local__', cwd: '/srv/a' } }, { usable: () => false })).toBe('__local__');
+    // This machine's name written on another machine (a leader switch an older Walnut made moves no host).
+    const local = (machine?: string) => ({ cwd: '/srv/a', cwd_place: { host: '__local__', cwd: '/srv/a', ...(machine ? { machine } : {}) } });
+    expect(recordedFolderHost(local('m-a'), { here: 'm-a' })).toBe('__local__');
+    expect(recordedFolderHost(local('m-a'), { here: 'm-b' })).toBeUndefined();
+    // No stamp, or no machine to compare with (the web): taken as written.
+    expect(recordedFolderHost(local(), { here: 'm-b' })).toBe('__local__');
+    expect(recordedFolderHost(local('m-a'))).toBe('__local__');
     // A damaged record reads as none.
     expect(recordedFolderHost({ cwd: '/srv/a', cwd_place: 'cloud' as never })).toBeUndefined();
   });
@@ -76,7 +91,7 @@ describe('folderRecord and recordedFolderHost', () => {
 describe('the task row keeps the host with the folder', () => {
   it('a create records it, normalized; only with a folder', async () => {
     expect(await make({ cwd: '/srv/marina', host: 'cloud' })).toMatchObject({ cwd: '/srv/marina', cwd_place: { host: 'cloud', cwd: '/srv/marina' } });
-    expect((await make({ cwd: '/w/marina', host: 'local' })).cwd_place).toEqual({ host: '__local__', cwd: '/w/marina' });
+    expect((await make({ cwd: '/w/marina', host: 'local' })).cwd_place).toMatchObject({ host: '__local__', cwd: '/w/marina' });
     expect((await make({ place: { host: 'cloud', cwd: '/srv/marina' } })).cwd_place).toBeUndefined();
   });
 
@@ -106,7 +121,7 @@ describe('a raw write of the folder', () => {
     await updateTaskRaw(t.id, { cwd: '/w/elsewhere' }, { source: 'fixture' });
     expect((await getTask(t.id)).cwd_place ?? undefined).toBeUndefined();
     await updateTaskRaw(t.id, { cwd: '/srv/marina', cwd_place: { host: 'local', cwd: '/srv/marina' } }, { source: 'fixture' });
-    expect((await getTask(t.id)).cwd_place).toEqual({ host: '__local__', cwd: '/srv/marina' });
+    expect((await getTask(t.id)).cwd_place).toMatchObject({ host: '__local__', cwd: '/srv/marina' });
     await updateTaskRaw(t.id, { cwd: null }, { source: 'fixture' });
     expect((await getTask(t.id)).cwd_place ?? undefined).toBeUndefined();
   });
@@ -145,6 +160,24 @@ describe('a host recorded for another folder, or one Settings no longer has', ()
       expect(await recordedPlace(t), host).toEqual({ cwd: '/srv/marina', ownerId: t.id });
     }
     expect(await folderHostNow(await make({ cwd: '/srv/marina', host: 'cloud' }))).toBe('cloud');
+  });
+});
+
+describe('a folder recorded on this machine names the machine that wrote it', () => {
+  it("a write stamps it; a '__local__' another machine wrote reads as not known", async () => {
+    const here = await readMachineId();
+    const t = await make({ cwd: '/w/marina', host: '__local__' });
+    expect(t.cwd_place).toEqual({ host: '__local__', cwd: '/w/marina', machine: here });
+    expect(await folderHostNow(t)).toBe('__local__');
+    // A remote host carries no stamp.
+    expect((await make({ cwd: '/srv/marina', host: 'cloud' })).cwd_place).toEqual({ host: 'cloud', cwd: '/srv/marina' });
+    // A raw write naming this machine stamps it too, whatever machine it carried.
+    await updateTaskRaw(t.id, { cwd: '/w/marina', cwd_place: { host: 'local', cwd: '/w/marina', machine: 'elsewhere' } }, { source: 'fixture' });
+    expect((await getTask(t.id)).cwd_place).toEqual({ host: '__local__', cwd: '/w/marina', machine: here });
+    // The row as an older Walnut's leader switch leaves it on the new leader: written on another machine.
+    const switched = { ...t, cwd_place: { host: '__local__', cwd: '/w/marina', machine: 'f'.repeat(32) } };
+    expect(await folderHostNow(switched)).toBeUndefined();
+    expect(await recordedPlace(switched as never)).toEqual({ cwd: '/w/marina', ownerId: t.id });
   });
 });
 

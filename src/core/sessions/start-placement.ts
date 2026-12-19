@@ -119,7 +119,8 @@ async function skipOf(
   if (params.cwd !== undefined) return 'names-folder';
   if (params.startAttemptId) return 'inbox-attempt';
   // A VP or lead is not placed by load: it runs in its own task directory (org-own-folder.ts) on the
-  // host its plan names (its recorded folder's host, else where it ran, else its project's default host).
+  // host its launch plan names (task-launch-plan.ts: its task folder's recorded host when known,
+  // else the project's default host).
   const { runsInOwnFolder } = await import('./org-own-folder.js');
   if (runsInOwnFolder(task)) return 'org-own-folder';
   if (!launch.cwd) return 'no-folder';

@@ -1163,15 +1163,6 @@ export async function fetchAskWalnutLaunch(): Promise<{ model?: string; effort?:
  */
 export function peekWorkingDirs(): WorkingDirsResult | null { return workingDirsCache.peek(); }
 
-/**
- * Whether `host` is a remote host Settings has on now (the working-dirs answer's enabled hosts).
- * Not known yet (nothing cached, an older server): yes, and the server decides.
- */
-export function hostConfiguredNow(host: string): boolean {
-  const hosts = peekWorkingDirs()?.hosts;
-  return !Array.isArray(hosts) || hosts.some((h) => h.alias === host);
-}
-
 export interface DirListingPending {
   phase: string;
   /** Sentence for the UI ("Uploading the session daemon to X…"). */

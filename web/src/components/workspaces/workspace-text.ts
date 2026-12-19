@@ -26,19 +26,21 @@ export function isWorkspaceStartPlace(ws: TaskWorkspace | undefined): boolean {
 /**
  * Where the console starts a new session of a task that names no other place (its ▶, a draft bound
  * to it): its workspace, on that workspace's host, while it can start in it; else its recorded
- * folder, on the host the folder was recorded with (Task.cwd_place, read as the server reads it:
- * folder-record.ts recordedFolderHost, bound to that folder, the host still one `usable` names).
- * `host` null: this computer, or a host not known (an older row), which the server reads here as
- * it always did. `cwd` undefined: the task records no folder.
+ * folder, on the host the folder was recorded with (Task.cwd_place, bound to that folder:
+ * folder-record.ts recordedFolderHost). The recorded host is sent even when this page's list of
+ * hosts lacks it (that list can be stale or narrower than the server's): the server's host gate
+ * decides, and a host Settings removed sends the user back to the draft. Never this computer in
+ * its place, which would start in a same-named old folder here. `host` null: this computer, or a
+ * host not known (an older row), which the server reads here as it always did. `cwd` undefined:
+ * the task records no folder.
  */
 export function taskStartPlace(
   task: { cwd?: string; cwd_place?: FolderPlace; workspace?: TaskWorkspace },
-  usable?: (host: string) => boolean,
 ): { cwd?: string; host: string | null } {
   const ws = workspaceOf(task);
   if (isWorkspaceStartPlace(ws)) return { cwd: ws!.cwd, host: remoteHost(ws!.host) };
   if (!task.cwd) return { host: null };
-  return { cwd: task.cwd, host: remoteHost(recordedFolderHost(task, usable)) };
+  return { cwd: task.cwd, host: remoteHost(recordedFolderHost(task)) };
 }
 
 function remoteHost(host: string | undefined): string | null {

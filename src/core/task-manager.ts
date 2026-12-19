@@ -96,9 +96,24 @@ import { keepStoreWork } from '../lib/kept-work.js';
 import { normalizeHost } from './transfer/planner.js';
 import type { FolderPlace } from './sessions/folder-record.js';
 
-/** A recorded folder place as stored: its host by the one name each machine has (Task.cwd_place). */
+/** This machine's stable id (machine-id.ts), once read: stamped on a place this machine writes as its own. */
+let placeMachine: string | undefined;
+let placeMachineRead: Promise<void> | null = null;
+/** Read this machine's id once, before a write that may record a place on it (placeOf stays sync). */
+function placeMachineReady(): Promise<void> {
+  placeMachineRead ??= import('./machine-id.js').then((m) => m.readMachineId()).then((id) => { placeMachine = id; }, () => { /* none: places go unstamped */ });
+  return placeMachineRead;
+}
+
+/**
+ * A recorded folder place as stored: its host by the one name each machine has (Task.cwd_place),
+ * and for this machine's own (`__local__`) the machine that wrote it, so a leader switch an older
+ * Walnut made (which never moves the hosts: leader/switch/task-hosts.ts) cannot pair the folder
+ * with the new leader's machine (folder-record.ts recordedFolderHost).
+ */
 function placeOf(p: FolderPlace): FolderPlace {
-  return { host: normalizeHost(p.host), cwd: p.cwd };
+  const host = normalizeHost(p.host);
+  return { host, cwd: p.cwd, ...(host === '__local__' && placeMachine ? { machine: placeMachine } : {}) };
 }
 
 // CJK detection regex — used only for log enrichment so that "plugin not loaded"
@@ -4680,6 +4695,7 @@ export async function applyPluginTaskDefaults(task: Task, reason: 'created' | 'm
  * Create a new task. Returns the created task.
  */
 export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncResult: SyncResult }> {
+  if (input.cwd_place) await placeMachineReady();
   if (input.org_role) {
     const refused = directorRefusal({ id: 'new', org_role: input.org_role }, input.director);
     if (refused) throw refused;
@@ -6456,6 +6472,7 @@ export async function updateTask(
   // Lock-internal phase: validate + mutate + persist. Returns enough state for
   // the post-lock push. Push runs OUTSIDE the lock because autoPushIfConfigured
   // re-acquires the lock when stamping sync_error → self-deadlock if held.
+  if (updates.cwd_place) await placeMachineReady();
   const { task, oldPhase, migrationResult, parentChangeAction, cwdChanged, oldCwd, createdProject } = await withWriteLock(async () => {
   const store = await readStore();
   const matches = matchIdRef(store.tasks, idPrefix);
@@ -10971,6 +10988,7 @@ export async function updateTaskRaw(
   },
 ): Promise<{ changed: boolean; task?: Task }> {
   await ensureInit();
+  await placeMachineReady();
   let rawOldPhase: TaskPhase | undefined;
   // The fields this write set, named on its event: the companion's outbox sends exactly these (phase.ts phaseWriteFields).
   let rawWritten: string[] = [];
@@ -11176,6 +11194,7 @@ export async function updateTasksBulk(
 ): Promise<{ changed: Task[] }> {
   if (!updates.length) return { changed: [] };
   await ensureInit();
+  await placeMachineReady();
   return withWriteLock(async () => {
     const changedTasks: Task[] = [];
     // Collect per-row work inside the transaction — read-modify-write for
@@ -11233,6 +11252,7 @@ export async function addTasksBulk(
 ): Promise<Task[]> {
   if (!tasks.length) return [];
   await ensureInit();
+  await placeMachineReady();
   return withWriteLock(async () => {
     const insertCols = [...TASK_COLUMNS, 'payload'];
     // Plain INSERT, NOT `INSERT OR REPLACE`. Two silent data-loss modes hid
@@ -11265,6 +11285,7 @@ export async function addTasksBulk(
         }
         const task: Task = {
           ...td,
+          ...(td.cwd_place && typeof td.cwd_place === 'object' ? { cwd_place: placeOf(td.cwd_place) } : {}),
           id: td.id ?? generateId(),
           project: projectOrInbox(td.project),
           priority: sanitizePriority(td.priority),

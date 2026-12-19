@@ -1304,7 +1304,10 @@ export interface Task {
    * leader/switch/task-hosts.ts). Written with every write of `cwd` (sessions/folder-record.ts
    * folderRecord; ratchet tests/core/sessions/task-cwd-host-guard.test.ts) and read only through
    * its twin recordedFolderHost: the host is trusted only while `cwd_place.cwd` is still
-   * `cwd` (trailing slashes aside) and the host is still configured. Otherwise, and on a row with no
+   * `cwd` (trailing slashes aside) and the host is still configured, and a '__local__' only on the
+   * machine that wrote it (`cwd_place.machine`, its stable id, task-manager.ts placeOf): a leader
+   * switch made by an older Walnut, which moves no host, leaves '__local__' naming another machine
+   * than the one that recorded it, and such a place reads as not known. Otherwise, and on a row with no
    * place (an older Walnut's, or a folder a person picked with no host), the host is not known and a
    * start finds it exactly as before (sessions/launch-place.ts: where the task's sessions ran in the
    * folder, else the project's default host). Payload blob, local-only, never pushed to sync backends.

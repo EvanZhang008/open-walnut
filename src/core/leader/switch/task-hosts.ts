@@ -18,6 +18,13 @@
  * `task-home-places`; an Ask's folder is the data home). Without the old machine's host key nothing
  * moves, and with one key for both machines there is nothing to swap.
  *
+ * A folder's `__local__` names the machine that wrote it (Task.cwd_place.machine, task-manager.ts
+ * placeOf), so a switch an older Walnut made, which moves no host, leaves it not known rather than
+ * this machine's (folder-record.ts recordedFolderHost). This step keeps that true: a place it moves
+ * to the old machine's row loses the stamp, and one that is `__local__` after it (moved here, or a
+ * data-home folder) is stamped with this machine (`here`; none known: unstamped, taken as written).
+ * A workspace's host carries no such stamp: its readers take `workspace.host` as written.
+ *
  * Run once per switch: the swap is not its own inverse. The places it moves are written down first
  * (`local/leader-switch/task-hosts-<switch>.json`), then changed, then the record is marked done, so a
  * promotion resumed after a kill gives what one run gives and moves nothing it did not name.
@@ -43,6 +50,8 @@ export interface TaskHostsMove {
   newMachine?: string
   /** The old leader's data home, as its data names it: a folder in it stays `__local__`. */
   homeFrom?: string
+  /** This machine's stable id (machine-id.ts), stamped on the folders that are `__local__` after the switch. */
+  here?: string
 }
 
 export interface TaskHostsResult {
@@ -64,6 +73,9 @@ interface TaskHostsRecord {
   newMachine: string | null
   toOld: Move[]
   toLocal: Move[]
+  /** Folders that stay `__local__` (in the data home): stamped with this machine. */
+  keepLocal?: Move[]
+  here?: string | null
   at: string
   done?: true
 }
@@ -112,6 +124,7 @@ export function moveTaskHosts(home: string, switchId: string, move: TaskHostsMov
       const rows = db.prepare("SELECT id, payload FROM tasks WHERE payload IS NOT NULL AND (instr(payload, '\"cwd_place\"') > 0 OR instr(payload, '\"workspace\"') > 0)").all() as Array<{ id: string; payload: string }>
       const toOld: Move[] = []
       const toLocal: Move[] = []
+      const keepLocal: Move[] = []
       for (const r of rows) {
         let p: Payload
         try { p = JSON.parse(r.payload) as Payload } catch { continue }
@@ -120,23 +133,36 @@ export function moveTaskHosts(home: string, switchId: string, move: TaskHostsMov
           if (!at || typeof at !== 'object' || typeof at.host !== 'string') continue
           if (isLocalHost(at.host)) {
             const dir = folderOf(p, field)
-            if (spellings.length && typeof dir === 'string' && relInHome(dir, spellings) !== null) continue
+            if (spellings.length && typeof dir === 'string' && relInHome(dir, spellings) !== null) {
+              if (field === 'cwd_place') keepLocal.push({ id: r.id, field })
+              continue
+            }
             toOld.push({ id: r.id, field })
           } else if (newMachine && at.host === newMachine) {
             toLocal.push({ id: r.id, field })
           }
         }
       }
-      record = { v: 1, oldMachine, newMachine: newMachine ?? null, toOld, toLocal, at: new Date().toISOString() }
+      record = { v: 1, oldMachine, newMachine: newMachine ?? null, toOld, toLocal, keepLocal, here: move.here ?? null, at: new Date().toISOString() }
       fs.mkdirSync(path.dirname(recordFile), { recursive: true })
       writeAtomic(recordFile, `${JSON.stringify(record, null, 2)}\n`)
     }
     hooks.afterRecord?.()
-    const set = (m: Move, host: string) => db.prepare(`UPDATE tasks SET payload = json_set(payload, '${FIELDS[m.field]}', ?) WHERE id = ? AND json_valid(payload) AND json_type(payload, '${FIELDS[m.field].replace(/\.host$/, '')}') = 'object'`).run(host, m.id)
+    const at = (m: Move) => FIELDS[m.field].replace(/\.host$/, '')
+    const where = (m: Move) => `WHERE id = ? AND json_valid(payload) AND json_type(payload, '${at(m)}') = 'object'`
+    const set = (m: Move, host: string) => db.prepare(`UPDATE tasks SET payload = json_set(payload, '${FIELDS[m.field]}', ?) ${where(m)}`).run(host, m.id)
+    // A folder's stamp of the machine that wrote its `__local__` (a workspace has none).
+    const stamp = (m: Move, machine: string | null) => {
+      if (m.field !== 'cwd_place') return
+      if (machine) db.prepare(`UPDATE tasks SET payload = json_set(payload, '${at(m)}.machine', ?) ${where(m)}`).run(machine, m.id)
+      else db.prepare(`UPDATE tasks SET payload = json_remove(payload, '${at(m)}.machine') ${where(m)}`).run(m.id)
+    }
+    const here = record.here ?? null
     db.exec('BEGIN IMMEDIATE')
     try {
-      for (const m of record.toOld) set(m, record.oldMachine)
-      for (const m of record.toLocal) set(m, LOCAL)
+      for (const m of record.toOld) { set(m, record.oldMachine); stamp(m, null) }
+      for (const m of record.toLocal) { set(m, LOCAL); stamp(m, here) }
+      for (const m of record.keepLocal ?? []) stamp(m, here)
       db.exec('COMMIT')
     } catch (err) {
       try { db.exec('ROLLBACK') } catch { /* none open */ }

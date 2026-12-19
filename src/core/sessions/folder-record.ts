@@ -17,8 +17,11 @@
 /** The machine the Walnut server runs on, as every host field names it. */
 const LOCAL = '__local__';
 
-/** Task.cwd_place: the folder `cwd` names, on `host` ('__local__' or a config.hosts key). */
-export interface FolderPlace { host: string; cwd: string }
+/**
+ * Task.cwd_place: the folder `cwd` names, on `host` ('__local__' or a config.hosts key). `machine`:
+ * for '__local__', the stable id of the machine that wrote it (task-manager.ts placeOf stamps it).
+ */
+export interface FolderPlace { host: string; cwd: string; machine?: string }
 
 /** '', 'local' and '__local__' name this machine (transfer/planner.ts normalizeHost). */
 function hostKey(host: string): string {
@@ -43,16 +46,19 @@ export function folderRecord(cwd: string, host: string | null): { cwd: string; c
 /**
  * The host the task's folder lives on, or undefined when it is not known: no place recorded (an
  * older row), a place recorded for another folder than `cwd` (bound: written before the folder
- * changed), or a host `usable` says is gone (removed or turned off in Settings). This machine is
- * always usable.
+ * changed), a host `usable` says is gone (removed or turned off in Settings), or this machine's
+ * name written on another machine (`machine` differs from `here`: a leader switch an older Walnut
+ * made kept '__local__' while it came to name another machine). A '__local__' with no machine
+ * stamped, or with no `here` given (the web), is taken as written.
  */
 export function recordedFolderHost(
   task: { cwd?: string | null; cwd_place?: FolderPlace | null },
-  usable?: (host: string) => boolean,
+  opts: { usable?: (host: string) => boolean; here?: string } = {},
 ): string | undefined {
   const place = task.cwd_place;
   if (!task.cwd || !place || typeof place !== 'object' || typeof place.cwd !== 'string' || typeof place.host !== 'string') return undefined;
   if (trimDir(place.cwd) !== trimDir(task.cwd)) return undefined;
   const host = hostKey(place.host);
-  return host === LOCAL || !usable || usable(host) ? host : undefined;
+  if (host === LOCAL) return !opts.here || typeof place.machine !== 'string' || place.machine === opts.here ? host : undefined;
+  return !opts.usable || opts.usable(host) ? host : undefined;
 }

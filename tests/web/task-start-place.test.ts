@@ -26,10 +26,12 @@ describe('taskStartPlace', () => {
     expect(taskStartPlace({ cwd: '/srv/marina/', cwd_place: { host: 'cloud', cwd: '/srv/marina' } })).toEqual({ cwd: '/srv/marina/', host: 'cloud' })
   })
 
-  it('a recorded host Settings no longer has (removed or turned off) is not known: none is sent', () => {
-    const task = { cwd: '/srv/marina', cwd_place: { host: 'cloud', cwd: '/srv/marina' } }
-    expect(taskStartPlace(task, () => false)).toEqual({ cwd: '/srv/marina', host: null })
-    expect(taskStartPlace(task, (h) => h === 'cloud')).toEqual({ cwd: '/srv/marina', host: 'cloud' })
+  it('a recorded host is sent whatever this page knows of the hosts: the server decides, never this machine in its place', () => {
+    // 2026-12-19 review: the page's cached host list can lack a host (added after the page loaded,
+    // a twin row, an older server's empty list); sending no host then started a remote folder here,
+    // silently in a same-named old folder. The server's host gate refuses a removed host instead.
+    expect(taskStartPlace.length).toBe(1)
+    expect(taskStartPlace({ cwd: '/srv/marina', cwd_place: { host: 'host-added-later', cwd: '/srv/marina' } })).toEqual({ cwd: '/srv/marina', host: 'host-added-later' })
   })
 
   it('a workspace the task can start in wins, on its own host', () => {

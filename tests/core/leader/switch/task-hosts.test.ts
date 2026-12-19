@@ -14,6 +14,7 @@ import Database from '../../../../src/lib/sqlite.js'
 import { moveTaskHosts, taskHostsFile, taskHostsMarked } from '../../../../src/core/leader/switch/task-hosts.js'
 import { describePromotion, promoteCopy } from '../../../../src/core/leader/switch/promote.js'
 import { recordedFolderHost } from '../../../../src/core/sessions/folder-record.js'
+import { setMachineIdHomeForTest } from '../../../../src/core/machine-id.js'
 
 let root = ''
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'leader-task-hosts-')) })
@@ -131,6 +132,33 @@ describe('moveTaskHosts', () => {
     })
   })
 
+  it('a folder that is this machine\'s after the switch names this machine; one moved to the old machine names none', () => {
+    const home = path.join(root, 'home')
+    const stamped = (cwd: string, host: string, machine?: string) => ({ cwd, cwd_place: { host, cwd, ...(machine ? { machine } : {}) } })
+    writeTasks(home, [
+      ['own', stamped('/home/a/repo', '__local__', 'id-a')],
+      ['on-b', stamped('/srv/b/repo', 'machine-b')],
+      ['ask', stamped(OLD, '__local__', 'id-a')],
+      ['ws-on-b', { workspace: { host: 'machine-b', root: '/srv/b/ws/2' } }],
+    ])
+    moveTaskHosts(home, 's1', { oldMachine: 'machine-a', newMachine: 'machine-b', homeFrom: OLD, here: 'id-b' })
+    const tasks = readTasks(home)
+    expect(tasks['own']).toEqual(stamped('/home/a/repo', 'machine-a'))
+    expect(tasks['on-b']).toEqual(stamped('/srv/b/repo', '__local__', 'id-b'))
+    expect(tasks['ask']).toEqual(stamped(OLD, '__local__', 'id-b'))
+    // A workspace carries no stamp.
+    expect(tasks['ws-on-b']).toEqual({ workspace: { host: '__local__', root: '/srv/b/ws/2' } })
+    // Read on the new leader (id-b): each is known where it is.
+    expect(['own', 'on-b', 'ask'].map((id) => recordedFolderHost(tasks[id] as Payload, { here: 'id-b' }))).toEqual(['machine-a', '__local__', '__local__'])
+  })
+
+  it('a switch an older Walnut made moves no host: its folders stamped with the old machine are not known on the new one', () => {
+    // No task-hosts step ran: '__local__' still names the machine that wrote it, which no longer leads.
+    const row = { cwd: '/home/a/repo', cwd_place: { host: '__local__', cwd: '/home/a/repo', machine: 'id-a' } }
+    expect(recordedFolderHost(row, { here: 'id-b' })).toBeUndefined()
+    expect(recordedFolderHost(row, { here: 'id-a' })).toBe('__local__')
+  })
+
   it('without the new machine\'s key only the old leader\'s places move', () => {
     const home = path.join(root, 'home')
     writeTasks(home, FLEET)
@@ -180,6 +208,9 @@ describe('moveTaskHosts', () => {
 })
 
 describe('promoteCopy between machines: the tasks\' folders', () => {
+  // This machine's id from the test's own home, never the account's.
+  beforeEach(() => setMachineIdHomeForTest(root))
+  afterEach(() => setMachineIdHomeForTest(null))
   function copyWithTasks(standby: string): void {
     const copy = path.join(standby, 'copy')
     fs.mkdirSync(copy, { recursive: true })
@@ -203,9 +234,10 @@ describe('promoteCopy between machines: the tasks\' folders', () => {
     expect(describePromotion(r)).toMatch(/1 task folder\(s\) of the old leader's own Walnut server now on host machine-a, 1 of this machine's now on its own Walnut server/)
     const tasks = readTasks(home)
     expect(tasks['own']).toEqual(at('/home/a/repo', 'machine-a'))
-    expect(tasks['on-b']).toEqual(at('/srv/b/repo', '__local__'))
+    // This machine's now, stamped with this machine's id (the leader that promotes).
+    expect(tasks['on-b']).toEqual({ cwd: '/srv/b/repo', cwd_place: { host: '__local__', cwd: '/srv/b/repo', machine: expect.stringMatching(/^[0-9a-f]{32}$/) } })
     // The Ask's folder is the data home: still this machine's, and both copies of the path are the new home's.
-    expect(tasks['ask']).toEqual(at(home, '__local__'))
+    expect(tasks['ask']).toMatchObject(at(home, '__local__'))
     expect(recordedFolderHost(tasks['ask'] as Payload)).toBe('__local__')
     const again = await promoteCopy(input('b', { reverseStandbyHost: 'machine-a', ownHostKey: 'machine-b' }))
     expect(again.taskHosts?.alreadyDone).toBe(true)

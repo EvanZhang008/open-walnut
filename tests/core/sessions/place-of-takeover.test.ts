@@ -38,11 +38,14 @@ describe('takeoverPlace', () => {
     expect(takeoverPlace({}, { to: to('/work/folder-c') }, '__local__', '__local__', '/work/folder-c/pkg')).toMatchObject({ cwd: '/work/folder-c/pkg', cwd_place: { host: '__local__', cwd: '/work/folder-c/pkg' } });
   });
 
-  it('a lead (a VP is one) or router keeps its own folder: a move writes no folder of the task (2026-12-19 review)', () => {
-    // A node runs in its private task directory (org-own-folder.ts); that is no folder of the task to record.
+  it('a lead (a VP is one) or router: the directory its session runs in is never the task\'s folder; a folder the switch asked for is (2026-12-19 reviews)', () => {
     for (const org_role of ['lead', 'router'] as const) {
+      // A move: the node runs in its private task directory (org-own-folder.ts), no folder of the task to record.
       expect(takeoverPlace({ org_role }, { move: true, to: to() }, '__local__', 'cloud', '/srv/tasks/t1')).toEqual({});
-      expect(takeoverPlace({ org_role }, { to: to('/work/folder-c') }, '__local__', '__local__')).toEqual({});
+      // A folder change on the same host: task.cwd takes it, with its host, for the subtasks to inherit.
+      expect(takeoverPlace({ org_role }, { to: to('/work/folder-c') }, '__local__', '__local__', '/home/me/tasks/t1')).toEqual({ cwd: '/work/folder-c', cwd_place: { host: '__local__', cwd: '/work/folder-c' }, cwd_missing: null });
+      // A move that names a folder records that folder on the new host.
+      expect(takeoverPlace({ org_role }, { move: true, to: to('/srv/marina') }, '__local__', 'cloud', '/srv/tasks/t1')).toMatchObject({ cwd: '/srv/marina', cwd_place: { host: 'cloud', cwd: '/srv/marina' } });
     }
     // Main keeps Walnut's data folder: not an own folder, the rule for a task.
     expect(takeoverPlace({ org_role: 'main' }, { move: true, to: to() }, '__local__', 'cloud', '/srv/main')).toMatchObject({ cwd: '/srv/main', cwd_place: { host: 'cloud', cwd: '/srv/main' } });

@@ -234,8 +234,9 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
     ? moveCheckHosts(o.home, o.switchId, { oldMachine: oldRow, homeFrom: o.previousHome, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}) })
     : undefined
   // The tasks' folders and workspaces the same way, before the rewrite too (it moves a folder in the data home, which stays here).
+  const here = oldRow ? await (await import('../../machine-id.js')).readMachineId().catch(() => undefined) : undefined
   const taskHosts = oldRow
-    ? moveTaskHosts(o.home, o.switchId, { oldMachine: oldRow, homeFrom: o.previousHome, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}) })
+    ? moveTaskHosts(o.home, o.switchId, { oldMachine: oldRow, homeFrom: o.previousHome, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}), ...(here ? { here } : {}) })
     : undefined
   o.afterCheckHosts?.()
   const rewritten = rewriteHomePaths(o.home, homePathRules({ skipLedgerRewrite: o.skipLedgerRewrite }), {
