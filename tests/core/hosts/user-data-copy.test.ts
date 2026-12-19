@@ -4,7 +4,7 @@
  * made up in a temp folder: an empty SQLite store with one Walnut table, a fake transcript line,
  * archives of made-up names. Nothing reads a real store.
  */
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -13,6 +13,15 @@ import zlib from 'node:zlib'
 import Database from '../../../src/lib/sqlite.js'
 import { dataByName, dataOnThisMachine, refuseUserDataCopy, resetUserDataVerdictsForTest, sessionRecordIn, walnutTableIn } from '../../../src/core/hosts/user-data-copy.js'
 import { archiveKind, scanArchiveNames } from '../../../src/core/hosts/archive-names.js'
+
+/** The user's own tasks, as the task store would answer for them (made-up ids). */
+const OWN_TASKS = new Set([
+  ...Array.from({ length: 12 }, (_, i) => `aaaaaaaa-1111-5222-8333-${String(i).padStart(12, '0')}`),
+  'mabcdefg-1234', 'mhijklmn-5678',
+])
+vi.mock('../../../src/core/task-manager.js', () => ({
+  listTasksByIds: async (ids: string[]) => ids.filter((id) => OWN_TASKS.has(id)).map((id) => ({ id })),
+}))
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-user-data-copy-')))
 afterAll(() => { if (root.includes('walnut-user-data-copy-')) fs.rmSync(root, { recursive: true, force: true }) })
@@ -225,6 +234,25 @@ describe('on this machine, by place and content', () => {
   it('a missing or unreadable file is judged by its name alone', async () => {
     expect(await dataOnThisMachine(path.join(root, 'nope', 'a.mp4'))).toBeNull()
     expect(await dataOnThisMachine(path.join(root, 'nope', 'sessions.sqlite'))).toContain('store')
+  })
+})
+
+describe('an export of the user\'s data under a plain name', () => {
+  it('a text file naming ten or more of their own tasks is refused; a brief naming a few, ids of no task of theirs and binary files pass', async () => {
+    const d = dir()
+    const own = [...OWN_TASKS]
+    expect(await dataOnThisMachine(write(path.join(d, 'hist.json'), JSON.stringify(own.map((id) => ({ id, title: 'made up' })))))).toContain('names 14 of their tasks')
+    expect(await dataOnThisMachine(write(path.join(d, 'brief.md'), `Lead ${own[0]}, parent ${own[1]}, subtasks ${own.slice(2, 6).join(', ')}.`))).toBeNull()
+    const strangers = Array.from({ length: 20 }, (_, i) => `cccccccc-1111-5222-8333-${String(i).padStart(12, '0')}`)
+    expect(await dataOnThisMachine(write(path.join(d, 'results.json'), JSON.stringify(strangers)))).toBeNull()
+    expect(await dataOnThisMachine(write(path.join(d, 'shot.png'), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0]), Buffer.from(own.join(' '))])))).toBeNull()
+  })
+
+  // 2026-12-19 review: a scan that rewrote the text once per id held the loop 8 s on such a file.
+  it('reads a megabyte dense with ids of no task of theirs and passes it', async () => {
+    const d = dir()
+    const dense = Array.from({ length: 25_000 }, (_, i) => `dddddddd-1111-5222-8333-${String(i).padStart(12, '0')}`).join(' ').slice(0, 1024 * 1024)
+    expect(await dataOnThisMachine(write(path.join(d, 'ids.log'), dense))).toBeNull()
   })
 })
 

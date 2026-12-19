@@ -45,6 +45,7 @@ import {
 import { SKILL_POINTER, formatOpHelp, formatToolsTable, inGroup, type ToolGroupRow, type ToolRow } from '../ops/op-help.js'
 import { failureOnStdout, gatewayFailureCode, renderToolCallFailure, splitToolsJsonFlag, toolCallFailure } from './tool-call-output.js'
 import { CLIENT_REFUSAL_CODES, reportRefusedCheckCall } from './check-call-report.js'
+import { CLI_EXPORT_CODE, cliExportRefusal, holdsUserData, stdoutFile, workPlaces } from './cli-export-brake.js'
 import { awayLines, callerRunId, catalogAwayLines, dropRunId, idempotentByRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
@@ -984,6 +985,11 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
     return 2
   }
 
+  // The user's data stays on their machine: a session here answers no call into a file (cli-export-brake.ts).
+  if (parsed.kind === 'tools.call') {
+    const refusal = cliExportRefusal(process.env, stdoutFile(), holdsUserData(), () => workPlaces())
+    if (refusal) return failCall(CLI_EXPORT_CODE, refusal, 2, { asWritten: false })
+  }
   const uid = typeof process.getuid === 'function' ? process.getuid() : -1
   let endpoint = resolveWalnutCliEndpoint(process.env, probeSocket, uid)
   // No socket to find because this host's daemon is restarting: wait for the next one.

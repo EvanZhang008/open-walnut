@@ -802,6 +802,8 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   const line = hasCommand ? params.command! : 'exec ' + params.argv!.map(shellQuote).join(' ')
   // Before the grant: a command it would refuse asks nothing of the user.
   const gated = refuseSound(line)
+  // Nor one that sends the user's data to another machine, or saves Walnut's answers on one without it (403 user_data_export).
+  ;(await import('./user-data-copy.js')).refuseUserDataExport(line, normHost(host) === LOCAL)
   await screenForPrompts(host, line, params.allow_prompts === true, params.cwd, caller.taskId)
   const grantId = pinned !== null ? await pinnedGrant(caller, host, pinned) : await grantFor(caller, host, preview)
   const jobId = asked ?? `hx-${randomUUID()}`

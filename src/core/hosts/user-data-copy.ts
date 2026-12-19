@@ -17,12 +17,15 @@
  *   - a SQLite database with a Walnut store's tables, whatever its name;
  *   - a session transcript or stream (JSON lines with a session id), whatever its name;
  *   - an archive (tar, tar.gz, zip) holding any of the above, by its entry names, and an archive
- *     whose names cannot be read (another compression, nested, corrupt, too slow).
+ *     whose names cannot be read (another compression, nested, corrupt, too slow);
+ *   - a text file naming EXPORT_MIN_TASKS (10) or more of the user's own tasks by id in its first
+ *     megabyte: an export of their data (a task list, a lead's sessions, their inbox) under any name.
  * The way to test or walk on the user's data is a walk on a copy that stays on their
  * machine; elsewhere, made-up data made where the test runs.
  *
  * Limits: a large SQLite store whose schema pages moved past the first megabyte is known only by its
- * name; bytes an agent prints through host_exec are not a copy this sees.
+ * name. A command host_exec runs that sends the data away or saves Walnut's answers on a machine
+ * without the data is refused by refuseUserDataExport (the rules: providers/user-data-export-rules.ts).
  */
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -31,6 +34,7 @@ import { homeEntries, COPY_SUFFIX } from '../home-manifest/index.js'
 import { CONVERSATION_STORES } from '../../providers/conversation-stores.js'
 import { archiveKind, gunzipHead, isOpaque, scanArchiveNames } from './archive-names.js'
 import { HostExecError } from './host-exec.js'
+import { exportGuardOn, judgeExport } from '../../providers/user-data-export-rules.js'
 import { clause } from '../../utils/format.js'
 
 /** The host alias of the machine the Walnut server runs on, where the user's data lives. */
@@ -199,6 +203,29 @@ function dataByContent(head: Buffer): string | null {
   return null
 }
 
+/**
+ * A text file naming this many of the user's own tasks is an export of their data. A brief or a plan
+ * names a few (its lead, its parent, its subtasks); a task list, a history or an inbox dump names many.
+ */
+export const EXPORT_MIN_TASKS = 10
+/** A task id: a UUID, or the short form (letters and digits, a dash, four hex digits). One pass, in order. */
+const TASK_ID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[0-9a-z]{6,12}-[0-9a-f]{4}\b/gi
+/** At most this many distinct ids are looked up. */
+const MAX_IDS = 5000
+
+/** How many distinct tasks of the user a text file's first bytes name (0 for a binary file). One linear scan, then one lookup. */
+async function tasksNamed(head: Buffer): Promise<number> {
+  if (head.subarray(0, 8192).includes(0)) return 0
+  const ids = new Set<string>()
+  for (const m of head.toString('utf8').matchAll(TASK_ID_RE)) {
+    ids.add(m[0].toLowerCase())
+    if (ids.size >= MAX_IDS) break
+  }
+  if (ids.size < EXPORT_MIN_TASKS) return 0
+  const { listTasksByIds } = await import('../task-manager.js')
+  return (await listTasksByIds([...ids])).length
+}
+
 function expandHome(p: string): string {
   return p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p
 }
@@ -250,7 +277,10 @@ export async function dataOnThisMachine(p: string): Promise<string | null> {
   }
   let head: Buffer
   try { head = await readHead(real, SCHEMA_BYTES) } catch { return null }
-  return dataByContent(head) ?? await archiveVerdict(real, head)
+  const why = dataByContent(head) ?? await archiveVerdict(real, head)
+  if (why) return why
+  const named = await tasksNamed(head)
+  return named >= EXPORT_MIN_TASKS ? `an export of the user's Walnut data (it names ${named} of their tasks)` : null
 }
 
 /**
@@ -294,4 +324,16 @@ export async function refuseUserDataCopy(fromHost: string, from: string, toHost:
     + `only results that show none of it; to test on ${toHost}, make the data up there.`,
     403, 'user_data_copy', { path: from, reason: why },
   )
+}
+
+/**
+ * Refuses a shell line host_exec would run (403 user_data_export) that sends the user's data to or from
+ * another machine, or, on a machine that does not hold it (`onDataMachine` false), saves an answer of
+ * Walnut to a file: the rule every session's Bash hook holds it to (user-data-export-guard-hook.ts).
+ */
+export function refuseUserDataExport(line: string, onDataMachine: boolean): void {
+  if (!exportGuardOn()) return
+  const verdict = judgeExport(line, onDataMachine)
+  if (!verdict) return
+  throw new HostExecError(`Walnut refused this command: ${verdict.reason} Nothing ran.`, 403, 'user_data_export', { rule: verdict.rule })
 }

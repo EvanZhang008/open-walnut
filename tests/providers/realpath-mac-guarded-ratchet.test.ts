@@ -17,6 +17,7 @@ const ROOTS = ['src/providers', 'src/binary', 'src/replica']
 const OWN_PATHS: Record<string, number> = {
   'src/providers/acp-session.ts': 1, // an engine's executable
   'src/providers/claude-check-core.ts': 1, // the claude binary
+  'src/providers/cli-export-brake.ts': 1, // the home, task dir, cwd and temp dir, resolved only once stdout was read from /proc (Linux)
   'src/providers/cli-owner-core.ts': 1, // the CLI's config dir
   'src/providers/daemon-instance-lock.ts': 2, // the daemon's own dir
   'src/providers/daemon-ownership.ts': 1, // two homes compared
