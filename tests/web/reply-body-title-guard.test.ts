@@ -71,7 +71,7 @@ const SURFACES: { surface: string; file: string; wired: RegExp[] }[] = [
   { surface: 'the Threads list card, its unread and conversation rows, the request view reply (Answer)', file: 'web/src/components/org/thread-card-text.tsx',
     wired: [/title: string \| null;/, /bodyWithoutTitle\(stripTurnMarker\(stripQuestionTag\(text\), false, listHidden\), title\)/, /\{body\.trim\(\) && <Fold className="org-thread-answer-body"/] },
   { surface: 'the Threads list card, its summary and stand-in', file: 'web/src/components/org/OrgThreads.tsx',
-    wired: [/const summaryShown = bodyWithoutTitle\(card\.summary\.text, t\.title\);/, /\{summaryShown\.trim\(\) && <CardWords testId="org-thread-reply"><AgentText text=\{summaryShown\}/, /<AgentText text=\{summaryShown\} compact pictures shortLinks \{\.\.\.threadStandInSource/] },
+    wired: [/const summaryShown = standInFrom \? plainLine\(bodyWithoutTitle\(standInFrom, t\.title\)\) : bodyWithoutTitle\(card\.summary\.text, t\.title\);/, /\{summaryShown\.trim\(\) && <CardWords testId="org-thread-reply"><AgentText text=\{summaryShown\}/, /<AgentText text=\{summaryShown\} compact pictures shortLinks \{\.\.\.threadStandInSource/] },
   { surface: 'the popped card, its summary', file: 'web/src/components/org/PoppedThreadCard.tsx',
     wired: [/const detailShown = detail \? bodyWithoutTitle\(detail, t\.title\) : detail;/, /text=\{detailShown\} shortLinks testId="org-thread-popped-summary"/] },
   { surface: 'the chat card, its words full, folded and light', file: 'web/src/components/sessions/chat-thread-card.tsx',

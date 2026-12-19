@@ -56,7 +56,7 @@ import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { WatchGrip } from './watch-grip';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
-import { cardMessages, cardView, exchangesOf, hasUnreadReply, messagesOnEntries, overdueLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
+import { cardMessages, cardView, exchangesOf, hasUnreadReply, messagesOnEntries, overdueLine, plainLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
@@ -391,7 +391,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const youAsked = replyCard && hisFirst && !asked && !held && !known ? hisFirst : null;
   // The summary its body draws whole right under the head (the branches below): its TLDR there is not drawn again (CardHeadName `shown`).
   // Its words never say its title again (thread-tldr.ts bodyWithoutTitle): the summary drawn below, as drawn.
-  const summaryShown = bodyWithoutTitle(card.summary.text, t.title);
+  // Walnut's stand-in (the node's newest words made one line, thread-view.ts cardView) loses its title block before it is
+  // made one line: flat, the title runs into the next sentence and is drawn again (2026-12-19, a closed card's opener).
+  const standInFrom = card.summary.by === 'walnut' ? (card.summary.exchange?.answer?.text ?? card.summary.exchange?.opener?.text) : undefined;
+  const summaryShown = standInFrom ? plainLine(bodyWithoutTitle(standInFrom, t.title)) : bodyWithoutTitle(card.summary.text, t.title);
   const bodyWhole = boxed || youAsked ? null
     : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (drawn ? null : bodyDesc ? bodyWithoutTitle(bodyDesc.text, t.title) : null)
     : !asked && !held && !known && card.summary.by === 'node' ? summaryShown : null;

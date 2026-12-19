@@ -3,8 +3,8 @@
  * threads_conversation_status, amendment 1 of 2026-12-15; the user: "I don't even know what thread
  * this belongs to ... the thread name needs to be carefully maintained, also the description or
  * TLDR"). Since 2026-12-18 (the user: a title and the line under it on every card, always) the line
- * is the thread's own maintained `latest`, else a fallback chain that is never empty while the
- * thread has words other than its title (headTldrOf). The card draws it whole in body text, the
+ * is the thread's own maintained `latest`, else a fallback chain of its ask, its decision and its
+ * summary, never a sentence cut out of a message (headTldrOf); with none of them, no line. The card draws it whole in body text, the
  * one line under the title (org-threads.css .org-thread-tldr). Pure.
  *
  * It never says the title again, and a decision box never says the title again as its question
@@ -16,6 +16,7 @@ import { firstSentence } from '../../../../src/core/org/ask-card-context';
 import { descriptionOf, type Described } from '../../../../src/core/org/thread-reply-view';
 import { questionSaidByTitle } from './thread-decision-words';
 import { freshLatest } from './thread-reply-card-model';
+import { ownDescriptionOf } from './thread-description';
 import type { WentWords } from '../../../../src/core/org/thread-went-words';
 
 /** The words of the line: one line, Markdown's leading marks off, its emphasis marks off. */
@@ -289,7 +290,7 @@ export type HeadThread = Described & {
   went?: WentWords;
 };
 
-/** A record with no words of its own read as the thread it went into, its own title kept; its description's time with it. */
+/** A record with no words of its own read as the thread it went into (its latest and summary; never its messages' words), its own title kept; its description's time with it. */
 function wentThread(t: HeadThread): { t: HeadThread; desc: { at?: string } } | null {
   const w = t.went;
   if (!w) return null;
@@ -298,39 +299,31 @@ function wentThread(t: HeadThread): { t: HeadThread; desc: { at?: string } } | n
       title: t.title, state: 'answered',
       ...(w.latest ? { latest: w.latest, ...(w.latest_at ? { latest_at: w.latest_at } : {}) } : {}),
       ...(w.reply ? { reply: w.reply } : {}),
-      messages: [...(w.first ? [{ text: w.first }] : []), ...(w.answer ? [{ answer: { text: w.answer } }] : [])],
     },
     desc: w.reply_at ? { at: w.reply_at } : {},
   };
 }
 
-/** The newest reply on the thread first: each message's answer, then a later message of his (his first is the opener's place). */
-function repliesNewestFirst(t: HeadThread): string[] {
-  const out: string[] = [];
-  const m = t.messages ?? [];
-  for (let i = m.length - 1; i >= 0; i--) {
-    if (m[i]!.answer?.text) out.push(m[i]!.answer!.text!);
-    if (i > 0 && m[i]!.text) out.push(m[i]!.text!);
-  }
-  return out;
-}
-
 /**
  * The line under a card's title: the thread's own TLDR (2026-12-18, the user: the thread must have its
- * own one-line summary, always shown, kept up to date as a task is). Its stored `latest` (the one line
- * its agent keeps on every card line and thread_update: src/core/org/thread-latest-write.ts) whenever it
- * has one written for the current description (freshLatest, the folded row's own rule: `desc` is the
- * description the card draws, its time), whatever the boxes say; it gives way only when it is
- * word-for-word the title. A thread with none, or a stale one, takes the approved fallback ("while the
- * thread waits on your decision, it says what you decide; otherwise the first sentence of its
- * summary"), never its title again (tldrSaid's whole-word title rule). The candidates, in order: the
- * ask's first line while it waits on him (or the held ask the card passes); the decision box's own
- * words, the summary, the opener (on a thread he opened, his first message), then the newest reply on
- * it, each by sentence, then an ask it no longer waits on; the first that is not a text the card draws
- * whole (a drawn text whole only when nothing else is left), so a folded row (drawing nothing) and its
- * open card say the same line; never a sentence of the card's Description row (`drawn.descriptionWords`).
- * A record with no words of its own (a merge's, a move's pointer) reads the thread it went into
- * (`went`). Null only when the thread has no words but its title and its Description. Pure.
+ * own one-line summary, always shown, kept up to date as a task is; never a copy of the conversation).
+ * Its stored `latest` (the one line its agent keeps on every card line and thread_update:
+ * src/core/org/thread-latest-write.ts) whenever it has one written for the current description
+ * (freshLatest, the folded row's own rule: `desc` is the description the card draws, its time),
+ * whatever the boxes say; it gives way only when it is word-for-word the title. A thread with none, or
+ * a stale one, takes the approved fallback ("while the thread waits on your decision, it says what you
+ * decide; otherwise the first sentence of its summary"), never its title again (tldrSaid's whole-word
+ * title rule). The candidates, in order: the ask's first line while it waits on him (or the held ask
+ * the card passes); the decision box's own words, the summary, its own description field, each by
+ * sentence, then an ask it no longer waits on; the first that is not a text the card draws whole (a
+ * drawn text whole only when nothing else is left), so a folded row (drawing nothing) and its open
+ * card say the same line; never a sentence of the card's Description row (`drawn.descriptionWords`)
+ * while another is left. Never a sentence cut out of a
+ * message: not his opener or later words, not a reply or answer body (2026-12-19, QA on his data: 10
+ * closed cards with no latest read one of their replies word for word under the title; a reply keeps
+ * no line of its own to take instead). A record with no words of its own (a merge's, a move's
+ * pointer) reads the thread it went into (`went`) by the same rule. Null when nothing is left.
+ * Guard: tests/web/card-head-no-raw-reply-guard.test.ts. Pure.
  */
 export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc }: { ask?: string; drawn?: readonly Drawn[]; desc?: { at?: string } | null } = {}): string | null {
   const went = wentThread(given);
@@ -345,13 +338,14 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
   const described = lineSentences((drawn as Partial<CardDrawn>).descriptionWords);
   const pool = [
     ...(asked ? [asked] : []), ...lineSentences(words), ...lineSentences(descriptionOf(t)),
-    ...lineSentences(t.opener?.text ?? t.messages?.[0]?.text), ...repliesNewestFirst(t).flatMap(lineSentences),
+    // Its own description (thread_create, thread_update: OrgThread.description), the thread's words, never a message's.
+    ...lineSentences(ownDescriptionOf(t)),
     // An ask it no longer waits on (answered, closed): the card draws it as its summary when nothing else is there (thread-view.ts cardView).
     ...(own ? [] : lineSentences(t.ask)),
   ].filter((x) => !nearTitle(x, t.title));
   const lines = pool.filter((x) => !described.some((d) => sameWords(d, x)));
-  // Every word it has is the Description's (an explicit open with no latest yet: its opener IS the
-  // description): the head still has its line, the Description's first, as the row is folded by default.
+  // Every word it has is the Description's (an explicit open with no latest yet: its own description
+  // field): the head still has its line, the Description's first, as the row is folded by default.
   return lines.find((x) => !wholeOf(x, drawn)) ?? lines[0] ?? pool[0] ?? null;
 }
 

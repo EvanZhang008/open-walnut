@@ -11,7 +11,9 @@
  * its own `latest`:
  * and threads he opened (his first message: with its own latest, with a summary, with neither; with a latest
  * older than its summary, which gives way to it as the folded row's does; with a latest that is its title):
- *  1. its head draws the title and a line that is not empty and not the title (`latest` when it has one);
+ *  1. its head draws the title and a line that is not empty and not the title (`latest` when it has one); a
+ *     thread whose only words besides its title are its messages (an opener, his message, an answer) draws no
+ *     line (2026-12-19, QA on his data: 10 closed cards read a reply word for word under the title);
  *  2. the title's words are drawn once on the card, his own message bubble aside (the decision box asks
  *     nothing the head says);
  *  3. every conversation status word has room after it before the words beside it, measured in pixels by a
@@ -60,7 +62,8 @@ const R = { merged: 'th-00000000e111', moved: 'th-00000000e112' }
 const R2 = { merged: 'th-00000000e211', moved: 'th-00000000e212' }
 const GONE = {
   merged: { title: `Leek planting time ${STAMP}?`, line: 'Plant the leeks out in early May, once they are pencil thick.' },
-  moved: { title: `Do the dahlias come up before the frost ${STAMP}?`, answer: 'Lift them this weekend. Dry them for a week, then store them in sand.', line: 'Lift them this weekend.' },
+  // Its thread holds only his message and an answer: no line (2026-12-19, never a sentence cut out of a reply).
+  moved: { title: `Do the dahlias come up before the frost ${STAMP}?`, answer: 'Lift them this weekend. Dry them for a week, then store them in sand.', line: null },
 }
 /** Threads he opened: titled with his question, his message saying more after it. */
 const HIS = {
@@ -206,14 +209,18 @@ async function still(page: Page, card: Locator, name: string): Promise<void> {
 }
 
 /** The checks of one card: its head's title and line, its title's words once, room after each status word. */
-async function headlineOf(card: Locator, title: string, line?: string): Promise<void> {
+async function headlineOf(card: Locator, title: string, line?: string | null): Promise<void> {
   await expect(card.getByTestId('org-thread-title').first()).toHaveText(title)
   const tldr = card.getByTestId('org-thread-tldr')
-  await expect(tldr, 'the head draws one line under its title').toHaveCount(1)
-  const words = (await tldr.innerText()).trim()
-  expect(words.length).toBeGreaterThan(0)
-  expect(words.toLowerCase()).not.toBe(title.toLowerCase())
-  if (line) expect(words).toBe(line)
+  // `null`: no words of its own besides its title and its messages, so no line (never a message's sentence).
+  if (line === null) await expect(tldr, 'no line cut out of a message').toHaveCount(0)
+  else {
+    await expect(tldr, 'the head draws one line under its title').toHaveCount(1)
+    const words = (await tldr.innerText()).trim()
+    expect(words.length).toBeGreaterThan(0)
+    expect(words.toLowerCase()).not.toBe(title.toLowerCase())
+    if (line) expect(words).toBe(line)
+  }
   // His own message keeps its words in his bubble (the conversation): the title is counted on the rest of the card.
   const text = await card.evaluate((el) => { const c = el.cloneNode(true) as HTMLElement; c.querySelectorAll('.session-msg-user').forEach((n) => n.remove()); document.body.append(c); const t = c.innerText; c.remove(); return t })
   expect(text.split(title).length - 1, `the title is drawn once on the card:\n${text}`).toBe(1)
@@ -276,10 +283,14 @@ async function gapsAfterStatus(card: Locator): Promise<void> {
 }
 
 /** A folded row (by its word, by his \u00d7, a closed one): its line from the thread's data (data-tldr), never the title. */
-async function foldedLine(card: Locator, title: string, line?: string): Promise<string> {
+async function foldedLine(card: Locator, title: string, line?: string | null): Promise<string> {
   await expect(card).toHaveAttribute('data-user-folded', 'true')
   await expect(card.getByTestId('org-thread-title').first()).toHaveText(title)
   const tldr = card.locator('[data-testid="org-thread-latest"][data-tldr]')
+  if (line === null) {
+    await expect(tldr, 'no line cut out of a message').toHaveCount(0)
+    return ''
+  }
   await expect(tldr, 'a folded row draws its line').toHaveCount(1)
   const words = (await tldr.innerText()).trim()
   expect(words.length).toBeGreaterThan(0)
@@ -295,7 +306,7 @@ async function foldedFirst(root: Locator, x: Record<string, string>, titles: Rec
     const card = cardIn(root, id)
     await expect(card).toBeVisible({ timeout: 30_000 })
     if ((await card.getAttribute('data-user-folded')) !== 'true') continue
-    await foldedLine(card, titles[k]!)
+    await foldedLine(card, titles[k]!, NO_LINE.has(k) ? null : undefined)
     n++
   }
   return n
@@ -309,6 +320,9 @@ async function foldByHim(root: Locator, id: string, title: string): Promise<void
   await foldedLine(cardIn(root, id), title, head)
 }
 
+/** The cards whose only words besides their title are their messages: no line on the head or the folded row (2026-12-19). */
+const NO_LINE: ReadonlySet<string> = new Set(['opened', 'openedWait', 'openedClosed', 'bare', 'hisBare'])
+
 /** Each card's title, by its key in T and T2. */
 const TITLES: Record<keyof typeof T, string> = {
   opened: OPENED.answered.title, openedWait: OPENED.pending.title, openedClosed: OPENED.closed.title,
@@ -319,17 +333,17 @@ const TITLES: Record<keyof typeof T, string> = {
 async function checkAll(root: Locator, x: typeof T): Promise<void> {
   // Threads a task opened, their first post starting with the title: the title once, as one leaf (6).
   for (const [id, o] of [[x.opened, OPENED.answered], [x.openedWait, OPENED.pending], [x.openedClosed, OPENED.closed]] as const) {
-    await headlineOf(cardIn(root, id), o.title)
+    await headlineOf(cardIn(root, id), o.title, null)
     await titleLeaves(cardIn(root, id), o.title, o.more)
   }
   await headlineOf(cardIn(root, x.closed), HIS.closed.title)
-  await headlineOf(cardIn(root, x.bare), BARE.title, 'Frost is forecast for tonight.')
+  await headlineOf(cardIn(root, x.bare), BARE.title, null)
   await headlineOf(cardIn(root, x.own), ASK)
   await headlineOf(cardIn(root, x.latest), `Net the raspberry canes too ${STAMP}?`, LATEST)
   await headlineOf(cardIn(root, x.below), `Net the blueberries before the thrushes come ${STAMP}?`)
   await headlineOf(cardIn(root, x.hisLatest), HIS.latest.title, HIS.latest.latest)
   await headlineOf(cardIn(root, x.hisSummary), HIS.summary.title)
-  await headlineOf(cardIn(root, x.hisBare), HIS.bare.title, HIS.bare.more)
+  await headlineOf(cardIn(root, x.hisBare), HIS.bare.title, null)
   // A latest older than the summary is not its line (the folded row's rule): the summary's first sentence is.
   await headlineOf(cardIn(root, x.hisStale), HIS.stale.title, 'Prune them in late January, on a dry day.')
   await expect(cardIn(root, x.hisStale)).not.toContainText(HIS.stale.latest)

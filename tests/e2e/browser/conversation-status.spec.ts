@@ -48,7 +48,7 @@ const ASK = `CS_ASK how deep do the tulip bulbs go? ${STAMP}`
 const PART = 'CS_TULIPS Plant them three times as deep as the bulb is tall, pointed end up, in mid October.'
 const END = `<walnut-card thread="${T}" state="answered" latest="Three times their height"/>`
 const TLDR = 'The tulip bed is planned for October.'
-/** His first message: the Threads card's line, as its Description row holds the summary (test 1). */
+/** His first message: never the Threads card's line (2026-12-19, thread-tldr.ts headTldrOf: no sentence of a message). */
 const OPENED = 'Which tulips flower first?'
 const WRITTEN = [cardOpenLine(T), PART, END].join('\n')
 const ROWS = [
@@ -123,10 +123,12 @@ test('the old Threads list: each conversation its own status, the head the threa
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).toHaveText('For your information')
   // Amendment 1: the head names its thread, its title and one TLDR line under it. The formal card
   // (2026-12-18, thread-tldr.ts headTldrOf: "never a sentence of the card's Description row") draws the
-  // summary he read in its folded Description row, so the line is the fallback after it: his opener.
+  // summary he read in its folded Description row. Nothing else of the thread's own is left (no latest, no ask; his
+  // messages and the replies are never the line, 2026-12-19), so the line is the last resort: the Description's first.
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
   await expect(card.getByTestId('org-thread-description-row')).toHaveCount(1)
-  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).toHaveText(OPENED)
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).toHaveText(TLDR)
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).not.toHaveText(OPENED)
   // Each box its own conversation's status. The old view reads an answer as read once a later message of
   // his came after it (thread-view.ts exchangesOf `later`, switch off too): M.fyi's answer is behind Earlier
   // while its stored reply is still unacted (For your information). Open Earlier first (convstatus/left.md).

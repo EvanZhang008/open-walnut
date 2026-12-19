@@ -136,7 +136,8 @@ describe('a thread with its own description always has its Description row (2026
     const card = headTldrOf(opened, { drawn: drawnOnNodeCard({ boxes: { decision: null, open: d.boxes.open }, description: d.description!.text }) })
     const popped = headTldrOf(opened, { drawn: drawnOnPoppedCard({ boxes: { decision: null, open: d.boxes.open }, description: d.description!.text }) })
     const row = headTldrOf(opened, { drawn: drawnOnFoldedRow(d.description!.text) })
-    expect(card).toBe('The fleece went on at dusk.')
+    // 2026-12-19 (no raw reply on a head): the reply's sentence is no longer a candidate; its own description's first is the line, on all three.
+    expect(card).toBe('Sow the broad beans under the fleece.')
     expect(popped).toBe(card)
     expect(row).toBe(card)
     // The row's component hands the card's Description to its line; both card kinds give it theirs.
@@ -187,7 +188,8 @@ describe('the conversations: ONE time line, read-ness never reorders (review r1,
 
 describe('the head\'s TLDR is never a sentence of the Description (review r1, P3)', () => {
   // A thread with no stored latest: the fallback reads its summary first.
-  const t = { title: 'The cold frame', reply: SUMMARY, opener: { text: 'Which tomatoes go in the frame this spring?' } }
+  // 2026-12-19: an opener's sentence is no candidate any more (no raw message on a head); an ask it no longer waits on is.
+  const t = { title: 'The cold frame', reply: SUMMARY, ask: 'Which tomatoes go in the frame this spring?', opener: { text: 'Which tomatoes go in the frame this spring?' } }
   const first = 'Three kinds go in the cold frame: two cherry and one plum.'
   it('without the Description handed in, the fallback is the summary\'s first sentence (the repeat this guards)', () => {
     expect(headTldrOf(t, { drawn: drawnOnNodeCard({}) })).toBe(first)
@@ -204,6 +206,8 @@ describe('the head\'s TLDR is never a sentence of the Description (review r1, P3
     expect(line).not.toBeNull()
     for (const s of SUMMARY.split(/(?<=\.)\s+/)) expect(sameWords(line, s), `the TLDR says the Description's sentence again: ${s}`).toBe(false)
     expect(line).toBe('Which tomatoes go in the frame this spring?')
+    // With only the opener besides the Description: the Description's first, the last resort, never the opener's sentence.
+    expect(headTldrOf({ ...t, ask: undefined }, { drawn: drawn(d.text) })).toBe(first)
   })
   it('the boxes draw the same Description the card decided: its summary leaves Earlier; one the decision took draws no row', () => {
     const boxes: CardBoxes = { decision: null, open: [his(4)], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }

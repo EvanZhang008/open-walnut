@@ -6,6 +6,7 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { organizeClosedReason } from '../../../../src/core/org/organize/closed-words';
+import { sameWords, tldrSaid } from './thread-tldr';
 
 /** The reason of a close Walnut made because nothing was left on the thread for him. */
 export const SETTLED_REASON = { chat: 'Answered in the chat', day: 'Done, a day passed' } as const;
@@ -23,11 +24,14 @@ export function whoDid(by: string | undefined, w: Writers): string {
 }
 
 /** The reason, without its time: "You acknowledged it", "Closed by Garden VP", "Dropped by Walnut", "Moved to Seeds", "Merged into \"Fence\" by you" (curly quotes). */
-export function closedReason(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'>, w: Writers): string {
+export function closedReason(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'> & { title?: string }, w: Writers): string {
   const c = t.closed;
   if (!c) return '';
-  if (t.mergedInto) return `Merged into \u201c${t.mergedInto.title}\u201d by ${whoDid(t.mergedInto.by, w)}`;
-  if (t.movedTo) return `Moved to ${t.movedTo.title}`;
+  // The title once on a card (2026-12-19, QA: closed cards drew it twice): a place of the same name is named so, as the
+  // Moved to line and the merged record's link name it (OrgThreads.tsx, MergedThreadRow.tsx), and a reason that only says
+  // the title again (tldrSaid, the head line's whole-word rule) is left out.
+  if (t.mergedInto) return sameWords(t.mergedInto.title, t.title) ? `Merged into the thread of the same name by ${whoDid(t.mergedInto.by, w)}` : `Merged into \u201c${t.mergedInto.title}\u201d by ${whoDid(t.mergedInto.by, w)}`;
+  if (t.movedTo) return `Moved to ${sameWords(t.movedTo.title, t.title) ? 'the task of the same name' : t.movedTo.title}`;
   // The Organize key's close action closed it (src/core/org/organize/close.action.ts): it says so, with its one line.
   const organized = organizeClosedReason(c);
   if (organized) return organized;
@@ -35,7 +39,7 @@ export function closedReason(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedIn
   if (c.settled === 'chat' || c.settled === 'day') return SETTLED_REASON[c.settled];
   // The node closed it as finished, saying why (src/core/org/thread-node-close.ts), or Walnut did as its task completed
   // (thread-complete-close.ts, "Closed by Walnut: Its task was completed."): its one line, as a placed card's.
-  if (c.why && c.by !== 'human') return `${c.how === 'acked' ? 'Closed' : 'Dropped'} by ${whoDid(c.by, w)}: ${c.why}`;
+  if (c.why && c.by !== 'human' && !(t.title && tldrSaid(c.why, t.title))) return `${c.how === 'acked' ? 'Closed' : 'Dropped'} by ${whoDid(c.by, w)}: ${c.why}`;
   // A node's own close reads Closed: Acknowledged names only the group a card waits in (tests/web/thread-state-word-guard.test.ts).
   if (c.how === 'acked') return c.by === 'human' ? 'You acknowledged it' : `Closed by ${whoDid(c.by, w)}`;
   return c.by === 'human' ? 'You dropped it' : `Dropped by ${whoDid(c.by, w)}`;

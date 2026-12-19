@@ -50,7 +50,8 @@ export function wordlessRecord(t: Pick<OrgThread, 'closed' | 'mergedInto' | 'mov
 
 /** The words of `t` the head line reads, or null when it has none. Pure. */
 export function wentWordsOf(t: Pick<OrgThread, 'latest' | 'latest_at' | 'reply' | 'replyAt' | 'opener' | 'messages'>): WentWords | null {
-  // The newest answer as the head line reads the thread's own (thread-tldr.ts repliesNewestFirst): its words, whatever kind.
+  // The newest answer on it, its words whatever kind. Since 2026-12-19 the head line reads no message's words
+  // (thread-tldr.ts headTldrOf): `first` and `answer` stay in the payload, additive, and no card reads them.
   const answer = [...t.messages].reverse().find((m) => m.answer?.text?.trim())?.answer?.text;
   const out: WentWords = {
     ...(cut(t.latest) ? { latest: cut(t.latest)!, ...(t.latest_at ? { latest_at: t.latest_at } : {}) } : {}),

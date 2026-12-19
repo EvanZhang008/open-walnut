@@ -32,7 +32,7 @@ import type { OrgThread } from '../../src/core/org/threads-model'
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 
-interface Shape { name: string; title: string; ask?: string; opener?: string; reply?: string; latest?: string; state?: string; first?: string }
+interface Shape { name: string; title: string; ask?: string; opener?: string; reply?: string; latest?: string; state?: string; first?: string; /** No words of the thread's own but its title (2026-12-19: no line from a message). */ none?: true }
 
 const LONG_OPENER = 'The strawberries on the south bed are turning red, and the blackbirds came twice this week. Last June they took half the crop in four days.'
 const LONG_SUMMARY = 'Two nets fit the bed: a fine 2 cm mesh at 18 euros and a coarse 5 cm one at 9 euros. The fine one also keeps the thrushes off. I recommend the fine one.'
@@ -41,12 +41,12 @@ const SHAPES: Shape[] = [
   { name: 'short', title: 'Net the beds?', ask: 'Net the beds?', opener: 'Birds are back.', reply: 'Nets cost 9 euros.' },
   // Invented CJK words: "net the strawberries?" and two short sentences about birds and cost.
   { name: 'CJK', title: '\u8981\u7ed9\u8349\u8393\u7f69\u7f51\u5417\uff1f', ask: '\u8981\u7ed9\u8349\u8393\u7f69\u7f51\u5417\uff1f', opener: '\u9e1f\u53c8\u6765\u4e86\u3002', reply: '\u7ec6\u7f51\u5341\u516b\u6b27\u3002\u7c97\u7f51\u4e5d\u6b27\u3002' },
-  { name: 'no summary', title: 'Should we net the strawberry bed?', ask: 'Should we net the strawberry bed?', opener: LONG_OPENER },
+  { name: 'no summary', title: 'Should we net the strawberry bed?', ask: 'Should we net the strawberry bed?', opener: LONG_OPENER, none: true },
   { name: 'no ask', title: 'Strawberry nets', opener: LONG_OPENER, reply: LONG_SUMMARY },
   // Threads he opened: titled with his question, his first message saying more (no opener of the node's).
   { name: 'opened by him, with its own latest', title: 'Do the tomato seedlings need more light?', state: 'answered', first: 'Do the tomato seedlings need more light? They look leggy.', reply: 'Moved them under the lamp. They get 14 hours now.', latest: 'Moved them under the grow lamp' },
   { name: 'opened by him, a summary', title: 'When do the leeks go out?', state: 'answered', first: 'When do the leeks go out? The tray is full.', reply: 'Plant the leeks out in early May. Water them in well.' },
-  { name: 'opened by him, nothing but his message', title: 'Is the hose by the shed still split?', state: 'working', first: 'Is the hose by the shed still split? It sprayed the path on Sunday.' },
+  { name: 'opened by him, nothing but his message', title: 'Is the hose by the shed still split?', state: 'working', first: 'Is the hose by the shed still split? It sprayed the path on Sunday.', none: true },
   { name: 'its own latest', title: 'Should we net the strawberry bed?', ask: 'Should we net the strawberry bed?', opener: LONG_OPENER, reply: LONG_SUMMARY, latest: 'Waiting on your pick of the net' },
 ]
 
@@ -73,7 +73,9 @@ describe('every card head: its title and a line under it', () => {
     const t = thread(shape)
     const d = drawn(shape)
     const line = headTldrOf(t, { drawn: d })
-    expect(line, 'the head draws a line').toBeTruthy()
+    // 2026-12-19: a thread whose words besides its title are only its messages (an opener, his message) draws no line.
+    if (shape.none) expect(line, 'no line cut out of a message').toBe(null)
+    else expect(line, 'the head draws a line').toBeTruthy()
     expect(sameWords(line, shape.title), `"${line}" is the title again`).toBe(false)
     if (shape.latest) expect(line).toBe(shape.latest)
     // The title's words once on the card: the head's title; the decision box's question (the ask) only when the title says it not.
@@ -151,9 +153,9 @@ describe('his own messages in a box are drawn words too', () => {
 
 describe('a thread whose title is his first message (review r1, 4)', () => {
   const title = 'Is the hose by the shed still split?'
-  it('no summary, no latest: the first sentence of the newest reply on it', () => {
+  it('no summary, no latest: no line (2026-12-19: never a sentence cut out of a reply)', () => {
     const t = { title, state: 'answered', messages: [{ text: title, answer: { text: 'Yes, near the tap. A new washer fixes it.' } }, { text: 'Can you get one Saturday?', answer: { text: 'Bought two washers. One is on.' } }] }
-    expect(headTldrOf(t, { drawn: drawnOnNodeCard({}) })).toBe('Bought two washers.')
+    expect(headTldrOf(t, { drawn: drawnOnNodeCard({}) })).toBe(null)
   })
   it('his message alone and nothing else: no line (the thread has no words but its title)', () => {
     expect(headTldrOf({ title, state: 'working', messages: [{ text: title }] }, { drawn: drawnOnNodeCard({}) })).toBe(null)
@@ -205,7 +207,7 @@ describe('the cards use the rule', () => {
  * words of their own (a merge's record, a move's pointer, the closed copy a hand-off leaves) read the
  * thread they went into (`went`, src/core/org/thread-went-words.ts), each row kind as its card draws it.
  */
-describe('every after-work group and row kind: a line that is not the title, or none only with no words but the title', () => {
+describe('every after-work group and row kind: a line that is not the title, or none with no words of its own', () => {
   const DAY = 24 * 3600_000
   const NOW = Date.parse('2026-12-18T12:00:00.000Z')
   const ago = (ms: number) => new Date(NOW - ms).toISOString()
@@ -218,6 +220,9 @@ describe('every after-work group and row kind: a line that is not the title, or 
   const PAST_CUT = 'The seed trays by the window dry out in the sun, '.repeat(8).slice(0, WENT_MAX - 5 - PANEL.length) + PANEL + FAKE_PASSWORD
   const words = { messages: [{ id: 'tm-1', at: ago(3 * DAY), text: TITLE, via: 'chat', answer: { at: ago(3 * DAY), text: ANSWER } }] }
   const went = { went: { first: TITLE, answer: ANSWER } }
+  // Its words with a summary of the node's: the summary's first sentence is the line (2026-12-19: never the answer's).
+  const summed = { reply: ANSWER, replyAt: ago(3 * DAY) }
+  const wentSummed = { went: { first: TITLE, answer: ANSWER, reply: ANSWER, reply_at: ago(3 * DAY) } }
   const closed = (at: number, more: Record<string, unknown> = {}) => ({ closed: { how: 'acked', at: ago(at), by: 'human', ...more } })
   const pointer = { messages: [], ...closed(2 * 3600_000, { how: 'dropped', by: 'agent' }), movedTo: { task: 'task-crew', title: 'Dahlia crew', at: ago(2 * 3600_000), by: 'agent', kind: 'hand' } }
   const merged = { messages: [], ...closed(2 * 3600_000, { how: 'dropped' }), mergedInto: { id: 'th-into', title: 'Dahlias', at: ago(2 * 3600_000), by: 'human' } }
@@ -231,6 +236,11 @@ describe('every after-work group and row kind: a line that is not the title, or 
     { group: 'done', t: { ...base, ...pointer, ...went } },
     { group: 'done', t: { ...base, ...merged, ...went } },
     { group: 'archived', t: { ...base, ...merged, ...closed(2 * DAY, { how: 'dropped' }), ...went } },
+    { group: 'read', t: { ...base, ...words, ...summed } },
+    { group: 'done', t: { ...base, ...words, ...summed, ...closed(2 * 3600_000) } },
+    { group: 'archived', t: { ...base, ...words, ...summed, ...closed(2 * DAY) } },
+    { group: 'done', t: { ...base, ...pointer, ...wentSummed } },
+    { group: 'done', t: { ...base, ...merged, ...wentSummed } },
   ]
   /** Each row kind a group draws its threads in (thread-fold.tsx ThreadFoldedItem, OrgThreads ThreadCard, MergedThreadRow). */
   const ROWS: Array<{ row: string; drawn: () => CardDrawn }> = [
@@ -239,7 +249,8 @@ describe('every after-work group and row kind: a line that is not the title, or 
     { row: 'open card, plain', drawn: () => drawnOnNodeCard({}) },
     { row: 'merged record row', drawn: () => drawnOnFoldedRow() },
   ]
-  const kind = (t: Record<string, unknown>) => (t.mergedInto ? 'merged record' : t.movedTo ? 'closed copy (pointer)' : 'with its words')
+  const summary = (t: Record<string, unknown>) => !!t.reply || !!(t.went as { reply?: string } | undefined)?.reply
+  const kind = (t: Record<string, unknown>) => `${t.mergedInto ? 'merged record' : t.movedTo ? 'closed copy (pointer)' : 'with its words'}${summary(t) ? ' and a summary' : ''}`
   const CASES = GROUPS.flatMap((g) => ROWS.map((r) => ({ ...g, ...r, label: `${g.group}, ${kind(g.t)}, ${r.row}` })))
 
   beforeAll(() => setDoneKindRead(() => ({ counts: true, group: true })))
@@ -249,9 +260,8 @@ describe('every after-work group and row kind: a line that is not the title, or 
     const listed = !t.closed
     expect(threadGroupOf(t as never, listed, NOW), 'the thread is in the group named').toBe(group)
     const line = headTldrOf(t as never, { drawn: drawn() })
-    expect(line, 'the head draws a line').toBeTruthy()
-    expect(sameWords(line, TITLE), `"${line}" is the title again`).toBe(false)
-    expect(line).toBe('Lift them this weekend.')
+    // 2026-12-19 (QA: 10 closed cards read a reply word for word under the title): the answer is no line; the summary is.
+    expect(line).toBe(summary(t) ? 'Lift them this weekend.' : null)
   })
   it('a record whose thread has no words but its title, or none sent: no line', () => {
     expect(headTldrOf({ ...base, ...merged } as never, { drawn: drawnOnFoldedRow() })).toBe(null)
@@ -282,7 +292,9 @@ describe('every after-work group and row kind: a line that is not the title, or 
     const into = { id: 'th-into', title: TITLE, state: 'answered', createdAt: ago(3 * DAY), updatedAt: ago(3 * DAY), ...(reply ? { reply, replyAt: ago(DAY) } : {}), messages: [{ id: 'tm-1', at: ago(3 * DAY), text: TITLE, via: 'chat', ...(answer ? { answer: { at: ago(3 * DAY), text: answer } } : {}) }] } as unknown as OrgThread
     const own = headTldrOf(into as never, { drawn: drawnOnFoldedRow(), desc: reply ? { at: ago(DAY) } : null })
     const record = { ...base, ...merged, went: wentWordsOf(into)! }
-    expect(own, 'the thread draws a line').toBeTruthy()
+    // An answer alone draws no line (2026-12-19); a description does.
+    if (reply) expect(own, 'the thread draws a line').toBeTruthy()
+    else expect(own).toBe(null)
     expect(headTldrOf(record as never, { drawn: drawnOnFoldedRow() })).toBe(own)
     expect(JSON.stringify(record.went)).not.toMatch(/4839|Tr0ub/)
   })

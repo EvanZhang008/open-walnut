@@ -108,6 +108,19 @@ export const cardAsksOf = (t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'rep
 export const hisWords = (m: Pick<OrgThreadMessage, 'text'>, t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk'>): string => cardAnswerWordsOn(m.text, cardAsksOf(t));
 
 /**
+ * His message is its card's title and nothing more (bodyWithoutTitle, the rule a reply's body is drawn
+ * by): no pictures, every word of it in the title. A box of the card whose head draws that title draws
+ * no bubble for it (thread-card-boxes.tsx), the head says it; a row that draws no title (his words sent
+ * under a chat card, a new thread titled by them) keeps every bubble
+ * (2026-12-19, QA on his data: closed cards drew their title twice, the head and his message under it;
+ * guard tests/web/closed-card-title-once.test.ts). Pure.
+ */
+export function titleOnly(m: Pick<OrgThreadMessage, 'text' | 'images'>, t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk'>): boolean {
+  const words = hisWords(m, t);
+  return !m.images?.length && !!words.trim() && !!t.title?.trim() && !bodyWithoutTitle(words, t.title).trim();
+}
+
+/**
  * His message as a card draws it. `t`: the card it is drawn on, so his answer to that card's own ask
  * reads as his words alone, never with the frame the session reads (cardAnswerWordsOn).
  */

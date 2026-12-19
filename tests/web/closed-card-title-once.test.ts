@@ -1,0 +1,134 @@
+/**
+ * The title once on every closed card kind (2026-12-19, QA on his data copy: 2 closed cards drew their
+ * title twice; the user's rule of 2026-12-18: the title once). Each kind drawn with real React through
+ * the card every list draws (OrgThreads.tsx ThreadItem): acknowledged, dropped, closed as finished,
+ * archived, a merge's record, a move's pointer, read (Done), and the closed shapes whose words repeat
+ * the title (a latest, an opener's first block, his message, a reason, a place of the same name), with
+ * every card head naming its thread and with the reply-card switches too, open and foldable.
+ *
+ * Fails when any of them draws an element whose words are the title other than the title itself, or
+ * a line that says the title inside it ("Moved to <title>", "Closed by Walnut: <title>").
+ *
+ * The kinds that drew it twice and their fix, each by the rules that already hold (bodyWithoutTitle,
+ * sameWords, tldrSaid): his message that is only the title (thread-card-text.tsx titleOnly), Walnut's
+ * stand-in summary made one line before its title block was out (OrgThreads.tsx summaryShown), the
+ * closed reason's place and why (closed-reason.ts). Invented garden data.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k] }))
+const plain = (text: string) => String(text ?? '').split(/\n\s*\n/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`).join('')
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { sameWords } = await import('../../web/src/components/org/thread-tldr')
+const { Bubble } = await import('../../web/src/components/org/thread-bubble')
+const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
+
+const NOW = Date.parse('2026-12-14T12:00:00.000Z')
+const at = (h: number) => new Date(NOW - h * 3600_000).toISOString()
+const TITLE = 'Mulch the rose beds'
+const base = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, title: TITLE, titled: true, state: 'answered', createdAt: at(30), updatedAt: at(20),
+  messages: [{ id: 'tm-00000000a001', at: at(30), text: 'Mulch the rose beds?', via: 'chat', answer: { text: 'Mulch the rose beds.\n\nBark mulch, five centimetres deep, after the rain.', at: at(29) } }],
+  reply: 'Mulch the rose beds\n\nBark mulch went down on both beds.', replyAt: at(28),
+  ...extra,
+})
+const KINDS: Record<string, unknown> = {
+  acked: base('th-0000000000a1', { closed: { how: 'acked', at: at(20), by: 'human' } }),
+  dropped: base('th-0000000000a2', { closed: { how: 'dropped', at: at(20), by: 'human' } }),
+  finished: base('th-0000000000a3', { closed: { how: 'acked', at: at(20), by: 'agent', why: 'Mulch the rose beds' } }),
+  archived: base('th-0000000000a4', { closed: { how: 'acked', at: at(24 * 9), by: 'human' }, updatedAt: at(24 * 9) }),
+  merged: { id: 'th-0000000000a5', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], closed: { how: 'acked', at: at(20), by: 'human' }, mergedInto: { id: 'th-0000000000b5', title: 'Mulch the rose beds.', at: at(20), by: 'human' }, went: { reply: 'Mulch the rose beds', first: 'Mulch the rose beds?', answer: 'Mulch the rose beds.' } },
+  moved: { id: 'th-0000000000a6', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], closed: { how: 'dropped', at: at(20), by: 'agent' }, movedTo: { task: 'task-roses', title: 'Mulch the rose beds', at: at(20), by: 'agent' }, went: { reply: 'Mulch the rose beds', first: 'Mulch the rose beds?' } },
+  read: base('th-0000000000a7', { reactedAt: at(19), known: { through: 'tm-00000000a001', by: 'human', at: at(19) } }),
+  latestIsTitle: base('th-0000000000a8', { latest: 'Mulch the rose beds', latest_at: at(27), closed: { how: 'acked', at: at(20), by: 'human' } }),
+  openerTitle: { id: 'th-0000000000a9', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], opener: { text: 'Mulch the rose beds\n\nThe beds dry out by noon.', at: at(30), from: 'chat', by: 'agent' }, closed: { how: 'acked', at: at(20), by: 'human' } },
+}
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Element = (dom as unknown as { Element: unknown }).Element
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  ;(g.Element as { prototype: Record<string, unknown> }).prototype.getBoundingClientRect = () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 })
+  Object.defineProperty(dom.window, 'innerHeight', { value: 900, configurable: true })
+  Object.defineProperty(dom.window, 'innerWidth', { value: 1440, configurable: true })
+  g.IntersectionObserver = class { observe() {} disconnect() {} }
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+})
+afterAll(() => {})
+beforeEach(() => { host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) })
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  document.body.innerHTML = ''
+  for (const k of Object.keys(flags)) delete flags[k]
+})
+const stateOf = (t: unknown) => ({ threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} }) as never
+async function draw(t: never, on: Record<string, boolean>, foldable: boolean) {
+  Object.assign(flags, on)
+  const card = createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [], state: stateOf(t), onFollowUp: null, name: 'Garden lead', now: NOW, snoozed: false, owner: { id: 'task-garden-lead', title: 'Garden lead' } as never, foldable })
+  await act(async () => { root!.render(createElement(MemoryRouter, null, card)) })
+}
+const words = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+function leaves(): string[] {
+  const out: string[] = []
+  for (const el of Array.from(host.querySelectorAll('*'))) {
+    const w = words(el)
+    if (!w) continue
+    if (Array.from(el.children).some((c) => words(c) === w)) continue
+    if (Array.from(el.children).length && Array.from(el.children).every((c) => !words(c))) { out.push(w); continue }
+    if (!el.children.length) out.push(w)
+  }
+  return out
+}
+const ON = { threads_conversation_status: true, threads_reply_is_card: true, threads_card_boxes: true, ...Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])) }
+
+/** Elements whose words are the title, the deepest of each (an element and its only child are one). */
+const titleEls = () => Array.from(host.querySelectorAll('*')).filter((el) => sameWords(words(el), TITLE) && !Array.from(el.children).some((c) => sameWords(words(c), TITLE)))
+/** Lines that say the title inside more words: an element's own text holding the title's words in a row. */
+const saidInside = () => Array.from(host.querySelectorAll('*'))
+  .filter((el) => !el.children.length || Array.from(el.childNodes).some((c) => c.nodeType === 3 && /\w/.test(c.textContent ?? '')))
+  .map((el) => words(el)).filter((w) => !sameWords(w, TITLE) && w.toLowerCase().replace(/[^a-z ]/g, '').includes(TITLE.toLowerCase()))
+
+describe('every closed card kind draws its title once', () => {
+  for (const [kind, t] of Object.entries(KINDS)) {
+    for (const [fl, on] of [['every switch', ON], ['card names only', { threads_conversation_status: true }]] as const) {
+      for (const foldable of [false, true]) {
+        it(`${kind}, ${fl}, ${foldable ? 'foldable' : 'open'}`, async () => {
+          await draw(t as never, on as never, foldable)
+          const els = titleEls()
+          expect(els.length, `the title is drawn ${els.length} times: ${JSON.stringify(leaves())}`).toBe(1)
+          expect(els[0]!.getAttribute('data-testid')).toBe('org-thread-title')
+          expect(saidInside(), 'a line says the title again inside it').toEqual([])
+        })
+      }
+    }
+  }
+  it('a bubble outside a card\'s boxes keeps his words, the title they made or not (his words sent under a chat card)', async () => {
+    const m = { id: 'tm-00000000d001', at: at(1), text: 'Mulch the rose beds', via: 'chat' }
+    await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(Bubble, { m: m as never, t: { ...base('th-0000000000d1'), messages: [m] } as never, onShow: null }))) })
+    expect(host.querySelectorAll('[data-testid="org-thread-bubble"]').length).toBe(1)
+  })
+  it('his message with more than the title, or a picture, keeps its bubble', async () => {
+    const t = base('th-0000000000c1', { messages: [{ id: 'tm-00000000c001', at: at(30), text: 'Mulch the rose beds? The soil is dry.', via: 'chat', answer: { text: 'Bark mulch, five centimetres deep.', at: at(29) } }], closed: { how: 'acked', at: at(20), by: 'agent', why: 'Bark mulch is down.' } })
+    await draw(t as never, ON as never, false)
+    expect(host.querySelectorAll('[data-testid="org-thread-bubble"]').length).toBe(1)
+    expect(leaves().some((x) => x.startsWith('Closed by Walnut: Bark mulch is down.'))).toBe(true)
+  })
+})
