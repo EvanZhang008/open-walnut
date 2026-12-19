@@ -14,7 +14,7 @@ import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, pageOnce, pagedResult 
 import { materializeBinding } from './executor.js'
 import { taskRefTag } from '../utils/entity-refs.js'
 import { awayAnswer, dispatchHint, withOutcome } from './outcome.js'
-import { startFailureKind, startFailureOf, startNeedsLeaderWords, startRefused, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView, type StartFailure } from './task-execution.js'
+import { startFailureKind, startFailureOf, startNeedsLeaderWords, startRefusedByDesign, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView, type StartFailure } from './task-execution.js'
 import { PHASE_ORDER } from '../core/phase-order.js'
 import { KEPT_ENTRIES_HEADER, NOTE_LEFT_OUT_FILE, splitNote } from '../core/note-sections.js'
 import { NOTE_REORG_CAP } from '../core/note-budget.js'
@@ -790,13 +790,13 @@ defineOp({
       )
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
-      // What its execution keeps: the start's code, and whether it was refused by design (startFailureKind).
+      // What its execution keeps of the failure: its code, status, a lost answer (startFailureKind says whose it is).
       const failed = (state: 'not_started' | 'unconfirmed', f: StartFailure) => ({ state, error, ...f })
       // No host that can run it has room (core/sessions/host-admission.ts): a definite "no", said
       // as an error so the caller acts on it now (2026-11-06, the user: a start that did not start
       // is an error, never a start left waiting).
       if (error.includes('(hosts_full)')) {
-        const execution = failed('not_started', startRefused('hosts_full'))
+        const execution = failed('not_started', startFailureOf(err, 'hosts_full'))
         return withOutcome(
           withRef({ ...view, execution }, {
             ...extra, execution, start_error: error,
@@ -813,7 +813,7 @@ defineOp({
       if (needsMac !== null) {
         const kept = (created as { queued?: unknown }).queued === true
         const said = `Task ${id} was created${kept ? ' and is kept on this host for your Mac' : ''}, but it did not start: ${needsMac}`
-        const execution = failed('not_started', startRefused(startNeedsLeaderWords(err) !== null ? 'needs_leader' : 'not_supported_cloud'))
+        const execution = failed('not_started', startFailureOf(err, startNeedsLeaderWords(err) !== null ? 'needs_leader' : 'not_supported_cloud'))
         return withOutcome(
           withRef({ ...view, execution }, {
             ...extra, ...(kept ? { queued: true } : {}), execution, start_error: said,
@@ -827,7 +827,7 @@ defineOp({
       // Its words are not repeated: they told the caller to do the work itself.
       if (error.includes('(too_many_running_subtasks)')) {
         const running = /Running: ([^.]+)\./.exec(error)?.[1]?.split(', ').filter(Boolean) ?? []
-        const execution = failed('not_started', startRefused('too_many_running_subtasks'))
+        const execution = failed('not_started', startFailureOf(err, 'too_many_running_subtasks'))
         return withOutcome(
           withRef({ ...view, execution }, {
             ...extra, execution, start_error: error,
@@ -839,12 +839,15 @@ defineOp({
             + 'When the user asked for it now, pass their words as user_request.',
         )
       }
-      const execution = failed('unconfirmed', startFailureOf(err))
+      // The start route refused it (a session already there, a lead handed over): a definite "no", nothing started.
+      const failure = startFailureOf(err)
+      const refused = startRefusedByDesign(failure)
+      const execution = failed(refused ? 'not_started' : 'unconfirmed', failure)
       return withOutcome(
         withRef({ ...view, execution }, {
           ...extra, execution, start_error: error,
         }),
-        `${where}Task ${id} was created, but starting work was not confirmed: ${error}`,
+        refused ? `${where}Task ${id} was created, but it did not start: ${error}` : `${where}Task ${id} was created, but starting work was not confirmed: ${error}`,
         `Do not create another task. Read task_get, then retry with task_start '{"id":"${id}"}' after resolving the error.`,
       )
     }

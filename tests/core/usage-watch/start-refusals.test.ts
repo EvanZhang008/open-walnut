@@ -8,9 +8,12 @@
  * (rq-d500337ec5ea). Pinned, for every branch of task_create's failed start (a new branch fails the
  * source guard below until it has a row here):
  *   - no host with room, a start that needs the Mac (a host's own server, the cloud companion),
- *     the running-subtask cap and any refusal the start route answers (4xx, 501) or a server away
- *     (502, 503) are the caller's side, each under its own code;
+ *     the running-subtask cap and any refusal the start route answers (4xx, 501) are the caller's
+ *     side, each under its own code, and read "did not start", never "not confirmed";
+ *   - a server away (502, 503, 507) or none answering the start (a refused connection, review of
+ *     99f274a009) is neither side's;
  *   - a 5xx, an answer lost, a 504 the start did not confirm in and an error thrown stay Walnut's own;
+ *   - a failure kind that throws counts as a fault under its own code, never as a refusal;
  *   - the incident replayed: one hosts_full among real creates passes the watch; one 500 fails it.
  */
 import fs from 'node:fs'
@@ -18,7 +21,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getOp } from '../../../src/ops/index.js'
-import { resultErrorFields } from '../../../src/ops/executor.js'
+import { RESULT_KIND_FAILED, resultErrorFields } from '../../../src/ops/executor.js'
 import { OUTCOME_SIDE } from '../../../src/core/usage-watch/agg.js'
 import { failureClass } from '../../../src/core/usage-watch/normalize.js'
 import { _resetUsageRecorderForTesting, flushUsage, recordOpCall } from '../../../src/core/usage-watch/record.js'
@@ -31,12 +34,12 @@ const T0 = Date.parse('2026-12-19T00:00:00Z')
 const H = 3_600_000
 
 /** An error as the op's self-call throws it (executor.ts SelfCallError): its message, status, code, lost. */
-function apiError(code: string | null, message: string, extra: { status?: number; lost?: boolean } = {}): Error {
+function apiError(code: string | null, message: string, extra: { status?: number; lost?: boolean; unreachable?: boolean } = {}): Error {
   const opening = code ? `Walnut API error (${code}): ` : ''
   return Object.assign(new Error(`${opening}${message}`), { ...(code ? { code } : {}), ...extra })
 }
 
-type Side = 'caller' | 'own'
+type Side = 'caller' | 'own' | 'neither'
 /** One way a start can fail: the branch of task_create that answers it, and whose it is. */
 interface Case { branch: 'hosts_full' | 'needs_mac' | 'subtask_cap' | 'other'; what: string; err: () => unknown; created?: unknown; code: string; side: Side }
 
@@ -48,10 +51,13 @@ const CASES: Case[] = [
   { branch: 'other', what: 'a session already there', err: () => apiError('session_exists', 'the task already has a session', { status: 409 }), code: 'session_exists', side: 'caller' },
   { branch: 'other', what: 'a lead handed over', err: () => apiError('lead_handed_over', 'another lead leads it now', { status: 409 }), code: 'lead_handed_over', side: 'caller' },
   { branch: 'other', what: 'an engine the start route does not take', err: () => apiError('bad_request', 'engine must be one of: claude, codex', { status: 400 }), code: 'bad_request', side: 'caller' },
-  { branch: 'other', what: 'its host is reconnecting', err: () => apiError('host_reconnecting', 'clouddev is reconnecting', { status: 503 }), code: 'host_reconnecting', side: 'caller' },
+  { branch: 'other', what: 'a refusal that named no code', err: () => apiError(null, 'Walnut API error (404)', { status: 404 }), code: 'http_404', side: 'caller' },
+  { branch: 'other', what: 'its host is reconnecting', err: () => apiError('host_reconnecting', 'clouddev is reconnecting', { status: 503 }), code: 'host_reconnecting', side: 'neither' },
+  { branch: 'other', what: "the server's disk is full", err: () => apiError('disk_full', 'the data disk is full', { status: 507 }), code: 'disk_full', side: 'neither' },
+  { branch: 'other', what: 'no server answered the start (it restarted after the create)', err: () => apiError(null, 'Walnut server not running at http://127.0.0.1:3456', { unreachable: true }), code: 'unreachable', side: 'neither' },
   { branch: 'other', what: 'a server error', err: () => apiError('internal', 'spawn failed', { status: 500 }), code: 'internal', side: 'own' },
   { branch: 'other', what: 'a start that did not confirm in time', err: () => apiError('start_unconfirmed', 'did not confirm it started', { status: 504 }), code: 'start_unconfirmed', side: 'own' },
-  { branch: 'other', what: 'the answer was lost', err: () => apiError(null, 'socket hang up', { lost: true }), code: 'start_failed', side: 'own' },
+  { branch: 'other', what: 'the answer was lost', err: () => apiError(null, 'socket hang up', { lost: true }), code: 'lost', side: 'own' },
   { branch: 'other', what: 'an incomplete start answer (thrown)', err: () => new Error(`Start response was incomplete. Read task_get for ${TASK.id} before retrying; do not create another task.`), code: 'start_failed', side: 'own' },
 ]
 
@@ -79,9 +85,11 @@ function counted(result: unknown): { cls: string; code: string; side: string } {
 describe('task_create: a start refused by design is not a fault', () => {
   for (const c of CASES) {
     it(`${c.what}: ${c.side === 'own' ? "Walnut's own fault" : "the caller's side"}, code ${c.code}`, async () => {
-      const result = await createFailing(c) as { task?: { id?: string }; execution?: { code?: string } }
+      const result = await createFailing(c) as { task?: { id?: string }; execution?: { state?: string }; outcome?: string }
       expect(result.task?.id).toBe(TASK.id)
-      expect(result.execution?.code).toBe(c.code)
+      // A refusal is a definite "did not start"; only a start Walnut could not confirm says so.
+      expect(result.execution?.state).toBe(c.side === 'caller' ? 'not_started' : 'unconfirmed')
+      if (c.branch === 'other') expect(result.outcome).toContain(c.side === 'caller' ? 'but it did not start: ' : 'starting work was not confirmed')
       const k = counted(result)
       expect(k.code).toBe(c.code)
       expect(k.side).toBe(c.side)
@@ -97,13 +105,13 @@ describe('task_create: a start refused by design is not a fault', () => {
     const body = src.slice(from, to)
     // Each branch builds its execution through failed(): its code and whether it was refused.
     expect(body).not.toMatch(/execution: \{ state:/)
-    const branches = body.match(/failed\('(?:not_started|unconfirmed)'/g) ?? []
+    const branches = body.match(/\bfailed\(/g) ?? []
     expect(branches.length).toBe(new Set(CASES.map((c) => c.branch)).size)
   })
 
-  it('a kind that throws counts the failure under no code, never fails the call', () => {
+  it('a kind that throws counts the failure as a fault under its own code, never fails the call', () => {
     const op = { ...getOp('task_create')!, resultErrorKind: () => { throw new Error('bad kind') } }
-    expect(resultErrorFields(op, {})).toEqual({})
+    expect(resultErrorFields(op, {})).toEqual({ code: RESULT_KIND_FAILED, fault: true })
   })
 })
 

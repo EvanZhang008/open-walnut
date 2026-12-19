@@ -341,12 +341,13 @@ function printsOnItsOwn(c: ShellCommand): boolean {
 export const ASLEEP_CODE = 'asleep'
 
 /** How a failed op call ended, from what the op answered (executor.ts OpOutcome). */
-export function failureClass(r: { invalidArgs?: boolean; unreachable?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string; result?: unknown }): { cls: 'refused' | 'bad_args' | 'error' | 'timeout' | 'unreachable'; code: string } {
+export function failureClass(r: { invalidArgs?: boolean; unreachable?: boolean; away?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string; result?: unknown }): { cls: 'refused' | 'bad_args' | 'error' | 'timeout' | 'unreachable'; code: string } {
   const code = safeCode(r.code)
   // Words the reply-language send gate held back (ops/reply-language-gate.ts): a refusal of its own, counted apart from bad arguments.
   if (code === 'reply_language') return { cls: 'refused', code }
   if (r.invalidArgs) return { cls: 'bad_args', code: code ?? 'invalid_args' }
-  if (r.unreachable) return { cls: 'unreachable', code: code ?? 'unreachable' }
+  // `away`: the op answered, and a server it needed was away (WalnutOp.resultErrorKind).
+  if (r.unreachable || r.away) return { cls: 'unreachable', code: code ?? 'unreachable' }
   if (r.lost) return { cls: 'timeout', code: code ?? 'lost' }
   // The op answered and what failed in it is Walnut's own (WalnutOp.resultErrorKind: a session that did not start).
   if (r.fault) return { cls: 'error', code: code ?? 'fault' }

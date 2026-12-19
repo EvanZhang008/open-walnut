@@ -122,15 +122,24 @@ export type OpOutcome =
       code?: string
       /** The op answered, and what failed in it is Walnut's own fault (WalnutOp.resultErrorKind). */
       fault?: true
+      /**
+       * The op answered, and what failed in it was a server it needed being away (WalnutOp.resultErrorKind):
+       * neither side's, for real use only. Never `unreachable`, which a CLI answers by asking its host's daemon.
+       */
+      away?: true
       /** How long it said to wait before trying again (its `retryAfter`, seconds), in ms. */
       retryAfterMs?: number }
 
-/** A resultError's code and whose it is (WalnutOp.resultErrorKind, read from the result), for real use; a kind that throws names none. */
-export function resultErrorFields(op: WalnutOp, result: unknown): { code?: string; fault?: true } {
+/** A resultError's code and whose it is (WalnutOp.resultErrorKind, read from the result), for real use. */
+export function resultErrorFields(op: WalnutOp, result: unknown): { code?: string; fault?: true; away?: true } {
   let k: ResultErrorKind | undefined
-  try { k = typeof op.resultErrorKind === 'function' ? op.resultErrorKind(result) : op.resultErrorKind } catch { k = undefined }
-  return k ? { code: k.code, ...(k.fault ? { fault: true as const } : {}) } : {}
+  // A kind that breaks says so as a fault of its own, never as a refusal nobody sees.
+  try { k = typeof op.resultErrorKind === 'function' ? op.resultErrorKind(result) : op.resultErrorKind } catch { k = { code: RESULT_KIND_FAILED, fault: true } }
+  return k ? { code: k.code, ...(k.fault ? { fault: true as const } : {}), ...(!k.fault && k.away ? { away: true as const } : {}) } : {}
 }
+
+/** The code a failure is counted under when its op's resultErrorKind threw. */
+export const RESULT_KIND_FAILED = 'result_kind_failed'
 
 /** Header every op request carries when the caller's session id is known. */
 export const CALLER_SID_HEADER = 'x-walnut-caller-sid'
@@ -224,7 +233,8 @@ const localOnly = (message: string) => ownRefusal(LOCAL_ONLY_CODE, message, { st
 
 /** An error a handler op's self-call throws, carrying whether its answer was lost. */
 class SelfCallError extends Error {
-  constructor(message: string, readonly lost: boolean, readonly status?: number, readonly code?: string, readonly retryAfterMs?: number) { super(message) }
+  /** `unreachable`: no server answered this call (a refused connection), though an earlier one of the same run did. */
+  constructor(message: string, readonly lost: boolean, readonly status?: number, readonly code?: string, readonly retryAfterMs?: number, readonly unreachable?: boolean) { super(message) }
 }
 
 /**
@@ -852,6 +862,7 @@ async function withEarlierWrites(outcome: Extract<OpOutcome, { ok: false }>, bas
     ...(outcome.status !== undefined ? { status: outcome.status } : {}),
     ...(outcome.code !== undefined ? { code: outcome.code } : {}),
     ...(outcome.fault ? { fault: true as const } : {}),
+    ...(outcome.away ? { away: true as const } : {}),
     ...(outcome.retryAfterMs !== undefined ? { retryAfterMs: outcome.retryAfterMs } : {}),
   }
 }
@@ -889,7 +900,7 @@ async function runOp(
         const refused = selfCallRefusal(op.name, method, path, prov.origin)
         if (refused) { const r = localOnly(refused); throw new SelfCallError(r.message, false, r.status, r.code) }
         const r = await rawRequest(base, method, path, body, selfCallMs(), prov)
-        if (!r.ok) throw new SelfCallError(r.message, r.lost === true, r.status, r.code, r.retryAfterMs)
+        if (!r.ok) throw new SelfCallError(r.message, r.lost === true, r.status, r.code, r.retryAfterMs, r.unreachable === true)
         return r.result
       }
       // A handler that runs another op in-process (a plugin's walnut.ops.call)

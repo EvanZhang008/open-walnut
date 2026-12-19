@@ -5,14 +5,15 @@ import { SESSION_EFFORT_IDS, SESSION_ENGINE_IDS, SESSION_MODE_IDS } from '../cor
 import { engineCaps } from '../core/agents/engine-registry.js'
 import { fallbackStartWords } from '../core/agents/fallback-engine-words.js'
 import type { EngineFallbackNote } from '../core/types.js'
-import type { WalnutOp } from './registry.js'
+import type { ResultErrorKind, WalnutOp } from './registry.js'
 import { REPLY_ARRIVES_HINT, SUBTASK_WATCH_HINT, withOutcome } from './outcome.js'
 import { machineWanted, summaryAt } from '../core/user-status.js'
 import { clause } from '../utils/format.js'
 import { thisMachine } from '../core/own-machine.js'
 import { answerPlatform } from './answer-platform.js'
-import { failureClass } from '../core/usage-watch/normalize.js'
-import { OUTCOME_SIDE } from '../core/usage-watch/agg.js'
+import { failureClass, safeCode } from '../core/usage-watch/normalize.js'
+import { OUTCOME_SIDE, type OutcomeClass } from '../core/usage-watch/agg.js'
+import { API_ERROR_OPENING } from './own-refusal.js'
 
 type Call = Parameters<NonNullable<WalnutOp['handler']>>[1]
 
@@ -239,37 +240,52 @@ export function startTaskKeptOutcome(taskId: string, started: Record<string, unk
 }
 
 /**
- * A start task_create made that did not run, as its answer keeps it (`execution.code`, and
- * `refused` when it was refused by design: nothing is broken). Real use counts it from there
- * (startFailureKind). 2026-12-19: one start refused because the Mac's 7 slots were taken
+ * A start task_create made that did not run, as its answer keeps it (its `execution`): the facts
+ * only (its code, the status the start route answered, a lost answer, no server answering); whose
+ * it is, startFailureKind says. 2026-12-19: one start refused because the Mac's 7 slots were taken
  * (hosts_full) failed a task_create watch as "new error code: start_failed" (rq-d500337ec5ea).
  */
-export interface StartFailure { code: string; refused?: true }
+export interface StartFailure { code?: string; status?: number; lost?: true; unreachable?: true }
 
-/** A start refused by design: no host has room, the start needs your Mac, the running-subtask cap. */
-export const startRefused = (code: string): StartFailure => ({ code, refused: true })
+/** Codes of a start refused by design: no host has room, the start needs your Mac, the running-subtask cap. */
+export const START_REFUSED_BY_DESIGN: ReadonlySet<string> = new Set(['hosts_full', 'needs_leader', 'not_supported_cloud', 'too_many_running_subtasks'])
 
-const CODE_RE = /^[a-z][a-z0-9_]{1,40}$/
-
-/**
- * Any other start that did not run, counted as task_start's own failure is (usage-watch
- * normalize.ts failureClass): a refusal the start route answered (a 4xx or 501: a session already
- * there, a lead handed over, no capable host) or a server away (502, 503) is not Walnut's fault;
- * a 5xx, an answer lost or an error thrown is.
- */
-export function startFailureOf(err: unknown): StartFailure {
-  const e = (err && typeof err === 'object' ? err : {}) as { code?: unknown; status?: unknown; lost?: unknown; message?: unknown }
-  const opened = typeof e.message === 'string' ? /^Walnut API error \(([a-z][a-z0-9_]{1,40})\)/.exec(e.message)?.[1] : undefined
-  const named = typeof e.code === 'string' && CODE_RE.test(e.code) ? e.code : opened
-  const code = named ?? 'start_failed'
-  const { cls } = failureClass({ ...(typeof e.status === 'number' ? { status: e.status } : {}), ...(named ? { code: named } : {}), ...(e.lost === true ? { lost: true } : {}) })
-  return OUTCOME_SIDE[cls] === 'own' ? { code } : startRefused(code)
+/** The facts of the start failure `err` (the op's self-call error, executor.ts SelfCallError), under `code` when its branch named one. */
+export function startFailureOf(err: unknown, code?: string): StartFailure {
+  const e = (err && typeof err === 'object' ? err : {}) as { code?: unknown; status?: unknown; lost?: unknown; unreachable?: unknown; message?: unknown }
+  const opened = typeof e.message === 'string' && e.message.startsWith(API_ERROR_OPENING) ? safeCode(e.message.slice(API_ERROR_OPENING.length).split(')')[0]) : undefined
+  const named = code ?? safeCode(e.code) ?? opened
+  return {
+    ...(named ? { code: named } : {}),
+    ...(typeof e.status === 'number' ? { status: e.status } : {}),
+    ...(e.lost === true ? { lost: true as const } : {}),
+    ...(e.unreachable === true ? { unreachable: true as const } : {}),
+  }
 }
 
-/** Whose task_create's failed start is (WalnutOp.resultErrorKind): its code, Walnut's fault unless refused by design. */
-export function startFailureKind(result: unknown): { code: string; fault: boolean } {
-  const x = (result as { execution?: { code?: unknown; refused?: unknown } } | undefined)?.execution
-  return { code: typeof x?.code === 'string' && CODE_RE.test(x.code) ? x.code : 'start_failed', fault: x?.refused !== true }
+/** A start the server refused on purpose: the caller's side (a design refusal, a 4xx, a 501), never a start left unconfirmed. */
+export function startRefusedByDesign(f: StartFailure): boolean {
+  const k = startFailureKind({ execution: f })
+  return !k.fault && k.away !== true
+}
+
+/**
+ * Whose task_create's failed start is (WalnutOp.resultErrorKind), counted as task_start's own
+ * failure is (usage-watch normalize.ts failureClass): a refusal by design or one the start route
+ * answered (a 4xx, 501) is the caller's side; no server answering, or one away (502, 503, 507), is
+ * neither side; a 5xx, an answer lost or an error thrown is Walnut's own.
+ */
+export function startFailureKind(result: unknown): ResultErrorKind {
+  const x = ((result as { execution?: unknown } | undefined)?.execution ?? {}) as StartFailure
+  const code = safeCode(x.code)
+  if (code && START_REFUSED_BY_DESIGN.has(code)) return { code, fault: false }
+  if (x.unreachable === true) return { code: code ?? 'unreachable', fault: false, away: true }
+  if (x.lost === true) return { code: code ?? 'lost', fault: true }
+  // A throw the start route never answered (an incomplete answer): Walnut's own.
+  if (typeof x.status !== 'number') return { code: code ?? 'start_failed', fault: true }
+  const f = failureClass({ status: x.status, ...(code ? { code } : {}) })
+  const side = OUTCOME_SIDE[f.cls as Exclude<OutcomeClass, 'ok'>]
+  return { code: f.code, fault: side === 'own', ...(side === 'neither' ? { away: true } : {}) }
 }
 
 /**

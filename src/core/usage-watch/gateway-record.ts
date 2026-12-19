@@ -23,7 +23,7 @@ export interface GatewayCaller { sid?: string; host: string; taskOf?: (sid: stri
 
 export { NO_SESSION_SID } from './record.js'
 
-export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean; result?: unknown; message?: string; invalidArgs?: boolean; unreachable?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string }, ms: number, whole = false, uncapped = false, who?: GatewayCaller): void {
+export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean; result?: unknown; message?: string; invalidArgs?: boolean; unreachable?: boolean; away?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string }, ms: number, whole = false, uncapped = false, who?: GatewayCaller): void {
   try {
     const c = isToolClient(client) ? client : 'unknown'
     if (r.ok) {

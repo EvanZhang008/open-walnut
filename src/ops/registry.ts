@@ -96,8 +96,11 @@ export interface OpCaller {
   callId?: string
 }
 
-/** Whose a failure an op answers inside its result is: its code, and whether it is Walnut's own fault. */
-export interface ResultErrorKind { code: string; fault: boolean }
+/**
+ * Whose a failure an op answers inside its result is: its code, whether it is Walnut's own fault,
+ * and `away` when a server it needed did not answer or was away (neither side's).
+ */
+export interface ResultErrorKind { code: string; fault: boolean; away?: boolean }
 
 export interface WalnutOp {
   /** Snake_case tool name, e.g. 'task_get'. Stable — it is the public contract. */
