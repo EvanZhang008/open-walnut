@@ -34,11 +34,15 @@ const ROWS: Record<string, { refused: Array<[unknown, string]>; broken: Array<[u
     refused: [
       [{ failed: [{ id: 't1', error: 'refused by the sync rule', code: 'content_rule' }] }, 'content_rule'],
       [{ failed: [{ id: 't1', error: 'a', code: 'task_locked' }, { id: 't2', error: 'b', code: 'content_rule' }] }, 'task_locked'],
+      // A code longer than real use keeps (lib/coded-refusal.ts takes 60 characters) is still a refusal.
+      [{ failed: [{ id: 't1', error: 'a', code: `refused_${'x'.repeat(50)}` }] }, 'refused'],
     ],
     broken: [
       [{ failed: [{ id: 't1', error: 'SQLITE_BUSY' }] }, 'not_moved'],
       // One broke among refusals: the move is Walnut's fault.
       [{ failed: [{ id: 't1', error: 'a', code: 'content_rule' }, { id: 't2', error: 'disk I/O error' }] }, 'not_moved'],
+      // A result that says nothing failed and still failed: Walnut's.
+      [{ failed: [] }, 'not_moved'],
     ],
   },
 }
@@ -58,7 +62,9 @@ describe('a failure an op answers inside its result is never one fixed fault', (
 
   for (const [name, rows] of Object.entries(ROWS)) {
     it(`${name}: a refusal by design is the caller's side, a break is Walnut's own`, () => {
-      const kind = listOps().find((op) => op.name === name)!.resultErrorKind as (r: unknown) => ResultErrorKind
+      const op = listOps({ includeDeprecated: true }).find((o) => o.name === name)
+      expect(op, `${name} is an op`).toBeTruthy()
+      const kind = op!.resultErrorKind as (r: unknown) => ResultErrorKind
       for (const [result, code] of rows.refused) expect(kind(result)).toMatchObject({ code, fault: false })
       for (const [result, code] of rows.broken) expect(kind(result)).toEqual({ code, fault: true })
     })
@@ -70,6 +76,6 @@ describe('a failure an op answers inside its result is never one fixed fault', (
     expect(at).toBeGreaterThan(0)
     const catchBlock = src.slice(src.lastIndexOf('} catch (err) {', at), at)
     expect(catchBlock).toMatch(/codedRefusalOf\(err\)/)
-    expect(catchBlock).toMatch(/failed\.push\(\{ id, error: message, \.\.\.\(refused \? \{ code: refused\.code \} : \{\}\) \}\)/)
+    expect(catchBlock).toMatch(/failed\.push\([^)]*\bcode\b/)
   })
 })

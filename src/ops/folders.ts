@@ -35,15 +35,20 @@ interface FolderMoveBody {
   failed?: Array<{ id: string; error: string; code?: string }>;
 }
 
+/** A member task's move refused by design: it kept its refusal's code (task-manager.ts moveFolderToProject). */
+const refusedByDesign = (f: { code?: string }): boolean => typeof f.code === 'string' && f.code.length > 0;
+
 /**
  * Whose folder_move's tasks that did not move are (WalnutOp.resultErrorKind): the caller's side
- * when every one was refused by design (each kept its refusal's code, task-manager.ts moveFolderToProject),
- * else Walnut's own fault (2026-12-19: the kind was one fixed fault, as task_create's was, rq-46126050b7ab).
+ * when every one was refused by design (a coded refusal, lib/coded-refusal.ts), else Walnut's own
+ * fault, as is a result with none (2026-12-19: the kind was one fixed fault, as task_create's was,
+ * rq-46126050b7ab). Today a member move throws no coded refusal (a member gone between the plan
+ * and the move, a sync plugin's push refused as TaskSyncError): those still count as faults.
  */
 export function folderMoveFailureKind(result: unknown): ResultErrorKind {
-  const failed = (result as FolderMoveBody | undefined)?.failed ?? []
-  const codes = failed.map((f) => safeCode(f.code))
-  return failed.length && codes.every(Boolean) ? { code: codes[0]!, fault: false } : { code: 'not_moved', fault: true }
+  const failed = (result as FolderMoveBody | undefined)?.failed ?? [];
+  if (!failed.length || !failed.every(refusedByDesign)) return { code: 'not_moved', fault: true };
+  return { code: safeCode(failed[0]!.code) ?? 'refused', fault: false };
 }
 
 defineOp({
@@ -161,9 +166,15 @@ defineOp({
       ? `The folder was already in ${where}. Nothing moved.`
       : `Moved ${folders} folder(s) and ${tasks} task(s) to ${where}.`
         + (failed.length ? ` ${failed.length} task(s) did not move.` : '');
-    const next = failed.length
-      ? `Run the same call again to retry the tasks that did not move: ${failed.map((f) => f.id).join(', ')}.`
-      : 'Nothing else is required.';
+    // A refused move fails again as it is: only the others are worth the same call again.
+    const refused = failed.filter(refusedByDesign);
+    const retry = failed.filter((f) => !refusedByDesign(f));
+    const next = !failed.length
+      ? 'Nothing else is required.'
+      : [
+        retry.length ? `Run the same call again to retry the tasks that did not move: ${retry.map((f) => f.id).join(', ')}.` : '',
+        refused.length ? `Refused, not to retry as they are: ${refused.map((f) => `${f.id} (${f.code})`).join(', ')}; change what each refusal names first.` : '',
+      ].filter(Boolean).join(' ');
     return withOutcome({ ...(moved ?? {}) }, outcome, next);
   },
   // Tasks that did not move are Walnut's own fault, unless each was refused by design.
