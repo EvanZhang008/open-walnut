@@ -51,6 +51,7 @@ export async function scanArchiveNames(file: string, kind: ArchiveKind, onName: 
   let skip = 0
   let longName: string | null = null
   let meta: { type: 'L' | 'x'; size: number } | null = null
+  let zeros = 0
   try {
     for await (const chunk of stream as AsyncIterable<Buffer>) {
       const buf: Buffer = pending.length ? Buffer.concat([pending, chunk]) : chunk
@@ -74,7 +75,12 @@ export async function scanArchiveNames(file: string, kind: ArchiveKind, onName: 
         if (buf.length - at < 512) { pending = buf.subarray(at); break }
         const h = buf.subarray(at, at + 512)
         at += 512
-        if (h.every((x) => x === 0)) continue
+        if (h.every((x) => x === 0)) {
+          // Two zero blocks end a tar; anything after them (padding, appended bytes) is no entry.
+          if (++zeros >= 2) return 'done'
+          continue
+        }
+        zeros = 0
         if (!checksumOk(h)) return 'unreadable'
         const size = octal(h, 124, 12)
         if (!Number.isSafeInteger(size) || size < 0) return 'unreadable'

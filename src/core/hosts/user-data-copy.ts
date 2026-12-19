@@ -147,6 +147,7 @@ const SQLITE_MAGIC = Buffer.from('SQLite format 3\u0000', 'latin1')
 /** The schema of a small store sits in its first pages; 1 MB covers a store with every table Walnut makes. */
 const SCHEMA_BYTES = 1024 * 1024
 const SNIFF_LINES = 20
+// sessionRecordIn reads the whole head it is given (1 MB here), so a long first line still leaves the next ones.
 const ARCHIVE_DEADLINE_MS = 40_000
 
 /** A Walnut store table named in a SQLite file's first bytes, or null. */
@@ -166,7 +167,7 @@ export function walnutTableIn(head: Buffer): string | null {
  * Codex's session_meta).
  */
 export function sessionRecordIn(head: Buffer): boolean {
-  const text = head.subarray(0, 64 * 1024).toString('utf8').replace(/^﻿/, '')
+  const text = head.toString('utf8').replace(/^﻿/, '')
   for (const raw of text.split('\n', SNIFF_LINES)) {
     const line = raw.trim()
     if (!line.startsWith('{')) continue
@@ -206,7 +207,7 @@ const a = (why: string) => why.replace(/^an? /, 'a ')
 async function archiveVerdict(file: string, head: Buffer): Promise<string | null> {
   let kind = archiveKind(head)
   if (!kind) return null
-  if (isOpaque(kind)) return `an archive (${kind}) whose names cannot be read here: unpack it and copy only the files you need`
+  if (isOpaque(kind)) return `an archive (${kind}) whose names cannot be read here: repack it as tar or tar.gz`
   if (kind === 'gzip') {
     // A tar.gz, or one compressed file: the inner file's first bytes tell which.
     const inner = await gunzipHead(file, SCHEMA_BYTES)
@@ -215,7 +216,7 @@ async function archiveVerdict(file: string, head: Buffer): Promise<string | null
     if (innerWhy) return `a gzip of ${a(innerWhy)}`
     const innerKind = archiveKind(inner)
     if (!innerKind) return null
-    if (innerKind !== 'tar') return `an archive inside a gzip (${innerKind}) whose names cannot be read here: unpack it and copy only the files you need`
+    if (innerKind !== 'tar') return `an archive inside a gzip (${innerKind}) whose names cannot be read here: repack it as tar or tar.gz`
     kind = 'gzip'
   }
   let hit: string | null = null
@@ -231,14 +232,13 @@ async function archiveVerdict(file: string, head: Buffer): Promise<string | null
 }
 
 /** Why this file on this machine is the user's data (by name, place or content), or null. */
-export async function dataOnThisMachine(p: string, opts: { nameOnly?: boolean } = {}): Promise<string | null> {
+export async function dataOnThisMachine(p: string): Promise<string | null> {
   const abs = expandHome(p)
-  const real = opts.nameOnly ? abs : await fsp.realpath(abs).catch(() => abs)
+  const real = await fsp.realpath(abs).catch(() => abs)
   for (const q of real === abs ? [abs] : [abs, real]) {
     const why = dataByName(q)
     if (why) return why
   }
-  if (opts.nameOnly) return null
   // Only a regular file is read: a FIFO would hold the open (host_copy refuses anything else after).
   const st = await fsp.stat(real).catch(() => null)
   if (!st?.isFile()) return null
@@ -259,8 +259,7 @@ export async function dataOnThisMachine(p: string, opts: { nameOnly?: boolean } 
 const verdicts = new Map<string, { at: number; verdict: Promise<string | null> }>()
 const VERDICT_MS = 10 * 60_000
 
-async function localVerdict(p: string, nameOnly: boolean): Promise<string | null> {
-  if (nameOnly) return dataOnThisMachine(p, { nameOnly })
+async function localVerdict(p: string): Promise<string | null> {
   const st = await fsp.stat(expandHome(p)).catch(() => null)
   const key = `${p}\u0000${st?.size ?? -1}\u0000${st?.ctimeMs ?? -1}`
   const now = Date.now()
@@ -282,12 +281,10 @@ export function resetUserDataVerdictsForTest(): void {
 /**
  * Refuses a copy of the user's data to a host other than the one it lives on (403 user_data_copy).
  * `fromHost` and `toHost` are resolved aliases; `from` is the source path as the copy reads it.
- * `nameOnly`: judge a source on this machine by its name alone (a place macOS guards, which may
- * only be opened with the person's OK).
  */
-export async function refuseUserDataCopy(fromHost: string, from: string, toHost: string, opts: { nameOnly?: boolean } = {}): Promise<void> {
+export async function refuseUserDataCopy(fromHost: string, from: string, toHost: string): Promise<void> {
   if (toHost === DATA_HOST) return
-  const why = fromHost === DATA_HOST ? await localVerdict(from, opts.nameOnly === true) : dataByName(from)
+  const why = fromHost === DATA_HOST ? await localVerdict(from) : dataByName(from)
   if (!why) return
   throw new HostExecError(
     `host_copy never takes the user's Walnut data or a copy of it to another machine: ${fromHost}:${from} is ${why}. Nothing was copied. `

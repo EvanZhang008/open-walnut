@@ -274,11 +274,17 @@ describe('archives it cannot read, and the cost of reading', () => {
     expect(Date.now() - t0).toBeLessThan(2_000)
   })
 
-  it('a place macOS guards is judged by name alone, and nothing there is read', async () => {
+  it('a tar with bytes after its end blocks is read to its end, not refused as corrupt', async () => {
     const d = dir()
-    const db = sqlite(path.join(d, 'x.sqlite'), ['thread_nodes'])
-    await expect(refuseUserDataCopy('__local__', db, 'devbox', { nameOnly: true })).resolves.toBeUndefined()
-    await expect(refuseUserDataCopy('__local__', path.join(d, 'sessions.sqlite'), 'devbox', { nameOnly: true })).rejects.toMatchObject({ code: 'user_data_copy' })
+    write(path.join(d, 'src', 'a.txt'), 'x')
+    const t = fs.readFileSync(tar(d, path.join(d, 'ok.tar'), [], ['src']))
+    expect(await dataOnThisMachine(write(path.join(d, 'tail.tar'), Buffer.concat([t, Buffer.alloc(700, 7)])))).toBeNull()
+  })
+
+  it('a renamed transcript whose first line is longer than 64 KB', async () => {
+    const d = dir()
+    const big = `${JSON.stringify({ type: 'file-history-snapshot', messageId: 'm', snapshot: { pad: 'p'.repeat(70_000) } })}\n${CLAUDE_LINE}\n`
+    expect(await dataOnThisMachine(write(path.join(d, 'big.txt'), big))).toContain('transcript')
   })
 
   it('a verdict is kept for the same file, and read again once the file changes', async () => {
