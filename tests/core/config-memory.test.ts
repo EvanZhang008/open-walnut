@@ -25,11 +25,16 @@ import { experimentCache } from '../../src/core/experimental-cache.js'
 import { startConfigFileWatch } from '../../src/core/config-file-watch.js'
 import { log } from '../../src/logging/index.js'
 import { withReadScope } from '../../src/core/read-scope.js'
+import { noteRequestTagConfig, requestTagOn } from '../../src/core/sessions/request-tag.js'
 
 const POLL_MS = 2_000
 let opens = 0
 /** Each open of config.yaml waits here while set: a read held in flight. */
 let holdOpen: Promise<void> | null = null
+/** A read of config.yaml that opens while set has read the file whole, then waits here before its close. */
+let holdAfterOpen: Promise<void> | null = null
+/** Reads held by holdAfterOpen that have read the file. */
+let heldOpen = 0
 let now = 1_000_000
 let stopWatch: (() => void) | null = null
 
@@ -54,12 +59,25 @@ beforeEach(async () => {
   _resetWriteLockForTest?.()
   opens = 0
   holdOpen = null
+  holdAfterOpen = null
+  heldOpen = 0
   now = 1_000_000
   const realOpen = fs.open.bind(fs)
   vi.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
     if (path.resolve(String(args[0])) === path.resolve(CONFIG_FILE)) {
       opens++
       if (holdOpen) await holdOpen
+      const hold = holdAfterOpen
+      const opened = await realOpen(...args)
+      if (hold) {
+        const close = opened.close.bind(opened)
+        opened.close = async () => {
+          heldOpen++
+          await hold
+          return close()
+        }
+      }
+      return opened
     }
     return realOpen(...args)
   })
@@ -71,6 +89,20 @@ afterEach(() => {
   vi.restoreAllMocks()
   _setConfigMemoryForTest(null)
 })
+
+/** Start a read held once it has read config.yaml (before its close); resolves when it is, with the release. */
+async function holdNextOpen(start: () => Promise<unknown>): Promise<{ read: Promise<unknown>; release: () => void }> {
+  let release!: () => void
+  holdAfterOpen = new Promise<void>((resolve) => { release = resolve })
+  const before = opens
+  const read = start()
+  // The read's open has begun: later opens are not held.
+  await vi.waitFor(() => { expect(opens).toBe(before + 1) }, { timeout: 10_000, interval: 5 })
+  holdAfterOpen = null
+  // It has read the file: a replace from here on is a new file it does not see.
+  await vi.waitFor(() => { expect(heldOpen).toBe(1) }, { timeout: 10_000, interval: 5 })
+  return { read, release }
+}
 
 /** The leader's way, with a watch whose polls this test makes. */
 function watchMode(): void {
@@ -141,7 +173,7 @@ describe('who takes the kept text', () => {
     expect(opens).toBe(2)
   })
 
-  it('in one read scope a kept read and a plain read never share: the plain one still opens the file', async () => {
+  it('in one read scope a plain read after a kept one still opens the file', async () => {
     watchMode()
     await keptName()
     opens = 0
@@ -151,6 +183,66 @@ describe('who takes the kept text', () => {
       expect(await fileName()).toBe('Ada')
       expect(opens).toBe(1)
     })
+  })
+
+  it('in one read scope a kept read after a plain one takes its text: no second open', async () => {
+    // The file was written a moment ago, so nothing is kept: the scope's one open is the plain read's.
+    _setConfigMemoryForTest('watch', { clock: () => now })
+    stopWatch = startConfigMemoryWatch(POLL_MS)
+    await withReadScope(async () => {
+      expect(await fileName()).toBe('Ada')
+      expect(opens).toBe(1)
+      expect(await keptName()).toBe('Ada')
+      expect(await experimentCache('threads_reply_tag', { kept: true }).on()).toBe(true)
+      expect(opens).toBe(1)
+    })
+  })
+
+  it('in one read scope no kept read answers older than the scope\'s plain read', async () => {
+    watchMode()
+    await keptName()
+    await withReadScope(async () => {
+      // Kept text, then the file is replaced and a plain read of the scope sees it.
+      expect(await keptName()).toBe('Ada')
+      await replace('user:\n  name: Grace\n')
+      expect(await fileName()).toBe('Grace')
+      opens = 0
+      expect(await keptName()).toBe('Grace')
+      expect(opens).toBe(0)
+    })
+  })
+})
+
+describe('the request-tag switch, which decides what leaves this machine, is set only from a read of the file', () => {
+  const TAGGED = 'user:\n  name: Ada\nsession:\n  tag_requests: true\n'
+  const UNTAGGED = 'user:\n  name: Grace\nsession:\n  tag_requests: false\n'
+
+  it('a kept read leaves it as the last read of the file set it', async () => {
+    watchMode()
+    await write(TAGGED)
+    await keptName()
+    // The last read of the file said off; the kept text still says on.
+    noteRequestTagConfig({ session: { tag_requests: false } } as never)
+    expect(await keptName()).toBe('Ada')
+    expect(await experimentCache('threads_reply_tag', { kept: true }).on()).toBe(false)
+    expect(requestTagOn()).toBe(false)
+    noteRequestTagConfig({} as never)
+  })
+
+  it('a send\'s read scope: kept, the file turned off by hand, plain, kept again: it stays off', async () => {
+    watchMode()
+    await write(TAGGED)
+    await keptName()
+    await withReadScope(async () => {
+      await keptName()
+      await replace(UNTAGGED)
+      await fileName()
+      expect(requestTagOn()).toBe(false)
+      await keptName()
+      await experimentCache('threads_reply_tag', { kept: true }).on()
+    })
+    expect(requestTagOn()).toBe(false)
+    noteRequestTagConfig({} as never)
   })
 })
 
@@ -224,6 +316,34 @@ describe('what drops the kept text', () => {
     opens = 0
     await keptName()
     expect(opens).toBe(1)
+  })
+})
+
+describe('a read still running when another read or a poll saw a newer file never keeps its older text', () => {
+  it('a plain read saw the new file: the older read that finishes after it keeps nothing', async () => {
+    watchMode()
+    expect(await fileName()).toBe('Ada')
+    // Nothing kept (as after a write); a kept read opens the file and is held with it.
+    forgetConfigMemory()
+    const older = await holdNextOpen(() => keptName())
+    await replace('user:\n  name: Grace\n')
+    expect(await fileName()).toBe('Grace')
+    older.release()
+    expect(await older.read).toBe('Ada')
+    expect(await keptName()).toBe('Grace')
+    expect(await experimentCache('threads_reply_tag', { kept: true }).on()).toBe(false)
+  })
+
+  it('a poll saw the new file: the older read that finishes after it keeps nothing', async () => {
+    watchMode()
+    expect(await fileName()).toBe('Ada')
+    forgetConfigMemory()
+    const older = await holdNextOpen(() => keptName())
+    await replace('user:\n  name: Grace\n')
+    await poll()
+    older.release()
+    expect(await older.read).toBe('Ada')
+    expect(await keptName()).toBe('Grace')
   })
 })
 

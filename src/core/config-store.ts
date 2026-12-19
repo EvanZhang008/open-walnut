@@ -15,7 +15,7 @@ import { log } from '../logging/index.js';
 import { CONFIG_FILE } from '../constants.js';
 import { isHostReplicaProgram } from './server-role.js';
 import { NeedsLeaderError } from './replication/needs-leader.js';
-import { forgetInRead, onceInRead } from './read-scope.js';
+import { forgetInRead, onceInRead, shareInRead } from './read-scope.js';
 import { configMemoryCheck, configTextFor, forgetConfigMemory, readConfigTextNoted, readingConfigKept } from './config-memory.js';
 
 /**
@@ -153,19 +153,24 @@ export type ReadResult =
  * again rather than starting from it. The retries below read the file afresh.
  */
 export async function readConfigDoc(opts: { shared?: boolean } = {}): Promise<ReadResult> {
-  // A kept reader's read (config-kept.ts) may take the text kept between reads (config-memory.ts),
-  // shared only with the other kept reads of its scope; every other read reads the file, as before,
-  // and drops a kept text it finds is not the file. With no memory in this process ('off': the CLI,
-  // a follower) a kept read is a plain one, the scope's one read of the file.
+  // A kept reader's read (config-kept.ts) may take the text kept between reads (config-memory.ts);
+  // every other read reads the file, as before, and drops a kept text it finds is not the file. In
+  // one read scope a plain read's text is the kept reads' answer from then on too: no second open,
+  // and no request sees an older config after a newer one. With no memory in this process ('off':
+  // the CLI, a follower) a kept read is a plain one, the scope's one read of the file.
   const kept = readingConfigKept() && configMemoryCheck() !== 'off';
-  const key = `config-file${kept ? '-kept' : ''}\u0000${CONFIG_FILE}`;
+  const plainKey = `config-file\u0000${CONFIG_FILE}`;
+  const keptKey = `config-file-kept\u0000${CONFIG_FILE}`;
+  const key = kept ? keptKey : plainKey;
   const text = onceInRead(key, configChanges, () => (kept ? configTextFor(CONFIG_FILE) : readConfigTextNoted(CONFIG_FILE)));
+  if (!kept) shareInRead(keptKey, configChanges, text);
+  const drop = () => { forgetInRead(key, text); if (!kept) forgetInRead(keptKey, text); };
   let snap = parsedSnapshot(await text, opts);
   if (snap.state === 'ok') {
-    if (snap.changing) forgetInRead(key, text);
+    if (snap.changing) drop();
     return { source: 'primary', doc: snap.doc! };
   }
-  forgetInRead(key, text);
+  drop();
   let backup = await readBackup();
   if (snap.state === 'missing' && !backup) return { source: 'none' };
   // A bad file already looked at again (the same file, unchanged: a typo the user

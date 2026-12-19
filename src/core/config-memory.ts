@@ -7,7 +7,7 @@
  * for each read of config.yaml its hints and its thread filing made (the hints' config, the letter
  * language, the threads switches), and GET /api/hosts/status for its own one. Those reads, and only
  * those, are named in tests/core/config-kept-guard.test.ts, each with what it reads and why it may
- * answer a text one watch poll old.
+ * answer a text a few watch polls old (the bound is below).
  *
  * Who vouches that the kept text is still the file (configMemoryCheck):
  *   'watch'  the leader server's config watch (config-file-watch.ts) stats the file every poll and
@@ -25,8 +25,12 @@
  * unparseable file never is. A read that began before a drop never keeps what it read.
  *
  * Staleness, kept reads only: after an edit made outside this process, a kept read in 'watch' mode
- * can answer the text from before it until the watch's next stat, issued at most one poll (2 s)
- * after the edit, has answered, or until any other read of the file sees the edit.
+ * can answer the text from before it until a watch stat issued after the edit has answered, or until
+ * any other read of the file sees the edit. Normally that is under one poll (2 s) plus a stat; when
+ * stats are slow or the event loop is blocked it is up to POLLS_MISSED polls plus a stat (about 6 s
+ * plus a stat), since a kept read trusts the text until POLLS_MISSED polls pass with none answered.
+ * A read or poll that sees another file moves the generation, so a read still running that opened
+ * the file before the edit never keeps its older text.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { performance } from 'node:perf_hooks'
@@ -47,6 +51,8 @@ export const SELF_CHECK_MS = 10 * 60_000
 type KeptText = ConfigText & { id: ConfigFileId; content: string }
 let held: { file: string; gen: number; text: KeptText } | null = null
 let gen = 0
+/** The file's identity as the newest read or poll to answer saw it (undefined: none yet; null: no file). */
+let lastSeen: ConfigFileId | null | undefined
 let watch: { pollMs: number; lastPollAt: number } | null = null
 let override: ConfigMemoryCheck | null = null
 let lost = false
@@ -83,6 +89,16 @@ export function forgetConfigMemory(): void {
 }
 
 /**
+ * A read or a poll answered and saw the file as `id`. Another identity than the last one seen drops
+ * the kept text and moves the generation, held or not: a read still running that opened the file
+ * before (an older text) then never keeps what it read.
+ */
+function noteSeen(id: ConfigFileId | null): void {
+  if (lastSeen === undefined || !sameFileId(id, lastSeen)) forgetConfigMemory()
+  lastSeen = id
+}
+
+/**
  * The watch's poll answered: `stamp` is the file's identity as its stat saw it (null: no file, or the
  * stat failed), `issuedAt` when that stat was issued (configMemoryClock). The kept text goes unless it
  * is that file: compared with the kept text itself, not with the poll before, so the first poll
@@ -94,6 +110,7 @@ export function noteConfigPoll(stamp: ConfigFileId | null, issuedAt = clock()): 
     lost = false
     log.session.info('config memory: the config.yaml watch polls again')
   }
+  noteSeen(stamp)
   if (held && !sameFileId(stamp, held.text.id)) forgetConfigMemory()
 }
 
@@ -143,12 +160,17 @@ export async function readConfigTextNoted(file: string): Promise<ConfigText> {
   return readAndNote(file)
 }
 
-/** Read the file; unless something dropped the kept text meanwhile, compare with it and keep the new one. */
+/**
+ * Read the file and note what it saw. Unless something dropped the kept text or saw another file
+ * while this read ran, compare with the kept text and keep the new one: this read is then the newest.
+ */
 async function readAndNote(file: string): Promise<ConfigText> {
   const start = gen
   const readAt = Date.now()
   const text = await readConfigText(file)
-  if (gen === start) {
+  const newest = gen === start
+  noteSeen(text.id)
+  if (newest) {
     noteConfigRead(file, text)
     keepIfGood(file, text, gen, readAt)
   }
@@ -206,5 +228,6 @@ export function _setConfigMemoryForTest(check: ConfigMemoryCheck | null, opts: {
   clock = opts.clock ?? (() => performance.now())
   settledMs = opts.settledMs ?? SETTLED_MS
   lost = false
+  lastSeen = undefined
   forgetConfigMemory()
 }

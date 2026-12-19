@@ -3,8 +3,9 @@
  * the reads named here, and nothing else. Every other read (getConfig, a switch's on()) reads the
  * file, as it always did, so a new reader is fresh without knowing any of this. A source scan.
  *
- * A kept read can answer a text one watch poll (2 s) older than an edit made outside this process.
- * So each one here was measured on a path a person waits on (tests/core/config-read-counts.test.ts:
+ * A kept read can answer a text older than an edit made outside this process: normally under one
+ * watch poll (2 s) plus a stat, up to POLLS_MISSED polls plus a stat (about 6 s plus a stat) when
+ * stats are slow or the event loop is blocked (src/core/config-memory.ts). So each one here was measured on a path a person waits on (tests/core/config-read-counts.test.ts:
  * a send's hints and its thread filing, GET /api/hosts/status) and reads only what may lag that long.
  *
  * Red when:
@@ -20,14 +21,14 @@ import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
 
-/** Files that read through getConfigKept: how many calls, what they read, why it may lag one poll. */
+/** Files that read through getConfigKept: how many calls, what they read, why it may lag a few polls. */
 const KEPT_READERS: Record<string, [number, string, string]> = {
   'src/core/hints/hint-send.ts': [1, 'session.hints', 'which hints a person\'s send carries and their words'],
   'src/core/human-inbox/walnut-letters/languages.ts': [1, 'session reply language, agent.language', 'the language a letter is written in (a send\'s thread filing asks it several times)'],
   'src/web/routes/hosts.ts': [1, 'hosts', 'GET /api/hosts/status: the folder picker\'s rows; it dials nothing, and a dial reads the file (hosts/link.ts)'],
 }
 
-/** Switches whose on() may take the kept text: the file that makes each, and why it may lag one poll. */
+/** Switches whose on() may take the kept text: the file that makes each, and why it may lag a few polls. */
 const KEPT_SWITCHES: Record<string, [string, string]> = {
   threads_reply_tag: ['src/core/org/reply-card-switch.ts', 'whether a session is told to end with a thread card line: the layout of its reply'],
   threads_each_question: ['src/core/org/thread-question.ts', 'how a person\'s message is split into threads'],
@@ -69,6 +70,17 @@ const SENSITIVE_KEYS: Record<string, RegExp> = {
   plugin_ai: /\bplugin_ai\b/,
   providers: /\.providers\b/,
   backup: /\bbackup\b/,
+  // Not followed by a slash: an import path through a folder of that name is not a read of the key.
+  'provider.bedrock_bearer_token': /\bbearer_token\b/,
+  'engines, host_engines': /\b(host_)?engines\b(?!\/)/,
+  'plugins.*': /\bplugins\b(?!\/)/,
+  'hooks, session_hooks': /\b(session_)?hooks\b(?!\/)/,
+  'user_languages.outward_language': /\boutward_language\b/,
+  'session.tag_requests': /\btag_requests\b|\brequestTagOn\b/,
+  leader_switch: /\bleader_switch\b/,
+  standby: /\bstandby\b/,
+  ssh_login_files: /\bssh_login_files\b/,
+  'hosts.*.autofix': /\bautofix\b/,
 }
 
 /** The functions that write config.yaml. */
@@ -128,11 +140,15 @@ describe('reads of config.yaml as kept in memory', () => {
       const w = CONFIG_WRITER.exec(text)
       if (w) wrong.push(`${f}: calls ${w[1]}`)
     }
-    expect(wrong, 'a kept reader reads only what may lag one poll, and never writes the config from it').toEqual([])
+    expect(wrong, 'a kept reader reads only what may lag a few polls, and never writes the config from it').toEqual([])
   })
 
   it('the scan is not blind', () => {
     expect(SENSITIVE_KEYS.api_keys.test('config.api_keys ?? []')).toBe(true)
+    expect(SENSITIVE_KEYS['plugins.*'].test('config.plugins?.[id]')).toBe(true)
+    expect(SENSITIVE_KEYS['plugins.*'].test("import { x } from '../plugins/registry.js'")).toBe(false)
+    expect(SENSITIVE_KEYS['hooks, session_hooks'].test('cfg.session_hooks ?? []')).toBe(true)
+    expect(SENSITIVE_KEYS['session.tag_requests'].test('config.session?.tag_requests === true')).toBe(true)
     expect(CONFIG_WRITER.test('await updateConfig({ hosts })')).toBe(true)
     expect(code('src/core/config-kept.ts')).toMatch(/withConfigReadKept\(/)
   })

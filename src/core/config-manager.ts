@@ -23,7 +23,7 @@ import { writeConfigSection, type ConfigWriteOptions } from './config-section-wr
 import { dropCopyOnlyConfigKeys, isCopyOnlyConfigKey } from './replication/copy-only-keys.js';
 import { noteLeaderMachine } from './replication/needs-leader.js';
 import { setExperimentConfigReader } from './experimental-cache.js';
-import { withConfigReadKept } from './config-memory.js';
+import { readingConfigKept, withConfigReadKept } from './config-memory.js';
 import { runExperimentIds } from './experimental.js';
 import {
   dumpConfig,
@@ -323,8 +323,10 @@ export async function getConfig(): Promise<Config> {
     // last good settings, but says nothing about what the user's newest text
     // holds: a caller that acts on something being absent must not act on it.
     if (read.source === 'backup' && read.state !== 'missing' && read.state !== 'empty') fallbackConfigs.add(config);
-    // The Claude Code spawn path reads this switch synchronously (sessions/request-tag.ts).
-    noteRequestTagConfig(config);
+    // The Claude Code spawn path reads this switch synchronously (sessions/request-tag.ts). Only from a
+    // read of the file: a kept read (config-kept.ts) may answer an older text, and this switch decides
+    // what leaves this machine (the task and project headers of a session's requests).
+    if (!readingConfigKept()) noteRequestTagConfig(config);
     return config;
   } catch (err) {
     // Was log.debug — invisible in prod, which is precisely why a wiped
@@ -365,8 +367,9 @@ export async function experimentalConfig(): Promise<{ experimental?: Config['exp
     const read = await readConfigDoc({ shared: true });
     // The file, or the backup answering for it (as getConfig reads them both); none or broken: getConfig.
     if (read.source === 'primary' || read.source === 'backup') {
-      // getConfig keeps the request tag switch from every read; this read is one too.
-      noteRequestTagConfig(read.doc);
+      // getConfig keeps the request tag switch from every read of the file; this read is one too (a
+      // kept read is not: see getConfig).
+      if (!readingConfigKept()) noteRequestTagConfig(read.doc);
       const flags = read.doc.experimental;
       // A copy of the section (the parse is shared); anything else as getConfig hands it on.
       return { experimental: withRunExperiments((flags && typeof flags === 'object' ? { ...flags } : flags) as Config['experimental']) };

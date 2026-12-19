@@ -46,8 +46,8 @@ export interface ExperimentCache {
 }
 
 /**
- * `kept`: on() may answer the switch as kept in memory (config-memory.ts), up to one watch poll older
- * than an edit made outside this process, instead of reading config.yaml: only for a switch read on a
+ * `kept`: on() may answer the switch as kept in memory (config-memory.ts), a few watch polls older
+ * than an edit made outside this process at most (the bound is there), instead of reading config.yaml: only for a switch read on a
  * path a person waits on that changes layout or wording, never what is allowed. Each one is named in
  * tests/core/config-kept-guard.test.ts with why it may lag.
  */
