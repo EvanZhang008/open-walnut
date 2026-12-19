@@ -34,7 +34,7 @@ import { machineHold } from '../lib/machine-hold.js'
 import { DATA_COPY_MARKER } from '../core/remote-sync-isolation.js'
 import { ownerGone, processStartOf, resolveEphemeralOwner, startOwnerWatch, type EphemeralOwner } from './ephemeral-owner.js'
 import { EPHEMERAL_SLOT_FILE, acquireEphemeralSlot, ephemeralMaxServers, ephemeralSlotDir, ephemeralWaitMs, giveUpLines, releaseSlot, slotWanted, updateSlot, type HeldSlot } from './ephemeral-slots.js'
-import { ephemeralStartTimeoutMs, failedStartLines } from './ephemeral-start.js'
+import { endServerThenRemove, ephemeralStartTimeoutMs, failedStartLines } from './ephemeral-start.js'
 import { copyDataSnapshot, dropSnapshotQueuedMessages, snapshotDirsToRemove, ephemeralChildEnv, pauseSnapshotCronJobs, stopSnapshotTriage, stopSnapshotTunnels, stripSnapshotPushTokens } from './ephemeral-snapshot.js'
 
 /** Auto-shutdown after this long with no HTTP request (WALNUT_EPHEMERAL_IDLE_MINUTES, default 10). */
@@ -243,11 +243,13 @@ export async function runEphemeralLauncher(): Promise<void> {
     const alive = (await processStartOf(childPid)) !== ''
     for (const line of await failedStartLines(runtimeDir, alive)) process.stderr.write(`${line}\n`)
     console.log(JSON.stringify({ error: true, reason }))
-    // Kill child and clean up
-    try { process.kill(childPid, 'SIGTERM') } catch { /* may already be dead */ }
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    // The server ends first, then its snapshot goes (endServerThenRemove); a snapshot that could
+    // not be removed keeps its registry row, so the next launch's reaper removes it.
+    const ended = child.exitCode !== null || child.signalCode !== null
+    const gone = await endServerThenRemove(ended ? 0 : childPid, tmpDir)
     removeEphemeralRuntimeDirsNow(runtimeDir) // no server ran: no terminal to end
-    unregisterEphemeralDir(registryFile, tmpDir)
+    if (gone) unregisterEphemeralDir(registryFile, tmpDir)
+    else process.stderr.write(`ephemeral: the snapshot ${tmpDir} could not be removed yet; it stays in the registry, and a later reaper removes it once nothing has written there for an hour\n`)
     process.exit(1)
   }
 }

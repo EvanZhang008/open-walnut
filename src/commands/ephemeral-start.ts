@@ -58,3 +58,65 @@ export async function failedStartLines(runtimeDir: string, childAlive: boolean, 
     ...tail.map((l) => `  ${l.length > LINE_CHARS ? `${l.slice(0, LINE_CHARS)}...` : l}`),
   ]
 }
+
+/**
+ * How long the launcher waits for a server it gave up on to end, after SIGTERM and after SIGKILL.
+ * The SIGTERM wait outlasts the server's own shutdown (up to 6 s of remote retirement, its stop,
+ * 5 s for its isolated daemon, 20 s to remove its dirs), so a kill never cuts it short and leaves
+ * its daemon running.
+ */
+export const GIVE_UP_TERM_WAIT_MS = 40_000
+export const GIVE_UP_KILL_WAIT_MS = 5_000
+
+// The server leads a process group of its own (spawned detached): its signals and its liveness are
+// the group's, so a worker or daemon it started that writes into the snapshot ends with it.
+const signalled = (target: number): boolean => {
+  try { process.kill(target, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
+}
+// The group while it has a member, and the pid itself (one that leads no group of its own).
+const groupAlive = (pid: number): boolean => signalled(-pid) || signalled(pid)
+// Sent only while the group has a member (endedWithin looks first): a group id is not given to
+// another group while one process of it lives.
+const signalGroup = (pid: number, sig: NodeJS.Signals): void => {
+  try { process.kill(-pid, sig) } catch { /* the group is gone */ }
+}
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+async function endedWithin(pid: number, ms: number): Promise<boolean> {
+  const until = Date.now() + ms
+  while (groupAlive(pid)) {
+    if (Date.now() >= until) return false
+    await sleep(100)
+  }
+  return true
+}
+
+/**
+ * A server the launcher gave up on, ended before its snapshot goes: SIGTERM to its process group,
+ * then SIGKILL, each waited for, then the snapshot removed (a few tries). Removed while the server
+ * still ran, the snapshot came back in part: the server kept writing its stores while it shut down
+ * (2026-12-19: a start that timed out at a load of 65 left 722 files, 127 MB, of the user's data
+ * copy, with no control file and out of the registry). True when the snapshot is gone: only then
+ * may the launcher drop its registry row, which is how a later reaper finds it otherwise.
+ * `pid` 0: the server already ended (the launcher saw its exit), so nothing is signalled and a pid
+ * used again since is never touched.
+ */
+export async function endServerThenRemove(
+  pid: number,
+  dir: string,
+  opts: { termWaitMs?: number, killWaitMs?: number, tries?: number } = {},
+): Promise<boolean> {
+  if (pid > 1 && groupAlive(pid)) {
+    signalGroup(pid, 'SIGTERM')
+    if (!(await endedWithin(pid, opts.termWaitMs ?? GIVE_UP_TERM_WAIT_MS))) {
+      signalGroup(pid, 'SIGKILL')
+      await endedWithin(pid, opts.killWaitMs ?? GIVE_UP_KILL_WAIT_MS)
+    }
+  }
+  const tries = opts.tries ?? 3
+  for (let i = 0; i < tries; i++) {
+    try { await fsp.rm(dir, { recursive: true, force: true }) } catch { /* a file written meanwhile: try again */ }
+    try { await fsp.access(dir) } catch { return true }
+    await sleep(200)
+  }
+  return false
+}

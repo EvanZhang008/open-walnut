@@ -70,7 +70,7 @@ const RAW_SIGNAL_BUDGET: Record<string, number> = {
   'src/core/trial-start/process.ts': 2,            // stopPid (SIGTERM, then SIGKILL after the grace) for the servers the leader switch and the restore drill start: the switch's from the home's lock or standby file (a standby's confirmed by its port first), the drill's the child it spawned; never a pid <= 1
   'src/core/leader/switch/flow.ts': 1,             // tests only (WALNUT_LEADER_SWITCH_KILL_AT): the switch command kills itself, as a crash would
   'src/core/plugins/plugin-hosts.ts': 1,           // a plugin script's own sh group on this machine, at its deadline or cap (host-script-core.ts)
-  'src/commands/web-ephemeral.ts': 1,              // the ephemeral child it launched, on a failed launch
+  'src/commands/ephemeral-start.ts': 1,            // the ephemeral server's group its launcher spawned (detached), on a failed launch, while the group has a member (endServerThenRemove)
   'src/core/calendar/sources/eventkit.ts': 1,      // its own calendar-write helper's group, at the deadline
   'src/core/companion-build/box-smoke.ts': 1,      // the local daemon of the smoke server it launched (its daemon.pid, checked against its command line)
   'src/core/companion-build/box.ts': 1,            // ends itself so its launcher starts the trial build
