@@ -1027,7 +1027,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const { blocks: streamBlocks, isStreaming, completedLen } = readTimeline && shared ? shared.stream : ownStream;
   // Hidden parts in place (experiment chat_hidden_parts): each shown reply as it was written, and
   // the transcript's lines no chat draws beside the row they stand by (read again when a turn ends).
-  // Where the render window starts (set after its pass, below): the read reads from there.
+  // Where the render window will start once it has grown (set after its pass, below): the read
+  // reads from there, once, not a step at a time.
   const [writtenFrom, setWrittenFrom] = useState<{ sid: string; id: string | null } | undefined>(undefined);
   // Rows drawn whose reply as written is not read yet: their hidden lines still have to land.
   const writtenUnread = useRef(false);
@@ -3947,15 +3948,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [messages, truncationOffset, olderPageSeq, forkBoundaryIndex, gapAt, resolvedSkips, windowBoundOn, mainLineWindow, windowAnchors, questionIds, partIdentity, windowGrowth, sessionId, trimCheck, windowNudge]);
   // The chat-current clock (session-open-latency.ts): an open's history is current once its rows
   // stop changing, not at its full read: the read in, the window owing no rows (it grows a step a
-  // frame after a read), and no written-reply read outstanding (each step reads its rows again).
+  // frame after a read), and no written-reply read outstanding.
   // Said for this view alone (a panel's reader pane is a second view of its chat): where it draws
   // tells which open's panel it is in.
   const rowsSettled = !loading && !phase2Pending && heldRows <= 0 && !writtenUnread.current;
   const rowsView = useRef<object>({}).current;
   useLayoutEffect(() => { noteSessionRowsSettled(sessionId, rowsView, rowsSettled, containerRef.current); }, [sessionId, rowsView, rowsSettled]);
   useLayoutEffect(() => () => { noteSessionRowsSettled(sessionId, rowsView, null); }, [sessionId, rowsView]);
-  // The raw read reads the rows the window draws (written-replies.tsx `drawnFrom`): its first row, told after the pass.
-  const writtenFromId = useMemo(() => windowFromId(messages, hiddenCount), [messages, hiddenCount]);
+  // The raw read reads the rows the window draws (written-replies.tsx `drawnFrom`): its first row once
+  // it has grown (the rows it still opens above, a step a frame, are counted in `messages`, as its
+  // start is), told after the pass.
+  const writtenFromId = useMemo(() => windowFromId(messages, Math.max(0, hiddenCount - Math.max(0, heldRows))), [messages, hiddenCount, heldRows]);
   // Only while something reads (the hook answers null with both experiments off): no state, no extra pass.
   const writtenOn = writtenReplies !== null;
   useEffect(() => {

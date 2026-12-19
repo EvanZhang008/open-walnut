@@ -77,6 +77,28 @@ export function readFrom(rows: readonly WrittenRow[], fromId: string | null): nu
 }
 
 /**
+ * The rows read before (`marks`, as an earlier chat of the session left them) whose words or
+ * hidden lines are not what they were then: what was read of them is not theirs any more. A row
+ * no longer held is not among them. Pure.
+ */
+export function changedSince(rows: readonly WrittenRow[], marks: ReadonlyMap<string, string>): Set<string> {
+  const now = new Map<string, string>();
+  for (const m of rows) {
+    if (!m.msgId) continue;
+    const before = now.get(m.msgId);
+    now.set(m.msgId, before === undefined ? rowMark(m) : `${before}|${rowMark(m)}`);
+  }
+  // A mark as rowsToRead made it, less the stamp the last row's carries.
+  const plain = (mark: string) => mark.split('|').map((one) => one.split(':').slice(0, 2).join(':')).join('|');
+  const out = new Set<string>();
+  for (const [id, mark] of marks) {
+    const current = now.get(id);
+    if (current !== undefined && current !== plain(mark)) out.add(id);
+  }
+  return out;
+}
+
+/**
  * The read a chat's rows need, or null when every row is read as it stands. The tail read reaches
  * the first unread row at or below the tail's reach (the floor, and WRITTEN_ROWS_MAX rows from the
  * end), with a few before it; with no unread row there, an older page for the newest unread row

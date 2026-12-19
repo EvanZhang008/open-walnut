@@ -78,6 +78,10 @@ export function installPanelDom(): void {
   proto.getBoundingClientRect = function (this: Element) { return rectOf(this) }
   proto.scrollIntoView ??= () => {}
   proto.scrollTo ??= () => {}
+  // No layout here, so no element under a point (a chat's window, growing, asks where its reader is: reader-row.ts).
+  const doc = dom.document as unknown as G
+  doc.elementFromPoint ??= () => null
+  doc.elementsFromPoint ??= () => []
   proto.animate ??= () => ({ finished: Promise.resolve(), cancel() {}, finish() {}, addEventListener() {}, removeEventListener() {} })
   proto.getAnimations ??= () => []
   proto.setPointerCapture ??= () => {}

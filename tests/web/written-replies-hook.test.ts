@@ -19,7 +19,7 @@ vi.mock('../../web/src/hooks/useHiddenPartsEngine', () => ({ useHiddenPartsEngin
 vi.mock('../../web/src/components/sessions/chat-cards-mode', () => ({ useChatCardsOn: () => false }))
 vi.mock('../../web/src/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
-const { useWrittenReplies } = await import('../../web/src/components/sessions/written-replies')
+const { useWrittenReplies, __resetWrittenRepliesForTesting } = await import('../../web/src/components/sessions/written-replies')
 const { WRITTEN_MARGIN_ROWS, WRITTEN_OVERLAP, windowFromId } = await import('../../web/src/components/sessions/written-replies-model')
 type Row = import('../../web/src/components/sessions/written-replies-model').WrittenRow
 type Replies = NonNullable<ReturnType<typeof useWrittenReplies>>
@@ -62,6 +62,8 @@ beforeEach(() => {
   vi.useFakeTimers({ now: T0 })
   tailRead.mockReset()
   pageRead.mockReset()
+  // What a chat read is kept per session for the next chat of it: each test starts with none.
+  __resetWrittenRepliesForTesting()
   out = null
   root = createRoot(document.createElement('div'))
 })

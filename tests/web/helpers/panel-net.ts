@@ -12,6 +12,13 @@
 export interface FakeSession { id: string; taskId: string; title: string }
 
 /**
+ * A row of a session's history as a test sets it (`net.histories`). `rawText` and `asides` are
+ * what the raw read (`raw=1`) adds to it: the reply as written, and the lines no chat draws that
+ * stand beside it. The chat's own reads never carry them.
+ */
+export interface FakeRow { role: string; msgId: string; timestamp: string; text: string; rawText?: string; asides?: unknown[] }
+
+/**
  * The instant the server's records are dated from, taken once: a record reads the same whenever
  * it is asked for, also by a test that moves the clock (the minute turning).
  */
@@ -29,6 +36,8 @@ export const net = {
   queueSeq: 0,
   /** The session whose task every chat's last answer names (a task link); the first other session where none is set. */
   linked: null as string | null,
+  /** A session's history as a test sets it; six rows of its own where none is set (historyOf). */
+  histories: new Map<string, FakeRow[]>(),
 }
 
 /** A made-up session: its task waters one bed of the garden. The task's id has a real id's shape, so a reference to it in a chat is a link. */
@@ -48,6 +57,7 @@ export function resetNet(): void {
   net.unknown.clear()
   net.queueSeq = 0
   net.linked = null
+  net.histories.clear()
 }
 
 const recordOf = (s: FakeSession) => ({
@@ -101,9 +111,22 @@ const TABLE: Record<string, () => unknown> = {
   '/api/v1/tasks/meta/tag-display': () => ({}),
 }
 
-const SESSION_PARTS: Record<string, (s: FakeSession) => unknown> = {
+/**
+ * A session's history: every row for the chat's own reads (with no `rawText` or `asides`), and for
+ * the raw read (`raw=1`) the last `tail` rows with them, as the server answers it.
+ */
+function historyAnswer(s: FakeSession, q: URLSearchParams) {
+  const set = net.histories.get(s.id)
+  if (!set) { const messages = historyOf(s); return { messages, total: messages.length } }
+  if (q.get('raw') !== '1') return { messages: set.map(({ rawText: _w, asides: _a, ...row }) => row), total: set.length }
+  const tail = Number(q.get('tail'))
+  const messages = tail > 0 ? set.slice(-tail) : set
+  return { messages, total: set.length }
+}
+
+const SESSION_PARTS: Record<string, (s: FakeSession, q: URLSearchParams) => unknown> = {
   '': (s) => ({ session: recordOf(s) }),
-  history: (s) => { const messages = historyOf(s); return { messages, total: messages.length } },
+  history: historyAnswer,
   workflow: () => ({}),
   'permission-decisions': () => ({ decisions: [] }),
   supervision: () => ({}),
@@ -125,7 +148,7 @@ function answer(url: string): unknown {
   if (sess) {
     const s = net.sessions.get(decodeURIComponent(sess[1]!))
     const part = SESSION_PARTS[sess[2] ?? '']
-    if (s && part) return part(s)
+    if (s && part) return part(s, new URLSearchParams(url.split('?')[1] ?? ''))
   }
   const task = /^\/api\/tasks\/([^/]+)$/.exec(path)
   if (task) {

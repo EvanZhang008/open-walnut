@@ -50,6 +50,7 @@ import { recordFlight, trimStreamEvent } from '@/stream/flight-recorder';
 import { tracePhase } from '@/utils/main-thread-tracer';
 import { runWhenVisible } from '@/utils/page-visibility';
 import { idbSetHistory, idbDeleteHistory } from './history-idb';
+import { forgetWrittenRead } from './written-replies-kept';
 import { log } from '@/utils/log';
 import { registerPageVital } from '@/utils/page-vitals';
 import { retainedKB } from '@/utils/retained-size';
@@ -134,8 +135,9 @@ export function setHistoryCache(sid: string, data: CachedHistory): void {
 }
 
 /**
- * Drop ONE session's client-side caches — history (memory + IndexedDB) and the
- * streaming block state. Called after an in-place rewind: the transcript was
+ * Drop ONE session's client-side caches — history (memory + IndexedDB), the
+ * streaming block state, and the replies as written its last chat read
+ * (written-replies-kept.ts). Called after an in-place rewind: the transcript was
  * truncated under the same session id, so every cached copy is now stale and
  * would otherwise shadow the shorter history (or re-render absorbed streaming
  * blocks whose evidence was cut away) on the next mount.
@@ -143,6 +145,7 @@ export function setHistoryCache(sid: string, data: CachedHistory): void {
 export function clearSessionCaches(sid: string): void {
   historyCache.delete(sid);
   streamStates.delete(sid);
+  forgetWrittenRead(sid);
   void idbDeleteHistory(sid);
 }
 

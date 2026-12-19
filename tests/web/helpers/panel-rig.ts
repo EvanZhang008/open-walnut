@@ -43,6 +43,8 @@ export interface PanelRig {
   address(): string
   /** The home strip's columns, by session id. */
   setColumns(sessions: string[]): Promise<void>
+  /** The same, its commit alone: no time passes, so a test reads what that first draw shows (then `rest`). */
+  setColumnsNow(sessions: string[]): Promise<void>
   /** A toast, as any part of the app raises one (it stays up until `clearToasts`). */
   toast(title: string): Promise<void>
   /** Every toast on screen dismissed. */
@@ -308,6 +310,7 @@ export async function mountPanelRig(opts: { columns: string[]; at?: string }): P
     goBy: async (delta) => { await act(async () => { hooks.navigate!(delta) }); await rest() },
     address: () => hooks.address,
     setColumns: async (next) => { await act(async () => { hooks.setColumns!(next) }); await rest() },
+    setColumnsNow: async (next) => { await act(async () => { hooks.setColumns!(next) }) },
     openOnHome: async (next) => { await act(async () => { hooks.setColumns!(next); hooks.navigate!('/') }); await rest() },
     toast: async (title) => { await act(async () => { hooks.toast!(title) }); await rest() },
     clearToasts: async () => { await act(async () => { hooks.clearToasts!() }); await rest() },
