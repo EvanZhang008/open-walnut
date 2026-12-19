@@ -86,7 +86,11 @@ export const useCardNames = (): boolean => useExperimental('threads_conversation
  * drawnOnPoppedCard, drawnOnChatCard; only theirs is taken, never a list of the card's own making).
  * `desc`: the description the card draws (its time): a `latest` older than it is not the line
  * (thread-reply-card-model.ts freshLatest, the folded row's own rule). `hold`: the line is drawn, or
- * not, as it was when the hold began (heldTldrOf). Off: nothing.
+ * not, as it was when the hold began (heldTldrOf). A head with no line keeps the line's room, empty
+ * (`org-thread-tldr-slot`), so the line that comes later (the ask of a decision
+ * the node opens on a thread with no `latest`: a reply written without one clears it, threads-model.ts
+ * setReply) moves no box of the card (2026-12-19, thread-decision-card.spec.ts Z: box 0 went 23 px
+ * down). Off: nothing.
  */
 export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false, className = '' }: { t: OrgThread; title?: boolean; ask?: string; drawn: CardDrawn; desc?: { at?: string } | null; hold?: boolean; className?: string }) {
   const on = useCardNames();
@@ -104,7 +108,9 @@ export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false,
   return (
     <>
       {title && <span className={`org-thread-title org-thread-head-name ${className}`.trim()} data-testid="org-thread-title">{t.title}</span>}
-      {tldr && <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{tldr}</span>}
+      {tldr
+        ? <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{tldr}</span>
+        : <span className={`org-thread-tldr is-empty ${className}`.trim()} data-testid="org-thread-tldr-slot" aria-hidden="true">{'\u00a0'}</span>}
     </>
   );
 }
