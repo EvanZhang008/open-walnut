@@ -48,7 +48,14 @@ describe('guard: the outline lists only what the user marked', () => {
   });
 
   it('with nothing marked there is no outline at all', () => {
-    expect(read('components/sessions/SessionPinnedToc.tsx')).toMatch(/if \(entries\.length === 0 && moreCount === 0\) return null;/);
+    // One question with one answer, asked by the outline before it draws anything and by the
+    // timeline before it works out what to tell the outline's box (outlineDraws): something is
+    // pinned here, or on another question's page.
+    const toc = read('components/sessions/SessionPinnedToc.tsx');
+    expect(toc).toMatch(/export const outlineDraws = \(entries: readonly TocEntry\[\], moreCount: number\): boolean => entries\.length > 0 \|\| moreCount > 0;/);
+    expect(toc).toMatch(/if \(!outlineDraws\(entries, moreCount\)\) return null;/);
+    // It is the outline's only way out without a box.
+    expect(toc.match(/return null;/g)).toHaveLength(1);
   });
 
   it('no module derives outline rows from the messages', () => {
