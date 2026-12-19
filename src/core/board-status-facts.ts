@@ -1,7 +1,7 @@
 /**
  * What the user-status sync reads of the whole board that depends only on the board's rows: every
  * title, the matter index (ask-matter.ts), the asks shown now, each task's open workers, the team
- * stops, the project leads, the teammates index of the same-ask fold and who folds under whom. Worked out by
+ * stops, the project leads and the teammates index of the same-ask fold. Worked out by
  * user-status-sync.ts completeStatusFacts at the start of a pass.
  *
  * For the store's snapshot (task-manager.ts taskStoreSnapshot: the same frozen list for one
@@ -33,8 +33,6 @@ export interface BoardFacts {
   hasMain: boolean;
   /** The teammates index of the same-ask fold, per whether threads_reply_tag widens it (same-ask-tree.ts relativeAsksTeammates). */
   teammates: (withThreads: boolean) => (task: Task) => Task[];
-  /** Task id -> the tasks whose stored status folds under it (`user_status.sameAsk.id`), in board order: they read its status again when it changes. */
-  sameAskFollowers: ReadonlyMap<string, readonly string[]>;
 }
 
 const closed = (t: Task): boolean => t.phase === 'COMPLETE' || t.status === 'done';
@@ -65,18 +63,13 @@ export function buildBoardFacts(everything: readonly Task[], orgOn: boolean): Bo
       if (key) projectLeads.add(key);
     }
   }
-  const sameAskFollowers = new Map<string, string[]>();
-  for (const t of everything) {
-    const holder = t.user_status?.sameAsk?.id;
-    if (holder) (sameAskFollowers.get(holder) ?? sameAskFollowers.set(holder, []).get(holder)!).push(t.id);
-  }
   const teammatesOf = new Map<boolean, (task: Task) => Task[]>();
   return {
     titles,
     matter: matterIndex(everything),
     shownAsks: everything.filter((t) => !closed(t) && !t.plugin_only && !t.org_role
       && t.user_status?.state === 'needs' && !!t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice')),
-    openWorkers, workersAtWork, teamStopped, projectLeads, sameAskFollowers,
+    openWorkers, workersAtWork, teamStopped, projectLeads,
     hasMain: orgOn && everything.some((t) => t.org_role === 'main' && !closed(t)),
     teammates: (withThreads) => teammatesOf.get(withThreads) ?? teammatesOf.set(withThreads, relativeAsksTeammates(everything, withThreads)).get(withThreads)!,
   };

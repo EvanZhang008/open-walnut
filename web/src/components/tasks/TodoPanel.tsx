@@ -4,8 +4,9 @@ import { useState, useMemo, useEffect, useLayoutEffect, useRef, memo, startTrans
 import { MicField, MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { sameOrder, useSameSet } from '@/hooks/useSameSet';
+import { useSameSet } from '@/hooks/useSameSet';
 import { useDeferredQuery } from '@/hooks/useDeferredQuery';
+import { sameOrder } from './useStableOrder';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { useScrollAnchor } from '@/hooks/useScrollAnchor';
 import { useRowsStillUnderBar } from './useRowsStillUnderBar';
@@ -118,6 +119,7 @@ import {
   type Modifier,
 } from '@dnd-kit/core';
 import {
+  SortableContext,
   arrayMove,
   useSortable,
   verticalListSortingStrategy,
@@ -126,7 +128,6 @@ import {
   type AnimateLayoutChanges,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { SameOrderSortableContext } from '@/components/common/SameOrderSortableContext';
 import { dragBus } from '@/utils/drag-bus';
 import { observeRowFit } from '@/utils/row-fit';
 import { observeMetaLineFit } from '@/utils/meta-line-fit';
@@ -2016,7 +2017,7 @@ function TierNavigationGroup({ def, isAll, folded, collapsed, onToggle, visibleI
         </div>
       )}
       {!folded && (
-        <SameOrderSortableContext id={def.id} items={visibleIds} strategy={verticalListSortingStrategy}>
+        <SortableContext id={def.id} items={visibleIds} strategy={verticalListSortingStrategy}>
           {/* `todo-pinned-list` rides on TierDropZone, as it did for three of the
               four built-ins — Satellite's copy was the odd one out. */}
           <div ref={listRef} className="todo-pinned-list-scroll" {...dropProps}>
@@ -2028,7 +2029,7 @@ function TierNavigationGroup({ def, isAll, folded, collapsed, onToggle, visibleI
                 tier keeps it: it is that tier's only way in. */}
             <InlineAdd draftId={`tier:${def.id}`} label={`Add to ${def.label}…`} onAdd={onAdd} openSignal={addOpenSignal} onOpenSignalConsumed={onAddSignalConsumed} hideClosed={!isEmpty} />
           </div>
-        </SameOrderSortableContext>
+        </SortableContext>
       )}
     </div>
   );
@@ -2981,9 +2982,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
    *  that is already on screen, and would leave it hidden under them. */
   const revealBelowHeadings = useLeanCallback((el: Element) => {
     // A smooth scroll sends scroll events for its whole run (a held locate must not read them as the person's).
-    // Marked with the card: the box scrolled below is one around it, and the last branch's
-    // scrollIntoView moves only boxes around it.
-    markProgrammaticScroll(el, SMOOTH_SCROLL_MS);
+    // It names no box: the last branch's scrollIntoView moves every box around the card.
+    markProgrammaticScroll(null, SMOOTH_SCROLL_MS);
     const covered = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
     let scroller = el.parentElement;
     while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
@@ -8534,7 +8534,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
               </div>
               )}
               {!isFolded('recent') && (
-                <SameOrderSortableContext items={visibleRecentIds} strategy={verticalListSortingStrategy}>
+                <SortableContext items={visibleRecentIds} strategy={verticalListSortingStrategy}>
                   {/* Undragged: flex-grow fills the wrapper's leftover space (no dead gap
                       above TASKS), with a ~3-row min so it stays compact when there's
                       little room. Once dragged, an explicit maxHeight pins the height and
@@ -8586,7 +8586,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
                     title="Drag to resize Recent"
                   />
                   )}
-                </SameOrderSortableContext>
+                </SortableContext>
               )}
             </div>
           )}
@@ -8878,7 +8878,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
             onDragEnd={handleDragEnd}
             onDragCancel={handleMainDragCancel}
           >
-            <SameOrderSortableContext items={grouped.map((g) => `proj:${g.project}`)} strategy={verticalListSortingStrategy}>
+            <SortableContext items={grouped.map((g) => `proj:${g.project}`)} strategy={verticalListSortingStrategy}>
               {grouped.map(({ project, tasks: projTasks }) => (
                 <SortableGroupItem key={`proj:${project}`} id={`proj:${project}`}>
                   {({ dragHandleProps }: { dragHandleProps: Record<string, unknown> }) => (
@@ -8962,7 +8962,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
                               />
                         );
                         return (
-                        <SameOrderSortableContext items={batch.head.concat(batch.tail).map((t) => t.id)} strategy={verticalListSortingStrategy}>
+                        <SortableContext items={batch.head.concat(batch.tail).map((t) => t.id)} strategy={verticalListSortingStrategy}>
                           {batch.head.map(row)}
                           {batch.hidden > 0 && <ShowMoreRow batchKey={project} hidden={batch.hidden} onShowMore={showMoreRows} />}
                           {batch.tail.map(row)}
@@ -8990,14 +8990,14 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
                               if (newTask?.id) onFocusTask?.(newTask, { openDetail: false });
                             }}
                           />
-                        </SameOrderSortableContext>
+                        </SortableContext>
                         );
                       })()}
                     </div>
                   )}
                 </SortableGroupItem>
               ))}
-            </SameOrderSortableContext>
+            </SortableContext>
             {/* By project design: projects with only waiting tasks here. */}
             {projectFoldsOn && leftoverFoldProjects(foldRegions.get('list') ?? new Map(), new Set(grouped.map((g) => g.project)))
               .map((p) => projectFoldsFor('list', p, true))}

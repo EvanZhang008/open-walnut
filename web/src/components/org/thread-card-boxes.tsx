@@ -77,7 +77,7 @@ import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
-import { boxFootOf, drawsBoxField, openerFirst, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, drawsBoxField, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { boxFieldDrawn, cardDraftKey, carryCardDraft, moveBoxDraftToCard } from './thread-box-draft';
@@ -471,7 +471,7 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
           </DisclosureButton>
         </div>
       )}
-      {!formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{openerFirst(boxes.earlier).map((b) => row(b, true))}</ol>}
+      {!formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{boxes.earlier.map((b) => row(b, true))}</ol>}
     </div>
   </>);
 }

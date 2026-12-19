@@ -12,9 +12,8 @@
  */
 import { memo, useMemo, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { useSortable, verticalListSortingStrategy, type AnimateLayoutChanges, defaultAnimateLayoutChanges } from '@dnd-kit/sortable';
+import { SortableContext, useSortable, verticalListSortingStrategy, type AnimateLayoutChanges, defaultAnimateLayoutChanges } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { SameOrderSortableContext } from '@/components/common/SameOrderSortableContext';
 import { ICON_EYE_FILLED } from '@/components/common/Icons';
 import type { OrgThread } from '@/api/org-threads';
 import { watchReorder } from '../tasks/status-sections';
@@ -86,12 +85,12 @@ export function OrgThreadsWatching({ threads, card, onReorder, fold, news = fals
       </ThreadGroupHead>
       {open && (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-          <SameOrderSortableContext items={ids} strategy={verticalListSortingStrategy}>
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ul className="org-thread-list" data-testid="org-thread-list" data-show="watching">
               {/* A copy here draws no layers (no Move under menu): its own group's card has them. */}
               <ThreadLayersContext.Provider value={null}>{threads.map((t) => <SortableCard key={t.id} t={t} card={card} />)}</ThreadLayersContext.Provider>
             </ul>
-          </SameOrderSortableContext>
+          </SortableContext>
         </DndContext>
       )}
     </section>

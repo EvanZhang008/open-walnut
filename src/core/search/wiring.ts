@@ -24,7 +24,6 @@ import {
   docStampsOfKind,
   MISSING_VEC_SCAN_LIMIT,
   PASSAGE_MAX_CHARS,
-  type BackfillVectorsResult,
   type Doc,
   type DocChangeListener,
   type EmbedderConfig,
@@ -45,8 +44,6 @@ import { clearTaskSearchRequeue, requeueTaskSearch, setTaskSearchRequeue } from 
 import { listPersonWordsTasks } from '../sessions/user-asks.js';
 import { EventNames, type EventBus } from '../event-bus.js';
 import { memoryPressureShedding, onMemoryPressureChange } from '../memory-pressure.js';
-import { lastUserActivity } from '../self-update/idle-gate.js';
-import { personActiveWaitMs } from './backfill-pacing.js';
 import { registerSampleNote } from '../observability/memory-ledger.js';
 import { taskStoreSnapshot } from '../task-manager.js';
 import { listSessionsForTasks, sessionStoreView } from '../session-tracker.js';
@@ -526,8 +523,8 @@ export interface VectorPassPlanner {
    *  model swap): the next pass must be full, and no in-flight pass may re-arm
    *  the floor behind us. */
   requireFullPass(): void;
-  /** Test/telemetry view. `fullWhy`: why the pass in flight walks the whole table (null: it has a floor). */
-  state(): { floor: number | null; full: boolean; lastFullPassAt: number; fullWhy: FullPassReason | null };
+  /** Test/telemetry view. */
+  state(): { floor: number | null; full: boolean; lastFullPassAt: number };
   /** What the next process needs to skip the full walk: the floor the last
    *  drained pass earned, when the last full pass ran, and the lowest doc
    *  timestamp written since (which the floor may be above). Null while no floor
@@ -542,18 +539,6 @@ export interface VectorPassPlanner {
    *  beginning one: its start time is the pass's, so its verdict covers what it did. */
   resumePass(pass: VectorPassInFlight): void;
 }
-
-/**
- * Why a pass walks the whole table, for its batch lines:
- *  - `no-record`: this process started with no restart record to take (a first run, a stop that
- *    did not write one, a record dropped as unusable);
- *  - `required`: a rebuild or a model swap dropped vectors under unchanged timestamps;
- *  - `no-floor`: no pass has drained since the start or the record, so no floor is earned (the
- *    full pass before was aborted: an error, a stalled worker; or the record carried none);
- *  - `hourly`: VEC_FULL_PASS_INTERVAL_MS since the last full pass drained;
- *  - `resumed`: the full pass the previous process was walking, taken on from its cursor.
- */
-export type FullPassReason = 'no-record' | 'required' | 'no-floor' | 'hourly' | 'resumed';
 
 /** A full pass that a stop cut short: when it began, and where its walk was. */
 export interface VectorPassInFlight {
@@ -590,19 +575,14 @@ export function createVectorPassPlanner(
   let passStartedAt = 0;
   let full = true;
   let forceFull = true;
-  /** Why forceFull is set: the start (no record restored yet) or requireFullPass. */
-  let forcedBy: 'no-record' | 'required' = 'no-record';
-  let fullWhy: FullPassReason | null = null;
   let floor: number | null = null;
   /** The full pass being walked and where its walk is; null for a floor pass or none. */
   let inFlight: VectorPassInFlight | null = null;
   return {
     beginPass() {
       passStartedAt = now();
-      fullWhy = forceFull ? forcedBy
-        : floorBase === null ? 'no-floor'
-          : passStartedAt - lastFullPassAt >= fullPassIntervalMs ? 'hourly' : null;
-      full = fullWhy !== null;
+      full = forceFull || floorBase === null
+        || passStartedAt - lastFullPassAt >= fullPassIntervalMs;
       forceFull = false;
       carriedLow = lowerOf(carriedLow, pendingLow);
       pendingLow = null;
@@ -631,13 +611,12 @@ export function createVectorPassPlanner(
     },
     requireFullPass() {
       forceFull = true;
-      forcedBy = 'required';
       floorBase = null;
       pendingLow = null;
       carriedLow = null;
       inFlight = null;
     },
-    state() { return { floor, full, lastFullPassAt, fullWhy }; },
+    state() { return { floor, full, lastFullPassAt }; },
     snapshot() {
       if (forceFull) return null;
       const low = lowerOf(pendingLow, carriedLow);
@@ -659,7 +638,6 @@ export function createVectorPassPlanner(
       // stays the next pass's (pendingLow): this walk may be past those rows.
       passStartedAt = pass.startedAt;
       full = true;
-      fullWhy = 'resumed';
       forceFull = false;
       floor = null;
       inFlight = { startedAt: pass.startedAt, phase: pass.phase, cursor: pass.cursor ? { ...pass.cursor } : null };
@@ -681,42 +659,22 @@ export function createVectorPassPlanner(
  * the bottom of the table, its self-heal and its quarantine retries, was never
  * reached.
  *
- * The record is written by a stop, at its start and again after each write that
- * follows (saveVectorPassSnapshot), and consumed by the next start, so a crash
- * while the server runs leaves none and the next start walks everything, as
- * before; a crash during the stop leaves the record of the writes made until
- * then. An older build ignores the record;
+ * The record is written by a clean stop and consumed by the next start, so a
+ * crash (no stop, or a stop after the record was consumed) leaves none and the
+ * next start walks everything, as before. An older build ignores the record;
  * if one ran in between, its writes with old timestamps are missed until the
  * next hourly full pass (the stored fullAt keeps that clock).
  */
 const VEC_PASS_META_KEY = 'walnut.vec-pass.v1';
-/** This process saved its record (stop()); a later write writes it again (noteUpserted). */
+/** This process saved its record (stop()); a later write must drop it. */
 let vecPassSaved = false;
 
-/**
- * Leave the planner's floor for the next process (a clean stop). Written at the stop's start and
- * again after each write that follows it (noteUpserted), so a stop the server cuts off at its step
- * budget (server.ts gives the search index 2.5 s, while the queues' last syncs may still run) still
- * leaves a record that covers every write made before the exit. Until 2026-12-19 it was written
- * once, after those syncs, and an overrun left none.
- */
+/** Leave the planner's floor for the next process (a clean stop). */
 export function saveVectorPassSnapshot(index: SearchIndex, planner: VectorPassPlanner): void {
   const snap = planner.snapshot();
-  if (!snap) {
-    // No floor to trust any more (a rebuild in the stop): a record saved earlier must go.
-    if (vecPassSaved) index.writeHostMeta(VEC_PASS_META_KEY, null);
-    vecPassSaved = false;
-    return;
-  }
+  if (!snap) return;
   index.writeHostMeta(VEC_PASS_META_KEY, JSON.stringify(snap));
   vecPassSaved = true;
-}
-
-/** A record a stop already saved no longer holds (a rebuild began): it goes. */
-function forgetSavedVectorPass(index: SearchIndex): void {
-  if (!vecPassSaved) return;
-  vecPassSaved = false;
-  try { index.writeHostMeta(VEC_PASS_META_KEY, null); } catch { /* index closed */ }
 }
 
 /** Take (and remove) the record a clean stop left; null when there is none. */
@@ -767,14 +725,11 @@ function upsertDoc(index: SearchIndex, doc: Doc): void {
 /** upsertDoc's second half, for a caller that wrote `doc` in a transaction of several (the file sweep). */
 function noteUpserted(index: SearchIndex, doc: Doc): void {
   vectorPass.observeUpsert(doc.updatedAt);
-  // A write after the stop saved its floor (a queue's last sync, a sweep or watcher still running
-  // on the way out): write the record again, with this doc's timestamp in it.
+  // A write after the stop saved its floor (a sweep or watcher still running
+  // on the way out) is not in the record: drop it, so the next start walks all.
   if (vecPassSaved) {
-    try { saveVectorPassSnapshot(index, vectorPass); } catch {
-      // Not written: the record without this doc may not stay.
-      vecPassSaved = false;
-      try { index.writeHostMeta(VEC_PASS_META_KEY, null); } catch { /* index closed */ }
-    }
+    vecPassSaved = false;
+    try { index.writeHostMeta(VEC_PASS_META_KEY, null); } catch { /* index closed */ }
   }
 }
 
@@ -1040,8 +995,6 @@ export async function rebuildSearchIndex(): Promise<{ inserted: number }> {
   vectorPass.requireFullPass();
   try {
     const index = getSearchV2Index();
-    // A stop that already handed its floor on (a rebuild asked for during it): that floor goes.
-    forgetSavedVectorPass(index);
     const result = await index.rebuildAll(iterateAllDocs({ fileNamesOf: (sid) => ledgerNamesOf(index, sid) }));
     fullBuilds++;
     await requeuePersonWordsTasks();
@@ -1210,9 +1163,6 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   // Only the process that runs the backfill takes the record: a one-shot
   // process opening the index must not consume the next server's floor.
   const snap = takeVectorPassSnapshot(index);
-  // A stop of an earlier wiring in this process saved one: its writes are not this wiring's to
-  // record (a record written while it runs would outlive a crash).
-  vecPassSaved = false;
   // A gate that dropped the vectors (vectorsWiped) or emptied the index needs
   // the full walk; a floor from the old content means nothing then.
   const resumed = snap && !index.vectorsWiped && !startedEmpty ? snap : null;
@@ -1339,24 +1289,6 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     lastCpuSample = now;
     return total > 0 ? busy / total : 0;
   };
-  /** When the last backfill call that ran inference ended, the thread batches' included. */
-  let lastInferenceAt: number | null = null;
-  /** How long the next call still waits for the person at work (backfill-pacing.ts). Memory
-   *  pressure keeps its own minute: the call goes on, holds, and its pause is that minute. */
-  const personWaitMs = (): number => {
-    if (memoryPressureShedding()) return 0;
-    const now = Date.now();
-    // A clock that went back: the gap counts from now, never from a batch "in the future".
-    if (lastInferenceAt !== null && lastInferenceAt > now) lastInferenceAt = now;
-    return personActiveWaitMs(now, lastUserActivity(), lastInferenceAt);
-  };
-  /** The thread batches' pacing (thread-index.ts ThreadBackfillPace): the walk's own pause, and the
-   *  person's gap counts their inference as the walk's. */
-  const threadPace = (last: BackfillVectorsResult | null): number => {
-    if (last === null) return personWaitMs();
-    if (last.passages) lastInferenceAt = Date.now();
-    return vecBatchPauseMs();
-  };
   const vecBatchPauseMs = (): number => {
     // Memory pressure: the model is released (below) and the walk holds its
     // place; look again in a minute instead of spinning on a suspended worker.
@@ -1419,12 +1351,6 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     vecTimer = setTimeout(() => {
       void (async () => {
         try {
-          // The person is at work: no call within the gap after the last one that ran inference.
-          const forPerson = personWaitMs();
-          if (forPerson > 0) {
-            scheduleVectorBackfill(forPerson);
-            return;
-          }
           if (!vecPassOpen) {
             vecFloor = vectorPass.beginPass();
             vecScanned = 0;
@@ -1439,7 +1365,6 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             budgetMs: VEC_BATCH_BUDGET_MS,
           });
           const { embedded, drained, cursor, scanned } = result;
-          if (result.passages) lastInferenceAt = Date.now();
           const totalBefore = vecTotal;
           vecCursor = cursor;
           // Where a stop now would hand the walk on from (the light phase drained: the whole phase).
@@ -1448,14 +1373,9 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
           vecTotal += embedded;
           vecScanned += scanned ?? 0;
           const batchLine = backfillBatchLogFields(result, performance.now() - batchStartedAt, {
-            phase: vecPhase, passEmbedded: vecTotal, fullPass: vecFloor === null, fullWhy: vectorPass.state().fullWhy,
+            phase: vecPhase, passEmbedded: vecTotal, fullPass: vecFloor === null,
           });
-          if (batchLine) {
-            // What the upserts since the last line did to vectors (reused at the write, laid out,
-            // left to this backfill): the batch's own `spares` count only what it placed itself.
-            const upserts = index.takeUpsertVectorCounts();
-            log.memory.info('search-v2 vector backfill batch', Object.keys(upserts).length ? { ...batchLine, upserts } : batchLine);
-          }
+          if (batchLine) log.memory.info('search-v2 vector backfill batch', batchLine);
           // No doc was blamed (the index logged why); try again later.
           if (result.stalled) {
             abortPass();
@@ -1470,12 +1390,11 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
               return;
             }
             const full = vecFloor === null;
-            const fullWhy = vectorPass.state().fullWhy;
             vectorPass.passDrained();
             vecPassOpen = false;
             if (vecTotal > 0 || full) {
               log.memory.info('search-v2 vector backfill drained', {
-                embedded: vecTotal, docsScanned: vecScanned, fullPass: full, ...(full && fullWhy ? { fullWhy } : {}),
+                embedded: vecTotal, docsScanned: vecScanned, fullPass: full,
               });
             }
             vecTotal = 0;
@@ -1484,7 +1403,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             // Threads (an index of their own, borrowing this model) take the end of the pass, at
             // this walk's pacing, so the passage worker is released once for both.
             try {
-              const t = await threads.backfill(threadPace);
+              const t = await threads.backfill(vecBatchPauseMs);
               if (t.embedded) log.memory.info('search-v2 thread vector backfill', { ...t });
             } catch (err) {
               log.memory.warn('search-v2 thread vector backfill failed', { error: err instanceof Error ? err.message : String(err) });
@@ -1633,13 +1552,12 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
       clearTaskSearchRequeue(requeue);
       bus.unsubscribe('search-v2-task-sync');
       bus.unsubscribe('search-v2-session-sync');
-      // Hand the floor to the next process, so a deploy does not cost a full walk. Before the
-      // queues' last syncs, which can outlast the server's budget for this step: each of them
-      // writes the record again (noteUpserted).
+      await Promise.all([taskQueue.stop(), sessionQueue.stop(), threads.stop()]);
+      // Hand the floor to the next process, so a deploy does not cost a full
+      // walk. After the queues: their last syncs are in the record too.
       if (handle === index && handleEmbeds) {
         try { saveVectorPassSnapshot(index, vectorPass); } catch { /* index closed */ }
       }
-      await Promise.all([taskQueue.stop(), sessionQueue.stop(), threads.stop()]);
       // The server exits right after this: an embed run still in flight would
       // abort it (libc++abi, exit 134), so wait for the workers to finish and go.
       await handle?.stopEmbedder();

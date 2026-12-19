@@ -264,26 +264,6 @@ describe('stale-build upgrade', () => {
     h.teardown();
   });
 
-  it('a hidden tab whose storage does not keep the count of its reloads never reloads, and stops trying', async () => {
-    // A reload nobody can count would be made again by the next document, and the one after it.
-    const refusing = {
-      getItem: () => null,
-      setItem: () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); },
-    } as unknown as Storage;
-    const t = harness({ session: refusing });
-    t.state.hidden = true;
-    await t.reconnectAndSettle();
-    t.timers.fire(HIDDEN_GRACE_MS);
-    expect(t.reload).not.toHaveBeenCalled();
-    // It let go of the tab's visibility: hidden again, no new wait for a reload.
-    t.visibilityChanged();
-    expect(t.timers.countAt(HIDDEN_GRACE_MS)).toBe(0);
-    // The person is still told, since this tab cannot be moved quietly.
-    t.timers.fire(PROMPT_MS);
-    expect(getStaleBuild()).toEqual({ running: 'OLD', served: 'NEW' });
-    t.teardown();
-  });
-
   it('teardown drops every listener and timer', async () => {
     h.state.hidden = true;
     await h.reconnectAndSettle();

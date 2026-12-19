@@ -10,9 +10,8 @@ import {
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core';
-import { useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { SameOrderSortableContext } from '@/components/common/SameOrderSortableContext';
 import { ProjectSourceBadge } from './ProjectSourceBadge';
 import { ProjectKebabMenu, type ProjectMenuExtra } from './ProjectHeaderMenus';
 import { ProjectSourcePicker } from './ProjectSourcePicker';
@@ -257,7 +256,7 @@ export function TasksPageRail({
           <span className="tp-ri-count">{allOpenCount}</span>
         </button>
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <SameOrderSortableContext
+          <SortableContext
             items={projects.map((p) => `railproj:${p.name}`)}
             strategy={verticalListSortingStrategy}
           >
@@ -272,7 +271,7 @@ export function TasksPageRail({
                 {...(projectMenuExtras ? { menuExtras: projectMenuExtras(p.name) } : {})}
               />
             ))}
-          </SameOrderSortableContext>
+          </SortableContext>
         </DndContext>
         {showInbox && (
           <button type="button" className="tp-rail-item wn-nav-item" aria-current={current('')} onClick={() => onSelect('')}>

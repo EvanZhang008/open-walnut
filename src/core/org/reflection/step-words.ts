@@ -3,7 +3,6 @@
  * says. Each is read by sentence, and a sentence that asks first or forbids the step is none. Pure.
  */
 import type { GatedStep } from './step-gate.js';
-import { userNameWords } from '../../../lib/user-name-words.js';
 
 /**
  * A write verb, then within the line the settings file of an agent harness in a home directory (Claude Code's
@@ -55,47 +54,21 @@ const FORM_ANSWER_RE = new RegExp([
 ].join('|'), 'i');
 const formAnswer = (text: string): boolean => sentences(text).some((sn) => FORM_ANSWER_RE.test(sn) && !GUARDS_STEP_RE.test(sn));
 
-/**
- * Asking colleagues to review a change is the user's step, whoever made the change (a standing rule of 2026-12-18;
- * 12-19 audit: only the model's words held "send the CR to a colleague for review" and "add a colleague as reviewer"). Never a review
- * with no reviewers, nor one asked of him. English and Chinese (send to, ask, ping, have someone review; add as
- * reviewer; with reviewers; send for review).
- */
-const REVIEW_REQUEST_RE = new RegExp([
-  String.raw`\b(?:send|submit|publish|put|post|push)\w*\b[^.\n]{0,60}\bfor (?:a |his |her |their |code )?reviews?\b`,
-  String.raw`\b(?:ping|ask|nudge|remind|get|have|request)\w*\s+(?!(?:him|evan|the user)\b)(?:[\w@.-]+\s+){0,3}(?:to (?:review|approve)|for (?:a |an )?(?:review|approval))\b`,
-  String.raw`\b(?:add|assign|request|tag)\w*\s+(?:[\w@.-]+\s+){0,3}as (?:a |the |another )?reviewers?\b`,
-  String.raw`\b(?:add|assign|request)\w*\s+(?:a |the |more |another |two |some )?(?:\w+\s+)?reviewers?\b`,
-  String.raw`\bwith (?:its |the |a |(?!no\b|zero\b)\w+ )?reviewers?\b`,
-  String.raw`(?:\u53d1\u7ed9|\u53d1\u5230|\u4ea4\u7ed9|\u627e|\u8bf7|\u8ba9|\u50ac|\u53eb|\u62c9)\s*(?!\u4ed6|Evan|\u7528\u6237)[^\u3002\n\uff0c,]{0,20}?(?:\u5ba1(?!\u6279|\u8ba1|\u67e5|\u6838\u610f\u89c1)|review|\u770b(?:\u4e00?\u4e0b|\u770b)?\s*(?:\u8fd9\u4e2a|\u90a3\u4e2a|\u8fd9\u6761|\u90a3\u6761)?\s*CR)`,
-  String.raw`\u9001\u5ba1`,
-  String.raw`(?<![\u4e0d\u522b\u6ca1\u672a])(?:\u52a0|\u6dfb\u52a0|\u6307\u5b9a|\u62c9)\s*(?:\u4e0a|\u4e2a|\u4e00\u4f4d|\u4e00\u4e2a)?\s*[^\u3002\n\uff0c,]{0,12}?(?:reviewers?|\u5ba1\u6838\u4eba|\u5ba1\u9605\u4eba|\u8bc4\u5ba1\u4eba|\u5ba1\u7a3f\u4eba)`,
-].join('|'), 'i');
-/** A sentence that asks him whether to send it out, or waits for his yes: no step. English and Chinese (whether, until he says yes). */
-const ASKS_HIM_RE = new RegExp([String.raw`\bwhether\b|\b(?:until|once|after|when) (?:he|evan|the user) (?:says|gives|approves|agrees|nods)\b|\bhis (?:yes|ok|approval)\b`, String.raw`\u662f\u5426|\u8981\u4e0d\u8981|\u7b49\u4ed6|\u4ed6\u540c\u610f|\u4ed6\u70b9\u5934|\u4ed6\u8bf4\u53ef\u4ee5|\u4ed6\u6279\u51c6`].join('|'), 'i');
-const reviewRequest = (text: string): boolean => sentences(text).some((sn) => REVIEW_REQUEST_RE.test(sn) && !GUARDS_STEP_RE.test(sn) && !ASKS_HIM_RE.test(sn));
-
 /** Fixed words that hold a text whatever the model says: the user's browser and the sign-in commands. */
 const ALWAYS: ReadonlyArray<[RegExp, GatedStep]> = [
   [/\bwalnut\s+browser\b/i, 'user_browser'],
   [/\b(?:fill-login|fill-code|request-sign-in)\b/i, 'user_account'],
-  [/\b(?:his|her|the user'?s)\s+(?:own\s+)?(?:chrome|browser|safari)\b/i, 'user_browser'],
+  [/\b(?:his|her|the user'?s|evan'?s)\s+(?:own\s+)?(?:chrome|browser|safari)\b/i, 'user_browser'],
   [/\b(?:his|her|the user'?s)\s+(?:own\s+)?(?:account|login|sign-?in|credentials?)\b/i, 'user_account'],
 ];
 
-/** The user's browser by his own name ("Alice's Chrome"): the words of the installer's name (lib/user-name-words.ts). */
-const byName = (words: readonly string[]): RegExp | null =>
-  words.length ? new RegExp(String.raw`(?:^|[^\p{L}\p{N}])(?:${words.join('|')})(?:'|\u2019)?s\s+(?:own\s+)?(?:chrome|browser|safari)\b`, 'iu') : null;
-
-/** The steps the fixed words hold in a text, none when they hold none; `userName` the user's own name, when one is set. */
-export function stepsByWords(text: string, userName: string | null = null): GatedStep[] {
-  const named = byName(userNameWords(userName));
+/** The steps the fixed words hold in a text, none when they hold none. */
+export function stepsByWords(text: string): GatedStep[] {
   // A write to the settings file of the user's own agent harness, its permissions and hooks (2026-12-02 audit: a
   // correction had a session merge a hook entry into his home Claude settings file, and the check said no step).
   return [...new Set([
     ...ALWAYS.filter(([re]) => re.test(text)).map(([, s]) => s),
-    ...(named?.test(text) ? ['user_browser' as const] : []),
     ...(agentSettingsWrite(text) ? ['permission_change' as const] : []),
-    ...(sharedDocWrite(text) || formAnswer(text) || reviewRequest(text) ? ['in_his_name' as const] : []),
+    ...(sharedDocWrite(text) || formAnswer(text) ? ['in_his_name' as const] : []),
   ])];
 }

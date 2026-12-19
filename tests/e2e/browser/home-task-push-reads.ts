@@ -19,13 +19,10 @@
  * page's other frame callbacks, scroll events, observers), are logged with the judged ones, and judged
  * by their own guards. One
  * project is open in the home list, and a tier's list is drawn above the projects (a pinned task of the
- * spec's own). Pushes of six kinds, each the server's own push of a write made
- * through its API to a task of its own (its frames about its other tasks are dropped): first, with
- * the list off its top and the tier's row held at the top of its view, a row of that project renamed
- * (no sortable list's order changes, so no row's inline style is written and the keeper owes no
- * read); then a row of that project renamed (it draws anew), the same task with nothing its row
- * draws changed, and a task of a folded project, drawn nowhere on Home, changed, all with the list
- * at its top; then with the list
+ * spec's own). Pushes of five kinds, each the server's own push of a write made
+ * through its API to a task of its own (its frames about its other tasks are dropped): a row of that
+ * project renamed (it draws anew), the same task with nothing its row draws changed, and a task of a
+ * folded project, drawn nowhere on Home, changed, all with the list at its top; then with the list
  * scrolled so that a row of that project is held at the top of the view (useScrollAnchor.ts), the
  * row after it renamed (the held row stays exactly where it was), then the row before it, above the
  * view, renamed to a title several lines longer or back to one line each push: there the keeper
@@ -33,10 +30,8 @@
  * view, the list's scroll moving by the renamed row's change of height where the engine lays that row
  * out (Chromium; WebKit skips its layout off screen and nothing moves).
  *
- * Each place of the list is the spec's own, not one it takes for granted: it writes the list's scroll
- * off its top for the first kind and to its top for the next three (a write with no mark of the
- * page's, which the keeper takes as it takes the person's own scroll) and reads that back before the
- * pushes.
+ * Each place of the list is the spec's own, not one it takes for granted: it puts the list at its top
+ * for the first three kinds, as a person scrolls it, and reads that back before the pushes.
  *
  * PUSH_READERS is what still forces a layout per push, by kind, named as the switch's count names a
  * reader (the read and the element): a reader not on it fails, and so does a push with more than a
@@ -47,7 +42,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { idle, openHeavyHome } from './home-to-org-commit-reads'
 import { paintPhaseOf, timedOutSays, type Counted } from './forced-layout-count'
 
-type Kind = 'row drawn anew, the list off its top' | 'row drawn anew' | 'row unchanged' | 'task drawn nowhere' | 'row below the one held' | 'row above the one held'
+type Kind = 'row drawn anew' | 'row unchanged' | 'task drawn nowhere' | 'row below the one held' | 'row above the one held'
 type Reader = { at: string; most: number; exact?: boolean }
 /**
  * Per push, by kind (2026-12-14, the production build, 30 pushes of each kind in each engine): none,
@@ -72,18 +67,8 @@ type Reader = { at: string; most: number; exact?: boolean }
  * (2026-12-19, CI, where another spec's pinned task had drawn that list; a server of its own drew
  * none). A scroll the page makes now names its box (web/src/utils/programmatic-scroll.ts), and only
  * the keepers of that box and of the boxes around it keep for it.
- * A sortable list handed dnd-kit a new array of its ids when the tasks changed (a tier's) or on every
- * draw (the main list's), the ids and their order the same. dnd-kit takes a new array for changed
- * items and gave each row the inline style `transition: transform 0ms linear`; with the list off its
- * top and a tier's card held, that style written on the card had the keeper look at the rows it holds
- * by in the commit, 'getClientRects div.todo-panel-item' (2026-12-19, the first kind below: 7 rows'
- * styles written and that one read in its first push). Each list now keeps its array while its order
- * is the same (web/src/components/common/SameOrderSortableContext.tsx): a push that changes no order
- * writes no such style on anything in the list, a project's group or a tier's line as well as a row,
- * and leaves none standing; that kind's list is empty.
  */
 const PUSH_READERS: Record<Kind, Record<string, Reader>> = {
-  'row drawn anew, the list off its top': {},
   'row drawn anew': {},
   'row unchanged': {},
   'task drawn nowhere': {},
@@ -189,79 +174,8 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
     // for every push below.
     const tierLists = page.locator(`${LIST} .todo-pinned-subgroup > .todo-pinned-list-scroll`)
     await expect(tierLists.locator(`[data-task-id="${pinned}"]`), 'the pinned task\'s row in a tier\'s list of the home list').toBeVisible({ timeout: 30_000 })
-    const pinnedRow = tierLists.locator(`[data-task-id="${pinned}"]`)
-    // A row's place in the home list's view (its top less the list's) and the list's scroll.
-    const placeOf = (row: Locator) => row.evaluate((el, sel) => {
-      const box = el.closest(sel) as HTMLElement
-      return { top: Math.round((el.getBoundingClientRect().top - box.getBoundingClientRect().top) * 10) / 10, scrollTop: box.scrollTop }
-    }, LIST)
-    // First, the list off its top with the tier's row at the top of its view, cut by a few pixels:
-    // the first row reaching below that edge, which the list's keeper holds (pickAnchor). Its scroll
-    // is written there once every press is done, and read back.
-    await pinnedRow.evaluate((el, sel) => { const box = el.closest(sel) as HTMLElement; box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top + 4 }, LIST)
-    await idle(page)
-    const off = await placeOf(pinnedRow)
-    expect(off.scrollTop, 'the home list off its top').toBeGreaterThan(0)
-    expect(off.top, 'the tier\'s row cut by the top of the view').toBeLessThan(0)
-    expect(off.top, 'by a few pixels').toBeGreaterThan(-8)
-    const over: string[] = []
-    const seen = { framesAt }
-    // What a sortable hook writes on its element, a transition and a transform in its inline style,
-    // on whatever stands in the list: a row or a card, a project's group, a tier's line, its project
-    // label or a folder's chip. Each such write during a push, as `from > to`, and after the push
-    // every element that carries an inline transition of its transform. A push that changes no order
-    // of a sortable list writes none and leaves none standing
-    // (components/common/SameOrderSortableContext.tsx). Standing is looked for as well as written: a
-    // list handed a new array on every draw (the projects and their rows were) had the style on its
-    // elements from their second draw on, which no later push wrote.
-    const watchStyles = () => page.evaluate((sel) => {
-      const w = window as unknown as { __listStyles: string[]; __listStylesStop?: () => string[] }
-      const box = document.querySelector(sel) as HTMLElement
-      w.__listStylesStop?.()
-      w.__listStyles = []
-      const name = (el: Element) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}${el.closest('.todo-pinned-subgroup') ? ' of a tier' : ''}`
-      const moves = (style: string) => { const probe = document.createElement('div'); probe.setAttribute('style', style); return `${probe.style.transition}|${probe.style.transform}` }
-      // The records of one delivery: each element's style before the first of them against its style now.
-      const note = (rs: MutationRecord[]) => {
-        const before = new Map<Element, string>()
-        for (const r of rs) if (!before.has(r.target as Element)) before.set(r.target as Element, r.oldValue ?? '')
-        for (const [el, was] of before) {
-          const now = el.getAttribute('style') ?? ''
-          if (moves(was) !== moves(now)) w.__listStyles.push(`${name(el)}: "${was}" > "${now}"`)
-        }
-      }
-      const o = new MutationObserver(note)
-      o.observe(box, { subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true })
-      w.__listStylesStop = () => {
-        note(o.takeRecords())
-        o.disconnect()
-        delete w.__listStylesStop
-        return [...box.querySelectorAll<HTMLElement>('[style]')].filter((el) => /\btransform\b/.test(el.style.transition)).map((el) => `${name(el)}: "${el.getAttribute('style') ?? ''}"`)
-      }
-    }, LIST)
-    const stylesAfter = () => page.evaluate(() => {
-      const w = window as unknown as { __listStyles: string[]; __listStylesStop?: () => string[] }
-      const standing = w.__listStylesStop?.() ?? ['the watch was not on']
-      return { written: w.__listStyles, standing }
-    })
-    // A row of the open project, after the row held, drawn anew: nothing at or above the row held
-    // changes, the keeper owes no read, and the row held stays where it was.
-    await countPushes(page, browserName, pushes, seen, {
-      'row drawn anew, the list off its top': {
-        id: shown, write: (n) => ({ title: `Push reads row ${tag} (renamed off its top ${n})` }), row: rowOf(shown),
-        prior: watchStyles,
-        still: async () => {
-          expect(await placeOf(pinnedRow), 'the row held where it was').toEqual(off)
-          const { written, standing } = await stylesAfter()
-          console.log(`PUSH-READS ${browserName} sortable styles in this push: ${written.length} written${written.length ? ` (${written.join(' | ')})` : ''}, ${standing.length} standing after it${standing.length ? ` (${standing.join(' | ')})` : ''}`)
-          // Said with the push's reads at the end, not here: the log then has both.
-          for (const w of written) over.push(`row drawn anew, the list off its top: an inline style written by a push that changed no order of a sortable list (${w})`)
-          for (const st of standing) over.push(`row drawn anew, the list off its top: an inline transition standing on an element of the list at rest (${st})`)
-        },
-      },
-    }, over)
-    // The list at its top for the three kinds counted there: its scroll written to 0 once every
-    // press is done, and read back two frames later. Not taken for granted: nothing is held at
+    // The list at its top for the three kinds counted there: put there, as a person scrolls it, once
+    // every press is done, and read back two frames later. Not taken for granted: nothing is held at
     // the very top, and off it the keeper holds a row, which those kinds do not count.
     const listAt = () => project.evaluate((el, sel) => {
       const box = el.closest(sel) as HTMLElement
@@ -278,6 +192,8 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
     const atTop = await listAt()
     console.log(`PUSH-READS ${browserName} census: Home ${homeNodes} nodes, ${await tierLists.count()} tier lists, the home list scrolled ${atTop.scrollTop} px of ${atTop.range} (${was.scrollTop} px before it was put at its top)`)
     expect(atTop.scrollTop, `the home list at its top (the open project's heading at ${atTop.heading[0]} to ${atTop.heading[1]} px of a view of ${atTop.view}, the list scrolled ${atTop.scrollTop} px of ${atTop.range}, ${was.scrollTop} px before it was put there, Home ${homeNodes} nodes)`).toBe(0)
+    const over: string[] = []
+    const seen = { framesAt }
     await countPushes(page, browserName, pushes, seen, {
       'row drawn anew': { id: shown, write: (n) => ({ title: `Push reads row ${tag} (renamed ${n})` }), row: rowOf(shown) },
       'row unchanged': { id: shown, write: (n) => ({ description: `Not drawn in its row, ${n}` }) },

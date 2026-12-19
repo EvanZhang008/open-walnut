@@ -77,9 +77,6 @@ export interface UpsertResult {
   touched?: boolean;
   /** Vectors a content change kept because their passage text did not change. */
   reusedVectors?: number;
-  /** Passages the new text lays out, when this upsert split it (a changed doc that had vectors
-   *  and is under REUSE_MAX_TEXT_CHARS). */
-  passages?: number;
 }
 
 export interface WriterOptions {
@@ -386,7 +383,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
       spares.drop(docId, [...(plan?.placed ?? [])].filter((key) => reuse.sparedAt.has(key)));
       spares.add(docId, joined);
     }
-    return plan ? { docId, changed: true, reusedVectors: plan.kept, passages: plan.passages } : { docId, changed: true };
+    return plan ? { docId, changed: true, reusedVectors: plan.kept } : { docId, changed: true };
   });
 
   const removeTx = db.transaction((kind: string, ref: string): boolean => {

@@ -24,8 +24,6 @@ let askMe = true
 let realUse = false
 /** Words for other people (lib/outward-language.ts), read with them: a prompt line and the outward hook. */
 let outward: OutwardSetting | null = null
-/** The user's own name (config.user.name), read with them: the hooks and matchers that know him by name. */
-let userName: string | null = null
 let checkedAt = 0
 /** A read of the config succeeded at least once (block-sources.ts: before that the language is unknown, not gone). */
 let readOnce = false
@@ -49,7 +47,6 @@ export function refreshReplyLanguage(): Promise<string | null> {
       const { isFallbackConfig } = await import('../config-manager.js')
       if (!isFallbackConfig(config)) readOnce = true
       outward = outwardSettingOf(config.session?.outward_language)
-      userName = typeof config.user?.name === 'string' && config.user.name.trim() ? config.user.name.trim() : null
       // A replica whose leader sends the user_languages row reads both settings whole (config-manager.ts replicaConfig).
       languagesRow = !!config.user_languages && typeof config.user_languages === 'object'
     } catch { /* keep the last copy */ }
@@ -147,12 +144,6 @@ export function realUseLine(on: boolean): string {
 }
 
 /** The last outward setting read, for the sync prompt and hook builders (null until one is read). */
-/** The user's own name as last read (config.user.name), or null when none is set. */
-export function currentUserName(): string | null {
-  if (Date.now() - checkedAt > SYNC_STALE_MS) void refreshReplyLanguage()
-  return userName
-}
-
 export function currentOutwardLanguage(): OutwardSetting | null {
   if (Date.now() - checkedAt > SYNC_STALE_MS) void refreshReplyLanguage()
   return outward
@@ -177,7 +168,6 @@ export function outwardLanguageLine(s: OutwardSetting | null): string {
 export function _resetReplyLanguageForTesting(value: string | null = null, outwardSetting: OutwardSetting | null = null): void {
   cached = value
   outward = outwardSetting
-  userName = null
   askMe = true
   realUse = false
   checkedAt = value === null ? 0 : Date.now()

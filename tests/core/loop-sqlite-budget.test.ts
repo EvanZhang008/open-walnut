@@ -174,15 +174,6 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     await drive('writeStore', () => tm.appendConversationLog(open[0]!.id, '### 2026-12-12 10:00\n**User:** hi\n**AI:** done'))
     await drive('writeStore', () => tm.togglePin(open[1]!.id))
     await drive('writeStore', () => tm.appendConversationLog(open[1]!.id, '### 2026-12-12 10:01\n**User:** and\n**AI:** done'))
-    // A status pass's write of one full chunk (user-status-sync.ts STATUS_WRITE_CHUNK, updateTasksRaw): one
-    // transaction of that many rows, which must stay under the budget on this board.
-    const { STATUS_WRITE_CHUNK } = await import('../../src/core/user-status-sync.js')
-    const chunk = all.filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done').slice(2, 2 + STATUS_WRITE_CHUNK)
-    expect(chunk).toHaveLength(STATUS_WRITE_CHUNK)
-    await drive('updateTasksRaw', () => tm.updateTasksRaw(
-      chunk.map((t) => ({ id: t.id, patch: { user_status: { state: 'waiting', kind: 'outside', waitingOn: 'A reply from the vendor' } } })),
-      { emitEvent: true, source: 'user-status' },
-    ))
   }, 300_000)
 
   it('the applied-ops ledger: a write after a start, with an hour of rows past the cutoff, and their prune', async () => {

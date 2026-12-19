@@ -76,12 +76,6 @@ describe('the fixed words', () => {
     expect(gatedByWords('Rewrite the card: the recommendation first, then the two buttons.')).toBeNull()
     expect(gatedByWords(COMMENT_ZH)).toBeNull()
   })
-  it('hold his browser by his own name, the one his config sets, and no other name', () => {
-    expect(gatedByWords('Open the page in Alice\'s Chrome.', 'Alice Smith')?.steps).toEqual(['user_browser'])
-    expect(gatedByWords('Open the page in Smith\u2019s own browser.', 'Alice Smith')?.steps).toEqual(['user_browser'])
-    expect(gatedByWords('Open the page in Bob\'s Chrome.', 'Alice Smith')).toBeNull()
-    expect(gatedByWords('Open the page in Alice\'s Chrome.', null)).toBeNull()
-  })
 })
 
 describe('the model layer', () => {

@@ -9069,8 +9069,7 @@ body.walnut-dragging {
   padding: 4px 6px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  /* No transition: a card's hover and its open fill show in their first frame, as a row's press
-     does (.todo-panel-item). tests/web/sortable-rest-transitions.test.ts */
+  transition: background 0.12s;
   min-height: 28px;
 }
 
@@ -9439,7 +9438,7 @@ body.walnut-dragging {
   padding: 4px 6px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  /* No transition, as .todo-pinned-card. */
+  transition: background 0.12s;
   min-height: 28px;
 }
 
@@ -9617,13 +9616,7 @@ body.walnut-dragging {
   padding: 4px 6px 4px 22px;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
-  /* No transition on anything a sortable list drags (this row, a tier's or a section's card):
-     what it shows of its own, a press, a hover, a located row's mark, shows in its first frame.
-     It always did while dnd-kit's inline `transition: transform 0ms linear` stood on these at
-     rest and overrode the sheet; that one is gone since 2026-12-19
-     (components/common/SameOrderSortableContext.tsx), and a transition written here would now
-     run. tests/web/sortable-rest-transitions.test.ts,
-     tests/e2e/browser/list-feedback-instant.spec.ts */
+  transition: background 0.15s;
   touch-action: none;
   /* Offscreen rows skip layout+paint entirely — with thousands of mounted rows
      this is the difference between "blank page while scrolling" and smooth

@@ -84,7 +84,6 @@ const SESSION_KEYS: Record<string, string> = {
   'open_walnut_scroll_debug_t0': 'debug timer',
   'open-walnut-skip-prefs-merge': 'one-boot skip flag',
   'walnut.bootReloads': "the reloads of this tab's start that lost a file (boot-guard-inline.ts)",
-  'walnut.bootAskedAll': "when this tab's start asked for every code file again, once for one failure (boot-guard-inline.ts)",
 };
 
 /** Files that draw Home or Org. */

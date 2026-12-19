@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { parsePmsetBatt, type BatteryReading } from '../../src/core/battery.js'
 import {
-  AC_CLOSE_MS, FIRST_CHECK_MS, ON_AC_EVERY_MS, ON_BATTERY_EVERY_MS, PUSH_TRIES, REPEATS_MAX, REPEAT_EVERY_MS, REPEAT_TRIES_MAX,
+  AC_CLOSE_MS, FIRST_CHECK_MS, ON_AC_EVERY_MS, ON_BATTERY_EVERY_MS, PUSH_TRIES,
   batteryAlertOff, batteryLevelOf, createBatteryAlert, type BatteryAlertDeps, type BatteryPushOutcome,
 } from '../../src/core/battery-alert.js'
 import { MAC_BATTERY_LOW, batteryPushWords } from '../../src/core/human-inbox/walnut-letters/mac-battery-low.js'
@@ -71,7 +71,7 @@ describe('createBatteryAlert', () => {
   let enabled: boolean
   let reads: number
   let letters: Array<{ subject: string; markdown: string; opKey: string }>
-  let pushes: Array<{ title: string; level: string; letterId?: string; seq?: number; at?: number }>
+  let pushes: Array<{ title: string; level: string; letterId?: string }>
   let archived: string[]
   let pushOutcome: () => BatteryPushOutcome
   let sendFails: boolean
@@ -101,7 +101,7 @@ describe('createBatteryAlert', () => {
       if (same < 0) letters.push(l)
       return `lt-${l.opKey}`
     },
-    push: async (n) => { const out = pushOutcome(); if (out.sent > 0) pushes.push({ title: n.title, level: n.level, at: clock, ...(n.letterId ? { letterId: n.letterId } : {}), ...(n.seq ? { seq: n.seq } : {}) }); return out },
+    push: async (n) => { const out = pushOutcome(); if (out.sent > 0) pushes.push({ title: n.title, level: n.level, ...(n.letterId ? { letterId: n.letterId } : {}) }); return out },
     archive: async ({ opKey }) => { archived.push(opKey) },
     language: async () => 'en',
     statePath: path.join(dir, 'battery-alert.json'),
@@ -124,10 +124,7 @@ describe('createBatteryAlert', () => {
     }
     expect(letters).toHaveLength(1)
     expect(letters[0]!.subject).toMatch(/^Your Mac's battery is at \d+%: plug it in$/)
-    // Both levels, then near empty the notification again every 3 minutes until the sleep at 1%.
-    expect(pushes.slice(0, 2).map((p) => p.level)).toEqual(['low', 'critical'])
-    expect(pushes.slice(2).every((p) => p.seq && /still not plugged in/.test(p.title))).toBe(true)
-    expect(pushes.length).toBeGreaterThanOrEqual(4)
+    expect(pushes.map((p) => p.level)).toEqual(['low', 'critical'])
     expect(pushes.every((p) => p.letterId === `lt-${letters[0]!.opKey}`)).toBe(true)
     // The estimate (two readings at 30 min or less) rings before the 15% mark: about 30 minutes ahead.
     const lowPct = Number(pushes[0]!.title.match(/(\d+)%/)![1])
@@ -144,84 +141,6 @@ describe('createBatteryAlert', () => {
     expect(archived).toEqual([letters[0]!.opKey])
     expect(await alert.episode()).toBeNull()
     expect(fs.existsSync(path.join(dir, 'battery-alert.json'))).toBe(false)
-  })
-
-  it('replays 2026-12-19: told at 22% and 9%, still on battery at 2%: near empty it rings every 3 minutes until plugged in', async () => {
-    const alert = make()
-    const start = Date.UTC(2026, 11, 19, 2, 30)
-    // What the Mac read that night (its log): 26 minutes left at 22%, 9 minutes at 9%, plugged in at 2%.
-    const night: Array<[number, number, number | null]> = [
-      [0, 23, 28], [2, 22, 26], [6, 19, 22], [10, 15, 17], [14, 11, 12], [15, 10, 10], [16, 9, 9], [18, 6, 5],
-      [19, 6, 5], [20, 5, 4], [21, 5, 4], [22, 4, 3], [23, 4, 3], [24, 3, 2], [25, 3, 2], [26, 2, 1], [27, 2, 1],
-    ]
-    for (const [minute, pct, est] of night) {
-      clock = start + minute * 60_000
-      reading = bat(pct, est)
-      await alert.check()
-    }
-    const told = pushes.map((p) => [Math.round((p.at! - start) / 60_000), p.level, p.seq ?? 0])
-    expect(told[0]).toEqual([2, 'low', 0])
-    expect(told[1]).toEqual([16, 'critical', 0])
-    // Then every 3 minutes: at minutes 19, 22 and 25, each its own banner.
-    expect(told.slice(2)).toEqual([[19, 'critical', 1], [22, 'critical', 2], [25, 'critical', 3]])
-    // Plugged in at 2%: no more.
-    reading = ac(2); clock = start + 28 * 60_000; await alert.check()
-    clock += REPEAT_EVERY_MS; await alert.check()
-    expect(pushes).toHaveLength(5)
-  })
-
-  it('the near-empty repeats stop at REPEATS_MAX, and a restart neither resets nor repeats them early', async () => {
-    let alert = make()
-    reading = bat(5); await alert.check()
-    for (let i = 0; i < 60; i++) {
-      clock += 60_000
-      if (i === 10) { alert.stop(); alert = make() }
-      reading = bat(5, 9); await alert.check()
-    }
-    const repeats = pushes.filter((p) => p.seq)
-    expect(repeats.map((p) => p.seq)).toEqual(Array.from({ length: REPEATS_MAX }, (_, i) => i + 1))
-    for (let i = 1; i < repeats.length; i++) expect(repeats[i]!.at! - repeats[i - 1]!.at!).toBeGreaterThanOrEqual(REPEAT_EVERY_MS)
-  })
-
-  it('a repeat that failed (a server that may not send, APNs down) is tried at the next check without counting, REPEAT_TRIES_MAX tries in all', async () => {
-    const alert = make()
-    reading = bat(5); await alert.check()
-    expect(pushes).toHaveLength(1)
-    // The next tries fail: the doors are closed for a while.
-    let tries = 0
-    pushOutcome = () => { tries++; return tries <= 2 ? { sent: 0, failed: 'held: this server is not the leader now' } : { sent: 1 } }
-    for (let m = 1; m <= 6; m++) { clock += 60_000; reading = bat(5, 8); await alert.check() }
-    // Minute 3 failed, minute 4 failed, minute 5 went (the first repeat, not lost), minute 6 waits 3 minutes.
-    expect(tries).toBe(3)
-    expect(pushes.map((p) => p.seq ?? 0)).toEqual([0, 1])
-    // A server that may never send: the tries stop at REPEAT_TRIES_MAX.
-    pushOutcome = () => { tries++; return { sent: 0, failed: 'APNs 503' } }
-    tries = 0
-    for (let m = 0; m < 200; m++) { clock += 60_000; await alert.check() }
-    expect(tries).toBe(REPEAT_TRIES_MAX - 3)
-  })
-
-  it('back on battery above the charge it was LAST told at, it is told again; a first repeat after a critical that never reached a phone says to plug in now', async () => {
-    const alert = make()
-    reading = bat(5); await alert.check()
-    for (const pct of [5, 4, 4, 3, 3, 3, 2, 2, 2]) { clock += 60_000; reading = bat(pct, 4); await alert.check() }
-    const before = pushes.length
-    expect(before).toBeGreaterThanOrEqual(3)
-    // Plugged in for two minutes, 2% to 4%, unplugged: 4 is 2 above the last repeat's 2%.
-    reading = ac(3); clock += 60_000; await alert.check()
-    reading = ac(4); clock += 60_000; await alert.check()
-    reading = bat(4, 6); clock += 60_000; await alert.check()
-    expect(pushes.length).toBe(before + 1)
-    expect(pushes.at(-1)!.title).toBe('Mac battery at 4%: it stops in minutes')
-
-    // Another day: the critical notification found no phone (settled); a phone is back for the repeat.
-    const other = make({ statePath: path.join(dir, 'other.json') })
-    pushes = []
-    pushOutcome = () => ({ sent: 0, settled: 'no phone registered for push' })
-    reading = bat(5); clock += 60 * 60_000; await other.check()
-    pushOutcome = () => ({ sent: 1 })
-    clock += REPEAT_EVERY_MS; await other.check()
-    expect(pushes.map((p) => [p.seq, p.title])).toEqual([[1, 'Mac battery at 5%: it stops in minutes']])
   })
 
   it('a loose cable that drops AC for a minute is the same episode: no second letter or notification', async () => {
@@ -455,7 +374,7 @@ describe('fuzz: random days on and off power keep the promises', () => {
     let clock = Date.UTC(2026, 11, 17, 0, 0)
     let r: BatteryReading = ac(100)
     const letters = new Map<string, number>()
-    const pushes: Array<{ opKey: string; level: string; seq: number }> = []
+    const pushes: Array<{ opKey: string; level: string }> = []
     const archived: string[] = []
     const deps: BatteryAlertDeps = {
       read: async () => r,
@@ -463,7 +382,7 @@ describe('fuzz: random days on and off power keep the promises', () => {
       send: async (l) => { letters.set(l.opKey, (letters.get(l.opKey) ?? 0) + 1); return `lt-${l.opKey}` },
       push: async (n) => {
         if (rand() < 0.15) return { sent: 0, failed: 'flaky network' }
-        pushes.push({ opKey: n.opKey, level: n.level, seq: n.seq ?? 0 })
+        pushes.push({ opKey: n.opKey, level: n.level })
         return { sent: 1 }
       },
       archive: async ({ opKey }) => { archived.push(opKey) },
@@ -502,11 +421,7 @@ describe('fuzz: random days on and off power keep the promises', () => {
       // One letter an episode, never two sends of the same op key landing twice.
       for (const [opKey, n] of letters) expect(n, opKey).toBeGreaterThanOrEqual(1)
       const perEpisode = new Map<string, string[]>()
-      // Levels told (seq 0); the near-empty repeats (seq 1 and on) are bounded on their own.
-      for (const p of pushes) if (!p.seq) perEpisode.set(p.opKey, [...(perEpisode.get(p.opKey) ?? []), p.level])
-      const repeatsBy = new Map<string, number>()
-      for (const p of pushes) if (p.seq) repeatsBy.set(p.opKey, (repeatsBy.get(p.opKey) ?? 0) + 1)
-      for (const [opKey, n] of repeatsBy) expect(n, opKey).toBeLessThanOrEqual(REPEATS_MAX * (1 + unplugs))
+      for (const p of pushes) perEpisode.set(p.opKey, [...(perEpisode.get(p.opKey) ?? []), p.level])
       // Each level once an episode, told again only after an unplug with more charge (REARM_GAIN_PCT).
       const total = [...perEpisode.values()].reduce((n, l) => n + l.length, 0)
       expect(total, `seed ${seed}: ${JSON.stringify([...perEpisode])}`).toBeLessThanOrEqual(2 * perEpisode.size + 2 * unplugs)

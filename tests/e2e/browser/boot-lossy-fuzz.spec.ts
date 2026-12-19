@@ -113,8 +113,6 @@ test('the console and a session page come up over a slow lossy link, round after
       }
       if (!outcome) throw new Error('neither the console nor the guard\'s screen within 120 s')
       await expect(page.getByText('Something went wrong rendering the page.'), where).toHaveCount(0)
-      // Nor the root boundary's screen for a file that did not load (AppErrorBoundary.tsx): the start's guard has it first.
-      await expect(page.getByTestId('app-file-lost'), where).toHaveCount(0)
       if (outcome === 'screen') {
         results.push({ seed, target, lost: lost(), loads: loads(), screen, ms: Date.now() - started })
         continue

@@ -10936,41 +10936,6 @@ export const taskMaskedStore: MaskedStore = {
   },
 };
 
-/** What a raw write may ask of updateTaskRaw (updateTasksRaw takes only emitEvent and source). */
-export interface TaskRawWriteOptions {
-  emitEvent?: boolean;
-  push?: boolean;
-  source?: string;
-  shouldUpdate?: (current: Readonly<Task>) => boolean;
-  /** Let this write move the task OUT of a terminal phase (and clear
-   *  completed_at). Only applySessionPhase('session:input') sets it — a new
-   *  message to a completed task's session reopens the task. Sync pulls and
-   *  every other raw caller stay blocked by the terminal guard. */
-  reopenTerminal?: boolean;
-  /** Let this write move the task OUT of a held phase (WAITING) to something
-   *  other than COMPLETE. The session machine sets it (a new turn, a prompt
-   *  that needs the human); sync pulls stay blocked by the held-phase guard. */
-  leaveHeld?: boolean;
-  /** The write is a person's own (a phone's pick replayed): his park of a task that asks him applies (user-ask-park.ts). */
-  byPerson?: boolean;
-  /** Whether the task asks the user, read fresh by the caller (user-ask-park.ts asksUserFresh), over the stored row's. */
-  asksUser?: boolean;
-  /** The session whose call made this write, carried on the phase event so a notice
-   *  it causes skips its own author (updateTask's actorSid). */
-  actorSid?: string;
-  /** The time this ONE row's changed fields are stamped at (a journal replay's shifted
-   *  time, task-field-times.ts), instead of now. Writes the events cause stamp now. */
-  fieldTimes?: FieldStamp;
-  /** A write that moves the task to COMPLETE ends its sessions the way completeTask
-   *  does (autoCompleteTaskSessions; `actorSid`'s own session at its turn end). The
-   *  offline drain replays a session's away task_complete through here. */
-  completeSessions?: boolean;
-  pulledTags?: boolean;
-  /** INTERNAL: this write may put on or take off PLUGIN_RUN_TAG (prepareRawUpdate): only a
-   *  program's takeover of its imported run (external-session-import.ts adoptImportedTask). */
-  pluginRunMarker?: boolean;
-}
-
 /**
  * Update a task by exact ID with raw partial fields. O(1) single-row UPDATE —
  * no full-store rewrite (unlike updateTask).
@@ -10988,7 +10953,39 @@ export async function updateTaskRaw(
    *  row under the lock (a merge into `ext`, a clear conditioned on the stored
    *  value). Returning null writes nothing. */
   updates: TaskRawPatch | ((current: Readonly<Task>) => TaskRawPatch | null),
-  opts?: TaskRawWriteOptions,
+  opts?: {
+    emitEvent?: boolean;
+    push?: boolean;
+    source?: string;
+    shouldUpdate?: (current: Readonly<Task>) => boolean;
+    /** Let this write move the task OUT of a terminal phase (and clear
+     *  completed_at). Only applySessionPhase('session:input') sets it — a new
+     *  message to a completed task's session reopens the task. Sync pulls and
+     *  every other raw caller stay blocked by the terminal guard. */
+    reopenTerminal?: boolean;
+    /** Let this write move the task OUT of a held phase (WAITING) to something
+     *  other than COMPLETE. The session machine sets it (a new turn, a prompt
+     *  that needs the human); sync pulls stay blocked by the held-phase guard. */
+    leaveHeld?: boolean;
+    /** The write is a person's own (a phone's pick replayed): his park of a task that asks him applies (user-ask-park.ts). */
+    byPerson?: boolean;
+    /** Whether the task asks the user, read fresh by the caller (user-ask-park.ts asksUserFresh), over the stored row's. */
+    asksUser?: boolean;
+    /** The session whose call made this write, carried on the phase event so a notice
+     *  it causes skips its own author (updateTask's actorSid). */
+    actorSid?: string;
+    /** The time this ONE row's changed fields are stamped at (a journal replay's shifted
+     *  time, task-field-times.ts), instead of now. Writes the events cause stamp now. */
+    fieldTimes?: FieldStamp;
+    /** A write that moves the task to COMPLETE ends its sessions the way completeTask
+     *  does (autoCompleteTaskSessions; `actorSid`'s own session at its turn end). The
+     *  offline drain replays a session's away task_complete through here. */
+    completeSessions?: boolean;
+    pulledTags?: boolean;
+    /** INTERNAL: this write may put on or take off PLUGIN_RUN_TAG (prepareRawUpdate): only a
+     *  program's takeover of its imported run (external-session-import.ts adoptImportedTask). */
+    pluginRunMarker?: boolean;
+  },
 ): Promise<{ changed: boolean; task?: Task }> {
   await ensureInit();
   await placeMachineReady();
@@ -11000,23 +10997,58 @@ export async function updateTaskRaw(
     const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Record<string, any> | undefined;
     if (!row) return undefined;
     const task = rowToTask(row);
-    // Judged on the row as read under the lock, before any transaction: a write that changes no
-    // column opens none.
-    const judged = judgeRawRow(task, updates, opts);
-    if (!judged) return undefined;
-    rawOldPhase = judged.oldPhase;
-    rawWritten = judged.written;
+    if (opts?.shouldUpdate && !opts.shouldUpdate(task)) return undefined;
+    rawOldPhase = task.phase;
+
+    const patch = typeof updates === 'function' ? updates(task) : updates;
+    if (!patch) return undefined;
+    const prepared = prepareRawUpdate(task, patch, {
+      reopenTerminal: opts?.reopenTerminal, leaveHeld: opts?.leaveHeld, pulledTags: opts?.pulledTags, pluginRunMarker: opts?.pluginRunMarker, source: opts?.source,
+      // A park of a task that asks the user (user-ask-park.ts): every raw write of this server's own is judged.
+      park: { person: opts?.byPerson === true && !opts.actorSid, asksUser: opts?.asksUser },
+    });
+    if (!prepared) return undefined;
+    // Per-field change times (task-field-times.ts), from the row as stored.
+    const stamped = stampedFieldTimes(task, { ...task, ...prepared }, opts?.fieldTimes);
+    if (stamped) prepared.field_at = stamped;
+    // A key whose value is undefined is not written (taskToRow skips it): never named as a clear.
+    rawWritten = Object.keys(prepared).filter((k) => k !== 'field_at' && (prepared as Record<string, unknown>)[k] !== undefined);
+
+    // Build the UPDATE dynamically from the fields that actually changed.
+    // taskToRow() already handles column mapping + JSON encoding + payload spill.
+    const patchRow = taskToRow(prepared);
+    // payload is a SINGLE column holding ALL non-column fields (group_id,
+    // unread, …). taskToRow(prepared) rebuilds it from the PATCH alone,
+    // so a patch that touches any payload field (e.g. session phase transitions
+    // set the read marker) would overwrite the whole column and silently drop
+    // every untouched payload field — notably group_id, which made grouped
+    // session tasks "lose" their group. Recompute payload from the fully-merged
+    // task so untouched payload fields survive the partial update.
+    // `?? null` is safe: a full merged Task never carries a literal `payload` key,
+    // so taskToRow().payload is only ever a JSON string (has spill fields) or
+    // undefined (none) — never an explicit-clear null we'd be collapsing.
+    if ('payload' in patchRow) {
+      patchRow.payload = taskToRow({ ...task, ...prepared }).payload ?? null;
+    }
+    const cols = Object.keys(patchRow);
+    if (cols.length === 0) return undefined;
+
+    const setClause = cols.map((c) => `${c} = @${c}`).join(', ');
+    const bound: Record<string, unknown> = { ...patchRow, id };
     dbTransaction((handle) => {
       const currentRow = handle.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Record<string, unknown> | undefined;
       if (!currentRow) throw new Error(`Task ${id} disappeared before its update.`);
       assertTaskHistoryRowReadable(currentRow);
       const current = rowToTask(currentRow);
-      judged.write((sql) => handle.prepare(sql), current);
+      const merged = { ...current, ...prepared } as Task;
+      if (taskHistoryWriteNeedsCheck(current, merged)) assertTaskHistoryWrite(current, merged, historySessionDb());
+      if ('payload' in patchRow) bound.payload = taskToRow(merged).payload ?? null;
+      handle.prepare(`UPDATE tasks SET ${setClause} WHERE id = @id`).run(bound);
       Object.assign(task, current);
     });
     patchStoreCacheRows([id]); // targeted write on our own connection — see patchStoreCacheRows
     // Return the merged post-update task so callers can emit / push without re-reading.
-    Object.assign(task, judged.prepared);
+    Object.assign(task, prepared);
     normalizeNullClears(task);
     return task;
   });
@@ -11037,213 +11069,13 @@ export async function updateTaskRaw(
   if (opts?.completeSessions && updated.phase === 'COMPLETE' && rawOldPhase !== 'COMPLETE') {
     autoCompleteTaskSessions(updated, opts.actorSid, true);
   }
-  if (opts?.emitEvent) announceRawWrite(updated, rawOldPhase, rawWritten, opts);
+  if (opts?.emitEvent) {
+    const eventName = updated.phase === 'COMPLETE' ? EventNames.TASK_COMPLETED : EventNames.TASK_UPDATED;
+    bus.emit(eventName, { task: updated, fields: rawWritten, by: writerOf(opts) }, ['web-ui'], { source: opts.source ?? 'internal' });
+    if (rawOldPhase !== undefined) emitPhaseChanged(updated, rawOldPhase, opts.source ?? 'session', opts.actorSid);
+  }
 
   return { changed: true, task: updated };
-}
-
-/** How prepareRawUpdate judges a raw write of this server's own (updateTaskRaw, updateTasksRaw). */
-function rawPrepareOptions(opts: TaskRawWriteOptions | undefined): Parameters<typeof prepareRawUpdate>[2] {
-  return {
-    reopenTerminal: opts?.reopenTerminal, leaveHeld: opts?.leaveHeld, pulledTags: opts?.pulledTags, pluginRunMarker: opts?.pluginRunMarker, source: opts?.source,
-    // A park of a task that asks the user (user-ask-park.ts): every raw write of this server's own is judged.
-    park: { person: opts?.byPerson === true && !opts.actorSid, asksUser: opts?.asksUser },
-  };
-}
-
-/** One raw row write as judged on its row: what it sets, and the write itself. */
-interface JudgedRawRow {
-  /** The row's phase before the write (undefined for a row stored without one). */
-  oldPhase: TaskPhase | undefined;
-  /** prepareRawUpdate's answer for the row, with its field times. */
-  prepared: Partial<Task>;
-  /** The fields the write sets, named on its event. */
-  written: string[];
-  /** The UPDATE, inside the caller's transaction, on `current` (the row as stored there). `at.updating`
-   *  turns true just before the statement runs: a throw after it is the statement's, never the row's checks. */
-  write: (statement: (sql: string) => { run(params: Record<string, unknown>): unknown }, current: Task, at?: { updating: boolean }) => void;
-}
-
-/**
- * The one judgement and row write of a raw update (updateTaskRaw, updateTasksRaw), synchronous, on
- * `task` as read under the write lock: its `shouldUpdate`, the patch (or the function of the row
- * giving it), prepareRawUpdate, the per-field change times (task-field-times.ts) and the columns
- * that change. Null when it writes nothing, before any transaction is needed. Its `write` checks the
- * history rule on the row as stored in the transaction and runs one UPDATE.
- */
-function judgeRawRow(
-  task: Task,
-  updates: TaskRawPatch | ((current: Readonly<Task>) => TaskRawPatch | null),
-  opts: TaskRawWriteOptions | undefined,
-): JudgedRawRow | null {
-  if (opts?.shouldUpdate && !opts.shouldUpdate(task)) return null;
-  const patch = typeof updates === 'function' ? updates(task) : updates;
-  if (!patch) return null;
-  const prepared = prepareRawUpdate(task, patch, rawPrepareOptions(opts));
-  if (!prepared) return null;
-  // Per-field change times (task-field-times.ts), from the row as stored.
-  const stamped = stampedFieldTimes(task, { ...task, ...prepared }, opts?.fieldTimes);
-  if (stamped) prepared.field_at = stamped;
-  // A key whose value is undefined is not written (taskToRow skips it): never named as a clear.
-  const written = Object.keys(prepared).filter((k) => k !== 'field_at' && (prepared as Record<string, unknown>)[k] !== undefined);
-
-  // Build the UPDATE dynamically from the fields that actually changed.
-  // taskToRow() already handles column mapping + JSON encoding + payload spill.
-  const patchRow = taskToRow(prepared);
-  // payload is a SINGLE column holding ALL non-column fields (group_id,
-  // unread, …). taskToRow(prepared) rebuilds it from the PATCH alone,
-  // so a patch that touches any payload field (e.g. session phase transitions
-  // set the read marker) would overwrite the whole column and silently drop
-  // every untouched payload field — notably group_id, which made grouped
-  // session tasks "lose" their group. `write` recomputes it from the fully-merged
-  // row as stored in the transaction, so untouched payload fields survive the
-  // partial update; here only that the column is written counts (one encode a row).
-  // `?? null` is safe: a full merged Task never carries a literal `payload` key,
-  // so taskToRow().payload is only ever a JSON string (has spill fields) or
-  // undefined (none) — never an explicit-clear null we'd be collapsing.
-  if ('payload' in patchRow) patchRow.payload = null;
-  const cols = Object.keys(patchRow);
-  if (cols.length === 0) return null;
-  const setClause = cols.map((c) => `${c} = @${c}`).join(', ');
-  return {
-    oldPhase: task.phase, prepared, written,
-    write: (statement, current, at) => {
-      const merged = { ...current, ...prepared } as Task;
-      if (taskHistoryWriteNeedsCheck(current, merged)) assertTaskHistoryWrite(current, merged, historySessionDb());
-      const bound: Record<string, unknown> = { ...patchRow, id: current.id };
-      if ('payload' in patchRow) bound.payload = taskToRow(merged).payload ?? null;
-      const update = statement(`UPDATE tasks SET ${setClause} WHERE id = @id`);
-      if (at) at.updating = true;
-      update.run(bound);
-    },
-  };
-}
-
-/** The events of one raw write, after its commit (updateTaskRaw, updateTasksRaw): the task's, then its phase move (none for a row stored without a phase). */
-function announceRawWrite(updated: Task, oldPhase: TaskPhase | undefined, rawWritten: string[], opts: Pick<TaskRawWriteOptions, 'source' | 'byPerson' | 'actorSid'>): void {
-  const eventName = updated.phase === 'COMPLETE' ? EventNames.TASK_COMPLETED : EventNames.TASK_UPDATED;
-  bus.emit(eventName, { task: updated, fields: rawWritten, by: writerOf(opts) }, ['web-ui'], { source: opts.source ?? 'internal' });
-  if (oldPhase !== undefined) emitPhaseChanged(updated, oldPhase, opts.source ?? 'session', opts.actorSid);
-}
-
-/** A SQLite error (a failed read or statement, I/O, a full disk): never one row's own check. */
-function isSqliteError(error: unknown): boolean {
-  const e = error as { name?: unknown; code?: unknown } | null;
-  return e?.name === 'SQLiteError' || (typeof e?.code === 'string' && e.code.startsWith('SQLITE_'));
-}
-
-/**
- * The row as stored now still holds what a write set on it: its `written` fields, and only those. A
- * move of a field it did not write (another writer's phase at a turn end) leaves its follow-ups its
- * own; a completion rewrites user_status too (prepareRawUpdate), so a status write sees it.
- */
-function rowStillAsWritten(id: string, task: Task, written: readonly string[]): boolean {
-  const row = getDb()?.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-  if (!row) return false;
-  const now = rowToTask(row) as unknown as Record<string, unknown>;
-  const was = task as unknown as Record<string, unknown>;
-  return written.every((k) => JSON.stringify(now[k] ?? null) === JSON.stringify(was[k] ?? null));
-}
-
-/** One row of updateTasksRaw: its patch, and the check of the row as stored that lets it be written. */
-export interface RawRowWrite {
-  id: string;
-  patch: TaskRawPatch;
-  /** Judged under the lock on the row as stored, as updateTaskRaw's: false writes nothing. */
-  shouldUpdate?: (current: Readonly<Task>) => boolean;
-}
-
-/**
- * What became of one row of updateTasksRaw: written (the row as written; `followedUp`: its row still
- * held that when its turn for `onWritten` came, so it was handed on), or not (with the error a check
- * of it threw).
- */
-export type RawRowOutcome =
-  | { id: string; changed: true; task: Task; followedUp: boolean }
-  | { id: string; changed: false; error?: unknown };
-
-/**
- * Raw writes of many rows under one write lock and in one transaction: each row judged and written
- * exactly as updateTaskRaw does it (judgeRawRow: its `shouldUpdate` on the row as stored inside the
- * lock, prepareRawUpdate, the same row write), so k rows cost one lock (the in-process chain and the
- * cross-process file lock) and one commit instead of k. A row whose own checks throw is skipped alone
- * (its outcome carries the error). A SQLite error, a failed statement or a transaction SQLite ended
- * itself rolls the whole transaction back and rejects: nothing of it written, nothing announced. Once
- * the transaction has committed it never rejects: a failure after it (the store cache's patch, the
- * lock's release) is logged and the written rows are announced and returned all the same.
- *
- * After the commit, in the same turn, every written row is announced in input order as updateTaskRaw
- * announces it (with `emitEvent`): no writer can commit between a row's commit and its event, as with
- * one updateTaskRaw per row. Then each row is handed to `onWritten`, the loop let go between rows, and
- * only while the row as stored still holds what this write set (a newer write's own follow-ups take
- * over; a row that cannot be read back is followed up, as updateTaskRaw's row always is). Only the options a status write needs; keep a batch small enough for the loop budget
- * (src/core/sqlite-loop-budget.ts): its transaction and its announcements each hold the loop for all its rows.
- */
-export async function updateTasksRaw(
-  rows: readonly RawRowWrite[],
-  opts: Pick<TaskRawWriteOptions, 'emitEvent' | 'source'> = {},
-  onWritten?: (task: Task, index: number) => void,
-): Promise<RawRowOutcome[]> {
-  const outcomes: RawRowOutcome[] = rows.map((r) => ({ id: r.id, changed: false }));
-  if (!rows.length) return outcomes;
-  await ensureInit();
-  const wrote: Array<{ index: number; task: Task; oldPhase: TaskPhase | undefined; written: string[] }> = [];
-  let committed = false;
-  try {
-    await withWriteLock(async () => {
-      dbTransaction((handle) => {
-        const select = handle.prepare('SELECT * FROM tasks WHERE id = ?');
-        const statement = statementsOn(handle);
-        rows.forEach((row, index) => {
-          const at = { updating: false };
-          try {
-            const stored = select.get(row.id) as Record<string, unknown> | undefined;
-            if (!stored) return;
-            const task = rowToTask(stored);
-            const judged = judgeRawRow(task, row.patch, { ...opts, shouldUpdate: row.shouldUpdate });
-            if (!judged) return;
-            assertTaskHistoryRowReadable(stored);
-            judged.write(statement, task, at);
-            Object.assign(task, judged.prepared);
-            normalizeNullClears(task);
-            wrote.push({ index, task, oldPhase: judged.oldPhase, written: judged.written });
-          } catch (error) {
-            // The store itself failed (a read, the statement, a transaction SQLite rolled back on its
-            // own): every row of the transaction goes with it, none written.
-            if (at.updating || !handle.inTransaction || isSqliteError(error)) throw error;
-            outcomes[index] = { id: row.id, changed: false, error };
-          }
-        });
-      });
-      committed = true;
-      if (wrote.length) patchStoreCacheRows(wrote.map((w) => w.task.id)); // see patchStoreCacheRows
-    });
-  } catch (error) {
-    if (!committed) throw error;
-    // Committed: the rows are stored, and the lock's failure handler dropped the store cache
-    // (withWriteLockNow), so a read loads them. Their events and follow-ups still go out.
-    log.task.warn('updateTasksRaw: the write lock failed after the commit, the written rows announced', { rows: wrote.length, error: error instanceof Error ? error.message : String(error) });
-  }
-  for (const w of wrote) {
-    outcomes[w.index] = { id: w.task.id, changed: true, task: w.task, followedUp: false };
-    if (opts.emitEvent) announceRawWrite(w.task, w.oldPhase, w.written, opts);
-  }
-  if (!onWritten) return outcomes;
-  for (const [n, w] of wrote.entries()) {
-    // The loop is let go between rows' follow-ups, never between a commit and its events.
-    if (n > 0) await new Promise<void>((resolve) => setImmediate(resolve));
-    let still = true;
-    try { still = rowStillAsWritten(w.task.id, w.task, w.written); } catch (error) {
-      log.task.warn('updateTasksRaw: a written row could not be read back before its follow-up, followed up', { taskId: w.task.id, error: error instanceof Error ? error.message : String(error) });
-    }
-    if (!still) continue;
-    (outcomes[w.index] as { followedUp: boolean }).followedUp = true;
-    // The row is committed: a caller's follow-up that throws never keeps the rows after it unhandled.
-    try { onWritten(w.task, w.index); } catch (error) {
-      log.task.warn('updateTasksRaw: a written row\'s follow-up failed', { taskId: w.task.id, error: error instanceof Error ? error.message : String(error) });
-    }
-  }
-  return outcomes;
 }
 
 /**

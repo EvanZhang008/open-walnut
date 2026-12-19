@@ -105,9 +105,9 @@
     inset: -11px -4px;
   }
 
-  /* In place in its first frame, like a press (no transition on the row: globals.css .todo-panel-item). */
   .app-shell-navigation .todo-panel .todo-panel-item.phone-row-highlight {
     background: var(--accent-subtle);
+    transition: background 0.2s;
   }
 
   .app-shell-navigation .task-session-pill.task-session-pill-phone {

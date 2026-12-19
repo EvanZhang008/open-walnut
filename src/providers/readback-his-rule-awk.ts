@@ -6,7 +6,7 @@
  */
 import {
   RULE_CITE, RULE_CITE_EN, RULE_CITE_ZH, RULE_CITE_NOT, RULE_DATE, RULE_DATE_CUE, RULE_DATE_COUNT, RULE_DATE_HITS_MAX, RULE_HIS_ROW,
-  RULE_NAME, RULE_READ_OPS, RULE_FILE, RULE_READ_KEEP_BYTES, RULE_PROMPT_KEEP_BYTES, RULE_TURN_KEEP_BYTES, RULE_WINDOW_BYTES, RULE_WINDOW_STEP,
+  RULE_READ_OPS, RULE_FILE, RULE_READ_KEEP_BYTES, RULE_PROMPT_KEEP_BYTES, RULE_TURN_KEEP_BYTES, RULE_WINDOW_BYTES, RULE_WINDOW_STEP,
   RULE_WINDOW_SHARE, RULE_BODY_BYTES, RULE_DATE_NEAR_BYTES, RULE_ASK, RULE_STOP_WORDS,
 } from '../lib/readback-his-rule.js'
 
@@ -145,11 +145,4 @@ export const HIS_RULE_VARS = String.raw`
   HRHISROW = ${str(RULE_HIS_ROW)}
   HRSTOP = ${str(` ${RULE_STOP_WORDS.join(' ')} `)}
   HRPUNCT = ${str(`(${['\uff0c', '\u3002', '\uff1a', '\uff1b', '\uff01', '\uff1f', '\u3001', '\u300c', '\u300d', '\u201c', '\u201d', '\uff08', '\uff09'].join('|')})`)}
-  # (The words of the user's own name, from the hook's command (lib/user-name-words.ts): letters and digits joined by
-  # a bar. They take the place of RULE_NAME in each pattern; with none, RULE_NAME stays, which no lowercased text holds.)
-  HRNAME = tolower(ENVIRON["WRB_NAME"]); HRNT = HRNAME; gsub(/[a-z0-9|]/, "", HRNT); if (HRNT ~ /[ -~]/ || HRNAME ~ /^[|]|[|]$|[|][|]/) HRNAME = ""
-  if (HRNAME != "") {
-    HRNT = "(" HRNAME ")"; gsub(/${RULE_NAME}/, HRNT, HRCITERE); gsub(/${RULE_NAME}/, HRNT, HRCITEENRE); gsub(/${RULE_NAME}/, HRNT, HRCITEZHRE); gsub(/${RULE_NAME}/, HRNT, HRNOTRE); gsub(/${RULE_NAME}/, HRNT, HRCUERE)
-    HRNN = split(HRNAME, HRNW, "|"); for (HRNI = 1; HRNI <= HRNN; HRNI++) HRSTOP = HRSTOP HRNW[HRNI] " "
-  }
 `.trim()

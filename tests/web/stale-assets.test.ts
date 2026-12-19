@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  recordStaleReload, initStaleAssetRecovery, initStaleBuildUpgrade, type StaleAssetDeps,
+  recordStaleReload, initStaleAssetRecovery, type StaleAssetDeps,
 } from '../../web/src/utils/stale-assets';
 
 class FakeStorage {
@@ -64,80 +64,6 @@ describe('stale-assets: reload rate limit', () => {
   it('survives a corrupt log', () => {
     session.setItem('open-walnut-stale-asset-reloads', '{not json');
     expect(recordStaleReload(deps())).toBe('reload');
-  });
-
-  // A reload that cannot be counted went on without end: every new document found no count and
-  // reloaded again (the browser matrix, tests/e2e/browser/boot-fault-matrix.spec.ts, counts the documents).
-  describe('a tab whose storage does not keep the count', () => {
-    const refusing = (how: 'the write throws' | 'the write is dropped' | 'the read throws'): Storage => {
-      const held = new FakeStorage();
-      return {
-        getItem: (k: string) => { if (how === 'the read throws') throw new DOMException('denied', 'SecurityError'); return held.getItem(k); },
-        setItem: (k: string, v: string) => {
-          if (how === 'the write throws') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
-          if (how === 'the write is dropped') return;
-          held.setItem(k, v);
-        },
-      } as unknown as Storage;
-    };
-    for (const how of ['the write throws', 'the write is dropped', 'the read throws'] as const) {
-      it(`${how}: no reload, the first time and every time after`, () => {
-        const session = refusing(how);
-        for (let i = 0; i < 5; i++) expect(recordStaleReload({ session, now: () => now + i })).toBe('uncounted');
-      });
-    }
-
-    it('the recovery does not reload on it, however often a file is reported gone', async () => {
-      const target = new FakeTarget();
-      let reloads = 0;
-      const stop = initStaleAssetRecovery({
-        session: refusing('the write throws'), now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false,
-        target, retry: () => () => {}, refresh: () => Promise.resolve(),
-      });
-      for (let i = 0; i < 4; i++) {
-        target.emit('walnut:file-gone', undefined);
-        await new Promise((r) => setTimeout(r, 0));
-      }
-      expect(reloads).toBe(0);
-      stop();
-    });
-
-    // Chrome with site data blocked: `window.sessionStorage` itself throws. The entry evaluates
-    // this module's wiring, so a read left to throw there failed the whole start.
-    it('reading the storage itself throws: both recoveries are wired all the same, count nothing and reload for nothing', async () => {
-      const g = globalThis as { window?: unknown };
-      const saved = g.window;
-      g.window = { get sessionStorage(): Storage { throw new DOMException('The operation is insecure.', 'SecurityError'); } };
-      try {
-        expect(recordStaleReload({ now: () => now })).toBe('uncounted');
-        const target = new FakeTarget();
-        let reloads = 0;
-        let stop: () => void = () => {};
-        expect(() => {
-          stop = initStaleAssetRecovery({ now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false, target, retry: () => () => {}, refresh: () => Promise.resolve() });
-        }).not.toThrow();
-        target.emit('walnut:file-gone', undefined);
-        await new Promise((r) => setTimeout(r, 0));
-        expect(reloads).toBe(0);
-        stop();
-        // The upgrade of a hidden tab reads the same storage.
-        let hiddenFor: (() => void) | null = null;
-        let stopUpgrade: () => void = () => {};
-        expect(() => {
-          stopUpgrade = initStaleBuildUpgrade({
-            running: () => 'OLD', served: () => Promise.resolve('NEW'), hidden: () => true,
-            onReconnect: (cb) => { cb(); return () => {}; }, onVisibility: () => () => {},
-            setTimeout: (fn) => { hiddenFor = fn; return 1; }, clearTimeout: () => {},
-            hasUnsaved: () => false, reload: () => { reloads++; }, now: () => now, onPrompt: () => {},
-          });
-        }).not.toThrow();
-        stopUpgrade();
-        expect(hiddenFor).not.toBeNull();
-        expect(reloads).toBe(0);
-      } finally {
-        g.window = saved;
-      }
-    });
   });
 });
 

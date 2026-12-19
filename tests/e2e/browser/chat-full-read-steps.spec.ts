@@ -20,7 +20,6 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { loadHome } from './draft-helpers'
 import { openBeside } from './org-view-helpers'
 import { chromiumCpuClock, longTaskBudget, machineQuiet, referenceDrawMs, traceTaskTimes } from './cpu-reference'
-import { wheelSeenByPage } from './wheel-seen'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -136,8 +135,7 @@ test.describe('A long chat\'s full read draws a step a frame', () => {
     const row = box.getByRole('heading', { name: 'Step 95', exact: true }).first()
     const hb = (await box.boundingBox())!
     await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2)
-    // Each tick heard by the page before the next, and so before the release (tests/web/wheel-before-release-guard.test.ts).
-    for (let i = 0; i < 60 && (await place(row)) < 60; i++) { await wheelSeenByPage(page, 0, -120); await page.waitForTimeout(40) }
+    for (let i = 0; i < 60 && (await place(row)) < 60; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(40) }
     await page.waitForTimeout(800)
     const before = await place(row)
     expect(before, 'the first screen scrolls').toBeGreaterThan(60)

@@ -15,7 +15,6 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { pinWindowBound, WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture';
 import { taskRowFromSearch } from './home-search-open';
 import { endWrites, recordEndWrites } from './scroll-end-writes';
-import { wheelSeenByPage } from './wheel-seen';
 
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 test.describe.configure({ timeout: 180_000 });
@@ -58,7 +57,7 @@ function topOver(history: Locator, frames: number): Promise<{ max: number; min: 
 /** One open with a wheel up before its rows: off the end once they land, and the top holds. */
 async function wheelBeforeRows(page: Page, baseURL: string, bound: boolean): Promise<Locator> {
   await pinWindowBound(page, bound);
-  // Its message names what put the box at its end, should it fail again.
+  // It fails on main CI's runners and not on a dev host: its message names what put the box at its end.
   await recordEndWrites(page);
   const { history, release } = await openHeld(page, baseURL);
   // Nothing to scroll yet: the history is held back.
@@ -66,14 +65,10 @@ async function wheelBeforeRows(page: Page, baseURL: string, bound: boolean): Pro
   expect(before.rows, 'no row is drawn yet').toBe(0);
   expect(before.sh).toBeLessThanOrEqual(before.ch);
 
-  // The reader's own wheel up, over the box, heard by the page before the rows are let go.
-  // page.mouse.wheel returns before the page's passive wheel listeners run (Chromium hands the
-  // event over with the next frame): on main CI's runners the held history's rows landed first,
-  // the chat still followed and put the box at its end, and the wheel turned following off only
-  // after it (runs 50451906740, 50499762649; tests/web/wheel-before-release-guard.test.ts).
+  // The reader's own wheel up, over the box.
   const box = (await history.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await wheelSeenByPage(page, 0, -400);
+  await page.mouse.wheel(0, -400);
 
   release();
   await expect(history).toContainText(`whale reply ${WHALE_TURNS - 1}`, { timeout: 60_000 });

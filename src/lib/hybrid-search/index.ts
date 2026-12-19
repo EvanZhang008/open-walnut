@@ -235,8 +235,6 @@ export interface BackfillVectorsResult {
   passages?: number;
   /** Passages whose vector was a spare of their doc (vector-reuse.ts): no inference. */
   spares?: number;
-  /** `passages` by the kind of their doc (absent when it ran none). */
-  passagesByKind?: Record<string, number>;
   /** Why the call stopped before its docs were done: a live query wanted the
    *  worker, or the call used up `budgetMs`. The cursor is then the one passed
    *  in, and the next call resumes where this one stopped. */
@@ -244,13 +242,6 @@ export interface BackfillVectorsResult {
   /** The embed worker is not working (it cannot start, or a probe after a
    *  failure did not answer). No doc was blamed; try again later. */
   stalled?: true;
-}
-
-export interface UpsertVectorCounts {
-  docs: number;
-  passages: number;
-  reused: number;
-  unsplit: number;
 }
 
 export interface BackfillVectorsOptions {
@@ -405,12 +396,6 @@ export interface SearchIndex {
    *  not explain away is the worker's, and the call returns `stalled`. Each
    *  quarantine is retried once by the next process (or by a content change). */
   backfillVectors(options?: BackfillVectorsOptions): Promise<BackfillVectorsResult>;
-  /** What the upserts since the last call did to vectors, by kind (and resets it): docs whose
-   *  text changed, passages their new text lays out, and vectors placed again because the
-   *  passage text did not change. `unsplit`: changed docs this upsert did not split (new, with no
-   *  vectors yet, or past REUSE_MAX_TEXT_CHARS); a doc retried after a refused batch counts twice.
-   *  The backfill embeds the rest; its batch line counts only the spares it placed itself. */
-  takeUpsertVectorCounts(): Record<string, UpsertVectorCounts>;
   /** Stored raw text of a doc (snippet extraction, rescoring). */
   getDoc(kind: string, ref: string): StoredDoc | null;
   /** The same for each of `keys` (a search's hits), in order, read on the search worker
@@ -962,8 +947,6 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   let slowSuppressed = 0;
   let slowSuppressedMaxMs = 0;
 
-  /** takeUpsertVectorCounts: what upserts did to vectors since it was last read, by kind. */
-  let upsertCounts: Record<string, UpsertVectorCounts> = {};
   const kindCounts = new Map<string, KindWriteCounts>();
   const countOf = (kind: string): KindWriteCounts => {
     let c = kindCounts.get(kind);
@@ -978,18 +961,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       if (res.changed) c.changed++;
       else if (res.touched) c.touched++;
       else c.same++;
-      if (res.changed && embedder) {
-        const v = (upsertCounts[doc.kind] ??= { docs: 0, passages: 0, reused: 0, unsplit: 0 });
-        v.docs++;
-        if (res.passages === undefined) v.unsplit++;
-        else { v.passages += res.passages; v.reused += res.reusedVectors ?? 0; }
-      }
       return res;
-    },
-    takeUpsertVectorCounts: () => {
-      const out = upsertCounts;
-      upsertCounts = {};
-      return out;
     },
     remove: (kind, ref) => {
       const gone = writer.remove(kind, ref);
@@ -1318,16 +1290,10 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       let passagesRun = 0;
       /** Passages whose vector was a spare of their doc (no inference). */
       let sparesPlaced = 0;
-      /** passagesRun by the kind of their doc. */
-      const byKind: Record<string, number> = {};
       /** Passages handed to the worker in this call, embedded or not: what
        *  the budget counts, so a batch whose docs all fail still stops. */
       let judged = 0;
-      const shape = () => ({
-        scanned, docs: docs.length, passages: passagesRun,
-        ...(sparesPlaced ? { spares: sparesPlaced } : {}),
-        ...(passagesRun ? { passagesByKind: { ...byKind } } : {}),
-      });
+      const shape = () => ({ scanned, docs: docs.length, passages: passagesRun, ...(sparesPlaced ? { spares: sparesPlaced } : {}) });
       // A yield hands back the INCOMING cursor: the next call re-lists the same
       // window, where the docs finished here are vectored (the probe skips them)
       // and a half-done doc resumes from its stored seqs.
@@ -1416,7 +1382,6 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
             continue;
           }
           passagesRun++;
-          byKind[doc.kind] = (byKind[doc.kind] ?? 0) + 1;
           // False: an upsert replaced the text meanwhile; its new text is
           // listed again on its own.
           if (await whenUnlocked(() => writer.writeVectors(doc.id, [out.vec], doc.hash, keys))) embedded++;
@@ -1448,7 +1413,6 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
           const out = await embedJudged(passages[seq]);
           if ('fault' in out) { failure = out; break; }
           passagesRun++;
-          byKind[doc.kind] = (byKind[doc.kind] ?? 0) + 1;
           computed.set(seq, out.vec);
         }
         if (closed) return { embedded, drained: true, cursor, scanned };

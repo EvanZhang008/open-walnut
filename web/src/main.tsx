@@ -110,12 +110,7 @@ initStaleAssetRecovery();
  */
 function signInReady(): Promise<unknown> {
   return shellReady.catch((error: unknown) => {
-    if (!bootGuard().isLoadError(error)) {
-      // Code that threw: the sign-in page is drawn all the same. Said here, since shellReady is
-      // held for its readers (boot-shell.ts) and nothing else reports it until someone signs in.
-      console.error('[boot] the app failed to load', { error: String((error as Error)?.stack ?? error) });
-      return undefined;
-    }
+    if (!bootGuard().isLoadError(error)) return undefined;
     bootGuard().failed(error);
     return new Promise<never>(() => {});
   });
@@ -176,10 +171,7 @@ function leaveConsoleIfSignedOut(): void {
   showSignedOutAlone();
 }
 function showSignedOutAlone(): void {
-  // Its code not loading leaves no socket to close; a lost file is the guard's, as in startWebPlugins.
-  void import('./api/ws').then(({ wsClient }) => wsClient.disconnect()).catch((error: unknown) => {
-    if (!bootGuard().isLoadError(error)) throw error;
-  });
+  void import('./api/ws').then(({ wsClient }) => wsClient.disconnect());
   signedOutRoot = createRoot(document.getElementById('root')!);
   signedOutRoot.render(<StrictMode><UnpairedNotice /></StrictMode>);
 }
@@ -197,15 +189,7 @@ window.addEventListener('storage', (e) => {
  * once its view has drawn (the side panel must not wait on code it does not show first).
  */
 function startWebPlugins(): void {
-  // The loader's code that did not load is the start's guard's: it heard Vite's event for it and
-  // loads the page again (boot-guard-inline.ts), or hands it to the stale-build recovery once the
-  // console is up. Left with no reader here, the same failure was also reported as a rejection
-  // nobody handled, on a start that recovered. Code that threw is still thrown, and still is one.
-  const start = () => {
-    void loadPluginLoader().then((m) => m.initWebPlugins()).catch((error: unknown) => {
-      if (!bootGuard().isLoadError(error)) throw error;
-    });
-  };
+  const start = () => { void loadPluginLoader().then((m) => m.initWebPlugins()); };
   if (!isPopoutWindow) { start(); return; }
   const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
   void shellReady.catch(() => undefined).then(() => {

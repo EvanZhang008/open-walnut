@@ -233,7 +233,7 @@ describe('wiring', () => {
     const body = src.slice(src.indexOf('async function derivePass('))
     const claimed = body.indexOf('derivedBy.set(task.id, pass);')
     const note = body.indexOf('noteIfNothingWakes(task, input, facts, nowMs);')
-    const same = body.indexOf('if (sameStatus(task.user_status, next)) return { next: null, close };')
+    const same = body.indexOf('if (sameStatus(task.user_status, next)) continue;')
     expect(claimed).toBeGreaterThan(0)
     expect(note).toBeGreaterThan(claimed)
     expect(same).toBeGreaterThan(note)
