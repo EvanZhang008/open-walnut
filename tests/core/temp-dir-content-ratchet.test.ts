@@ -46,6 +46,7 @@ const WHY = {
 const ALLOWED: Record<string, [number, string]> = {
   'src/binary/runtime-tree.ts': [2, WHY.CACHE],
   'src/binary/selftest.ts': [1, WHY.THROWAWAY],
+  'src/commands/ephemeral-disk.ts': [1, "probes whether the temp dir clones, as the copy does, to size a test server's disk reservation; the probe file goes at once"],
   'src/commands/ephemeral-exit-record.ts': [1, WHY.DIAG],
   'src/commands/ephemeral-registry.ts': [3, "looks up the registry of ephemeral servers in the candidate temp dirs; it stores nothing"],
   'src/commands/web-ephemeral.ts': [1, WHY.THROWAWAY],

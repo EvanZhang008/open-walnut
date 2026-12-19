@@ -29,11 +29,11 @@
  * Ratchet: tests/core/disk-reserve-ratchet.test.ts (every temporary folder in src/ is either known
  * small or reserves through this module).
  */
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { execFile } from '../lib/spawn-off-thread.js';
 
 const GiB = 1024 ** 3;
 
