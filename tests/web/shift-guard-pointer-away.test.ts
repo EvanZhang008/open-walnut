@@ -9,15 +9,16 @@
  * guard's moment was dropped: the Undo did nothing, silently (2026-12-18, keyboard-triage.spec.ts
  * "two Undos, the older by its button", red about one run in three).
  *
- * The class: a row the pointer was not on (nor just pressed in the list) is never held, whether it
- * moved or appeared; a row that moves or appears under the pointer still is.
+ * The class: a row the pointer was not on (nor just pressed in the list, nor on its way to it) is
+ * never held, whether it moved or appeared; a row that moves or appears under the pointer still
+ * is, a pointer that rests still where the stack arrived and one in flight toward it included.
  *
  * The real hook runs without a DOM (the root vitest is `environment: 'node'`): React's two hooks
  * it uses are stand-ins, and the root, its rows and the observers are small fakes whose layout
  * offsets the test sets.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SHIFT_GUARD_MS, useShiftClickGuard } from '../../web/src/components/common/useShiftClickGuard'
+import { IN_FLIGHT_MS, SHIFT_GUARD_MS, useShiftClickGuard } from '../../web/src/components/common/useShiftClickGuard'
 
 // The frontend's React lives in web/node_modules (see use-project-actions.test.ts for why the path matters).
 vi.mock('../../web/node_modules/react', () => ({
@@ -52,6 +53,14 @@ function row(top: number, height = 60): FakeRow {
 
 /** Every MutationObserver the guard made: a change to the stack calls them as the browser would. */
 let observers: Array<() => void> = []
+/** The page's own listeners (a pointer moving anywhere on it). */
+let pageListeners = new Map<string, () => void>()
+const fakeWindow = {
+  setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+  clearTimeout: (h: ReturnType<typeof setTimeout>) => clearTimeout(h),
+  addEventListener: (type: string, fn: () => void) => { pageListeners.set(type, fn) },
+  removeEventListener: (type: string) => { pageListeners.delete(type) },
+}
 
 function stack(rows: FakeRow[]) {
   const listeners = new Map<string, () => void>()
@@ -67,7 +76,9 @@ function stack(rows: FakeRow[]) {
     root,
     /** The stack changed (a toast left, came, or moved): the guard reads it again. */
     changed: () => { for (const read of observers) read() },
-    pointer: (type: 'pointermove' | 'pointerdown' | 'pointerleave') => listeners.get(type)?.(),
+    pointer: (type: 'pointermove' | 'pointerover' | 'pointerdown' | 'pointerleave') => listeners.get(type)?.(),
+    /** The pointer moves somewhere on the page, away from the stack. */
+    pageMove: () => pageListeners.get('pointermove')?.(),
     /** A pointer click on `r`: true when the guard let it through. */
     click: (r: FakeRow) => {
       let dropped = false
@@ -80,7 +91,8 @@ function stack(rows: FakeRow[]) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   observers = []
-  vi.stubGlobal('window', globalThis)
+  pageListeners = new Map()
+  vi.stubGlobal('window', fakeWindow)
   vi.stubGlobal('MutationObserver', class { constructor(cb: () => void) { observers.push(cb) } observe() {} disconnect() {} })
 })
 afterEach(() => {
@@ -133,6 +145,51 @@ describe('a toast that moved answers a click that comes from elsewhere', () => {
     // Once it sat still for the guard's moment, it answers.
     vi.advanceTimersByTime(SHIFT_GUARD_MS)
     expect(upper.attrs.has('data-settling')).toBe(false)
+    expect(s.click(upper)).toBe(true)
+  })
+
+  it('a toast that slides under a pointer resting still where the stack arrived is held', () => {
+    const upper = row(0)
+    const lower = row(70)
+    const s = stack([upper, lower])
+    vi.advanceTimersByTime(1000)
+    // The pointer never moved: the stack came under it, which brings only a pointerover.
+    s.pointer('pointerover')
+    vi.advanceTimersByTime(1000)
+    s.root.rows = [upper]
+    upper.offsetTop = 70
+    s.changed()
+    expect(upper.attrs.has('data-settling'), 'the row that slid under the still pointer is marked').toBe(true)
+    expect(s.click(upper)).toBe(false)
+  })
+
+  it('a toast that moves while the pointer is on its way to the stack is held', () => {
+    const upper = row(0)
+    const lower = row(70)
+    const s = stack([upper, lower])
+    vi.advanceTimersByTime(1000)
+    s.pageMove()
+    vi.advanceTimersByTime(IN_FLIGHT_MS / 3)
+    s.root.rows = [upper]
+    upper.offsetTop = 70
+    s.changed()
+    expect(upper.attrs.has('data-settling'), 'a pointer in flight may be aiming at the row that left').toBe(true)
+    s.pointer('pointermove')
+    expect(s.click(upper)).toBe(false)
+  })
+
+  it('a pointer that came to rest away from the stack before the move does not hold the toast', () => {
+    const upper = row(0)
+    const lower = row(70)
+    const s = stack([upper, lower])
+    vi.advanceTimersByTime(1000)
+    s.pageMove()
+    vi.advanceTimersByTime(IN_FLIGHT_MS + 50)
+    s.root.rows = [upper]
+    upper.offsetTop = 70
+    s.changed()
+    expect(upper.attrs.has('data-settling')).toBe(false)
+    s.pointer('pointermove')
     expect(s.click(upper)).toBe(true)
   })
 

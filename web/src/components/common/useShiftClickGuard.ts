@@ -3,6 +3,8 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 
 /** How long a row that just moved ignores pointer clicks. */
 export const SHIFT_GUARD_MS = 450;
+/** A pointer that moved anywhere on the page this recently may be on its way to the list. */
+export const IN_FLIGHT_MS = 150;
 
 /**
  * A row's top and bottom where layout placed it: its offsets summed up the offsetParent chain,
@@ -26,12 +28,22 @@ export function rowEdges(row: Element): [number, number] {
  * they move, so a second click meant for the row that left never answers the
  * one that took its place. So does a row that appears while the pointer is over
  * the list (a new ask pushed in under it) or just after a click there (an ask
- * unfolding where the answered one was). A row that stays put, a row that moves
- * or appears while the pointer is away from the list, and a key press (a click
- * with no pointer) answer at once: a click that comes from elsewhere is aimed at
- * where the row is now. Holding a row that moved with the pointer away dropped
- * the click on an older Undo toast that moved down when the newer one left by
- * mod+z, so that Undo did nothing (2026-12-18, keyboard-triage.spec.ts).
+ * unfolding where the answered one was). The pointer counts as there while it is
+ * over the list (a move, a press, or the list arriving under a still pointer), for
+ * SHIFT_GUARD_MS after a press in it, and for IN_FLIGHT_MS after it moved anywhere
+ * on the page (on its way to the list). A row that stays put, a row that moves or
+ * appears while the pointer is still and away from the list, and a key press (a
+ * click with no pointer) answer at once: a click that comes from elsewhere is
+ * aimed at where the row is now. Holding a row that moved with the pointer away
+ * dropped the click on an older Undo toast that moved down when the newer one
+ * left by mod+z, so that Undo did nothing (2026-12-18, keyboard-triage.spec.ts).
+ *
+ * The trade-off left: a pointer that sat still away from the list for IN_FLIGHT_MS
+ * while a row moved, and then set off toward it, clicks that row at once, even
+ * inside the hold a pointer already there would get. Its click is aimed at where
+ * the row is by then, so it answers the row the person sees. The other way round,
+ * any pointer move on the page just before a row moves (one not meant for the
+ * list at all) holds that row for the moment.
  */
 export function useShiftClickGuard(rowSelector: string): {
   ref: (root: HTMLElement | null) => void;
@@ -53,10 +65,14 @@ export function useShiftClickGuard(rowSelector: string): {
     // Rows observed now: one that left is let go, so a long-lived list holds only what it shows.
     const observed = new Set<Element>();
     let lastDown = Number.NEGATIVE_INFINITY;
+    let lastMove = Number.NEGATIVE_INFINITY;
     let inside = false;
     const down = () => { lastDown = performance.now(); inside = true; };
+    // pointerover too: a pointer resting still where the list later shows (or where it was when
+    // the root was attached again) sends no move, only the over that the list arriving under it brings.
     const over = () => { inside = true; };
     const out = () => { inside = false; };
+    const moved = () => { lastMove = performance.now(); };
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => read()) : null;
     // A guarded row says so (its choices dim for the moment), so an ignored click never reads as a miss.
     const timers = new Map<Element, number>();
@@ -73,7 +89,7 @@ export function useShiftClickGuard(rowSelector: string): {
     function read(): void {
       const now = performance.now();
       // The pointer is where a click meant for another row would land on this one.
-      const pointerThere = inside || now - lastDown < SHIFT_GUARD_MS;
+      const pointerThere = inside || now - lastDown < SHIFT_GUARD_MS || now - lastMove < IN_FLIGHT_MS;
       const rows = new Set(root!.querySelectorAll(rowSelector));
       for (const row of observed) if (!rows.has(row)) { resize?.unobserve(row); observed.delete(row); }
       for (const row of rows) {
@@ -93,7 +109,9 @@ export function useShiftClickGuard(rowSelector: string): {
     resize?.observe(root);
     root.addEventListener('pointerdown', down, true);
     root.addEventListener('pointermove', over, true);
+    root.addEventListener('pointerover', over, true);
     root.addEventListener('pointerleave', out);
+    window.addEventListener('pointermove', moved, { capture: true, passive: true });
     stop.current = () => {
       mutations?.disconnect(); resize?.disconnect();
       // A row still settling keeps its mark until its own timer ends it: the click check reads
@@ -101,7 +119,9 @@ export function useShiftClickGuard(rowSelector: string): {
       // and ignored the click (the toaster's root is attached again when its corner moves).
       root.removeEventListener('pointerdown', down, true);
       root.removeEventListener('pointermove', over, true);
+      root.removeEventListener('pointerover', over, true);
       root.removeEventListener('pointerleave', out);
+      window.removeEventListener('pointermove', moved, { capture: true });
     };
   }, [rowSelector]);
 
