@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const GUARDED: Record<string, string> = {
   'core/task-manager.ts#writeStore': 'assertTaskHistoryWrite',
-  // updateTaskRaw's and updateTasksRaw's one row write.
-  'core/task-manager.ts#writeRawRow': 'assertTaskHistoryWrite',
+  // updateTaskRaw's and updateTasksRaw's one judgement and row write.
+  'core/task-manager.ts#judgeRawRow': 'assertTaskHistoryWrite',
   'core/task-manager.ts#updateTasksBulk': 'assertTaskHistoryWrite',
   'core/task-manager.ts#addTasksBulk': 'assertTaskHistoryWrite',
   // The tracker's every row write (create, update, batch, rename, ACP staging, host channel) goes through it.
