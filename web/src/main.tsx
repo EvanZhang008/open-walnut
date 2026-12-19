@@ -171,7 +171,10 @@ function leaveConsoleIfSignedOut(): void {
   showSignedOutAlone();
 }
 function showSignedOutAlone(): void {
-  void import('./api/ws').then(({ wsClient }) => wsClient.disconnect());
+  // Its code not loading leaves no socket to close; a lost file is the guard's, as in startWebPlugins.
+  void import('./api/ws').then(({ wsClient }) => wsClient.disconnect()).catch((error: unknown) => {
+    if (!bootGuard().isLoadError(error)) throw error;
+  });
   signedOutRoot = createRoot(document.getElementById('root')!);
   signedOutRoot.render(<StrictMode><UnpairedNotice /></StrictMode>);
 }
@@ -189,7 +192,15 @@ window.addEventListener('storage', (e) => {
  * once its view has drawn (the side panel must not wait on code it does not show first).
  */
 function startWebPlugins(): void {
-  const start = () => { void loadPluginLoader().then((m) => m.initWebPlugins()); };
+  // The loader's code that did not load is the start's guard's: it heard Vite's event for it and
+  // loads the page again (boot-guard-inline.ts), or hands it to the stale-build recovery once the
+  // console is up. Left with no reader here, the same failure was also reported as a rejection
+  // nobody handled, on a start that recovered. Code that threw is still thrown, and still is one.
+  const start = () => {
+    void loadPluginLoader().then((m) => m.initWebPlugins()).catch((error: unknown) => {
+      if (!bootGuard().isLoadError(error)) throw error;
+    });
+  };
   if (!isPopoutWindow) { start(); return; }
   const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
   void shellReady.catch(() => undefined).then(() => {

@@ -38,6 +38,19 @@ function holdLoadForApp(): void {
   if (import.meta.env.DEV && !isPopoutWindow) holdDevLoad(import.meta.url.replace(/[^/]*$/, 'dev-load-hold.ts'));
 }
 
+/**
+ * A promise asked for now and read later (main.tsx reads shellReady once the server said who is
+ * signed in, and the plugin loader once the console starts). One that fails in between, with no
+ * reader yet, is reported by the browser as a rejection nobody handled, and the page's log takes
+ * it for an error of the page: on a start that then recovers by loading again (the guard heard
+ * the same failure from Vite's event), that line was wrong. Its readers still get the failure:
+ * this only says there is one.
+ */
+function heldForItsReader<T>(asked: Promise<T>): Promise<T> {
+  asked.catch(() => undefined);
+  return asked;
+}
+
 export const shellReady: Promise<ComponentType> = (() => {
   const app = isPopoutWindow
     ? (() => {
@@ -52,7 +65,7 @@ export const shellReady: Promise<ComponentType> = (() => {
     : import('./App').then((m) => m.App as ComponentType);
   // The console's plugin loader rides with App (its styles before the global ones, as in one
   // bundle); a pop-out asks for it once its view has drawn (main.tsx startWebPlugins).
-  if (!isPopoutWindow) pluginLoader = import('./plugins/loader');
+  if (!isPopoutWindow) pluginLoader = heldForItsReader(import('./plugins/loader'));
   // A build links each chunk's stylesheets when its import is asked, so asking now puts the
   // global ones after the app's. Vite's dev server adds a module's styles when the module runs
   // instead, so there they are asked once the app's modules have run (the browser specs run on it).
@@ -67,11 +80,11 @@ export const shellReady: Promise<ComponentType> = (() => {
   // Before shellReady resolves, so every first render already has the right padding.
   // A stylesheet whose request was lost is asked again in place while the imports go on
   // (boot-guard-inline.ts): the first render waits for those retries, so it is never drawn unstyled.
-  return Promise.all([app, styles]).then(([one]) => bootGuard().settled().then(() => { publishScrollbarMetrics(); return one; }));
+  return heldForItsReader(Promise.all([app, styles]).then(([one]) => bootGuard().settled().then(() => { publishScrollbarMetrics(); return one; })));
 })();
 
 /** The plugin loader's module (its web modules' host), asked once. */
 export function loadPluginLoader(): Promise<typeof import('./plugins/loader')> {
-  pluginLoader ??= import('./plugins/loader');
+  pluginLoader ??= heldForItsReader(import('./plugins/loader'));
   return pluginLoader;
 }

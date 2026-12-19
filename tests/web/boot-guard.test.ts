@@ -7,7 +7,7 @@
  * tests/e2e/browser/boot-lost-file.spec.ts.
  */
 import { describe, it, expect } from 'vitest'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { BOOT_GUARD_SOURCE, bootGuard as bootGuardPlugin, bootGuardScript } from '../../web/boot-guard'
 import type { BootGuard } from '../../web/src/utils/boot-guard'
 
@@ -584,6 +584,47 @@ describe('boot guard: a start whose code did not load', () => {
     p.guard.failed(new TypeError(words))
     expect(p.timers.map((t) => t.ms)).toEqual([1_000])
     expect(p.screen()).toBeNull()
+  })
+})
+
+describe('boot guard: every import() the start\'s own files make has a reader for its failure', () => {
+  // A file of the start that does not load is the guard's: it hears Vite's event for it and loads
+  // the page again. An import() whose promise nobody reads also reaches the window as a rejection
+  // nobody handled, and the page's log sends that to the server as an error of the page, on a
+  // start that recovered (2026-12-18, the browser matrix). So each import() the start's own files
+  // make is listed here with who reads its failure. A new one fails this test: give its promise a
+  // reader (one that leaves a lost file to the guard and throws anything else on), list it here,
+  // and add its file to the browser matrix (tests/e2e/browser/boot-fault-matrix.spec.ts FILES).
+  const READERS: Record<string, Array<[specifier: string, reader: string]>> = {
+    'web/src/boot.ts': [
+      ['./main', 'the chain\'s own catch: bootGuard().failed'],
+    ],
+    'web/src/boot-shell.ts': [
+      ['./popout/PopoutShell', 'joined into shellReady'],
+      ['./App', 'joined into shellReady'],
+      ['./plugins/loader', 'heldForItsReader; read by main.tsx startWebPlugins'],
+      ['./styles/global-styles', 'joined into shellReady (the dev server\'s order)'],
+      ['./styles/global-styles', 'joined into shellReady'],
+      ['./plugins/loader', 'heldForItsReader; read by main.tsx startWebPlugins'],
+    ],
+    'web/src/main.tsx': [
+      ['./api/ws', 'its own catch: a lost file is the guard\'s, anything else is thrown on'],
+    ],
+  }
+  const source = (file: string): string => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
+  const importsOf = (file: string): string[] => [...source(file).matchAll(/(?<!typeof )\bimport\(\s*(['"])([^'"]+)\1\s*\)/g)].map((m) => m[2]!)
+
+  it.each(Object.keys(READERS))('%s: its import() calls are the listed ones, in order', (file) => {
+    expect(importsOf(file)).toEqual(READERS[file]!.map(([specifier]) => specifier))
+  })
+
+  it('shellReady and the plugin loader are held for their readers, and each reader leaves a lost file to the guard', () => {
+    const shell = source('web/src/boot-shell.ts')
+    expect(shell).toContain('return heldForItsReader(Promise.all([app, styles])')
+    expect(shell.match(/heldForItsReader\(import\('\.\/plugins\/loader'\)\)/g)).toHaveLength(2)
+    const main = source('web/src/main.tsx')
+    // The plugin loader's reader, and the sign-out's: a lost file is not thrown on, the rest is.
+    expect(main.match(/\.catch\(\(error: unknown\) => \{\s*if \(!bootGuard\(\)\.isLoadError\(error\)\) throw error;\s*\}\)/g)).toHaveLength(2)
   })
 })
 
