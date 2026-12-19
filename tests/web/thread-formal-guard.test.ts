@@ -32,8 +32,9 @@ const his = (n: number) => box(`tm-00000000f00${n}`, 'answer', `Answer ${n} abou
 
 interface Kind { name: string; t: object; boxes: CardBoxes; description: string | null }
 const KINDS: Kind[] = [
-  // His opened FYI, several old boxes behind Earlier, the summary he read among them: the Description.
-  { name: 'his opened FYI with three old boxes, the summary read', t: {}, boxes: { decision: null, open: [his(4)], earlier: [his(1), his(2), his(3), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }, description: SUMMARY },
+  // His opened FYI, several old boxes behind Earlier, the summary he read among them: no description,
+  // no row; the summary stays behind Earlier (2026-12-19: the row never shows reply words).
+  { name: 'his opened FYI with three old boxes, the summary read', t: {}, boxes: { decision: null, open: [his(4)], earlier: [his(1), his(2), his(3), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }, description: null },
   // The summary is news he has not read: its own open box with its Acknowledge, no Description.
   { name: 'a summary he has not read', t: {}, boxes: { decision: null, open: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z', { ack: { id: 'description', at: '2026-12-05T08:00:00.000Z' } })], earlier: [] }, description: null },
   // The summary is the answer to his message: it stays in that answer's box.
@@ -45,8 +46,9 @@ const KINDS: Kind[] = [
   // Opened explicitly: its description is its opener's words too. The row is always there (2026-12-18).
   { name: 'opened with a description that is its unread opener', t: { description: 'Sow the broad beans under the fleece.' }, boxes: { decision: null, open: [box('opener', 'opener', 'Sow the broad beans  under the fleece.', '2026-12-05T07:00:00.000Z', { ack: { id: 'opener', at: '2026-12-05T07:00:00.000Z' } })], earlier: [] }, description: 'Sow the broad beans under the fleece.' },
   { name: 'opened with a description that is its read opener', t: { description: 'Sow the broad beans under the fleece.' }, boxes: { decision: null, open: [his(2)], earlier: [box('opener', 'opener', 'Sow the broad beans under the fleece.', '2026-12-05T07:00:00.000Z')] }, description: 'Sow the broad beans under the fleece.' },
-  // A closed copy whose every box he read: the summary leaves Earlier for the Description.
-  { name: 'a closed copy, all read', t: { closed: { how: 'acked' } }, boxes: { decision: null, open: [], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }, description: SUMMARY },
+  // A closed copy whose every box he read, no description (QA 2026-12-19: rows of 1390 and 833 characters of
+  // the summary): no row, the summary stays behind Earlier.
+  { name: 'a closed copy, all read', t: { closed: { how: 'acked' } }, boxes: { decision: null, open: [], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }, description: null },
   // An earlier update a newer summary replaced is history, never the Description.
   { name: 'an earlier update only', t: {}, boxes: { decision: null, open: [], earlier: [box('note', 'update', 'The old plan was one cherry kind.', '', { history: true })] }, description: null },
 ]
@@ -59,11 +61,9 @@ describe('the Description row: its words, never a box too', () => {
     expect(out.description?.text ?? null).toBe(description)
     if (out.description) {
       // Nothing read twice: the words it draws are no box's words, open or behind Earlier.
-      expect(out.description.from).toBe(ownDescriptionOf(t) ? 'description' : 'summary')
-      if (out.description.from === 'summary') {
-        expect(texts(out.boxes).some((x) => x.trim() === out.description!.text), 'the Description is drawn as a box too').toBe(false)
-        expect(out.boxes.earlier.some((x) => isSummaryBox(x))).toBe(false)
-      }
+      // Only the thread's own field (2026-12-19).
+      expect(out.description.from).toBe('description')
+      expect(out.description.text).toBe(ownDescriptionOf(t))
     } else {
       expect(out.boxes).toBe(boxes)
     }
@@ -71,17 +71,30 @@ describe('the Description row: its words, never a box too', () => {
     expect(out.boxes.open).toBe(boxes.open)
     expect(out.boxes.decision).toBe(boxes.decision)
   })
-  it('the chat card: its thread\'s description, else its summary, unless the card says those words', () => {
-    expect(chatDescriptionOf({}, SUMMARY, SUMMARY)).toBeNull()
-    expect(chatDescriptionOf({}, SUMMARY, `Done. ${SUMMARY}`)).toBeNull()
-    expect(chatDescriptionOf({}, SUMMARY, 'Lid on tonight.')).toEqual({ text: SUMMARY, from: 'summary' })
-    expect(chatDescriptionOf({ description: 'Cold frame plan.' }, SUMMARY, SUMMARY)).toEqual({ text: 'Cold frame plan.', from: 'description' })
+  // 2026-12-19 (the user's 12-18 correction): a Description says what the request is and why, never a reply.
+  it('a thread with no description draws no row on any card kind, its summary still once in a box', () => {
+    for (const k of KINDS.filter((x) => !ownDescriptionOf(x.t))) {
+      expect(cardDescriptionOf(k.t, k.boxes), k.name).toBeNull()
+      const out = describedBoxes(k.t, k.boxes)
+      expect(out, k.name).toEqual({ description: null, boxes: k.boxes })
+      const had = texts(k.boxes).filter((x) => x.trim() === SUMMARY).length
+      expect(texts(out.boxes).filter((x) => x.trim() === SUMMARY).length, k.name).toBe(had)
+    }
+    // A read summary stays behind Earlier, as its box.
+    const read: CardBoxes = { decision: null, open: [], earlier: [box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }
+    expect(describedBoxes({}, read).boxes.earlier.filter(isSummaryBox)).toHaveLength(1)
+    // The chat card too: its summary is never its row.
+    expect(chatDescriptionOf({}, 'Lid on tonight.')).toBeNull()
+    expect(chatDescriptionOf({}, null)).toBeNull()
+  })
+  it('the chat card: its thread\'s description, unless the card says those words', () => {
+    expect(chatDescriptionOf({ description: 'Cold frame plan.' }, SUMMARY)).toEqual({ text: 'Cold frame plan.', from: 'description' })
     // The chat card has no box to take out (review of 2026-12-18): when its own words already are the
     // thread's description (an explicit open's opener), a row would read them twice on opening, so none.
-    expect(chatDescriptionOf({ description: 'Cold frame plan.' }, null, 'Cold frame plan.')).toBeNull()
-    expect(chatDescriptionOf({ description: 'Cold frame plan.' }, null, 'Done. Cold  frame plan.')).toBeNull()
-    expect(chatDescriptionOf({ description: 'Cold frame plan.' }, null, 'Lid on tonight.')).toEqual({ text: 'Cold frame plan.', from: 'description' })
-    expect(chatDescriptionOf({}, null, 'Lid on tonight.')).toBeNull()
+    expect(chatDescriptionOf({ description: 'Cold frame plan.' }, 'Cold frame plan.')).toBeNull()
+    expect(chatDescriptionOf({ description: 'Cold frame plan.' }, 'Done. Cold  frame plan.')).toBeNull()
+    expect(chatDescriptionOf({ description: 'Cold frame plan.' }, 'Lid on tonight.')).toEqual({ text: 'Cold frame plan.', from: 'description' })
+    expect(chatDescriptionOf({}, 'Lid on tonight.')).toBeNull()
   })
 })
 
@@ -115,7 +128,7 @@ describe('a thread with its own description always has its Description row (2026
       expect(out.boxes).toBe(boxes)
     }
   })
-  it('no description: as before (a read summary is the row, else none)', () => {
+  it('no description: no row', () => {
     const boxes: CardBoxes = { decision: null, open: [his(2)], earlier: [box('opener', 'opener', OWN, '2026-12-05T07:00:00.000Z')] }
     expect(describedBoxes({}, boxes)).toEqual({ description: null, boxes })
   })
@@ -200,7 +213,8 @@ describe('the head\'s TLDR is never a sentence of the Description (review r1, P3
     ['the chat card', (d: string) => drawnOnChatCard({ words: 'Lid on tonight.', description: d })],
   ] as const)('%s: the card\'s one Description goes to its head too', (_name, drawn) => {
     const boxes: CardBoxes = { decision: null, open: [his(4)], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }
-    const d = cardDescriptionOf(t, boxes)!
+    // A description that says the summary's sentences (its own field: the only words a row draws).
+    const d = cardDescriptionOf({ ...t, description: SUMMARY }, boxes)!
     expect(d.text).toBe(SUMMARY)
     const line = headTldrOf(t, { drawn: drawn(d.text) })
     expect(line).not.toBeNull()
@@ -209,15 +223,14 @@ describe('the head\'s TLDR is never a sentence of the Description (review r1, P3
     // With only the opener besides the Description: the Description's first, the last resort, never the opener's sentence.
     expect(headTldrOf({ ...t, ask: undefined }, { drawn: drawn(d.text) })).toBe(first)
   })
-  it('the boxes draw the same Description the card decided: its summary leaves Earlier; one the decision took draws no row', () => {
+  it('the boxes draw the same Description the card decided: none from a summary, which stays behind Earlier or in the decision box', () => {
     const boxes: CardBoxes = { decision: null, open: [his(4)], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }
     const d = cardDescriptionOf({}, boxes)
-    const out = withDescription(boxes, d)
-    expect(out.description).toBe(d)
-    expect(out.boxes.earlier.some(isSummaryBox)).toBe(false)
-    // The decision box took the summary as its words since (decisionTakesSummary): no row, the words are in that box.
+    expect(d).toBeNull()
+    expect(withDescription(boxes, d)).toEqual({ description: null, boxes })
+    // The decision box took the summary as its words (decisionTakesSummary): no row, the words are in that box.
     const taken: CardBoxes = { decision: box('decision', 'decision', SUMMARY, '2026-12-05T09:00:00.000Z'), open: [his(4)], earlier: [his(1)] }
-    expect(withDescription(taken, d)).toEqual({ description: null, boxes: taken })
+    expect(withDescription(taken, cardDescriptionOf({}, taken))).toEqual({ description: null, boxes: taken })
   })
 })
 

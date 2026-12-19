@@ -7,7 +7,6 @@
  * chat row's id); in a Threads list it is the card's own, so a card drawn anew starts folded.
  */
 import { useMemo } from 'react';
-import { cardView } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { AgentText } from '@/components/common/AgentText';
 import { DisclosureButton } from '@/components/controls';
@@ -35,16 +34,12 @@ export function ThreadDescriptionRow({ threadId, row, description, source }: { t
 
 /**
  * The chat card's Description (sessions/chat-thread-card.tsx), decided once for its head and its row
- * (review r1 of 2026-12-18, P3): the thread's own description, else its summary, unless the card's own
+ * (review r1 of 2026-12-18, P3): the thread's own description (never its summary), unless the card's own
  * words are those words already (chatDescriptionOf). None without a thread, or off (threads_conversation_status).
  */
 export function useChatCardDescription(t: OrgThread | undefined, words: string | null | undefined): ThreadDescription | null {
   const on = useCardNames();
-  return useMemo(() => {
-    if (!on || !t) return null;
-    const s = cardView(t, undefined, { reply: true }).summary;
-    return chatDescriptionOf(t, s.by === 'node' && s.whole ? s.text : null, words);
-  }, [on, t, words]);
+  return useMemo(() => (on && t ? chatDescriptionOf(t, words) : null), [on, t, words]);
 }
 
 /** The chat card's Description row under its head's TLDR: the one useChatCardDescription decided. */

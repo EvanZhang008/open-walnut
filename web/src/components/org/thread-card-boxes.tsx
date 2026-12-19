@@ -338,8 +338,8 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const own = useState(false);
   const [earlierOpen, setEarlierOpen] = useContext(CardEarlierOpen) ?? own;
   // A formal thread (threads_conversation_status; the card above a chat keeps its one bounded room as
-  // before): the Description row the card decided above the conversations, folded, its summary out of
-  // Earlier (thread-description.ts withDescription), and Earlier at the conversations' top as the chat's Load earlier.
+  // before): the Description row the card decided above the conversations, folded, a read box saying its
+  // words out of Earlier (thread-description.ts withDescription), and Earlier at the conversations' top as the chat's Load earlier.
   const formal = useCardNames() && !compact;
   const { description, boxes } = useMemo(() => (formal ? withDescription(given, described) : { description: null, boxes: given }), [formal, given, described]);
   // Loading earlier ones above keeps what he reads where it was (WebKit has no scroll anchoring, and

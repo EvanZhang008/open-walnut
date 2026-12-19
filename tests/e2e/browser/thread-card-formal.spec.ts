@@ -12,7 +12,8 @@
  *  1. a folded row draws the title and a line under it;
  *  2. an open card's head draws the title and ONE TLDR (never a second, grey latest line);
  *  3. its Description row is folded by default, above the conversations, and its words, opened, are
- *     no box's words (nothing read twice); his FYI has one, from the summary he read;
+ *     no box's words (nothing read twice); it is the thread's own description field alone: his FYI,
+ *     with none, has no row, the summary he read drawn once, as its box (2026-12-19);
  *  4. its conversations are ONE time line, oldest first, read or not, with Load earlier above them
  *     holding only boxes older than every box shown; pressing it shows them above, the boxes shown
  *     where they were on screen, the control goes and his focus is on the first box loaded (review
@@ -220,8 +221,11 @@ async function foldedRowOf(card: Locator, title: string): Promise<void> {
   expect((await line.innerText()).trim().length).toBeGreaterThan(0)
 }
 
-/** 2 to 4 on an open card. `description`: the words its Description must hold, or null to take any it has. */
-async function formalOf(card: Locator, title: string, opts: { description?: string | null; earlier?: boolean; order?: { shown: string[]; loaded: string[] } } = {}): Promise<void> {
+/**
+ * 2 to 4 on an open card. `description`: the words its Description must hold, null to take any it has,
+ * false for none; `once`: words drawn in exactly one box of the conversations (with Load earlier pressed).
+ */
+async function formalOf(card: Locator, title: string, opts: { description?: string | null | false; once?: string; earlier?: boolean; order?: { shown: string[]; loaded: string[] } } = {}): Promise<void> {
   await card.scrollIntoViewIfNeeded()
   await expect(card.getByTestId('org-thread-title').first()).toHaveText(title)
   // 2. One TLDR, not the title, and no grey latest line beside it.
@@ -235,7 +239,8 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
   let said: string | null = null
   const row = card.getByTestId('org-thread-description-row')
-  if (opts.description !== undefined && opts.description !== null) await expect(row, 'the card draws its Description row').toHaveCount(1)
+  if (opts.description === false) await expect(row, 'a thread with no description of its own draws no Description row').toHaveCount(0)
+  else if (opts.description !== undefined && opts.description !== null) await expect(row, 'the card draws its Description row').toHaveCount(1)
   if (await row.count()) {
     const toggle = row.getByTestId('org-thread-description-toggle')
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -284,6 +289,8 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   const earlierTimes = (await earlier.locator('> [data-testid="org-thread-entry"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-at') ?? ''))).filter(Boolean)
   expect(earlierTimes, 'the earlier conversations are oldest first').toEqual([...earlierTimes].sort())
   if (said) for (const b of (await earlier.getByTestId('org-thread-entry').allInnerTexts()).map(flat)) expect(b.includes(said), `the Description is drawn behind Earlier too: ${b}`).toBe(false)
+  const once = opts.once
+  if (once) expect((await every.allInnerTexts()).map(flat).filter((b) => b.includes(flat(once))), 'its words drawn once, in a box').toHaveLength(1)
 }
 
 async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string, n: string): Promise<void> {
@@ -297,7 +304,8 @@ async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string, 
   await still(page, cardIn(root, x.fyi), `${LABEL}-fyi${suffix}`)
   await still(page, cardIn(root, x.decide), `${LABEL}-decision${suffix}`)
   await still(page, cardIn(root, x.mixed), `${LABEL}-mixed${suffix}`)
-  await formalOf(cardIn(root, x.fyi), FYI.title, { description: FYI.summary, earlier: true })
+  // No description of its own: no row; the summary he read stays a box of its own, drawn once (2026-12-19).
+  await formalOf(cardIn(root, x.fyi), FYI.title, { description: false, once: FYI.summary, earlier: true })
   await formalOf(cardIn(root, x.decide), ASK, { description: null })
   await formalOf(cardIn(root, x.below), `Net the blueberries before the thrushes come ${STAMP}?`, { description: null })
   await formalOf(cardIn(root, x.closed), CLOSED.title, { description: null })
@@ -306,7 +314,8 @@ async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string, 
   await expect(cardIn(root, x.explicit).locator('[data-testid="org-thread-entry"][data-entry="opener"]'), 'the read opener says the Description again').toHaveCount(0)
   // Read 120 min ago (hidden), unread 100 min ago, read 80 min ago (he acknowledged the newest alone): 100 above 80.
   const k = (c: string) => `tm-0000000${n}${c}`
-  await formalOf(cardIn(root, x.mixed), MIXED.title, { description: MIXED.summary, earlier: true, order: { shown: [k('m2'), k('m3')], loaded: [k('m1'), k('m2'), k('m3')] } })
+  // Its summary he read (70 min ago) is its newest box, in its place on the line.
+  await formalOf(cardIn(root, x.mixed), MIXED.title, { description: false, once: MIXED.summary, earlier: true, order: { shown: [k('m2'), k('m3'), 'description'], loaded: [k('m1'), k('m2'), k('m3'), 'description'] } })
 }
 
 test('the Threads page: every card a formal thread, title, TLDR, Description folded, then its conversations oldest first', async ({ page }) => {
