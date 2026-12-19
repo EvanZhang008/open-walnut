@@ -4222,8 +4222,13 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 {splitOpen && sessionId && activeView !== 'code' && (
                   // data-time-view: which part of the panel had the input (time tracking).
                   <div className={`session-panel-diff-col${terminalDocked ? ' has-terminal-dock' : ''}`} data-time-view={activeView ?? undefined}>
-                    {/* While a view's code is on its way the column says so under the view's own bar (TaskViewWaiting). */}
-                    <Suspense fallback={activeView && activeView !== 'terminal' ? <TaskViewWaiting view={activeView} waitsFor="code" barRightSlot={dockBarSlot} /> : null}>
+                    {/* While a view's code is on its way the column says so under the view's own bar (TaskViewWaiting).
+                        Keyed by the view: a switch to a view whose code is not here yet starts a new boundary,
+                        so the view it leaves goes at once. Unkeyed, React kept the old view mounted under
+                        display:none beside the loading bar, and its bar's keys (the dock's Terminal key) were
+                        in the page twice (2026-12-19, terminal-multi.spec.ts; guard:
+                        tests/web/suspense-fallback-keyed.test.ts). */}
+                    <Suspense fallback={activeView && activeView !== 'terminal' ? <TaskViewWaiting view={activeView} waitsFor="code" barRightSlot={dockBarSlot} /> : null} key={activeView ?? ''}>
                     {activeView === 'changed' && (
                       <SessionChangedTab sessionId={sessionId} sessionCwd={session?.cwd} sessionHost={session?.host} onSelectCode={handleSelectCode} onComment={handleDiffComment} barRightSlot={dockBarSlot} onOpenFile={handleFileOpen} />
                     )}
