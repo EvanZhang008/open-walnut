@@ -16,6 +16,7 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { leaveFullscreen } from './draft-helpers'
+import { gateFiles, turnGates } from './gate-files'
 import { centreInHistory, clickInPlace, loadEarlierUntil, openThreadsSession, settledScrollTop, passageRects, readRecord, resetThreadsFixture, test } from './threads-helpers'
 import { REVIEW_COUNT, REVIEW_FOLLOW_MAIN, REVIEW_FOLLOW_OLD_MAIN, REVIEW_FOLLOW_OLD_SESSION, REVIEW_FOLLOW_OLD_TASK, REVIEW_FOLLOW_SESSION, REVIEW_FOLLOW_TASK, REVIEW_MIXED_PASSAGES, REVIEW_MIXED_READY, REVIEW_MIXED_SESSION, REVIEW_MIXED_TASK, REVIEW_OLD_PASSAGES, REVIEW_OLD_READY, REVIEW_OLD_SESSION, REVIEW_OLD_TASK, REVIEW_READY, REVIEW_ROUNDS, REVIEW_ROUND_CODE, REVIEW_SESSION, REVIEW_TASK, REVIEW_TITLES, reviewPassage } from './threads-review-fixture'
 
@@ -107,6 +108,9 @@ test.describe('the fullscreen review sidebar', () => {
   test.describe.configure({ mode: 'serial' })
   test.setTimeout(240_000)
   test.beforeEach(async ({ request }) => { await resetThreadsFixture(request, REVIEW_SESSION) })
+  const gates = gateFiles(`${Date.now()}-${process.pid}`, 'review')
+  test.afterEach(() => gates.release())
+  test.afterAll(() => gates.clear())
 
   test('one card per passage, aligned in order, scrolling with the text; absent outside fullscreen', async ({ page }) => {
     const panel = await openFullscreen(page)
@@ -513,11 +517,16 @@ test.describe('the fullscreen review sidebar', () => {
       new MutationObserver(() => { rec._states!.push(el.getAttribute('data-state') ?? '') }).observe(el, { attributes: true, attributeFilter: ['data-state'] })
     })
     // Sent from the card: into question 5, the main composer untouched, the timeline in place.
-    await box.fill('slow:9000 MOCK_SPEAK_AT:1500 What breaks if it is skipped?')
+    // Its first words and its answer wait for the walk (gate-files.ts turnGates): the answer lands
+    // while the card is open, after the checks of the sent question.
+    const skipped = await turnGates(gates, 'skipped')
+    await box.fill(`slow:gate MOCK_SPEAK_AT:gate ${skipped.words} What breaks if it is skipped?`)
     await box.press('Enter')
+    skipped.open('speak')
     await expect(box).toHaveValue('')
     await expect(card.locator('.thread-card-q')).toHaveCount(2)
     await expect(card.locator('.thread-card-q').nth(1)).toContainText('What breaks if it is skipped?')
+    skipped.open('done')
     await expect(card.locator('.thread-card-body')).toContainText('processed your message: What breaks if it is skipped?', { timeout: 30_000 })
     // Open while its answer lands: read (green), never the red "New answer".
     await expect.poll(() => fifth.getAttribute('data-state'), { timeout: 30_000 }).toBe('read')

@@ -415,7 +415,8 @@ export interface UseLiveEditOptions {
   isDirtyRef: MutableRefObject<boolean>;
   /** Our bytes reached disk: the parent's post-save bookkeeping. */
   onWrote: (text: string, res: { size: number; contentHash: string }) => void;
-  /** Someone else's bytes are now in the editor and the buffer is clean. */
+  /** The bytes on disk are now in the editor and the buffer is clean: someone else's, or the
+   *  buffer came back to them (settleInSync). */
   onAdopted: (content: string, contentHash: string, size: number) => void;
   /** New disk bytes were read while the buffer stays dirty. */
   onDiskContent: (content: string, contentHash: string, size: number) => void;
@@ -425,6 +426,23 @@ export interface UseLiveEditOptions {
    *  Kept in the signature because the parent's explicit-save path uses it. */
   onConflict: (message: string, overwriteHash?: string) => void;
   onError: (message: string) => void;
+}
+
+/**
+ * A write dropped because the buffer already IS the bytes on disk leaves nothing unsaved, so the
+ * editor is made clean against those bytes (`onAdopted`). Without it the buffer stayed dirty with
+ * no write on its way, and the chip read "Saving…" for good: an edit the agent had made too (the
+ * pull's merge came out as the disk's bytes, 2026-12-18, file-live-edit-markdown.spec.ts "matching
+ * edits"), or an undo back to the saved text. True when it settled.
+ */
+export function settleInSync(o: Pick<UseLiveEditOptions, 'getText' | 'getBaseText' | 'baseContentRef' | 'lockHashRef' | 'isDirtyRef' | 'onAdopted'>): boolean {
+  const text = o.getText();
+  const hash = o.lockHashRef.current;
+  if (!o.isDirtyRef.current || text == null || hash == null) return false;
+  // Both the pane's bytes on disk and the editor's own base: the lock names exactly this text.
+  if (text !== o.baseContentRef.current || text !== o.getBaseText()) return false;
+  o.onAdopted(text, hash, new TextEncoder().encode(text).length);
+  return true;
 }
 
 export interface LiveEdit {
@@ -686,6 +704,7 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
       pendingRef.current = null;
       // Nothing left to retry either (an undo back to the saved text).
       clearOutage();
+      settleInSync(optsRef.current);
       return;
     }
     pendingRef.current = null;
@@ -854,6 +873,7 @@ export function useLiveEdit(opts: UseLiveEditOptions): LiveEdit {
           });
           // A retry with nothing to write is over, whatever started it.
           clearOutage();
+          if (plan.reason === 'nothing-to-write') settleInSync(optsRef.current);
           return;
         }
         if (plan.text !== rec.text) {

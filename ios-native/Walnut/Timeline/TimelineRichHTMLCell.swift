@@ -156,6 +156,27 @@ final class TimelineRichHTMLCell: UICollectionViewCell {
     /// `<meta http-equiv="refresh">` inside a card resolves against the document
     /// itself, so both arrive as the same `about:blank` (see `decidePolicyFor`).
     private var awaitingOwnNavigation = false
+    /// The navigation of the load this cell issued LAST, which is the only one whose
+    /// finish or failure may speak for the document this cell serves.
+    ///
+    /// Nothing cancels an in-flight WebKit load, so a finish for an earlier load
+    /// (the row this cell came from, a streaming tick already superseded, a web view
+    /// this cell has since replaced) can arrive after the next `loadHTMLString`.
+    /// Checking the ROW cannot tell them apart once this row's own load is out: the
+    /// stamp already names this row, so the old finish revealed the previous
+    /// message's card in this one and marked a document ready that was still loading.
+    private var currentNavigation: WKNavigation?
+    /// The web view that load went to. `loadHTMLString` may answer with no navigation
+    /// at all; the load is still this cell's, and its callbacks fall back to the row
+    /// check rather than being ignored, which would leave the card hidden for good.
+    private weak var loadWebView: WKWebView?
+    /// Every navigation this cell's own loads were given (held weakly). None of them
+    /// can be adopted as the navigation that replaced the current load: they are
+    /// earlier loads of this cell, superseded, whose policy decision came in late.
+    private var issuedNavigations = NSHashTable<WKNavigation>.weakObjects()
+    /// The lockdown's second gate let in a navigation this cell did not issue (it
+    /// replaces the cell's own load), so its callbacks are the current ones.
+    private var adoptNextNavigation = false
     /// Has the document currently loading FINISHED? Until it has, every
     /// `contentSize` change belongs either to the previous document still on
     /// screen (a reused cell shows it until the new load paints) or to a
@@ -375,6 +396,8 @@ final class TimelineRichHTMLCell: UICollectionViewCell {
         // A different row means a different document, so the crash budget starts
         // over. Reuse needs the reader to scroll, so this cannot become a loop.
         processRecoveriesLeft = Self.maxProcessRecoveries
+        // An allowance for a navigation that replaces this row's load is this row's.
+        adoptNextNavigation = false
         // Scrolling belongs to the DOCUMENT (`report` decides it from the measured
         // height), so a card that earned its own scroller must not hand it — nor
         // its two VoiceOver elements — to the next, shorter row this cell serves.
@@ -528,7 +551,36 @@ final class TimelineRichHTMLCell: UICollectionViewCell {
         applyDocumentFrame()
         // The ONE navigation the lockdown will allow is the one this line starts.
         awaitingOwnNavigation = true
-        webView?.loadHTMLString(document, baseURL: nil)
+        adoptNextNavigation = false
+        loadWebView = webView
+        currentNavigation = webView?.loadHTMLString(document, baseURL: nil)
+        if let currentNavigation { issuedNavigations.add(currentNavigation) }
+    }
+
+    /// Does a navigation callback belong to the load this cell issued last, on the
+    /// web view it holds now? Every per-load callback asks this first.
+    ///
+    /// `unattributedFallsBack`: WebKit may report a provisional failure with no
+    /// navigation, and that one is judged like a load that never had one.
+    private func isCurrentLoad(_ navigation: WKNavigation?, in webView: WKWebView,
+                               unattributedFallsBack: Bool = false) -> Bool {
+        guard webView === self.webView else { return false }
+        if let navigation, navigation === currentNavigation { return true }
+        // Nothing to match by navigation (the load went out without one, or the
+        // callback came without one): fall back to the row check. The load stamp
+        // names this row only once this row's own load is out.
+        if currentNavigation == nil || (navigation == nil && unattributedFallsBack),
+           loadWebView === webView, stamp.rowID == rowID {
+            return true
+        }
+        // A navigation the lockdown let in late replaces the current load, but one
+        // this cell issued itself is an earlier, superseded load and never qualifies.
+        guard adoptNextNavigation, let navigation, !issuedNavigations.contains(navigation) else {
+            return false
+        }
+        adoptNextNavigation = false
+        currentNavigation = navigation
+        return true
     }
 
     /// Point the load stamp at the row this cell now serves.
@@ -611,7 +663,10 @@ final class TimelineRichHTMLCell: UICollectionViewCell {
             // reusing matters anyway — serving an island through the
             // script-less configuration would silently break it, and the
             // reverse would run a card's markup with scripting on.
+            webView?.navigationDelegate = nil
             webView?.removeFromSuperview()
+            currentNavigation = nil
+            loadWebView = nil
         }
         let created = makeWebView(kind: kind)
         installHeightObserver(on: created)
@@ -980,6 +1035,13 @@ final class TimelineRichHTMLCell: UICollectionViewCell {
         documentReady = true
         displayedRowID = stamp.rowID
     }
+
+    /// The navigation of the load this cell issued last, so a case can deliver that
+    /// load's own `didFinish` or failure (and tell it from an earlier load's).
+    var currentNavigationForTesting: WKNavigation? { currentNavigation }
+
+    /// Stand in for a `loadHTMLString` that answered with no navigation.
+    func dropCurrentNavigationForTesting() { currentNavigation = nil }
     #endif
 
     // MARK: - Helpers
@@ -1016,7 +1078,14 @@ final class TimelineRichHTMLCell: UICollectionViewCell {
 
 extension TimelineRichHTMLCell: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // A finish for an earlier load says nothing about the document this cell is
+        // loading now: it must not reveal, mark ready, measure or drop the still frame.
+        guard isCurrentLoad(navigation, in: webView) else {
+            AppLog.debug("richhtml", "stale finish ignored", ["rowID": rowID])
+            return
+        }
         documentReady = true
+        adoptNextNavigation = false
         // Normally already consumed by the policy decision; cleared again for the
         // load that never reached it at all (no web view yet), so an allowance can
         // never sit around waiting for a navigation this cell did not ask for.
@@ -1106,6 +1175,8 @@ extension TimelineRichHTMLCell: WKNavigationDelegate {
         if !documentReady, navigationAction.navigationType != .linkActivated,
            (url?.scheme ?? "").isEmpty || url?.scheme == "about" {
             AppLog.debug("richhtml", "navigation allowed late", ["rowID": rowID])
+            // It replaces the cell's own load, so its finish is the one to wait for.
+            adoptNextNavigation = true
             decisionHandler(.allow)
             return
         }
@@ -1177,11 +1248,15 @@ extension TimelineRichHTMLCell: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        // Same rule as `didFinish`: an earlier load failing late must not reveal this
+        // row's blank web view or size this row to the minimum.
+        guard isCurrentLoad(navigation, in: webView) else { return }
         handleLoadFailure(error, phase: "didFail")
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: Error) {
+        guard isCurrentLoad(navigation, in: webView, unattributedFallsBack: true) else { return }
         handleLoadFailure(error, phase: "didFailProvisional")
     }
 
@@ -1448,6 +1523,12 @@ extension TimelineRichHTMLCell {
         swap(&heightRevisions, &other.heightRevisions)
         swap(&processRecoveriesLeft, &other.processRecoveriesLeft)
         swap(&awaitingOwnNavigation, &other.awaitingOwnNavigation)
+        swap(&currentNavigation, &other.currentNavigation)
+        swap(&adoptNextNavigation, &other.adoptNextNavigation)
+        swap(&issuedNavigations, &other.issuedNavigations)
+        let myLoadWebView = loadWebView
+        loadWebView = other.loadWebView
+        other.loadWebView = myLoadWebView
         swap(&documentReady, &other.documentReady)
         swap(&islandRelay, &other.islandRelay)
         swap(&islandTokens, &other.islandTokens)

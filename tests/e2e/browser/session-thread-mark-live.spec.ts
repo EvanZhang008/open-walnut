@@ -18,10 +18,10 @@
  * or out of sight) and inside the HTML preview's own document (a table cell on
  * a long page that scrolls).
  *
- * Chromium and WebKit. The tagged fixture session; the mock CLI answers a
- * message that starts with `slow:<ms>` after that delay, and `MOCK_SPEAK_AT`
- * sends its first words early (a neutral mark scans only once words came in;
- * before that it waits).
+ * Chromium and WebKit. The tagged fixture session; the mock CLI holds a slow
+ * question's first words and its result until the walk opens them (`slowAsk`,
+ * gate-files.ts turnGates): a neutral mark scans only once words came in, and
+ * every check of the scanning line runs before its answer may land.
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 import { goToSessionFolder, isolateUiPrefs } from './todo-panel-helpers'
@@ -31,12 +31,18 @@ import {
   scrollTextIntoView, selectPassage, sessionPanel, test, currentStack,
 } from './threads-helpers'
 import { RELOAD_PASSAGE, RELOAD_SESSION, TAGGED_PASSAGE, TAGGED_READY, TAGGED_SESSION, TAGGED_TASK, TAGGED_TEXT } from './threads-fixture'
+import { gateFiles, turnGates } from './gate-files'
 
 const MD_FILE = 'cache-design.md'
 const MD_PASSAGE_FULL = 'A late flush can hide an earlier update to the same slot'
 const LONG_FILE = 'cache-handbook.html'
 const LONG_PASSAGE = 'The tie rule reads slot numbers only'
-const SLOW = 'slow:15000 MOCK_SPEAK_AT:1500'
+const gates = gateFiles(`${Date.now()}-${process.pid}`, 'mark-live')
+/** A slow question: `words` lead its message; `speak` sends its first words, `done` lands its answer. */
+async function slowAsk(name: string): Promise<{ words: string; speak: () => void; done: () => void }> {
+  const g = await turnGates(gates, name)
+  return { words: `slow:gate MOCK_SPEAK_AT:gate ${g.words}`, speak: () => g.open('speak'), done: () => g.open('done') }
+}
 const RELOAD_TASK = 'pw-task-threads-reload'
 
 interface Box { left: number; right: number; top: number; bottom: number }
@@ -91,6 +97,8 @@ test.describe('The scanning line under a passage being answered', () => {
     // bring in a place another spec left for the same fixture file.
     await isolateUiPrefs(page)
   })
+  test.afterEach(() => gates.release())
+  test.afterAll(() => gates.clear())
 
   test('Conversation Mode: a follow-up and a new question each scan their passage until the answer lands', async ({ page, baseURL }) => {
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
@@ -111,8 +119,10 @@ test.describe('The scanning line under a passage being answered', () => {
     await page.mouse.click(q1[0].left + 8, q1[0].top + q1[0].height / 2)
     await expect(card).toBeVisible()
     const input = card.locator('.thread-card-input')
-    await input.fill(`${SLOW} And after a restart?`)
+    const restart = await slowAsk('restart')
+    await input.fill(`${restart.words} And after a restart?`)
     await input.press('Enter')
+    restart.speak()
     await expect(card).toHaveAttribute('data-answering', 'true', { timeout: 30_000 })
     await expect(lines.first()).toBeVisible({ timeout: 10_000 })
     expectUnder(await boxes(lines), await passageRects(panel, TAGGED_PASSAGE))
@@ -140,6 +150,7 @@ test.describe('The scanning line under a passage being answered', () => {
     // The answer lands with the card closed: the mark is red (not read yet).
     // The question's turns stay folded to their line in the main chat
     // (utils/thread-fold.ts), so the answer is read in its card.
+    restart.done()
     await expect(lines).toHaveCount(0, { timeout: 60_000 })
     await expect.poll(() => hasHighlight(page, 'thread-mark-live-neutral')).toBe(false)
     expect(await hasHighlight(page, 'thread-mark-unread-neutral')).toBe(true)
@@ -157,13 +168,16 @@ test.describe('The scanning line under a passage being answered', () => {
     await page.locator('[data-testid="quote-pin-pill"] [data-testid="quote-ask-btn"]').click()
     await expect(card).toHaveAttribute('data-draft', 'true')
     await expect(lines, 'a draft is not being answered').toHaveCount(0)
-    await card.locator('.thread-card-input').fill(`${SLOW} Which copy is that?`)
+    const copy = await slowAsk('copy')
+    await card.locator('.thread-card-input').fill(`${copy.words} Which copy is that?`)
     await card.locator('.thread-card-input').press('Enter')
+    copy.speak()
     await expect(card).toHaveAttribute('data-answering', 'true', { timeout: 30_000 })
     await expect(lines.first()).toBeVisible({ timeout: 10_000 })
     expectUnder(await boxes(lines), await passageRects(panel, TAGGED_TEXT.aRoot))
     await shot(page, 'timeline-new-question', (await passageRects(panel, TAGGED_TEXT.aRoot))[0])
     // The card (open beside the passage) shows the answer as it lands.
+    copy.done()
     await expect(card.locator('.thread-card-body')).toContainText('processed your message: Which copy is that?', { timeout: 60_000 })
     await expect(lines).toHaveCount(0, { timeout: 15_000 })
   })
@@ -183,8 +197,10 @@ test.describe('The scanning line under a passage being answered', () => {
     await page.locator('[data-testid="quote-pin-pill"] [data-testid="quote-ask-btn"]').click()
     const card = panel.locator('.thread-card')
     await expect(card).toHaveAttribute('data-draft', 'true')
-    await card.locator('.thread-card-input').fill('slow:40000 MOCK_SPEAK_AT:1500 What drains first?')
+    const drains = await slowAsk('drains')
+    await card.locator('.thread-card-input').fill(`${drains.words} What drains first?`)
     await card.locator('.thread-card-input').press('Enter')
+    drains.speak()
     await expect(card).toHaveAttribute('data-answering', 'true', { timeout: 30_000 })
     const linesOf = (p: Locator) => p.locator('.session-history .thread-live-layer .thread-live-line')
     await expect(linesOf(panel).first()).toBeVisible({ timeout: 10_000 })
@@ -206,6 +222,7 @@ test.describe('The scanning line under a passage being answered', () => {
       expect(rects.some((r) => Math.abs((b.top + b.bottom) / 2 - (r.top + r.height)) <= 2.5), `a line under something else: ${JSON.stringify(b)}`).toBe(true)
     }
     await shot(page, 'reload-mid-answer', rects[0])
+    drains.done()
     await expect(linesOf(panel)).toHaveCount(0, { timeout: 90_000 })
     // The question folds to its line in the main chat, also while it was
     // answered; its card shows the answer.
@@ -230,8 +247,10 @@ test.describe('The scanning line under a passage being answered', () => {
     await depth(1)
     const box = panel.locator('.session-panel-input:not(.tree-split-input) .chat-input-textarea')
     await box.click()
-    await box.fill(`${SLOW} And on a cold start?`)
+    const cold = await slowAsk('cold')
+    await box.fill(`${cold.words} And on a cold start?`)
     await box.press('Enter')
+    cold.speak()
     await expect(box).toHaveValue('')
     await expect(history).toContainText('And on a cold start?')
     // Back on the page the passage is on, while the answer is still coming.
@@ -252,6 +271,7 @@ test.describe('The scanning line under a passage being answered', () => {
     await expect(async () => {
       expectUnder(await boxes(lines), await passageRects(panel, TAGGED_PASSAGE))
     }).toPass({ timeout: 5_000 })
+    cold.done()
     await expect(lines).toHaveCount(0, { timeout: 60_000 })
     // Answered: the mark keeps the state paint (unread until opened, or read).
     await expect.poll(async () => await hasHighlight(page, 'thread-mark-unread-neutral') || await hasHighlight(page, 'thread-mark-neutral')).toBe(true)
@@ -312,8 +332,10 @@ test.describe('The scanning line under a passage being answered', () => {
     await humanPress(page, page.locator('[data-testid="bubble-ask-here"]'))
     let card = view.locator('.fv-thread-layer .thread-card')
     await expect(card).toHaveAttribute('data-draft', 'true')
-    await card.locator('.thread-card-input').fill(`${SLOW} Why keep both versions?`)
+    const versions = await slowAsk('versions')
+    await card.locator('.thread-card-input').fill(`${versions.words} Why keep both versions?`)
     await card.locator('.thread-card-input').press('Enter')
+    versions.speak()
     await expect(card).toHaveAttribute('data-answering', 'true', { timeout: 30_000 })
     let lines = view.locator('.fv-live-lines .thread-live-line')
     await expect(lines.first()).toBeVisible({ timeout: 10_000 })
@@ -350,6 +372,7 @@ test.describe('The scanning line under a passage being answered', () => {
     const under = await textRects(editor, MD_PASSAGE_FULL)
     expect(under.at(-1)!.top + under.at(-1)!.height, 'the passage went up under the toolbar').toBeLessThan(toolbar.y + toolbar.height)
     await expect(lines, 'no line drawn over the toolbar').toHaveCount(0, { timeout: 3_000 })
+    versions.done()
     await expect(card.locator('.thread-card-body')).toContainText('processed your message', { timeout: 60_000 })
     await expect(lines).toHaveCount(0, { timeout: 15_000 })
 
@@ -395,8 +418,10 @@ test.describe('The scanning line under a passage being answered', () => {
     }).toPass({ timeout: 30_000 })
     await page.locator('[data-testid="file-ask-here"]').click()
     card = view.locator('.fv-thread-layer .thread-card')
-    await card.locator('.thread-card-input').fill(`${SLOW} Which slot wins?`)
+    const slot = await slowAsk('slot')
+    await card.locator('.thread-card-input').fill(`${slot.words} Which slot wins?`)
     await card.locator('.thread-card-input').press('Enter')
+    slot.speak()
     await expect(card).toHaveAttribute('data-answering', 'true', { timeout: 30_000 })
     lines = view.locator('.fv-live-lines .thread-live-line')
     await expect(lines.first()).toBeVisible({ timeout: 10_000 })
@@ -420,6 +445,7 @@ test.describe('The scanning line under a passage being answered', () => {
     await expect(async () => {
       expectUnder(await boxes(lines), await frameRects())
     }).toPass({ timeout: 3_000 })
+    slot.done()
     await expect(card.locator('.thread-card-body')).toContainText('processed your message', { timeout: 60_000 })
     await expect(lines).toHaveCount(0, { timeout: 15_000 })
     expect(await frame.locator('body').evaluate(() => (window as unknown as { CSS: { highlights?: Map<string, unknown> } }).CSS.highlights?.has('thread-mark-neutral') ?? false)).toBe(true)

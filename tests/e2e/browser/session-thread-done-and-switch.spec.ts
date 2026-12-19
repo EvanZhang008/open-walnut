@@ -13,14 +13,15 @@
  *    open passage is amber; Unarchive brings it all back.
  *
  * Chromium and WebKit. The tagged fixture session; the mock CLI answers
- * `slow:<ms> MOCK_TAG_SWITCH:<n>:<ms>` with its own question first and then
- * question n, in one turn.
+ * `slow:gate MOCK_TAG_SWITCH:<n>:gate` with its own question first and then
+ * question n, in one turn, each step once the walk opens it (gate-files.ts turnGates).
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { centreInHistory, openThreadsSession, passageRects, resetThreadsFixture, selectPassage, test } from './threads-helpers'
 import { TAGGED_PASSAGE, TAGGED_READY, TAGGED_SESSION, TAGGED_TASK, TAGGED_TEXT, TAGGED_TITLES } from './threads-fixture'
 import { cssColorToRgba } from './css-color'
+import { gateFiles, turnGates } from './gate-files'
 
 const T = TAGGED_TEXT
 
@@ -53,6 +54,9 @@ test.describe('Conversation Mode: a turn that moves on, and Archive', () => {
   test.beforeEach(async ({ request }) => {
     await resetThreadsFixture(request, TAGGED_SESSION)
   })
+  const gates = gateFiles(`${Date.now()}-${process.pid}`, 'switch')
+  test.afterEach(() => gates.release())
+  test.afterAll(() => gates.clear())
 
   test('a turn that moves on to another question: the newer one is answering, the one it left is answered', async ({ page }) => {
     const panel = await open(page)
@@ -64,12 +68,13 @@ test.describe('Conversation Mode: a turn that moves on, and Archive', () => {
     await expect(q1Row.locator('.thread-map-label')).toHaveText(TAGGED_TITLES.Q1)
 
     // A new question on the main line's answer; its turn answers it, then goes
-    // back to question 1 three seconds in.
+    // back to question 1 once the walk has seen the first part.
     await centreInHistory(page, panel, T.aRoot)
     await selectPassage(page, panel, T.aRoot)
     await page.locator('[data-testid="quote-pin-pill"] [data-testid="quote-ask-btn"]').click()
     await expect(card).toHaveAttribute('data-draft', 'true')
-    await card.locator('.thread-card-input').fill('slow:12000 MOCK_TAG_SWITCH:1:4000 Which copy is that?')
+    const turn = await turnGates(gates, 'copy')
+    await card.locator('.thread-card-input').fill(`slow:gate MOCK_TAG_SWITCH:1:gate ${turn.words} Which copy is that?`)
     await card.locator('.thread-card-input').press('Enter')
 
     // Its own answer first: the new question is answering, in its card and the map.
@@ -82,6 +87,7 @@ test.describe('Conversation Mode: a turn that moves on, and Archive', () => {
     const rootPassage = await passageRects(panel, T.aRoot)
     expect(Math.abs((await lines.first().boundingBox())!.y - (rootPassage[0].top + rootPassage[0].height)), 'the line is under the new question\'s passage').toBeLessThan(4)
     await shot(page, 'switch-before', panel)
+    turn.open('switch')
 
     // The turn moves on: question 1 is answering, the new one is answered, and
     // its card holds only its own words.
@@ -108,6 +114,7 @@ test.describe('Conversation Mode: a turn that moves on, and Archive', () => {
     await expect(card.locator('.thread-card-body')).not.toContainText('First, this question')
 
     // The turn ends: nothing is answering any more.
+    turn.open('done')
     await expect(card.locator('.thread-card-body')).toContainText('processed your message', { timeout: 60_000 })
     await expect(map.locator('.thread-map-row[data-status="answering"]')).toHaveCount(0, { timeout: 15_000 })
     await expect(lines).toHaveCount(0, { timeout: 15_000 })

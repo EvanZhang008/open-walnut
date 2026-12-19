@@ -160,6 +160,7 @@ import { useFoldStore } from './useFoldStore';
 import {
   LS_JUMP_SECTIONS_KEY, LS_STATUS_SECTIONS_KEY, STATUS_SECTION_ORDER, buildStatusSections, drawnSectionOf, isBackground, isWatched, stateSectionNoNeeds, stateSectionOf, type DrawnSectionKey, type StatusSectionKey, type StatusSectionsModel,
 } from './status-sections';
+import { EXIT_GRACE_MS, graceClosedSince, inCompletionGrace, inParkingGrace, newDrawnStates, noteDrawnStates } from './exit-grace';
 import { WORKER_FOLD_KEEP, foldHostOf, foldLeaderOf, foldSections, useWorkerFold, withId, type FoldedSections, type WorkerFoldView } from './worker-fold';
 import type { WorkerFoldCtl } from './WorkerFoldTree';
 import { isProjectJump, projectJumpHolds, projectJumpSection, startProjectJump, type ProjectJump } from './project-jump';
@@ -3264,7 +3265,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // deadline − 600ms, fade out over 450ms, then unmount together at the deadline
   // (150ms slack so the exit animation finishes BEFORE the rows unmount — otherwise
   // the removal still reads as a pop).
-  const GRACE_MS = 3_150;
+  const GRACE_MS = EXIT_GRACE_MS;
   const EXIT_ANIM_MS = 450;
   const EXIT_SLACK_MS = 150;
   // When this render ran: the batch effect below compares against it to catch a
@@ -3275,6 +3276,11 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // default): same batch deadline, same fade, keyed on phase_changed_at the way
   // completion is keyed on completed_at. Shares the timers below.
   const recentlyParkedRef = useRef<Set<string>>(new Set());
+  // What this page has drawn (exit-grace.ts): only a task it drew open, or not parked, has a grace
+  // when it leaves. One already done or parked when the page first had it is drawn where it
+  // belongs at once (2026-12-18: a task parked just before the page opened was held as Working in
+  // its tier, so the first All view counted Waiting short). Noted by the batch effect below.
+  const drawnRef = useRef(newDrawnStates());
   const graceDeadlineRef = useRef(0);
   const graceExitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const graceClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -3289,12 +3295,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
    *  AFTER the completion render commits, so without this the optimistic-complete
    *  render would hide the row for one frame (or forever — the memos don't re-run on
    *  ref writes). completed_at-based, so it needs no state at all. */
-  const isInCompletionGrace = useLeanCallback((t: Task): boolean => {
-    if (t.status !== 'done' && t.phase !== 'COMPLETE') return false;
-    if (!t.completed_at) return false;
-    const elapsed = Date.now() - new Date(t.completed_at).getTime();
-    return elapsed >= 0 && elapsed < GRACE_MS;
-  }, []);
+  const isInCompletionGrace = useLeanCallback((t: Task): boolean => inCompletionGrace(t, drawnRef.current, Date.now()), []);
 
   /** A done task is still rendered while it's inside the grace window. */
   const keepWhileCompleting = useLeanCallback(
@@ -3305,11 +3306,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   /** The Waiting twin: a task whose phase_changed_at is inside the window (the
    *  optimistic write stamps it, the server echo carries its own), or one the
    *  batch effect already holds. Only a WAITING task ever qualifies. */
-  const isInParkingGrace = useLeanCallback((t: Task): boolean => {
-    if (t.phase !== 'WAITING' || !t.phase_changed_at) return false;
-    const elapsed = Date.now() - new Date(t.phase_changed_at).getTime();
-    return elapsed >= 0 && elapsed < GRACE_MS;
-  }, []);
+  const isInParkingGrace = useLeanCallback((t: Task): boolean => inParkingGrace(t, drawnRef.current, Date.now()), []);
   const keepWhileParking = useLeanCallback(
     (t: Task): boolean => t.phase === 'WAITING' && (recentlyParkedRef.current.has(t.id) || isInParkingGrace(t)),
     [isInParkingGrace],
@@ -3344,7 +3341,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     // stayed on the board. A heavy first mount makes that gap a second or more
     // (a task parked just before the page loaded stuck in its Focus tier).
     let closedSinceRender = false;
-    const closedAfterRender = (at: number, elapsed: number) => elapsed >= GRACE_MS && at + GRACE_MS > graceRenderAt;
+    const now = Date.now();
     for (const task of tasks) {
       // A row already held whose server echo stamps it later than the optimistic write
       // did moves the batch's deadline to that stamp: else the clear runs while the row
@@ -3354,30 +3351,27 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         const until = new Date(task.completed_at).getTime() + GRACE_MS;
         if (until > graceDeadlineRef.current && until - Date.now() < GRACE_MS * 2) { graceDeadlineRef.current = until; extended = true; }
       }
+      // Only a task this page drew open joins the batch (exit-grace.ts): one done when the page first had it has nothing to fade.
       if (task.status === 'done' && task.completed_at && !recentlyCompletedRef.current.has(task.id)) {
         const completedAt = new Date(task.completed_at).getTime();
-        const elapsed = Date.now() - completedAt;
-        if (elapsed >= 0 && elapsed < GRACE_MS) {
+        if (inCompletionGrace(task, drawnRef.current, now)) {
           recentlyCompletedRef.current.add(task.id);
           // ONE shared deadline for the whole batch: latest completion + GRACE_MS.
           graceDeadlineRef.current = Math.max(graceDeadlineRef.current, completedAt + GRACE_MS);
           extended = true;
-        } else if (closedAfterRender(completedAt, elapsed)) closedSinceRender = true;
+        } else if (drawnRef.current.open.has(task.id) && graceClosedSince(completedAt, graceRenderAt, now)) closedSinceRender = true;
       }
-      // A task just parked joins the same batch (it is about to leave the list too).
+      // A task just parked joins the same batch (it is about to leave the list too): only one this page drew before it was parked.
       if (task.phase === 'WAITING' && task.phase_changed_at) {
         const parkedAt = new Date(task.phase_changed_at).getTime();
         if (recentlyParkedRef.current.has(task.id)) {
           const until = parkedAt + GRACE_MS;
-          if (until > graceDeadlineRef.current && until - Date.now() < GRACE_MS * 2) { graceDeadlineRef.current = until; extended = true; }
-        } else {
-          const elapsed = Date.now() - parkedAt;
-          if (elapsed >= 0 && elapsed < GRACE_MS) {
-            recentlyParkedRef.current.add(task.id);
-            graceDeadlineRef.current = Math.max(graceDeadlineRef.current, parkedAt + GRACE_MS);
-            extended = true;
-          } else if (closedAfterRender(parkedAt, elapsed)) closedSinceRender = true;
-        }
+          if (until > graceDeadlineRef.current && until - now < GRACE_MS * 2) { graceDeadlineRef.current = until; extended = true; }
+        } else if (inParkingGrace(task, drawnRef.current, now)) {
+          recentlyParkedRef.current.add(task.id);
+          graceDeadlineRef.current = Math.max(graceDeadlineRef.current, parkedAt + GRACE_MS);
+          extended = true;
+        } else if (drawnRef.current.unparked.has(task.id) && graceClosedSince(parkedAt, graceRenderAt, now)) closedSinceRender = true;
       }
     }
     // Reopened tasks leave the batch immediately (they're visible again anyway).
@@ -3404,6 +3398,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       graceDeadlineRef.current = 0;
       setGraceExiting(false);
     }
+    // What this commit drew, for the next change's grace (exit-grace.ts).
+    noteDrawnStates(drawnRef.current, tasks);
     // Trigger re-render so the filters re-run with the new grace entries
     if (extended || removed || closedSinceRender) setRecentTick((n) => n + 1);
     // graceRenderAt is this render's own clock reading; the effect runs once per tasks change.
