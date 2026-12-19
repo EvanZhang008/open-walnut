@@ -20,6 +20,7 @@ import { createElement, act } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 import { openedRowRevealBy, watchOpenedRows } from '../../web/src/components/sessions/opened-row-reveal';
 import { RowDisclosureScope, __resetRowDisclosuresForTests, rowsOpened, useDetailsDisclosure, useRowDisclosure } from '../../web/src/components/sessions/row-disclosure';
+import { READER_SCROLL_EVENT } from '../../web/src/components/sessions/phone-session-layer';
 
 const room = { top: 100, bottom: 600 };
 
@@ -246,6 +247,30 @@ describe('a click that opened a row disclosure brings what it opened into the ro
     const c = chatWith('<div class="meta"><button data-line>Copy</button></div>', 300, () => setElsewhere(true));
     await c.click(c.line);
     expect(c.state.reveals).toEqual([]);
+    c.done();
+  });
+
+  it('a click\'s looks give way to a move told to the box: a row the find bar opens and goes to moves nothing more', async () => {
+    // 2026-12-18 (tests/e2e/browser/session-find-whole-cases.ts "every kind of card"): a click on a
+    // line at the chat's end, then, within that click's looks, the find bar's step opened a shut run
+    // elsewhere in this chat and scrolled to its match, telling the box first (PageFind.tsx
+    // beforeScroll). The chat-wide mark read that opening as the click's, and its look scrolled the
+    // box by all that grew around the line clicked: 1214 px, and the match left the view.
+    let c: ReturnType<typeof chatWith> | undefined;
+    c = chatWith('<div class="meta" data-grows><button data-line>Copy</button></div>', 300, () => {
+      setFold(true);
+      c!.box.dispatchEvent(new window.Event(READER_SCROLL_EVENT));
+    }, true);
+    await c.click(c.line);
+    expect(c.state.reveals).toEqual([]);
+    expect(c.state.scrollTop).toBe(1000);
+    c.done();
+  });
+
+  it('the same opening with no move told: the click\'s look still brings it up (the order the tell stops)', async () => {
+    const c = chatWith('<div class="meta" data-grows><button data-line>Copy</button></div>', 300, () => setFold(true), true);
+    await c.click(c.line);
+    expect(c.state.reveals).toEqual([268]);
     c.done();
   });
 

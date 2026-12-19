@@ -124,7 +124,10 @@ export function watchOpenedRows(el: HTMLElement, opts: { following: () => boolea
       // own move, instead of leaving it to whether the scroll event of this
       // write passes the timeline's quiet window and its echo guard (which
       // would pull the view to the end, away from the line they opened).
-      if (el.scrollHeight - el.scrollTop - el.clientHeight > opts.nearEndPx) el.dispatchEvent(new Event(READER_SCROLL_EVENT));
+      if (el.scrollHeight - el.scrollTop - el.clientHeight > opts.nearEndPx) {
+        telling = true;
+        try { el.dispatchEvent(new Event(READER_SCROLL_EVENT)); } finally { telling = false; }
+      }
       opts.onReveal?.(by);
     };
     // This listener hears the click on its way down (capture), before any handler
@@ -138,6 +141,16 @@ export function watchOpenedRows(el: HTMLElement, opts: { following: () => boolea
   };
   // Each of these comes before the click it may lead to, never after it.
   const end = () => { serial++; };
+  // Someone moved the reader on purpose and told the box (the find bar going to its match, a
+  // jump): the box is theirs, and what a click started before gives way, as a kept place's hold
+  // does (useReadingPlace.ts). The store's mark is the whole chat's, so a row the find opens
+  // within a click's looks read as that click's: its look then scrolled the box by everything
+  // that grew around the line clicked and took the match the find had just shown out of view
+  // (2026-12-18, session-find-whole-cases.ts "every kind of card", 1214 px). Not this watcher's
+  // own tell above.
+  let telling = false;
+  const onMoved = () => { if (!telling) end(); };
+  el.addEventListener(READER_SCROLL_EVENT, onMoved);
   const onWheel = (e: WheelEvent) => { if (e.deltaY < 0) end(); };
   const moves = ['touchmove', 'keydown', 'pointerdown'] as const;
   el.addEventListener('wheel', onWheel, { passive: true });
@@ -153,6 +166,7 @@ export function watchOpenedRows(el: HTMLElement, opts: { following: () => boolea
     el.removeEventListener('wheel', onWheel);
     for (const name of moves) el.removeEventListener(name, end);
     el.removeEventListener('click', onClick, { capture: true });
+    el.removeEventListener(READER_SCROLL_EVENT, onMoved);
     timers.forEach(clearTimeout);
     timers.clear();
   };
