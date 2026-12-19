@@ -55,6 +55,7 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
     ['write', 'splitMessageInto: uncaught in the split write; its moving thread exists only there, so nothing is kept and today\'s words stand'],
   ],
   'src/core/org/thread-join-check.ts': [['write', 'splitWhereItIs: uncaught in the split write, kept on the thread holding his message']],
+  'src/core/org/card-line-below.ts': [['trial', 'belowAtStop: the Stop check\'s trial on a copy of the holder\'s file, caught; only its words reach the refusal']],
   'src/core/org/thread-join-due.ts': [['deferred', 'the deferred join itself, by the merge\'s own rules']],
   'src/core/org/reply-card-stop.ts': [['trial', 'the Stop check\'s trial on a copy: kept with rememberRefusedJoin']],
   'src/core/org/thread-tree-merge.ts': [['trial', 'a trial on a copy of another task\'s Threads: the target is on another node, so nothing is kept and today\'s words stand']],
@@ -71,6 +72,7 @@ const MERGE_THREAD: Record<string, Array<[Way, string]>> = {
   'src/web/routes/org-threads-v1.ts': [['write', 'thread_update merge_into: the caller\'s merge (a node\'s is kept; his is never refused)']],
   'src/core/org/reply-card-merged.ts': [['write', 'the reply\'s merge line at the turn end (writeMerges)']],
   'src/core/org/card-line-below.ts': [['write', 'a reply\'s merge line on a thread another node holds, at the turn end (linesForBelow)']],
+  'src/core/org/thread-elsewhere.ts': [['write', 'thread_update merge_into on a thread another node holds, merged where both live (mergeElsewhere)']],
   'src/core/org/thread-tree-merge.ts': [['write', 'the merge after the move, on the node holding the target']],
   'src/core/org/organize/merge.action.ts': [['write', 'his Apply of a merge the Organize key proposed: the store\'s merge, uncaught here; a pair with a card waiting on his decision is refused before it (mergeRefusal in the write\'s `when`), whoever asks, and nothing is kept for later']],
   // threads_chat_first: its when refuses a target waiting on his decision inside the lock (ThreadChangedError, never a join refusal), so nothing is kept; the message stays chat.

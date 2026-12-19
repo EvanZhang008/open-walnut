@@ -223,9 +223,13 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
     expect((await onLead(others)).state).toBe('needs')
   })
 
-  it('an id that names nothing refuses the whole write by name', async () => {
+  it('a card it may not replace, or an id that names nothing, refuses the whole write by name', async () => {
     const draft = { ...HEDGE, from: 'task', text: 'Trim the hedge now or after the frost? I recommend after.', ...APART }
-    const unknown = await op('thread_create', { ...draft, supersedes: [leads, 'th-0123456789ab'] })
+    // Another node's write never settles his pending decision (review 2026-12-19): the lead's card that names no task of the writer's.
+    const notMine = await op('thread_create', { ...draft, supersedes: [leads, others] })
+    expect(notMine.ok).toBe(false)
+    expect((notMine as { message: string }).message).toMatch(new RegExp(`supersedes names ${others}.*${others} waits on his decision, and a write of another task does not settle that`))
+    const unknown = await op('thread_create', { ...draft, supersedes: ['th-0123456789ab'] })
     expect(unknown.ok).toBe(false)
     expect((unknown as { message: string }).message).toMatch(/supersedes names th-0123456789ab.*no open thread/)
     // Nothing was written: no hedge card of the task, and the lead's cards still wait on him.
@@ -289,12 +293,5 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
     await statusOf()
     const { patchThread } = await import('../../src/core/org/threads-store.js')
     await expect(patchThread(vpId, others, { ask_owner: taskId }, by)).rejects.toThrow(/asks the user on a thread of its own.*state pending/)
-  })
-
-  it('a card of the lead that names no task of the writer is the writer\'s to replace too: any task writes any thread', async () => {
-    expect((await onLead(others)).state).toBe('needs')
-    const out = await op('thread_update', { id: mine, supersedes: [others] })
-    expect(out.ok, JSON.stringify(out)).toBe(true)
-    expect((await onLead(others)).closed).toMatchObject({ how: 'dropped', told: true })
   })
 })

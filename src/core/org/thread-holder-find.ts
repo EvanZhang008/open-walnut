@@ -13,7 +13,8 @@
  * So the lookup reads each node only as far as it must: first the node an earlier lookup found the
  * id on, then, in the JSON store, only a node whose stored text names the id is parsed (a thread id
  * is written as it is, never escaped); the rest are passed over unparsed. In the database store the
- * nodes whose rows name the id are read first (its index on thread ids), then the rest, as before.
+ * nodes whose rows name the id are read (its index on thread ids), and an id it names on no node is
+ * a miss with no walk.
  * A filing still on its way (thread-filings.ts) may be about to write a thread its file does not
  * name yet: while one is pending, a node the text test passed over is read after all, as before.
  */
@@ -38,37 +39,84 @@ function remember(id: string, node: string): void {
  * look on (the viewer's own, as thread-popup.ts locateThread takes it).
  */
 export async function findThreadHolder(id: string, skip?: string): Promise<ThreadHolder | null> {
+  return (await findThreadHolders([id], skip)).get(id) ?? null
+}
+
+/** How long an id no node holds is answered as a miss without a walk (a reply's lines read twice a turn: the Stop check, the turn's end). */
+const MISS_KEEP_MS = 2 * 60_000
+const misses = new Map<string, number>()
+/** A miss counts only for the same node passed over: one that skipped the viewer's own node says nothing of that node. */
+const missKey = (id: string, skip?: string): string => `${skip ?? ''}\u0000${id}`
+
+/**
+ * The holders of several ids in one pass (a turn's card lines for threads of other nodes): each node
+ * is read at most once for all of them. In the database store an id its index names on no node is a
+ * miss with no walk, unless a filing is still on its way; a miss is kept for MISS_KEEP_MS, while no
+ * filing is pending, so the turn's end does not walk again for what its Stop check found missing.
+ */
+export async function findThreadHolders(ids: readonly string[], skip?: string): Promise<Map<string, ThreadHolder | null>> {
+  const out = new Map<string, ThreadHolder | null>()
   const store = await import('./threads-store.js')
   const { useThreadsDb, writeThreadsLeftovers } = await import('./threads-backend.js')
   const { flushNodeExport, threadsJsonFile } = await import('./threads-sync.js')
-  const holds = async (node: string): Promise<ThreadHolder | null> => {
-    const thread = (await store.readThreads(node)).threads.find((x) => x.id === id && !movedAway(x))
-    return thread ? { node, thread } : null
+  const pending = pendingFilings() > 0
+  const now = Date.now()
+  const left = new Set<string>()
+  for (const id of new Set(ids)) {
+    if (!pending && (misses.get(missKey(id, skip)) ?? 0) > now) out.set(id, null)
+    else left.add(id)
+  }
+  if (!left.size) return out
+  // One parse of a node answers every id it holds.
+  const read = new Map<string, Promise<OrgThread[]>>()
+  const threadsOf = (node: string): Promise<OrgThread[]> => {
+    if (!read.has(node)) read.set(node, store.readThreads(node).then((f) => f.threads))
+    return read.get(node)!
+  }
+  const take = async (node: string, wanted: readonly string[]): Promise<void> => {
+    const threads = await threadsOf(node)
+    for (const id of wanted) {
+      const thread = threads.find((x) => x.id === id && !movedAway(x))
+      if (thread) { out.set(id, { node, thread }); left.delete(id); remember(id, node) }
+    }
   }
   const nodes = (await store.threadTaskIds()).filter((n) => n !== skip)
   const db = await useThreadsDb()
-  // Asked first: the node the id was found on last, and in the database the nodes whose rows name it.
-  const first = [...new Set([remembered.get(id), ...(db ? await dbNodesNaming(id) : [])])].filter((n): n is string => !!n && nodes.includes(n))
-  for (const node of first) {
-    const hit = await holds(node)
-    if (hit) { remember(id, node); return hit }
+  // Asked first: the node each id was found on last, and in the database the nodes whose rows name it.
+  const indexed = new Map<string, string[]>()
+  for (const id of [...left]) {
+    const named = db ? await dbNodesNaming(id) : []
+    indexed.set(id, named)
+    const first = [...new Set([remembered.get(id), ...named])].filter((n): n is string => !!n && nodes.includes(n))
+    for (const node of first) if (left.has(id)) await take(node, [id])
   }
-  // What the database holds and the files lack goes out to them first (once), as readThreads does.
-  if (!db) await writeThreadsLeftovers()
-  const parseAll = db || pendingFilings() > 0
+  if (db) {
+    // The index names every node a row is on: an id it names on no other node is a miss, unless a filing may still write it.
+    for (const id of [...left]) if (!pending && !(indexed.get(id) ?? []).some((n) => n !== skip && !read.has(n))) left.delete(id)
+  } else {
+    // What the database holds and the files lack goes out to them first (once), as readThreads does.
+    await writeThreadsLeftovers()
+  }
+  const parseAll = db || pending
   for (const node of nodes) {
-    if (first.includes(node)) continue
+    if (!left.size) break
+    let wanted = [...left]
     if (!parseAll) {
       // A database write of this node whose export still waits (the experiment just went off, its
       // flush not done) goes to the file before the text is asked, as readThreads' own read does.
       await flushNodeExport(node)
-      if (!(await textNames(threadsJsonFile(node), id))) continue
+      wanted = await textNaming(threadsJsonFile(node), wanted)
+      if (!wanted.length) continue
     }
-    const hit = await holds(node)
-    if (hit) { remember(id, node); return hit }
+    await take(node, wanted)
   }
-  if (!skip) remembered.delete(id)
-  return null
+  for (const id of ids) {
+    if (out.has(id)) continue
+    out.set(id, null)
+    if (!skip) remembered.delete(id)
+    if (!pending) misses.set(missKey(id, skip), now + MISS_KEEP_MS)
+  }
+  return out
 }
 
 /** The nodes whose stored rows hold a thread of this id (indexed: threads-db.ts threads_id). */
@@ -81,15 +129,17 @@ async function dbNodesNaming(id: string): Promise<string[]> {
   }
 }
 
-/** Whether a node's stored file names `id` at all (an unreadable file: read it the usual way). */
-async function textNames(file: string, id: string): Promise<boolean> {
+/** The ids of `ids` a node's stored file names at all (an unreadable file: all of them, read the usual way). */
+async function textNaming(file: string, ids: readonly string[]): Promise<string[]> {
   try {
-    return (await fs.readFile(file, 'utf8')).includes(id)
+    const text = await fs.readFile(file, 'utf8')
+    return ids.filter((id) => text.includes(id))
   } catch {
-    return true
+    return [...ids]
   }
 }
 
 export function _forgetThreadHoldersForTesting(): void {
   remembered.clear()
+  misses.clear()
 }

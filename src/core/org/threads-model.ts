@@ -2109,6 +2109,30 @@ export function closeAskOf(t: OrgThread, words: string | undefined): ThreadMessa
   return t.messages.find((m) => quotes(m.text, quote) && afterAllSaid(t, m)) ?? null;
 }
 
+/** A task's write on a thread of another node's Threads (any task writes any thread, 2026-12-19). Pure. */
+export const otherNodeWrites = (file: Pick<ThreadsFile, 'taskId'>, by: ThreadWriter): boolean => by.startsWith('task:') && by !== `task:${file.taskId}`;
+
+/** Whether `text` (a message of his) holds his words `words` as a close or merge quotes them. Pure. */
+export const quotesHim = (text: string, words: string | undefined): boolean => {
+  const quote = wordsKey(words ?? '');
+  return !!quote && quotes(text, quote);
+};
+
+/**
+ * His message that holds `words`, read on another node (the chat of the task whose line or call
+ * writes thread `id` of this node: any task writes any thread, 2026-12-19), filed under `id` as his
+ * copy, in its place by time, so the close or merge that quotes it reads it where it writes
+ * (closeAskOf, askedToCombine), as carryHisWords does for his words on another thread of the same
+ * node. The file as it is when `id` holds those words already, or is closed or moved. Pure.
+ */
+export function withHisWordsFrom(file: ThreadsFile, id: string, words: string | undefined, his: Pick<ThreadMessage, 'at' | 'text' | 'via'>): ThreadsFile {
+  const t = file.threads.find((x) => x.id === id);
+  if (!t || t.closed || t.movedTo || !quotesHim(his.text, words) || t.messages.some((m) => quotesHim(m.text, words))) return file;
+  const copy: ThreadMessage = { id: newThreadMessageId(), at: his.at, text: clip(his.text, THREAD_MESSAGE_MAX), via: his.via };
+  const messages = [...t.messages, copy].sort((a, b) => a.at.localeCompare(b.at));
+  return { ...file, threads: file.threads.map((x) => (x.id === id ? { ...x, messages } : x)) };
+}
+
 /**
  * The words of his a node's close quoted, for ThreadClosed.quoted: the message they are in, on this
  * thread (closeAskOf) or else the newest one on any thread of the node (one message of his that
@@ -2345,10 +2369,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (handing && !part && by !== 'human' && cardCheckNow() && isStr(patch.reply) && patch.reply.trim()) {
     const earlier = earlierResultOf(cur);
     if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
-  } else if (!handing && !part && by !== 'human' && !opts.line && !patch.close && cardCheckNow() && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
+  } else if (!handing && !part && by !== 'human' && !opts.line && !patch.close && (cardCheckNow() || otherNodeWrites(file, by)) && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
     // ...and a node's new summary over a result he has not read keeps that result under it: the
     // same-matter refusal sends a node's result to this card (thread-dup-words.ts sameMatterWords),
-    // and a wrong "same" must never replace what he has not read.
+    // and a wrong "same" must never replace what he has not read. Another node's words on this
+    // node's card (any task writes any thread, 2026-12-19) always go above the unread result as an
+    // update, whatever the switch says: they never replace the holder's answer he has not read.
     const earlier = earlierResultOf(cur);
     if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlierOf(patch.reply, cur, earlier, THREAD_REPLY_MAX) };
   }

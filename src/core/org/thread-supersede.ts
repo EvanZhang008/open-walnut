@@ -25,7 +25,7 @@
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { movedAway, setReply, ThreadError } from './threads-model.js';
 import { answerUnread, heldWhy, holdsHim, replacedLine, type HeldWhy } from './thread-ended.js';
-import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './thread-named-verdict.js';
+import { namedHeldWhy, namedVerdict, waitsElsewhereWords, writerTask, type NamedRefusedWhy } from './thread-named-verdict.js';
 
 // The verdict on a named card lives where the merge's refusal reads it too (thread-merge-way.ts), outside this module's cycle.
 export { namedVerdict, writerTask, type NamedRefusedWhy, type NamedVerdict } from './thread-named-verdict.js';
@@ -156,6 +156,7 @@ export function namedRefusal(id: string, why: 'unknown' | 'letter' | 'no_ask' | 
   }
   const place = `waits on the user on "${at?.nodeTitle ?? at?.node}" (${at?.node})${at?.title ? ` as "${at.title.slice(0, 80)}"` : ''}`;
   const ask = `Ask that node (task_send ${at?.node})`;
+  if (why === 'waits') return `${head}is on "${at?.nodeTitle ?? at?.node}" (${at?.node})${at?.title ? ` as "${at.title.slice(0, 80)}"` : ''}: ${waitsElsewhereWords(id)}; or leave it out of supersedes.`;
   return `${head}${place}, and ${HELD_WORDS[why]}: taking it off now would hide that from him. ${ask} to settle that first, or leave it out of supersedes.`;
 }
 
@@ -166,7 +167,8 @@ const NAMED_TREE_MAX = 80;
  * The asks `supersedes` names beyond the writer's own (`own`: otherOpenAsks), found on the Threads
  * around the writer first (the file it writes, its own, the open tasks above it, below it and beside
  * it), then on whichever node holds the id. Returns the threads to take off; throws 409 for an id no
- * node holds, a thread something of his holds (namedVerdict), or a letter that is not the writer's. `except`: the
+ * node holds, a thread that is not the writer's to take off (namedVerdict: another node's decision
+ * waiting on him, or something of his on it), or a letter that is not the writer's. `except`: the
  * thread being written. The user's own writes name none.
  */
 export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, supersedes: unknown, own: readonly OpenAsk[], except?: string): Promise<ElsewhereAsk[]> {
@@ -193,15 +195,17 @@ export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, super
   ]);
   const everything = await listTasks();
   const byId = new Map(everything.map((t) => [t.id, t] as const));
+  const self = byId.get(writer);
   const rank = { ancestor: 0, descendant: 1, team: 2 } as Record<string, number>;
   const around = treeAround(writer, everything)
     .filter((a) => a.task.phase !== 'COMPLETE' && (keepsThreads(a.task) || (!!a.task.org_role && !leaderThreadsOff(a.task))))
     .sort((a, b) => (rank[a.relation] ?? 3) - (rank[b.relation] ?? 3));
+  const below = new Map(around.map((a) => [a.task.id, a.relation === 'descendant' || (a.relation === 'team' && !!self?.org_role)] as const));
   const places = [...new Set([nodeTaskId, writer, ...around.map((a) => a.task.id)])].slice(0, NAMED_TREE_MAX);
   const now = Date.now();
   const out: ElsewhereAsk[] = [];
   const judge = (t: OrgThread, node: string): void => {
-    const v = namedVerdict(t, writer, now);
+    const v = namedVerdict(t, writer, { own: node === writer, below: below.get(node) ?? false, node }, now);
     if (v.verdict === 'refuse') refuse(t.id, v.why, { node, nodeTitle: byId.get(node)?.title, title: t.title });
     if (v.verdict === 'replace') out.push({ id: t.id, node, title: t.title });
   };

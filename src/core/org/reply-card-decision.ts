@@ -107,8 +107,16 @@ export function turnLinesNow(file: ThreadsFile, reads: readonly Pick<CardRead, '
   return reads.map((r) => ({ cards: cardsNow(file, r.cards) }));
 }
 
-/** What a line for a closed thread is told. Pure. */
-export const closedWhy = (t: Pick<OrgThread, 'id' | 'closed'>): string => `${t.id} is closed${closedByHim(t) ? ' (he closed it himself)' : ''}: a new ask about it is a new thread, which Walnut files and names to you`;
+/**
+ * What a line for a closed thread is told: who closed it when a task did (`reader`: the task whose
+ * line it is; another task's close names that task and its reason, so the holder hears who closed
+ * its thread: any task writes any thread, 2026-12-19). Pure.
+ */
+export function closedWhy(t: Pick<OrgThread, 'id' | 'closed'>, reader?: string): string {
+  const closer = t.closed?.by.startsWith('task:') ? t.closed.by.slice(5) : undefined;
+  const byTask = closer && closer !== reader ? ` by task ${closer}${t.closed?.why ? ` (${t.closed.why.replace(/[.\s]+$/, '')})` : ''}:` : ':';
+  return `${t.id} is closed${closedByHim(t) ? ' (he closed it himself)' : ''}${byTask} a new ask about it is a new thread, which Walnut files and names to you`;
+}
 
 /**
  * Why a line names no thread a line can write here, or null. A thread another node holds is written
@@ -122,7 +130,7 @@ export function notOpenReason(file: ThreadsFile, id: string, now: number = Date.
   if (!t) return `${id} is no thread Walnut holds: a card line names a thread by the id you were given, never another thread's id for its words`;
   if (t.movedTo) return `${id} moved to ${t.movedTo.title} (${t.movedTo.task}) with its work, and no node holds it now: your line was not written`;
   // One Walnut closed by itself within the day takes a line with news: it opens again (thread-closed-by.ts opensForLine).
-  if (t.closed && !opensForLine(t, now)) return closedWhy(t);
+  if (t.closed && !opensForLine(t, now)) return closedWhy(t, file.taskId);
   return null;
 }
 

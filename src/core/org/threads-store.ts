@@ -31,7 +31,7 @@ import { isFollower } from '../server-role.js';
 import { threadsOnNow } from './keeps-threads.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markEndedTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markEndedTold, markUnseenTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadEndedTold, type ThreadUnseenTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
@@ -715,6 +715,8 @@ export interface ThreadDoor {
   saidOut?: SaidRefusal[];
   /** A line's apart= beside its under= (threads_apart_own_card): stored as the card's own reason when the branch places it (reply-card-apart.ts apartStays). */
   apartWhy?: string;
+  /** His message holding the close's user_words, read on the writer's own node (any task writes any thread): filed here first (threads-model.ts withHisWordsFrom). */
+  hisWords?: Pick<ThreadMessage, 'at' | 'text' | 'via'>;
 }
 
 /**
@@ -1114,6 +1116,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // Acknowledged already by now (a double click, or the node just placed it): his ack closes it.
     if (ack && acking.closes && ackOpen && before && !before.closed && !ack.isKnown(before)) held.reading = ack.ackOutcome(before, ackOpen);
     // His words that close it, filed on another thread, go under it first (carryHisWords): no card of their own stays behind.
+    if (door.hisWords && rest.user_words) cur = withHisWordsFrom(cur, id, rest.user_words, door.hisWords);
     if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
       : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
@@ -1344,16 +1347,18 @@ export class ThreadChangedError extends ThreadError {
 }
 
 /**
- * `opts`: his words asking to combine them, and the session whose reply carries the merge (threads-model.ts MergeOptions).
+ * `opts`: his words asking to combine them (`hisWords`: his message holding them, read on the writer's own node), and the session whose reply carries the merge (threads-model.ts MergeOptions).
  * `when`: read inside the lock before the merge; false leaves the file as it is and throws
  * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts).
  */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record' | 'carry' | 'sameDecision'> & { when?: (cur: ThreadsFile) => boolean } = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record' | 'carry' | 'sameDecision'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   let joined = false;
   const thread = await mutateThreads(taskId, (cur) => {
     if (opts.when && !opts.when(cur)) throw new ThreadChangedError(fromId);
+    // His words asking to combine them, read on the writer's own node: filed on the thread that goes first (withHisWordsFrom).
+    if (opts.hisWords && opts.userWords) cur = withHisWordsFrom(cur, fromId, opts.userWords, opts.hisWords);
     // The thread Walnut opened for his message, joined by a session's or his own merge (Walnut's own judge logs its join itself, thread-for-now.ts).
     joined = by !== 'agent' && !!cur.threads.find((t) => t.id === fromId)?.forNow;
     const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}) });

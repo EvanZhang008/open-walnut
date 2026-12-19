@@ -254,13 +254,13 @@ export function wayRefusal(from: OrgThread, into: OrgThread, tryWay: TryMerge, w
 
 /**
  * The supersedes write that takes `gone` off his Needs you for `keep`, or null when it would be
- * refused: `keep` must wait on him as stored (state needs), and `gone` be one nothing of his holds
- * (thread-supersede.ts namedVerdict, as namedElsewhere judges it). Pure.
+ * refused: `keep` must wait on him as stored (state needs), and `gone` be the writer's to take off
+ * (thread-supersede.ts namedVerdict, as namedElsewhere judges it on this node). Pure.
  */
 export function supersedeCall(keep: OrgThread, gone: OrgThread, who: { by: ThreadWriter; node: string }): string | null {
   const writer = writerTask(who.by);
   if (!writer || keep.state !== 'needs' || keep.closed || keep.movedTo) return null;
-  if (namedVerdict(gone, writer).verdict !== 'replace') return null;
+  if (namedVerdict(gone, writer, { own: who.node === writer, below: false, node: who.node }).verdict !== 'replace') return null;
   return `thread_update {"id":"${keep.id}","supersedes":["${gone.id}"]}`;
 }
 

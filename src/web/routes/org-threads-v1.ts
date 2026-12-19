@@ -975,9 +975,14 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     throw new ThreadError('bad_input', 409, `Thread ${id} lives on ${there.node}'s Threads: it hangs under a thread there, never under one of this node's.`)
   }
   if (there) {
-    const write = () => patchThread(there.node, id, patch, by, source, { author: true, told })
+    // His words a close quotes are in this node's chat: they go under the thread it closes there (core/org/thread-elsewhere.ts).
+    const elsewhere = await import('../../core/org/thread-elsewhere.js')
+    const hisWords = patch.close && patch.user_words ? await elsewhere.hisWordsOn(task.id, patch.user_words) : undefined
+    const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, ...(hisWords ? { hisWords } : {}) })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     await noteNodeHandOff(task.id, by, was, patch, thread)
+    // The holder hears that another task wrote its thread (core/org/thread-holder-told.ts).
+    if (by.startsWith('task:') && by !== `task:${there.node}`) await (await import('../../core/org/thread-holder-told.js')).tellHolder(there.node, by.slice(5), was ?? there.thread, thread)
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeThreadsView(task.id)).carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
@@ -1001,12 +1006,19 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
       const was = threadIdOf(req) !== id ? threadIdOf(req) : str(b, 'merge_into')
       throw new ThreadError('same_thread', 400, `Thread ${was} is under ${id} already (it was merged there): nothing to merge, write ${id}.`)
     }
-    // A target on another task of this task's tree: this thread moves there and is merged there (thread-tree-merge.ts).
-    const { mergeAcrossTree } = await import('../../core/org/thread-tree-merge.js')
-    const turn = await callerTurn(req, task, by)
-    const across = await mergeAcrossTree({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
-    if (across) mergedOn = across.on
-    thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
+    // A thread another node holds: merged there when the target lives there too, else refused (core/org/thread-elsewhere.ts).
+    const elsewhere = await (await import('../../core/org/thread-elsewhere.js')).mergeElsewhere({ writer: task.id, id, into: mergeInto, by, ...(combineWords ? { userWords: combineWords } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
+    if (elsewhere) {
+      mergedOn = { task: elsewhere.node, title: elsewhere.title }
+      thread = elsewhere.thread
+    } else {
+      // A target on another task of this task's tree: this thread moves there and is merged there (thread-tree-merge.ts).
+      const { mergeAcrossTree } = await import('../../core/org/thread-tree-merge.js')
+      const turn = await callerTurn(req, task, by)
+      const across = await mergeAcrossTree({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
+      if (across) mergedOn = across.on
+      thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
+    }
   }
   if (!thread && titleKeptNote) thread = (await readThreads(task.id)).threads.find((t) => t.id === id)
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, watch, watch_at or merge_into.')
