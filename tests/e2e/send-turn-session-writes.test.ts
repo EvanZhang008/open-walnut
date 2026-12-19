@@ -12,170 +12,29 @@
  *    turn-end write had just written (now skipped when the row that write left already holds
  *    its values; its event still goes out).
  * In the snapshot gate's enforce mode the runner's stamped write is dropped whole for a covered
- * session (session-snapshot-gate.ts), so there the status commit must still write. When it
- * writes, it lands after any writer that came in while the runner's write waited for the lock,
- * and must not put its older values over theirs.
+ * session (session-snapshot-gate.ts), so there the status commit must still write. What lands
+ * while the runner's write waits for the lock: tests/e2e/send-turn-write-races.test.ts.
  *
- * What's real: server, WebSocket RPC (session:start, session:send), hints, event bus, session
- * runner, session store. What's mocked: the daemon (MockDaemon) and the CLI (mock-claude.mjs:
- * snapshot-clean-turn, snapshot-long-turn and snapshot-error-turn, a CLI that stays alive
- * between turns, as the real one does).
+ * Server, socket and recorders: tests/helpers/send-turn-writes.ts.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
-import fs from 'node:fs/promises'
-import path from 'node:path'
-import type { Server as HttpServer } from 'node:http'
-import { WebSocket } from 'ws'
+import { describe, it, expect, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
 
-import { WALNUT_HOME } from '../../src/constants.js'
 import * as tracker from '../../src/core/session-tracker.js'
-import * as sessionDb from '../../src/core/session-db.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { waitForWsEvent } from '../helpers/ws-event-wait.js'
 import { isSnapshotCovered, markSnapshotCovered, setSnapshotModeForTests } from '../../src/core/session-snapshot-gate.js'
 import { log } from '../../src/logging/index.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
-import { startServer, stopServer } from '../../src/web/server.js'
-import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
-import { waitForWsEvent } from '../helpers/ws-event-wait.js'
-import { settleBackgroundWork } from '../helpers/background-work.js'
-import { holdWriteLock } from '../helpers/session-write-lock-holder.js'
 import type { SessionRecord } from '../../src/core/types.js'
+import {
+  STATUS_COMMIT_FIELDS, connectWs, gated, isInitCommit, isSendCommit, isStatusCommit, listOf, recordNeedActionEvents,
+  recordRowWrites, sendAndTurn, startedSession, useSendTurnServer,
+} from '../helpers/send-turn-writes.js'
 
-let server: HttpServer
-let port: number
-let daemon: MockDaemon | undefined
-const sockets: WebSocket[] = []
-const watchers: string[] = []
-
-const TASKS = [
-  'send-writes-shadow', 'send-writes-default', 'send-writes-enforce', 'send-writes-race', 'send-writes-race-mode',
-  'send-writes-interrupt', 'send-writes-error', 'send-writes-lost', 'send-writes-next-turn', 'send-writes-race-error',
-] as const
-const GATES = () => path.join(WALNUT_HOME, 'turn-gates')
-
-beforeAll(async () => {
-  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  daemon = await createMockDaemon()
-  sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
-  const tasksDir = path.join(WALNUT_HOME, 'tasks')
-  await fs.mkdir(tasksDir, { recursive: true })
-  await fs.mkdir(GATES(), { recursive: true })
-  const now = new Date().toISOString()
-  await fs.writeFile(path.join(tasksDir, 'tasks.json'), JSON.stringify({
-    version: 1,
-    tasks: TASKS.map((id) => ({
-      id, title: `Session writes of one send (${id})`, status: 'todo', priority: 'none',
-      category: 'Work', project: 'Walnut', session_ids: [], active_session_ids: [],
-      created_at: now, updated_at: now, description: '', summary: '', note: '', subtasks: [],
-    })),
-  }))
-  server = await startServer({ port: 0, dev: true })
-  const addr = server.address()
-  port = typeof addr === 'object' && addr ? addr.port : 0
-})
-
-afterAll(async () => {
-  setSnapshotModeForTests(null)
-  sessionRunner.setTestDaemonUrl(undefined)
-  await stopServer()
-  await daemon?.stop()
-  daemon = undefined
-  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
-})
-
-afterEach(() => {
-  vi.restoreAllMocks()
-  for (const ws of sockets.splice(0)) ws.close()
-  for (const name of watchers.splice(0)) bus.unsubscribe(name)
-})
-
-interface WsFrame { type: string; id?: string; name?: string; data?: Record<string, unknown> }
-
-async function connectWs(): Promise<WebSocket> {
-  const ws = await new Promise<WebSocket>((resolve, reject) => {
-    const s = new WebSocket(`ws://localhost:${port}/ws`)
-    s.on('open', () => resolve(s))
-    s.on('error', reject)
-  })
-  sockets.push(ws)
-  return ws
-}
-
-function sendWsRpc(ws: WebSocket, method: string, payload: unknown): Promise<WsFrame> {
-  return new Promise((resolve, reject) => {
-    const id = `rpc-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    const timer = setTimeout(() => reject(new Error(`RPC ${method} timed out`)), 10_000)
-    const handler = (raw: WebSocket.RawData) => {
-      const frame = JSON.parse(raw.toString()) as WsFrame
-      if (frame.type === 'res' && frame.id === id) {
-        clearTimeout(timer)
-        ws.off('message', handler)
-        resolve(frame)
-      }
-    }
-    ws.on('message', handler)
-    ws.send(JSON.stringify({ type: 'req', id, method, payload }))
-  })
-}
-
-/** Subscribe a test watcher on the bus, removed after the test. */
-function watchBus(name: string, interest: string, handler: (data: Record<string, unknown>, source: string) => void): void {
-  watchers.push(name)
-  bus.subscribe(name, (event) => {
-    if (event.name === interest) handler(event.data as Record<string, unknown>, event.source)
-  }, { global: true, interest: [interest] })
-}
-
-/** One write of the session's row: the tracker function and the fields its patch names. */
-interface RowWrite { fn: string; fields: string; patch: Record<string, unknown>; done: Promise<unknown> }
-
-const WRITERS = ['updateSessionRecord', 'updateSessionRecordConditionally', 'createSessionRecord', 'batchUpdateSessionRecords', 'renameSessionId'] as const
-
-/**
- * Record every write section of `sid`'s row from now on: each call of a tracker function that
- * takes the store's write lock for it (an update, a conditional update, a create that finds the
- * row, a batch, a rename), calling through to the real store. `sections` keeps the label of every
- * write section the store ran meanwhile, of any row (session-db.ts transactionWhenFree), for the log.
- */
-function recordRowWrites(sid: string): { writes: RowWrite[]; sections: string[] } {
-  const writes: RowWrite[] = []
-  for (const fn of WRITERS) {
-    const real = tracker[fn] as (...args: unknown[]) => Promise<unknown>
-    vi.spyOn(tracker, fn).mockImplementation(((...args: unknown[]) => {
-      const done = real(...args)
-      const ids = fn === 'batchUpdateSessionRecords' ? args[0] as string[] : [args[0]]
-      if (ids.includes(sid)) {
-        // A copy: a conditional write's predicate may still take fields out of the patch it got.
-        const patch = { ...(fn === 'createSessionRecord' || fn === 'renameSessionId' ? {} : args[1] ?? {}) } as Record<string, unknown>
-        writes.push({ fn, fields: Object.keys(patch).sort().join(','), patch, done: done.catch(() => {}) })
-      }
-      return done
-    }) as never)
-  }
-  const sections: string[] = []
-  const section = sessionDb.transactionWhenFree
-  vi.spyOn(sessionDb, 'transactionWhenFree').mockImplementation(((label: string, ...rest: unknown[]) => {
-    sections.push(label)
-    return (section as (...a: unknown[]) => unknown)(label, ...rest)
-  }) as never)
-  return { writes, sections }
-}
-
-const listOf = (writes: RowWrite[]) => writes.map((w) => `${w.fn}(${w.fields})`)
-
-/** The session's turn-end status events (phase NEED_ACTION) from now on. */
-function recordNeedActionEvents(sid: string): Array<Record<string, unknown>> {
-  const events: Array<Record<string, unknown>> = []
-  watchBus(`test-need-action-${sid}`, EventNames.SESSION_STATUS_CHANGED, (d, source) => {
-    if (d.sessionId === sid && d.phase === 'NEED_ACTION') {
-      events.push({ source, process_status: d.process_status, activity: d.activity ?? null, errorMessage: d.errorMessage ?? null })
-    }
-  })
-  return events
-}
+useSendTurnServer(['send-writes-shadow', 'send-writes-default', 'send-writes-enforce', 'send-writes-interrupt', 'send-writes-error', 'send-writes-lost'])
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
 /** Numbers that differ from run to run (process ids, clock readings, byte offsets). */
@@ -204,55 +63,6 @@ function writtenFields(row: SessionRecord): Record<string, unknown> {
   }))
 }
 
-/** Start a session on `taskId` and wait until its first turn ended and its writes settled. */
-async function startedSession(ws: WebSocket, taskId: string): Promise<string> {
-  const first = waitForWsEvent(ws, 'session:result', { taskId, resultIncludes: 'first answer' })
-  await sendWsRpc(ws, 'session:start', { taskId, message: 'snapshot-clean-turn:first answer', project: 'Walnut' })
-  const sessionId = ((await first).data as { sessionId: string }).sessionId
-  expect(sessionId).toBeTruthy()
-  await idle(sessionId)
-  return sessionId
-}
-
-async function idle(sessionId: string, status: 'idle' | 'error' = 'idle'): Promise<void> {
-  await vi.waitFor(() => {
-    expect(sessionRunner.findSessionByClaudeId(sessionId)?.processStatus).toBe(status)
-  }, { timeout: 10_000, interval: 20 })
-  await settleBackgroundWork()
-}
-
-/** Send `message`; with `beforeEnd`, the turn (a gated snapshot-long-turn) ends once it returned. */
-async function sendAndTurn(ws: WebSocket, sessionId: string, message: string, opts: { gate?: string; beforeEnd?: () => Promise<void>; status?: 'idle' | 'error' } = {}): Promise<void> {
-  const answered = waitForWsEvent(ws, 'session:result', { sessionId })
-  const res = await sendWsRpc(ws, 'session:send', { sessionId, message })
-  expect((res as unknown as { ok?: boolean }).ok).toBe(true)
-  if (opts.gate) {
-    // The turn runs until its gate opens: everything the send started has landed first.
-    await vi.waitFor(() => expect(sessionRunner.findSessionByClaudeId(sessionId)?.processStatus).toBe('running'), { timeout: 10_000, interval: 20 })
-    await settleBackgroundWork()
-    await opts.beforeEnd?.()
-    await fs.writeFile(opts.gate, '')
-  }
-  await answered
-  await idle(sessionId, opts.status)
-}
-
-const gated = (name: string) => {
-  const gate = path.join(GATES(), name)
-  return { gate, message: `snapshot-long-turn:30000 until:${gate}` }
-}
-
-/** The fields of the turn-end status commit's write (emitStatusChanged, un-stamped). */
-const STATUS_COMMIT_FIELDS = 'activity,errorMessage,mode,planCompleted,process_status'
-/** The send's own status commit: running, un-stamped, with the send's output file. */
-const isSendCommit = (w: { patch: Record<string, unknown> }) => 'mode' in w.patch && 'outputFile' in w.patch && w.patch.process_status === 'running' && !('status_reason' in w.patch)
-/** The turn's init status commit: each turn opens with its own init (Claude Code prints one per
- *  line it runs), whose handler saves the record and model, then commits IN_PROGRESS with the status
- *  the session has by then. In a gated turn that is 'running'; the send's commit names its output file. */
-const isInitCommit = (w: { fn?: string; patch: Record<string, unknown> }) => (w.fn ?? 'updateSessionRecord') === 'updateSessionRecord'
-  && Object.keys(w.patch).sort().join(',') === STATUS_COMMIT_FIELDS && w.patch.process_status === 'running'
-const isStatusCommit = (w: RowWrite, status: string) => w.fields.startsWith('activity,errorMessage,mode,') && !w.fields.includes('status_reason') && w.patch.process_status === status
-
 describe('one send and its turn', () => {
   it('write the session row once per needed write, and store what they stored before', async () => {
     // The runner's stamped turn-end write lands (the gate in enforce mode is the next tests).
@@ -268,7 +78,7 @@ describe('one send and its turn', () => {
     const row = (await tracker.getSessionByClaudeId(sessionId))!
     const live = sessionRunner.findSessionByClaudeId(sessionId)!
     console.info('row writes of one send and its turn (shadow)', JSON.stringify(listOf(writes)))
-    console.info('write sections meanwhile, any row (shadow)', JSON.stringify(sections))
+    console.info('write sections of the row (shadow)', JSON.stringify(sections))
     console.info('written fields after the turn (shadow)', JSON.stringify(writtenFields(row)))
 
     // The writes, by what each writes:
@@ -317,7 +127,7 @@ describe('one send and its turn', () => {
     await sendAndTurn(ws, sessionId, 'snapshot-clean-turn:follow-up answer')
     await Promise.all(writes.map((w) => w.done))
     console.info('row writes of one send and its turn (enforce)', JSON.stringify(listOf(writes)))
-    console.info('write sections meanwhile, any row (enforce)', JSON.stringify(sections))
+    console.info('write sections of the row (enforce)', JSON.stringify(sections))
 
     // The gate drops the runner's stamped write and the send's status (its pid, host and output
     // file still land); the turn-end status commit writes only if the row that write left lacks
@@ -378,114 +188,6 @@ describe('one send and its turn', () => {
     // Its event went out as before.
     expect(needAction).toHaveLength(1)
     expect(needAction[0].activity).toBeNull()
-  }, 60_000)
-
-  /**
-   * The runner's stamped turn-end write waits for the store's write lock (another process holds
-   * it when the turn ends); meanwhile `later` is written, and it lands right behind that write,
-   * before the turn-end status commit decides (the handed-over write settles once it is in). On
-   * trunk the commit's own write was queued right behind the runner's, so `later` came after it
-   * and stood; the commit must not put its older values over `later`'s.
-   */
-  async function writeThatComesIn(taskId: string, later: Partial<SessionRecord>, opts: { enforce?: boolean; activity?: string; fails?: boolean } = {}): Promise<{ row: SessionRecord; needAction: Array<Record<string, unknown>> }> {
-    setSnapshotModeForTests(opts.enforce ? 'enforce' : 'shadow')
-    const ws = await connectWs()
-    const sessionId = await startedSession(ws, taskId)
-    if (opts.enforce) markSnapshotCovered(sessionId)
-    // The store's whole snapshot is loaded, as on a running server (its lists read it).
-    await tracker.listSessions()
-    const needAction = recordNeedActionEvents(sessionId)
-
-    let holder: { release: () => Promise<void> } | null = null
-    let landed: Promise<unknown> | null = null
-    watchBus(`test-later-${sessionId}`, EventNames.SESSION_RESULT, (d) => {
-      if (d.sessionId !== sessionId || landed) return
-      // After the result's handlers queued their writes (the runner's included).
-      landed = new Promise<void>((resolve) => setTimeout(resolve, 0)).then(async () => {
-        const write = tracker.updateSessionRecord(sessionId, later)
-        await holder!.release()
-        return write
-      })
-    })
-    const update = tracker.updateSessionRecord
-    let sendCommit: Promise<unknown> | null = null
-    let initCommit: Promise<unknown> | null = null
-    vi.spyOn(tracker, 'updateSessionRecord').mockImplementation(((sid: string, patch: Record<string, unknown>) => {
-      const done = update(sid, patch as never)
-      if (sid === sessionId && isSendCommit({ patch })) sendCommit = done.catch(() => {})
-      if (sid === sessionId && isInitCommit({ patch })) initCommit = done.catch(() => {})
-      // The runner's stamped write settles once `later` is in, as a write queued right behind it does.
-      return sid === sessionId && patch !== later && patch.status_changed_by === 'session-runner' && landed
-        ? done.then((rec) => landed!.then(() => rec, () => rec))
-        : done
-    }) as never)
-    const { gate, message } = gated(taskId)
-    await sendAndTurn(ws, sessionId, opts.fails ? `snapshot-error-turn:1500 until:${gate}` : message, {
-      gate,
-      ...(opts.fails ? { status: 'error' as const } : {}),
-      beforeEnd: async () => {
-        // Once the send's own status commit and the turn's init status commit landed (each writes
-        // the session's status and activity of then).
-        await vi.waitFor(() => expect(sendCommit && initCommit).not.toBeNull(), { timeout: 10_000, interval: 5 })
-        await sendCommit
-        await initCommit
-        if (opts.activity) await tracker.updateSessionRecord(sessionId, { activity: opts.activity })
-        holder = await holdWriteLock(sessionDb.SESSION_DB_PATH)
-      },
-    })
-    expect(landed).not.toBeNull()
-    await landed
-    await settleBackgroundWork()
-    return { row: (await tracker.getSessionByClaudeId(sessionId))!, needAction }
-  }
-
-  it('a stop confirmed while the runner\'s turn-end write waits for the lock stands', async () => {
-    const { row, needAction } = await writeThatComesIn('send-writes-race', {
-      process_status: 'stopped', pid: undefined, status_reason: 'user_terminated', status_changed_by: 'user',
-      last_status_change: new Date().toISOString(),
-    })
-    // The commit's values were already stored by the runner's write: it writes nothing, and
-    // 'idle' is not put back over the stop.
-    expect([row.process_status, row.status_reason, row.status_changed_by]).toEqual(['stopped', 'user_terminated', 'user'])
-    expect(row.status_history?.slice(0, 2).map((t) => [t.process_status, t.reason])).toEqual([['stopped', 'user_terminated'], ['idle', 'turn_completed']])
-    // Its event goes out after the stop landed, so it carries the stop, never an older idle:
-    // whichever of the two events goes last, it shows the row as stored.
-    expect(needAction.map((e) => [e.process_status, e.source])).toEqual([['stopped', 'session-tracker']])
-  }, 60_000)
-
-  it('the next turn\'s running that lands while the runner\'s turn-end write waits is not undone', async () => {
-    const { row, needAction } = await writeThatComesIn('send-writes-next-turn', {
-      process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner',
-      last_status_change: new Date().toISOString(),
-    })
-    // On trunk the commit's no-op write went first and the next turn's running after it; the
-    // commit puts no idle back over the running (no spurious running, idle, running in the history).
-    expect([row.process_status, row.status_reason]).toEqual(['running', 'message_sent'])
-    expect(row.status_history?.slice(0, 2).map((t) => [t.process_status, t.reason])).toEqual([['running', 'message_sent'], ['idle', 'turn_completed']])
-    expect(needAction.map((e) => [e.process_status, e.source])).toEqual([['running', 'session-tracker']])
-  }, 60_000)
-
-  it('enforce mode: a status that lands while the runner\'s write of a failed turn waits keeps the text that write stored', async () => {
-    // The runner's api_error write passes the gate with the first 1000 characters; the commit's
-    // whole text was the gate's to strip. A stop that leaves the text lands meanwhile: the
-    // commit, left without its status, must not write its 1500 characters over the 1000.
-    const { row } = await writeThatComesIn('send-writes-race-error', {
-      process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user',
-      last_status_change: new Date().toISOString(),
-    }, { enforce: true, fails: true })
-    expect(row.process_status).toBe('stopped')
-    expect(row.errorMessage).toMatch(/^Mock turn failed: x+$/)
-    expect(row.errorMessage).toHaveLength(1000)
-  }, 60_000)
-
-  it('when the commit must write, a mode changed while the runner\'s write waited keeps its value', async () => {
-    // Enforce mode, covered: the gate drops the runner's write, so the commit must clear the
-    // turn's activity; the mode the stream changed meanwhile is newer than the commit's.
-    const { row, needAction } = await writeThatComesIn('send-writes-race-mode', { mode: 'plan' }, { enforce: true, activity: 'plan complete' })
-    // As on trunk (the commit's write, then the mode): the activity cleared, the mode kept.
-    expect([row.activity ?? null, row.mode]).toEqual([null, 'plan'])
-    // Its event carries the row its write left.
-    expect(needAction.map((e) => [e.process_status, e.activity])).toEqual([[row.process_status, null]])
   }, 60_000)
 
   it('a merged write that fails says which fields it lost', async () => {
