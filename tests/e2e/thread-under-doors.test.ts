@@ -11,7 +11,8 @@
  *   2. the parent waits on his decision: a merge into it is refused with the branch offered, and the
  *      line's under places it there; the decision stays on its card;
  *   3. an under the store refuses (no such thread) holds the turn with the store's own words;
- *   4. a node's merge_into keeps the kept card's summary, and its merged record keeps who opened it;
+ *   4. a node's merge_into carries the moving card's summary (the carry threads_merge_lossless had,
+ *      kept for everyone), and its merged record keeps who opened it;
  *   5. switch off: the hold names two outcomes, a line's under is no attribute, nothing hangs anywhere.
  *
  * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines. Mocked: constants, the daemon file reader, the CLI, the model's reads.
@@ -183,24 +184,22 @@ describe('Walnut\'s own doors know the layer', () => {
     }))
     return [a, b]
   }
-  it('4. a node\'s merge_into keeps the kept card\'s summary; its record keeps who opened it', async () => {
+  it('4. a node\'s merge_into carries the moving card\'s summary; its record keeps who opened it', async () => {
     const node = await lead()
     const [a, b] = await pair(node)
     // b is the thread Walnut opened for his message, still unplaced: its join is a placement.
     await writeThreadsFor(node.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === b ? { ...t, forNow: new Date().toISOString() } : t)) }, out: undefined }))
     const r = await nodeUpdate(node.id, b, { merge_into: a }, node.sid)
     expect(r.status, JSON.stringify(r.json)).toBe(200)
+    const kept = await thread(a, node.id)
+    // The newer summary on top, the older under it: nothing of either is lost.
+    expect(kept.reply).toContain(`Three-strand nylon, as on ${a}.`)
+    expect(kept.reply).toContain('The frayed line is off; a spare holds the boat until Friday.')
     const record = await thread(b, node.id)
     expect(record.mergedInto?.id).toBe(a)
     expect(record.opened).toMatchObject({ by: 'him', via: 'chat' })
     // The node's own join of the thread his message opened writes its row (it was never logged before).
     expect(placedRows().filter((x) => x.provisional === b)).toEqual([expect.objectContaining({ by: 'session', how: 'joined', kept: a })])
-
-    // A plain merge: the kept card's summary alone.
-    const other = await lead()
-    const [c, d] = await pair(other)
-    expect((await nodeUpdate(other.id, d, { merge_into: c }, other.sid)).status).toBe(200)
-    expect((await thread(c, other.id)).reply).toBe('The frayed line is off; a spare holds the boat until Friday.')
   }, 90_000)
 
 })

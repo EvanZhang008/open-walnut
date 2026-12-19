@@ -199,13 +199,21 @@ describe('a merge never loses the moving card\'s summary', () => {
     return { f: file([kept, moving]), kept, moving }
   }
 
-  it('a merge that asks to carry it puts it newer first; a node\'s plain merge and his own merge, as before', () => {
+  it('a node\'s merge carries it, newer first; his own merge, as before', () => {
     const { f, kept, moving } = pair()
-    expect(mergeThreads(f, moving.id, kept.id, BY, at(30)).thread.reply).toBe('Two coats of the white, dry by Friday.')
-    const carried = mergeThreads(f, moving.id, kept.id, 'agent', at(30), { carry: true }).thread.reply!
-    expect(carried.startsWith('The keel takes three coats: it sits in water.')).toBe(true)
-    expect(carried).toContain('Two coats of the white, dry by Friday.')
+    for (const [by, opts] of [[BY, {}], ['agent', { carry: true }]] as const) {
+      const carried = mergeThreads(f, moving.id, kept.id, by, at(30), opts).thread.reply!
+      expect(carried.startsWith('The keel takes three coats: it sits in water.')).toBe(true)
+      expect(carried).toContain('Two coats of the white, dry by Friday.')
+    }
     expect(mergeThreads(f, moving.id, kept.id, 'human', at(30)).thread.reply).toBe('Two coats of the white, dry by Friday.')
+  })
+
+  it('a merge he asked for is his own: nothing carried', () => {
+    const kept = thread('Hull paint', { reply: 'Two coats of the white, dry by Friday.', replyAt: at(10) })
+    const moving = { ...thread('Coats on the keel', { createdAt: at(20), reply: 'The keel takes three coats: it sits in water.', replyAt: at(25) }), messages: [{ id: 'tm-eeeeeeeeeeee', at: at(20), text: 'Put the keel one with the hull one, please', via: 'chat' as const, sid: SID, answer: { text: 'Done.', at: at(21) } }] }
+    const f = file([kept, moving])
+    expect(mergeThreads(f, moving.id, kept.id, BY, at(30), { userWords: 'Put the keel one with the hull one, please' }).thread.reply).toBe('Two coats of the white, dry by Friday.')
   })
 
   it('a result he already acknowledged never goes above the kept card\'s summary: its earlier note, or the summary of a card with none', () => {
