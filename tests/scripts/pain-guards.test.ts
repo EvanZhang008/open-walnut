@@ -118,4 +118,41 @@ describe('pain-guards', () => {
     expect(left['pn-there']).toMatchObject({ result: 'not_run', detail: expect.stringContaining('no pass came from another-machine') })
     fs.rmSync(dir, { recursive: true, force: true })
   }, 120_000)
+
+  it('runs a Python guard with unittest where pytest is not installed (2026-12-19: three guards read only external)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-unittest-'))
+    // A python with no pytest, whatever this machine has: pytest is refused, all else goes to python3.
+    const py = path.join(dir, 'python-no-pytest')
+    fs.writeFileSync(py, '#!/bin/sh\nif [ "$1" = "-m" ] && [ "$2" = "pytest" ]; then echo "python3: No module named pytest" >&2; exit 1; fi\nexec python3 "$@"\n', { mode: 0o755 })
+    fs.mkdirSync(path.join(dir, 'skill', 'tests'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'skill', 'tests', 'test_check.py'), [
+      'import unittest',
+      'class Check(unittest.TestCase):',
+      '    def test_lists_each_part(self):',
+      '        self.assertTrue(True)',
+      '    def test_lists_each_part_twice(self):',
+      '        self.assertTrue(False)',
+      '    def test_catches_the_gap(self):',
+      '        self.assertEqual(1, 2)',
+      'def test_bare_function():',
+      '    assert True',
+      '',
+    ].join('\n'))
+    const registry = path.join(dir, 'pains.json')
+    const out = path.join(dir, 'out.json')
+    const ext = (id: string, name: string) => ({ id, title: id, test: { file: 'skill/tests/test_check.py', name }, guard: { kind: 'external', host: 'this-machine', repo: dir } })
+    fs.writeFileSync(registry, JSON.stringify({ schemaVersion: 1, entries: [
+      // Its name is matched whole: the failing test whose name starts with it never runs with it.
+      ext('pn-pass', 'test_lists_each_part'), ext('pn-fail', 'test_catches_the_gap'), ext('pn-bare', 'test_bare_function'),
+    ] }))
+    const run = spawnSync('bun', ['scripts/pain-guards.mjs', '--registry', registry, '--out', out, '--external-only', '--host', 'this-machine', '--python', py], { cwd: root, encoding: 'utf-8', timeout: 60_000 })
+    expect(run.status, run.stderr).toBe(0)
+    const got = JSON.parse(fs.readFileSync(out, 'utf-8')).results as Record<string, { result: string; detail?: string }>
+    expect(got['pn-pass']).toEqual({ result: 'passed', detail: 'ran on this-machine with unittest (no pytest here)' })
+    expect(got['pn-fail'].result).toBe('failed')
+    expect(got['pn-fail'].detail).toContain('with unittest')
+    // A bare pytest function unittest cannot run is no failure and no missing test: external, with why.
+    expect(got['pn-bare']).toMatchObject({ result: 'external', detail: expect.stringContaining('unittest runs only unittest.TestCase methods') })
+    fs.rmSync(dir, { recursive: true, force: true })
+  }, 60_000)
 })

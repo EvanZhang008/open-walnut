@@ -14,7 +14,9 @@
  *
  * A guard outside this repo (the entry's `guard.kind` is external, or its file is absolute or under ~) is
  * checked where it is: its file and its test name (an it/test/describe title, a Python `def`, a Swift
- * `func`), then a Python test is run with pytest; any other is `external` (found, not run). One whose
+ * `func`), then a Python test is run with pytest, or with `python -m unittest` where pytest is not installed
+ * (a unittest.TestCase method; a bare pytest function it cannot run reads `external`, with why); any other is
+ * `external` (found, not run). One whose
  * `guard.host` is not --host (a Walnut host name; left out, every guard that names a host) is not_run
  * here: a run there with --external-only checks it. --skip-external leaves external guards out (a run
  * inside a container that sees only the checkout); --no-run checks without running. An audit guard
@@ -40,7 +42,7 @@ const here = host ?? os.hostname();
 const skipExternal = args.includes('--skip-external');
 const externalOnly = args.includes('--external-only');
 const noRun = dry || args.includes('--no-run');
-// The Python that runs a Python guard: one with pytest (a venv, when the system's has none).
+// The Python that runs a Python guard: one with pytest (a venv, when the system's has none), else its unittest.
 const python = opt('--python') ?? process.env.PAIN_GUARDS_PYTHON ?? 'python3';
 if (!registry || (!outFile && !dry)) {
   process.stderr.write('usage: bun scripts/pain-guards.mjs --registry <pains.json> --out <pains-tests.json> [--root <checkout>] [--dry-run]\n');
@@ -123,10 +125,27 @@ function checkExternal(e) {
   if (r.error?.code === 'ENOENT') return { result: 'external', detail: `found on ${here}, not run (no python at ${python})` };
   if (r.error || r.signal) return { result: 'failed', detail: `on ${here}: pytest ${r.error?.code === 'ETIMEDOUT' || r.signal ? 'timed out after 5 min' : r.error.message}` };
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-  if (/No module named pytest/.test(out)) return { result: 'external', detail: `found on ${here}, not run (pytest is not installed here)` };
+  // No pytest here: Python's own unittest runs it (2026-12-19, Walnut VP: a lead's three guards read only
+  // `external` on a host whose python3 has no pytest, though unittest ran all ten of the file's tests).
+  if (/No module named pytest/.test(out)) return runUnittest(abs, e.test.name, cwd);
   if (r.status === 0) return { result: 'passed', detail: `ran on ${here}` };
   if (r.status === 5) return { result: 'no_test', detail: `pytest found no test "${e.test.name}" in ${abs}` };
   return { result: 'failed', detail: `on ${here}: ${out.slice(-400)}` };
+}
+
+/**
+ * A Python guard run by `python -m unittest`, where pytest is not installed: the file's own folder discovered,
+ * only the test of that name (`-k *.<name>`, matched whole, so a longer name beside it never runs). unittest runs
+ * only unittest.TestCase methods: a test it finds none of (a bare pytest function) is `external`, with why,
+ * never a missing test; the file was found holding the name already.
+ */
+function runUnittest(abs, name, cwd) {
+  const r = spawnSync(python, ['-m', 'unittest', 'discover', '-s', path.dirname(abs), '-p', path.basename(abs), '-k', `*.${name}`], { cwd, encoding: 'utf-8', timeout: 5 * 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (r.error || r.signal) return { result: 'failed', detail: `on ${here}: unittest ${r.error?.code === 'ETIMEDOUT' || r.signal ? 'timed out after 5 min' : r.error.message}` };
+  const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+  if (r.status === 0 && /Ran [1-9]\d* tests?/.test(out)) return { result: 'passed', detail: `ran on ${here} with unittest (no pytest here)` };
+  if (r.status === 5 || /Ran 0 tests|NO TESTS RAN/.test(out)) return { result: 'external', detail: `found on ${here}, not run: pytest is not installed here and unittest runs only unittest.TestCase methods` };
+  return { result: 'failed', detail: `on ${here} with unittest: ${out.slice(-400)}` };
 }
 
 const results = {};
