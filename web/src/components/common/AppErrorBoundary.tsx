@@ -1,6 +1,6 @@
 import { errorText } from '@/utils/error-text';
 import { Component, createRef, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { maybeSelfHeal, resetUiStateAndReload } from '@/utils/crash-recovery';
+import { healCaughtError, resetUiStateAndReload } from '@/utils/crash-recovery';
 import { buildCrashReport, fetchServerEnrichment } from '@/utils/crash-report';
 import { copyTextRobust } from '@/utils/clipboard';
 
@@ -48,8 +48,10 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
     // Keep the stack for the crash report (it's not on the error object).
     this.setState({ componentStack: info?.componentStack ?? null });
     // Repeated crash within the window → persisted state is poisoned. Clear it
-    // and reload at a clean URL instead of showing a dead-end recover UI.
-    if (maybeSelfHeal()) this.setState({ healing: true });
+    // and reload at a clean URL instead of showing a dead-end recover UI. A file
+    // that did not load is not such a crash: nothing is counted or cleared for it
+    // (crash-recovery.ts healCaughtError).
+    if (healCaughtError(error)) this.setState({ healing: true });
   }
 
   componentWillUnmount() {
