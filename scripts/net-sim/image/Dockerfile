@@ -4,7 +4,7 @@
 # image builds with no download of its own beyond Debian's packages.
 # The user matches the uid that owns the run dir on the box, so every file a machine
 # writes stays the caller's and `netsim.sh down` can remove it.
-FROM node:22-bookworm-slim
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
       iproute2 iptables iputils-ping procps psmisc ca-certificates curl git jq python3 lsof \

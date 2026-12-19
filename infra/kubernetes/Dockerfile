@@ -11,7 +11,7 @@
 # so cron is the container's main process and the crontab directory lives on the volume.
 #
 #   docker build -t walnut-host infra/kubernetes
-FROM docker.io/library/debian:bookworm-slim
+FROM public.ecr.aws/docker/library/debian:bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \

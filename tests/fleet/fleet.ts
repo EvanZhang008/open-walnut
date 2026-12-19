@@ -34,7 +34,7 @@ import * as dk from './docker.js'
 import { makeSshIdentity, type SshIdentity } from './ssh-identity.js'
 import { saveMacLogs, startMac, type MacNode, type MacProgram, type MacSeed } from './mac-node.js'
 
-export const BASE_IMAGE = { public: 'node:22-bookworm-slim', fleet: 'walnut-fleet-base:node22-bookworm-slim' } as const
+export const BASE_IMAGE = { public: 'public.ecr.aws/docker/library/node:22-bookworm-slim', fleet: 'walnut-fleet-base:node22-bookworm-slim' } as const
 export const HOST_IMAGE_REPO = 'walnut-fleet-host'
 export const HOST_HOME = '/home/walnut'
 export const HOST_WORK = '/home/walnut/work'

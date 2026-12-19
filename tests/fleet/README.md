@@ -33,7 +33,7 @@ Opt-in, like the live tier: no other config includes `*.fleet.ts`, so the
 fleet never runs in quick, unit, integration, e2e or CI. Without Docker each
 file prints a SKIPPED line and the script exits 0 (not authoritative).
 
-Cost: the first run pulls `node:22-bookworm-slim` (kept as
+Cost: the first run pulls `public.ecr.aws/docker/library/node:22-bookworm-slim` (kept as
 `walnut-fleet-base:node22-bookworm-slim`) and builds `walnut-fleet-host:<hash>`
 (a minute or two). After that the Mac boots in about 10 s,
 `mac-and-host.fleet.ts` takes about a minute and a half and `host-faults.fleet.ts`

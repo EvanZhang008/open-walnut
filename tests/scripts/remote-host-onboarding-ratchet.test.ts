@@ -46,16 +46,16 @@ const BANNED_PACKAGE = /^(gcc|g\+\+|cpp|clang|llvm|tcc|cc|build-essential|nodejs
 describe('remote-host fixture · the container stays the dev box it copies', () => {
   it('starts from a stock image pinned by digest, with the bump command next to it', () => {
     expect(dockerfile).toMatch(/^FROM \$\{BASE_REGISTRY\}\/(ubuntu:24\.04|debian:bookworm-slim)@sha256:[0-9a-f]{64}$/m)
-    expect(dockerfile).toMatch(/^ARG BASE_REGISTRY=docker\.io\/library$/m)
+    expect(dockerfile).toMatch(/^ARG BASE_REGISTRY=public\.ecr\.aws\/docker\/library$/m)
     expect(dockerfile).toContain('docker buildx imagetools inspect')
   })
 
   // 2026-10-09: Docker Hub answered both attempts with 429 (its anonymous limit
   // counts the hosted runner's shared address). The digest pins the bytes, so a
   // mirror of the library is the same image.
-  it('takes the pinned base image from a mirror when Docker Hub refuses it, and only then', () => {
+  it('takes the pinned base image from another mirror when ECR Public refuses it, and only then', () => {
     const registries = /^BASE_REGISTRIES="([^"]+)"$/m.exec(runSh)?.[1].split(' ')
-    expect(registries).toEqual(['docker.io/library', 'mirror.gcr.io/library', 'public.ecr.aws/docker/library'])
+    expect(registries).toEqual(['public.ecr.aws/docker/library', 'mirror.gcr.io/library', 'docker.io/library'])
     expect(runSh).toContain('docker build --build-arg "BASE_REGISTRY=$registry" -t "$IMAGE" "$HERE"')
     const refused = new RegExp(/^BASE_REFUSED_PATTERN='([^']+)'$/m.exec(runSh)![1]!, 'i')
     // The line Docker printed that day, and the shape of a registry that cannot be reached.

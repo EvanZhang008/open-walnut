@@ -100,7 +100,7 @@ echo "remote-host: building $IMAGE"
 # and a hosted runner shares its address with other jobs: 2026-10-09 both
 # attempts got 429 Too Many Requests. A base image a registry would not hand out
 # moves to the next one; any other build failure is reported as it is.
-BASE_REGISTRIES="docker.io/library mirror.gcr.io/library public.ecr.aws/docker/library"
+BASE_REGISTRIES="public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library"
 BASE_REFUSED_PATTERN='failed to resolve source metadata|toomanyrequests|429 Too Many Requests'
 built=0
 for registry in $BASE_REGISTRIES; do

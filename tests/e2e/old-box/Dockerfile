@@ -3,7 +3,7 @@
 # code tree and the Mac's build come from the v0.6.17 release archive that
 # tests/e2e/companion-old-box-e2e.test.ts mounts, laid out by box-setup.sh.
 # Built with no context: docker build -t <tag> - < Dockerfile
-FROM debian:12
+FROM public.ecr.aws/docker/library/debian:12
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git procps ca-certificates \
  && rm -rf /var/lib/apt/lists/*

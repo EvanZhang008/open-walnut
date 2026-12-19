@@ -51,7 +51,7 @@ const LEADER = `walnut-rh-leader-${nonce}`
 const PORT = 3977
 /** A host's daemon is replaced automatically at most once every 2 hours (daemon-update-gap.ts): a minute here, so a stage need not wait out the gap. */
 const UPDATE_GAP_MS = 60_000
-const DOCKERFILE = `FROM debian:bookworm-slim
+const DOCKERFILE = `FROM public.ecr.aws/docker/library/debian:bookworm-slim
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends openssh-server openssh-client cron ca-certificates procps curl git >/dev/null \\
  && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd && useradd -m -u 1000 -s /bin/bash walnut \\
  && sed -i 's/^#\\?PasswordAuthentication .*/PasswordAuthentication no/' /etc/ssh/sshd_config
