@@ -32,6 +32,7 @@ import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FitButton } from '@/components/common/HeaderFit';
 import { ICON_CHEVRON_LEFT, ICON_SEARCH } from '@/components/common/Icons';
 import { SearchField } from '@/components/common/SearchField';
+import { useCutListFade } from '@/hooks/useMoreBelow';
 import { ThreadSearchMore, ThreadSearchRows } from '@/components/tasks/ThreadSearchRows';
 import { ThreadsFoundContext, type ThreadsFoundSlot } from './threads-found';
 import type { ThreadsViewSearch } from './useThreadsViewSearch';
@@ -111,8 +112,10 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
 }
 
 /** Wraps the view's own scroller (its first child); the hits cover it while the field holds words.
- *  With the experiment off it is not there at all: the view's scroller sits where it always did. */
-export function ThreadsSearchHost({ search, children }: { search: ThreadsViewSearch; children: ReactNode }) {
+ *  With the experiment off it is not there at all: the view's scroller sits where it always did.
+ *  `cut`: the pane's height cuts the hits as it cuts the list under them (the Org rail above a chat):
+ *  their foot fades while hits are below it (useCutListFade). */
+export function ThreadsSearchHost({ search, children, cut = false }: { search: ThreadsViewSearch; children: ReactNode; cut?: boolean }) {
   /** Where the list draws its found cards: the layer's slot, while it shows cards. */
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const cards = search.on && search.showHits ? search.found?.cards ?? null : null;
@@ -123,12 +126,18 @@ export function ThreadsSearchHost({ search, children }: { search: ThreadsViewSea
   return (
     <div className="threads-search-host" ref={search.hostRef}>
       <ThreadsFoundContext.Provider value={found}>{children}</ThreadsFoundContext.Provider>
-      {search.showHits && (search.asCards ? <FoundLayer search={search} slotRef={setSlot} /> : (
-        <div className="threads-search-layer" data-testid="threads-search-layer">
-          <ThreadSearchRows rows={search.answer?.rows ?? null} more={search.answer?.more ?? false} query={search.answerQuery}
-            failed={search.failed} onRetry={search.retry} onOpen={search.openHit} onClearSearch={() => search.setQuery('')} states={search.states} />
-        </div>
-      ))}
+      {search.showHits && (search.asCards ? <FoundLayer search={search} slotRef={setSlot} cut={cut} /> : <RowsLayer search={search} cut={cut} />)}
+    </div>
+  );
+}
+
+/** The hits as rows, over the view's own list. */
+function RowsLayer({ search, cut }: { search: ThreadsViewSearch; cut: boolean }) {
+  const fade = useCutListFade<HTMLDivElement>(cut);
+  return (
+    <div ref={fade.ref} className="threads-search-layer" data-testid="threads-search-layer" {...fade.more}>
+      <ThreadSearchRows rows={search.answer?.rows ?? null} more={search.answer?.more ?? false} query={search.answerQuery}
+        failed={search.failed} onRetry={search.retry} onOpen={search.openHit} onClearSearch={() => search.setQuery('')} states={search.states} />
     </div>
   );
 }
@@ -138,11 +147,12 @@ export function ThreadsSearchHost({ search, children }: { search: ThreadsViewSea
  * into the slot, threads-found.tsx), then other agents' as rows that open where they are kept.
  * Pending, failed and no match are the rows' own states.
  */
-function FoundLayer({ search, slotRef }: { search: ThreadsViewSearch; slotRef: (el: HTMLElement | null) => void }) {
+function FoundLayer({ search, slotRef, cut }: { search: ThreadsViewSearch; slotRef: (el: HTMLElement | null) => void; cut: boolean }) {
   const { found } = search;
   const clear = () => search.setQuery('');
+  const fade = useCutListFade<HTMLDivElement>(cut);
   return (
-    <div className="threads-search-layer is-cards" data-testid="threads-search-layer">
+    <div ref={fade.ref} className="threads-search-layer is-cards" data-testid="threads-search-layer" {...fade.more}>
       {!found || !search.count ? (
         <div className="threads-found-rows">
           <ThreadSearchRows rows={found ? [] : null} query={search.answerQuery} failed={search.failed} onRetry={search.retry} onClearSearch={clear} />

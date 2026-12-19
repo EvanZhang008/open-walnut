@@ -111,10 +111,12 @@ html .wn-overlay.wn-tone-error { border-color: var(--error); }
 /* More below the fold (useMoreBelow sets data-more on the scroll box while rows are past its foot and it
    is not scrolled down there): the foot fades, so a list cut by its height cap reads as one that goes
    on. On the box itself, the scroll container: a child would scroll away with the rows. */
+/* How much of the foot fades: one size wherever a cut list fades (a pane above a chat too, org-rail.css). */
+:root { --more-below-fade: 22px; }
 html .wn-overlay[data-more='true'],
 html .wn-overlay [data-more='true'] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--more-below-fade)), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--more-below-fade)), transparent 100%);
 }
 
 /* Every row of a menu has the same corner: a role'd row anywhere in it, and a plain button or link

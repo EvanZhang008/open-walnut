@@ -1,0 +1,269 @@
+/**
+ * The Org node's side bar above its chat (a node under RAIL_SIDE_MIN_WIDTH wide, OrgNodeDetail.tsx;
+ * org-rail.css `.org-rail.is-top`), on its Threads with the sweep's bar on. A 2026-12-18 walk at
+ * 390 x 844 found the Threads a strip: the pane took 45% of the node, its bar row (the count, the
+ * note and the older cards' line) 120 px of that, and about 150 px were left for the cards; and at
+ * 800 and 390 wide the list ended on half a row at the pane's foot, cut flush.
+ *
+ *  1. opened at 1440 wide, then the window narrowed to 390 x 844: the cards keep at least CARDS_ROOM
+ *     under the bar, the chat keeps its history and its box, nothing is cut sideways, and the foot of
+ *     the list fades while cards are below it and stops fading at the list's end;
+ *  2. the same at 800 x 900;
+ *  3. opened at 390 x 844 from the start: the same sizes as narrowed to it;
+ *  4. a card's "Acknowledge n replies" row kept at the foot of the view is the foot: it rests on the
+ *     pane's edge and nothing fades over it, so its key is never dimmed;
+ *  5. the pane's height is the node's alone: with the list at its top and at its end, and on Tasks,
+ *     the chat under it stands at the same place (2026-11-22: a pane as tall as its cards moved it);
+ *  6. the list as a tree fades the same way, and no scroller of the pane that its foot cuts ends flush.
+ * Made-up garden threads, seeded per run. Never production.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { PROD, cardSel, openLead, preparePage, resting, type View } from './thread-leave-stay-helpers'
+import { ago as at, asked as m, cardBase, cardBefore, holdSweepMoment, threadsOf } from './thread-sweep-helpers'
+import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Garden stacked ${STAMP}`
+const OUT = process.env.RAIL_STACKED_OUT ?? 'test-results/org-rail-stacked'
+const WIDE: View = { width: 1440, height: 900, theme: 'light' }
+const ON = [...PROD, SWEEP_ID, 'threads_cards_tree']
+const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, [SWEEP_ID]: true }
+const T = { long: 'th-00000000d5e1', multi: 'th-00000000d5b1', plain: [1, 2, 3, 4, 5, 6].map((n) => `th-00000000d5a${n}`), old1: 'th-00000000d601', old2: 'th-00000000d602' }
+const LONG = ['**The heater report for the week.**', '', ...Array.from({ length: 46 }, (_, i) => `Night ${i + 1}: the greenhouse heater held twelve degrees until four in the morning, then the frost outside pulled it down a little; the seedlings on the lower shelf did not suffer.\n`), 'The last line of the report: the log keeps running.'].join('\n')
+
+/** A card with several replies he has not read: its "Acknowledge n replies" row stays at the foot of the view while he reads it. */
+const REPLY = (n: number) => [`**Bed ${n}.**`, '', ...Array.from({ length: 14 }, (_, i) => `Row ${i + 1} of bed ${n}: watered at seven, two cans; the soil under the mulch was still damp from the rain.\n`)].join('\n')
+
+/** The least room the cards keep under the list's bar row in a pane above the chat (at 390 x 844 the old pane left 131 under this bar, the count's line with List / Tree and the older cards' line: 140). */
+const CARDS_ROOM = 190
+/** The least the chat keeps under the pane: its last lines and its box. */
+const CHAT_ROOM = 300
+
+const made: string[] = []
+const lead = { task: '' }
+let home = ''
+let releaseServer: RestoreServerFlags | undefined
+let releaseMoment: ((later: APIRequestContext) => Promise<void>) | undefined
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(300_000)
+test.use({ viewport: { width: WIDE.width, height: WIDE.height } })
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(400_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  home = (await discoverBrowserFixture(TEST_PORT)).walnutHome
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Garden work ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  releaseServer = await holdServerFlags(request, home, SERVER_ON)
+  releaseMoment = await holdSweepMoment(request, home)
+  const base = (id: string, title: string, minAgo: number) => cardBase(STAMP, id, title, 'answered', minAgo)
+  const threads = [
+    { ...base(T.long, 'Heater report', 6), messages: [m('tm-00000000d5e2', 8, 'Write me the heater report for the week.', { text: LONG, minAgo: 6 })] },
+    ...T.plain.map((id, i) => ({ ...base(id, `Seed tray ${i + 1}`, 10 + i), messages: [m(`tm-${id.slice(3)}`, 13 + i, 'Is the tray sown?', { text: `Yes: seed tray ${i + 1} is sown and under glass.`, minAgo: 10 + i })] })),
+    { ...base(T.multi, 'Watering log', 20), messages: [1, 2, 3].map((n) => m(`tm-00000000d5b${n + 1}`, 30 - n, `How is bed ${n}?`, { text: REPLY(n), minAgo: 24 - n })) },
+    // Unread from before the sweep's switch came on: the bar's "older cards" line.
+    cardBefore(STAMP, T.old1, 'The old water butt'),
+    cardBefore(STAMP, T.old2, 'The shed gutter'),
+  ]
+  fs.mkdirSync(`${home}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${home}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  await expect.poll(async () => (await threadsOf(request, lead.task)).some((t) => t.id === T.long), { timeout: 30_000 }).toBe(true)
+})
+
+test.afterAll(async ({ request }) => {
+  await releaseMoment?.(request)
+  await releaseServer?.(request)
+  if (home && lead.task) fs.rmSync(`${home}/org/threads/${lead.task}.json`, { force: true })
+  for (const id of made) await removeTask(request, id)
+})
+
+interface Sizes {
+  placement: string | null
+  rail: number
+  /** The list's scroller, and the bar row kept at its top. */
+  body: number
+  bar: number
+  /** The chat column under the pane: its top in the window, its height, and whether its box is whole in the window. */
+  chatTop: number
+  chat: number
+  boxInView: boolean
+  /** A list that scrolls sideways, or anything drawn in the pane that ends past its right edge. */
+  sideways: string[]
+  /** For the log only: what the pane's own scroll width counts past its edge with nothing drawn there. */
+  unseen: string[]
+  more: string | null
+  mask: string
+  /** Every scroller of the pane that its foot cuts with rows still below, and shows no fade there. */
+  cutFlush: string[]
+}
+
+const sizes = (page: Page): Promise<Sizes> => page.evaluate(() => {
+  const rail = document.querySelector<HTMLElement>('[data-testid="org-rail"]')!
+  const body = rail.querySelector<HTMLElement>('.org-rail-body')!
+  const bar = rail.querySelector<HTMLElement>('[data-thread-list-bar]')
+  const chat = document.querySelector<HTMLElement>('.org-detail-col')!
+  const box = chat.querySelector<HTMLElement>('textarea, [contenteditable="true"]')
+  const sideways: string[] = []
+  if (body.scrollWidth > body.clientWidth + 1) sideways.push(`list ${body.scrollWidth} in ${body.clientWidth}`)
+  // Whatever of the pane ends past its right edge, the outermost of each only.
+  const paneEdge = rail.getBoundingClientRect().right
+  const past = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > paneEdge + 1 }
+  for (const el of Array.from(rail.querySelectorAll<HTMLElement>('*'))) {
+    if (sideways.length >= 8 || !past(el) || (el.parentElement && el.parentElement !== rail && past(el.parentElement))) continue
+    sideways.push(`${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')}${el.dataset.testid ? `[${el.dataset.testid}]` : ''} ends ${Math.round(el.getBoundingClientRect().right - paneEdge)} px past the pane`)
+  }
+  const unseen: string[] = rail.scrollWidth > rail.clientWidth + 1 ? [`pane ${rail.scrollWidth} in ${rail.clientWidth}`] : []
+  for (const el of Array.from(rail.querySelectorAll<HTMLElement>('*'))) {
+    const r = el.getBoundingClientRect()
+    if (unseen.length < 6 && r.right > paneEdge + 1 && !(r.width > 0 && r.height > 0)) unseen.push(`${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')} ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.right - paneEdge)}`)
+  }
+  const foot = rail.getBoundingClientRect().bottom
+  const cutFlush = Array.from(rail.querySelectorAll<HTMLElement>('*')).filter((el) => {
+    const cs = getComputedStyle(el)
+    if (cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return false
+    if (el.scrollHeight - el.clientHeight - el.scrollTop <= 12 || el.getBoundingClientRect().bottom < foot - 2) return false
+    return !(cs.maskImage && cs.maskImage !== 'none') && !(cs.getPropertyValue('-webkit-mask-image') && cs.getPropertyValue('-webkit-mask-image') !== 'none')
+  }).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')}`)
+  const boxAt = box?.getBoundingClientRect()
+  const style = getComputedStyle(body)
+  return {
+    placement: rail.getAttribute('data-placement'),
+    rail: Math.round(rail.getBoundingClientRect().height),
+    body: body.clientHeight,
+    bar: bar ? Math.round(bar.getBoundingClientRect().height) : 0,
+    chatTop: Math.round(chat.getBoundingClientRect().top),
+    chat: Math.round(chat.getBoundingClientRect().height),
+    boxInView: !!boxAt && boxAt.height > 0 && boxAt.top >= 0 && boxAt.bottom <= window.innerHeight,
+    sideways,
+    unseen,
+    cutFlush,
+    more: body.getAttribute('data-more'),
+    mask: style.maskImage && style.maskImage !== 'none' ? style.maskImage : (style.getPropertyValue('-webkit-mask-image') || 'none'),
+  }
+})
+
+const scrollList = (page: Page, to: 'top' | 'end') => page.evaluate((to) => {
+  const body = document.querySelector<HTMLElement>('[data-testid="org-rail"] .org-rail-body')!
+  body.scrollTop = to === 'top' ? 0 : body.scrollHeight
+}, to)
+
+async function shot(page: Page, name: string): Promise<void> {
+  fs.mkdirSync(OUT, { recursive: true })
+  await page.getByTestId('org-detail').screenshot({ path: `${OUT}/${name}.png` })
+}
+
+/** The pane above the chat at this window size: room for the cards and the chat, nothing cut sideways, a foot that fades only while cards are below. */
+async function stackedHolds(page: Page, name: string): Promise<Sizes> {
+  await expect(page.getByTestId('org-rail')).toHaveAttribute('data-placement', 'top')
+  await expect(page.locator(cardSel(T.long))).toBeVisible({ timeout: 30_000 })
+  await scrollList(page, 'top')
+  // The window's new size has reached the layout: two reads a frame apart agree.
+  await expect.poll(async () => { const a = await sizes(page); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null)))); const b = await sizes(page); return a.rail === b.rail && a.bar === b.bar ? 'rests' : 'moves' }, { timeout: 10_000 }).toBe('rests')
+  console.log(`[org-rail-stacked] ${name} ${JSON.stringify(await sizes(page))}`)
+  await shot(page, `${name}-top`)
+  await expect.poll(async () => (await sizes(page)).more, { timeout: 10_000 }).toBe('true')
+  const top = await sizes(page)
+  expect(top.bar, 'the list draws its bar row').toBeGreaterThan(0)
+  expect(top.cutFlush, 'every list the pane cuts fades its foot').toEqual([])
+  expect(top.sideways, 'nothing of the pane is cut at its right').toEqual([])
+  expect(top.body - top.bar, `the cards' room under the bar (list ${top.body}, bar ${top.bar})`).toBeGreaterThanOrEqual(CARDS_ROOM)
+  expect(top.chat, 'the chat keeps its room under the pane').toBeGreaterThanOrEqual(CHAT_ROOM)
+  expect(top.boxInView, 'the chat box is whole in the window').toBe(true)
+  expect(top.mask, 'the foot fades while cards are below it').not.toBe('none')
+  // At the list's end nothing is below: no fade, and the chat has not moved.
+  await scrollList(page, 'end')
+  // One read says both: nothing is below, and nothing fades (a card that grows between two reads would split them).
+  let end = top
+  await expect.poll(async () => { await scrollList(page, 'end'); end = await sizes(page); return `${end.more ?? 'no more'}, mask ${end.mask}` }, { timeout: 10_000 }).toBe('no more, mask none')
+  await shot(page, `${name}-end`)
+  expect(end.chatTop, 'the chat stands where it stood').toBe(top.chatTop)
+  expect(end.sideways).toEqual([])
+  // A card read from its top, its "Acknowledge n replies" row kept at the foot of the view: the row is
+  // the foot, and nothing fades over its key.
+  await page.locator(cardSel(T.multi)).evaluate((card) => card.scrollIntoView({ block: 'start' }))
+  await expect.poll(async () => (await sizes(page)).mask, { timeout: 10_000 }).toBe('none')
+  const row = await page.evaluate((sel) => {
+    const card = document.querySelector<HTMLElement>(sel)!
+    const body = card.closest<HTMLElement>('.org-rail-body')!
+    const key = card.querySelector<HTMLElement>('.org-thread-ack-all')
+    const row = key?.closest<HTMLElement>('.org-thread-actions, .ask-card-answer')
+    if (!key || !row) return null
+    const foot = body.getBoundingClientRect().bottom
+    return { more: body.getAttribute('data-more'), left: Math.round(body.scrollHeight - body.clientHeight - body.scrollTop), position: getComputedStyle(row).position, rowToFoot: Math.round(foot - row.getBoundingClientRect().bottom), keyToFoot: Math.round(foot - key.getBoundingClientRect().bottom), cardBelowFoot: Math.round(card.getBoundingClientRect().bottom - foot) }
+  }, cardSel(T.multi))
+  console.log(`[org-rail-stacked] ${name} sticky row ${JSON.stringify(row)}`)
+  await shot(page, `${name}-sticky-row`)
+  expect(row, 'the card draws its "Acknowledge n replies" row').not.toBeNull()
+  expect(row!.position).toBe('sticky')
+  expect(row!.cardBelowFoot, 'the card runs on below the view, so its row is kept at the foot').toBeGreaterThan(40)
+  expect(row!.left, 'rows are below the view').toBeGreaterThan(40)
+  expect(row!.rowToFoot, 'the row rests on the pane\'s foot').toBe(0)
+  expect(row!.more, 'nothing fades over the row').toBeNull()
+  // The same list as a tree: cut by the pane the same way, it fades the same way.
+  const keys = page.getByTestId('thread-list-bar-keys')
+  await keys.getByTestId('org-threads-view-tree').click()
+  await expect(page.locator('[data-testid="org-rail"] [data-testid="org-request-tree-row"]').first()).toBeVisible({ timeout: 20_000 })
+  await scrollList(page, 'top')
+  await expect.poll(async () => { const s = await sizes(page); return `${s.more ?? 'no more'}, flush ${s.cutFlush.length}, mask ${s.mask === 'none' ? 'none' : 'fades'}` }, { timeout: 10_000 }).toBe('true, flush 0, mask fades')
+  await shot(page, `${name}-tree`)
+  await keys.getByTestId('org-threads-view-list').click()
+  await expect(page.locator(cardSel(T.long))).toBeVisible({ timeout: 30_000 })
+  await scrollList(page, 'top')
+  return top
+}
+
+test('opened wide, then narrowed to 390 and to 800: the cards and the chat keep their room, the foot fades', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await preparePage(page, WIDE, ON)
+  const rail = await openLead(page, PROJECT, T.long)
+  await expect(rail).toHaveAttribute('data-placement', 'side')
+  // Beside the chat the list runs to the window's foot: it is cut by no cap, and fades nothing.
+  expect((await sizes(page)).mask).toBe('none')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const phone = await stackedHolds(page, 'narrowed-390')
+
+  // The pane's height is the node's alone: on Tasks the chat stands at the same place.
+  await page.getByTestId('org-top-task').click()
+  await expect(page.getByTestId('org-task-view')).toBeVisible()
+  expect((await page.evaluate(() => Math.round(document.querySelector('.org-detail-col')!.getBoundingClientRect().top)))).toBe(phone.chatTop)
+  await page.getByTestId('org-top-threads').click()
+  await expect(page.locator(cardSel(T.long))).toBeVisible({ timeout: 30_000 })
+
+  await page.setViewportSize({ width: 800, height: 900 })
+  await stackedHolds(page, 'narrowed-800')
+
+  // Wide again: beside the chat, as before.
+  await page.setViewportSize({ width: WIDE.width, height: WIDE.height })
+  await expect(rail).toHaveAttribute('data-placement', 'side')
+  await expect.poll(async () => (await sizes(page)).mask, { timeout: 10_000 }).toBe('none')
+  expect(errors).toEqual([])
+})
+
+test('opened at 390 from the start: the same room as narrowed to it', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await preparePage(page, { width: 390, height: 844, theme: 'dark' }, ON)
+  const { loadHome } = await import('./draft-helpers')
+  await loadHome(page)
+  // A phone keeps the sidebar behind its Menu key.
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  await expect(page.locator(cardSel(T.long))).toBeVisible({ timeout: 30_000 })
+  // The node has started and its cards stand at their own heights before anything is measured.
+  await resting(page, page.getByTestId('org-rail'))
+  await stackedHolds(page, 'phone-390-dark')
+  expect(errors).toEqual([])
+})

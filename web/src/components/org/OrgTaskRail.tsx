@@ -34,11 +34,12 @@
 import { countRender } from '@/utils/render-count';
 import '@/styles/org-rail.css';
 import '@/styles/notice-card.css';
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { useFullscreen, useSheetPlace } from '@/hooks/useFullscreen';
+import { useCutListFade } from '@/hooks/useMoreBelow';
 import { OrgBrief } from './OrgBrief';
 import { OrgThreads } from './OrgThreads';
 import { SessionCardStream } from './card-stream-provider';
@@ -329,7 +330,7 @@ function AskList({ alerts, tasks, vpOf, ownId, ownName, onOpen, onQuote, canQuot
 }
 
 /** Every task of the node's work in one list, a section per state (allTasksSections). */
-function AllTasks({ tabs, alerts, approvals, flipped, onFlip, focus, onFocused, renderAsks }: {
+function AllTasks({ tabs, alerts, approvals, flipped, onFlip, focus, onFocused, renderAsks, cut }: {
   tabs: OrgTaskTabs;
   alerts: readonly OrgAlertView[];
   approvals: readonly Approval[];
@@ -338,6 +339,7 @@ function AllTasks({ tabs, alerts, approvals, flipped, onFlip, focus, onFocused, 
   focus: { tab: OrgRailTab; n: number } | null;
   onFocused: () => void;
   renderAsks: () => ReactNode;
+  cut: boolean;
 }) {
   const sections = useMemo(() => allTasksSections(tabs, alerts, approvals.length), [tabs, alerts, approvals.length]);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -349,7 +351,7 @@ function AllTasks({ tabs, alerts, approvals, flipped, onFlip, focus, onFocused, 
     onFocused();
   }, [focus, onFocused]);
   return (
-    <div ref={bodyRef} className="org-rail-body org-task-sections" data-testid="org-task-sections">
+    <RailBody cut={cut} bodyRef={bodyRef} className="org-task-sections" data-testid="org-task-sections">
       {sections.length === 0 && <EmptyState size="section" title="Nothing open here" testId="org-task-empty" />}
       {sections.map((sec) => {
         const open = sectionOpen(sec.tab, flipped);
@@ -371,6 +373,25 @@ function AllTasks({ tabs, alerts, approvals, flipped, onFlip, focus, onFocused, 
       {sections.length > 0 && !sections.some((x) => x.tab === 'watching') && (
         <p className="org-task-empty org-task-watch-hint" data-testid="org-task-watch-hint">Watch a task with the eye on its row to keep it at the top, here and on Home.</p>
       )}
+    </RailBody>
+  );
+}
+
+/**
+ * The rail's own scroller: each list the rail draws itself is in one (Threads, the Brief, All tasks);
+ * the hits of a search inside the Threads cover it in a scroller of their own (ThreadsSearchHost),
+ * and the Board is a page of its own with its own lanes.
+ * `cut`: the rail stands above the chat, where the pane's height cuts the list (org-rail.css
+ * `.org-rail.is-top`). The foot of a cut list fades while rows are below it and it is not scrolled
+ * down there (standard.md, "a list cut by its height cap"; useCutListFade), so it reads as a list that
+ * goes on, never as one that ends on half a card (2026-12-18, a walk at 800 and 390 wide). Beside the
+ * chat, and full screen, the list runs to the window's foot and fades nothing.
+ */
+function RailBody({ cut, bodyRef, className, children, ...rest }: { cut: boolean; bodyRef?: RefObject<HTMLDivElement | null>; className?: string; children: ReactNode } & HTMLAttributes<HTMLDivElement>) {
+  const { ref, more } = useCutListFade(cut, bodyRef);
+  return (
+    <div {...rest} ref={ref} className={`org-rail-body${className ? ` ${className}` : ''}`} {...more}>
+      {children}
     </div>
   );
 }
@@ -456,6 +477,8 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
   const { isFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: sheetAt });
   // Search inside the node's Threads (threads_search): its field under the head (on a phone, behind the head's key), its hits over the list.
   const search = useThreadsViewSearch(contact?.id, threads.threads);
+  // Above the chat the pane's height cuts its list (RailBody).
+  const cut = placement === 'top' && !isFullscreen;
   return (<>
     {FullscreenBackdrop}
     <aside className={`org-rail is-${placement}${isFullscreen ? ' is-wide' : ''}${fullscreenClass}`} data-testid="org-rail" data-placement={placement} {...(isFullscreen ? { 'data-fullscreen': '1' } : {})} {...(width && !isFullscreen ? { style: { width } } : {})}>
@@ -500,17 +523,17 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
       {/* A node that showed Threads before they became a switch says where they went (ThreadsOffNote). */}
       {keepsBrief && !threadsTab && <ThreadsOffNote />}
       {view === 'brief' && !briefOff ? (
-        <div className="org-rail-body">
+        <RailBody cut={cut}>
           <OrgBrief owner={contact} tasks={tasks} name={title} folded={briefFolded} fresh={briefFresh} updating={briefUpdating} />
-        </div>
+        </RailBody>
       ) : view === 'threads' ? (<>
         <ThreadsSearchRow search={search} />
-        <ThreadsSearchHost search={search}>
-          <div className="org-rail-body">
+        <ThreadsSearchHost search={search} cut={cut}>
+          <RailBody cut={cut}>
             <SessionCardStream sessionId={streamSession}>
               <OrgThreads name={title} owner={contact} state={threads} onFollowUp={onThreadFollowUp} place="org-rail" />
             </SessionCardStream>
-          </div>
+          </RailBody>
         </ThreadsSearchHost>
       </>) : (
         <div className="org-task-view" data-testid="org-task-view" data-mode={shownMode}>
@@ -520,7 +543,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
             <div className="org-rail-board" data-testid="org-rail-board">{renderBoard()}</div>
           ) : (
             <AllTasks
-              tabs={tabs} alerts={alerts} approvals={approvals} flipped={flipped} onFlip={onFlip} focus={focus} onFocused={onFocused}
+              tabs={tabs} alerts={alerts} approvals={approvals} flipped={flipped} onFlip={onFlip} focus={focus} onFocused={onFocused} cut={cut}
               renderAsks={() => <AskList alerts={alerts} tasks={tasks} vpOf={(id) => vpByTask.get(id)} ownId={contact?.id} ownName={title} onOpen={onOpenAlert} onQuote={onQuote} canQuote={canQuote} answers={answers} />}
             />
           )}

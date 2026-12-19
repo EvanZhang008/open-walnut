@@ -23,8 +23,30 @@
 /* Above the chat: about half the node, the rest of it the chat's. A fixed share, never its content's
    height: as its cards load, fold or change, the chat under it stays where it is (2026-11-22, the
    user: on opening, "it goes up, down, up, down"; the pane grew from its loading line to its cards
-   and pushed the chat down by about 390px). */
-.org-rail.is-top { flex: none; height: 45%; border-bottom: 1px solid var(--border); }
+   and pushed the chat down by about 390px).
+   On a short node 45% is a strip: under the list's bar row (the sweep's count, its note and the older
+   cards' line: about 120px at 390 wide) some 150px were left for the cards (2026-12-18, a walk at
+   390 x 844). There the pane takes up to --org-rail-top-room while the chat keeps --org-rail-chat-room
+   (its last lines and its box); a tall node keeps the 45%. Still the node's height alone decides. */
+.org-rail.is-top {
+  --org-rail-top-room: 440px; --org-rail-chat-room: 320px;
+  flex: none; height: max(45%, min(var(--org-rail-top-room), calc(100% - var(--org-rail-chat-room)))); border-bottom: 1px solid var(--border);
+}
+/* The pane's height cuts its lists: the foot fades while rows are below it (useCutListFade sets
+   data-more on the rail's own scroller, OrgTaskRail RailBody, and on the search's hits over it,
+   ThreadsSearchHost), the overlay family's fade and its size (overlay-family.css --more-below-fade),
+   on the scroller itself, for a child would scroll away with the rows. A row a card keeps at the
+   foot of the view (its "Acknowledge n replies") is the foot while it stands there: nothing fades
+   then, so no key is dimmed (useMoreBelow solidFoot reads it from the layout; no card is named here). */
+.org-rail.is-top .org-rail-body[data-more='true'],
+.org-rail.is-top .threads-search-layer[data-more='true'] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--more-below-fade)), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--more-below-fade)), transparent 100%);
+}
+/* The Brief is one of those lists: its letter is as long as it is and the pane's scroller cuts it,
+   as beside the chat (below). Its own cap dates from a pane as tall as its content; kept, it cut the
+   letter flush inside a pane with room left under it. Folded, it stays its few lines. */
+.org-rail.is-top .org-brief:not(.is-folded) .org-brief-body { max-height: none; overflow: visible; }
 /* Full screen: the same pop-up sheet as a session panel's (globals.css, fullscreen-tab.css), so the
    rail's own width, height cap and border give way to the sheet's box. */
 html .org-rail.open-walnut-fullscreen { width: auto; max-height: none; border: 0; background: var(--bg); }
