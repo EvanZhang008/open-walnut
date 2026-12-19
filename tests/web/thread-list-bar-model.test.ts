@@ -17,7 +17,7 @@ import { parseHTML } from 'linkedom'
 
 vi.mock('../../web/src/utils/clip-ancestors', () => ({ viewOf: () => ({ left: 0, top: 100, right: 400, bottom: 700 }) }))
 
-const { barRow, keyMayCome, clearKeyWords, sumClears, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy, pressLetGo } = await import('../../web/src/components/org/thread-list-bar-model')
+const { barRow, keyMayCome, clearKeyWords, sumClears, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy, pressLetGo, barKeptAtTop, listRowOf } = await import('../../web/src/components/org/thread-list-bar-model')
 const { LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
 
 describe('barRow: how the row is drawn', () => {
@@ -213,8 +213,11 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     expect([...letGoBy(list, LIST_ONWARD)]).toEqual(['th-grey'])
   })
 
-  it('no card in his view takes it: the key left in the bar row (Organize) does, never the page', () => {
-    const bar = '<div class="thread-list-bar" data-thread-list-bar data-top="100" data-height="36"><button id="organize" data-top="104" data-height="28"></button></div>'
+  it.each([
+    ['kept at the top', 'data-thread-list-bar'],
+    ['scrolling away with the cards in a short pane', 'data-scrolls-away'],
+  ])('no card in his view takes it: the key left in the bar row (Organize) does, never the page; the row %s', (_name, mark) => {
+    const bar = `<div class="thread-list-bar" data-testid="thread-list-bar" ${mark} data-top="100" data-height="36"><button id="organize" data-top="104" data-height="28"></button></div>`
     const list = draw(cardAt('th-far', 900), bar)
     expect(placeFocusAfterClear(list, null, LIST_ONWARD)).toBe(doc.getElementById('organize'))
     expect(focused).toEqual(['organize'])
@@ -393,5 +396,37 @@ describe('keepFocusAfterClear: the focus while the list settles after the press'
     stop()
     vi.advanceTimersByTime(500)
     expect(focused).toEqual([])
+  })
+})
+
+describe('barKeptAtTop: the row is kept at the top of the list\'s view only while it takes no more than its share', () => {
+  it.each([
+    ['a desktop list: the row 36 px of a 700 px view', 36, 700, true],
+    ['the row with the sweep\'s lines, 130 px of a 700 px view', 130, 700, true],
+    ['a short pane: 130 px of the 385 px pane above the chat at 390 px', 130, 385, false],
+    ['the row as tall as its share exactly', 100, 400, true],
+    ['a view not laid out yet: kept, as before', 48, 0, true],
+  ] as const)('%s', (_name, row, view, kept) => {
+    expect(barKeptAtTop(row, view)).toBe(kept)
+  })
+
+  it.each([
+    ['kept, the row grows a little past its share (a key came, the count wrapped): still kept', 125, 460, true, true],
+    ['kept, the row grows past the band: let go', 140, 460, true, false],
+    ['scrolling away, the row shrinks a little under its share: still scrolls away', 110, 460, false, false],
+    ['scrolling away, the row shrinks past the band: kept', 90, 460, false, true],
+  ] as const)('only the row changed size: %s', (_name, row, view, was, kept) => {
+    expect(barKeptAtTop(row, view, was)).toBe(kept)
+  })
+})
+
+describe('listRowOf: the bar row to find a key of the row in, kept at the top or not', () => {
+  const list = (rows: string) => { const dom = parseHTML(`<!doctype html><html><body><div id="list">${rows}<ul></ul></div></body></html>`); return dom.document.getElementById('list') as unknown as HTMLElement }
+  it.each([
+    ['kept at the top (marked as the list\'s bar)', '<div class="thread-list-bar" data-testid="thread-list-bar" data-thread-list-bar id="row"></div>', 'row'],
+    ['scrolling away with the cards in a short pane (not marked)', '<div class="thread-list-bar" data-testid="thread-list-bar" data-scrolls-away id="row"></div>', 'row'],
+    ['only its room kept, nothing in it', '<div class="thread-list-bar" data-testid="thread-list-bar-room" id="room"></div>', null],
+  ] as const)('%s', (_name, rows, id) => {
+    expect(listRowOf(list(rows))?.id ?? null).toBe(id)
   })
 })

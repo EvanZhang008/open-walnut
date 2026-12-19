@@ -100,7 +100,7 @@ test.afterAll(async ({ request }) => {
 interface Sizes {
   placement: string | null
   rail: number
-  /** The list's scroller, and the bar row kept at its top. */
+  /** The list's scroller, and the bar row at its top. */
   body: number
   bar: number
   /** The chat column under the pane: its top in the window, its height, and whether its box is whole in the window. */
@@ -120,7 +120,8 @@ interface Sizes {
 const sizes = (page: Page): Promise<Sizes> => page.evaluate(() => {
   const rail = document.querySelector<HTMLElement>('[data-testid="org-rail"]')!
   const body = rail.querySelector<HTMLElement>('.org-rail-body')!
-  const bar = rail.querySelector<HTMLElement>('[data-thread-list-bar]')
+  // The row as drawn at the list's top, kept there or, in a pane it would take too much of, the list's first row (thread-list-bar-model.ts barKeptAtTop).
+  const bar = rail.querySelector<HTMLElement>('[data-testid="thread-list-bar"]')
   const chat = document.querySelector<HTMLElement>('.org-detail-col')!
   const box = chat.querySelector<HTMLElement>('textarea, [contenteditable="true"]')
   const sideways: string[] = []

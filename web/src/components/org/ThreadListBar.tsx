@@ -10,7 +10,9 @@
  *
  * With something in it the row stays at the top of the list's own scroller, marked LIST_BAR, the one
  * mark every reader of "what covers the list's top" looks for (thread-focus.ts listBarOf), with an
- * edge at its bottom while cards are scrolled under it. With nothing in it, in a list where the key
+ * edge at its bottom while cards are scrolled under it; in a short pane, where it would take more than
+ * its share of the view (barKeptAtTop), it is the list's first row instead, unmarked, and scrolls away
+ * with the cards (`data-scrolls-away`). With nothing in it, in a list where the key
  * may come (`kept`), its room is kept, empty and unmarked (the same element, named as the room and
  * not as the bar), so the key's coming and going moves no card; else there is no row
  * (thread-list-bar-model.ts barRow).
@@ -20,13 +22,14 @@
  * stays and is in his view takes it, the list never scrolled for it; placed again when what took it
  * leaves the page (keepFocusAfterClear).
  */
-import { Children, useLayoutEffect, useReducer, useRef, type ReactNode } from 'react';
+import { Children, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { LIST_ONWARD } from './ack-stay-focus';
 import type { StayClear } from './ack-stay-release';
 import { clearAllName } from './stay-words';
 import { LIST_BAR } from './thread-focus';
-import { BAR_ROW, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
+import { scrollBoxOf } from '@/utils/open-at-newest';
+import { BAR_ROW, barKeptAtTop, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import { useHoldsPresses, useStayClear } from './useAckStay';
@@ -61,8 +64,33 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   const row = barRow(swept, more.length + (clear ? 1 : 0), kept);
   const rowRef = useRef<HTMLDivElement>(null);
   const keyRef = useRef<HTMLButtonElement>(null);
-  // Cards scrolled under it: only a row with something in it stays at the top and has any.
-  useBarStuck(row === 'bar' ? rowRef : NO_ROW);
+  // Kept at the top of the list's view only while it takes no more than its share of it (barKeptAtTop):
+  // in a short pane it is the list's first row and scrolls away with the cards. Read as the row and
+  // the view change size; sticky or not, the row stands in the same place, so the reading moves nothing.
+  // Only the row's own change of size keeps to the band (barKeptAtTop `was`); a new view size decides afresh.
+  const [atTop, setAtTop] = useState(true);
+  useLayoutEffect(() => {
+    const el = rowRef.current;
+    // A document with no styles to read (a unit test's) has no box: the row stays at the top, as before.
+    const view = row === 'bar' && el && typeof getComputedStyle === 'function' ? scrollBoxOf(el) : null;
+    if (!el || !view) { setAtTop(true); return; }
+    let seen = { view: -1, kept: true };
+    const read = () => {
+      const h = view.clientHeight;
+      const kept = barKeptAtTop(el.offsetHeight, h, h === seen.view ? seen.kept : undefined);
+      seen = { view: h, kept };
+      setAtTop(kept);
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    ro.observe(view);
+    return () => ro.disconnect();
+  }, [row]);
+  const keptAtTop = row === 'bar' && atTop;
+  // Cards scrolled under it: only a row kept at the top has any.
+  useBarStuck(keptAtTop ? rowRef : NO_ROW);
   // His press on Clear all: the list it was pressed in and the cards it let go (letGoBy, read before it runs), read once the press is drawn (the key gone or still there).
   const pressedIn = useRef<{ list: HTMLElement; letGo: ReadonlySet<string> } | null>(null);
   const [, drawn] = useReducer((n: number) => n + 1, 0);
@@ -88,7 +116,7 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
     drawn();
   };
   return (
-    <div ref={rowRef} className={BAR_ROW} {...(segmented ? { 'data-segmented': '' } : {})} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', [LIST_BAR]: '' } : { 'data-testid': 'thread-list-bar-room' })}>
+    <div ref={rowRef} className={BAR_ROW} {...(segmented ? { 'data-segmented': '' } : {})} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', ...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' }) } : { 'data-testid': 'thread-list-bar-room' })}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {(more.length > 0 || clear) && (
         <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">

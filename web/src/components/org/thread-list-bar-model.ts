@@ -36,6 +36,37 @@ export const barRow = (sweep: boolean, keys: number, kept: boolean): BarRowState
  */
 export const keyMayCome = (clears: boolean, cards: boolean): boolean => clears && cards;
 
+/**
+ * The most of its list's view the row may take and still be kept at the top while he reads. A row
+ * that takes more (a short pane: the Org page's side bar stacked above the chat at 390 px, its view
+ * 339 px, its row with the count, List / Tree and the older cards' line 140 px of that) is the list's
+ * first row and scrolls away with the cards: kept, the cards had about 60 % of the pane.
+ */
+export const BAR_KEPT_SHARE = 0.25;
+/**
+ * How far the row's own growth or shrinking may carry it past that share before it changes over:
+ * a key that comes into it or a count's line that wraps, while he reads, never sends the row and the
+ * key he is about to press out of his view (or back) in the same moment. A new view size decides afresh.
+ */
+export const BAR_KEPT_BAND = 0.05;
+
+/**
+ * The row, `rowPx` tall, is kept at the top of a list's view `viewPx` tall (one not laid out yet:
+ * kept, as before). `was`: whether it is kept now, when only the row changed size since (the view is
+ * the same); then it changes over only past the band. Pure.
+ */
+export function barKeptAtTop(rowPx: number, viewPx: number, was?: boolean): boolean {
+  if (viewPx <= 0) return true;
+  const share = was === undefined ? BAR_KEPT_SHARE : was ? BAR_KEPT_SHARE + BAR_KEPT_BAND : BAR_KEPT_SHARE - BAR_KEPT_BAND;
+  return rowPx <= viewPx * share;
+}
+
+/**
+ * The list's bar row as drawn, kept at the top or not (the one to find a key of the row in; what
+ * covers the list's top is thread-focus.ts listBarOf, a kept row only), or null.
+ */
+export const listRowOf = (root: Element): HTMLElement | null => Array.from(root.children).find((el): el is HTMLElement => el.classList.contains(BAR_ROW) && el.getAttribute('data-testid') === 'thread-list-bar') ?? null;
+
 /** The key's words: the stay's own "Clear all" (stay-words.ts) and how many cards it lets go. Pure. */
 export const clearKeyWords = (n: number): string => `${CLEAR_ALL_WORD} (${n})`;
 
@@ -140,8 +171,7 @@ export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null,
   const cards = Array.from(list.querySelectorAll<HTMLElement>(door.cards)).filter((c) => !isCopy(c));
   const foldedKey = (c: HTMLElement) => (c.dataset.threadId && letGo.has(c.dataset.threadId) ? null : c.querySelector<HTMLElement>(FOLDED_KEY));
   const heads = cards.map((c) => (c.matches(GREYED) ? null : c.querySelector<HTMLElement>(door.head) ?? foldedKey(c)));
-  const bar = listBarOf(list);
-  const floor = bar?.getBoundingClientRect().bottom;
+  const floor = listBarOf(list)?.getBoundingClientRect().bottom;
   const viewBelowBar = (el: HTMLElement) => { const view = viewOf(el); return { top: Math.max(view.top, floor ?? view.top), bottom: view.bottom }; };
   const seen = (head: HTMLElement): boolean => wholeIn(head.getBoundingClientRect(), viewBelowBar(head));
   const shown = (card: HTMLElement): boolean => { const r = card.getBoundingClientRect(); const v = viewBelowBar(card); return r.height > 0 && r.bottom > v.top && r.top < v.bottom; };
@@ -149,7 +179,7 @@ export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null,
   if (to.to !== 'card') {
     // No key there either (no Organize key, a row with nothing to press): the list itself, so the focus
     // is never on the page, where his next Tab would start from the top of the screen.
-    const other = bar?.querySelector<HTMLElement>('button:not([disabled])') ?? list;
+    const other = listRowOf(list)?.querySelector<HTMLElement>('button:not([disabled])') ?? list;
     if (other === list && !list.hasAttribute('tabindex')) list.setAttribute('tabindex', '-1');
     other.focus({ preventScroll: true });
     return other;

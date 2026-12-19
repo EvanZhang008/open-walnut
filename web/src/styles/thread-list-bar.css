@@ -25,7 +25,8 @@
 .org-requests > .thread-list-bar { margin-bottom: -8px; }
 
 /* Kept at the top of the list's own scroller while he reads (the row marked as the list's bar:
-   thread-focus.ts LIST_BAR), on the pane's own ground so no card shows through it. The ground reaches
+   thread-focus.ts LIST_BAR; in a short pane the row is not marked and scrolls with the cards,
+   thread-list-bar-model.ts barKeptAtTop), on the pane's own ground so no card shows through it. The ground reaches
    a little above it too: a scroller with a top padding of its own keeps a sticky row inside that
    padding. Under a header drawn over the scroller's top (Threads only: threads-only.css says how much
    it covers, as the view's `scroll-padding-top`) it stays below that header with no word of its own:

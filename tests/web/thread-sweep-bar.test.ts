@@ -319,13 +319,14 @@ describe('the moment the switch came on', () => {
 describe('the one lookup of a list\'s bar', () => {
   it('finds the bar among the list\'s own children, never the bar of a list drawn inside one of its cards', async () => {
     const d = parseHTML(`<!doctype html><html><body>
-      <div id="outer"><div class="card"><div id="inner"><div ${LIST_BAR} id="inner-bar"><button data-sweep-run-key="count" id="inner-key"></button></div></div></div><div ${LIST_BAR} id="outer-bar"><button data-sweep-run-key="count" id="outer-key"></button></div></div>
-      <div id="bare"><div class="card"><div id="nested"><div ${LIST_BAR} id="nested-bar"><button data-sweep-run-key="count"></button></div></div></div></div>
+      <div id="outer"><div class="card"><div id="inner"><div class="thread-list-bar" data-testid="thread-list-bar" ${LIST_BAR} id="inner-bar"><button data-sweep-run-key="count" id="inner-key"></button></div></div></div><div class="thread-list-bar" data-testid="thread-list-bar" data-scrolls-away id="outer-bar"><button data-sweep-run-key="count" id="outer-key"></button></div></div>
+      <div id="bare"><div class="card"><div id="nested"><div class="thread-list-bar" data-testid="thread-list-bar" ${LIST_BAR} id="nested-bar"><button data-sweep-run-key="count"></button></div></div></div></div>
     </body></html>`).document
     const el = (id: string) => d.getElementById(id) as unknown as HTMLElement
     // The inner list is drawn first in the outer one: a lookup at any depth would answer the inner bar.
     expect(el('outer').querySelector(`[${LIST_BAR}]`)!.id).toBe('inner-bar')
-    expect(listBarOf(el('outer'))!.id).toBe('outer-bar')
+    // The outer row is not kept at the top (a short pane, data-scrolls-away): it covers no list top, and its key is still the list's own.
+    expect(listBarOf(el('outer'))).toBeNull()
     expect(sweepRunKeyOf(el('outer'), 'count')!.id).toBe('outer-key')
     expect(listBarOf(el('inner'))!.id).toBe('inner-bar')
     expect(sweepRunKeyOf(el('inner'), 'count')!.id).toBe('inner-key')

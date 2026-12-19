@@ -13,7 +13,8 @@
  * either acts; and the one line of a card folded away, whose own Show the jump presses.
  */
 import { viewOf } from '@/utils/clip-ancestors';
-import { CARD_HEAD, listBarOf } from './thread-focus';
+import { CARD_HEAD } from './thread-focus';
+import { listRowOf } from './thread-list-bar-model';
 import { footKeys, lineLeftFocus, pickKeys, type SweepKeysState, type SweepRun } from './thread-sweep-page-model';
 import '@/styles/thread-sweep.css';
 
@@ -36,8 +37,8 @@ export const SWEEP_RUN_KEY = 'data-sweep-run-key';
 /** On the older line's "Acknowledge all before <day>" key. */
 export const SWEEP_OLDER_KEY = 'data-sweep-older-key';
 
-/** The key of `run` in the bar of the list `root` (thread-focus.ts listBarOf, the one lookup of the bar), when it draws one. */
-export const sweepRunKeyOf = (root: Element, run: SweepRun): HTMLButtonElement | null => listBarOf(root)?.querySelector<HTMLButtonElement>(`button[${SWEEP_RUN_KEY}="${run}"]`) ?? null;
+/** The key of `run` in the bar row of the list `root` (thread-list-bar-model.ts listRowOf: kept at the top or, in a short pane, scrolled away with the cards), when it draws one. */
+export const sweepRunKeyOf = (root: Element, run: SweepRun): HTMLButtonElement | null => listRowOf(root)?.querySelector<HTMLButtonElement>(`button[${SWEEP_RUN_KEY}="${run}"]`) ?? null;
 
 /**
  * What takes the focus when a line of the bar `bar` leaves with the key he pressed in it
