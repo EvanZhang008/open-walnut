@@ -52,7 +52,7 @@ import {
   inOwnPictureStore,
   ownPictureOfSlot,
 } from '../../core/remote-image-mirror.js'
-import { pictureStoreRelinked } from '../../core/kept-pictures.js'
+import { repairSentFolderWithin } from '../../core/kept-sent-files.js'
 import { HOST_RECONNECTING } from '../../core/hosts/remote-read-bound.js'
 import { planRequestedPicture, plannedPictureBytes, plannedPictureFor, plannedPictureInSlot, pictureUndecided, type PlannedPicture } from '../../core/planned-pictures.js'
 
@@ -214,8 +214,11 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
       }
     }
 
-    // A picture of the own store whose link to the kept dir was taken (the system's temp cleanup): made again, read again.
-    if (!buffer && inOwnPictureStore(filePath) && await pictureStoreRelinked()) {
+    // A picture of the own store whose link to the kept dir was taken (the system's temp cleanup): made
+    // again (one repair for every picture asked for at once, awaited for 2 s at most), read again. A
+    // repair that is not done by then leaves the answer below as it is: 404, or the undecided one.
+    if (!buffer && inOwnPictureStore(filePath)) {
+      await repairSentFolderWithin('images')
       buffer = await fsp.readFile(filePath).catch(() => null)
     }
 

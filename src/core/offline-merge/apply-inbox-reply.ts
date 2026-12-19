@@ -36,7 +36,6 @@
  * same way, with the delivery it had, and never delivered again (directOutcome).
  */
 
-import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { RefusedWrite } from './patch-check.js';
 import type { V2Context, V2Record } from './apply-v2.js';
@@ -63,9 +62,8 @@ async function savedPictures(ctx: V2Context, record: V2Record, what: string): Pr
     throw new RefusedWrite(`${what}: its pictures could not be read`);
   }
   if (!ctx.conn) throw new Error('a reply with pictures needs its host link for the bytes');
-  const [{ fetchOfflineBlob }, { place }, { IMAGES_DIR }] = await Promise.all([
-    import('./blob.js'), import('./apply-note-attachment.js'), import('../../constants.js'),
-  ]);
+  const { fetchOfflineBlob } = await import('./blob.js');
+  const { placePictureNamed } = await import('../answer-pictures.js');
   const out: string[] = [];
   for (let i = 0; i < names.length; i++) {
     const sha = record[`image${i}`];
@@ -77,8 +75,7 @@ async function savedPictures(ctx: V2Context, record: V2Record, what: string): Pr
       if ((err as { code?: unknown }).code === 'not_found') throw new RefusedWrite(`${what}: a picture's bytes are gone from the companion`);
       throw err;
     }
-    const at = await place(path.join(IMAGES_DIR, names[i]), bytes);
-    out.push(path.basename(at.at));
+    out.push(await placePictureNamed(names[i], bytes));
   }
   return out;
 }

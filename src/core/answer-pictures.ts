@@ -73,6 +73,20 @@ export async function inlineAnswerPictures(body: { images?: unknown; imageRefs?:
   return checkImagePayloads(body.images, MAX_ANSWER_PICTURES);
 }
 
+/**
+ * A picture's bytes put in the store under its bare name (a letter reply's pictures the companion
+ * took while this Mac was away, offline-merge/apply-inbox-reply.ts): never over a file of other
+ * bytes. Answers the name it has now. Goes through the folder's repair like every writer of what a
+ * person sent (core/kept-sent-files.ts).
+ */
+export async function placePictureNamed(name: string, bytes: Buffer): Promise<string> {
+  const [{ place }, { withRepairedFolder }] = await Promise.all([
+    import('./offline-merge/apply-note-attachment.js'), import('./kept-sent-files.js'),
+  ]);
+  const at = await withRepairedFolder('images', () => place(path.join(IMAGES_DIR, name), bytes));
+  return path.basename(at.at);
+}
+
 /** The images header naming the pictures that are still on disk, or '' for none. */
 export async function picturesHeader(names: readonly string[] | undefined): Promise<string> {
   const paths: string[] = [];

@@ -3,7 +3,7 @@
  *
  * Images are saved to IMAGES_DIR (constants.ts) as {timestamp}-{hash}.{ext} and served via
  * GET /api/images/:filename. IMAGES_DIR is the path a message names a picture by; its bytes are
- * kept across a reboot in the kept dir it links to (src/lib/kept-image-dir.ts).
+ * kept across a reboot in the kept dir it links to (src/lib/kept-sent-dirs.ts).
  *
  * This avoids storing large base64 blobs in chat-history.json.
  */
@@ -16,7 +16,7 @@ import { IMAGES_DIR, MOBILE_STAGED_IMAGES_DIR } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { MAX_BASE64_BYTES, compressForApi } from '../../utils/image-compress.js'
 import { imageContextBlock } from '../../lib/attachment-headers.js'
-import { pictureStoreRelinked } from '../../core/kept-pictures.js'
+import { repairSentFolderWithin, withRepairedFolder } from '../../core/kept-sent-files.js'
 
 export interface ImagePayload {
   data: string       // raw base64
@@ -237,8 +237,6 @@ const EXT_TO_MIME: Record<string, string> = {
  * Returns the absolute file path and the filename.
  */
 export async function saveImageToDisk(base64Data: string, mediaType: string): Promise<{ filePath: string; filename: string }> {
-  await fsp.mkdir(IMAGES_DIR, { recursive: true })
-
   const ext = MIME_TO_EXT[mediaType] || 'png'
   const hash = createHash('sha256').update(base64Data).digest('hex').slice(0, 12)
   const timestamp = Date.now()
@@ -246,7 +244,11 @@ export async function saveImageToDisk(base64Data: string, mediaType: string): Pr
   const filePath = path.join(IMAGES_DIR, filename)
 
   const buffer = Buffer.from(base64Data, 'base64')
-  await fsp.writeFile(filePath, buffer)
+  // The link to the kept dir may be gone or point at nothing: it is made again, once, and the save goes on.
+  await withRepairedFolder('images', async () => {
+    await fsp.mkdir(IMAGES_DIR, { recursive: true })
+    await fsp.writeFile(filePath, buffer)
+  })
 
   return { filePath, filename }
 }
@@ -543,9 +545,11 @@ imagesRouter.get('/:filename', async (req: Request, res: Response, next: NextFun
     const contentType = EXT_TO_MIME[ext] || 'application/octet-stream'
 
     // Check file exists. The link to the kept dir may have been taken by the system's temp cleanup:
-    // it is made again once, and the file looked for again.
+    // it is made again (one repair for every picture asked for at once, awaited for 2 s at most),
+    // and the file looked for again.
     const there = () => fsp.access(filePath).then(() => true, () => false)
-    if (!(await there()) && !((await pictureStoreRelinked()) && (await there()))) {
+    if (!(await there())) await repairSentFolderWithin('images')
+    if (!(await there())) {
       log.web.debug('image file not found', { filePath })
       res.status(404).json({ error: 'Image not found' })
       return

@@ -40,7 +40,8 @@ const HOME_FOLDERS: Record<string, Covered | { none: string }> = {
 const OUTSIDE_DIRS: Record<string, Place> = {
   'state.tasks': { cleanup: 'pruneTaskBuilds' },
   'state.logs': { none: 'logs only, bounded by kept-logs.ts' },
-  'state.images': { none: 'pictures a person sent, plus mirrors aged by kept-pictures.ts' },
+  'state.images': { none: 'pictures a person sent (nothing ages them), plus mirrors and drawings that are caches' },
+  'state.pastes': { none: 'pastes a person sent, nothing ages them' },
   'state.secrets-master': { none: 'secrets' },
   'state.vault': { none: 'the password vault' },
   'state.secrets': { none: 'secrets' },

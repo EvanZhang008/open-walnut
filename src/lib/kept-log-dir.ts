@@ -18,11 +18,13 @@
  * keeps them in its LOG dir as before, so nothing it writes reaches the account's own logs. A
  * process with no absolute $HOME does the same.
  *
- * The pictures a person sends are kept the same way, in `.../open-walnut/images` beside this dir
- * (lib/kept-image-dir.ts): emptying /tmp is no longer wanted for them.
+ * What a person sent (pictures, oversized pastes) is kept the same way, in `.../open-walnut/images`
+ * and `.../open-walnut/pastes` beside this dir (lib/kept-sent-dirs.ts); the chooser is shared
+ * (lib/kept-state-dir.ts).
  */
 import path from 'node:path'
 import type { LogDirLocalChoice } from './daemon-dir.js'
+import { accountKeptDir, chooseKeptDir } from './kept-state-dir.js'
 
 type Env = Record<string, string | undefined>
 
@@ -63,15 +65,9 @@ export function keptExitTrace(scratchTrace: string, logDir: string, keptDir: str
 }
 
 /** `$XDG_STATE_HOME/open-walnut/logs`, `$HOME/.local/state/open-walnut/logs`, or null. */
-export function accountKeptLogDir(env: Env): string | null {
-  const xdg = env.XDG_STATE_HOME
-  if (xdg && path.isAbsolute(xdg)) return path.join(xdg, 'open-walnut', 'logs')
-  const home = env.HOME
-  return home && path.isAbsolute(home) ? path.join(home, '.local', 'state', 'open-walnut', 'logs') : null
-}
+export const accountKeptLogDir = (env: Env): string | null => accountKeptDir(env, 'logs')
 
 /** This process's kept log dir, given its LOG dir choice. */
 export function chooseKeptLogDir(env: Env, logDir: LogDirLocalChoice): string {
-  if (logDir.explicit) return logDir.dir
-  return accountKeptLogDir(env) ?? logDir.dir
+  return chooseKeptDir(env, { name: 'logs', scratch: logDir.dir, stayInScratch: logDir.explicit })
 }

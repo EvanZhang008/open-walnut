@@ -1995,15 +1995,19 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   const { initDirectories } = await import('../core/init.js')
   await initDirectories()
 
-  // The pictures a person sent outlive a reboot (src/lib/kept-image-dir.ts): their bytes are moved
-  // into the kept dir and IMAGES_DIR is made a link to it, awaited, before the server listens and
-  // before any route saves or serves a picture. A failure keeps the temp dir, as before.
+  // What a person sent (pictures, oversized pastes) outlives a reboot (src/lib/kept-sent-dirs.ts): the
+  // bytes are moved into the kept dirs and each path a message names is made a link to its dir, before
+  // the server listens and before any route saves or serves one. The wait is bounded (15 s): a move
+  // that is late goes on in the background, which is safe because moveOne links a file into the kept
+  // dir before it unlinks the old name, so a late move or a late writer never leaves a moment where
+  // neither place has the file. A failure keeps the scratch dirs, as before. The upkeep's first
+  // round only keeps the caches out of Time Machine: the move is not run twice at the start.
   try {
-    const kept = await import('../core/kept-pictures.js')
-    await kept.keepPictureStore()
-    kept.startKeptPicturesUpkeep()
+    const kept = await import('../core/kept-sent-files.js')
+    await kept.keepSentFolders()
+    kept.startKeptSentFilesUpkeep()
   } catch (err) {
-    log.web.warn('kept pictures failed to start; the temp dir holds them', { error: String(err) })
+    log.web.warn('kept sent files failed to start; the temp dirs hold them', { error: String(err) })
   }
 
   // ── Where each message to a session got to, one line per step (src/core/sessions/delivery-ledger.ts).

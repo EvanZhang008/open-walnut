@@ -388,13 +388,21 @@ Use the structured logger (`log.info('subsystem', 'message', { sessionId, taskId
 `console.log` and never `console.debug` (invisible to the forwarder). IDs must be **full, never
 truncated**.
 
-### A picture a person sent outlives a reboot
+### What a person sent outlives a reboot
 
-The pictures a person attaches are saved in `IMAGES_DIR` (`/tmp/open-walnut/images`, the path every
-message names), a link every server start makes to `$XDG_STATE_HOME/open-walnut/images`
-(`src/lib/kept-image-dir.ts`, `src/core/kept-pictures.ts`); only `remote/` and `mobile/` there are
-aged (7 days), never the files directly in it. A new writer of a person's picture saves through
-`saveImageToDisk`, never into a temp dir of its own. Ratchet: `tests/core/kept-pictures-guard.test.ts`.
+The pictures a person attaches are saved in `IMAGES_DIR` (`/tmp/open-walnut/images`) and the
+oversized pastes in `PASTES_DIR` (`/tmp/open-walnut/pastes`), the paths every message names. Each is
+a link every server start makes to `$XDG_STATE_HOME/open-walnut/images` and `.../pastes`
+(`src/lib/kept-sent-dirs.ts`, `src/core/kept-sent-files.ts`, one list of folders and one piece of
+code). Nothing ages or removes what is kept: a message may name the only copy, and so may a mirror
+under `remote/` or `mobile/`. A scratch path that is already a live link to another folder (a second
+server with another home on the same log dir) is that folder's store and is never re-pointed. A
+link that is gone or points at nothing is repaired on use: a route that finds no picture, or a
+writer, calls `repairSentFolderWithin` or `withRepairedFolder` (concurrent callers share one repair,
+and a route waits for it 2 s at most). A new writer of what a person sent saves through
+`saveImageToDisk`, the paste route or `placePictureNamed`, never into a temp dir of its own. Ratchets:
+`tests/core/kept-sent-files-guard.test.ts`, and `tests/core/temp-dir-content-ratchet.test.ts`, where
+every place under a temp dir states why what it stores may be lost.
 
 ### Logs and debugging
 

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { accountInfo } from './lib/account.js';
 import { localLogDirChoice } from './lib/daemon-dir.js';
 import { chooseKeptLogDir, KEPT_LOG_KINDS } from './lib/kept-log-dir.js';
-import { chooseKeptImagesDir } from './lib/kept-image-dir.js';
+import { chooseKeptSentDir } from './lib/kept-sent-dirs.js';
 import { demoTerminalDirFromEnv } from './lib/demo-terminal-dir.js';
 
 export const WALNUT_HOME = resolveOpenWalnutHome();
@@ -357,11 +357,11 @@ export const DTACH_SOCKET_DIR = DEMO_TERMINAL_DIR ?? path.join(LOG_DIR, 'term');
 export const SESSION_QUEUE_FILE = path.join(WALNUT_HOME, 'session-message-queue.json');
 export const IMAGES_DIR = path.join(LOG_DIR, 'images');
 /**
- * Where the bytes of IMAGES_DIR really are (src/lib/kept-image-dir.ts): the XDG state dir, which a
- * reboot does not empty; IMAGES_DIR is a link to it (core/kept-pictures.ts). Equal to IMAGES_DIR
+ * Where the bytes of IMAGES_DIR really are (src/lib/kept-sent-dirs.ts): the XDG state dir, which a
+ * reboot does not empty; IMAGES_DIR is a link to it (core/kept-sent-files.ts). Equal to IMAGES_DIR
  * for an isolated server. Never put it in a message: the path a message names stays IMAGES_DIR.
  */
-export const KEPT_IMAGES_DIR = chooseKeptImagesDir(process.env, localLogDirChoice());
+export const KEPT_IMAGES_DIR = chooseKeptSentDir(process.env, localLogDirChoice(), 'images');
 export const REMOTE_IMAGES_DIR = path.join(IMAGES_DIR, 'remote');
 /**
  * Where the DAEMON's `image.save` command lands a phone's attachment relayed
@@ -374,9 +374,11 @@ export const REMOTE_IMAGES_DIR = path.join(IMAGES_DIR, 'remote');
  */
 export const MOBILE_STAGED_IMAGES_DIR = path.join(IMAGES_DIR, 'mobile');
 // Oversized chat-input pastes spilled to disk (POST /api/pastes); the message
-// then carries the file path instead of megabytes of text. /tmp like
-// IMAGES_DIR: same lifecycle, same remote-transfer treatment.
+// then carries the file path instead of megabytes of text. Named like IMAGES_DIR,
+// kept like it (KEPT_PASTES_DIR), same remote-transfer treatment.
 export const PASTES_DIR = path.join(LOG_DIR, 'pastes');
+/** Where the bytes of PASTES_DIR really are, as KEPT_IMAGES_DIR is for the pictures. */
+export const KEPT_PASTES_DIR = chooseKeptSentDir(process.env, localLogDirChoice(), 'pastes');
 export const COMMANDS_DIR = path.join(WALNUT_HOME, 'commands');
 // Resolve builtin commands dir. tsup inlines this into each entry point
 // (dist/cli.js, dist/web/server.js) so import.meta.url varies by bundle.

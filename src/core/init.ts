@@ -46,6 +46,11 @@ async function migrateLegacyMemoryFile(): Promise<void> {
   }
 }
 
+/** A catch handler that swallows EEXIST and nothing else. */
+function onlyExists(err: unknown): void {
+  if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err;
+}
+
 /**
  * Ensure the full ~/.open-walnut/ directory structure exists.
  * Called early in startServer() so first-run works on a fresh machine.
@@ -80,10 +85,11 @@ export async function initDirectories(): Promise<void> {
   await ensureDir(COMMANDS_DIR);
   await ensureDir(GLOBAL_SKILLS_DIR);
   await ensureDir(SESSION_STREAMS_DIR);
-  // A link to the kept pictures whose target is gone makes mkdir fail (EEXIST): the server's start
-  // (keepPictureStore, core/kept-pictures.ts) makes the target again, so this never stops a boot.
-  await ensureDir(IMAGES_DIR).catch(() => {});
-  await ensureDir(REMOTE_IMAGES_DIR).catch(() => {});
+  // A link to the kept pictures whose target is gone makes mkdir fail with EEXIST: the server's start
+  // (keepSentFolders, core/kept-sent-files.ts) makes the target again, so only that one never stops
+  // a boot. Any other error (a full disk, no permission) is still one.
+  await ensureDir(IMAGES_DIR).catch(onlyExists);
+  await ensureDir(REMOTE_IMAGES_DIR).catch(onlyExists);
   await migrateLegacyMemoryFile();
   ensureMemoryFile();
   await seedConfigDefaults();

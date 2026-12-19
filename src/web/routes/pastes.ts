@@ -11,6 +11,9 @@
  * session CLI reads it with the Read tool, and for a session on another host
  * RemoteSessionManager.prepareOutbound() ships the file there first and names
  * the host's copy (src/providers/outbound-uploads.ts).
+ *
+ * The paste is kept across a reboot like a picture a person sent (src/lib/kept-sent-dirs.ts):
+ * PASTES_DIR is the path the message names, a link to the kept dir.
  */
 
 import { Router, type Request, type Response, type NextFunction } from 'express'
@@ -18,6 +21,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import { PASTES_DIR } from '../../constants.js'
+import { withRepairedFolder } from '../../core/kept-sent-files.js'
 import { log } from '../../logging/index.js'
 
 export const pastesRouter = Router()
@@ -38,12 +42,15 @@ pastesRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
       return
     }
 
-    await fsp.mkdir(PASTES_DIR, { recursive: true })
     // Content-addressed like image files: {timestamp}-{hash}.txt
     const hash = createHash('sha256').update(text).digest('hex').slice(0, 12)
     const filename = `${Date.now()}-${hash}.txt`
     const filePath = path.join(PASTES_DIR, filename)
-    await fsp.writeFile(filePath, text, 'utf8')
+    // PASTES_DIR is a link to the kept dir (core/kept-sent-files.ts): made again once if it is gone.
+    await withRepairedFolder('pastes', async () => {
+      await fsp.mkdir(PASTES_DIR, { recursive: true })
+      await fsp.writeFile(filePath, text, 'utf8')
+    })
 
     log.web.info('paste spilled to disk', { filePath, chars: text.length })
     res.json({ path: filePath, filename, chars: text.length })

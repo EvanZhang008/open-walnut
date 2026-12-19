@@ -16,14 +16,11 @@
  *                        a failure cut short, or an older release that wrote /tmp after a
  *                        rollback), the prune of every kind and the trim of the exit trace.
  *
- * The move survives a crash at any point and runs again without duplicating a line: a file is
- * hard-linked into place (one file system) or copied to a part file and linked into place (the
- * /tmp tmpfs), and only then removed from the old folder. A day file the kept folder already has
- * is kept beside it under a name made from the old file's time and size, so a second run finds
- * it moved already. The exit trace is the one exception: an old trace beside a kept one is added
- * to its end (lines of exits, read in order), so a crash between the add and the removal repeats
- * those lines once, and a line an exit writes to the old file in the instant between the add and
- * the removal is lost (an exit is rare; the old file is only there after a reboot or a rollback).
+ * The move (kept-move.ts) survives a crash at any point and runs again without duplicating a line.
+ * The exit trace is the one exception: an old trace beside a kept one is added to its end (lines
+ * of exits, read in order), so a crash between the add and the removal repeats those lines once,
+ * and a line an exit writes to the old file in the instant between the add and the removal is lost
+ * (an exit is rare; the old file is only there after a reboot or a rollback).
  *
  * Everything here is async: a folder of a month of phone logs is never read on the event loop.
  */
@@ -35,6 +32,10 @@ import { KEPT_LOG_FILES, KEPT_LOG_KINDS } from '../../lib/kept-log-dir.js'
 import { execFile } from '../../lib/spawn-off-thread.js'
 import { log } from '../../logging/index.js'
 import { todayFileName } from '../../logging/logger.js'
+import { moveOne, myUid, prepareKeptFile, prepareKeptFolder, samePlace } from './kept-move.js'
+
+// The move itself lives in kept-move.ts; its callers and tests name it here.
+export { besideName, prepareKeptFile, prepareKeptFolder } from './kept-move.js'
 
 /** A phone problem is often looked at weeks later. The companion's phone wrote about 1.2 MB on 2026-12-10. */
 export const KEPT_LOG_MAX_AGE_DAYS = 30
@@ -72,220 +73,6 @@ export function keptLogFile(name: Exclude<KeptLogFileName, typeof KEPT_LOG_FILES
     readyFiles.set(name, p)
   }
   return p
-}
-
-/**
- * Whether two folders are one place: the same path, or the same folder reached through a link (a
- * /tmp/open-walnut made a link to the kept dir, an XDG_STATE_HOME under /tmp). A move between them
- * would find each file "moved already" and remove it, so nothing is moved then.
- */
-async function samePlace(a: string, b: string): Promise<boolean> {
-  if (path.resolve(a) === path.resolve(b)) return true
-  const [ra, rb] = await Promise.all([fsp.realpath(a).catch(() => null), fsp.realpath(b).catch(() => null)])
-  return ra !== null && ra === rb
-}
-
-const myUid = (): number | null => (typeof process.getuid === 'function' ? process.getuid() : null)
-
-/**
- * Make `to`, move the files of `from` into it and leave `from` a link to `to`. Answers the folder
- * to write in: `to`, or `from` when `to` cannot be made (a log is better kept in the scratch dir
- * than lost; the upkeep tries again). A name `to` has already keeps the kept file, and the scratch
- * one is left beside it under a name that says so (moveOne): nothing is removed unless its bytes
- * are in the kept folder. Never throws. A `from` another account owns is left alone
- * (a root server on a machine whose /tmp/open-walnut is a user's).
- */
-export async function prepareKeptFolder(from: string, to: string, what: 'logs' | 'pictures' = 'logs'): Promise<string> {
-  if (path.resolve(from) === path.resolve(to)) {
-    await fsp.mkdir(to, { recursive: true }).catch(() => {})
-    return to
-  }
-  try {
-    await fsp.mkdir(to, { recursive: true, mode: 0o700 })
-  } catch (err) {
-    log.web.warn(`kept ${what}: cannot make the kept folder, writing to the scratch dir`, { to, from, error: String(err) })
-    await fsp.mkdir(from, { recursive: true, mode: 0o700 }).catch(() => {})
-    return from
-  }
-  try {
-    if (await samePlace(path.dirname(from), path.dirname(to))) return to
-    const st = await fsp.lstat(from).catch(() => null)
-    const uid = myUid()
-    if (st && uid !== null && st.uid !== uid) return to
-    const moved = await moveFolderFiles(from, to)
-    if (moved > 0) log.web.info(`kept ${what}: moved the scratch dir's files into the kept folder`, { from, to, files: moved })
-    await linkOldPlace(from, to, 'dir')
-  } catch (err) {
-    log.web.warn(`kept ${what}: could not move the scratch dir's files, the upkeep tries again`, { from, to, error: String(err) })
-  }
-  return to
-}
-
-/**
- * prepareKeptFolder for one file: move `from` to `to` and leave `from` a link to it. When `to` is
- * there already (an older release wrote `from` again), `append` adds the old file to its end (a
- * line log), and `newer` keeps the newer of the two in place and the other under besideName (a
- * store written whole). Answers the file to use: `to`, or `from` when the kept dir
- * cannot be made. Never throws.
- */
-export async function prepareKeptFile(from: string, to: string, onClash: 'append' | 'newer'): Promise<string> {
-  if (path.resolve(from) === path.resolve(to)) return to
-  try {
-    await fsp.mkdir(path.dirname(to), { recursive: true, mode: 0o700 })
-  } catch (err) {
-    log.web.warn('kept logs: cannot make the kept folder, writing to the scratch dir', { to, from, error: String(err) })
-    return from
-  }
-  try {
-    if (await samePlace(path.dirname(from), path.dirname(to))) return to
-    const st = await fsp.lstat(from).catch(() => null)
-    const uid = myUid()
-    if (st && uid !== null && st.uid !== uid) return to
-    if (st?.isFile()) {
-      const there = await fsp.lstat(to).catch(() => null)
-      // A whole-file store (incidents.json) an older release wrote after it took the kept one's
-      // place (its atomic write replaced the link with a file holding the kept list and its own):
-      // the newer one is the list, the kept one is kept beside it.
-      if (there?.isFile() && onClash === 'newer' && st.mtimeMs > there.mtimeMs && !sameFile(st, there)) {
-        await fsp.rename(to, path.join(path.dirname(to), besideName(path.basename(to), there.mtimeMs, there.size)))
-      }
-      // Size and time say nothing here: two exit traces can match in both. Only the same file
-      // (a hard link) or the same bytes (a move cut short after its copy) is the kept one.
-      if (there?.isFile() && onClash === 'append') {
-        if (!(await sameBytes(from, st, to, there))) await appendFrom(from, to, 0)
-        await fsp.unlink(from)
-      } else {
-        await moveOne(from, path.dirname(to), path.basename(to))
-      }
-      log.web.info('kept logs: moved a scratch file into the kept folder', { from, to })
-    } else if (st && !st.isSymbolicLink()) {
-      return to // a folder or a socket by that name: not a log of ours to replace
-    }
-    await linkOldPlace(from, to, 'file')
-  } catch (err) {
-    log.web.warn('kept logs: could not move a scratch file, the upkeep tries again', { from, to, error: String(err) })
-  }
-  return to
-}
-
-/**
- * Move every regular file of `from` (a real folder, not a link) into `to`, and each folder in it
- * (an incident's evidence bundle) the same way into its namesake there; answers how many files.
- */
-async function moveFolderFiles(from: string, to: string): Promise<number> {
-  const st = await fsp.lstat(from).catch(() => null)
-  if (!st || !st.isDirectory()) return 0
-  let moved = 0
-  for (const entry of await fsp.readdir(from, { withFileTypes: true })) {
-    const src = path.join(from, entry.name)
-    if (entry.isFile()) {
-      await moveOne(src, to, entry.name)
-      moved++
-    } else if (entry.isDirectory()) {
-      const sub = path.join(to, entry.name)
-      const srcSt = await fsp.stat(src)
-      await fsp.mkdir(sub, { recursive: true, mode: 0o700 })
-      moved += await moveFolderFiles(src, sub)
-      // The folder keeps its time (moving files in renewed it): the prune ages a bundle by it.
-      await fsp.utimes(sub, srcSt.atime, srcSt.mtime).catch(() => {})
-      await fsp.rmdir(src).catch(() => {}) // something other than files is left in it
-    }
-  }
-  return moved
-}
-
-/** `<base>.from-tmp-<mtime>-<size><ext>`: where a day file goes when the kept folder has that day already. */
-export function besideName(name: string, mtimeMs: number, size: number): string {
-  const ext = path.extname(name)
-  return `${name.slice(0, name.length - ext.length)}.from-tmp-${Math.floor(mtimeMs)}-${size}${ext}`
-}
-
-async function moveOne(src: string, to: string, name: string): Promise<void> {
-  const st = await fsp.stat(src)
-  const beside = besideName(name, st.mtimeMs, st.size)
-  const ext = path.extname(beside)
-  // The name itself, the beside name, then numbered ones: a name with other bytes is never taken over.
-  const names = [name, beside, ...Array.from({ length: 8 }, (_, i) => `${beside.slice(0, beside.length - ext.length)}.${i + 2}${ext}`)]
-  let target = ''
-  for (const candidate of names) {
-    target = path.join(to, candidate)
-    const there = await fsp.lstat(target).catch(() => null)
-    if (!there) break
-    // Moved by an earlier run that stopped before it removed the old file: the same file (a hard
-    // link), or its copy. Only the removal is left. Size and time are not enough for a file to be
-    // removed: the bytes must be the same, so a different file of that name is kept beside.
-    if (there.isFile() && (await sameBytes(src, st, target, there))) { await fsp.unlink(src); return }
-    target = ''
-  }
-  if (!target) throw new Error(`no free name beside ${name} in ${to}`)
-  try {
-    // One file system: the same file, appended to by anyone who still holds the old path.
-    await fsp.link(src, target)
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
-    // /tmp is a tmpfs: copy whole, then put it in place in one step.
-    const part = path.join(to, `.${name}.part-${process.pid}`)
-    await fsp.copyFile(src, part)
-    await appendFrom(src, part, (await fsp.stat(part)).size)
-    await fsp.utimes(part, st.atime, st.mtime)
-    try {
-      await fsp.link(part, target)
-    } finally {
-      await fsp.unlink(part).catch(() => {})
-    }
-  }
-  await fsp.unlink(src)
-}
-
-/**
- * Add `src` from byte `offset` on to the end of `dst`: the lines appended to `src` while it was
- * copied (an older release still writing it), or a whole old exit trace (offset 0).
- */
-async function appendFrom(src: string, dst: string, offset: number): Promise<void> {
-  const now = (await fsp.stat(src)).size
-  if (now <= offset) return
-  const from = await fsp.open(src, 'r')
-  try {
-    const out = await fsp.open(dst, 'a')
-    try {
-      const buf = Buffer.alloc(1024 * 1024)
-      let at = offset
-      for (;;) {
-        const { bytesRead } = await from.read(buf, 0, buf.length, at)
-        if (bytesRead === 0) break
-        await out.write(buf, 0, bytesRead)
-        at += bytesRead
-      }
-    } finally { await out.close() }
-  } finally { await from.close() }
-}
-
-/** One file, or two files of the same bytes (a line log of at most a few MB). */
-async function sameBytes(a: string, aSt: import('node:fs').Stats, b: string, bSt: import('node:fs').Stats): Promise<boolean> {
-  if (aSt.ino === bSt.ino && aSt.dev === bSt.dev) return true
-  if (aSt.size !== bSt.size) return false
-  return (await fsp.readFile(a)).equals(await fsp.readFile(b))
-}
-
-function sameFile(a: import('node:fs').Stats, b: import('node:fs').Stats): boolean {
-  if (a.ino === b.ino && a.dev === b.dev) return true
-  return b.isFile() && a.size === b.size && Math.floor(a.mtimeMs) === Math.floor(b.mtimeMs)
-}
-
-/** Replace the emptied `from` with a link to `to`, or our link to another place with one to `to`. */
-async function linkOldPlace(from: string, to: string, kind: 'dir' | 'file'): Promise<void> {
-  const st = await fsp.lstat(from).catch(() => null)
-  if (st?.isSymbolicLink()) {
-    if (path.resolve(path.dirname(from), await fsp.readlink(from)) === path.resolve(to)) return
-    await fsp.unlink(from)
-  } else if (st?.isDirectory() && kind === 'dir') {
-    try { await fsp.rmdir(from) } catch { return } // something other than files is left in it
-  } else if (st) {
-    return
-  }
-  // Only inside a LOG dir that exists: never make the scratch dir for a link.
-  if (!(await fsp.stat(path.dirname(from)).catch(() => null))?.isDirectory()) return
-  await fsp.symlink(to, from, kind).catch(() => {})
 }
 
 export interface PruneResult { removed: string[]; keptBytes: number }
