@@ -61,8 +61,12 @@ export interface LiveDirsResult {
   /** Keyed by host alias ('__local__' for local). Empty when no live listing active. */
   byHost: Map<string, HostLiveState>;
   anyLoading: boolean;
-  /** Re-list ONE host now (after the user's Retry cleared the server's failure cache). */
-  retryHost: (hostKey: string) => void;
+  /**
+   * Re-list ONE host now (after the user's Retry cleared the server's failure cache). `heldAt`:
+   * the `at` of the failure on screen when the person pressed Retry, read before the connect
+   * request; without it, the failure the store holds now is taken as the one retried.
+   */
+  retryHost: (hostKey: string, opts?: { heldAt: number | undefined }) => void;
 }
 
 const DEBOUNCE_MS = 150;
@@ -354,7 +358,7 @@ export function useLiveDirs(
     return () => { offStore(); offFrame(); };
   }, [statusFor]);
 
-  const retryHost = useCallback((hostKey: string) => {
+  const retryHost = useCallback((hostKey: string, opts?: { heldAt: number | undefined }) => {
     const batch = batchRef.current;
     if (!batch || batch.epoch !== epochRef.current) return;
     const target = hostKey === '__local__' ? null : hostKey;
@@ -365,8 +369,10 @@ export function useLiveDirs(
     // the user just replaced).
     connectingRef.current.delete(hostKey);
     actedPhaseRef.current.delete(hostKey);
-    const held = getHostStatus(hostKey);
-    if (held) retrySuppressRef.current.set(hostKey, held.at);
+    // A Retry that connects first and lists after names the failure it replaced: the connect's
+    // own answer (a dial that failed again before the request answered) is new, and shows.
+    const heldAt = opts ? opts.heldAt : getHostStatus(hostKey)?.at;
+    if (heldAt !== undefined) retrySuppressRef.current.set(hostKey, heldAt);
     else retrySuppressRef.current.delete(hostKey);
     batch.markLoading(hostKey);
     batch.fetchHost(target);

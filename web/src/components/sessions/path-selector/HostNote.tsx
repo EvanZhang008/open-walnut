@@ -180,8 +180,8 @@ export interface HostNoteProps {
   path?: string;
   /** The dot this host's tab wears (the note leads with the same one). */
   dot?: HostDot;
-  /** Re-list this host only (no connect). */
-  onRelist: (hostKey: string) => void;
+  /** Re-list this host only (no connect). `heldAt`: the failure on screen when Retry was pressed. */
+  onRelist: (hostKey: string, opts?: { heldAt: number | undefined }) => void;
   /** Close the picker (the outside-click path) and open this host's Settings row. */
   onOpenSettings: (alias: string) => void;
 }
@@ -234,6 +234,12 @@ export function HostNote({ hostKey, label, live, path, dot, onRelist, onOpenSett
   const replica = useIsReplicaServer();
   const current = pickerNoteOf({ host: hostKey, label, status, live, path, now: serverNow() });
   const relist = () => onRelist(hostKey);
+  // Connect, then list: the failure retried is the one on screen at the press, read before the
+  // connect's answer is seeded (that answer can be a new failure of its own, and must show).
+  const connectThenRelist = () => {
+    const heldAt = status?.at;
+    void actions.retry().then(() => onRelist(hostKey, { heldAt }));
+  };
   const relisting = useRelist(live, path, current, relist);
   const note = relisting.shown;
   const ready = useReadyHold(note, !!status?.connected, label, status?.readiness?.claude?.version);
@@ -259,7 +265,7 @@ export function HostNote({ hostKey, label, live, path, dot, onRelist, onOpenSett
         </div>
         {!replica && (
           <div className="sps-host-note-actions">
-            <StableButton label={connecting ? 'Connecting...' : 'Connect'} labels={CONNECT_LABELS} disabled={connecting} onClick={() => { void actions.retry().then(relist); }} testId="sps-note-connect" />
+            <StableButton label={connecting ? 'Connecting...' : 'Connect'} labels={CONNECT_LABELS} disabled={connecting} onClick={connectThenRelist} testId="sps-note-connect" />
           </div>
         )}
         <NoteMessage actions={actions} />
@@ -270,7 +276,6 @@ export function HostNote({ hostKey, label, live, path, dot, onRelist, onOpenSett
     return <HostConnectSteps key={hostKey} hostKey={hostKey} label={label} pending={note.pending ?? live?.pending} lastHeadline={note.lastHeadline} />;
   }
   const openSettings = () => onOpenSettings(hostKey);
-  const connectThenRelist = () => { void actions.retry().then(relist); };
 
   if (note.type === 'readiness') {
     const problem: HostProblem = { type: 'readiness', problem: note.problem, blocking: true, dismissKey: '' };
