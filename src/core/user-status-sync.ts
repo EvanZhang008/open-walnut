@@ -1485,11 +1485,15 @@ export async function syncUserStatuses(
     // One read (read-scope.ts): each threads file and config.yaml the pass reads is asked about once in it.
     return await withReadScope(() => derivePass(pass, ids, nowMs, follow, leftTo));
   } finally {
-    passes.delete(pass);
-    ended();
     // A task this pass left to a later one is written by that one: this pass returns only once it
-    // has (a later pass never waits on an earlier one, so the waits never form a cycle).
-    await Promise.all([...leftTo].map((p) => passes.get(p)).filter((p) => p !== undefined));
+    // has (a later pass never waits on an earlier one, so the waits never form a cycle). It counts as
+    // ended only then, so a pass that left a task to this one waits for whoever this one left it to.
+    try {
+      await Promise.all([...leftTo].map((p) => passes.get(p)).filter((p) => p !== undefined));
+    } finally {
+      passes.delete(pass);
+      ended();
+    }
   }
 }
 

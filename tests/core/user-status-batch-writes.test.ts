@@ -381,6 +381,58 @@ describe('a pass writes its changed statuses in chunks', () => {
   })
 })
 
+describe('a pass that left a task to a later one', () => {
+  it('returns only once the task is written, even when that later pass left it to a third', async () => {
+    // x is derived first, t second.
+    const [x, t] = await tasks(2)
+    await syncUserStatuses(null)
+    await updateTasksBulk([x, t].map((r) => ({ id: r.id, patch: { user_status: STALE } })))
+    const signal = () => { let open!: () => void; const p = new Promise<void>((r) => { open = r }); return { p, open } }
+    const secondClaimed = signal()
+    const thirdClaimed = signal()
+    const secondMayWrite = signal()
+    let second: Promise<number> | null = null
+    let third: Promise<number> | null = null
+    let tHolds = 0
+    // The pass under test lets the loop go once, between x and t: a second pass claims t then.
+    let now = 0
+    let yielded = false
+    deriveTurnsForTest({
+      now: () => (now += 10),
+      yieldTurn: async () => {
+        if (yielded) return
+        yielded = true
+        second = syncUserStatuses(new Set([t.id]))
+        await secondClaimed.p
+      },
+    })
+    holdStatusWritesForTest(async (id) => {
+      if (id === t.id && ++tHolds === 1) {
+        // The second pass derived t; it writes only once a third pass has claimed t.
+        secondClaimed.open()
+        await secondMayWrite.p
+        return
+      }
+      if (id === x.id) {
+        // The pass under test left t to the second at derivation; now a third claims t, and writes a while later.
+        third = syncUserStatuses(new Set([t.id]))
+        await thirdClaimed.p
+        secondMayWrite.open()
+        return
+      }
+      if (id === t.id) {
+        thirdClaimed.open()
+        await new Promise((r) => setTimeout(r, 200))
+      }
+    })
+    await syncUserStatuses(null)
+    // The pass returned: t is written (by the third pass), not still the stale status.
+    expect((await getTask(t.id)).user_status).not.toEqual(STALE)
+    await Promise.all([second, third])
+    expect(tHolds).toBe(2)
+  })
+})
+
 describe('the tasks a written status makes read it again (same-ask followers)', () => {
   const fold = (holder: string) => ({ state: 'waiting', kind: 'task', waitingOn: 'Its holder', sameAsk: { id: holder, title: 'Holder', ask: 'Approve?', key: 'approve', stamp: 's', at: '2026-12-19T00:00:00.000Z' } }) as UserStatus
   const row = (id: string, status?: UserStatus) => ({ id, title: id, phase: 'NEED_ACTION', user_status: status } as Task)
