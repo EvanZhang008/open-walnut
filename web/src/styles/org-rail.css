@@ -40,8 +40,8 @@
    then, so no key is dimmed (useMoreBelow solidFoot reads it from the layout; no card is named here). */
 .org-rail.is-top .org-rail-body[data-more='true'],
 .org-rail.is-top .threads-search-layer[data-more='true'] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--more-below-fade)), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--more-below-fade)), transparent 100%);
+  -webkit-mask-image: var(--more-below-mask);
+  mask-image: var(--more-below-mask);
 }
 /* The Brief is one of those lists: its letter is as long as it is and the pane's scroller cuts it,
    as beside the chat (below). Its own cap dates from a pane as tall as its content; kept, it cut the

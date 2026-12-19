@@ -91,12 +91,13 @@ describe('a list the rail above a chat cuts fades its foot', () => {
     // Nothing fades the rail beside the chat or full screen: these two selectors are the only masks.
     expect(masked.flatMap((m) => m[1]!.split(',').map((x) => x.trim()))).toEqual(SCROLLERS);
     const fade = masked.map((m) => m[2]!).join(';');
-    expect(fade).toMatch(/(?:^|;)\s*mask-image:\s*linear-gradient\(to bottom, #000 calc\(100% - var\(--more-below-fade\)\), transparent 100%\)/);
-    expect(fade).toMatch(/-webkit-mask-image:\s*linear-gradient\(to bottom, #000 calc\(100% - var\(--more-below-fade\)\), transparent 100%\)/);
-    // The size is the overlay family's own: one fade wherever a cut list fades.
+    expect(fade).toMatch(/(?:^|;)\s*mask-image:\s*var\(--more-below-mask\)/);
+    expect(fade).toMatch(/-webkit-mask-image:\s*var\(--more-below-mask\)/);
+    // The size and the mask are the overlay family's own, written once: one fade wherever a cut list fades.
     const family = sheets.find((s) => s.file === 'styles/overlay-family.css')!.css;
-    expect(family).toMatch(/:root \{ --more-below-fade: \d+px; \}/);
-    expect(family).toMatch(/mask-image: linear-gradient\(to bottom, #000 calc\(100% - var\(--more-below-fade\)\), transparent 100%\)/);
+    expect(family).toMatch(/:root \{ --more-below-fade: \d+px; --more-below-mask: linear-gradient\(to bottom, #000 calc\(100% - var\(--more-below-fade\)\), transparent 100%\); \}/);
+    expect(family).toMatch(/(?:^|[;{\s])mask-image: var\(--more-below-mask\)/);
+    expect((css + family).split('var(--more-below-fade)').length - 1, 'the gradient is written once').toBe(1);
   });
 
   it('a row a card keeps at the foot of the view is never dimmed, and the rail names no card to say so', () => {
@@ -105,6 +106,11 @@ describe('a list the rail above a chat cuts fades its foot', () => {
     expect(fn(hook, 'useCutListFade')).toMatch(/useMoreBelow\(cut \? ref : NO_BOX, \[cut\], \{ content: true, solidFoot: true \}\)/);
     expect(hook).toMatch(/setMore\(left > SLACK && !\(solidFoot && footHeld\(box\)\)\)/);
     expect(fn(hook, 'footHeld')).toMatch(/cs\.position === 'sticky' && cs\.bottom !== 'auto'/);
+    // What lies over the pane's foot is looked through, a scroller inside a row ends the search, and a
+    // row that comes to the foot with no scroll and no resize is read again.
+    expect(fn(hook, 'footHeld')).toMatch(/elementsFromPoint\([^)]*\)\.find\(\(hit\) => hit !== box && box\.contains\(hit\)\)/);
+    expect(fn(hook, 'footHeld')).toMatch(/cs\.overflowY === 'auto' \|\| cs\.overflowY === 'scroll'\) return false/);
+    expect(hook).toMatch(/solidFoot && typeof MutationObserver === 'function' \? new MutationObserver\(soon\)/);
     // No rule of the pane above the chat names a card's parts, moves a card's row or keeps room for one.
     const stacked = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].flatMap((m) => m[1]!.split(',').map((sel) => [sel.trim(), m[2]!] as const)).filter(([sel]) => /\.org-rail\.is-top/.test(sel));
     expect(stacked.filter(([sel]) => /\.org-thread\b|\.ask-card|ack-all/.test(sel)).map(([sel]) => sel)).toEqual([]);

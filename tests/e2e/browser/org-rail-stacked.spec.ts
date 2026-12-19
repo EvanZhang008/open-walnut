@@ -14,7 +14,10 @@
  *     pane's edge and nothing fades over it, so its key is never dimmed;
  *  5. the pane's height is the node's alone: with the list at its top and at its end, and on Tasks,
  *     the chat under it stands at the same place (2026-11-22: a pane as tall as its cards moved it);
- *  6. the list as a tree fades the same way, and no scroller of the pane that its foot cuts ends flush.
+ *  6. the list as a tree stands in the same pane (same height, the chat at the same place) and fades
+ *     the same way, and no scroller of the pane that its foot cuts ends flush;
+ *  7. the node's Brief above the chat is one list: the pane's own scroller, with no second one inside
+ *     it cut at the pane's foot, and it fades the same way.
  * Made-up garden threads, seeded per run. Never production.
  */
 import fs from 'node:fs'
@@ -38,6 +41,9 @@ const LONG = ['**The heater report for the week.**', '', ...Array.from({ length:
 
 /** A card with several replies he has not read: its "Acknowledge n replies" row stays at the foot of the view while he reads it. */
 const REPLY = (n: number) => [`**Bed ${n}.**`, '', ...Array.from({ length: 14 }, (_, i) => `Row ${i + 1} of bed ${n}: watered at seven, two cans; the soil under the mulch was still damp from the rain.\n`)].join('\n')
+
+/** The lead's letter, longer than the pane above the chat. */
+const BRIEF = ['### Needs you', ...Array.from({ length: 6 }, (_, i) => `- Bed ${i + 1}: pick what goes in after the beans; the plan has two candidates and the seed order closes soon.`), '### Working', ...Array.from({ length: 8 }, (_, i) => `- Tray ${i + 1}: sown and under glass, checked each morning; the first leaves are due within the week.`), '### Waiting', ...Array.from({ length: 6 }, (_, i) => `- Order ${i + 1}: the nursery ships the canes when the frost is over; nothing to do until then.`)].join('\n')
 
 /** The least room the cards keep under the list's bar row in a pane above the chat (at 390 x 844 the old pane left 131 under this bar, the count's line with List / Tree and the older cards' line: 140). */
 const CARDS_ROOM = 190
@@ -75,6 +81,8 @@ test.beforeAll(async ({ request }) => {
   fs.mkdirSync(`${home}/org/threads`, { recursive: true })
   fs.writeFileSync(`${home}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
   await expect.poll(async () => (await threadsOf(request, lead.task)).some((t) => t.id === T.long), { timeout: 30_000 }).toBe(true)
+  // The lead's Brief, as its session writes it (brief_write calls this route).
+  await send(request, 'put', `/api/v1/tasks/${lead.task}/brief`, { content: BRIEF })
 })
 
 test.afterAll(async ({ request }) => {
@@ -187,17 +195,24 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   expect(end.sideways).toEqual([])
   // A card read from its top, its "Acknowledge n replies" row kept at the foot of the view: the row is
   // the foot, and nothing fades over its key.
+  // From a foot that fades (the list at its top), so the read below is the hook's own, not what the list's end left.
+  await scrollList(page, 'top')
+  await expect.poll(async () => { const s = await sizes(page); return `${s.more ?? 'no more'}, mask ${s.mask === 'none' ? 'none' : 'fades'}` }, { timeout: 10_000 }).toBe('true, mask fades')
   await page.locator(cardSel(T.multi)).evaluate((card) => card.scrollIntoView({ block: 'start' }))
-  await expect.poll(async () => (await sizes(page)).mask, { timeout: 10_000 }).toBe('none')
-  const row = await page.evaluate((sel) => {
+  const rowAt = () => page.evaluate((sel) => {
     const card = document.querySelector<HTMLElement>(sel)!
     const body = card.closest<HTMLElement>('.org-rail-body')!
     const key = card.querySelector<HTMLElement>('.org-thread-ack-all')
     const row = key?.closest<HTMLElement>('.org-thread-actions, .ask-card-answer')
     if (!key || !row) return null
     const foot = body.getBoundingClientRect().bottom
-    return { more: body.getAttribute('data-more'), left: Math.round(body.scrollHeight - body.clientHeight - body.scrollTop), position: getComputedStyle(row).position, rowToFoot: Math.round(foot - row.getBoundingClientRect().bottom), keyToFoot: Math.round(foot - key.getBoundingClientRect().bottom), cardBelowFoot: Math.round(card.getBoundingClientRect().bottom - foot) }
+    const style = getComputedStyle(body)
+    const fades = (style.maskImage && style.maskImage !== 'none') || (style.getPropertyValue('-webkit-mask-image') && style.getPropertyValue('-webkit-mask-image') !== 'none')
+    return { more: body.getAttribute('data-more'), fades: !!fades, left: Math.round(body.scrollHeight - body.clientHeight - body.scrollTop), position: getComputedStyle(row).position, rowToFoot: Math.round(foot - row.getBoundingClientRect().bottom), keyToFoot: Math.round(foot - key.getBoundingClientRect().bottom), cardBelowFoot: Math.round(card.getBoundingClientRect().bottom - foot) }
   }, cardSel(T.multi))
+  // One read says all of it: the row stands on the foot, rows are below, and nothing fades.
+  let row = await rowAt()
+  await expect.poll(async () => { row = await rowAt(); return row ? `row ${row.rowToFoot} from the foot, ${row.more ?? 'no more'}, ${row.fades ? 'fades' : 'no fade'}` : 'no row' }, { timeout: 10_000 }).toBe('row 0 from the foot, no more, no fade')
   console.log(`[org-rail-stacked] ${name} sticky row ${JSON.stringify(row)}`)
   await shot(page, `${name}-sticky-row`)
   expect(row, 'the card draws its "Acknowledge n replies" row').not.toBeNull()
@@ -206,12 +221,31 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   expect(row!.left, 'rows are below the view').toBeGreaterThan(40)
   expect(row!.rowToFoot, 'the row rests on the pane\'s foot').toBe(0)
   expect(row!.more, 'nothing fades over the row').toBeNull()
+  // The card read to its end, its row back in its own place above the foot: the cards under it are
+  // cut again, and the foot fades again.
+  await page.locator(cardSel(T.multi)).evaluate((card) => { const body = card.closest<HTMLElement>('.org-rail-body')!; body.scrollTop += Math.round(card.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom) + 60 })
+  const under = await rowAt()
+  if (under && under.left > 40) await expect.poll(async () => { const r = await rowAt(); return r ? `row ${r.rowToFoot > 0 ? 'above' : 'on'} the foot, ${r.more ?? 'no more'}, ${r.fades ? 'fades' : 'no fade'}` : 'no row' }, { timeout: 10_000 }).toBe('row above the foot, true, fades')
+  console.log(`[org-rail-stacked] ${name} row left the foot ${JSON.stringify(under)}`)
   // The same list as a tree: cut by the pane the same way, it fades the same way.
   const keys = page.getByTestId('thread-list-bar-keys')
   await keys.getByTestId('org-threads-view-tree').click()
   await expect(page.locator('[data-testid="org-rail"] [data-testid="org-request-tree-row"]').first()).toBeVisible({ timeout: 20_000 })
   await scrollList(page, 'top')
-  await expect.poll(async () => { const s = await sizes(page); return `${s.more ?? 'no more'}, flush ${s.cutFlush.length}, mask ${s.mask === 'none' ? 'none' : 'fades'}` }, { timeout: 10_000 }).toBe('true, flush 0, mask fades')
+  let tree = top
+  await expect.poll(async () => { tree = await sizes(page); return `${tree.more ?? 'no more'}, flush ${tree.cutFlush.length}, mask ${tree.mask === 'none' ? 'none' : 'fades'}` }, { timeout: 10_000 }).toBe('true, flush 0, mask fades')
+  console.log(`[org-rail-stacked] ${name} tree ${JSON.stringify(tree)}`)
+  expect(tree.rail, 'the tree stands in the same pane').toBe(top.rail)
+  expect(tree.chatTop, 'the chat stands where it stood').toBe(top.chatTop)
+  expect(tree.sideways).toEqual([])
+  // For the picture: a row of the tree across the pane's foot, where the fade shows.
+  await page.evaluate(() => {
+    const body = document.querySelector<HTMLElement>('[data-testid="org-rail"] .org-rail-body')!
+    const foot = body.getBoundingClientRect().bottom
+    const row = Array.from(body.querySelectorAll<HTMLElement>('[data-testid="org-request-tree-row"]')).map((el) => el.getBoundingClientRect()).find((r) => r.bottom > foot - 1)
+    if (row) body.scrollTop = Math.max(0, body.scrollTop + Math.round(row.top + row.height / 2 - foot))
+  })
+  await expect.poll(async () => (await sizes(page)).mask, { timeout: 10_000 }).not.toBe('none')
   await shot(page, `${name}-tree`)
   await keys.getByTestId('org-threads-view-list').click()
   await expect(page.locator(cardSel(T.long))).toBeVisible({ timeout: 30_000 })
@@ -265,5 +299,37 @@ test('opened at 390 from the start: the same room as narrowed to it', async ({ p
   // The node has started and its cards stand at their own heights before anything is measured.
   await resting(page, page.getByTestId('org-rail'))
   await stackedHolds(page, 'phone-390-dark')
+  expect(errors).toEqual([])
+})
+
+test('the Brief above the chat at 390 (the Brief on): one list, the pane\'s own, and its foot fades', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  // The Brief is on only with the experiment brief_off off.
+  await preparePage(page, WIDE, ON, ['brief_off'])
+  await openLead(page, PROJECT, T.long)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByTestId('org-rail')).toHaveAttribute('data-placement', 'top')
+  await expect(page.locator(cardSel(T.long))).toBeVisible({ timeout: 30_000 })
+  await expect.poll(async () => (await sizes(page)).more, { timeout: 10_000 }).toBe('true')
+  const threads = await sizes(page)
+  // The Brief is one list, the pane's own: its letter is no second scroller cut inside the pane, the
+  // pane's foot fades over it, and the chat stands at the same place.
+  await page.getByTestId('org-top-brief').click()
+  const letter = page.locator('[data-testid="org-rail"] .org-brief-body')
+  await expect(letter).toContainText('Order 6', { timeout: 30_000 })
+  let brief = await sizes(page)
+  await expect.poll(async () => { brief = await sizes(page); return `${brief.more ?? 'no more'}, flush ${brief.cutFlush.length}, mask ${brief.mask === 'none' ? 'none' : 'fades'}` }, { timeout: 10_000 }).toBe('true, flush 0, mask fades')
+  const letterBox = await letter.evaluate((el) => ({ overflowY: getComputedStyle(el).overflowY, cut: el.scrollHeight - el.clientHeight }))
+  console.log(`[org-rail-stacked] narrowed-390 brief ${JSON.stringify({ ...brief, letterBox })}`)
+  expect(letterBox, 'the letter is not a scroller of its own').toEqual({ overflowY: 'visible', cut: 0 })
+  expect(brief.rail, 'the same pane as on Threads').toBe(threads.rail)
+  expect(brief.chatTop, 'the chat stands where it stood').toBe(threads.chatTop)
+  expect(brief.chat).toBeGreaterThanOrEqual(CHAT_ROOM)
+  expect(brief.sideways).toEqual([])
+  await shot(page, 'narrowed-390-brief')
+  await scrollList(page, 'end')
+  await expect.poll(async () => { const s = await sizes(page); return `${s.more ?? 'no more'}, mask ${s.mask}` }, { timeout: 10_000 }).toBe('no more, mask none')
+  await shot(page, 'narrowed-390-brief-end')
   expect(errors).toEqual([])
 })

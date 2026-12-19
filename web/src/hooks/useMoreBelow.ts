@@ -17,7 +17,9 @@
  *
  * `solidFoot`: a row the list keeps at the foot of the view (position: sticky with a bottom, such as
  * a long card's own row of keys) is the foot while it stands there: a solid edge, not half a row, and
- * a fade over it would dim its keys. While one holds the foot there is nothing to fade.
+ * a fade over it would dim its keys. While one holds the foot there is nothing to fade. Such a row can
+ * come to the foot or leave it with no scroll and no resize (a key that takes the place of a room its
+ * own size), so any change in the rows' tree reads again, once a frame.
  */
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
@@ -55,12 +57,18 @@ export function useMoreBelow(ref: RefObject<HTMLElement | null>, deps: readonly 
       read();
     }) : null;
     if (rows) { watchRows(); rows.observe(box, { childList: true }); }
+    let again = 0;
+    const soon = () => { if (!again) again = requestAnimationFrame(() => { again = 0; read(); }); };
+    const tree = solidFoot && typeof MutationObserver === 'function' ? new MutationObserver(soon) : null;
+    tree?.observe(box, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] });
     box.addEventListener('scroll', read, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(again);
       left = 0;
       observer?.disconnect();
       rows?.disconnect();
+      tree?.disconnect();
       box.removeEventListener('scroll', read);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -69,20 +77,21 @@ export function useMoreBelow(ref: RefObject<HTMLElement | null>, deps: readonly 
 }
 
 /**
- * Whether a row of `box` kept at the foot of its view stands there now: what is drawn just inside
- * the box's bottom edge is, or is inside, a descendant that sticks to the bottom. Read from the
- * layout, so the list says nothing about which rows those are.
+ * Whether a row of `box` kept at the foot of its view stands there now: what the box draws just
+ * inside its bottom edge is, or is inside, a descendant that sticks to the bottom of the box (not of
+ * a scroller of its own inside it). Read from the layout, so the list says nothing about which rows
+ * those are; what lies over the box there (an open menu) is looked through.
  */
 function footHeld(box: HTMLElement): boolean {
   const doc = box.ownerDocument;
-  if (typeof doc.elementFromPoint !== 'function') return false;
+  if (typeof doc.elementsFromPoint !== 'function') return false;
   const at = box.getBoundingClientRect();
   if (at.width <= 0 || at.height <= 0) return false;
-  let el = doc.elementFromPoint(at.left + at.width / 2, at.bottom - 2);
-  if (!el || !box.contains(el)) return false;
+  let el: Element | null = doc.elementsFromPoint(at.left + at.width / 2, at.bottom - 2).find((hit) => hit !== box && box.contains(hit)) ?? null;
   for (; el && el !== box; el = el.parentElement) {
     const cs = getComputedStyle(el);
     if (cs.position === 'sticky' && cs.bottom !== 'auto') return true;
+    if (cs.overflowY === 'auto' || cs.overflowY === 'scroll') return false;
   }
   return false;
 }
@@ -93,8 +102,9 @@ const NO_BOX: RefObject<HTMLElement | null> = { current: null };
 /**
  * A pane's own list, cut by the pane's height (the Org rail above a chat): the ref of its scroller
  * (`boxRef`, or one made here) and the attribute to spread on it. Its rows change height while it
- * stands, so they are watched too, and a row kept at its foot is its foot (no fade over its keys). `cut` false (the list runs to the window's foot) watches nothing
- * and names nothing, so no fade of another family (overlay-family.css) can read it.
+ * stands, so they are watched too, and a row kept at its foot is its foot (no fade over its keys).
+ * `cut` false (the list runs to the window's foot) watches nothing and names nothing, so no fade of
+ * another family (overlay-family.css) can read it.
  */
 export function useCutListFade<T extends HTMLElement>(cut: boolean, boxRef?: RefObject<T | null>): { ref: RefObject<T | null>; more: { 'data-more'?: 'true' } } {
   const own = useRef<T | null>(null);
