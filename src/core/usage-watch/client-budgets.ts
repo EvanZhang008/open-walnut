@@ -10,6 +10,15 @@
  *   pageSwitch a move to another page (Home, Org, Notes, ...) shows it under 300 ms
  *   click     any click shows its first frame             under 100 ms (added 2026-12-10)
  *   clickSettled any click's work is done (no long frame)  under 300 ms
+ *   chatCurrent  a chat a person opens has its full history read and drawn  under 1 s (2026-12-19)
+ *   chatCurrentMount  the same for a chat the page mounts or restores itself  under 1 s
+ *   chatLeft  a chat a person opened and left before it was current: how long he had waited
+ *
+ * chatOpen ends at the first message body on screen, often a cached or first-screen row with the
+ * rest still to come, and an open left before that had no sample (2026-12-19: every chatOpen sample
+ * of two days under 1 s, while a third of the card clicks took over 1 s to be current). chatCurrent
+ * ends where he stops waiting (web/src/utils/session-open-latency.ts); an open he left after
+ * waiting over its budget is also its sample, the wait so far.
  *
  * One table both sides read. The page measures each at its real start and end and aggregates a
  * window of them (web/src/utils/client-budgets.ts); the server reads its report
@@ -19,7 +28,7 @@
  */
 import { bucketOf } from './agg.js'
 
-export const CLIENT_BUDGETS = { key: 50, newTask: 150, chatOpen: 1000, send: 200, pageSwitch: 300, click: 100, clickSettled: 300 } as const
+export const CLIENT_BUDGETS = { key: 50, newTask: 150, chatOpen: 1000, chatCurrent: 1000, chatCurrentMount: 1000, chatLeft: 1000, send: 200, pageSwitch: 300, click: 100, clickSettled: 300 } as const
 export type BudgetName = keyof typeof CLIENT_BUDGETS
 export const BUDGET_NAMES = Object.keys(CLIENT_BUDGETS) as BudgetName[]
 

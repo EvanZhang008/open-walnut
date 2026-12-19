@@ -21,6 +21,12 @@ const WIRING: Record<(typeof BUDGET_NAMES)[number], { file: string; has: RegExp[
   newTask: { file: 'keyboard/KeyboardCommandsHost.tsx', has: [/clientBudgets\(\)\.until\('newTask', e\.timeStamp, newTaskComposerReady\(document\.activeElement\)\)/] },
   // The click (beginSessionOpen) to the first painted rows.
   chatOpen: { file: 'utils/session-open-latency.ts', has: [/clientBudgets\(\)\.record\('chatOpen', performance\.now\(\) - attempt\.at\)/] },
+  // The same start to the frame that drew the open's full read, after its first content; an open
+  // left over the budget is its wait so far. A click's open, and the page's own mount or restore.
+  chatCurrent: { file: 'utils/session-open-latency.ts', has: [/\[\[isPersonsOpen\(attempt\.entry\) \? 'chatCurrent' : 'chatCurrentMount', ms\]\]/, /counted\.push\(\[person \? 'chatCurrent' : 'chatCurrentMount', waited\]\)/, /clientBudgets\(\)\.afterPaint\(\(at\) => \{/] },
+  chatCurrentMount: { file: 'utils/session-open-latency.ts', has: [/'chatCurrent' : 'chatCurrentMount'/, /startAttempt\(sessionId, 'mount'\)/] },
+  // An open nothing shows any more (its panel gone once the tick ends) before it was current.
+  chatLeft: { file: 'utils/session-open-latency.ts', has: [/person \? \[\['chatLeft', waited\]\] : \[\]/, /if \(wait && !wait\.done\) endLeft\(wait, wait\.firstMs === undefined \? 'before-content' : 'before-current'\)/] },
   // Enter or the click to the server's answer: started in the handler, ended after the RPC answered.
   // The click or key that moved the address to another page, until that page's box is drawn; its
   // stages (from, to, commit, filled) go on the line of a switch over the budget.
@@ -48,6 +54,26 @@ describe('the speed budgets are wired', () => {
     const src = read('hooks/useSessionSend.ts');
     expect(src.match(/clientBudgets\(\)\.start\('send'/g)?.length).toBe(2);
     expect(src.match(/acked\?\.done\(\)/g)?.length).toBe(2);
+  });
+
+  it('an open is current at the commit of its full read: each read is bound when sent, and every answer waits for its commit', () => {
+    const hook = read('hooks/useSessionHistory.ts');
+    const answers = [...hook.matchAll(/\bcurrent\((?:rowsChange|\{)[^;]*;/g)].map((m) => m[0]);
+    expect(answers.length).toBe(6);
+    for (const call of answers) expect(call, call).toMatch(/, afterRowsCommit\);$/);
+    expect(hook).not.toMatch(/const current = sessionOpenCurrentRecorder\(sessionId\)/);
+    expect(hook.match(/const current = sentFor\(\);/g)?.length).toBe(2);
+    expect(hook).toMatch(/useLayoutEffect\(\(\) => \{\s*committedRowsRef\.current = messagesRef\.current;[\s\S]{0,200}\}, \[messages\]\);/);
+    expect(hook.match(/dropRecorders\(\);/g)?.length).toBe(2);
+  });
+
+  it("an open is current when its chat's rows stop changing: the history view says so in its commits", () => {
+    const view = read('components/sessions/SessionChatHistory.tsx');
+    expect(view).toMatch(/const rowsSettled = !loading && !phase2Pending && heldRows <= 0 && !writtenUnread\.current;/);
+    expect(view).toMatch(/useLayoutEffect\(\(\) => \{ noteSessionRowsSettled\(sessionId, rowsSettled\); \}, \[sessionId, rowsSettled\]\);/);
+    expect(view).toMatch(/useLayoutEffect\(\(\) => \(\) => \{ noteSessionRowsSettled\(sessionId, null\); \}, \[sessionId\]\);/);
+    // An open starts at the person's own click or key (it may have waited for the page).
+    expect(read('utils/session-open-latency.ts')).toMatch(/const at = openStartedAt\(performance\.now\(\)\);/);
   });
 
   it('the page reports them: boot starts the reporter with the logger as its sender', () => {

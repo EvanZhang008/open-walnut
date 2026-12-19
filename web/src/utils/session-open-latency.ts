@@ -6,18 +6,73 @@ import { isHistoryUserTurn } from '@open-walnut/history-turn-window';
 import { readTurnMarker } from './turn-end-marker';
 import type { SessionHistoryMessage } from '@/types/session';
 import { isSameSend } from '../../../src/core/history-same-send';
+import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets';
+import { inputPressedAt } from './input-time';
 
 export type OpenHistorySource = 'memory' | 'idb' | 'snapshot' | 'ready' | 'preview' | 'network' | 'stream' | 'unknown';
 export type OpenHistoryStage = 'historyEffect' | 'idbStart' | 'idbReady' | 'historyReady' | 'historyUnreadable' | 'historyFailed' | 'historyAdopted' | 'contentDetected' | 'historyCurrent';
-interface OpenAttempt { at: number; source?: OpenHistorySource; entry: string; id: number; stages: Partial<Record<OpenHistoryStage, number>>; timeout?: ReturnType<typeof setTimeout>; engine?: () => string; settle?: () => void; hiddenDuringOpen?: boolean; viewportSeen?: boolean; outsideViewportAtAttach?: boolean; viewportEnteredMs?: number; longestFrameGap?: { ms: number; endedMs: number }; notVisible?: NotVisibleProbe; chatHiddenNow?: () => boolean; hiddenByPage?: boolean; emptyShown?: () => boolean }
+interface OpenAttempt { at: number; source?: OpenHistorySource; entry: string; id: number; stages: Partial<Record<OpenHistoryStage, number>>; timeout?: ReturnType<typeof setTimeout>; engine?: () => string; settle?: () => void; hiddenDuringOpen?: boolean; viewportSeen?: boolean; outsideViewportAtAttach?: boolean; viewportEnteredMs?: number; longestFrameGap?: { ms: number; endedMs: number }; notVisible?: NotVisibleProbe; chatHiddenNow?: () => boolean; hiddenByPage?: boolean; emptyShown?: () => boolean; wait?: OpenWait }
 const attempts = new Map<string, OpenAttempt>();
-/** Opens whose first content was logged, kept until their full read lands (noteSessionOpenCurrent). */
-interface SettledOpen { at: number; id: number; firstMs: number; entry: string; source: OpenHistorySource; outcome: string }
-const settled = new Map<string, SettledOpen>();
+/**
+ * One open's wait for its history to be current (the chatCurrent and chatCurrentMount budgets):
+ * from the open's start to the frame that drew its full read, later than its first content. It
+ * ends exactly once (endWait): drawn (a `current` row), left by the person (a `left` row), or
+ * neither (a `not current` row that says why). Kept per session from the open's start (the
+ * attempt) past its first content, so an open left after its first rows is still counted.
+ */
+interface OpenWait {
+  sessionId: string; attempt: OpenAttempt; done: boolean;
+  /** The panel already stood when the open began: its history may be current with no new read. */
+  mountedAtOpen: boolean;
+  firstMs?: number; firstOutcome?: string;
+  /** A full read was sent for this open (sessionOpenCurrentRecorder), or it takes the next one to land. */
+  bound: boolean; takesNextLanding: boolean;
+  /** No read was needed: a panel already standing, with none on its way, at its first content. */
+  noRead?: boolean;
+  /** When its first full read was handed to the page's request queue (performance.now()). */
+  sentAt?: number;
+  landedMs?: number; drawnMs?: number; change?: OpenCurrentChange;
+  /** The frame its chat's rows stopped changing (noteSessionRowsSettled), when they were still changing at its draw. */
+  settledMs?: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
+const waits = new Map<string, OpenWait>();
+/**
+ * Whether a chat's rows have stopped changing, as its history view last said (SessionChatHistory:
+ * its full read in, its render window owing no rows, no written-reply read outstanding). Absent: no
+ * view says (nothing draws the chat's rows but its first content), so nothing more is waited for.
+ */
+const rowsSettled = new Map<string, boolean>();
+/** Full reads sent and not answered or dropped yet, per session. */
+const readsInFlight = new Map<string, number>();
+/** Live observeSessionOpen calls per session: none left means nothing shows the chat any more. */
+const observers = new Map<string, number>();
 const CURRENT_WAIT_MS = 120_000;
 const sources = new Map<string, OpenHistorySource>();
 const OPEN_EVENT = 'walnut:session-open-measure';
 const MAX_OPEN_WAIT_MS = 30_000;
+/** 3 (2026-12-19): an open starts at the click or key's own time (it may have waited for the
+ *  page), not when its handler ran; the `current` row is bound to the open its read was sent for,
+ *  and is written when the chat's rows stop changing, with drawnMs, settledMs and where the read's
+ *  time went (sentMs, fetchStartMs, responseEndMs); `left` and `not current` rows are new; every
+ *  open ends in exactly one of them. */
+const MEASUREMENT_VERSION = 3;
+/** The event being handled started the open only if it is this recent (an engine's stamp on another clock is no start). */
+const MAX_EVENT_AGE_MS = 10_000;
+/** What a person does to open a chat: the handler runs inside one of these. */
+const OPENING_EVENTS: ReadonlySet<string> = new Set(['click', 'auxclick', 'keydown', 'keyup', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchend']);
+
+/**
+ * When the open began: the time of the person's click or key being handled (the same start as the
+ * click budgets, input-time.ts), which may be well before its handler runs on a busy page
+ * (2026-12-19, a fixture in Chromium: 36 to 198 ms); else now (a restore, a deep link, a timer).
+ */
+function openStartedAt(now: number): number {
+  const e = (globalThis as { event?: Event }).event;
+  if (!e || e.isTrusted !== true || !OPENING_EVENTS.has(e.type)) return now;
+  const at = inputPressedAt(e, now);
+  return now - at <= MAX_EVENT_AGE_MS ? at : now;
+}
 let sequence = 0;
 
 /** An open a person asked for: not the page mounting its columns or restoring one, nor a chat already shown. */
@@ -46,7 +101,7 @@ function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'conten
     sessionId, ms: Math.round(performance.now() - attempt.at),
     cache: source === 'unknown' ? 'unknown' : ['memory', 'idb', 'snapshot'].includes(source) ? 'cached' : 'cold',
     source, entry: attempt.entry, outcome: measuredOutcome, engine: attempt.engine?.() ?? 'unknown',
-    stages: { ...attempt.stages }, measurementVersion: 2,
+    stages: { ...attempt.stages }, measurementVersion: MEASUREMENT_VERSION,
     outsideViewportAtAttach: attempt.outsideViewportAtAttach === true,
     viewportSeen: attempt.viewportSeen === true, viewportEnteredMs: attempt.viewportEnteredMs,
     client: detectInputClient(), userAgent: navigator.userAgent,
@@ -64,12 +119,166 @@ function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'conten
   }
   clearTimeout(attempt.timeout);
   attempts.delete(sessionId);
-  // Its full read already landed (the historyCurrent stage): no later read is this open's.
-  if (attempt.stages.historyCurrent === undefined) {
-    settled.set(sessionId, { at: attempt.at, id: attempt.id, firstMs: Math.round(performance.now() - attempt.at), entry: attempt.entry, source, outcome: measuredOutcome });
-    while (settled.size > 50) settled.delete(settled.keys().next().value!);
+  const wait = attempt.wait;
+  if (wait && !wait.done) {
+    wait.firstMs = Math.round(performance.now() - attempt.at);
+    wait.firstOutcome = measuredOutcome;
+    // Its full read drawn already: current now. An open of a panel already standing sends no read
+    // of its own: with none on its way it is current now, else the one on its way (sent for an
+    // earlier open of this chat) is what it waits for.
+    if (wait.drawnMs !== undefined) tryCurrent(wait);
+    else if (!wait.bound && wait.mountedAtOpen) {
+      if ((readsInFlight.get(sessionId) ?? 0) === 0) { wait.noRead = true; tryCurrent(wait); }
+      else wait.takesNextLanding = true;
+    }
   }
   attempt.settle?.();
+}
+
+/** The open is hidden or was: no budget's sample (a hidden page draws no frames). */
+function hiddenOpen(attempt: OpenAttempt): boolean {
+  return attempt.hiddenDuringOpen === true || document.visibilityState === 'hidden';
+}
+
+type WaitBudget = 'chatCurrent' | 'chatCurrentMount' | 'chatLeft';
+
+/** Ends a wait once, with its one row and its samples (an open left after waiting over the
+ *  budget is also that budget's sample, its wait so far: as pageSwitch's left-before-shown). */
+function endWait(wait: OpenWait, kind: 'current' | 'left' | 'not current', ms: number, fields: Record<string, unknown>, counted: Array<[WaitBudget, number]>, excluded?: string): void {
+  if (wait.done) return;
+  wait.done = true;
+  clearTimeout(wait.timer);
+  if (waits.get(wait.sessionId) === wait) waits.delete(wait.sessionId);
+  const { attempt } = wait;
+  const budgets = excluded ? [] : counted;
+  for (const [name, value] of budgets) clientBudgets().record(name, value);
+  log.info('session-open', `${kind} ${wait.sessionId} open ${attempt.id}`, {
+    sessionId: wait.sessionId, ms: Math.round(ms), entry: attempt.entry, source: attempt.source ?? 'unknown',
+    ...(wait.firstMs !== undefined ? { firstMs: wait.firstMs, firstOutcome: wait.firstOutcome } : {}),
+    ...(wait.landedMs !== undefined ? { landedMs: wait.landedMs } : {}),
+    ...(wait.drawnMs !== undefined ? { drawnMs: wait.drawnMs } : {}),
+    ...fields, counted: budgets.map(([name]) => name), ...(excluded ? { excluded } : {}),
+    client: detectInputClient(), measurementVersion: MEASUREMENT_VERSION,
+  });
+}
+
+/**
+ * Current once its full read is drawn (or none was needed), its first content is in (or it has
+ * nothing to show), and its chat's rows have stopped changing: then it ends. A chat whose rows still
+ * change ends at the frame after the commit that says they stopped (noteSessionRowsSettled).
+ */
+function tryCurrent(wait: OpenWait): void {
+  if (wait.done) return;
+  const read = wait.drawnMs !== undefined || wait.noRead === true;
+  const first = wait.firstMs !== undefined || nothingToShow(wait.attempt) || (wait.change !== undefined && wait.change.outcome !== 'current');
+  if (!read || !first || rowsSettled.get(wait.sessionId) === false) return;
+  endCurrent(wait);
+}
+
+/** Its history is current: the full read drawn after the first content and the rows still, or none needed. */
+function endCurrent(wait: OpenWait): void {
+  const { attempt } = wait;
+  // Home went behind another page before it was current: he left it there.
+  if (attempt.hiddenByPage === true || attempt.chatHiddenNow?.() === true) { endLeft(wait, 'away'); return; }
+  const ms = Math.max(wait.firstMs ?? 0, wait.drawnMs ?? 0, wait.settledMs ?? 0);
+  const excluded = hiddenOpen(attempt) ? 'hidden'
+    : attempt.entry.endsWith(':visible') ? 'already-shown'
+      : attempt.viewportSeen !== true ? 'not-visible' : undefined;
+  endWait(wait, 'current', wait.landedMs ?? ms, { currentMs: Math.round(ms), ...(wait.settledMs !== undefined ? { settledMs: wait.settledMs } : {}), ...readTimes(wait), ...(wait.change ?? {}), ...(wait.noRead ? { noRead: true } : {}) },
+    [[isPersonsOpen(attempt.entry) ? 'chatCurrent' : 'chatCurrentMount', ms]], excluded);
+}
+
+/**
+ * A chat's history view says whether its rows have stopped changing (true), still change (false),
+ * or it is gone (null). An open waiting only on that is current at the frame after it, drawn.
+ */
+export function noteSessionRowsSettled(sessionId: string, settled: boolean | null): void {
+  if (settled === null) { rowsSettled.delete(sessionId); return; }
+  rowsSettled.set(sessionId, settled);
+  const wait = waits.get(sessionId);
+  if (!settled || !wait || wait.done) return;
+  clientBudgets().afterPaint((at) => {
+    if (wait.done || rowsSettled.get(sessionId) === false) return;
+    wait.settledMs = Math.round(at - wait.attempt.at);
+    tryCurrent(wait);
+  });
+}
+
+/** The page's full reads of a chat, as the browser timed them (Resource Timing): kept a few per chat. */
+const fetches = new Map<string, Array<{ start: number; request: number; end: number }>>();
+let watchingFetches = false;
+/** A history read that is an open's full read: no first screen, delta, raw read or older page. */
+const FULL_READ = /\/api\/sessions\/([^/?#]+)\/history\?([^#]*)$/;
+function watchFullReads(): void {
+  if (watchingFetches || typeof PerformanceObserver === 'undefined') return;
+  watchingFetches = true;
+  try {
+    // An observer, not the timeline: the timeline's buffer fills on a long-open page and keeps no more.
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        const m = FULL_READ.exec(e.name);
+        if (!m || !/(^|&)loadingOk=1(&|$)/.test(m[2]!) || /(^|&)(source|since|raw|before)=/.test(m[2]!)) continue;
+        const r = e as PerformanceResourceTiming;
+        let sid = m[1]!;
+        try { sid = decodeURIComponent(sid); } catch { /* as it is */ }
+        const kept = fetches.get(sid) ?? [];
+        kept.push({ start: r.startTime, request: r.requestStart, end: r.responseEnd });
+        fetches.set(sid, kept.slice(-6));
+        while (fetches.size > 50) fetches.delete(fetches.keys().next().value!);
+      }
+    }).observe({ type: 'resource', buffered: false });
+  } catch { /* no resource timing: the row says nothing of it */ }
+}
+
+/**
+ * Where the open's read spent its time, on the page's clock: when it went to the page's request
+ * queue (sentMs), when the browser started the first fetch that answered for it (fetchStartMs:
+ * the queue's wait ends there), when that fetch's request went out (requestStartMs: the browser's
+ * own wait for a connection ends there; images and other loads share them), when the last one's
+ * answer was in (responseEndMs), and how many fetches that took (a still-loading answer is asked
+ * again). Absent where the browser keeps no timing.
+ */
+function readTimes(wait: OpenWait): Record<string, number> {
+  const at = wait.attempt.at;
+  if (wait.sentAt === undefined) return {};
+  const out: Record<string, number> = { sentMs: Math.round(wait.sentAt - at) };
+  const landed = wait.landedMs === undefined ? undefined : at + wait.landedMs;
+  const mine = (fetches.get(wait.sessionId) ?? []).filter((f) => f.end >= wait.sentAt! && (landed === undefined || f.end <= landed + 1));
+  if (mine.length === 0) return out;
+  const first = mine.reduce((a, b) => (b.start < a.start ? b : a));
+  out.fetchStartMs = Math.round(first.start - at);
+  if (first.request > 0) out.requestStartMs = Math.round(first.request - at);
+  out.responseEndMs = Math.round(Math.max(...mine.map((f) => f.end)) - at);
+  out.fetches = mine.length;
+  return out;
+}
+
+/** He left before its history was current: nothing shows the chat any more, or Home went away. */
+function endLeft(wait: OpenWait, phase: 'before-content' | 'before-current' | 'away'): void {
+  const { attempt } = wait;
+  const waited = performance.now() - attempt.at;
+  const person = isPersonsOpen(attempt.entry);
+  const counted: Array<[WaitBudget, number]> = person ? [['chatLeft', waited]] : [];
+  if (waited > CLIENT_BUDGETS.chatCurrent) counted.push([person ? 'chatCurrent' : 'chatCurrentMount', waited]);
+  // A chat never in the window (a column mounted behind another page, or off the strip) was no wait of his.
+  // A page's own mount left within the budget is no one's wait: the row alone, saying so.
+  const excluded = hiddenOpen(attempt) ? 'hidden' : attempt.entry.endsWith(':visible') ? 'already-shown'
+    : attempt.viewportSeen !== true ? 'not-visible' : counted.length === 0 ? 'mount-left-in-budget' : undefined;
+  endWait(wait, 'left', waited, { waitedMs: Math.round(waited), phase, stages: { ...attempt.stages } }, counted, excluded);
+}
+
+/** A full read for the wait landed (`change`); it is current once that is drawn and the first content is in. */
+function landWait(wait: OpenWait, change: OpenCurrentChange, afterCommit?: (then: () => void) => void): void {
+  if (wait.done || wait.landedMs !== undefined) return;
+  wait.landedMs = Math.round(performance.now() - wait.attempt.at);
+  wait.change = change;
+  const drawn = () => clientBudgets().afterPaint((at) => {
+    if (wait.done) return;
+    wait.drawnMs = Math.round(at - wait.attempt.at);
+    // No first content yet: the open's first-content end decides (with nothing to show, now).
+    tryCurrent(wait);
+  });
+  if (afterCommit) afterCommit(drawn); else drawn();
 }
 
 /** What the open's full read changed on screen: rows shown before and after, and how many of
@@ -81,35 +290,51 @@ export interface OpenCurrentChange {
   lost?: Array<{ at: number; role?: string; msgId?: string; timestamp?: string }>;
 }
 
+/** A full read's answer for the open it was sent for; `drop()` when it will never be called. */
+export interface OpenCurrentRecorder {
+  /** `afterCommit` runs its callback in the commit that put the answer's rows on screen (now when
+   *  nothing changed): the open is current at the frame after it, drawn. */
+  (change: OpenCurrentChange, afterCommit?: (then: () => void) => void): void;
+  drop(): void;
+}
+
 /**
- * The open's history is current (its full read answered): one more row, `current <sid> open <n>`,
- * with click-to-current time beside the first-content time (2026-11-17, the user: after a click
- * "it spends many seconds to refresh"). Bound like sessionOpenStageRecorder: made when the read
- * starts, it speaks only for the open in progress then, never a reopen or another surface's open.
- * A full read that lands before first content is that open's historyCurrent stage instead.
+ * The open's history is current (its full read answered and drawn): one more row, `current <sid>
+ * open <n>`, with click-to-current time beside the first-content time (2026-11-17, the user: after
+ * a click "it spends many seconds to refresh"), and the chatCurrent (or chatCurrentMount) sample.
+ * Made when the read is SENT (a read held until Home shows is sent later than its effect began,
+ * for the open of that moment), it speaks for the open waiting then, before or after its first
+ * content, never a reopen or another surface's open; except that an open begun on a panel already
+ * standing, with no read of its own, takes the next read of its chat to land (sent for an earlier
+ * open, it is the one that open waits for). A full read that lands before first content is also
+ * that open's historyCurrent stage.
  */
-export function sessionOpenCurrentRecorder(sessionId: string): (change: OpenCurrentChange) => void {
+export function sessionOpenCurrentRecorder(sessionId: string): OpenCurrentRecorder {
   const attempt = attempts.get(sessionId);
+  const pending = waits.get(sessionId);
+  const wait = pending && !pending.done ? pending : undefined;
+  if (wait) { wait.bound = true; wait.sentAt ??= performance.now(); }
+  readsInFlight.set(sessionId, (readsInFlight.get(sessionId) ?? 0) + 1);
   let done = false;
-  return (change) => {
-    if (!attempt || done) return;
+  const settle = () => {
+    if (done) return false;
     done = true;
-    if (attempts.get(sessionId) === attempt) {
+    const left = (readsInFlight.get(sessionId) ?? 1) - 1;
+    if (left > 0) readsInFlight.set(sessionId, left); else readsInFlight.delete(sessionId);
+    return true;
+  };
+  const record = (change: OpenCurrentChange, afterCommit?: (then: () => void) => void) => {
+    if (!settle()) return;
+    if (attempt && attempts.get(sessionId) === attempt) {
       if (change.outcome === 'current' && attempt.stages.historyCurrent === undefined) attempt.stages.historyCurrent = Math.round(performance.now() - attempt.at);
       // The open's full read failed before anything showed: a timeout then had nothing to show.
       if (change.outcome === 'error' && attempt.stages.historyFailed === undefined) attempt.stages.historyFailed = Math.round(performance.now() - attempt.at);
-      return;
     }
-    const open = settled.get(sessionId);
-    if (!open || open.id !== attempt.id) return;
-    settled.delete(sessionId);
-    const ms = Math.round(performance.now() - open.at);
-    if (ms > CURRENT_WAIT_MS) return;
-    log.info('session-open', `current ${sessionId} open ${open.id}`, {
-      sessionId, ms, firstMs: open.firstMs, entry: open.entry, source: open.source, firstOutcome: open.outcome,
-      ...change, client: detectInputClient(), measurementVersion: 2,
-    });
+    const now = waits.get(sessionId);
+    const target = wait && now === wait ? wait : now && !now.done && now.takesNextLanding ? now : undefined;
+    if (target) landWait(target, change, afterCommit);
   };
+  return Object.assign(record, { drop: () => { settle(); } });
 }
 
 type ShownRow = { msgId?: string; role?: string; timestamp?: string; text?: string };
@@ -160,13 +385,30 @@ function watchFrames(sessionId: string, attempt: OpenAttempt): void {
   requestAnimationFrame(tick);
 }
 
-function startAttempt(sessionId: string, entry: string, source?: OpenHistorySource): OpenAttempt {
+/** A wait that never became current in CURRENT_WAIT_MS: its sample is that much, unless no one could see it. */
+function endUnreached(wait: OpenWait): void {
+  const { attempt } = wait;
+  const excluded = hiddenOpen(attempt) ? 'hidden' : attempt.hiddenByPage === true ? 'away'
+    : attempt.entry.endsWith(':visible') ? 'already-shown' : attempt.viewportSeen !== true ? 'not-visible'
+      : !wait.bound && !wait.takesNextLanding ? 'no-read' : undefined;
+  endWait(wait, 'not current', CURRENT_WAIT_MS, { outcome: 'timeout' },
+    [[isPersonsOpen(attempt.entry) ? 'chatCurrent' : 'chatCurrentMount', CURRENT_WAIT_MS]], excluded);
+}
+
+function startAttempt(sessionId: string, entry: string, source?: OpenHistorySource, mountedAtOpen = false, at = performance.now()): OpenAttempt {
   clearTimeout(attempts.get(sessionId)?.timeout);
-  settled.delete(sessionId);
+  // The chat opened again before the last open's history was current: that wait is this one's now.
+  const before = waits.get(sessionId);
+  if (before && !before.done) endWait(before, 'not current', performance.now() - before.attempt.at, {}, [], 'reopened');
   sources.delete(sessionId);
-  const attempt: OpenAttempt = { at: performance.now(), entry, id: ++sequence, source, stages: {},
+  watchFullReads();
+  const attempt: OpenAttempt = { at, entry, id: ++sequence, source, stages: {},
     hiddenDuringOpen: document.visibilityState === 'hidden' };
   attempts.set(sessionId, attempt);
+  const wait: OpenWait = { sessionId, attempt, done: false, mountedAtOpen, bound: false, takesNextLanding: false };
+  attempt.wait = wait;
+  waits.set(sessionId, wait);
+  wait.timer = setTimeout(() => endUnreached(wait), CURRENT_WAIT_MS);
   watchFrames(sessionId, attempt);
   // The clock starts at the click even if no panel or metadata ever arrives.
   attempt.timeout = setTimeout(() => finishAttempt(sessionId, attempt, 'timeout'), MAX_OPEN_WAIT_MS);
@@ -175,10 +417,11 @@ function startAttempt(sessionId: string, entry: string, source?: OpenHistorySour
 
 /** Called before the UI changes, so the measurement includes mounting and request admission. */
 export function beginSessionOpen(sessionId: string, entry: string): void {
+  const at = openStartedAt(performance.now());
   const mounted = document.querySelector?.<HTMLElement>(`.session-panel[data-session-id="${CSS.escape(sessionId)}"]`);
   const alreadyVisible = !!mounted && hasVisibleSessionContent(mounted);
   startAttempt(sessionId, alreadyVisible ? `${entry}:visible` : entry,
-    alreadyVisible ? 'memory' : undefined);
+    alreadyVisible ? 'memory' : undefined, !!mounted, at);
   window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: { sessionId } }));
 }
 
@@ -292,6 +535,7 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
   let stopped = false;
   let reported = 0;
   if (mountAttempt && !attempts.has(sessionId)) startAttempt(sessionId, 'mount');
+  observers.set(sessionId, (observers.get(sessionId) ?? 0) + 1);
   const noteViewport = (attempt: OpenAttempt) => {
     const visible = panelInViewport(panel);
     if (attempt.outsideViewportAtAttach === undefined) attempt.outsideViewportAtAttach = !visible;
@@ -363,6 +607,9 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
   const onVisibility = () => {
     const attempt = attempts.get(sessionId);
     if (attempt && document.visibilityState === 'hidden') attempt.hiddenDuringOpen = true;
+    // An open still waiting for its history, past its first content too, was hidden.
+    const wait = waits.get(sessionId);
+    if (wait && document.visibilityState === 'hidden') wait.attempt.hiddenDuringOpen = true;
     check();
   };
   document.addEventListener('visibilitychange', onVisibility);
@@ -384,6 +631,15 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
         sources.delete(sessionId);
       });
     }
+    const left = (observers.get(sessionId) ?? 1) - 1;
+    if (left > 0) observers.set(sessionId, left); else observers.delete(sessionId);
+    // Nothing shows the chat once this tick ends (no panel took it back): an open still waiting
+    // for its history was left, before or after its first content.
+    queueMicrotask(() => {
+      if (observers.has(sessionId)) return;
+      const wait = waits.get(sessionId);
+      if (wait && !wait.done) endLeft(wait, wait.firstMs === undefined ? 'before-content' : 'before-current');
+    });
     window.removeEventListener(OPEN_EVENT, onOpen);
     document.removeEventListener('visibilitychange', onVisibility);
   };

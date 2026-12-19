@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useShownSignal, whileShown, type ShownSource } from '@/contexts/RouteShownContext';
 import { fetchSessionHistory, fetchSessionHistoryBefore, HISTORY_LOADING_JOIN_BUDGET_MS, HISTORY_LOADING_JOIN_GAP_MS, HISTORY_TAIL_LIMIT } from '@/api/sessions';
 import { perf } from '@/utils/perf-logger';
-import { hasReadableOpenRows, rowsChange, noteSessionOpenSource, sessionOpenCurrentRecorder, sessionOpenStageRecorder } from '@/utils/session-open-latency';
+import { hasReadableOpenRows, rowsChange, noteSessionOpenSource, sessionOpenCurrentRecorder, sessionOpenStageRecorder, type OpenCurrentRecorder } from '@/utils/session-open-latency';
 import { takeSessionOpenHistory } from '@/api/session-open-prime';
 import { log } from '@/utils/log';
 import { keepEqual } from '@/utils/keep-equal';
@@ -203,6 +203,22 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // came back the same. Rows equal to the ones held keep their objects, and an answer equal to what
   // is held keeps the array itself, so nothing draws (keep-equal.ts).
   const [messages, messagesRef, setMessages] = useHeldState<SessionHistoryMessage[]>([], keepEqual);
+  // The commit that put an open's full read on screen (session-open-latency.ts chatCurrent: the
+  // open is current at the frame after it, drawn). A read that left the rows as they were (keepEqual
+  // kept the array) commits nothing: drawn as it is. The rows a commit drew are the held ones then
+  // (nothing sets them between a render and its commit).
+  const committedRowsRef = useRef(messagesRef.current);
+  const commitWaitRef = useRef<Array<() => void>>([]);
+  useLayoutEffect(() => {
+    committedRowsRef.current = messagesRef.current;
+    const waiting = commitWaitRef.current;
+    commitWaitRef.current = [];
+    for (const then of waiting) then();
+  }, [messages]);
+  const afterRowsCommit = useRef((then: () => void) => {
+    if (messagesRef.current === committedRowsRef.current) then();
+    else commitWaitRef.current.push(then);
+  }).current;
   const [loading, setLoading] = useState(false);
   const [phase2Pending, phase2PendingRef, setPhase2Pending] = useHeldState(false);
   const [olderLoading, setOlderLoading] = useState(false);
@@ -571,8 +587,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     }
 
     const stage = sessionOpenStageRecorder(sessionId);
-    // Bound to this open as the stages are: a later reopen or another surface is not this read.
-    const current = sessionOpenCurrentRecorder(sessionId);
+    // Each full read speaks for the open waiting when it is SENT (a read held until Home shows goes
+    // later, for the open of that moment): never a later reopen or another surface's open.
+    const recorders: OpenCurrentRecorder[] = [];
+    const sentFor = () => { const r = sessionOpenCurrentRecorder(sessionId); recorders.push(r); return r; };
+    const dropRecorders = () => { for (const r of recorders) r.drop(); };
     stage('historyEffect');
     const noteReady = (rows: SessionHistoryMessage[], source?: Parameters<typeof noteSessionOpenSource>[1]) => {
       const readable = hasReadableOpenRows(rows);
@@ -617,6 +636,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     };
     const verifyCached = (cached: NonNullable<ReturnType<typeof getHistoryCache>>) => {
       setPhase2Pending(true);
+      const current = sentFor();
 
       const endP2 = perf.start(`session:full:${sid}`);
       // The cache stays on screen while the host is still sending (fetchJoiningLoad).
@@ -635,7 +655,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           if (result.stale) {
             setStale(result.staleReason ?? 'live read failed');
             const held = messagesRef.current.length;
-            current({ rowsBefore: held, rowsAfter: held, keptRows: held, outcome: 'stale' });
+            current({ rowsBefore: held, rowsAfter: held, keptRows: held, outcome: 'stale' }, afterRowsCommit);
             return;
           }
           setStale(null);
@@ -657,7 +677,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
           const before = messagesRef.current;
           setMessages(folded.messages);
-          current(rowsChange(before, folded.messages, 'current'));
+          current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
           setForkBoundaryIndex(foldedBoundary(result, folded));
           if (readable) stage('historyAdopted');
           // NOTE: turn-boundary block cleanup is driven by the version-bump delta
@@ -669,7 +689,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           if (!cancelled) {
             endP2('error'); failFullRead(e);
             const held = messagesRef.current.length;
-            current({ rowsBefore: held, rowsAfter: held, keptRows: held, outcome: 'error' });
+            current({ rowsBefore: held, rowsAfter: held, keptRows: held, outcome: 'error' }, afterRowsCommit);
           }
         })
         .finally(() => {
@@ -775,6 +795,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           // A copy the server holds while its host is asked (a loading answer, a degraded payload)
           // replaces the screen only when it is not older than it (history-merge.ts copyBeatsScreen).
           const beatsScreen = (rows: readonly SessionHistoryMessage[]) => copyBeatsScreen(rows, shown(), p1Rows, messagesRef.current);
+          const current = sentFor();
           // copyOk: this open shows a loading answer's rows (below) when they beat Phase 1's, so a copy the
           // server holds comes at once; a Phase 1 that filled the window gains nothing from one.
           fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
@@ -807,7 +828,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                   }
                   fallBackToLateCache(shown());
                   setStale(result.staleReason ?? 'live read failed');
-                  current({ rowsBefore: shown(), rowsAfter: shown(), keptRows: shown(), outcome: 'stale' });
+                  current({ rowsBefore: shown(), rowsAfter: shown(), keptRows: shown(), outcome: 'stale' }, afterRowsCommit);
                   return;
                 }
                 setStale(null);
@@ -817,7 +838,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 const folded = foldFullPayload(heldFor(result), result);
                 const readable = noteReady(folded.messages, 'network');
                 setMessages(folded.messages);
-                current(rowsChange(before, folded.messages, 'current'));
+                current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
                 if (readable) stage('historyAdopted');
                 setForkBoundaryIndex(foldedBoundary(result, folded));
                 adoptInitialUserText(result.initialUserText);
@@ -838,7 +859,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             .catch((e: Error) => {
               if (!dropped()) {
                 endP2('error'); fallBackToLateCache(shown()); failFullRead(e);
-                current({ rowsBefore: shown(), rowsAfter: shown(), keptRows: shown(), outcome: 'error' });
+                current({ rowsBefore: shown(), rowsAfter: shown(), keptRows: shown(), outcome: 'error' }, afterRowsCommit);
               }
             })
             .finally(() => {
@@ -853,7 +874,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       // Memory hit → 0ms instant display, then background Phase 2 verification.
       if (hasReadableOpenRows(cached.messages)) noteSessionOpenSource(sessionId, 'memory');
       adoptCachedAndVerify(cached);
-      return () => { cancelled = true; if (heldReadRef.current === held) heldReadRef.current = null; controller.abort(); };
+      return () => { cancelled = true; dropRecorders(); if (heldReadRef.current === held) heldReadRef.current = null; controller.abort(); };
     }
 
     // Memory miss → the reload-surviving tier (IndexedDB), raced against the
@@ -948,7 +969,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       })
       .catch(() => { if (choose('network')) startNetworkLoad(firstScreenRead ?? undefined); });
 
-    return () => { cancelled = true; if (heldReadRef.current === held) heldReadRef.current = null; clearTimeout(graceTimer); clearTimeout(deadline); controller.abort(); };
+    return () => { cancelled = true; dropRecorders(); if (heldReadRef.current === held) heldReadRef.current = null; clearTimeout(graceTimer); clearTimeout(deadline); controller.abort(); };
     // `enabled` is read through shownSignal: its flip runs the held read (below), never the open again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, version, heldDeltaRun]);

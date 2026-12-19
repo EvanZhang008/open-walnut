@@ -118,6 +118,7 @@ import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@op
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds, rowsOpened } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
+import { noteSessionRowsSettled } from '@/utils/session-open-latency';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChatCardHoldContext, ChatCardTimesContext } from './chat-card-reply';
 import { cardTimesKept } from './chat-card-reply-model';
@@ -3931,6 +3932,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rowThreadKeyRef: see above; windowAnchors stands for it
     // eslint-disable-next-line react-hooks/exhaustive-deps -- trimCheck and windowNudge ask for one more pass
   }, [messages, truncationOffset, olderPageSeq, forkBoundaryIndex, gapAt, resolvedSkips, windowBoundOn, mainLineWindow, windowAnchors, questionIds, partIdentity, windowGrowth, sessionId, trimCheck, windowNudge]);
+  // The chat-current clock (session-open-latency.ts): an open's history is current once its rows
+  // stop changing, not at its full read: the read in, the window owing no rows (it grows a step a
+  // frame after a read), and no written-reply read outstanding (each step reads its rows again).
+  const rowsSettled = !loading && !phase2Pending && heldRows <= 0 && !writtenUnread.current;
+  useLayoutEffect(() => { noteSessionRowsSettled(sessionId, rowsSettled); }, [sessionId, rowsSettled]);
+  useLayoutEffect(() => () => { noteSessionRowsSettled(sessionId, null); }, [sessionId]);
   // The raw read reads the rows the window draws (written-replies.tsx `drawnFrom`): its first row, told after the pass.
   const writtenFromId = useMemo(() => windowFromId(messages, hiddenCount), [messages, hiddenCount]);
   // Only while something reads (the hook answers null with both experiments off): no state, no extra pass.

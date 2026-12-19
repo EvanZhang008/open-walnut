@@ -1,13 +1,27 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 vi.mock('../../web/src/utils/log', () => ({ log: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 import { log } from '../../web/src/utils/log';
 const budgetRecord = vi.hoisted(() => vi.fn());
-vi.mock('../../web/src/utils/client-budgets', () => ({ clientBudgets: () => ({ record: budgetRecord }) }));
-import { beginSessionOpen, noteSessionOpenSource, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, sessionOpenCurrentRecorder, rowsChange } from '../../web/src/utils/session-open-latency';
+/** clientBudgets().afterPaint: at once by default; a test that times the drawn frame queues it. */
+const paints = vi.hoisted(() => ({ queue: null as Array<() => void> | null }));
+/** The page's resource timing for the whole file: the module watches it from its first open on. */
+const timing = vi.hoisted(() => {
+  const held = { deliver: (_entries: Array<{ name: string; startTime: number; requestStart?: number; responseEnd: number }>) => {}, original: globalThis.PerformanceObserver };
+  (globalThis as { PerformanceObserver?: unknown }).PerformanceObserver = class {
+    constructor(cb: (list: { getEntries: () => unknown[] }) => void) { held.deliver = (entries) => cb({ getEntries: () => entries }); }
+    observe() {}
+  };
+  return held;
+});
+afterAll(() => { (globalThis as { PerformanceObserver?: unknown }).PerformanceObserver = timing.original; });
+vi.mock('../../web/src/utils/client-budgets', () => ({ clientBudgets: () => ({ record: budgetRecord,
+  afterPaint: (then: (at: number) => void) => { const run = () => then(performance.now()); if (paints.queue) paints.queue.push(run); else run(); } }) }));
+import { beginSessionOpen, noteSessionOpenSource, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, sessionOpenCurrentRecorder, rowsChange, noteSessionRowsSettled } from '../../web/src/utils/session-open-latency';
 
 const stops: Array<() => void> = [];
-afterEach(() => { stops.splice(0).forEach(stop => stop()); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.useRealTimers(); });
+// A panel's cleanup ends its open in a microtask (a left row): it runs before the globals go.
+afterEach(async () => { stops.splice(0).forEach(stop => stop()); await Promise.resolve(); paints.queue = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.useRealTimers(); });
 
 function harness() {
   vi.useFakeTimers();
@@ -176,7 +190,7 @@ describe('chat open measurement', () => {
     h.show(); h.paint(30_000);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(log.info).toHaveBeenCalledWith('session-open', expect.any(String), expect.objectContaining({
-      outcome: 'not-visible', outsideViewportAtAttach: true, viewportSeen: false, measurementVersion: 2,
+      outcome: 'not-visible', outsideViewportAtAttach: true, viewportSeen: false, measurementVersion: 3,
     }));
     expect(h.intersectionDisconnect).toHaveBeenCalled();
   });
@@ -299,7 +313,9 @@ describe('chat open measurement', () => {
     observeSessionOpen(h.panel, 'metric-closed', () => 'claude')();
     await Promise.resolve();
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(log.info).not.toHaveBeenCalled();
+    // No first-content row: the open was left, and says so once (chatCurrent's `left` row).
+    expect(vi.mocked(log.info).mock.calls.map(c => c[1])).toEqual([expect.stringMatching(/^left metric-closed open \d+$/)]);
+    expect(vi.mocked(log.info).mock.calls[0][2]).toMatchObject({ phase: 'before-content', entry: 'org-node' });
   });
 
   it('reopening an already mounted panel records a new attempt without repeated live-mutation logs', () => {
@@ -310,8 +326,12 @@ describe('chat open measurement', () => {
     beginSessionOpen('metric-reopen', 'home-column');
     noteSessionOpenSource('metric-reopen', 'memory');
     h.paint(200); h.paint(216);
-    expect(log.info).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(log.info).mock.calls[1][2]).toMatchObject({ ms: 100, source: 'memory', cache: 'cached' });
+    // Two first-content rows, one an open; the first open's wait for its history ends as reopened.
+    const firsts = vi.mocked(log.info).mock.calls.filter(c => String(c[1]).startsWith('first content '));
+    expect(firsts).toHaveLength(2);
+    expect(firsts[1][2]).toMatchObject({ ms: 100, source: 'memory', cache: 'cached' });
+    expect(vi.mocked(log.info).mock.calls.filter(c => !String(c[1]).startsWith('first content ')).map(c => [String(c[1]).split(' ').slice(0, 2).join(' '), (c[2] as { excluded?: string }).excluded]))
+      .toEqual([['not current', 'reopened']]);
   });
 });
 
@@ -497,5 +517,367 @@ describe('the chat-open speed budget', () => {
     h.paint(30_000);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(opened()).toEqual([30_000]);
+  });
+});
+
+// The chat-current budgets (2026-12-19): chatOpen ends at one message body on screen, often a
+// cached or first-screen row with the rest still to come, and an open left before it had no sample
+// and no row. chatCurrent ends where he stops waiting: the frame that drew the open's full read.
+describe('the chat-current budgets', () => {
+  const samples = (name: string) => budgetRecord.mock.calls.filter(([n]) => n === name).map(([, ms]) => Math.round(ms as number));
+  const rows = (kind: string) => vi.mocked(log.info).mock.calls
+    .filter(c => c[0] === 'session-open' && String(c[1]).startsWith(`${kind} `)).map(c => c[2] as Record<string, unknown>);
+  const change = { rowsBefore: 40, rowsAfter: 400, keptRows: 40, outcome: 'current' as const };
+
+  it('a click is current at the frame after the commit that put its full read on screen', () => {
+    const h = harness();
+    paints.queue = [];
+    beginSessionOpen('cur-click', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-click', () => 'claude'));
+    const read = sessionOpenCurrentRecorder('cur-click');
+    h.show(); h.paint(100); h.paint(116);
+    expect(samples('chatOpen')).toEqual([116]);
+    h.paint(900);
+    let commit: (() => void) | undefined;
+    read(change, (then) => { commit = then; });
+    expect(samples('chatCurrent'), 'not before its commit').toEqual([]);
+    h.paint(950); commit!();
+    expect(samples('chatCurrent'), 'not before that frame is drawn').toEqual([]);
+    h.paint(980); paints.queue.splice(0).forEach(run => run());
+    expect(samples('chatCurrent')).toEqual([980]);
+    expect(rows('current')).toEqual([expect.objectContaining({ ms: 900, drawnMs: 980, currentMs: 980, firstMs: 116, entry: 'home-column',
+      counted: ['chatCurrent'], measurementVersion: 3, rowsAfter: 400 })]);
+    expect(samples('chatCurrentMount')).toEqual([]);
+  });
+
+  it('a full read drawn before the first content: current at the first content', () => {
+    const h = harness();
+    beginSessionOpen('cur-early', 'org-node');
+    sessionOpenCurrentRecorder('cur-early')(change);
+    stops.push(observeSessionOpen(h.panel, 'cur-early', () => 'claude'));
+    h.show(); h.paint(300); h.paint(316);
+    expect(samples('chatCurrent')).toEqual([316]);
+  });
+
+  it("a page's own mount and a restore are chatCurrentMount, never chatCurrent", () => {
+    const h = harness();
+    stops.push(observeSessionOpen(h.panel, 'cur-mount', () => 'claude'));
+    const read = sessionOpenCurrentRecorder('cur-mount');
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(500); read(change);
+    beginSessionOpen('cur-restore', 'restore');
+    stops.push(observeSessionOpen(h.panel, 'cur-restore', () => 'claude'));
+    sessionOpenCurrentRecorder('cur-restore')(change);
+    h.paint(600); h.paint(616);
+    expect(samples('chatCurrentMount')).toEqual([500, 116]);
+    expect(samples('chatCurrent')).toEqual([]);
+  });
+
+  it('leaving before the first content logs a left row and a chatLeft sample; over the budget it is chatCurrent too', async () => {
+    const h = harness();
+    beginSessionOpen('cur-left-quick', 'home-column');
+    const quick = observeSessionOpen(h.panel, 'cur-left-quick', () => 'claude');
+    h.paint(300); quick(); await Promise.resolve();
+    beginSessionOpen('cur-left-slow', 'home-column');
+    const slow = observeSessionOpen(h.panel, 'cur-left-slow', () => 'claude');
+    h.paint(1_800); slow(); await Promise.resolve();
+    expect(rows('left')).toEqual([
+      expect.objectContaining({ sessionId: 'cur-left-quick', phase: 'before-content', waitedMs: 300, counted: ['chatLeft'] }),
+      expect.objectContaining({ sessionId: 'cur-left-slow', phase: 'before-content', waitedMs: 1_500, counted: ['chatLeft', 'chatCurrent'] }),
+    ]);
+    expect(samples('chatLeft')).toEqual([300, 1_500]);
+    expect(samples('chatCurrent')).toEqual([1_500]);
+    expect(rows('first content'), 'no first content row').toEqual([]);
+  });
+
+  it('leaving after the first content, before the full read, is a left row; the read landing later says nothing', async () => {
+    const h = harness();
+    beginSessionOpen('cur-left-after', 'home-column');
+    const stop = observeSessionOpen(h.panel, 'cur-left-after', () => 'claude');
+    const read = sessionOpenCurrentRecorder('cur-left-after');
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(2_500); stop(); await Promise.resolve();
+    read(change);
+    expect(rows('left')).toEqual([expect.objectContaining({ phase: 'before-current', waitedMs: 2_500, firstMs: 116, counted: ['chatLeft', 'chatCurrent'] })]);
+    expect(rows('current')).toEqual([]);
+    expect(samples('chatCurrent')).toEqual([2_500]);
+  });
+
+  it('a read sent after the first content (held until Home showed) speaks for the open of that moment', () => {
+    // Before 2026-12-19 the recorder was made when the history effect began: a read held until
+    // shown went out for an open begun meanwhile and wrote no row.
+    const h = harness();
+    beginSessionOpen('cur-held', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-held', () => 'claude'));
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(300);
+    const read = sessionOpenCurrentRecorder('cur-held');
+    h.paint(800); read(change);
+    expect(samples('chatCurrent')).toEqual([800]);
+    expect(rows('current')).toEqual([expect.objectContaining({ ms: 800, firstMs: 116, counted: ['chatCurrent'] })]);
+  });
+
+  it('an open of a panel already standing: current at its first content with no read on its way, else at that read', () => {
+    const h = harness();
+    vi.stubGlobal('CSS', { escape: (s: string) => s });
+    (h.document as unknown as { querySelector: () => unknown }).querySelector = () => h.panel;
+    stops.push(observeSessionOpen(h.panel, 'cur-standing', () => 'claude'));
+    h.paint(50);
+    beginSessionOpen('cur-standing', 'home-column');
+    h.show(); h.paint(100); h.paint(116);
+    expect(rows('current')).toEqual([expect.objectContaining({ sessionId: 'cur-standing', currentMs: 66, noRead: true, counted: ['chatCurrent'] })]);
+    expect(samples('chatCurrent')).toEqual([66]);
+  });
+
+  it("an open starts at the click's own time, not when its handler ran; with no person's event, at the call", () => {
+    // 2026-12-19, a fixture in Chromium: the handler ran 36 to 198 ms after the click event.
+    const h = harness();
+    h.paint(200);
+    vi.stubGlobal('event', { type: 'click', isTrusted: true, timeStamp: 40 });
+    beginSessionOpen('cur-event', 'home-column');
+    vi.stubGlobal('event', { type: 'message', isTrusted: true, timeStamp: 60 });
+    beginSessionOpen('cur-no-event', 'org-node');
+    vi.stubGlobal('event', undefined);
+    sessionOpenCurrentRecorder('cur-event')(change);
+    sessionOpenCurrentRecorder('cur-no-event')(change);
+    stops.push(observeSessionOpen(h.panel, 'cur-event', () => 'claude'));
+    stops.push(observeSessionOpen(h.panel, 'cur-no-event', () => 'claude'));
+    h.show(); h.paint(300); h.paint(316);
+    expect(samples('chatOpen')).toEqual([276, 116]);
+    expect(samples('chatCurrent')).toEqual([276, 116]);
+  });
+
+  it("current waits for the chat's rows to stop changing, at the frame after the commit that says so", () => {
+    // 2026-12-19, the same fixture: rows went on growing 1.1 to 3.0 s after the full read (the
+    // render window's steps, each read again for its written replies).
+    const h = harness();
+    paints.queue = [];
+    const flush = () => paints.queue!.splice(0).forEach(run => run());
+    beginSessionOpen('cur-rows', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-rows', () => 'claude'));
+    noteSessionRowsSettled('cur-rows', false);
+    const read = sessionOpenCurrentRecorder('cur-rows');
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(800); read(change); h.paint(816); flush();
+    expect(samples('chatCurrent'), 'rows still growing').toEqual([]);
+    h.paint(2_000); noteSessionRowsSettled('cur-rows', true);
+    h.paint(2_016); flush();
+    expect(samples('chatCurrent')).toEqual([2_016]);
+    expect(rows('current')).toEqual([expect.objectContaining({ ms: 800, drawnMs: 816, settledMs: 2_016, currentMs: 2_016 })]);
+    noteSessionRowsSettled('cur-rows', null);
+  });
+
+  it('rows already still at the full read: current at its draw', () => {
+    const h = harness();
+    beginSessionOpen('cur-rows-still', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-rows-still', () => 'claude'));
+    noteSessionRowsSettled('cur-rows-still', true);
+    const read = sessionOpenCurrentRecorder('cur-rows-still');
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(700); read(change);
+    expect(samples('chatCurrent')).toEqual([700]);
+    noteSessionRowsSettled('cur-rows-still', null);
+  });
+
+  it("the row says where the read's time went: handed to the queue, the browser's fetch start and its answer", () => {
+    const h = harness();
+    beginSessionOpen('cur-times', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-times', () => 'claude'));
+    h.paint(20);
+    const read = sessionOpenCurrentRecorder('cur-times');
+    h.show(); h.paint(100); h.paint(116);
+    const url = (q: string) => `http://localhost/api/sessions/cur-times/history?${q}`;
+    timing.deliver([
+      { name: url('source=streams&screen=1&tail=400&turns=10'), startTime: 5, responseEnd: 30 },
+      { name: url('tail=400&turns=10&loadingOk=1'), startTime: 420, requestStart: 470, responseEnd: 760 },
+      { name: url('tail=84&turns=0&raw=1&loadingOk=1'), startTime: 500, responseEnd: 600 },
+    ]);
+    h.paint(790); read(change);
+    expect(rows('current')).toEqual([expect.objectContaining({ sentMs: 20, fetchStartMs: 420, requestStartMs: 470, responseEndMs: 760, fetches: 1, ms: 790 })]);
+  });
+
+  it('a page hidden during the wait is no sample, and its row says why', () => {
+    const h = harness();
+    beginSessionOpen('cur-hidden', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-hidden', () => 'claude'));
+    const read = sessionOpenCurrentRecorder('cur-hidden');
+    h.show(); h.paint(100); h.paint(116);
+    h.document.visibilityState = 'hidden'; h.document.dispatchEvent(new Event('visibilitychange'));
+    h.document.visibilityState = 'visible'; h.document.dispatchEvent(new Event('visibilitychange'));
+    h.paint(4_000); read(change);
+    expect(rows('current')).toEqual([expect.objectContaining({ excluded: 'hidden', counted: [] })]);
+    expect(samples('chatCurrent')).toEqual([]);
+  });
+});
+
+// Every open ends in exactly one place (2026-12-19, the class "the budget's clock stops while he
+// still waits"): a chatCurrent or chatCurrentMount sample, a chatLeft sample, or a row that says
+// why it is in neither. The one double: a person's open left after waiting over the budget is a
+// chatLeft sample and, its wait so far, a chatCurrent one (a page's own mount: chatCurrentMount).
+describe('every chat open ends in exactly one place, whatever happens (seeded sequences)', () => {
+  const NAMES = new Set(['chatCurrent', 'chatCurrentMount', 'chatLeft']);
+  const ENDS = /^(current|left|not current) (\S+) open (\d+)$/;
+
+  function rng(seed: number) {
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+
+  function rig() {
+    vi.useFakeTimers();
+    const window = new EventTarget() as EventTarget & { setTimeout: typeof setTimeout };
+    window.setTimeout = setTimeout;
+    const document = new EventTarget() as EventTarget & { visibilityState: string; querySelector: (s: string) => unknown };
+    document.visibilityState = 'visible';
+    vi.stubGlobal('window', window);
+    vi.stubGlobal('document', document);
+    vi.stubGlobal('innerHeight', 900);
+    vi.stubGlobal('innerWidth', 1280);
+    vi.stubGlobal('navigator', { userAgent: 'Test WebKit' });
+    vi.stubGlobal('CSS', { escape: (s: string) => s });
+    vi.stubGlobal('getComputedStyle', () => ({ visibility: 'visible', display: 'block', opacity: '1' }));
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const mutations = new Set<() => void>();
+    vi.stubGlobal('MutationObserver', class {
+      constructor(private cb: () => void) {}
+      observe() { mutations.add(this.cb); }
+      disconnect() { mutations.delete(this.cb); }
+    });
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+    let away = false;
+    const box = { width: 300, height: 800, top: 100, bottom: 900, left: 0, right: 300 };
+    const row = { width: 300, height: 80, top: 100, bottom: 180, left: 0, right: 300 };
+    const panels = new Map<string, { el: HTMLElement; shown: boolean; stop: () => void }>();
+    document.querySelector = (sel: string) => [...panels].find(([sid]) => sel.includes(`"${sid}"`))?.[1].el ?? null;
+    paints.queue = [];
+    return {
+      panels,
+      get away() { return away; },
+      setAway(v: boolean) { away = v; mutations.forEach(cb => cb()); },
+      mount(sid: string) {
+        const p = { shown: false, stop: () => {} } as { el: HTMLElement; shown: boolean; stop: () => void };
+        p.el = {
+          getBoundingClientRect: () => box, querySelector: () => null,
+          closest: (sel: string) => (away && sel === '.main-page-wrapper-hidden' ? {} : null),
+          querySelectorAll: (sel: string) => p.shown && sel.includes('> .markdown-body') ? [{ textContent: 'A row', getBoundingClientRect: () => row }] : [],
+        } as unknown as HTMLElement;
+        p.stop = observeSessionOpen(p.el, sid, () => 'claude');
+        panels.set(sid, p);
+      },
+      show(sid: string) { const p = panels.get(sid); if (p) { p.shown = true; mutations.forEach(cb => cb()); } },
+      frame(ms: number) {
+        now += ms;
+        frames.splice(0).forEach(cb => cb(now));
+        paints.queue!.splice(0).forEach(run => run());
+      },
+      async jump(ms: number) { now += ms; await vi.advanceTimersByTimeAsync(ms); },
+      setHidden(hidden: boolean) { document.visibilityState = hidden ? 'hidden' : 'visible'; document.dispatchEvent(new Event('visibilitychange')); },
+    };
+  }
+
+  /** How the runs' opens ended, across every seed: the runs are no test if they never reach an end. */
+  const seen = new Set<string>();
+
+  async function run(seed: number) {
+    const r = rig();
+    const pick = rng(seed);
+    const n = (k: number) => Math.floor(pick() * k);
+    const sids = [`fz${seed}-a`, `fz${seed}-b`, `fz${seed}-c`];
+    let reads: Array<{ sid: string; read: ReturnType<typeof sessionOpenCurrentRecorder> }> = [];
+    const commits: Array<() => void> = [];
+    const close = async (sid: string) => {
+      r.panels.get(sid)?.stop(); r.panels.delete(sid);
+      // The chat's history view goes with its panel.
+      noteSessionRowsSettled(sid, null);
+      // The hook's own cleanup drops the reads it sent.
+      for (const x of reads.filter(x => x.sid === sid)) x.read.drop();
+      reads = reads.filter(x => x.sid !== sid);
+      await Promise.resolve();
+    };
+    // The first and the last open of the run bound the open numbers it made: every one between is one of its opens.
+    const marker = async (sid: string) => { beginSessionOpen(sid, 'home-column'); r.mount(sid); await close(sid); };
+    await marker(`fz${seed}-first`);
+    for (let step = 0; step < 60; step++) {
+      const sid = sids[n(sids.length)]!;
+      const mounted = r.panels.has(sid);
+      switch (n(12)) {
+        case 0: case 1: // a click: a card, a node, the ask slot, again on the same chat
+          beginSessionOpen(sid, ['home-column', 'org-node', 'ask-slot'][n(3)]!);
+          if (!mounted) r.mount(sid);
+          break;
+        case 2: // the page's own mount, or a restore
+          if (!mounted) { if (pick() < 0.5) beginSessionOpen(sid, 'restore'); r.mount(sid); }
+          break;
+        case 3: if (mounted) reads.push({ sid, read: sessionOpenCurrentRecorder(sid) }); break;
+        case 4: { // a read answers, its rows committed now or later
+          const x = reads.splice(n(reads.length + 1), 1)[0];
+          const outcome = (['current', 'current', 'stale', 'error'] as const)[n(4)]!;
+          if (x) x.read({ rowsBefore: 1, rowsAfter: 2, keptRows: 1, outcome }, pick() < 0.5 ? undefined : (then) => { commits.push(then); });
+          break;
+        }
+        case 5: commits.splice(0).forEach(then => then()); break;
+        case 6: r.show(sid); break;
+        case 7: r.frame(16 + n(900)); break;
+        case 8: if (mounted) await close(sid); break;
+        case 9: r.setAway(!r.away); break;
+        case 10: if (pick() < 0.5) r.setHidden(pick() < 0.5); else noteSessionRowsSettled(sid, mounted ? pick() < 0.6 : null); break;
+        default: await r.jump(n(4) === 0 ? 31_000 + n(100_000) : n(2_000));
+      }
+    }
+    for (const sid of [...r.panels.keys()]) await close(sid);
+    commits.splice(0).forEach(then => then());
+    r.frame(16);
+    await r.jump(130_000);
+    r.setHidden(false);
+    await marker(`fz${seed}-last`);
+
+    const ends = vi.mocked(log.info).mock.calls.filter(c => c[0] === 'session-open' && ENDS.test(String(c[1])));
+    const byOpen = new Map<number, Array<Record<string, unknown> & { kind: string }>>();
+    for (const [, message, data] of ends) {
+      const [, kind, , id] = ENDS.exec(String(message))!;
+      byOpen.set(Number(id), [...(byOpen.get(Number(id)) ?? []), { ...(data as Record<string, unknown>), kind: kind! }]);
+    }
+    const first = Math.min(...byOpen.keys());
+    const last = Math.max(...byOpen.keys());
+    expect(ends.filter(c => String(c[1]).includes(`fz${seed}-first `)), 'the first marker').toHaveLength(1);
+    expect(ends.filter(c => String(c[1]).includes(`fz${seed}-last `)), 'the last marker').toHaveLength(1);
+    const expected: string[] = [];
+    for (let id = first; id <= last; id++) {
+      const got = byOpen.get(id) ?? [];
+      expect(got.map(e => e.kind), `seed ${seed}: open ${id} ends exactly once`).toHaveLength(1);
+      const e = got[0]!;
+      const counted = e.counted as string[];
+      if (e.excluded) expect(counted, `seed ${seed}: open ${id} excluded (${e.excluded}) yet counted`).toEqual([]);
+      else expect(counted.length, `seed ${seed}: open ${id} neither counted nor excluded`).toBeGreaterThan(0);
+      if (counted.length === 2) {
+        expect(e.kind, `seed ${seed}: open ${id} counted twice`).toBe('left');
+        expect(counted).toEqual(['chatLeft', 'chatCurrent']);
+        expect(e.waitedMs as number).toBeGreaterThan(1_000);
+      }
+      if (counted.includes('chatLeft')) expect(e.kind).toBe('left');
+      expected.push(...counted);
+      seen.add(`${e.kind}${e.phase ? ` ${e.phase}` : ''}: ${(e.excluded as string | undefined) ?? counted.join('+')}`);
+    }
+    // The samples are exactly the rows' counted budgets: none without its row.
+    expect(budgetRecord.mock.calls.map(([name]) => name as string).filter(name => NAMES.has(name)).sort(), `seed ${seed}`).toEqual(expected.sort());
+    stops.splice(0);
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
+
+  it('over 300 seeds', async () => {
+    for (let seed = 1; seed <= 300; seed++) await run(seed);
+    for (const end of ['current: chatCurrent', 'current: chatCurrentMount', 'current: hidden', 'current: not-visible',
+      'left before-content: chatLeft', 'left before-content: chatLeft+chatCurrent', 'left before-current: chatLeft+chatCurrent',
+      'left before-current: chatCurrentMount', 'left away: chatLeft+chatCurrent', 'left before-content: mount-left-in-budget', 'not current: no-read',
+      'not current: reopened', 'not current: chatCurrent']) {
+      expect([...seen], `no run ended an open as "${end}": ${[...seen].sort().join(" | ")}`).toContain(end);
+    }
   });
 });

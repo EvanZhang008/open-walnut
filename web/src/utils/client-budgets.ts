@@ -11,6 +11,9 @@
  *             composer is visible and focused, then that frame drawn
  *   chatOpen  session-open-latency.ts: the click (beginSessionOpen) to the history's first
  *             painted rows, its own measure
+ *   chatCurrent, chatCurrentMount, chatLeft  session-open-latency.ts: the same start to the frame
+ *             that drew the open's full read (a click, or the page's own mount or restore), and
+ *             the wait of an open left before that
  *   send      hooks/useSessionSend.ts: Enter or the send click to the server's answer shown
  *   click, clickSettled  click-latency.ts: every click to its first frame drawn, and to the end of
  *             the work it started (no long frame for a short quiet window)

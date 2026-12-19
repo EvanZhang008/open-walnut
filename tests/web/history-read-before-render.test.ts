@@ -69,7 +69,7 @@ vi.mock('@/utils/session-open-latency', () => ({
   hasReadableOpenRows: (rows: unknown[]) => rows.length > 0,
   rowsChange: () => ({}),
   noteSessionOpenSource: () => {},
-  sessionOpenCurrentRecorder: () => () => {},
+  sessionOpenCurrentRecorder: () => Object.assign(() => {}, { drop: () => {} }),
   sessionOpenStageRecorder: () => () => {},
 }))
 

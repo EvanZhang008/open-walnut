@@ -96,6 +96,25 @@ describe('readBudgetReport', () => {
       newTask: { budget: CLIENT_BUDGETS.newTask, n: 1, p50: 90, p95: 90, max: 90, over: 0 },
     })
   })
+
+  it('takes and logs the chat-current budgets beside chatOpen, each at 1 s', () => {
+    // The page's names (web/src/utils/session-open-latency.ts): a report the server would drop
+    // as unknown budgets would read as "never slow".
+    const w = new BudgetWindow(0)
+    w.add('chatOpen', 300)
+    for (const ms of [600, 1_900]) w.add('chatCurrent', ms)
+    w.add('chatCurrentMount', 1_200)
+    for (const ms of [150, 2_500]) w.add('chatLeft', ms)
+    const sent = w.take(60_000)!
+    const read = readBudgetReport(JSON.parse(JSON.stringify(sent)))!
+    expect(read).toEqual(sent)
+    expect(budgetLogFields(read)).toEqual({
+      chatOpen: { budget: 1_000, n: 1, p50: 300, p95: 300, max: 300, over: 0 },
+      chatCurrent: { budget: 1_000, n: 2, p50: 1_900, p95: 1_900, max: 1_900, over: 1 },
+      chatCurrentMount: { budget: 1_000, n: 1, p50: 1_200, p95: 1_200, max: 1_200, over: 1 },
+      chatLeft: { budget: 1_000, n: 2, p50: 2_500, p95: 2_500, max: 2_500, over: 1 },
+    })
+  })
 })
 
 describe('the real-use hours', () => {
