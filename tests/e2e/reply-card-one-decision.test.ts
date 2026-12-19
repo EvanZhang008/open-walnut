@@ -307,12 +307,13 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
 
     // Asked once which decision the hedge card is (review 2026-12-16): the Stop check's send-back is
     // the only one that reaches the session. The derive that runs when the Stop check puts the card up
-    // rides its own told line for it (thread-report-ask.ts tellOwnCardAlike), and the turn's end takes
-    // that line back when it writes the card's line (status-thread-asked.ts forgetRefusedRows): it is
-    // on no status question's row and rides no message.
+    // rides its own told line for it (thread-report-ask.ts tellOwnCardAlike, the one alike reminder a
+    // stored answer would ride too, ask-alike.ts alikeRide), and the turn's end takes that line back
+    // when it writes the card's line (status-thread-asked.ts forgetRefusedRows): it is on no status
+    // question's row and rides no message.
     await keepAskOnThread(await task())
     const heard = [...flow.asked.slice(askedBefore).map((q) => q.prompt), pendingRiding(SID)?.text ?? ''].join('\n')
-    expect(heard).not.toContain(`decision="${appleId}" makes them one`)
-    expect(heard).not.toContain('looks like your open ask')
+    expect(heard).not.toContain(`its card line with decision="${appleId}"`)
+    expect(heard).not.toContain(`looks like the decision ${hedge}'s card asks`)
   }, 90_000)
 })

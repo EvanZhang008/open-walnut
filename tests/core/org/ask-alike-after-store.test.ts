@@ -11,6 +11,9 @@
  *  - With two decisions cards took already (ask-taken-report.ts, the taken chain, 2026-12-16): a card
  *    joined by the id it holds takes the third and keeps the first two; an alike ask joins nothing, is
  *    told once, and keeps both, each waiting while the report asks.
+ *  - One reminder whichever path tells first (2026-12-19, the late-line e2e failing now and then): the
+ *    stored answer's tell (tellAlikeAfterAnswer) and the recompute's (tellAlikeCard, from keepAskOnThread)
+ *    are the same situation, so they ride one key with one text, in either order and at once.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -32,10 +35,11 @@ vi.mock('../../../src/core/task-manager.js', async (orig) => ({
   updateTaskRaw: vi.fn(async () => ({ changed: false })),
 }))
 const rides: Array<{ sid: string; key: string }> = []
+const ridden: string[] = []
 let rideOk = true
 vi.mock('../../../src/core/sessions/status-riding.js', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  rideLine: vi.fn((sid: string, key: string) => { if (rideOk) rides.push({ sid, key }); return rideOk }),
+  rideLine: vi.fn((sid: string, key: string, line: string) => { if (rideOk) { rides.push({ sid, key }); ridden.push(line) } return rideOk }),
 }))
 vi.mock('../../../src/core/sessions/status-thread-asked.js', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -46,7 +50,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { __resetAlikeTold, tellAlikeAfterAnswer } from '../../../src/core/org/ask-alike.js'
+import { __resetAlikeTold, tellAlikeAfterAnswer, tellAlikeCard } from '../../../src/core/org/ask-alike.js'
 import { askNowOnThread, askOnNeedsThread, declareTaskDecision } from '../../../src/core/org/thread-report-ask.js'
 import { updateTaskRaw } from '../../../src/core/task-manager.js'
 import { mergeThreads, ThreadError } from '../../../src/core/org/threads-model.js'
@@ -77,7 +81,7 @@ const asking = (node: string, r: StatusReport) => tasks.set(node, { id: node, ph
 let n = 0
 const node = () => `garden-${++n}`
 
-beforeEach(() => { closeThreadsDb(); _resetThreadsBackendForTesting(false); setReplyTag(true); __resetAlikeTold(); rides.length = 0; rideOk = true; tasks.clear() })
+beforeEach(() => { closeThreadsDb(); _resetThreadsBackendForTesting(false); setReplyTag(true); __resetAlikeTold(); rides.length = 0; ridden.length = 0; rideOk = true; tasks.clear() })
 afterEach(() => { setReplyTag(false); _resetThreadsBackendForTesting(undefined); closeThreadsDb() })
 afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
@@ -147,6 +151,34 @@ describe('the alike tell after a status answer is stored', () => {
     expect((await store.readThreads(t)).threads[0]).toMatchObject({ state: 'needs', ask: HEDGE })
     expect(await tellAlikeAfterAnswer(t, SID)).toBe(true)
     expect(rides).toHaveLength(2)
+  })
+})
+
+describe('one reminder whichever path tells first', () => {
+  const orders = {
+    'the stored answer first': async (t: string, c: OrgThread) => [await tellAlikeAfterAnswer(t, SID), await tellAlikeCard(t, SID, c, D)],
+    'the recompute first': async (t: string, c: OrgThread) => [await tellAlikeCard(t, SID, c, D), await tellAlikeAfterAnswer(t, SID)],
+    'both at once': async (t: string, c: OrgThread) => Promise.all([tellAlikeAfterAnswer(t, SID), tellAlikeCard(t, SID, c, D)]),
+  }
+
+  it('told exactly once, under one key and in the same words, in every order', async () => {
+    const texts: string[] = []
+    for (const [name, run] of Object.entries(orders)) {
+      rides.length = 0
+      ridden.length = 0
+      const t = node()
+      await put(t, [card()])
+      asking(t, report())
+      const c = (await store.readThreads(t)).threads[0]!
+      const told = await run(t, c)
+      expect(told.filter(Boolean), name).toHaveLength(1)
+      expect(rides, name).toEqual([{ sid: SID, key: 'alike-answer:th-hedge001' }])
+      texts.push(ridden[0]!)
+    }
+    expect(new Set(texts).size).toBe(1)
+    // The words a session needs in either case: the card it is alike, and both ways to make them one.
+    expect(texts[0]).toBe(`- On your last status answer: Your FOR_USER_ASK looks like the decision th-hedge001's card asks ("${HEDGE}"): `
+      + `if it is that one, leave it out of FOR_USER_ASK, the card asks him; if another, nothing. Or make them one: its card line with decision="${D}".`)
   })
 })
 
