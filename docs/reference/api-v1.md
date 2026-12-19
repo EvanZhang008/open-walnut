@@ -2270,7 +2270,9 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   one of those ids: it names the thread it was merged into on that task, and the answer carries
   that thread's own `id`. A `merge_into` whose two names are one thread now answers
   `400 same_thread` with the id to write. An older client never sends such an id on purpose and
-  reads `was` as an unknown field. Additive, 2026-11-27: a thread a split made carries `splitOut`,
+  reads `was` as an unknown field. Additive, 2026-12-19: a `merge_into` on a thread another node holds
+  merges it there when its target lives there too (`merged_on` names that node), else `409 bad_input`
+  naming both; any patch of such a thread is written where it lives. Additive, 2026-11-27: a thread a split made carries `splitOut`,
   the time its message was taken out of another thread; an older client reads it as an unknown field.
   Additive, 2026-12-03: a thread message may carry `mergedFrom`, the id of the thread a merge brought
   it from (server bookkeeping: a split that takes it back out stands alone); clients ignore it.
