@@ -45,13 +45,21 @@ interface ToldWatch {
   result?: Array<{ target: string; ok: boolean; counted?: CountedRow[] }>
 }
 
-/** A failed verdict that reached a task (runtime.ts keeps `counted` empty until it did). */
+/**
+ * A failed verdict that reached a task (runtime.ts keeps `counted` empty until it did). One judged
+ * before verdicts kept their hours (2026-12-19) has no `counted` and claims nothing: its `told` may
+ * be a passed verdict's, kept when it was judged again quietly, so it is no proof a failure was told
+ * (review of 712c690ea7). Telling a failure twice is the lesser fault than never telling it.
+ */
 export const toldFailed = (w: { state: string; told?: string }): boolean => w.state === 'failed' && !!w.told && !w.told.startsWith('not told')
 
 /** Results as stored before their verdict was told: they claim nothing yet. */
 export const unclaimed = <R extends { ok: boolean; counted?: CountedRow[] }>(results: R[]): R[] => results.map((r) => (r.ok ? r : { ...r, counted: [] }))
 
-/** The rows told failed verdicts had, of every watch but `exceptId`; each row keeps the most any saw. */
+/**
+ * The rows told failed verdicts had, of every watch but `exceptId` (`watches`: those whose window
+ * meets this one, store.ts filters them); each row keeps the most any saw.
+ */
 export function reportedRows(watches: readonly ToldWatch[], exceptId: string): ReportedRows {
   const out = new Map<string, Reported>()
   for (const w of watches) {
@@ -70,31 +78,6 @@ export function reportedRows(watches: readonly ToldWatch[], exceptId: string): R
     }
   }
   return out
-}
-
-const backfilled = new Map<string, ToldWatch>()
-
-/**
- * The rows the told failed verdicts of other watches had (`failed`: those whose window meets this
- * one, store.ts filters them). A failed result with no `counted` was judged before verdicts kept
- * their hours (2026-12-19): its hours come from judging its target again over its own window
- * (`again`), once per watch.
- */
-export function reportedFor<T extends ToldWatch>(exceptId: string, failed: readonly T[], again: (o: T, target: string) => CountedRow[]): ReportedRows {
-  const withHours = failed.filter((o) => o.id !== exceptId && toldFailed(o)).map((o): ToldWatch => {
-    if (!(o.result ?? []).some((r) => !r.ok && r.counted === undefined)) return o
-    const done = backfilled.get(o.id)
-    if (done) return done
-    const out = { ...o, result: (o.result ?? []).map((r) => (r.ok || r.counted ? r : { ...r, counted: again(o, r.target) })) }
-    if (backfilled.size >= 2_000) backfilled.clear()
-    backfilled.set(o.id, out)
-    return out
-  })
-  return reportedRows(withHours, exceptId)
-}
-
-export function _resetBackfilledForTesting(): void {
-  backfilled.clear()
 }
 
 /** What one judge took out, and whose verdicts had it. */

@@ -116,7 +116,9 @@ async function checkDueWatches(now = Date.now()): Promise<void> {
       putWatch({ ...w, extended: true, checkAt: now + (w.checkAt - w.createdAt), result: v.results })
       continue
     }
-    // Its failures are claimed (reported.ts) only once its verdict reached someone: kept unclaimed till then.
+    // Its failures are claimed (reported.ts) only once its verdict reached someone: kept unclaimed till
+    // then. A verdict judged while this one is being told may count the same failure again: telling
+    // twice is the lesser fault than claiming a failure nobody heard of.
     const done: Watch = { ...w, state: v.state, checkedAt: now, result: unclaimed(v.results) }
     putWatch(done)
     log.obs.info('usage watch: checked', { watch: w.id, taskId: w.taskId, state: v.state })

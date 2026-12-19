@@ -17,7 +17,7 @@ import { sleptBetween } from '../../lib/sleep-ledger.js'
 import { PAGE_ALIASES, pageOfPart, targetOfVisitKey, visitKeyOfTarget } from '../page-places.js'
 import { isCountedPlace, placeUseOf } from './page-uses.js'
 import { routeTargetCovers, toolsCallingRoute } from './route-target.js'
-import { NONE_REPORTED, TakenOut, countedRows, reportedFor, rowKey, withoutReported, type CountedRow, type ReadRow, type ReportedRows } from './reported.js'
+import { NONE_REPORTED, TakenOut, countedRows, reportedRows, rowKey, withoutReported, type CountedRow, type ReadRow, type ReportedRows } from './reported.js'
 
 const HOUR_MS = 3_600_000
 export const MIN_CHECK_AFTER_MS = HOUR_MS
@@ -466,12 +466,10 @@ export async function quietTargets(targets: string[], checks: WatchChecks, span:
 /** The verdict on a watch at its check time. */
 export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {}): WatchVerdict {
   const until = Math.min(now, w.checkAt)
-  // What other watches' verdicts already told is theirs (reported.ts). One judged before verdicts kept
-  // their hours is judged again over its own window, as it was then (no claims of others taken out).
-  const again = (o: Watch, t: string) => judgeTarget(t, o.checks, o.createdAt, Math.min(o.checkedAt ?? o.checkAt, o.checkAt), { ...inputs, reported: NONE_REPORTED }).counted ?? []
-  // Only the told failed watches whose hours meet this window's, by whole hours as rows are kept.
+  // What other watches' verdicts already told is theirs (reported.ts): only the told failed watches
+  // whose hours meet this window's, by whole hours as rows are kept.
   const meets = { from: Math.floor(w.createdAt / HOUR_MS) * HOUR_MS, until: until + HOUR_MS }
-  const reported = inputs.reported ?? reportedFor(w.id, listWatches({ states: ['failed'], told: true, meets, limit: 1_000 }), again)
+  const reported = inputs.reported ?? reportedRows(listWatches({ states: ['failed'], told: true, meets, limit: 1_000 }), w.id)
   const results = w.targets.map((t) => judgeTarget(t, w.checks, w.createdAt, until, { ...inputs, reported }))
   const failed = results.filter((r) => !r.ok)
   const short = results.filter((r) => r.uses < leastUses(w.checks, r.target))

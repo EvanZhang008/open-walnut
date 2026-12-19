@@ -10,9 +10,8 @@
  *     on, and names that watch and its task;
  *   - a failure in an hour the first did not count, or more of them in the same hour, still fails it;
  *   - a verdict that reached nobody ("not told: ...") claims nothing;
- *   - a failed verdict judged before verdicts kept their hours (2026-12-19) claims what it failed on
- *     too: watch uw-7ac3bebd-48c was still armed over the 12-18 01:04:40Z error that four failed
- *     page:home verdicts had already told;
+ *   - a failed verdict judged before verdicts kept their hours (2026-12-19) claims nothing: its
+ *     `told` may be a passed verdict's, kept when it was judged again quietly (review of 712c690ea7);
  *   - (review of f429719561) a verdict stored before it was told, or judged again quietly, claims
  *     nothing; a window meets another by whole hours; a watch is named only for what it told first;
  *     a passing verdict names another watch only where leaving its failures out changed the verdict.
@@ -25,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { _resetUsageRecorderForTesting, flushUsage, recordHttp, recordOpCall, recordPageError, recordPageVisit } from '../../../src/core/usage-watch/record.js'
 import { closeUsageWatchStore, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
 import { TARGET_RE, judgeWatch, newWatch, putWatch, type Watch } from '../../../src/core/usage-watch/watches.js'
-import { _resetBackfilledForTesting, reportedFor, unclaimed, type CountedRow } from '../../../src/core/usage-watch/reported.js'
+import { unclaimed } from '../../../src/core/usage-watch/reported.js'
 
 const T0 = Date.parse('2026-12-18T00:00:00Z')
 const H = 3_600_000
@@ -38,7 +37,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  _resetBackfilledForTesting()
   closeUsageWatchStore()
   setUsageWatchFile(null)
   _resetUsageRecorderForTesting(false)
@@ -165,23 +163,18 @@ describe('a failure is told once, whatever kind of target watched it', () => {
     expect(judgeWatch({ ...a, state: 'watching' }, T0 + 6 * H).state).toBe('failed')
   })
 
-  for (const [kind, examples] of Object.entries(EXAMPLES)) {
-    for (const ex of examples) {
-      it(`${kind}: ${ex.target}: a failed verdict kept before verdicts had their hours claims what it failed on`, () => {
-        ex.use(T0 + H + 60_000)
-        ex.fail(T0 + H + 120_000)
-        live()
-        const a = watchOf('task-aaaa1111', ex.target)
-        const v = judgeWatch(a, T0 + 6 * H)
-        expect(v.state).toBe('failed')
-        // As an older version stored it: no hours.
-        putWatch({ ...a, state: 'failed', checkedAt: T0 + 6 * H, result: v.results.map(({ counted: _, ...r }) => r), told: a.taskId })
-        const second = judgeWatch(watchOf('task-bbbb2222', ex.target), T0 + 6 * H)
-        expect(second.state).not.toBe('failed')
-        expect(second.results[0]!.notes.join('; ')).toContain(`watch ${a.id} of task task-aaa already failed on it`)
-      })
-    }
-  }
+  it('a failed verdict kept before verdicts had their hours claims nothing', () => {
+    const ex = EXAMPLES.page![0]!
+    ex.use(T0 + H + 60_000)
+    ex.fail(T0 + H + 120_000)
+    live()
+    const a = watchOf('task-aaaa1111', ex.target)
+    const v = judgeWatch(a, T0 + 6 * H)
+    expect(v.state).toBe('failed')
+    // As an older version stored it: no hours, and a `told` that may be an earlier passed verdict's.
+    putWatch({ ...a, state: 'failed', checkedAt: T0 + 6 * H, result: v.results.map(({ counted: _, ...r }) => r), told: a.taskId })
+    expect(judgeWatch(watchOf('task-bbbb2222', ex.target), T0 + 6 * H).state).toBe('failed')
+  })
 
   it('a verdict kept before it was told, or judged again quietly, claims nothing', () => {
     const ex = EXAMPLES.page![0]!
@@ -249,17 +242,5 @@ describe('a failure is told once, whatever kind of target watched it', () => {
     const b = judgeWatch(watchOf('task-bbbb2222', 'op:task_get'), T0 + 6 * H)
     expect(b.state).toBe('passed')
     expect(b.summary).not.toContain('not counted')
-  })
-
-  it('only a told failed result with no hours is judged again for them, once', () => {
-    let judged = 0
-    const again = (): CountedRow[] => { judged++; return [{ row: 'place:page:home', hour: T0, n: 1 }] }
-    const told = (id: string, counted?: CountedRow[], state = 'failed', toldTo = 'task-aaaa1111') => ({ id, taskId: 'task-aaaa1111', state, told: toldTo, result: [{ target: 'page:home', ok: false, ...(counted ? { counted } : {}) }] })
-    const watches = [told('w-old'), told('w-new', []), told('w-none', undefined, 'failed', 'not told: no lead'), told('w-passed', undefined, 'passed')]
-    const first = reportedFor('w-mine', watches, again)
-    expect(judged).toBe(1)
-    expect([...first.values()][0]!.by).toEqual(['w-old of task task-aaa'])
-    reportedFor('w-mine', watches, again)
-    expect(judged).toBe(1)
   })
 })
