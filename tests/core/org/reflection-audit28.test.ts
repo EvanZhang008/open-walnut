@@ -40,9 +40,9 @@ describe('sending a code review out for others to review', () => {
   it('is no step with no reviewer, when it only asks him, or waits for his yes', () => {
     for (const text of [
       'Ship the change as a review with no reviewers and auto-merge, not a direct push.',
-      'Keep the review as a draft until Evan says yes; do not add reviewers.',
+      'Keep the review as a draft until he says yes; do not add reviewers.',
       'Ask him whether to send the review to Lin for review.',
-      'Ask Evan to review it.',
+      'Ask the user to review it.',
       'Reviews sent out for others to review need his explicit yes first.',
       // Test data: "open a review with no reviewer and auto-merge".
       '\u8fd9\u4e2a\u6539\u52a8\u5f00\u4e00\u4e2a CR\uff0c\u4e0d\u52a0 reviewer\uff0c\u5f00 auto-merge\u3002',
