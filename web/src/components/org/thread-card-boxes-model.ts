@@ -36,7 +36,7 @@ import { hasNodeWords, holdingAckRead } from '@open-walnut/thread-view';
 import { cut } from '../../../../src/core/org/thread-box-follow-up';
 import { askedAfterSummary } from '../../../../src/core/org/choice-reads';
 import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../../src/core/org/thread-card-words';
-import { flat, type BoxKind, type CardBox, type CardBoxes } from '../../../../src/core/org/thread-card-boxes';
+import { flat, opensThread, type BoxKind, type CardBox, type CardBoxes, type OpenerShape } from '../../../../src/core/org/thread-card-boxes';
 
 // Which boxes a card has is one rule for the page and the server (core/org/thread-card-boxes.ts):
 // what is below is only what the drawing adds to it.
@@ -122,8 +122,11 @@ export function cardDraftBox<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decis
 export function boxesInTimeOrder<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): CardBox<M>[] {
   const d = b.decision;
   if (!d) return b.open;
+  // The decision its first post asks heads the card, as that post does (openerFirst).
+  if (opensThread(d)) return [d, ...b.open];
   if (!d.at) return [...b.open, d];
-  const i = b.open.findIndex((x) => (x.asked ?? x.at) > d.at);
+  // Never above the thread's own first post (openerFirst).
+  const i = b.open.findIndex((x) => !opensThread(x) && (x.asked ?? x.at) > d.at);
   return i < 0 ? [...b.open, d] : [...b.open.slice(0, i), d, ...b.open.slice(i)];
 }
 
@@ -136,13 +139,17 @@ export function boxesInTimeOrder<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'd
  * earlier (`hidden`, a prefix of the line); with no drawn box every read one does. A read box with no
  * time is the oldest; a drawn one with no time the newest. `drawn` keeps its own order. Pure.
  */
-export function timeLineOf<B extends { asked?: string; at: string }>(drawn: readonly B[], earlier: readonly B[]): { hidden: B[]; shown: Array<{ b: B; earlier: boolean }> } {
+export function timeLineOf<B extends { asked?: string; at: string } & OpenerShape>(drawn: readonly B[], earlier: readonly B[]): { hidden: B[]; shown: Array<{ b: B; earlier: boolean }> } {
   const when = (b: B): string => b.asked ?? b.at;
+  // The thread's own first post heads the line, read or not, whatever its time (openerFirst): his
+  // messages a merge brought in from before it come after it, in time order (2026-12-19).
+  const opener = [...drawn, ...earlier].find(opensThread);
   // Stable: two read boxes of the same time keep the order the model gave them.
-  const read = earlier.map((b, i) => ({ b, i })).sort((x, y) => when(x.b).localeCompare(when(y.b)) || x.i - y.i).map((x) => x.b);
-  const line: Array<{ b: B; earlier: boolean }> = [];
+  const read = earlier.filter((b) => b !== opener).map((b, i) => ({ b, i })).sort((x, y) => when(x.b).localeCompare(when(y.b)) || x.i - y.i).map((x) => x.b);
+  const line: Array<{ b: B; earlier: boolean }> = opener ? [{ b: opener, earlier: earlier.includes(opener) }] : [];
   let i = 0;
   for (const d of drawn) {
+    if (d === opener) continue;
     const k = when(d);
     while (i < read.length && (!k || when(read[i]!) <= k)) line.push({ b: read[i++]!, earlier: true });
     line.push({ b: d, earlier: false });
