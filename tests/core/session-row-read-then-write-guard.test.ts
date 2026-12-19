@@ -18,10 +18,13 @@
  *
  * What it cannot see: a record read elsewhere and passed in (a parameter, a store view, a list
  * read), a write through another call (batchUpdateSessionRecords, a helper that writes for its
- * caller), a sid spelled two ways, and a judgement made in another function. A record passed in as
- * a parameter (claude-code-session.ts attachToExisting's stale prompt clear and its daemon prompt
- * persist, healStaleWatermark) is held by behaviour tests instead:
- * tests/providers/session-row-write-races.test.ts.
+ * caller), a sid spelled two ways, and a judgement made in another function. Three writes judged
+ * on a record passed in as a parameter are held by behaviour tests instead, in
+ * tests/providers/session-row-write-races.test.ts: claude-code-session.ts attachToExisting's stale
+ * prompt clear and healStaleWatermark (both judged again in the write's own section), and
+ * attachToExisting's daemon prompt persist (left a plain write: its judgement on the record is
+ * always true where it runs, and a withdrawal after it is cleared in queue order). Any other write
+ * judged on a passed-in record is not seen and not tested.
  *
  * LISTED: the known members, `file#function(sid)` with how many writes and what each judges. The
  * list may only shrink: a new member fails here, and so does an entry that no longer matches.

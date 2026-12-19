@@ -14,6 +14,10 @@
  * - A start that failed before its spawn is written failed: a spawn that did start and whose pid is
  *   still queued read as not spawned, and its row was written failed over it.
  * - A turn's end clears the in-place rewind anchor: a new rewind's anchor queued meanwhile was cleared.
+ * - An attach heals a stale stream watermark judged on the record it was given: a row already reset
+ *   to the new file meanwhile lost the follow-up said in it.
+ * - An attach persists the prompt its daemon vouches for (no race on its record; a withdrawal after
+ *   it is cleared in queue order), and a send clears a stale error unless a new error came.
  *
  * Each race test holds the tracker's write lock, queues the first write behind it, runs the second
  * until it has made its decision, and only then lets the lock go. Real: the tracker and its SQLite
@@ -281,6 +285,97 @@ describe('an attach that drops a stale prompt its record held', () => {
       attached.detach()
       ;(attached as unknown as Internals)._clearAllPermissionReEmitTimers()
     }
+  })
+})
+
+describe('an attach that persists the prompt its daemon vouches for', () => {
+  // Its judgement on the record read before the attach is always true where it runs: the record's
+  // own prompt is adopted first (Layer 2), so the persist runs only for a record with no prompt or a
+  // stale one. What it races is a withdrawal of the prompt, cleared after it in queue order.
+  let daemon: MockDaemon
+  beforeAll(async () => { daemon = await createMockDaemon() })
+  afterAll(async () => { await daemon.stop().catch(() => {}) })
+
+  const DAEMON_REQ = 'permission-daemon'
+  async function attachWithDaemonPrompt(): Promise<ClaudeCodeSession> {
+    await createRow({ pid: 99999, outputFile: '/tmp/nonexistent-write-races.jsonl', messageCount: 1 })
+    const record = (await tracker.getSessionByClaudeId(SID)) as SessionRecord
+    daemon.seedSession(SID, {
+      alive: true, pid: 99999,
+      pendingCtrl: { reqId: DAEMON_REQ, toolName: 'Bash', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' } }, receivedAt: Date.now() },
+    })
+    const attached = await ClaudeCodeSession.attachToExisting(record, MOCK_CLI, `ws://127.0.0.1:${daemon.port}`)
+    // The persist of the daemon's prompt is issued.
+    await callAfter(0, (c) => c.name.startsWith('updateSessionRecord') && c.args[0] === SID
+      && (c.args[1] as { pendingPermission?: { requestId?: string } }).pendingPermission?.requestId === DAEMON_REQ)
+    return attached
+  }
+
+  it('persists the prompt to the row', async () => {
+    const attached = await attachWithDaemonPrompt()
+    try {
+      await allSettled()
+      expect((await tracker.getSessionByClaudeId(SID))?.pendingPermission?.requestId).toBe(DAEMON_REQ)
+    } finally {
+      attached.detach()
+      ;(attached as unknown as Internals)._clearAllPermissionReEmitTimers()
+    }
+  })
+
+  it('a withdrawal of the prompt made once its persist is issued leaves no prompt on the row', async () => {
+    const attached = await attachWithDaemonPrompt()
+    try {
+      ;(attached as unknown as Internals).cancelPendingPermission(DAEMON_REQ)
+      await allSettled()
+      expect((await tracker.getSessionByClaudeId(SID))?.pendingPermission).toBeUndefined()
+    } finally {
+      attached.detach()
+      ;(attached as unknown as Internals)._clearAllPermissionReEmitTimers()
+    }
+  })
+})
+
+describe('a stale stream watermark healed on attach', () => {
+  // healStaleWatermark judges the record read before the attach: its watermark is from a dead stream
+  // file (an offset past the new file's end, or another epoch), so the row is reset to the new file.
+  const OLD_EPOCH = '1:100:1000'
+  const NEW_EPOCH = '1:200:2000'
+  const evidence = { fold: {}, fileSize: 100, streamEpoch: NEW_EPOCH }
+  const heal = (record: SessionRecord) => (ClaudeCodeSession as unknown as {
+    healStaleWatermark(s: ClaudeCodeSession, r: SessionRecord, e: typeof evidence): Promise<void>
+  }).healStaleWatermark(session, record, evidence)
+
+  beforeEach(async () => {
+    await createRow()
+    await tracker.updateSessionRecord(SID, { consumedOffset: 500, followupSaidV: 450, streamEpoch: OLD_EPOCH } as never)
+    ;(inner as unknown as { _consumedOffset: number })._consumedOffset = 500
+  })
+
+  it('resets the row to the new file', async () => {
+    await heal((await tracker.getSessionByClaudeId(SID)) as SessionRecord)
+    await allSettled()
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row).toMatchObject({ consumedOffset: 0, streamEpoch: NEW_EPOCH })
+    expect(row?.followupSaidV).toBeUndefined()
+  })
+
+  it('keeps what was written for the new file while its write waited for the lock', async () => {
+    const record = (await tracker.getSessionByClaudeId(SID)) as SessionRecord
+    const lock = holdTrackerLock()
+    let healing: Promise<void> | undefined
+    try {
+      // The snapshot channel resets the row to the new file, and a follow-up end is said in it.
+      void tracker.updateSessionRecord(SID, { consumedOffset: 80, streamEpoch: NEW_EPOCH } as never).catch(() => {})
+      void tracker.updateSessionRecord(SID, { followupSaidV: 90 } as never).catch(() => {})
+      const from = calls.length
+      healing = heal(record)
+      await callAfter(from, (c) => c.name.startsWith('updateSessionRecord') && c.args[0] === SID)
+    } finally {
+      await lock.release()
+    }
+    await healing
+    await allSettled()
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ consumedOffset: 80, followupSaidV: 90, streamEpoch: NEW_EPOCH })
   })
 })
 

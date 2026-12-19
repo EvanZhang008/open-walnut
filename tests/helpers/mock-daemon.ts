@@ -75,6 +75,8 @@ interface DaemonSession {
   reaped?: boolean
   /** Where this process's stderr begins in the `.err` file (a resume appends to it). */
   stderrStart?: number
+  /** The permission request the CLI waits on, answered on attach as the daemon does (seedSession). */
+  pendingCtrl?: { reqId: string; toolName: string; request: Record<string, unknown>; receivedAt: number }
   /** The process itself has exited (its `exit` event fired). */
   procExited?: boolean
   /**
@@ -1051,6 +1053,7 @@ export class MockDaemon {
       pid: session.pid,
       alive: session.exitCode === null,
       ...(this.attachCursor !== null ? { currentOffset: this.attachCursor } : {}),
+      ...(session.pendingCtrl ? { pendingCtrl: session.pendingCtrl } : {}),
     })
   }
 
@@ -1668,7 +1671,7 @@ export class MockDaemon {
   }
 
   /** Seed a session entry without spawning a real CLI — for orphan/adoption tests. */
-  seedSession(sid: string, opts: { pid?: number; alive?: boolean; jsonlContent?: string } = {}): void {
+  seedSession(sid: string, opts: { pid?: number; alive?: boolean; jsonlContent?: string; pendingCtrl?: DaemonSession['pendingCtrl'] } = {}): void {
     const streamsDir = this.streamsDir
     const pipePath = path.join(streamsDir, `${sid}.pipe`)
     const jsonlPath = path.join(streamsDir, `${sid}.jsonl`)
@@ -1682,6 +1685,7 @@ export class MockDaemon {
       pollTimer: null,
       offset: 0,
       exitCode: opts.alive === false ? 1 : null,
+      ...(opts.pendingCtrl ? { pendingCtrl: opts.pendingCtrl } : {}),
     }
     this.sessions.set(sid, session)
   }

@@ -4610,12 +4610,16 @@ export class ClaudeCodeSession {
           session._consumedOffset = -1
           session._followupSaidV = -1
           if (streamEvidence.streamEpoch && record.claudeSessionId) {
-            const { updateSessionRecord } = await sessionPort().records.loadTracker()
-            await updateSessionRecord(record.claudeSessionId, {
+            // Judged again on the row in the write's own section: a row already moved to this file
+            // (the snapshot channel's epoch reset, a follow-up said in it since) is not stale any
+            // more, and keeps what was written for the new file.
+            const { updateSessionRecordConditionally } = await sessionPort().records.loadTracker()
+            await updateSessionRecordConditionally(record.claudeSessionId, {
               consumedOffset: 0,
               followupSaidV: undefined,
               streamEpoch: streamEvidence.streamEpoch,
-            }).catch(() => {})
+            }, (current) => isStaleWatermark({ ...current, consumedOffset: Math.max(current.consumedOffset ?? 0, current.followupSaidV ?? 0) }, streamEvidence),
+            { judgeStub: true }).catch(() => {})
             record.consumedOffset = 0
             record.streamEpoch = streamEvidence.streamEpoch
           }
