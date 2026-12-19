@@ -20,6 +20,7 @@ import { KanbanLaneHead } from './KanbanLaneHead';
 import { KanbanAddTask } from './KanbanAddTask';
 import type { PendingAdd } from './useKanbanWrites';
 import { EmptyState } from '@/components/common/EmptyState';
+import { DisclosureButton } from '@/components/controls';
 
 export interface KanbanLaneProps {
   lane: KanbanLaneVM;
@@ -131,8 +132,8 @@ function KanbanLaneInner(p: KanbanLaneProps) {
             <EmptyState size="row" testId="kanban-lane-empty" title={p.visible ? 'No matching cards' : 'No cards in this lane'} />
           )}
           {done && !p.visible && shownIds.length > DONE_LANE_PREVIEW && (
-            <button type="button" className="btn btn-link btn-sm kanban-text-btn kanban-lane-show-all" data-testid="kanban-lane-show-all"
-              onClick={() => p.onShowAll(!p.showAll)}>{p.showAll ? 'Show fewer' : `Show all ${shownIds.length}`}</button>
+            <DisclosureButton block expanded={p.showAll} className="kanban-lane-show-all" data-testid="kanban-lane-show-all"
+              onClick={() => p.onShowAll(!p.showAll)}>{p.showAll ? 'Show fewer' : `Show all ${shownIds.length}`}</DisclosureButton>
           )}
           {p.onFoldRail && (
             <button type="button" className="btn btn-link btn-sm kanban-text-btn kanban-done-fold" data-testid="kanban-done-fold" onClick={p.onFoldRail}>Fold to the rail</button>

@@ -119,9 +119,9 @@ export function FeedGroups({
               )
             ))}
             {groupItems.length > 1 && (
-              <button className="notification-group-toggle" onClick={() => onToggleGroup(key)}>
-                {expanded ? 'Show less' : `Show ${groupItems.length - 1} more`}
-              </button>
+              <DisclosureButton block expanded={expanded} className="notification-group-toggle" onClick={() => onToggleGroup(key)}>
+                {expanded ? 'Show fewer' : `Show ${groupItems.length - 1} more`}
+              </DisclosureButton>
             )}
           </div>
         );

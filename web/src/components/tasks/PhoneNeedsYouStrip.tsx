@@ -14,6 +14,7 @@
  */
 import { useMemo, useState } from 'react';
 import type { Task } from '@open-walnut/core';
+import { DisclosureButton } from '@/components/controls';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useSessionStatusEpoch } from '@/hooks/useSessionStatus';
 import { sessionStatusStore } from '@/stores/session-status-store';
@@ -75,9 +76,9 @@ export function PhoneNeedsYouStrip({ tasks, onOpen }: { tasks: readonly Task[]; 
         ))}
       </ul>
       {(rest > 0 || all) && list.length > FIRST_ROWS && (
-        <button type="button" className="phone-needs-you-more" onClick={() => setAll((v) => !v)}>
+        <DisclosureButton block expanded={all} className="phone-needs-you-more" onClick={() => setAll((v) => !v)}>
           {all ? 'Show fewer' : `Show all ${list.length}`}
-        </button>
+        </DisclosureButton>
       )}
     </section>
   );

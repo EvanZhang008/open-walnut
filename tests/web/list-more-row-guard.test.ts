@@ -13,7 +13,8 @@
  *    older ...): such a row is a `<ListMoreRow>`.
  * 2. ListMoreRow draws the family's small full-width key (`btn btn-sm btn-block`), quiet
  *    (`btn-ghost`) unless its list is a column of cards.
- * Left alone: a fold of rows already drawn (the phone strip's Show all N and Show fewer).
+ * Left alone: a fold of rows already drawn (Show all N and Show fewer): that is the Disclosure
+ * control (tests/web/list-fold-guard.test.ts).
  *
  * What it cannot see: words held in a variable or built by a call; a list outside Home (Mail's
  * Load older and a Kanban lane's Show all are link keys, not moved).

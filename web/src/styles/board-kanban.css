@@ -140,7 +140,7 @@
 .board-kanban .kanban-kind-done { --kb-kind: var(--kb-green); }
 .board-kanban .kanban-lane-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 10px; min-height: 48px; }
 .board-kanban .kanban-lane-incoming { font-size: var(--font-size-xs); color: var(--kb-muted); font-style: italic; white-space: nowrap; }
-.board-kanban .kanban-lane-show-all, .board-kanban .kanban-done-fold { align-self: flex-start; }
+.board-kanban .kanban-done-fold { align-self: flex-start; }
 .board-kanban .kanban-drop-line { height: 2px; margin: -5px 2px; border-radius: 1px; background: var(--accent); flex: 0 0 auto; }
 /* N3, R3-15: the card a keyboard drag holds, drawn lifted at its line in the target lane: the pointer
    drag's overlay copy (.kanban-drag-overlay, KanbanCard overlay), in the lane's flow. */

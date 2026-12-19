@@ -67,15 +67,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .app-shell-navigation .phone-needs-you-more {
-    min-height: 44px;
-    padding: 0 4px;
-    border: 0;
-    background: transparent;
-    color: var(--accent-text);
-    font: inherit;
-    font-size: var(--font-size-lg);
-  }  
+  /* The strip's fold (the Disclosure control, a row): its rows' titles start 4 px inside their box,
+     so without the control's 4 px outdent its chevron stands where the titles start. */
+  .app-shell-navigation .phone-needs-you-more { margin-left: 0; }
 }
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {

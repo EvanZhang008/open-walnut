@@ -62,7 +62,7 @@ const STILL_HAND_MADE: string[] = [
   'edit-diff-expand', 'ext-panel-link',
   'notes-phone-back', 'org-thread-link',
   'permission-command-showall', 'permission-note-draft-clear', 'permission-request-input-toggle',
-  'phone-needs-you-more', 'phone-search-cancel', 'phone-status-row-btn', 'phone-topbar-text-btn',
+  'phone-search-cancel', 'phone-status-row-btn', 'phone-topbar-text-btn',
   'project-scripts-add', 'project-scripts-link',
   'session-diff-rendered-lineno',
   'session-notes-action', 'stale-build-pill-action',

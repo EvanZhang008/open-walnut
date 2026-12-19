@@ -851,19 +851,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   gap: 6px;
 }
 
-.notification-group-toggle {
-  align-self: flex-start;
-  border: none;
-  background: none;
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-  cursor: pointer;
-  padding: 0 2px 2px;
-}
-
-.notification-group-toggle:hover {
-  color: var(--fg);
-}
 
 .notification-feed-item-resolved {
   margin-top: 4px;
