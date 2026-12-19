@@ -112,8 +112,8 @@ describe('every kind of box says whether a live box of it draws its own field', 
     expect(row).toMatch(/\{follow && <BoxField /)
     expect(view).toMatch(/const fieldBoxes = follow \? drawn\.filter\(\(b\) => drawsBoxField\(b\)\) : \[\];/)
     expect(view.match(/follow && !earlier && fields\.has\(b\.key\)/g), 'the box row and the combined box: given a field by that rule alone').toHaveLength(2)
-    // The card is told whether any box drew one (OrgThreads.tsx keeps its own field exactly when none did).
-    expect(view).toMatch(/useLayoutEffect\(\(\) => \{ drew\?\.\(any\); \}, \[drew, any\]\);/)
+    // The card is told whether any box drew one, for the boxes it gave (`of`): OrgThreads.tsx keeps its own field exactly when none did.
+    expect(view).toMatch(/useLayoutEffect\(\(\) => \{ drew\?\.\(\{ of, drew: any \}\); \}, \[drew, of, any\]\);/)
   })
 })
 
@@ -191,9 +191,11 @@ describe('one rule draws box fields and keeps a box: the thread\'s own state', (
     // The card's box input (boxInput) asks the thread's own state; its box fields and the decision box's field build on it.
     const fields = /const boxInput = ([^;]+);/.exec(web)![1]!
     expect(fields).toMatch(/\btakesBoxInput\(t\)/)
-    // The boxes' word on what they drew decides; before their first word, the same rule over the boxes built.
-    expect(/const boxFields = ([^;]+);/.exec(web)![1]).toBe('boxInput && (boxesDrew ?? inputBoxes(boxes).length > 0)')
-    expect(web).toMatch(/\.\.\.\(boxInput \? \{ follow: \{ owner, onFollowUp: onFollowUp!, drew: setBoxesDrew \} \} : \{\}\)/)
+    // The boxes' word on what they drew decides, for the boxes it was told of; boxes changed since (news), the same
+    // rule over the boxes built, in the same render (thread-card-field-swap-commit.test.ts).
+    expect(/const boxFields = ([^;]+);/.exec(web)![1]).toBe('boxInput && (boxesDrew?.of === fieldsOf ? boxesDrew.drew : fieldBoxes.length > 0)')
+    expect(/const fieldBoxes = ([^;]+);/.exec(web)![1]).toBe('inputBoxes(boxes)')
+    expect(web).toMatch(/\.\.\.\(boxInput \? \{ follow: \{ owner, onFollowUp: onFollowUp!, of: fieldsOf, drew: setBoxesDrew \} \} : \{\}\)/)
     expect(fields, 'the card\'s own `needs` is how it draws a decision, not whether the thread waits on one').not.toMatch(/\bneeds\b|state\s*[!=]==/)
     const server = codeAlone(read('src/core/org/threads-model.ts'))
     const box = /const box = ([^?]+)\?/.exec(server)![1]!

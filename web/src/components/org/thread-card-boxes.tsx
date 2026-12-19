@@ -123,9 +123,10 @@ function labelOf(b: Box, t: OrgThread, name: string, from: string | null): strin
 /**
  * The boxes' own Follow up fields (threads_box_input): where the words go, and whose session they reach.
  * `drew`: told after each drawing whether any box drew its field (drawsBoxField over the boxes as drawn),
- * `null` once the boxes are gone; the card keeps its own field exactly when none did (OrgThreads.tsx).
+ * with `of`, the card's word for the boxes it gave (so a word for boxes gone by is none); `null` once the
+ * boxes are gone. The card keeps its own field exactly when none did (OrgThreads.tsx).
  */
-export interface BoxFollow { owner: Task | undefined; onFollowUp: NonNullable<OnFollowUp>; drew?: (drew: boolean | null) => void }
+export interface BoxFollow { owner: Task | undefined; onFollowUp: NonNullable<OnFollowUp>; of?: string; drew?: (word: { of: string; drew: boolean } | null) => void }
 
 interface BoxProps {
   b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
@@ -412,8 +413,9 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const fields = new Set(fieldBoxes.map((b) => b.key));
   const newestField = follow ? cardDraftBox({ decision: boxes.decision, open: fieldBoxes }) : null;
   const drew = follow?.drew;
+  const of = follow?.of ?? '';
   const any = fields.size > 0;
-  useLayoutEffect(() => { drew?.(any); }, [drew, any]);
+  useLayoutEffect(() => { drew?.({ of, drew: any }); }, [drew, of, any]);
   useLayoutEffect(() => (drew ? () => drew(null) : undefined), [drew]);
   // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind
   // Load earlier; elsewhere every read box is behind Earlier, under the drawn ones.

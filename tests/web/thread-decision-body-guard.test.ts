@@ -162,8 +162,10 @@ describe('a live box takes its own field in every open state', () => {
       'takesBoxInput(t)', // the server's rule: an open thread (below)
       '!!onFollowUp', // a list that takes no words (read only)
     ])
-    // The card hides its own field by the boxes' word on what they drew; before their first word, the same rule over the boxes built.
-    expect(termsOf(card, 'boxFields')).toEqual(['boxInput', '(boxesDrew ?? inputBoxes(boxes).length > 0)'])
+    // The card hides its own field by the boxes' word on what they drew, for the boxes it was told of; boxes
+    // changed since (news), by the same rule over the boxes built, in the same render (thread-card-field-swap-commit.test.ts).
+    expect(termsOf(card, 'boxFields')).toEqual(['boxInput', '(boxesDrew?.of === fieldsOf ? boxesDrew.drew : fieldBoxes.length > 0)'])
+    expect(/const fieldBoxes = ([^;]+);/.exec(card)?.[1], 'the same rule the boxes draw by').toBe('inputBoxes(boxes)')
     // A box draws its field by the one rule (drawsBoxField): not behind Earlier, not the new words alone of a box held above
     // the box he pressed in (its picture draws the field: thread-box-held-above.ts newPartOf), a kind that takes one (BOX_INPUT).
     const model = codeAlone(read(`${ORG_DIR}/thread-card-boxes-model.ts`))
