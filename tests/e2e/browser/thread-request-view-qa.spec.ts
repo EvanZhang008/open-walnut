@@ -235,18 +235,20 @@ for (const width of [800, 390]) {
   test(`on, ${width} px: the old cards come after Needs you, their head keeps its count, each says which task it is from, never an id`, async ({ page }) => {
     // The lead's Threads as the server sends them, with two threads of tasks below popped up here: one of a
     // task with a long name, one of a task the server could not read (its id comes as its title: thread-popup.ts poppedOne).
+    // Their times are read once: times taken anew in each answer are news on them every time (their needsAt moves on).
+    const popped = (id: string, owner: { task_id: string; title: string }, title: string, ask: string) => ({
+      id, title: `${title} ${STAMP}`, titled: true, state: 'needs', createdAt: at(15), updatedAt: at(2), needsAt: at(2), owner,
+      reply: ask, ask, options: [{ id: 'o-yes', label: 'Yes', recommended: true }, { id: 'o-no', label: 'No' }],
+      messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(15), text: `${title}?`, via: 'chat' }],
+    })
+    const below = [
+      popped(BELOW, { task_id: made[0]!, title: LONG_TASK }, 'Pallet wood', 'Use the pallet wood for the bays?'),
+      popped(GONE, { task_id: 'mx9gone-0001', title: 'mx9gone-0001' }, 'Old seed list', 'Keep the old seed list?')]
     await page.route(`**/api/v1/tasks/${ids.lead}/threads*`, async (route) => {
       if (route.request().method() !== 'GET') return route.continue()
       const res = await fetchWholeThreads(route)
       const body = await res.json() as { threads?: unknown[] }
-      const popped = (id: string, owner: { task_id: string; title: string }, title: string, ask: string) => ({
-        id, title: `${title} ${STAMP}`, titled: true, state: 'needs', createdAt: at(15), updatedAt: at(2), needsAt: at(2), owner,
-        reply: ask, ask, options: [{ id: 'o-yes', label: 'Yes', recommended: true }, { id: 'o-no', label: 'No' }],
-        messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(15), text: `${title}?`, via: 'chat' }],
-      })
-      const threads = [...(body.threads ?? []),
-        popped(BELOW, { task_id: made[0]!, title: LONG_TASK }, 'Pallet wood', 'Use the pallet wood for the bays?'),
-        popped(GONE, { task_id: 'mx9gone-0001', title: 'mx9gone-0001' }, 'Old seed list', 'Keep the old seed list?')]
+      const threads = [...(body.threads ?? []), ...below]
       return route.fulfill({ response: res, json: { ...body, threads } })
     })
     // A phone has no sidebar: the Org page is opened wide, then the window narrowed (thread-ack-stays.spec.ts does the same).

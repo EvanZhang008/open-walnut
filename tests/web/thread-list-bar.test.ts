@@ -8,7 +8,8 @@
  *    unmarked, then the list's bar once the key is there, so nothing below it is ever drawn anew or moved;
  *  - the key's count is the list's own Clear all's (`clear.n`), its name the stay's own, and a press
  *    calls that same `run` once, given the key (no card: the list's own rule moves no focus);
- *  - after the press the key, still drawn, has the focus;
+ *  - after the press the key, still drawn, has the focus; the key gone, the first card that stays takes
+ *    it, never a card the press let go that stays drawn folded to its line;
  *  - in a list that greys, the key is the one its cards read (AckClearContext), and the row's room is
  *    kept only while the list has a card.
  * The model's rules (the row's state, the sum of several lists' Clear all, the focus after a press)
@@ -16,7 +17,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act, type ReactNode } from '../../web/node_modules/react/index.js'
+import { createElement, act, useState, type ReactNode } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
@@ -26,6 +27,8 @@ vi.mock('../../web/src/api/org-threads-sweep', () => ({ startThreadSweep: async 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('../../web/src/hooks/useMenuPlacement', () => ({ useMenuPlacement: () => null, menuPlacementStyle: () => ({}) }))
 vi.mock('../../web/src/hooks/useOverlayLayer', () => ({ useOverlayLayer: () => {} }))
+// His view, for the focus after a press: the cards below are drawn in it (each element's box: `boxes` below).
+vi.mock('../../web/src/utils/clip-ancestors', async (orig) => ({ ...(await orig<Record<string, unknown>>()), viewOf: () => ({ left: 0, top: 0, right: 400, bottom: 700 }) }))
 
 const { ThreadListBar, StayListBar } = await import('../../web/src/components/org/ThreadListBar')
 const { BAR_ROW } = await import('../../web/src/components/org/thread-list-bar-model')
@@ -150,6 +153,50 @@ describe('the key at the top is the list\'s own Clear all', () => {
       await click(key)
       expect(focused).toEqual([key])
     } finally { proto.focus = was }
+  })
+})
+
+describe('the key gone after the press: the focus on the first card that stays', () => {
+  /** A card as a Threads list draws it: whole with its head, greyed whole, or folded to one line with its Show key. */
+  const row = (id: string, drawn: 'whole' | 'greyed' | 'folded') => (drawn === 'folded'
+    ? createElement('li', { key: id, className: 'org-thread-folded', 'data-testid': 'org-thread', 'data-thread-id': id }, createElement('button', { 'data-testid': 'org-thread-show', id: `${id}-show` }))
+    : createElement('li', { key: id, className: 'org-thread', 'data-testid': 'org-thread', 'data-thread-id': id, ...(drawn === 'greyed' ? { 'data-ack-stay': '' } : {}) }, createElement('button', { 'data-testid': 'org-thread-head', id: `${id}-head` })))
+  /**
+   * A list whose Clear all lets its greyed cards go in the commit of the press: `old`, the card above,
+   * greyed by his × (it folds to its line as it is let go: the new Threads screen's old cards, useAckStay
+   * `folds`) or folded before the press (not greyed: it stays); `th-grey`, a greyed card that leaves;
+   * `th-live`, a card that stays.
+   */
+  function List({ old }: { old: 'greyed' | 'folded' }) {
+    const [cleared, setCleared] = useState(false)
+    const clear = cleared ? null : { n: old === 'greyed' ? 2 : 1, run: () => setCleared(true) }
+    return createElement('div', { 'data-testid': 'list' },
+      createElement(ThreadListBar, { clear }),
+      row('th-old', cleared || old === 'folded' ? 'folded' : 'greyed'),
+      ...(cleared ? [] : [row('th-grey', 'greyed')]),
+      row('th-live', 'whole'))
+  }
+  async function pressIn(old: 'greyed' | 'folded'): Promise<string[]> {
+    const focused: string[] = []
+    const proto = dom.HTMLElement.prototype as unknown as { focus: (this: Element) => void; getBoundingClientRect: (this: Element) => unknown }
+    const was = { focus: proto.focus, rect: proto.getBoundingClientRect }
+    proto.focus = function focus() { focused.push(this.id) }
+    // Every card in his view, one under the other.
+    proto.getBoundingClientRect = function rect() { const i = Array.from(this.closest('li')?.parentElement?.children ?? []).indexOf(this.closest('li')!); const top = 100 + Math.max(0, i) * 40; return { top, bottom: top + 20, height: 20, left: 0, right: 300, width: 300 } }
+    try {
+      await act(async () => { root.render(createElement(List, { old })) })
+      await click(host.querySelector('[data-testid="thread-list-clear"]'))
+      expect(host.querySelector('[data-testid="thread-list-clear"]'), 'the key went with the press').toBeNull()
+      return focused
+    } finally { proto.focus = was.focus; proto.getBoundingClientRect = was.rect }
+  }
+
+  it('the card his × greyed, folded to its line as the press lets it go, is one he cleared: the card that stays under it takes the focus', async () => {
+    expect(await pressIn('greyed')).toEqual(['th-live-head'])
+  })
+
+  it('a card folded before the press stays: its Show key takes the focus', async () => {
+    expect(await pressIn('folded')).toEqual(['th-old-show'])
   })
 })
 

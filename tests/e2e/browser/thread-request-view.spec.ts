@@ -672,16 +672,17 @@ test('on: Snooze keeps its card in place greyed with Undo, then moves the thread
 
 test('on: a thread popped up from a task below is drawn with its old card inside the new view, its keys as today, and in no group (round 4)', async ({ page }) => {
   // The lead's Threads as the server sends them, with a thread of the task below popped up here (threads_pop_up).
+  // Its times are read once: times taken anew in each answer are news on it every time (its needsAt moves on).
+  const popped = {
+    id: BELOW, title: `Hedge height ${STAMP}`, titled: true, state: 'needs', createdAt: at(15), updatedAt: at(2), needsAt: at(2),
+    owner: { task_id: made[0], title: `Prune the hedge ${STAMP}` },
+    reply: 'The hedge is 2.1 m now.', ask: 'Cut it to 1.8 m or 1.5 m?', options: [{ id: 'o-18', label: '1.8 m', recommended: true }, { id: 'o-15', label: '1.5 m' }],
+    messages: [{ id: 'tm-e1a00011', at: at(15), text: 'How high should the hedge be?', via: 'chat' }],
+  }
   await page.route(`**/api/v1/tasks/${ids.lead}/threads*`, async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     const res = await fetchWholeThreads(route)
     const body = await res.json() as { threads?: unknown[] }
-    const popped = {
-      id: BELOW, title: `Hedge height ${STAMP}`, titled: true, state: 'needs', createdAt: at(15), updatedAt: at(2), needsAt: at(2),
-      owner: { task_id: made[0], title: `Prune the hedge ${STAMP}` },
-      reply: 'The hedge is 2.1 m now.', ask: 'Cut it to 1.8 m or 1.5 m?', options: [{ id: 'o-18', label: '1.8 m', recommended: true }, { id: 'o-15', label: '1.5 m' }],
-      messages: [{ id: 'tm-e1a00011', at: at(15), text: 'How high should the hedge be?', via: 'chat' }],
-    }
     return route.fulfill({ response: res, json: { ...body, threads: [...(body.threads ?? []), popped] } })
   })
   await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view', 'threads_pop_up'], ['threads_box_input'])

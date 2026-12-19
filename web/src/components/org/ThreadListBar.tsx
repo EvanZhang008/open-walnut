@@ -26,7 +26,7 @@ import { LIST_ONWARD } from './ack-stay-focus';
 import type { StayClear } from './ack-stay-release';
 import { clearAllName } from './stay-words';
 import { LIST_BAR } from './thread-focus';
-import { BAR_ROW, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, type ClearDoor } from './thread-list-bar-model';
+import { BAR_ROW, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, type ClearDoor } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import { useHoldsPresses, useStayClear } from './useAckStay';
@@ -63,22 +63,23 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   const keyRef = useRef<HTMLButtonElement>(null);
   // Cards scrolled under it: only a row with something in it stays at the top and has any.
   useBarStuck(row === 'bar' ? rowRef : NO_ROW);
-  // His press on Clear all: the list it was pressed in, read once the press is drawn (the key gone or still there).
-  const pressedIn = useRef<HTMLElement | null>(null);
+  // His press on Clear all: the list it was pressed in and the cards it let go (letGoBy, read before it runs), read once the press is drawn (the key gone or still there).
+  const pressedIn = useRef<{ list: HTMLElement; letGo: ReadonlySet<string> } | null>(null);
   const [, drawn] = useReducer((n: number) => n + 1, 0);
   // The focus after that press (keepFocusAfterClear), until it ends by itself, the next press, or the row's end.
   const stopFocus = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
-    const list = pressedIn.current;
+    const pressed = pressedIn.current;
     pressedIn.current = null;
-    if (!list) return;
+    if (!pressed) return;
     stopFocus.current?.();
-    stopFocus.current = keepFocusAfterClear(list, () => keyRef.current, door);
+    stopFocus.current = keepFocusAfterClear(pressed.list, () => keyRef.current, door, pressed.letGo);
   });
   useLayoutEffect(() => () => stopFocus.current?.(), []);
   if (row === 'none') return null;
   const press = (key: HTMLButtonElement) => {
-    pressedIn.current = key.closest<HTMLElement>(`.${BAR_ROW}`)?.parentElement ?? null;
+    const list = key.closest<HTMLElement>(`.${BAR_ROW}`)?.parentElement ?? null;
+    pressedIn.current = list ? { list, letGo: letGoBy(list, door) } : null;
     // The key is in no card: the list's own rule for a card's Clear all moves no focus, this row's does (above).
     clear?.run(key);
     drawn();

@@ -249,16 +249,19 @@ test('a list that scrolls: with a card greyed the row stays at the top of the pa
 
 test('an old card and two request cards greyed: the key reads "Clear all (3)", one press lets all three go, the focus is on the first card that stays in view', async ({ page: p }) => {
   // The lead's Threads as the server sends them, with a thread of the task below popped up here (its old card, with its fold key).
+  // Its times are read once: the same thread in every answer, as the server sends it. Times taken anew in
+  // each answer moved its needsAt on, news on it (ack-stay-draw.ts: its readBase grew), so a refetch that
+  // came after his × ended the card's grey and it was never greyed for the Clear all (about 1 run in 6).
+  const popped = {
+    id: BELOW, title: `Pallet wood ${STAMP}`, titled: true, state: 'needs', createdAt: at(15), updatedAt: at(2), needsAt: at(2), owner: { task_id: lead.below, title: `Dig the plots ${STAMP}` },
+    reply: 'Use the pallet wood for the bays?', ask: 'Use the pallet wood for the bays?', options: [{ id: 'o-yes', label: 'Yes', recommended: true }, { id: 'o-no', label: 'No' }],
+    messages: [{ id: `tm-${BELOW.slice(3, 11)}`, at: at(15), text: 'Pallet wood?', via: 'chat' }],
+  }
   await p.route(`**/api/v1/tasks/${lead.task}/threads*`, async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     // The server's whole list every time (threads-whole-answer.ts): a rewrite under an "unchanged" answer is never drawn.
     const res = await fetchWholeThreads(route)
     const body = await res.json() as { threads?: unknown[] }
-    const popped = {
-      id: BELOW, title: `Pallet wood ${STAMP}`, titled: true, state: 'needs', createdAt: at(15), updatedAt: at(2), needsAt: at(2), owner: { task_id: lead.below, title: `Dig the plots ${STAMP}` },
-      reply: 'Use the pallet wood for the bays?', ask: 'Use the pallet wood for the bays?', options: [{ id: 'o-yes', label: 'Yes', recommended: true }, { id: 'o-no', label: 'No' }],
-      messages: [{ id: `tm-${BELOW.slice(3, 11)}`, at: at(15), text: 'Pallet wood?', via: 'chat' }],
-    }
     return route.fulfill({ response: res, json: { ...body, threads: [...(body.threads ?? []), popped] } })
   })
   // A tall window: the old card and the two request cards under it are in one view.

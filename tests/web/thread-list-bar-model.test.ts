@@ -6,8 +6,8 @@
  *    cards): the count is the sum, one press runs each once, given what was pressed;
  *  - focusAfterClear: the key keeps the focus while it is still drawn; else the first card that stays
  *    in his view takes it, else the first cut by the view's top; with none in view, nowhere: never a scroll;
- *  - placeFocusAfterClear: the same on a drawn list: a greyed card, a leaving copy and a card under
- *    the bar never take it;
+ *  - placeFocusAfterClear: the same on a drawn list: a greyed card, a leaving copy, a card under
+ *    the bar and a card the press let go drawn folded to its line never take it;
  *  - keepFocusAfterClear: placed once no leaving copy plays, and again (once the list stands still
  *    again) when what took it leaves the page; never once he moved the focus himself, never past its moment.
  * Invented garden data.
@@ -17,7 +17,7 @@ import { parseHTML } from 'linkedom'
 
 vi.mock('../../web/src/utils/clip-ancestors', () => ({ viewOf: () => ({ left: 0, top: 100, right: 400, bottom: 700 }) }))
 
-const { barRow, keyMayCome, clearKeyWords, sumClears, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear } = await import('../../web/src/components/org/thread-list-bar-model')
+const { barRow, keyMayCome, clearKeyWords, sumClears, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy } = await import('../../web/src/components/org/thread-list-bar-model')
 const { LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
 
 describe('barRow: how the row is drawn', () => {
@@ -169,6 +169,24 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     const list = draw(row)
     placeFocusAfterClear(list, null, LIST_ONWARD)
     expect(focused).toEqual([takes])
+  })
+
+  // A card the press let go that stays drawn folded to its line (the new Threads screen's old card his ×
+  // greyed: it folds when the stay ends) is one he cleared, not one that stays (2026-12-18: its Show key
+  // took the focus above the request card that stays).
+  const folded = (id: string, top: number) => `<li class="org-thread-folded" data-testid="org-thread" data-thread-id="${id}" data-top="${top}"><div data-testid="org-thread-folded"><button data-testid="org-thread-show" data-top="${top}" id="${id}-show"></button></div></li>`
+  it.each([
+    ['a folded card the press let go is passed over: the card that stays under it takes the focus', ['th-cleared'], 'th-bean'],
+    ['a folded card the press did not let go (folded before it) still takes it on its Show key', ['th-other'], 'th-cleared-show'],
+  ] as const)('%s', (_name, letGo, takes) => {
+    const list = draw(folded('th-cleared', 150) + cardAt('th-bean', 200))
+    placeFocusAfterClear(list, null, LIST_ONWARD, new Set(letGo))
+    expect(focused).toEqual([takes])
+  })
+
+  it('what the press lets go: the cards greyed as it finds them, by thread (letGoBy)', () => {
+    const list = draw(cardAt('th-grey', 150, 'data-ack-stay') + cardAt('th-box', 200, 'data-ack-stay-box') + cardAt('th-live', 250) + folded('th-folded', 300))
+    expect([...letGoBy(list, LIST_ONWARD)].sort()).toEqual(['th-box', 'th-grey'])
   })
 
   it('no card in his view takes it: the key left in the bar row (Organize) does, never the page', () => {

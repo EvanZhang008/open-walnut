@@ -64,11 +64,14 @@ async function askOnThread(request: APIRequestContext, title: string, summary: s
 
 /** The task's threads as the page reads them, with the named ones closed (as if closed meanwhile). */
 async function closeInList(page: Page, closed: () => readonly string[]): Promise<void> {
+  // Each thread's close read once, when it is first closed: a time taken anew in each answer is news on it every time.
+  const closedAt = new Map<string, string>()
+  const closeOf = (id: string) => { if (!closedAt.has(id)) closedAt.set(id, new Date().toISOString()); return { by: 'human', at: closedAt.get(id)! } }
   await page.route(new RegExp(`/api/v1/tasks/${ids.owner}/threads(\\?|$)`), async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
     const res = await fetchWholeThreads(route)
     const body = await res.json() as { threads?: Array<Record<string, unknown>> }
-    for (const t of body.threads ?? []) if (closed().includes(String(t.id))) t.closed = { by: 'human', at: new Date().toISOString() }
+    for (const t of body.threads ?? []) if (closed().includes(String(t.id))) t.closed = closeOf(String(t.id))
     await route.fulfill({ response: res, json: body })
   })
 }

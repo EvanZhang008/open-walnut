@@ -92,17 +92,31 @@ const FOLDED_KEY = '[data-testid="org-thread-show"]';
 const GREYED = `[data-ack-stay], [${Object.keys(STAY_GREYED)[0]}]`;
 
 /**
+ * The cards of `list` greyed as his press on the bar's Clear all finds them, by thread: what the press
+ * lets go. Read before the press runs: a card his × greyed (useAckStay `folds`, the new Threads screen's
+ * old cards) is drawn after it folded to its line, no longer greyed, and only this says the press let it go.
+ */
+export function letGoBy(list: HTMLElement, door: ClearDoor): ReadonlySet<string> {
+  const ids = Array.from(list.querySelectorAll<HTMLElement>(door.cards)).filter((c) => c.matches(GREYED)).map((c) => c.dataset.threadId);
+  return new Set(ids.filter((id): id is string => !!id));
+}
+
+/**
  * focusAfterClear on the list `list` as it is drawn after the press: `key`, the bar's key when it is
  * still drawn. A card takes it on its head, or on its Show key when it is folded to one line. A copy
  * that plays a card's leaving is no card; a greyed card never takes the focus (a second Enter would
- * act on what he did not see). No card in his view to take it: the first key left in the bar row
- * (the Organize key), where his press was, never the page. Nothing is scrolled. Returns what took
- * the focus, or null.
+ * act on what he did not see); nor does a card the press let go (`letGo`, letGoBy) that stays drawn
+ * folded to its line: it is one of the cards he cleared, not one that stays, and Enter on its Show
+ * key would open again what he just let go (2026-12-18: on the new Threads screen the old card his ×
+ * greyed took the focus above the request card that stays). No card in his view to take it: the
+ * first key left in the bar row (the Organize key), where his press was, never the page. Nothing is
+ * scrolled. Returns what took the focus, or null.
  */
-export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null, door: ClearDoor): HTMLElement | null {
+export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null, door: ClearDoor, letGo: ReadonlySet<string> = new Set()): HTMLElement | null {
   if (key?.isConnected) { key.focus({ preventScroll: true }); return key; }
   const cards = Array.from(list.querySelectorAll<HTMLElement>(door.cards)).filter((c) => !c.hasAttribute('data-copy') && !c.closest(COPY_ROWS));
-  const heads = cards.map((c) => (c.matches(GREYED) ? null : c.querySelector<HTMLElement>(door.head) ?? c.querySelector<HTMLElement>(FOLDED_KEY)));
+  const foldedKey = (c: HTMLElement) => (c.dataset.threadId && letGo.has(c.dataset.threadId) ? null : c.querySelector<HTMLElement>(FOLDED_KEY));
+  const heads = cards.map((c) => (c.matches(GREYED) ? null : c.querySelector<HTMLElement>(door.head) ?? foldedKey(c)));
   const bar = listBarOf(list);
   const floor = bar?.getBoundingClientRect().bottom;
   const viewBelowBar = (el: HTMLElement) => { const view = viewOf(el); return { top: Math.max(view.top, floor ?? view.top), bottom: view.bottom }; };
@@ -132,10 +146,10 @@ const LOOK_MS = 100;
  * took it leaves the page (a card let go a moment later, the key with the press it waited for), the
  * focus has fallen to the page and is placed again by the same rule, once the list stands still again. A
  * focus he moved himself, while the list settles or after, ends it: nothing is pulled back. `keyNow`:
- * the bar's key as drawn now, or null. Returns the stop.
+ * the bar's key as drawn now, or null; `letGo`, what the press let go (letGoBy). Returns the stop.
  */
-export function keepFocusAfterClear(list: HTMLElement, keyNow: () => HTMLElement | null, door: ClearDoor): () => void {
-  if (typeof requestAnimationFrame === 'undefined') { placeFocusAfterClear(list, keyNow(), door); return () => {}; }
+export function keepFocusAfterClear(list: HTMLElement, keyNow: () => HTMLElement | null, door: ClearDoor, letGo: ReadonlySet<string> = new Set()): () => void {
+  if (typeof requestAnimationFrame === 'undefined') { placeFocusAfterClear(list, keyNow(), door, letGo); return () => {}; }
   let placed: HTMLElement | null = null;
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -163,7 +177,7 @@ export function keepFocusAfterClear(list: HTMLElement, keyNow: () => HTMLElement
   const place = () => {
     frame = 0;
     if (!list.isConnected) return;
-    placed = placeFocusAfterClear(list, keyNow(), door);
+    placed = placeFocusAfterClear(list, keyNow(), door, letGo);
     if (Date.now() < until) timer = setTimeout(look, LOOK_MS);
   };
   frame = requestAnimationFrame(look);
