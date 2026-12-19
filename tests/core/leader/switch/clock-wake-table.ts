@@ -26,6 +26,7 @@ export type Wake = ['turn' | 'light' | 'later', string]
 export const UNREAD: Wake = ['later', 'not read in the 2026-12-12 pass, which read only the jobs the wake\'s stall lines named']
 
 export const WAKE_CLOCKS: Record<string, Wake[]> = {
+  'src/core/backup/restore-drill.ts': [['light', 'one statfs every 5 s while a restore drill restores, against the disk floor; it ends with the restore']],
   'src/binary/service-lead-ready.ts': [UNREAD],
   'src/core/approvals/held-asks.ts': [UNREAD],
   'src/core/audio-capture.ts': [UNREAD, UNREAD],
