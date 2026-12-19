@@ -12,6 +12,12 @@
 import { test, expect } from './shortcut-test-fixture'
 import { fullDiskAccessRows, type FdaProbe } from '../../../src/core/permissions/fda-rows'
 import { routeMacConsole } from './mac-console-route'
+import { isolateUiPrefsContext } from './status-section-helpers'
+
+// It opens the sidebar, a synced layout pref: kept off the shared fixture, so no later spec starts
+// with it open (2026-12-19, CI: sheet-width-edges' 1200px window booted beside an open sidebar after
+// this file, its page area 240px narrower, and two of its tests failed; tests/web/browser-spec-isolation-guard.test.ts).
+test.beforeEach(async ({ context }) => { await isolateUiPrefsContext(context) })
 
 /**
  * Evidence for a human reviewer, off by default: `PW_SHOTS=1` saves what the

@@ -1684,7 +1684,9 @@ describe('the sidebar on the shared fixture', () => {
   // so a spec that opens it leaves every later browser on the shared fixture with an open
   // sidebar: 2026-11-06, approvals and the Passwords specs opened it to reach a page, and
   // notice-full-text then laid its corner toast out beside an open sidebar, 46 px narrower,
-  // and read a title cut sideways. A spec that opens or shuts the sidebar keeps its prefs to
+  // and read a title cut sideways. 2026-12-19 (CI run 50467694318), permissions-session-access opened
+  // it and sheet-width-edges' 1200px window booted beside it: its drag had no room to narrow and its
+  // 240px slide moved nothing. A spec that opens or shuts the sidebar keeps its prefs to
   // itself (isolateUiPrefs, isolateUiPrefsContext, isolatePrefs, or its own ui-prefs route),
   // directly or through a helper it imports. Specs with their own config run on their own
   // fixture, and so does a spec that starts its own mail fixture server (MailFixtureServer: its
@@ -1739,7 +1741,7 @@ describe('the sidebar on the shared fixture', () => {
     'mail-grouping-live.spec.ts', 'mail-grouping-narrow.webkit.spec.ts', 'mail-grouping-panes-filter.spec.ts',
     'mail-grouping-rules-settings.spec.ts', 'mail-grouping-two-sections.spec.ts',
     'mail-grouping-unsub.spec.ts', 'mail-grouping.spec.ts', 'mail-grouping.webkit.spec.ts',
-    'permissions-session-access.spec.ts', 'phone-mail-groups.spec.ts', 'plugin-app-visibility.spec.ts',
+    'phone-mail-groups.spec.ts', 'plugin-app-visibility.spec.ts',
     'plugin-apps.spec.ts', 'plugin-config-card-layout.spec.ts', 'plugin-connection.spec.ts',
     'plugin-hot-reload.spec.ts', 'plugin-install-link.spec.ts', 'plugin-mcp-servers.spec.ts',
     'plugin-secret-form.spec.ts', 'plugin-store.spec.ts', 'plugin-update-layout.spec.ts',

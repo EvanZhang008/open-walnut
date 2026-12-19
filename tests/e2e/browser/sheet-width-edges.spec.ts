@@ -12,6 +12,12 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { MOCK_SESSION_ID as SID, mockSession, open } from './mock-session-harness';
 import { pressHeaderTool } from './header-tool-helpers';
+import { isolateUiPrefsContext } from './status-section-helpers';
+
+// The page area these windows are measured in starts at the collapsed rail: a sidebar another spec
+// left open in the shared fixture's prefs took 240px of it (2026-12-19, CI), so this file reads
+// prefs of its own (tests/web/browser-spec-isolation-guard.test.ts, rule 8).
+test.beforeEach(async ({ context }) => { await isolateUiPrefsContext(context); });
 
 const SHOTS = process.env.SHEET_WIDTH_SHOTS ?? '/tmp/sheet-width';
 const at = (n: number) => new Date(Date.UTC(2026, 10, 23, 1, 0, n)).toISOString();
@@ -30,6 +36,33 @@ async function geometry(panel: Locator) {
   });
 }
 
+/**
+ * The full-screen sheet holds still and its edges caught up with it: no transition runs on it, its
+ * box is the same two frames apart, and the right edge (placed from the sheet's measured box, a
+ * frame and a render after the box changed) sits on the sheet's right side and names its width.
+ * What a step changed (a drag, a key, the review column, a view beside the chat) is read after
+ * this, never after a fixed wait: on a loaded runner the measure lands later than any fixed wait.
+ */
+async function settled(page: Page) {
+  const sheet = page.locator('.session-panel.open-walnut-fullscreen');
+  await expect.poll(() => sheet.evaluate((p) => new Promise<string>((resolve) => {
+    const box = () => { const b = p.getBoundingClientRect(); return `${b.left},${b.top},${b.width},${b.height}`; };
+    const first = box();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (p.getAnimations().length > 0 || box() !== first) { resolve('moving'); return; }
+      const edge = document.querySelector<HTMLElement>('[data-testid="sheet-width-edge-right"]');
+      if (!edge || edge.hidden) { resolve('no edge'); return; }
+      const b = p.getBoundingClientRect();
+      const grow = parseFloat(getComputedStyle(p).getPropertyValue('--fullscreen-review-grow')) || 0;
+      const named = Math.min(Number(edge.getAttribute('aria-valuemax')), Math.round(b.width - grow));
+      const edgeLeft = edge.getBoundingClientRect().left;
+      const now = Number(edge.getAttribute('aria-valuenow'));
+      const placed = Math.abs(edgeLeft - b.right) <= 1 && now === named;
+      resolve(placed ? 'still' : `edges behind the sheet: edge at ${edgeLeft} naming ${now}, sheet ends at ${b.right} and is ${named} wide`);
+    }));
+  })), { message: 'the sheet holds still and its edges caught up' }).toBe('still');
+}
+
 async function dragEdge(page: Page, edge: Locator, dx: number) {
   const b = (await edge.boundingBox())!;
   const x = b.x + b.width / 2, y = b.y + b.height / 2;
@@ -38,7 +71,7 @@ async function dragEdge(page: Page, edge: Locator, dx: number) {
   await page.mouse.move(x + dx / 2, y, { steps: 4 });
   await page.mouse.move(x + dx, y, { steps: 4 });
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await settled(page);
 }
 
 test('a full-screen session drags wider and narrower from its side edges, keeping its margin', async ({ page }) => {
@@ -49,7 +82,7 @@ test('a full-screen session drags wider and narrower from its side edges, keepin
   const panel = page.locator(`.session-panel[data-session-id="${SID}"]`);
   await panel.getByRole('button', { name: 'Expand session to full screen' }).click();
   await expect(panel).toHaveClass(/open-walnut-fullscreen/);
-  await page.waitForTimeout(300);
+  await settled(page);
 
   const base = await geometry(panel);
   const right = page.getByTestId('sheet-width-edge-right');
@@ -85,12 +118,12 @@ test('a full-screen session drags wider and narrower from its side edges, keepin
   await expect(panel).not.toHaveClass(/open-walnut-fullscreen/);
   await panel.getByRole('button', { name: 'Expand session to full screen' }).click();
   await expect(panel).toHaveClass(/open-walnut-fullscreen/);
-  await page.waitForTimeout(300);
+  await settled(page);
   expect(Math.abs((await geometry(panel)).width - narrow.width), 'the width is kept for the next full screen').toBeLessThanOrEqual(1);
 
   // A double-click puts back the default.
   await left.dblclick();
-  await page.waitForTimeout(150);
+  await settled(page);
   expect(Math.abs((await geometry(panel)).width - base.width), 'a double-click puts back the default width').toBeLessThanOrEqual(1);
 });
 
@@ -103,7 +136,7 @@ test('the edges stay off the scrollbar, Escape cancels a drag only, a still pres
   const panel = page.locator(`.session-panel[data-session-id="${SID}"]`);
   await panel.getByRole('button', { name: 'Expand session to full screen' }).click();
   await expect(panel).toHaveClass(/open-walnut-fullscreen/);
-  await page.waitForTimeout(300);
+  await settled(page);
   const base = await geometry(panel);
   const right = page.getByTestId('sheet-width-edge-right');
   const left = page.getByTestId('sheet-width-edge-left');
@@ -129,7 +162,7 @@ test('the edges stay off the scrollbar, Escape cancels a drag only, a still pres
   await expect.poll(async () => (await geometry(panel)).width).toBeGreaterThan(base.width + 40);
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await settled(page);
   await expect(panel, 'Escape ends the drag, not full screen').toHaveClass(/open-walnut-fullscreen/);
   expect(Math.abs((await geometry(panel)).width - base.width), 'Escape puts back the width before the drag').toBeLessThanOrEqual(1);
   expect(await kept()).toBeNull();
@@ -157,7 +190,7 @@ test('the edges stay off the scrollbar, Escape cancels a drag only, a still pres
   await dragEdge(page, left, -60);
   const dragged = await geometry(panel);
   await panel.locator('.session-history').evaluate((h) => h.setAttribute('data-review-sidebar', 'open'));
-  await page.waitForTimeout(150);
+  await settled(page);
   const withReview = await geometry(panel);
   expect(withReview.width, 'the review column adds its room on top of the dragged width').toBeGreaterThan(dragged.width + 100);
   // The edges sit in the page body, placed from the sheet's measured box: wait for that measure.
@@ -179,15 +212,15 @@ test('a drag made while the review column is open keeps the chat margin of the d
   const panel = page.locator(`.session-panel[data-session-id="${SID}"]`);
   await panel.getByRole('button', { name: 'Expand session to full screen' }).click();
   await expect(panel).toHaveClass(/open-walnut-fullscreen/);
-  await page.waitForTimeout(300);
+  await settled(page);
   const base = await geometry(panel);
   const history = panel.locator('.session-history');
   await history.evaluate((h) => h.setAttribute('data-review-sidebar', 'open'));
-  await page.waitForTimeout(150);
+  await settled(page);
   // At this window the review column already takes the sheet to the window's gutter: a drag in.
   await dragEdge(page, page.getByTestId('sheet-width-edge-right'), -60);
   await history.evaluate((h) => h.removeAttribute('data-review-sidebar'));
-  await page.waitForTimeout(150);
+  await settled(page);
   const after = await geometry(panel);
   expect(after.width, 'the drag narrowed the sheet').toBeLessThan(base.width - 40);
   expect(Math.abs(after.gutterLeft - base.gutterLeft), "the chat's left margin is the default one").toBeLessThanOrEqual(0.5);
@@ -207,7 +240,7 @@ test('a window too small for the review column and the minimum keeps nothing a d
   await panel.getByRole('button', { name: 'Expand session to full screen' }).click();
   await expect(panel).toHaveClass(/open-walnut-fullscreen/);
   await panel.locator('.session-history').evaluate((h) => h.setAttribute('data-review-sidebar', 'open'));
-  await page.waitForTimeout(200);
+  await settled(page);
   const edge = page.getByTestId('sheet-width-edge-right');
   const [now, min, max] = await Promise.all(['aria-valuenow', 'aria-valuemin', 'aria-valuemax'].map(async (a) => Number(await edge.getAttribute(a))));
   expect(min, 'the range is one the window can show').toBeLessThanOrEqual(max);
@@ -234,7 +267,7 @@ test('with a view open beside the chat (Files, Changed, Drawing...) the full-scr
   await expect(panel).toHaveClass(/open-walnut-fullscreen/);
   await pressHeaderTool(page, panel, 'files');
   await expect(panel.locator('.session-panel-split')).toHaveClass(/is-changed-open/, { timeout: 15_000 });
-  await page.waitForTimeout(300);
+  await settled(page);
   const right = page.getByTestId('sheet-width-edge-right');
   const left = page.getByTestId('sheet-width-edge-left');
   await expect(right, 'the edges are there with a view open').toBeVisible();
@@ -251,10 +284,10 @@ test('with a view open beside the chat (Files, Changed, Drawing...) the full-scr
   // Closing the view keeps the width the user set.
   await pressHeaderTool(page, panel, 'files');
   await expect(panel.locator('.session-panel-split')).not.toHaveClass(/is-changed-open/);
-  await page.waitForTimeout(200);
+  await settled(page);
   expect(Math.abs((await box()).width - narrow.width), 'the width holds when the view closes').toBeLessThanOrEqual(1);
   await left.dblclick();
-  await page.waitForTimeout(150);
+  await settled(page);
   expect(Math.abs((await box()).width - base.width), 'a double-click puts back the default').toBeLessThanOrEqual(1);
 });
 
@@ -292,11 +325,14 @@ test('nothing inside a full-screen sheet is fixed: the Mac app\'s WebKit would s
   // on the sheet, what opening the sidebar writes): the edges follow.
   await dragEdge(page, right, -80);
   const before = (await panel.boundingBox())!;
-  await panel.evaluate((p) => (p as HTMLElement).style.setProperty('--fullscreen-left', '240px'));
+  // 200px past where the page area starts now, whatever that is (an open sidebar starts it at
+  // 240px: a fixed 240px moved nothing there); put back as it was after.
+  const areaLeft = await panel.evaluate((p) => (p as HTMLElement).style.getPropertyValue('--fullscreen-left'));
+  await panel.evaluate((p, was) => (p as HTMLElement).style.setProperty('--fullscreen-left', `${(parseFloat(was) || 0) + 200}px`), areaLeft);
   await expect.poll(async () => Math.round((await panel.boundingBox())!.x - before.x), { message: 'the sheet slid over' }).toBeGreaterThan(50);
   expect(Math.round((await panel.boundingBox())!.width), 'it kept its width').toBe(Math.round(before.width));
   await expect.poll(offBy, { message: 'the edges follow a sheet the sidebar moved' }).toBeLessThanOrEqual(1);
-  await panel.evaluate((p) => (p as HTMLElement).style.removeProperty('--fullscreen-left'));
+  await panel.evaluate((p, was) => { if (was) (p as HTMLElement).style.setProperty('--fullscreen-left', was); else (p as HTMLElement).style.removeProperty('--fullscreen-left'); }, areaLeft);
   // A sheet opened over this one (a file's own full screen hides the session sheet under it): its
   // edges go too, and come back with it.
   await panel.evaluate((p) => { const v = document.createElement('div'); v.className = 'file-content-view fv-fullscreen'; v.id = 'pw-over'; p.appendChild(v); });

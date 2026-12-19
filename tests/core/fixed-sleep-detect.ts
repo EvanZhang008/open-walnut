@@ -407,3 +407,23 @@ export function exportedSleepNames(text: string): string[] {
   return [...new Set([...sleepHelperNames(text), ...e.fns])]
     .filter((name) => new RegExp(String.raw`export\s+(?:async\s+)?(?:const|let|function)\s+${name}\b`).test(text))
 }
+
+/** A browser spec's fixed wait: `await page.waitForTimeout(150)` (a number or a CONSTANT, never one read off a clock). */
+const BROWSER_FIXED_WAIT = /^\s*await\s+[\w$.]+\.waitForTimeout\(\s*(?:[\d_]+|[A-Z][A-Z0-9_]*)\s*\)/
+
+/**
+ * Sites in a browser spec's text (tests/e2e/browser): a fixed `waitForTimeout` followed within 3 code
+ * lines by an expect. The browser's work lands when the page gets to it, which a loaded runner
+ * puts past any fixed wait (2026-12-19, CI: sheet-width-edges.spec.ts read the sheet 150 ms after
+ * a drag, before the edges had measured it). Wait on what the step changes instead.
+ */
+export function browserFixedWaitSites(text: string): Array<{ line: number; sleep: string }> {
+  if (!text.includes('waitForTimeout(') || !hasExpect(text)) return []
+  const lines = text.split('\n')
+  const out: Array<{ line: number; sleep: string }> = []
+  lines.forEach((line, i) => {
+    if (!BROWSER_FIXED_WAIT.test(line)) return
+    if (nextCodeLines(lines, i, 3).some((j) => EXPECT.test(lines[j]))) out.push({ line: i + 1, sleep: line.trim() })
+  })
+  return out
+}

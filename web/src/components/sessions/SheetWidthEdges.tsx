@@ -271,11 +271,15 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     // The covers fullscreen-tab.css hides the sheet under (its :has rule).
     const coverSel = '.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen';
     let covered = panel.querySelector(coverSel) !== null;
-    const inner = new MutationObserver(() => {
+    const inner = new MutationObserver((records) => {
       const now = panel.querySelector(coverSel) !== null;
       if (now !== covered) { covered = now; wake(); }
+      // The review column opening or closing changes the room a drag has (its grow counts against
+      // the range) even where the sheet keeps its size, a window too small to grow it: no observer
+      // on the panel sees that, so the range is read again here.
+      if (records.some((r) => r.attributeName === 'data-review-sidebar')) measure();
     });
-    inner.observe(panel, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    inner.observe(panel, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-review-sidebar'] });
     const nudges = ['pointerdown', 'pointerup', 'keydown', 'transitionrun'] as const;
     for (const t of nudges) document.addEventListener(t, wake, { capture: true, passive: true });
     window.addEventListener('resize', measure);
