@@ -503,6 +503,33 @@ describe('a send clearing the stale error of the session it resumes', () => {
     expect(row?.activity).not.toBe('Processing follow-up...')
   })
 
+  it('keeps an error written over the error with the same words meanwhile, the row never leaving error', async () => {
+    // The send's resume fails again before the row leaves 'error' (a start the daemon refuses).
+    const at = new Date(Date.now() + 1_000).toISOString()
+    sendPort(async () => {
+      await tracker.updateSessionRecord(SID, {
+        process_status: 'error', status_reason: 'api_error', errorMessage: 'API Error: overloaded', last_status_change: at,
+      } as never)
+    })
+    await runner.syncPhaseAfterSend(SID, 'ui', false)
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row).toMatchObject({ process_status: 'error', errorMessage: 'API Error: overloaded', last_status_change: at })
+    expect(row?.activity).not.toBe('Processing follow-up...')
+  })
+
+  it('still clears the stale error when the session runs again with its own status time', async () => {
+    sendPort(async () => {
+      await tracker.updateSessionRecord(SID, {
+        process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner',
+        last_status_change: new Date(Date.now() + 1_000).toISOString(),
+      } as never)
+    })
+    await runner.syncPhaseAfterSend(SID, 'ui', false)
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row?.errorMessage).toBeUndefined()
+    expect(row).toMatchObject({ process_status: 'running', activity: 'Processing follow-up...' })
+  })
+
   it('still clears the stale error when only a status field changed meanwhile, the row still in error', async () => {
     const before = (await tracker.getSessionByClaudeId(SID))?.statusRevision
     let meanwhile: number | undefined

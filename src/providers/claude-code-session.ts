@@ -17220,14 +17220,17 @@ export class SessionRunner {
       if (!quiet && (record.process_status === 'error' || record.errorMessage)) {
         // Only the error read above, judged in the write's own section: an error this send's turn
         // met meanwhile (a new message, or the same one again after a run) stays on the row. Every
-        // move into 'error' counts in errorCount (session-tracker.ts), and nothing else moves it, so
-        // a status-only change while the row stays in error (a mode, a permission) is no new error.
-        const seen = { errorMessage: record.errorMessage, errorCount: record.errorCount ?? 0 }
+        // move into 'error' counts in errorCount (session-tracker.ts), and an error written over an
+        // error stamps its own last_status_change while the row stays in error; a status-only change
+        // there (a mode, a permission) moves neither, and is no new error. A row that runs again
+        // (its own status time) still has the stale error cleared.
+        const seen = { errorMessage: record.errorMessage, errorCount: record.errorCount ?? 0, at: record.last_status_change }
         const updated = await updateSessionRecordConditionally(sessionId, {
           activity: 'Processing follow-up...',
           errorMessage: undefined,  // Clear stale error on resume
         }, (current) => current.errorMessage === seen.errorMessage
-          && (current.errorCount ?? 0) === seen.errorCount, { judgeStub: true })
+          && (current.errorCount ?? 0) === seen.errorCount
+          && (current.process_status !== 'error' || current.last_status_change === seen.at), { judgeStub: true })
         if (!updated) return
         // Emit status change so frontend clears the error banner immediately
         emitSessionStatusChanged(
