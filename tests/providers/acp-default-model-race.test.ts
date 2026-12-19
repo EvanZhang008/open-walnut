@@ -66,11 +66,12 @@ afterEach(async () => {
 })
 
 describe('a cold load that follows the engine default model', () => {
-  /** A daemon whose engine takes each model it is sent; `during` runs while the default's move is out. */
-  const conn = (sends: Array<{ value?: string }>, during?: () => Promise<void>) => ({
+  /** A daemon whose engine takes each model it is sent (but `refuse`); `during` runs while the default's move is out. */
+  const conn = (sends: Array<{ value?: string }>, during?: () => Promise<void>, refuse?: string) => ({
     send: async (_command: string, args: { value?: string }) => {
       sends.push(args)
       if (args.value === 'engine-default') await during?.()
+      if (args.value === refuse) return { ok: false, error: 'the engine refused the model' }
       return { ok: true, result: { models: { currentModelId: args.value, availableModels: [] } } }
     },
   })
@@ -98,6 +99,20 @@ describe('a cold load that follows the engine default model', () => {
     const row = await getSessionByClaudeId(SID)
     expect(row?.acpModel).toBe('picked-model')
     expect(engineModel(session)).toBe(row?.acpModel)
+  })
+
+  it('a pick the engine refuses after the move: the record names the model the engine is on', async () => {
+    const { session } = loaded()
+    const sends: Array<{ value?: string }> = []
+    await (session as unknown as Internals).followEngineDefaultModel(conn(sends, async () => {
+      await updateSessionRecord(SID, { acpConfig: { model: 'picked-model' } } as never)
+    }, 'picked-model'))
+    expect(sends.map((s) => s.value)).toEqual(['engine-default', 'picked-model'])
+    const row = await getSessionByClaudeId(SID)
+    expect(engineModel(session)).toBe('engine-default')
+    expect(row?.acpModel).toBe(engineModel(session))
+    // The pick stays chosen, replayed again at the next load.
+    expect(row?.acpConfig).toEqual({ model: 'picked-model' })
   })
 
   it('moves the record to the engine default when nobody picked one', async () => {

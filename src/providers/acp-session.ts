@@ -2047,7 +2047,7 @@ export class AcpSession {
       log.session.info('acp: a model was picked for the session while the default was probed; the engine takes the pick', {
         sessionId: this.trackingId(), engine: this.engineId, from: current,
       })
-      await this.replayPersistedConfig(conn)
+      await this.engineTakesPick(conn)
       return
     }
     const resp = await conn.send('acpSetConfigOption', {
@@ -2069,17 +2069,37 @@ export class AcpSession {
     // Judged again in the write's own section: a pick that landed while the engine moved keeps the
     // record, and the engine is put back on it.
     const written = await updateSessionRecordConditionally(this.trackingId(), { acpModel: now, ...this.acpModelNamePatch(now) },
-      (row) => !picked(row), { judgeStub: true }).catch(() => null)
+      (row) => !picked(row), { judgeStub: true }).catch((error) => {
+      // A store that failed is no pick: the engine stays on the default, as the next load finds it.
+      log.session.warn('acp: could not record the engine default model', {
+        sessionId: this.trackingId(), engine: this.engineId, to: now, error: error instanceof Error ? error.message : String(error),
+      })
+      return undefined
+    })
+    if (written === undefined) return
     if (!written) {
       log.session.info('acp: a model was picked for the session while it moved to the engine default; the engine takes the pick', {
         sessionId: this.trackingId(), engine: this.engineId, from: current, to: now,
       })
-      await this.replayPersistedConfig(conn)
+      await this.engineTakesPick(conn)
       return
     }
     log.session.info('acp: loaded session moved to the engine default model', {
       sessionId: this.trackingId(), engine: this.engineId, from: current, to: now,
     })
+  }
+
+  /**
+   * A model picked for the session during a cold load's default move: the persisted config is
+   * replayed onto the engine. The replay only logs a refusal, so the record's acpModel is then
+   * written as the model the engine is on, whether the pick took or not: the record never names a
+   * model the engine does not run (the pick stays in acpConfig, replayed again at the next load).
+   */
+  private async engineTakesPick(conn: DaemonConnection): Promise<void> {
+    await this.replayPersistedConfig(conn)
+    const on = this._models.currentModelId
+    if (!on) return
+    await updateSessionRecord(this.trackingId(), { acpModel: on, ...this.acpModelNamePatch(on) }).catch(() => {})
   }
 
   /**
