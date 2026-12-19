@@ -56,7 +56,7 @@
 import { createHash } from 'node:crypto';
 import { MAX_CHUNKS_PER_DOC } from './chunk.js';
 import type { SearchDb } from './db.js';
-import { planChangedRows, type VecRow } from './vector-slots.js';
+import { isZeroVector, planChangedRows, type VecRow } from './vector-slots.js';
 
 /**
  * Docs longer than this (title + summary + note) are not split by an upsert:
@@ -107,12 +107,6 @@ export function passageKey(text: string): string {
   return createHash('sha1').update(text).digest('hex');
 }
 
-/** The quarantine and empty-doc sentinel: never carried over, so a content
- *  change still retries a doc that failed to embed. */
-function isZeroVector(vec: Buffer): boolean {
-  for (let i = 0; i < vec.length; i++) if (vec[i] !== 0) return false;
-  return true;
-}
 
 /**
  * Stored vectors keyed by the text hash of the passage each one embeds, or
@@ -189,6 +183,9 @@ export interface VectorReuse {
   /** The passages of a doc's text at `hash`, split elsewhere (the backfill):
    *  kept so its next change does not split that text again. */
   remember(docId: number, kind: string, hash: string, passages: string[]): void;
+  /** The keys of the passages of the doc's stored text, by position (the ones kept from its last
+   *  split, else split now). Call BEFORE the doc row is updated. Null past REUSE_MAX_TEXT_CHARS. */
+  storedKeys(docId: number): string[] | null;
 }
 
 /**
@@ -278,7 +275,10 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
         const oldKeys = kept && kept.hash === old.hash && kept.kind === old.kind
           ? kept.keys
           : passagesOf(old).map(passageKey);
-        for (const [key, vec] of reusableVectorsByKey(oldKeys, rows) ?? []) if (!out.has(key)) out.set(key, vec);
+        // The rows without a key only: a slot row beside them (seq past the old layout) would make
+        // reusableVectorsByKey distrust them all.
+        const keyless = rows.filter((r) => !r.pkey);
+        for (const [key, vec] of reusableVectorsByKey(oldKeys, keyless) ?? []) if (!out.has(key)) out.set(key, vec);
       }
     }
     return out.size > 0 ? out : null;
@@ -304,6 +304,12 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
     },
     remember(docId, kind, hash, passages) {
       keep(docId, kind, hash, passages.map(passageKey));
+    },
+    storedKeys(docId) {
+      const old = selectText.get(docId) as (DocText & { kind: string; hash: string }) | undefined;
+      if (!old || docTextChars(old) > REUSE_MAX_TEXT_CHARS) return null;
+      const kept = keyCache.get(docId);
+      return kept && kept.hash === old.hash && kept.kind === old.kind ? kept.keys : passagesOf(old).map(passageKey);
     },
   };
 }

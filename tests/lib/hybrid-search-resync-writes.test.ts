@@ -9,7 +9,7 @@
  * the merges it sets off (25 to 55), the 35 vectors it kept, every one rewritten at its new seq
  * (45), and the vectors its text lost, written as spares and dropped again when the embed completed
  * it (12). The last two are gone: a kept vector keeps its row (vector-slots.ts), and a session
- * spares only a passage its new text has (writer.ts lostComesBack).
+ * does not spare the turns its window lost off the front (writer.ts lostOffTheFront).
  *
  * Measured by this file (60 sessions, 600 tasks): 577 KB a changed turn on average before, 378 KB
  * after; on 400 sessions and 4,000 tasks, about 700 KB before and 485 KB after.
@@ -31,6 +31,7 @@ import type { SessionHistoryMessage } from '../../src/core/history-parse.js';
 import { MAX_CHUNKS_PER_DOC } from '../../src/lib/hybrid-search/chunk.js';
 import { slotBase } from '../../src/lib/hybrid-search/vector-slots.js';
 import { reusableVectors } from '../../src/lib/hybrid-search/vector-reuse.js';
+import { lostOffTheFront } from '../../src/lib/hybrid-search/writer.js';
 import {
   drainBackfill, expectedRows, keysOf, makeTempDir, openTextIndex, passagesOfDoc, vecRows, type TextIndexHandle,
 } from './text-embed-index.js';
@@ -138,15 +139,18 @@ describe('a session doc re-synced', () => {
       for (const s of atCap) {
         const id = idOf(s.ref);
         const before = new Map(storedRows(id).map((r) => [r.pkey, r]));
+        const oldKeys = keysOf(passagesOfDoc(sessionDoc(s)));
         addTurn(s);
         const doc = sessionDoc(s);
         const passages = passagesOfDoc(doc);
         const keys = keysOf(passages);
         walWritten();
         h.index.upsert(doc);
-        // Spared: only a passage the new text has (its digest waits there for the rest).
+        // Not spared: a passage its window lost off the front (it never comes back).
+        const offFront = lostOffTheFront(oldKeys, new Set(keys));
+        expect(offFront.size).toBeGreaterThan(0);
         const spared = h.index.db.prepare('SELECT pkey FROM vec_spare WHERE doc_id = ?').all(id) as Array<{ pkey: string }>;
-        for (const r of spared) expect(keys, `session ${s.ref}: a spare of a passage its text lost`).toContain(r.pkey);
+        for (const r of spared) expect(offFront.has(r.pkey), `session ${s.ref}: a spare of a turn gone out of its window`).toBe(false);
         await drainBackfill(h.index);
         const bytes = walWritten();
         worst = Math.max(worst, bytes);

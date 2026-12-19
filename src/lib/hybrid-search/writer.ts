@@ -87,7 +87,7 @@ export interface WriterOptions {
   sparesKept?: (kind: string, passages: number) => boolean;
   /** Whether a passage a doc of `kind` lost may come back in a later change (its vector is
    *  spared). Default: always. False for a chronological body, which only grows at its end: then
-   *  a change that kept some of its vectors spares none of the passages it lost. */
+   *  the passages its window lost off the front are not spared (lostOffTheFront). */
   lostComesBack?: (kind: string) => boolean;
   /** Told the id of every doc whose text or vectors a write changed (null: any
    *  doc may have, after a rebuild). Called inside the write's transaction, so
@@ -234,6 +234,19 @@ export function syncIdentRows(db: SearchDb, docId: number, idents: readonly stri
   for (const [token, field] of want) if (!have.has(token)) s.add.run(token, docId, field);
 }
 
+/**
+ * The keys of a chronological doc's old passages (by position, digest at 0) that came before the
+ * first cover passage its new text kept, and are not in the new text: what its window lost off the
+ * front. Empty when it kept none (nothing says the text went on from the old one).
+ */
+export function lostOffTheFront(oldKeys: readonly string[], newKeys: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>();
+  const first = oldKeys.findIndex((key, p) => p > 0 && newKeys.has(key));
+  if (first < 0) return out;
+  for (let p = 0; p < first; p++) if (!newKeys.has(oldKeys[p]!)) out.add(oldKeys[p]!);
+  return out;
+}
+
 function contentHash(doc: Doc): string {
   const h = createHash('sha1');
   h.update(doc.title);
@@ -310,6 +323,9 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     // Read BEFORE the update: the stored seqs describe the old text.
     const stored = existing && reuser ? readVecRows(db, existing.id) : null;
     const reuse = existing && stored && reuser ? reuser.collect(existing.id, stored) : null;
+    // A chronological doc's old passages in order (read before the doc row changes): the ones its
+    // window lost off the front are not spared (below).
+    const oldKeys = reuse && !lostComesBack(doc.kind) ? reuser!.storedKeys(existing!.id) : null;
     let docId: number;
     if (existing) {
       deleteFts.run(existing.id);
@@ -351,15 +367,15 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     } else {
       const now = Date.now();
       const joined: Array<[string, Buffer, number]> = [];
-      // A chronological doc (a session's tail) whose new text goes on from its old one (it kept
-      // some of its vectors) spares only a passage its new text has (its digest, waiting for the
-      // rest): a turn gone out of its window never comes back, and was written and dropped again
-      // when the backfill completed the doc, 12 pages a change of a session past the cap
-      // (tests/lib/hybrid-search-resync-writes.test.ts). A text that kept none (a body that could
-      // not be read this time) spares them all, for the next sync that reads it again.
-      const wanted = plan && plan.kept > 0 && !lostComesBack(doc.kind) ? plan.keys : null;
+      // A chronological doc (a session's tail) does not spare the passages its window lost off the
+      // front (before the first one it kept): a turn gone out of the window never comes back, and
+      // its vector was written and dropped again when the backfill completed the doc, 12 pages a
+      // change of a session past the cap (tests/lib/hybrid-search-resync-writes.test.ts). The
+      // rest are spared as before: its end (a read that stopped short), all of a text that kept
+      // nothing (a body that could not be read this time).
+      const offFront = plan && oldKeys ? lostOffTheFront(oldKeys, plan.keys) : null;
       for (const [key, vec] of reuse.vectors) {
-        if (!plan?.placed.has(key) && !reuse.sparedAt.has(key) && (!wanted || wanted.has(key))) joined.push([key, vec, now]);
+        if (!plan?.placed.has(key) && !reuse.sparedAt.has(key) && !offFront?.has(key)) joined.push([key, vec, now]);
       }
       spares.drop(docId, [...(plan?.placed ?? [])].filter((key) => reuse.sparedAt.has(key)));
       spares.add(docId, joined);

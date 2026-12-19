@@ -27,7 +27,7 @@
  */
 
 import { MAX_CHUNKS_PER_DOC } from './chunk.js';
-import type { SearchDb } from './db.js';
+import { ZERO_VEC_SQL, type SearchDb } from './db.js';
 import type { Statement } from '../sqlite.js';
 
 /** The first slot seq for a doc of `passages` passages: never below the passage count. */
@@ -48,7 +48,7 @@ export function coveredPositions<R extends HeldRow>(rows: readonly R[], keys: re
   const base = slotBase(keys.length);
   const slots = new Map<string, R[]>();
   for (const row of rows) {
-    if (row.zero ?? isZero(row.vec!)) continue;
+    if (row.zero ?? isZeroVector(row.vec!)) continue;
     if (row.seq < base) {
       const key = row.pkey ?? (keylessIsPositional ? keys[row.seq] : undefined);
       if (row.seq < keys.length && key === keys[row.seq]) out.set(row.seq, row);
@@ -69,8 +69,8 @@ export function coveredPositions<R extends HeldRow>(rows: readonly R[], keys: re
 /** A stored row as the layout reads it: its vector, or only whether it is the zero marker. */
 export interface HeldRow { seq: number; pkey: string | null; vec?: Uint8Array; zero?: boolean }
 
-/** The quarantine and empty-doc marker (an all-zero vector): never a passage's vector. */
-function isZero(vec: Uint8Array): boolean {
+/** The quarantine and empty-doc marker (an all-zero vector): never a passage's vector, never carried over. */
+export function isZeroVector(vec: Uint8Array): boolean {
   for (let i = 0; i < vec.length; i++) if (vec[i] !== 0) return false;
   return true;
 }
@@ -171,18 +171,16 @@ export function planResumedRows(
 ): ResumePlan {
   const n = keys.length;
   const covered = coveredPositions(stored, keys);
-  const taken = new Set<number>();
-  for (const [p, row] of covered) if (p !== 0) taken.add(row.seq);
-  const base = slotBase(n);
-  const slotted = [...covered.entries()].some(([p, row]) => p !== 0 && row.seq >= base);
-  const slot = freeSlots(n, taken);
-  const writes: ResumePlan['writes'] = [];
+  // The seqs of the rows that hold a passage, then of the rows written: the rest go once complete.
   const held = new Set<number>();
   for (const [p, row] of covered) if (p !== 0) held.add(row.seq);
+  const base = slotBase(n);
+  const slotted = [...covered.entries()].some(([p, row]) => p !== 0 && row.seq >= base);
+  const slot = freeSlots(n, held);
+  const writes: ResumePlan['writes'] = [];
   for (const [p, vec] of vectors) {
     if (p <= 0 || p >= n || covered.has(p)) continue;
     const seq = slotted ? slot() : p;
-    taken.add(seq);
     held.add(seq);
     writes.push({ seq, vec, pkey: keys[p] ?? null });
     covered.set(p, { seq, pkey: keys[p] ?? null, zero: false });
@@ -243,13 +241,16 @@ export function readVecRows(db: SearchDb, docId: number): VecRow[] {
 
 const heldStmts = new WeakMap<SearchDb, Statement<unknown[]>>();
 /**
- * A doc's rows without their vectors (heldPassages, the resume): a vector is a 1 KB blob on an
- * overflow page of its own, so only seq 0's is read, for the zero-marker test.
+ * A doc's rows without their vectors (heldPassages, the resume). A row keeps about 490 bytes in
+ * place and the rest of its vector, and its pkey (a column added after vec), on an overflow page:
+ * seq 0's vector is read for the zero-marker test, a slot row's pkey because it names the row's
+ * passage, and nothing more of a row below the slot base, which sits at its own position.
  */
 export function readHeldRows(db: SearchDb, docId: number): HeldRow[] {
   let s = heldStmts.get(db);
   if (!s) {
-    s = db.prepare(`SELECT seq, pkey, CASE WHEN seq = 0 THEN vec = zeroblob(length(vec)) ELSE 0 END AS zero FROM doc_vec WHERE doc_id = ?`);
+    s = db.prepare(`SELECT seq, CASE WHEN seq >= ${MAX_CHUNKS_PER_DOC} THEN pkey END AS pkey,
+      CASE WHEN seq = 0 THEN ${ZERO_VEC_SQL} ELSE 0 END AS zero FROM doc_vec WHERE doc_id = ?`);
     heldStmts.set(db, s);
   }
   return (s.all(docId) as Array<{ seq: number; pkey: string | null; zero: number }>).map((r) => ({ seq: r.seq, pkey: r.pkey, zero: r.zero === 1 }));

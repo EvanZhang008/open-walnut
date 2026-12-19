@@ -295,42 +295,37 @@ function stateOf(h: Handle): unknown {
 }
 
 /**
- * The spare rows a doc can still place (`doc_id | pkey`), or `doc_id | *` for a doc whose lost
- * passages may come back (or that kept no vector). Since 2026-12-19 a session (tail policy) whose
- * change kept some vectors spares only a passage its new text has (writer.ts lostComesBack): the delete-all writer also spared the vectors of the turns
- * gone out of its window, which were dropped unread once the doc was complete. The golden's spare
- * rows are compared on these.
+ * The ids of the docs whose spares are compared as a subset (`doc_id` set): since 2026-12-19 a
+ * session (tail policy) does not spare the passages its window lost off the front (writer.ts
+ * lostOffTheFront), which the delete-all writer spared and dropped unread once the doc was
+ * complete. Its spares must be some of the golden's, never one more; every other doc's, all of them.
  */
-function placeableSpares(h: Handle): Set<string> {
+function tailDocs(h: Handle): Set<string> {
   const out = new Set<string>();
-  for (const d of h.db.prepare('SELECT id, kind, title, summary, note FROM doc').all() as Array<{ id: number; kind: string; title: string; summary: string; note: string }>) {
-    const passages = passagesOf(d);
-    const held = (h.db.prepare('SELECT count(*) AS n FROM doc_vec WHERE doc_id = ?').get(d.id) as { n: number }).n;
-    if (POLICIES[d.kind]?.overflow !== 'tail' || held === 0) out.add(`${d.id} | *`);
-    else for (const p of passages) out.add(`${d.id} | ${passageKey(p)}`);
+  for (const d of h.db.prepare('SELECT id, kind FROM doc').all() as Array<{ id: number; kind: string }>) {
+    if (POLICIES[d.kind]?.overflow === 'tail') out.add(String(d.id));
   }
   return out;
 }
 
-const placeable = (lines: unknown, keep: Set<string>): string[] =>
-  (lines as string[]).filter((l) => { const [id, key] = l.split(' | '); return keep.has(`${id} | *`) || keep.has(`${id} | ${key}`); });
+const docOf = (line: string): string => line.split(' | ')[0]!;
 
-function runHistories(): { states: Record<string, unknown[]>; spares: Record<string, Set<string>[]> } {
+function runHistories(): { states: Record<string, unknown[]>; tails: Record<string, Set<string>[]> } {
   const states: Record<string, unknown[]> = {};
-  const spares: Record<string, Set<string>[]> = {};
+  const tails: Record<string, Set<string>[]> = {};
   for (const [name, ops] of histories()) {
     vi.restoreAllMocks();
     stepClock();
     const h = open();
-    spares[name] = [];
-    states[name] = ops.map((op) => { op(h); spares[name]!.push(placeableSpares(h)); return stateOf(h); });
+    tails[name] = [];
+    states[name] = ops.map((op) => { op(h); tails[name]!.push(tailDocs(h)); return stateOf(h); });
   }
-  return { states, spares };
+  return { states, tails };
 }
 
 describe('an upsert leaves the rows the delete-all writer left', () => {
   it('over every history, step by step: every table and the full-text answers', () => {
-    const { states: got, spares } = runHistories();
+    const { states: got, tails } = runHistories();
     if (process.env.WALNUT_UPDATE_DIFF_WRITES_GOLDEN === '1') {
       if (typeof syncIdentRows === 'function') {
         throw new Error('the golden is the delete-all writer\'s rows: write it on a tree before syncIdentRows (trunk 2c9dbe3842), never on this writer (see GOLDEN)');
@@ -344,10 +339,12 @@ describe('an upsert leaves the rows the delete-all writer left', () => {
       const steps = want[name]!;
       expect(got[name]!.length, name).toBe(steps.length);
       for (let i = 0; i < steps.length; i++) {
-        const keep = spares[name]![i]!;
+        const tail = tails[name]![i]!;
         const was = steps[i] as { spare: string[] };
         const is = got[name]![i] as { spare: string[] };
-        expect({ ...is, spare: placeable(is.spare, keep) }, `${name}, step ${i}`).toEqual({ ...was, spare: placeable(was.spare, keep) });
+        const others = (lines: string[]) => lines.filter((l) => !tail.has(docOf(l)));
+        expect({ ...is, spare: others(is.spare) }, `${name}, step ${i}`).toEqual({ ...was, spare: others(was.spare) });
+        for (const l of is.spare.filter((x) => tail.has(docOf(x)))) expect(was.spare, `${name}, step ${i}: a spare the delete-all writer did not keep`).toContain(l);
       }
     }
   });
