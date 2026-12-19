@@ -18,7 +18,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-session-c
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { buildSessionContext } from '../../../src/core/sessions/session-context.js'
-import { addTask } from '../../../src/core/task-manager.js'
+import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -245,6 +245,16 @@ describe('buildSessionContext (identity note)', () => {
     const { task: worker } = await addTask({ title: 'Build the cart', project: 'acme', parent_task_id: parent.id })
     expect((await buildSessionContext(review.id)).systemPrompt).toMatch(/Your task is a review: when you reply with your verdict, also give it as `score`/)
     expect((await buildSessionContext(worker.id)).systemPrompt).not.toContain('Your task is a review')
+  })
+
+  it('tells a session its launch\'s default subagent model, and only a launch that sets one', async () => {
+    // 2026-12-19: with the model forced, a session's `sol` and code reviewers ran on Sonnet and nothing said so.
+    const { task } = await addTask({ title: 'Price list', project: 'acme' })
+    const line = 'Agent-tool subagents that nothing names a model for (your call, a hook or their agent type) run on sonnet, this task\'s engine split default.'
+    expect((await buildSessionContext(task.id, undefined, undefined, { subagentModel: 'sonnet' })).systemPrompt).toContain(line)
+    // A launch with none (a fallback, a named or ACP engine) says nothing, whatever the task's pick holds.
+    await updateTaskRaw(task.id, { engine_pick: { key: 'claude:opus>sonnet', engine: 'claude', model: 'opus', subagent_model: 'sonnet', at: '2026-12-19T00:00:00.000Z' } })
+    expect((await buildSessionContext(task.id)).systemPrompt).not.toContain('Agent-tool subagents that nothing names')
   })
 
   it('tells a subtask whose parent is COMPLETE that the parent no longer hears from it', async () => {

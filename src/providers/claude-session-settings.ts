@@ -40,10 +40,13 @@ export function buildSessionSettings(i: SessionSettingsInput): Record<string, un
 }
 
 /**
- * The model every Agent-tool subagent of a session runs on (the engine split's `subagent_model`):
- * Claude Code's own pair, where FORCE makes the model win over one the agent passes and over hooks.
+ * The model an Agent-tool subagent of a session runs on when nothing names one (the engine split's
+ * `subagent_model`): Claude Code's CLAUDE_CODE_SUBAGENT_MODEL, a default only. A model the agent call passes
+ * (or a hook sets) and an agent type with its own model keep theirs, so a `sol` reviewer runs on Sol and a code
+ * job given Opus runs on Opus. Never its FORCE flag, which made the default win over every named model and said
+ * nothing to the session (2026-12-19: a session's `sol` and code reviewers ran on Sonnet unseen).
  * A value that is not one CLI value (CLI_VALUE_RE) gives no env.
  */
 export function subagentModelEnv(model: string | undefined): Record<string, string> {
-  return model && CLI_VALUE_RE.test(model) ? { CLAUDE_CODE_SUBAGENT_MODEL: model, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } : {}
+  return model && CLI_VALUE_RE.test(model) ? { CLAUDE_CODE_SUBAGENT_MODEL: model } : {}
 }

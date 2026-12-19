@@ -333,14 +333,19 @@ describe('the engine split: a subagent model on an entry', () => {
     await expect.poll(async () => (await getSessionsForTask(placeholder.id))[0]?.subagentModel, { timeout: 20_000 }).toBe('sonnet')
     const sid = (await getSessionsForTask(placeholder.id))[0].claudeSessionId
     await expect.poll(() => startsOf(sid).length, { timeout: 20_000 }).toBeGreaterThan(0)
-    expect(settingsEnv(startsOf(sid)[0].args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+    expect(settingsEnv(startsOf(sid)[0].args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' })
+    // A default only: a model an Agent call names keeps it (2026-12-19), and the session is told its default.
+    expect(settingsEnv(startsOf(sid)[0].args)).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')
+    const appended = startsOf(sid)[0].args[startsOf(sid)[0].args.indexOf('--append-system-prompt') + 1]
+    expect(appended).toContain('run on sonnet, this task\'s engine split default.')
     // Its turn ended and the CLI exited: the next message is a cold resume built from the record.
     await expect.poll(async () => (await getSessionsForTask(placeholder.id))[0]?.firstTurnAt, { timeout: 30_000 }).toBeTruthy()
     // The first turn's record can still read as live for a moment after its CLI exits: send again until it is not.
     await expect.poll(() => startSessionForTask({ taskIdPrefix: placeholder.id, cwd: WALNUT_HOME, message: 'Again', expectReply: false })
       .then(() => true, (err: Error) => /already started or starting/.test(String(err?.message)) ? false : Promise.reject(err)), { timeout: 30_000 }).toBe(true)
     await expect.poll(() => startsOf(sid).filter((s) => s.resume).length, { timeout: 30_000 }).toBeGreaterThan(0)
-    expect(settingsEnv(startsOf(sid).find((s) => s.resume)!.args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+    expect(settingsEnv(startsOf(sid).find((s) => s.resume)!.args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' })
+    expect(settingsEnv(startsOf(sid).find((s) => s.resume)!.args)).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')
   }, 90_000)
 
   it('a replayed start takes the model and subagent model from the entry its key names, not from the stored pick', async () => {
@@ -431,7 +436,8 @@ describe('the engine split: a start that waits for its isolated workspace', () =
     await expect.poll(async () => (await getSessionsForTask(taskId))[0]?.cliModel ?? '', { timeout: 20_000 }).toMatch(/haiku/i)
     await expect.poll(() => daemon.getStartHistory().filter((s) => s.sid === record.claudeSessionId).length, { timeout: 20_000 }).toBeGreaterThan(0)
     const start = daemon.getStartHistory().filter((s) => s.sid === record.claudeSessionId)[0]
-    expect(settingsEnv(start.args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+    expect(settingsEnv(start.args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' })
+    expect(settingsEnv(start.args)).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')
   }
 
   it('a start that names a workspace keeps the entry\'s model and subagent model when it replays in the made workspace', async () => {

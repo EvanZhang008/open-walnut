@@ -746,8 +746,9 @@ export async function buildSessionContext(
   taskId: string,
   _cwd?: string,
   host?: string,
-  /** The task as the caller holds it (a host replica's ask made while the Mac is away, WP12: not in its copy yet). */
-  opts?: { task?: import('../types.js').Task },
+  /** The task as the caller holds it (a host replica's ask made while the Mac is away, WP12: not in its copy yet), and
+   *  the default subagent model this very launch puts in its env (claude-session-settings.ts subagentModelEnv). */
+  opts?: { task?: import('../types.js').Task; subagentModel?: string },
 ): Promise<SessionContext> {
   // Every switch and copy the prompt reads synchronously, as now: composeSessionContext reads them (prompt-inputs.ts).
   const { composed, task } = await composeSessionContext(taskId, host, opts)
@@ -766,7 +767,7 @@ export async function buildSessionContext(
 export async function composeSessionContext(
   taskId: string,
   host?: string,
-  opts?: { task?: import('../types.js').Task },
+  opts?: { task?: import('../types.js').Task; subagentModel?: string },
 ): Promise<{ composed: PromptComposer; task: import('../types.js').Task | undefined }> {
   let taskLine = ''
   let found: import('../types.js').Task | undefined
@@ -808,6 +809,13 @@ export async function composeSessionContext(
               + 'so the comparison of engines on Usage & Costs reads it.\n\n'
           }
         }
+      }
+      // The engine split's subagent model is a default only (claude-session-settings.ts subagentModelEnv): the session
+      // is told, so a subagent on a model it did not pick is never a surprise. Read from the launch, never the task's
+      // pick: a fallback, a named engine or an ACP engine starts with no such env.
+      if (opts?.subagentModel) {
+        taskLine += `Agent-tool subagents that nothing names a model for (your call, a hook or their agent type) run on `
+          + `${opts.subagentModel}, this task's engine split default.\n\n`
       }
       // Its isolated workspace (workspaces/scripts.ts): where it is, and what its setup script already installed, or why not.
       if (task.workspace && !task.workspace.left) {

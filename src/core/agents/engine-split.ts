@@ -32,7 +32,7 @@ export interface SplitBuilder {
   engine: SessionEngine;
   /** A Claude Code model id; ACP engines take their model from `engines.<id>.model`. */
   model?: string;
-  /** Claude Code only: the model every Agent-tool subagent of a task on this entry runs on. */
+  /** Claude Code only: the default model of the Agent-tool subagents nothing names one for, in a task on this entry. */
   subagent_model?: string;
   weight: number;
 }

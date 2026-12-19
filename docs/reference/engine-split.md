@@ -17,10 +17,13 @@ defaults:
 ```
 
 A Claude Code entry may also name `subagent_model` (`sonnet`, `opus`, `fable`, or a full model id your proxy
-serves), to compare leader and worker model pairs on real tasks. A task the split gives that entry runs every
-Agent-tool subagent of its session on that model: Walnut puts `CLAUDE_CODE_SUBAGENT_MODEL` and
-`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` in the session's `--settings` env, keeps it on the session record, and sets it
-again on a cold resume, a restart, a rewind, a lane fork and a side thread. The entry's key is
+serves), to compare leader and worker model pairs on real tasks. A task the split gives that entry runs its
+Agent-tool subagents on that model when nothing names one: Walnut puts `CLAUDE_CODE_SUBAGENT_MODEL` in the session's
+`--settings` env (a default only, never `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`), tells a session it launches so in its
+task line,
+keeps it on the session record, and sets it again on a cold resume, a restart, a rewind, a lane fork and a side
+thread. A model the agent call passes (or a hook sets) and an agent type with its own model (a `sol` reviewer) keep
+theirs: 2026-12-19 a session with FORCE ran its `sol` and code reviewers on Sonnet without a word. The entry's key is
 `engine[:model][>subagent_model]` (`claude:opus>sonnet`, `claude>sonnet`), so `claude:opus>opus` and
 `claude:opus>sonnet` are two entries, and a key with no subagent model stays as it was. The pick keeps it on the task
 (`engine_pick.subagent_model`), and the entry is named "Claude Code · Opus, subagents Sonnet" in Settings and in
@@ -30,9 +33,11 @@ a record.
 
 What to know before you read a comparison:
 
-- **The force overrides every agent definition.** FORCE also overrides the model a named agent's own definition
-  sets, so a custom agent such as a GPT-model reviewer agent runs the forced model too: a cross-model review inside
-  such a task is not cross-model. An agent definition with `model: inherit` runs the leader's model, not the forced one.
+- **The subagent model fills only what nothing names.** A subagent the call gives a model (a hook that sets one
+  counts), or whose agent type has its own model, runs on that; one that would inherit the leader's model (a
+  `general-purpose` or `model: inherit` type with no model passed) runs the split's. Checked on Claude Code 2.1.322.
+  So a worker arm compares only the subagents nothing named, and a cross-model reviewer stays cross-model; where a
+  user hook sets a model on every call that passes none, an entry named "subagents Sonnet" may run no Sonnet at all.
 - **Some starts carry no subagent model.** A fork into another task, a transfer, an engine switch and a start on a
   usage-limit fallback (which changes the leader's model or engine) start without it. Only the paths above that copy
   the session record carry it.

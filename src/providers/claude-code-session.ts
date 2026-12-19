@@ -911,7 +911,7 @@ export function resumeProfileOpts(
   resumeSessionAt?: string,
   /** Pre-assigned user-line uuid for the batch this cold resume carries. */
   uuid?: string,
-  /** The record's subagent model (engine split): a cold respawn forces it again. */
+  /** The record's subagent model (engine split): a cold respawn sets the default again. */
   subagentModel?: string,
 ): {
   profile?: import('../core/types.js').SessionProfile; lane?: string;
@@ -1836,7 +1836,7 @@ export class ClaudeCodeSession {
   /** REQUESTED reasoning-effort passed to --effort (low/medium/high/xhigh/max). User intent;
    *  preserved for resume. NOT ground truth — see _effectiveEffort. */
   private _effort: import('../core/types.js').SessionEffort | undefined
-  /** The model every Agent-tool subagent runs on (the engine split's `subagent_model`), forced through the `--settings` env. */
+  /** The default model of Agent-tool subagents nothing names one for (the engine split's `subagent_model`), set through the `--settings` env. */
   private _subagentModel: string | undefined
   /** The effort this CLI process was spawned with (its --effort, or the intent
    *  kept for a model that takes none). A pick held for the spawn that differs
@@ -3490,8 +3490,8 @@ export class ClaudeCodeSession {
        */
       preassignedSessionId?: string
       /**
-       * The model every Agent-tool subagent of this session runs on, forced through the `--settings`
-       * env (claude-session-settings.ts subagentModelEnv); kept on the record for every cold resume.
+       * The default model of this session's Agent-tool subagents nothing names one for, set through the
+       * `--settings` env (claude-session-settings.ts subagentModelEnv); kept on the record for every cold resume.
        */
       subagentModel?: string
       /**
@@ -15127,7 +15127,7 @@ export class SessionRunner {
     mode?: string
     model?: string
     effort?: import('../core/types.js').SessionEffort
-    /** The model every Agent-tool subagent runs on (the engine split's `subagent_model`). */
+    /** The default model of Agent-tool subagents nothing names one for (the engine split's `subagent_model`). */
     subagentModel?: string
     title?: string
     appendSystemPrompt?: string
@@ -16255,7 +16255,7 @@ export class SessionRunner {
     mode?: string
     model?: string
     effort?: import('../core/types.js').SessionEffort
-    /** The model every Agent-tool subagent runs on (the engine split's `subagent_model`). */
+    /** The default model of Agent-tool subagents nothing names one for (the engine split's `subagent_model`). */
     subagentModel?: string
     title?: string
     appendSystemPrompt?: string
@@ -16510,7 +16510,7 @@ export class SessionRunner {
       // prompt is the caller's alone (an app's ai.run lane).
       if (!data.profile?.slim) try {
         const { buildSessionContext } = await sessionPort().launch.loadSessionContext()
-        const ctx = await buildSessionContext(taskId ?? '', cwd, data.host)
+        const ctx = await buildSessionContext(taskId ?? '', cwd, data.host, { subagentModel: subagentModelEnv(data.subagentModel).CLAUDE_CODE_SUBAGENT_MODEL })
         if (ctx.systemPrompt) {
           const callerPrompt = appendSystemPrompt
           // Combine: caller-provided prompt takes priority, task context appended after
@@ -17628,7 +17628,7 @@ export class SessionRunner {
   private async resolveResumeArgs(sessionId: string): Promise<{
     model?: string
     effort?: import('../core/types.js').SessionEffort
-    /** The record's subagent model: every cold respawn forces it again. */
+    /** The record's subagent model: every cold respawn sets the default again. */
     subagentModel?: string
     profile?: import('../core/types.js').SessionProfile
     lane?: string
