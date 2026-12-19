@@ -70,6 +70,7 @@ import { useRowHasAsks } from '@/components/actions/useRowCards';
 import { askCardThreadOf, ownLineIsItem } from '@open-walnut/user-status';
 import { projectGroupKey } from '@/utils/project-display';
 import { FilterOverrideReasons, type FilterOverrideReasonsProps } from './TodoFilterEmpty';
+import { ListMoreRow } from './ListMoreRow';
 
 export const SECTION_ICONS: Record<StatusSectionKey, ReactNode> = {
   watching: ICONS.ICON_EYE,
@@ -491,26 +492,23 @@ export function SectionRows({ sectionKey, tasks, total, handlers, archiveLeft, i
         ? <WatchingRows rows={head} all={tasks} handlers={handlers} twoLine={twoLine} onReorder={reorder} />
         : head.map((task) => <SectionCard key={task.id} task={task} sectionKey={sectionKey} handlers={handlers} twoLine={twoLine} />)}
       {more > 0 && (
-        <button
-          type="button"
-          className="status-section-more"
+        <ListMoreRow
           data-testid={`status-section-${sectionKey}-more`}
           disabled={unloaded && !handlers.onLoadMore}
           onClick={() => { if (unloaded) handlers.onLoadMore?.(); setShown(shown + STATUS_SECTION_BATCH); }}
         >
           {`Show ${Math.min(more, STATUS_SECTION_BATCH)} more`}
-        </button>
+        </ListMoreRow>
       )}
       {archiveLeft && handlers.onLoadMore && (
-        <button
-          type="button"
-          className="status-section-more"
+        <ListMoreRow
           data-testid={`status-section-${sectionKey}-older`}
+          aria-busy={asked || undefined}
           disabled={asked}
           onClick={() => { setAsked(true); handlers.onLoadMore?.(); }}
         >
           {asked ? 'Loading older completed tasks…' : 'Show older completed tasks'}{/* empty-state-ok: button label */}
-        </button>
+        </ListMoreRow>
       )}
     </div>
   );

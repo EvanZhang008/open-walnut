@@ -188,12 +188,6 @@
     min-height: 44px;
   }
 
-  /* A long project's "Show more" row (list-batch.ts) is a row-wide button: a
-     finger's height here, like the rows it reveals. */
-  .app-shell-navigation .todo-panel .todo-list-show-more {
-    min-height: 44px;
-  }
-
 }
 
 /* No hover on a touch screen: the row's secondary buttons always show, a

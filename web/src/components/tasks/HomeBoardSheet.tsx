@@ -27,6 +27,7 @@ import { DisclosureButton, SegmentedControl, MenuCaret } from '@/components/cont
 import { MicInput } from '@/components/common/BoxMic';
 import { useFocusView } from '@/focus-spaces/useFocusView';
 import { atTrapEnd, focusStopFrom } from '@/utils/focus-walk';
+import { ListMoreRow } from './ListMoreRow';
 import '@/styles/header-fit.css';
 
 function BoardTask({ family, mode, onOpen, onMove, onSnooze, onDone, depth = 0, folded, onFold, tierLabel, moving, snoozed }: {
@@ -79,7 +80,7 @@ function BoardColumn({ column, mode, doneLimit, onMoreDone, ...props }: { column
       {!column.projects.length && (mode === 'pin' && column.id !== 'unpinned'
         ? <EmptyState title="Nothing pinned here" hint="Drop tasks here." />
         : <EmptyState title="No tasks in this column" />)}
-      {column.id === 'done' && column.count > doneLimit && <button type="button" className="home-board-more" onClick={onMoreDone}>Show more completed tasks</button>}
+      {column.id === 'done' && column.count > doneLimit && <ListMoreRow plain title="Show more completed tasks" onClick={onMoreDone}>Show more</ListMoreRow>}
     </div>
   </section>;
 }

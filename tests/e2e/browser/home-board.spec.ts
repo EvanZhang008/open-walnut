@@ -490,7 +490,7 @@ test('completed totals stay stable when the archive contains hidden organization
   await expect(page.locator('.home-board-count')).toHaveText(`${openCount} · ${expected} completed`);
   const before = await doneCount.textContent();
   const total = await page.locator('.home-board-count').textContent();
-  await column(page, 'done').getByRole('button', { name: 'Show more completed tasks', exact: true }).click();
+  await column(page, 'done').getByRole('button', { name: 'Show more', exact: true }).click();
   await expect(column(page, 'done').locator('[data-board-task]')).toHaveCount(Math.min(60, expected));
   await expect(doneCount).toHaveText(before!);
   await expect(page.locator('.home-board-count')).toHaveText(total!);
@@ -519,7 +519,7 @@ test('custom tiers, live completion, completed batches and opening a task', asyn
     await expect(card(page, ids.spare)).toHaveCount(0);
     await page.getByRole('radio', { name: 'By status', exact: true }).click();
     await expect(column(page, 'done').locator('[data-board-task]')).toHaveCount(30);
-    await column(page, 'done').getByRole('button', { name: 'Show more completed tasks', exact: true }).click();
+    await column(page, 'done').getByRole('button', { name: 'Show more', exact: true }).click();
     await expect(column(page, 'done').locator('[data-board-task]')).toHaveCount(32);
     await page.getByRole('textbox', { name: 'Search board tasks' }).fill('Board completed 0');
     await expect(card(page, completed[0])).toBeVisible();

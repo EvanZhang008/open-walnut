@@ -207,6 +207,7 @@ import { useTaskCircle } from '@/hooks/useSessionStatus';
 import { openTaskHere } from '@/utils/open-session';
 import { projectDisplayName, projectGroupKey, projectIdentity, taskProjectLabel } from '@/utils/project-display';
 import { badge, priorityTone } from '@/components/common/badge';
+import { ListMoreRow } from './ListMoreRow';
 import '@/styles/header-fit.css';
 
 type Task = CoreTask & {
@@ -1636,14 +1637,13 @@ function ShowMoreRow({ batchKey, hidden, onShowMore }: {
   onShowMore: (key: string) => void;
 }) {
   return (
-    <button
-      type="button"
+    <ListMoreRow
       className="todo-list-show-more"
       title={`${hidden} more ${hidden === 1 ? 'task' : 'tasks'}`}
       onClick={() => onShowMore(batchKey)}
     >
       Show more
-    </button>
+    </ListMoreRow>
   );
 }
 

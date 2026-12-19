@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { isolateUiPrefs } from './todo-panel-helpers';
 import { openHome } from './home-navigation-helpers';
 import { locateFromHeader } from './session-kebab-helpers';
@@ -136,6 +136,14 @@ test('a task located deep in a long project is drawn after the first batch, with
   await expect(located).toBeVisible();
   expect(await drawn()).toEqual([...firstIds(30), 'more', 'pw-task-store-sync']);
   await expect(group.getByRole('button', { name: 'Show more', exact: true })).toHaveAttribute('title', '369 more tasks');
+  // The row's words start where the titles of the rows above start (list-more-row.css).
+  const wordsLeft = (words: Locator) => words.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().left;
+  });
+  expect(Math.abs(await wordsLeft(group.getByRole('button', { name: 'Show more', exact: true }))
+    - await wordsLeft(group.locator('[data-task-id="deep-29"] .todo-item-title')))).toBeLessThanOrEqual(1);
   const scroller = page.locator('#home-task-navigation .home-navigation-scroll');
   await expect.poll(async () => {
     const item = await located.boundingBox(), viewport = await scroller.boundingBox();
