@@ -50,7 +50,7 @@ const OUT = process.env.SWEEP_OUT ?? 'test-results/thread-sweep'
 const V: View = { width: 1440, height: 900, theme: 'light' }
 const ON = [...PROD, SWEEP_ID]
 /** What the server itself reads here: a reply card's reads, and the sweep's routes. */
-const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, [SWEEP_ID]: true }
+const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, [SWEEP_ID]: true }
 const T = { decide: 'th-00000000c5d1', one: 'th-00000000c5a1', two: 'th-00000000c5b1', long: 'th-00000000c5e1', folded: 'th-00000000c5f1', seen: 'th-00000000c5c1', old1: 'th-00000000c601', old2: 'th-00000000c602', away: 'th-00000000c6a1' }
 const OPTIONS = [
   { id: 'o-sat', label: 'Saturday, two cubic metres', detail: 'Fits the bed you clear this week', recommended: true },
@@ -970,6 +970,17 @@ test('Threads only: the bar stays below the header, the jump lands below the bar
 })
 
 test('a waiting place\'s dot never paints over the bar, and the dot at the view\'s top sits below it', async ({ page: p, request }) => {
+  // Cards in a group under the results (ones he acknowledged, in Done): a place at the results' end
+  // has cards he sees below it, so a card arriving there waits at its dot (useFeedHold.ts R1), never
+  // lands at once as at the list's very end (R2: it pushes nothing); and the list can scroll that
+  // place up to the bar.
+  const belows: string[] = []
+  for (const job of ['Compost turned', 'Leaves raked', 'Hose coiled', 'Seed trays washed', 'Cloches stacked']) {
+    const id = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${lead2.task}/threads/open`, { title: `${job} ${STAMP}`, text: `${job}.`, from: 'node', state: 'answered', reply: `${job}, and put away.` })).thread.id
+    await send(request, 'patch', `/api/v1/tasks/${lead2.task}/threads/${id}`, { close: 'acked' })
+    belows.push(id)
+  }
+  const below = belows[0]!
   await openSecond(p)
   // A short window, and the groups under the results open: the list has the room to scroll a place near its end up to the bar.
   await p.setViewportSize({ width: V.width, height: 460 })
@@ -979,13 +990,20 @@ test('a waiting place\'s dot never paints over the bar, and the dot at the view\
     if ((await group.getAttribute('data-open')) !== 'true') await group.getByTestId('org-thread-group-head').click()
     await expect(group).toHaveAttribute('data-open', 'true')
   }
+  await expect(rail(p).locator(`[data-testid="org-thread-group"][data-group="done"] [data-thread-id="${below}"]`).first()).toBeVisible({ timeout: 30_000 })
   const body = p.locator(`${RAIL} .org-rail-body`)
   // He reads at the end of the results: a card that arrives there waits behind a dot, in view.
   const last = rail(p).locator('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]:not([data-copy])').last()
-  await last.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  // Its end, where the card arriving goes, in the middle of what he sees below the bar (a card is taller
+  // than this short view: centring the card would put its end, the place, below the view, R4).
+  await last.evaluate((el) => {
+    const box = el.closest('.org-rail-body')!
+    const top = Math.max(box.getBoundingClientRect().top, box.parentElement!.querySelector('[data-testid="thread-list-bar"]')?.getBoundingClientRect().bottom ?? 0)
+    box.scrollTop += el.getBoundingClientRect().bottom - (top + box.getBoundingClientRect().bottom) / 2
+  })
   await framesDrawn(p, 6)
-  // The pointer at the card's middle, which centring put in view: in this short window its top can stand under the bar.
-  await last.hover({ position: { x: 30, y: Math.round((await last.boundingBox())!.height / 2) } })
+  // The pointer on the part of the card he sees, just above its end: its top stands under the bar.
+  await last.hover({ position: { x: 30, y: Math.round((await last.boundingBox())!.height - 30) } })
   await send(request, 'post', `/api/v1/tasks/${lead2.task}/threads/open`, { title: `Slug traps ${STAMP}`, text: 'The slug traps are set.', from: 'node', state: 'answered', reply: 'The slug traps are set along the lettuce row, six of them.' })
   const place = p.locator(`${RAIL} .thread-feed-dot:not(.is-top)`)
   await expect(place.first()).toBeVisible({ timeout: 30_000 })
