@@ -109,8 +109,9 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
   const rootRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
-    // The chat column is often `display: contents` (no box of its own): then the panel's width. The
-    // search's host around this view (ThreadsSearchHost) is not the column: its parent is.
+    // The chat column's width; where the column draws no box of its own (`display: contents`, a board
+    // card's detail: board-kanban.css), the panel's. The search's host around this view
+    // (ThreadsSearchHost) is not the column: its parent is.
     let col = rootRef.current?.parentElement;
     if (col?.classList.contains('threads-search-host')) col = col.parentElement;
     const el = col && getComputedStyle(col).display !== 'contents' ? col : rootRef.current?.closest('.session-panel');

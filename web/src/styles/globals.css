@@ -21188,15 +21188,26 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
    ----------------------------------------------------------------------------
    Split container (SessionPanel, home slide-out):
    .session-panel-split / -diff-col / -chat-col
-   When NOT open, the split is `display: contents` so the chat lays out exactly as
-   before (no remount, no visual change). When open, it's a flex row: diff left,
+   When NOT open, the split and the chat column are plain column boxes that take the
+   room the chat's own rows took as the panel's children, so the chat lays out as it
+   did (no remount, no visual change). When open, the split is a flex row: diff left,
    chat right. The diff column is the only new UI; everything on the right is the
    existing chat moved into the right column.
+   Both are boxes in every state, never `display: contents`: an element that goes
+   from `display: contents` to a box above a query container made an older Chromium
+   leave that container's untouched children without a layout box (2026-12-19: the
+   composer's send key with a view open; tests/e2e/browser/send-key-beside-view.spec.ts).
    ========================================================================== */
 
-/* --- Split container: transparent when closed, flex row when open --- */
+/* --- Split container: a column box when closed, a flex row when open. Sized as the
+   chat's body is (`flex: 1`, which is the content's height where the panel has none
+   of its own). --- */
 .session-panel-split {
-  display: contents;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 .session-panel-split.is-changed-open {
   display: flex;
@@ -21217,10 +21228,19 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   background: var(--bg);
 }
 
-/* Chat column (right) — the existing chat, relocated. When open it becomes a
-   flex column so the chat body scrolls and the input sticks to the bottom.
-   Width is driven by an inline style (useResizablePanel); flex-basis there wins,
-   this just sets the column behavior + a sane min. */
+/* Chat column: the existing chat. When closed it is a plain column box, sized as
+   the split is. */
+.session-panel-chat-col {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* When open it sits at the right: still a flex column, so the chat body scrolls
+   and the input sticks to the bottom. Width is driven by an inline style
+   (useResizablePanel); flex-basis there wins, this just sets the column behavior
+   + a sane min. */
 .session-panel-split.is-changed-open .session-panel-chat-col {
   flex: 0 0 30%;
   min-width: 280px;
@@ -21300,14 +21320,6 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   margin-right: auto;
   user-select: none;
 }
-/* When closed, the chat column is a transparent wrapper. */
-.session-panel-chat-col {
-  display: contents;
-}
-.session-panel-split.is-changed-open .session-panel-chat-col {
-  display: flex;
-}
-
 /* --- SessionDiffView --- */
 .session-diff-view {
   display: flex;

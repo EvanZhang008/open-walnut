@@ -1857,11 +1857,12 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // "the user showed the chat" memory.
   const boardChatRevealed = useRef(false);
   const changedChatRevealed = useRef(false);
-  /** The Changed view's width beside the chat: measured from the split when it shows, else estimated from the window. */
+  /** The Changed view's width beside the chat: measured from the split when a view is open in it, else estimated
+   *  from the window. The split is a box when closed too (the chat's whole column), so its class tells, not its width. */
   const changedPaneWidthWithChat = useCallback((): number => {
     const split = panelRef.current?.querySelector<HTMLElement>('.session-panel-split');
     const chat = chatColRef.current;
-    if (split && split.clientWidth > 0) {
+    if (split && split.classList.contains('is-changed-open') && split.clientWidth > 0) {
       const chatW = chat && chat.clientWidth > 0 ? chat.clientWidth : Math.max(280, (split.clientWidth * chatPanel.pct) / 100);
       return split.clientWidth - chatW;
     }
@@ -4168,8 +4169,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           </PanelNotice>
         )}
         {/* Split container: when a view (Changed/Files/Terminal) is open, becomes
-            [ left panel | chat ] as a flex row; when closed it's display:contents so
-            the chat lays out exactly as before. The chat subtree below NEVER changes
+            [ left panel | chat ] as a flex row; when closed it is a plain column box
+            the size of the chat (globals.css). The chat subtree below NEVER changes
             shape — same JSX, same position — so SessionChatHistory's WS/stream stays
             mounted (no remount). */}
         <KeptBox keep={keptChain?.split} className={`session-panel-split${splitOpen ? ' is-changed-open' : ''}${splitOpen && chatCollapsed ? ' is-chat-collapsed' : ''}`}>

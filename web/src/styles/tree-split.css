@@ -17,8 +17,8 @@
  *   [ (timeline +  | 1 (timeline +   | body (own page)          ]
  *   [  composer)   |    composer)    | composer                 ]
  *
- * Single, the chat column stays `display: contents` and the bar is one more
- * flex row of the panel.
+ * Single, the chat column stays the plain column box it is unsplit (globals.css)
+ * and the bar is one more flex row of it.
  */
 
 /* The path bar */

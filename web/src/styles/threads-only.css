@@ -62,7 +62,7 @@
   to { transform: none; }
 }
 
-/* In the panel: the chat column is `display: contents` (its children are the panel's own rows), so
+/* In the panel: the chat column is a plain column box the size of the panel's room (globals.css), so
    the view is one more row that takes the room, under the see-through header; the chat's body is
    hidden until the ⋮ menu's Show chat. */
 .threads-only-view {
