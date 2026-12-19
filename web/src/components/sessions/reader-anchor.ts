@@ -83,6 +83,10 @@ export interface ReaderAnchorArgs {
   shown?: RouteShownSignal | null;
   /** The box was scrolled by `by` to put the place back; `why`: 'commit' or 'resize'. */
   onPut?: (by: number, why: 'commit' | 'resize') => void;
+  /** Read in a commit: the box has a new size, and the browser brought it up to its end at `top`
+   *  (its rows shorter in all: `clampedSince`), no writer's move. That layout may be one no
+   *  ResizeObserver delivery sees: the box laid out again before the frame (useLineAnchor `clampedTo`). */
+  onClamped?: (top: number) => void;
 }
 export interface ReaderAnchor {
   /** After a commit of the chat, as its last layout effect: the place goes back where it stood. */
@@ -125,9 +129,9 @@ const through = (door: RefObject<ReaderAnchor>): ReaderAnchor => ({
 const now = (): number => performance.now();
 
 /** Holds the reader's place in the box (see the top of this file). `on` false: nothing is read or written. */
-export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderAnchorArgs, on: boolean): ReaderAnchor {
-  const live = useRef({ reading, onPut });
-  live.current = { reading, onPut };
+export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped }: ReaderAnchorArgs, on: boolean): ReaderAnchor {
+  const live = useRef({ reading, onPut, onClamped });
+  live.current = { reading, onPut, onClamped };
   const door = useRef<ReaderAnchor>(NO_ANCHOR);
   // A layout effect: the place of another chat is gone before this chat's first commit settles.
   useLayoutEffect(() => {
@@ -228,7 +232,10 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       if (chase && box.scrollTop === chase.before) box.scrollTop = chase.wrote;
       const top = box.scrollTop;
       const kept = top === p.scrollTop || clampedSince(p, top) || top === theirs;
-      if (box.clientWidth !== w || box.clientHeight !== h || !kept || now() - scrolledAt < SCROLL_QUIET_MS) return 'theirs';
+      const resized = box.clientWidth !== w || box.clientHeight !== h;
+      // In a commit: what the box's own observer will see (`resize`) is that observer's to judge.
+      if (resized && why === 'commit' && clampedSince(p, top)) live.current.onClamped?.(top);
+      if (resized || !kept || now() - scrolledAt < SCROLL_QUIET_MS) return 'theirs';
       // Rows WebKit's layer release has out for this frame keep the height they went out with:
       // what this commit drew into them would take its room a frame later. They come back first.
       // (A row that changes size by itself tells the observer again when it is back.)

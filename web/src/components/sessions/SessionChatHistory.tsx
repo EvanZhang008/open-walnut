@@ -6365,6 +6365,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       lineAnchor.held(by);
       scrollLog('content', `READER-ANCHOR ${why} by=${Math.round(by)}`, containerRef.current);
     },
+    // Going full screen lays the box out at the sheet's width, clamped to that layout's end, and
+    // again with the review column before the frame: the line anchor's observer sees the second
+    // only (2026-12-19, the heavy Home: 253 px short of the end, the reader's line let go).
+    onClamped: (top) => lineAnchor.clampedTo(top),
   }, readerAnchorOn);
   useLayoutEffect(() => { readerAnchor.settle(); });
 

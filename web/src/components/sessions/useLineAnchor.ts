@@ -114,13 +114,26 @@ export interface LineAnchorDoor {
    * it waits runs once. One still waiting when the box goes runs then.
    */
   settled(run: () => void): void;
+  /**
+   * The browser brought the box to its end at `top` in a layout this hook's ResizeObserver does not
+   * see: the box was laid out at a new size (its rows shorter in all, so scrollTop was clamped), then
+   * laid out again before the frame, its rows taller (the review column opening as full screen
+   * does). The observer meets the box short of its end, and a clamp it cannot tell from another
+   * writer's scroll. Told by a hold that read the box in that layout (the reader anchor, whose
+   * place was read before it): the next resize takes a box still at `top` for that clamp, and puts
+   * the line back. Anything else moving the box (the reader, another writer) leaves it elsewhere.
+   */
+  clampedTo(top: number): void;
 }
 
 export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized }: UseLineAnchorArgs): LineAnchorDoor {
   const door = useRef<LineAnchorDoor['held']>(() => {});
   const settledDoor = useRef<LineAnchorDoor['settled']>((run) => run());
+  const clampedDoor = useRef<LineAnchorDoor['clampedTo']>(() => {});
   /** One object for the component's life: what it calls is the running effect's. */
-  const api = useRef<LineAnchorDoor>({ held: (by) => door.current(by), settled: (run) => settledDoor.current(run) });
+  const api = useRef<LineAnchorDoor>({
+    held: (by) => door.current(by), settled: (run) => settledDoor.current(run), clampedTo: (top) => clampedDoor.current(top),
+  });
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -139,6 +152,8 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
      *  revert takes it there, and the box found there was moved by nobody else. */
     let revertTo = NaN;
     const reverted = (top: number) => Math.abs(top - revertTo) <= 1;
+    /** Where the browser clamped the box in a layout the observer did not see (NaN: none since the last read; `clampedTo`). */
+    let clampTop = NaN;
     // The box's size and scroll as it is drawn: read by the first read (readSoon below, a callback
     // of the next frame) or by the observer's first delivery, whichever comes first, not here: this
     // effect can run before the frame (a switch's commit), and these reads laid out the whole page the
@@ -196,6 +211,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       if (held || chasing || !isShown(shown) || el.clientHeight === 0) return;
       topAtRead = el.scrollTop;
       revertTo = NaN;
+      clampTop = NaN;
       following = isAtBottom.current;
       anchor = following ? null : fresh(anchor);
     };
@@ -267,6 +283,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       const was = chasing || held;
       held = null;
       revertTo = NaN;
+      clampTop = NaN;
       if (chasing) stopChase();
       if (was) readSoon();
       settledNow();
@@ -299,8 +316,10 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       // line was read off the landing) depends on how the commits fall, never on the reader.
       if (onResized?.()) { held = null; origin = null; stopChase(); readSoon(); return; }
       const top = el.scrollTop;
-      // The resize's own clamp to the end only lowers scrollTop to its new maximum.
-      const clamped = top < topAtRead && top >= el.scrollHeight - el.clientHeight - 1;
+      // The resize's own clamp to the end only lowers scrollTop to its new maximum; or the clamp
+      // of a layout before this one, the rows grown since (`clampedTo`).
+      const clamped = top < topAtRead && (top >= el.scrollHeight - el.clientHeight - 1 || Math.abs(top - clampTop) <= 1);
+      clampTop = NaN;
       // Following: before the change, or since by a path that set it with no scroll (a
       // wheel down at the end, End), unless that is the clamp's echo.
       // A held line goes first: only the reader's input or a new row lets go of it.
@@ -351,7 +370,8 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // chase's places too: else its next frame takes the hold's scroll for another writer's and lets
     // go of the line, and of the line kept for the width the box left (2026-12-19, WebKit, trunk:
     // after a round of full screen the chat stood 183368 px from its end, 908 before).
-    door.current = (by) => { if (origin) origin.at += by; topAtRead += by; if (chasing) chaseHeld(by); };
+    door.current = (by) => { if (origin) origin.at += by; topAtRead += by; clampTop += by; if (chasing) chaseHeld(by); };
+    clampedDoor.current = (top) => { if (top < topAtRead) clampTop = top; };
     settledDoor.current = (run) => {
       drawnAs();
       if (chasing || el.clientWidth !== w || el.clientHeight !== h) waiting.add(run);
@@ -363,6 +383,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     return () => {
       door.current = () => {};
       settledDoor.current = (run) => run();
+      clampedDoor.current = () => {};
       unwatch?.();
       ro.disconnect();
       mo.disconnect();
