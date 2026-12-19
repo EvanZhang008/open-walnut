@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -120,6 +120,37 @@ describe('web-prebuilt', () => {
     expect(existsSync(join(repo, 'dist/web/evil'))).toBe(false);
     pack({ 'assets/a.js': 'a' }, `tree ${tree()}\nbun 1.4.4\n`);
     expect(take().ok).toBe(false);
+    expect(served()).toBe('<p>old</p>');
+  });
+
+  it('waits for a fetch still on its way (.pending), and takes the bundle once it lands', () => {
+    const pend = join(cache, `${tree()}.pending`);
+    writeFileSync(pend, '');
+    // the fetch lands the bundle after about a second, then drops its mark
+    const d = mkdtempSync(join(dir, 'late-'));
+    writeFileSync(join(d, '.walnut-web-prebuilt'), `tree ${tree()}\nbun 1.4.4\n`);
+    writeFileSync(join(d, 'index.html'), '<p>late</p>');
+    const late = join(dir, 'late.tgz');
+    execFileSync('tar', ['-czf', late, '-C', d, '.']);
+    const lander = spawnSync('bash', ['-c', `(sleep 1; mv "$1" "$2"; rm -f "$3") >/dev/null 2>&1 & echo started`, '_', late, join(cache, `${tree()}.tgz`), pend], { encoding: 'utf8' });
+    expect(lander.stdout).toContain('started');
+    const r = take({ WALNUT_WEB_PREBUILT_POLL_SECS: '1', WALNUT_WEB_PREBUILT_WAIT: '20' });
+    expect(r.ok, r.out).toBe(true);
+    expect(r.out).toContain('on its way');
+    expect(served()).toBe('<p>late</p>');
+  });
+
+  it('stops waiting at its limit, and never waits on a stale mark', () => {
+    const pend = join(cache, `${tree()}.pending`);
+    writeFileSync(pend, '');
+    const r = take({ WALNUT_WEB_PREBUILT_POLL_SECS: '1', WALNUT_WEB_PREBUILT_WAIT: '2' });
+    expect(r.ok).toBe(false);
+    expect(r.out).toContain('did not come');
+    // a mark older than its limit is not believed: no wait at all
+    const old = (Date.now() - 3600_000) / 1000;
+    utimesSync(pend, old, old);
+    const s = take({ WALNUT_WEB_PREBUILT_POLL_SECS: '1', WALNUT_WEB_PREBUILT_WAIT: '30' });
+    expect(s.out).not.toContain('on its way');
     expect(served()).toBe('<p>old</p>');
   });
 

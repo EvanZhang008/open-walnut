@@ -15,6 +15,25 @@
 #   - every entry is a plain file or folder at a relative path inside the output folder.
 walnut_web_prebuilt_dir() { printf '%s\n' "${WALNUT_WEB_PREBUILT_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/open-walnut/web-bundles}"; }
 
+# A fetch of the bundle of tree $1 still on its way is marked by <tree>.pending in the same folder
+# (the tool that fetches it writes the mark first and removes it once the .tgz is in place or it
+# gave up). Waits while that mark is there and younger than WALNUT_WEB_PREBUILT_PENDING_MAX_SECS
+# (1500), at most WALNUT_WEB_PREBUILT_WAIT (300 s): a build here costs more than that wait.
+walnut_web_prebuilt_wait() {
+  local tree=$1 d pend at now start=$SECONDS wait="${WALNUT_WEB_PREBUILT_WAIT:-300}" max="${WALNUT_WEB_PREBUILT_PENDING_MAX_SECS:-1500}" poll="${WALNUT_WEB_PREBUILT_POLL_SECS:-5}"
+  [[ "$wait" =~ ^[0-9]+$ ]] || wait=300
+  [[ "$max" =~ ^[0-9]+$ ]] || max=1500
+  [[ "$poll" =~ ^[0-9]+$ ]] && (( poll > 0 )) || poll=5
+  d=$(walnut_web_prebuilt_dir); pend="$d/$tree.pending"
+  [[ -f "$pend" && ! -f "$d/$tree.tgz" ]] || return 0
+  at=$(stat -c %Y "$pend" 2>/dev/null || stat -f %m "$pend" 2>/dev/null || echo 0)
+  now=$(date +%s)
+  (( now - at < max )) || return 0
+  echo "web bundle: the build of tree ${tree:0:12} made on another machine is on its way; waiting for it (at most ${wait}s)." >&2
+  while (( SECONDS - start < wait )) && [[ -f "$pend" && ! -f "$d/$tree.tgz" ]]; do sleep "$poll"; done
+  [[ -f "$d/$tree.tgz" ]] || echo "web bundle: it did not come; building here." >&2
+}
+
 # $1 = the repo root: prints the bundle of its tree and returns 0, or returns 1 (and says why on
 # stderr when there is a bundle it will not take).
 walnut_web_prebuilt_find() {
@@ -22,6 +41,7 @@ walnut_web_prebuilt_find() {
   tree=$(git -C "$root" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) || return 1
   [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || return 1
   f="$(walnut_web_prebuilt_dir)/$tree.tgz"
+  walnut_web_prebuilt_wait "$tree"
   [[ -f "$f" && ! -L "$f" ]] || return 1
   if [[ -n "$(git -C "$root" status --porcelain 2>/dev/null)" ]] || ! git -C "$root" diff --quiet HEAD 2>/dev/null; then
     echo "web bundle: the checkout is not its HEAD unchanged; building here." >&2
