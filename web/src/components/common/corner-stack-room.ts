@@ -37,7 +37,6 @@ export const ROOM_BOXES = [
   '.mail-accounts-scroll',
   '.mail-rows',
   '.memory-tree-sections',
-  '.notes-split-view:not(.notes-has-active) > .notes-editor-pane',
   '.notes-tree-body',
   '.org-detail-body-team',
   '.org-list-scroll',
@@ -56,6 +55,7 @@ export const SPACER_BOXES = [
   '.first-use-in-tasks .first-use-setup',
   '.first-use-in-tasks ~ .home-navigation-scroll',
   '.notes-editor-content',
+  '.notes-split-view:not(.notes-has-active) > .notes-editor-pane',
   '.plugin-native-app',
 ] as const;
 

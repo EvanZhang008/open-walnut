@@ -18453,9 +18453,12 @@ a.tag-chip:hover .tag-chip-value,
   position: relative;
 }
 /* With no note open the pane itself scrolls (its start page): its end clears the notice stack
-   while one shows (--corner-stack-room, corner-stack.css). With a note open the editor scrolls
-   instead (.notes-editor-content), and room here would shrink it. */
-.notes-split-view:not(.notes-has-active) > .notes-editor-pane { padding-bottom: var(--corner-stack-room, 0px); }
+   while one shows (--corner-stack-spacer, corner-stack.css). Out of flow, so it adds scroll room
+   and never changes the size of what the pane holds: as bottom padding the room shrank the body
+   (a flex row that fills the pane) by its height, and the start page moved up by half of it when a
+   notice came (2026-12-19, tests/e2e/browser/corner-stack-room.spec.ts at 1280x560, CI and a dev
+   host). With a note open the editor scrolls instead (.notes-editor-content). */
+.notes-split-view:not(.notes-has-active) > .notes-editor-pane::after { content: ''; position: absolute; top: 100%; left: 0; width: 1px; height: var(--corner-stack-spacer, 0px); }
 
 /* ─── AI assistant column (#6) ─── */
 /* In-strip button (see NotesTabStrip `trailing`) — deliberately NOT absolutely
