@@ -109,15 +109,27 @@ export const hisWords = (m: Pick<OrgThreadMessage, 'text'>, t: Pick<OrgThread, '
 
 /**
  * His message is its card's title and nothing more (bodyWithoutTitle, the rule a reply's body is drawn
- * by): no pictures, every word of it in the title. A box of the card whose head draws that title draws
- * no bubble for it (thread-card-boxes.tsx), the head says it; a row that draws no title (his words sent
- * under a chat card, a new thread titled by them) keeps every bubble
- * (2026-12-19, QA on his data: closed cards drew their title twice, the head and his message under it;
- * guard tests/web/closed-card-title-once.test.ts). Pure.
+ * by): no pictures, every word of it in the title (2026-12-19, QA on his data: closed cards drew their
+ * title twice, the head and his message under it; guard tests/web/closed-card-title-once.test.ts). Pure.
  */
 export function titleOnly(m: Pick<OrgThreadMessage, 'text' | 'images'>, t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk'>): boolean {
   const words = hisWords(m, t);
   return !m.images?.length && !!words.trim() && !!t.title?.trim() && !bodyWithoutTitle(words, t.title).trim();
+}
+
+/**
+ * The messages of his a box of card `t` draws as bubbles: on an old card (closed, or acknowledged:
+ * `known`), each one that is only the title (titleOnly) is left out, the head says it; but never so
+ * that the box says nothing (`others`: the box draws words besides them). A card still in talk keeps
+ * every bubble: his message that opened the thread is the conversation (review r1 of 2026-12-19:
+ * "Order compost for the bed" opened a thread titled so, and the box showed only its time). The box's
+ * Split menu lists only these (thread-card-boxes.tsx), never a message not drawn. A row that draws no
+ * title (his words sent under a chat card) never asks. Pure.
+ */
+export function bubblesOf<M extends Pick<OrgThreadMessage, 'text' | 'images'>>(messages: readonly M[], t: Pick<OrgThread, 'ask' | 'title' | 'heldAsk' | 'reportAsk' | 'closed' | 'known'>, others: boolean): readonly M[] {
+  if (!t.closed && !t.known) return messages;
+  const kept = messages.filter((m) => !titleOnly(m, t));
+  return kept.length || others ? kept : messages;
 }
 
 /**

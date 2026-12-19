@@ -10,19 +10,18 @@
  */
 import { nothingLeft, withoutCredentials } from '../credential-text.js';
 import type { OrgThread } from './threads-model.js';
+import { summaryIsMessage, type Described } from './thread-reply-view.js';
 
 /** What the head line reads of the thread a record went into (each cut to WENT_MAX characters). */
 export interface WentWords {
   /** Its own maintained line and when it was written. */
   latest?: string;
   latest_at?: string;
-  /** Its description (`reply`) and when it was written. */
+  /** Its summary (`reply`), only when it is not one of its messages filed again (summaryIsMessage), and when it was written (kept either way: the latest's freshness reads it). */
   reply?: string;
   reply_at?: string;
-  /** Its first words: the node's opener, else his first message. */
-  first?: string;
-  /** The newest answer on it. */
-  answer?: string;
+  /** Its own description field (OrgThread.description, thread_create and thread_update). */
+  description?: string;
 }
 
 /** Each word field is cut here: the line takes one sentence, so a short start is all it needs. */
@@ -48,18 +47,20 @@ export function wordlessRecord(t: Pick<OrgThread, 'closed' | 'mergedInto' | 'mov
   return !!t.closed && (!!t.mergedInto || !!t.movedTo) && !t.messages.length && !t.opener && !t.reply?.trim() && !t.latest?.trim();
 }
 
-/** The words of `t` the head line reads, or null when it has none. Pure. */
-export function wentWordsOf(t: Pick<OrgThread, 'latest' | 'latest_at' | 'reply' | 'replyAt' | 'opener' | 'messages'>): WentWords | null {
-  // The newest answer on it, its words whatever kind. Since 2026-12-19 the head line reads no message's words
-  // (thread-tldr.ts headTldrOf): `first` and `answer` stay in the payload, additive, and no card reads them.
-  const answer = [...t.messages].reverse().find((m) => m.answer?.text?.trim())?.answer?.text;
+/**
+ * The words of `t` the head line reads, or null when it has none. Never a message's words (2026-12-19:
+ * the line is the thread's own TLDR, never a copy of the conversation, thread-tldr.ts headTldrOf): no
+ * opener, no answer, and no summary that is one of them filed again. Pure.
+ */
+export function wentWordsOf(t: Pick<OrgThread, 'latest' | 'latest_at' | 'reply' | 'replyAt' | 'replyIs' | 'description' | 'opener' | 'messages'> & Described): WentWords | null {
+  const reply = summaryIsMessage(t) ? undefined : cut(t.reply);
   const out: WentWords = {
     ...(cut(t.latest) ? { latest: cut(t.latest)!, ...(t.latest_at ? { latest_at: t.latest_at } : {}) } : {}),
-    ...(cut(t.reply) ? { reply: cut(t.reply)!, ...(t.replyAt ? { reply_at: t.replyAt } : {}) } : {}),
-    ...(cut(t.opener?.text ?? t.messages[0]?.text) ? { first: cut(t.opener?.text ?? t.messages[0]?.text)! } : {}),
-    ...(cut(answer) ? { answer: cut(answer)! } : {}),
+    ...(reply ? { reply } : {}),
+    ...(t.reply?.trim() && t.replyAt ? { reply_at: t.replyAt } : {}),
+    ...(cut(t.description) ? { description: cut(t.description)! } : {}),
   };
-  return Object.keys(out).length ? out : null;
+  return out.latest || out.reply || out.description ? out : null;
 }
 
 /** Where a record's words went: the node and thread id it points at, or null. Pure. */

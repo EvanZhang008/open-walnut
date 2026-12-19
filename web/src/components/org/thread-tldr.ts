@@ -13,7 +13,7 @@
  */
 import { nothingLeft, withoutCredentials } from '../../../../src/core/credential-text';
 import { firstSentence } from '../../../../src/core/org/ask-card-context';
-import { descriptionOf, type Described } from '../../../../src/core/org/thread-reply-view';
+import { descriptionOf, summaryIsMessage, type Described } from '../../../../src/core/org/thread-reply-view';
 import { questionSaidByTitle } from './thread-decision-words';
 import { freshLatest } from './thread-reply-card-model';
 import { ownDescriptionOf } from './thread-description';
@@ -285,12 +285,12 @@ export function nearTitle(line: string | null | undefined, title: string): boole
  * of the thread it went into (core/org/thread-went-words.ts).
  */
 export type HeadThread = Described & {
-  title: string; ask?: string; state?: string; latest?: string; latest_at?: string;
+  title: string; ask?: string; state?: string; latest?: string; latest_at?: string; replyIs?: string; description?: string;
   opener?: { text?: string }; messages?: readonly { text?: string; answer?: { text?: string } }[];
   went?: WentWords;
 };
 
-/** A record with no words of its own read as the thread it went into (its latest and summary; never its messages' words), its own title kept; its description's time with it. */
+/** A record with no words of its own read as the thread it went into (its latest, summary and own description; never its messages' words), its own title kept; its description's time with it. */
 function wentThread(t: HeadThread): { t: HeadThread; desc: { at?: string } } | null {
   const w = t.went;
   if (!w) return null;
@@ -299,6 +299,7 @@ function wentThread(t: HeadThread): { t: HeadThread; desc: { at?: string } } | n
       title: t.title, state: 'answered',
       ...(w.latest ? { latest: w.latest, ...(w.latest_at ? { latest_at: w.latest_at } : {}) } : {}),
       ...(w.reply ? { reply: w.reply } : {}),
+      ...(w.description ? { description: w.description } : {}),
     },
     desc: w.reply_at ? { at: w.reply_at } : {},
   };
@@ -314,8 +315,11 @@ function wentThread(t: HeadThread): { t: HeadThread; desc: { at?: string } } | n
  * a stale one, takes the approved fallback ("while the thread waits on your decision, it says what you
  * decide; otherwise the first sentence of its summary"), never its title again (tldrSaid's whole-word
  * title rule). The candidates, in order: the ask's first line while it waits on him (or the held ask
- * the card passes); the decision box's own words, the summary, its own description field, each by
- * sentence, then an ask it no longer waits on; the first that is not a text the card draws whole (a
+ * the card passes), kept unless it is word for word the title (a card waiting on his decision always
+ * says what he decides: "Mulch the rose beds, shall I go ahead?" stays under "Mulch the rose beds");
+ * the decision box's own words, the summary (never one that is a message filed again: summaryIsMessage,
+ * its reply drawn below), its own description field, each by sentence, then an ask it no longer waits
+ * on, each never nearly the title (nearTitle); the first that is not a text the card draws whole (a
  * drawn text whole only when nothing else is left), so a folded row (drawing nothing) and its open
  * card say the same line; never a sentence of the card's Description row (`drawn.descriptionWords`)
  * while another is left. Never a sentence cut out of a
@@ -337,12 +341,18 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
   // The Description row under the head holds these whole: the head never says one of them again.
   const described = lineSentences((drawn as Partial<CardDrawn>).descriptionWords);
   const pool = [
-    ...(asked ? [asked] : []), ...lineSentences(words), ...lineSentences(descriptionOf(t)),
-    // Its own description (thread_create, thread_update: OrgThread.description), the thread's words, never a message's.
-    ...lineSentences(ownDescriptionOf(t)),
-    // An ask it no longer waits on (answered, closed): the card draws it as its summary when nothing else is there (thread-view.ts cardView).
-    ...(own ? [] : lineSentences(t.ask)),
-  ].filter((x) => !nearTitle(x, t.title));
+    // What he decides, unless it is only the title again (then the decision box asks it).
+    ...(asked && !sameWords(asked, t.title) ? [asked] : []),
+    ...[
+      ...lineSentences(words),
+      // The summary, unless it is an answer or a part of a reply filed again: that is the conversation, drawn below.
+      ...(summaryIsMessage(t) ? [] : lineSentences(descriptionOf(t))),
+      // Its own description (thread_create, thread_update: OrgThread.description), the thread's words, never a message's.
+      ...lineSentences(ownDescriptionOf(t)),
+      // An ask it no longer waits on (answered, closed): the card draws it as its summary when nothing else is there (thread-view.ts cardView).
+      ...(own ? [] : lineSentences(t.ask)),
+    ].filter((x) => !nearTitle(x, t.title)),
+  ];
   const lines = pool.filter((x) => !described.some((d) => sameWords(d, x)));
   // Every word it has is the Description's (an explicit open with no latest yet: its own description
   // field): the head still has its line, the Description's first, as the row is folded by default.

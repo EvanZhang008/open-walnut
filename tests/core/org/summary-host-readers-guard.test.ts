@@ -29,7 +29,7 @@ function files(dir: string): string[] {
 
 /** Each file's calls of answerIsDescription, how many, and why none of them decides which answer the summary is. */
 const COMPARES: Record<string, [number, string]> = {
-  'src/core/org/thread-reply-view.ts': [2, 'summaryHost itself; replyDescription: whether the newest answer holds the stored part'],
+  'src/core/org/thread-reply-view.ts': [4, 'summaryHost itself; replyDescription: whether the newest answer holds the stored part; summaryIsMessage (twice): whether the summary is any message\'s words, for the head line only, at any time'],
   'src/core/org/thread-view.ts': [1, 'cardView: an unread answer in the description\'s words is the description, drawn once'],
   'src/core/org/thread-card-entries.ts': [1, 'the earlier note, which is no summary (the host is always handed in: cardView\'s summaryHost)'],
   'web/src/components/org/thread-exchange.tsx': [1, 'the conversation marks the answer the description is, on the card without the reply option'],

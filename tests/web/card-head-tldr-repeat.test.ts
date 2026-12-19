@@ -41,14 +41,15 @@ const CASES: Kind[] = [
   // The red of 2026-12-17: a Board choice titled with its question, whose ask is that question, and no other words: no line.
   { kind: 'node card, Board choice (title = its question, nothing else)', t: { title: 'Net the cherries now or in May?', state: 'needs', ask: 'Net the cherries now or in May?' },
     drawn: drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }), line: null },
+  // Review r1 of 2026-12-19: a card waiting on his decision says what he decides unless its ask is word for word the title.
   { kind: 'node card, Board choice with a title cut short', t: { title: 'Net the cherries now or\u2026', state: 'needs', ask: 'Net the cherries now or in May?' },
-    drawn: drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }), line: null },
+    drawn: drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }), line: 'Net the cherries now or in May?' },
   { kind: 'node card, letter decision (title = its subject)', t: { title: 'Open the garden gate to visitors this weekend?', state: 'needs', ask: 'Open the garden gate to visitors this weekend?' },
     drawn: drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }), line: null },
   // Asked in other words than its title: the head says them, and the box drops its question (questionRepeatsHead).
   { kind: 'node card, letter decision whose box asks in other words', t: { title: 'Open the garden gate to visitors this weekend?', state: 'needs', ask: 'Should visitors come through the garden gate this weekend?' },
     drawn: drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }), line: 'Should visitors come through the garden gate this weekend?' },
-  { kind: 'node card, a title its ask holds with only filler around it', t: { title: 'Order compost for the bed', state: 'needs', ask: 'Should we order compost for the bed?' }, drawn: drawnOnNodeCard({}), line: null },
+  { kind: 'node card, a title its ask holds with only filler around it', t: { title: 'Order compost for the bed', state: 'needs', ask: 'Should we order compost for the bed?' }, drawn: drawnOnNodeCard({}), line: 'Should we order compost for the bed?' },
   { kind: 'chat card, light (title = its question)', t: { title: 'Water the seedlings tonight?', state: 'needs', ask: 'Water the seedlings tonight?' }, drawn: drawnOnChatCard({ words: null }), line: null },
   // What he decides, while it waits on him: the decision box drops the question (questionRepeatsHead), never the head its line.
   { kind: 'node card, its own decision', t: { title: 'Compost order', state: 'needs', ask: 'Order 180 litres of compost or 240?\nThe bed is 4 m long.' },

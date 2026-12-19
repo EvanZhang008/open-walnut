@@ -55,7 +55,7 @@ import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
-import { clock, titleOnly } from './thread-card-text';
+import { bubblesOf, clock } from './thread-card-text';
 import { Bubble } from './thread-bubble';
 import { sourceOf } from './thread-reply-entries';
 import { useOpenerFrom } from './thread-opener-from';
@@ -183,8 +183,8 @@ function DecisionRow({ b, t, name, parts, onShow, status }: { b: Box; t: OrgThre
   const source = own ? sourceOfBox(b, t) : threadSummarySource(t);
   // Its own words the answer being written (card-live-thread.ts): the stream's, through the one words component.
   const description = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
-  // A message of his that is only the title draws no bubble (titleOnly): it says nothing in the box.
-  const leads = b.messages.filter((m) => !titleOnly(m, t));
+  // On an old card (closed or acknowledged) a message of his that is only the title draws no bubble while the box says more (bubblesOf).
+  const leads = bubblesOf(b.messages, t, !!parts.question || !!description);
   const lead = leads.length ? leads.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />) : null;
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
@@ -215,8 +215,10 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
     toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 });
   };
   const his = b.messages[b.messages.length - 1];
+  // His messages it draws (bubblesOf): its Split menu lists only these, never one not drawn.
+  const bubbles = bubblesOf(b.messages, t, !!b.text?.trim() || live);
   const splits = (t.messages.length > 1 || !!t.opener) && !t.closed
-    ? splitItemsOf(b).map((x) => ({ key: x.id, label: x.label, onSelect: () => void state.split(t.id, x.id) }))
+    ? splitItemsOf({ messages: [...bubbles] }).map((x) => ({ key: x.id, label: x.label, onSelect: () => void state.split(t.id, x.id) }))
     : [];
   // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
@@ -233,8 +235,8 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
           {b.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet" title="Not read yet" data-testid="org-thread-entry-unread" />}
         </div>
       )}
-      {/* A message of his that is only the title the card's head draws: no bubble (titleOnly). */}
-      {b.messages.filter((m) => !titleOnly(m, t)).map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
+      {/* On an old card a message of his that is only the title the head draws: no bubble while the box says more (bubblesOf). */}
+      {bubbles.map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
       {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} /> : null}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {/* Its own Follow up field, above its time line: Tab goes the field, then its Acknowledge and its menu. */}

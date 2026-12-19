@@ -399,7 +399,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (drawn ? null : bodyDesc ? bodyWithoutTitle(bodyDesc.text, t.title) : null)
     : !asked && !held && !known && card.summary.by === 'node' ? summaryShown : null;
   const unread = card.unread;
-  const standIn = card.summary.from && card.summary.from !== 'none' ? standInNote(card.summary.from, name, replyTag) : null;
+  // The footnote names where Walnut's stand-in words came from: none with no words drawn (its title taken out, review r1 of 2026-12-19).
+  const standIn = card.summary.from && card.summary.from !== 'none' && summaryShown.trim() ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
   const quietAck = doneKindCounts() && doneKind(t);
   // A question handed on to a task that works keeps no clock: the card's row alone says where it is (thread-view.ts threadOverdue).

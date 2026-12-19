@@ -219,10 +219,13 @@ describe('every after-work group and row kind: a line that is not the title, or 
   const FAKE_PASSWORD = 'fake-Tr0ub4dor&3'
   const PAST_CUT = 'The seed trays by the window dry out in the sun, '.repeat(8).slice(0, WENT_MAX - 5 - PANEL.length) + PANEL + FAKE_PASSWORD
   const words = { messages: [{ id: 'tm-1', at: ago(3 * DAY), text: TITLE, via: 'chat', answer: { at: ago(3 * DAY), text: ANSWER } }] }
-  const went = { went: { first: TITLE, answer: ANSWER } }
-  // Its words with a summary of the node's: the summary's first sentence is the line (2026-12-19: never the answer's).
-  const summed = { reply: ANSWER, replyAt: ago(3 * DAY) }
-  const wentSummed = { went: { first: TITLE, answer: ANSWER, reply: ANSWER, reply_at: ago(3 * DAY) } }
+  // Its thread lends no words: only his message and an answer there (2026-12-19: no message's words on a head line).
+  const went = {}
+  // Its words with a summary of the node's own words: the summary's first sentence is the line (2026-12-19: never the
+  // answer's; review r1: a summary that IS the answer filed again is no line either, tests/web/card-head-no-raw-reply-guard.test.ts).
+  const SUMMARY = 'Lifted and drying in the shed. Twelve tubers in all.'
+  const summed = { reply: SUMMARY, replyAt: ago(3 * DAY) }
+  const wentSummed = { went: { reply: SUMMARY, reply_at: ago(3 * DAY) } }
   const closed = (at: number, more: Record<string, unknown> = {}) => ({ closed: { how: 'acked', at: ago(at), by: 'human', ...more } })
   const pointer = { messages: [], ...closed(2 * 3600_000, { how: 'dropped', by: 'agent' }), movedTo: { task: 'task-crew', title: 'Dahlia crew', at: ago(2 * 3600_000), by: 'agent', kind: 'hand' } }
   const merged = { messages: [], ...closed(2 * 3600_000, { how: 'dropped' }), mergedInto: { id: 'th-into', title: 'Dahlias', at: ago(2 * 3600_000), by: 'human' } }
@@ -261,14 +264,14 @@ describe('every after-work group and row kind: a line that is not the title, or 
     expect(threadGroupOf(t as never, listed, NOW), 'the thread is in the group named').toBe(group)
     const line = headTldrOf(t as never, { drawn: drawn() })
     // 2026-12-19 (QA: 10 closed cards read a reply word for word under the title): the answer is no line; the summary is.
-    expect(line).toBe(summary(t) ? 'Lift them this weekend.' : null)
+    expect(line).toBe(summary(t) ? 'Lifted and drying in the shed.' : null)
   })
   it('a record whose thread has no words but its title, or none sent: no line', () => {
     expect(headTldrOf({ ...base, ...merged } as never, { drawn: drawnOnFoldedRow() })).toBe(null)
-    expect(headTldrOf({ ...base, ...pointer, went: { first: TITLE } } as never, { drawn: drawnOnFoldedRow() })).toBe(null)
+    expect(headTldrOf({ ...base, ...pointer, went: { reply_at: ago(DAY) } } as never, { drawn: drawnOnFoldedRow() })).toBe(null)
   })
   it('a record reads the latest of the thread it went into, by that thread\'s description time', () => {
-    const t = { ...base, ...merged, went: { latest: 'Tubers drying in the shed', latest_at: ago(DAY), reply: 'Lifted all twelve.', reply_at: ago(2 * DAY), first: TITLE } }
+    const t = { ...base, ...merged, went: { latest: 'Tubers drying in the shed', latest_at: ago(DAY), reply: 'Lifted all twelve.', reply_at: ago(2 * DAY) } }
     expect(headTldrOf(t as never, { drawn: drawnOnFoldedRow() })).toBe('Tubers drying in the shed')
     expect(headTldrOf({ ...t, went: { ...t.went, reply_at: ago(0) } } as never, { drawn: drawnOnFoldedRow() })).toBe('Lifted all twelve.')
   })

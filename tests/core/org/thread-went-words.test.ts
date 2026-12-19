@@ -13,9 +13,10 @@ import { mergedRecord } from '../../../src/core/org/thread-merged-record'
 import type { OrgThread } from '../../../src/core/org/threads-model'
 
 const AT = '2026-12-18T08:00:00.000Z'
-const his = (id: string, title: string, answer: string): OrgThread => ({
+const his = (id: string, title: string, answer: string, more: Partial<OrgThread> = {}): OrgThread => ({
   id, title, state: 'answered', createdAt: AT, updatedAt: AT,
   messages: [{ id: `tm-${id}`, at: AT, text: title, via: 'chat', answer: { at: AT, text: answer } }],
+  ...more,
 } as OrgThread)
 const pointer = (id: string, title: string, task: string, merged?: string): OrgThread => ({
   id, title, state: 'answered', messages: [], createdAt: AT, updatedAt: AT,
@@ -48,26 +49,41 @@ describe('a record with no words of its own', () => {
     expect(wordlessRecord({ ...his('th-d', 'Sow the peas', 'In March.'), closed: { how: 'acked', at: AT, by: 'human' } } as OrgThread)).toBe(false)
     expect(wordlessRecord({ ...his('th-e', 'Sow the peas', 'In March.'), closed: { how: 'dropped', at: AT, by: 'agent' }, movedTo: pointer('x', 'x', 't').movedTo } as OrgThread)).toBe(false)
   })
-  it('its words: the latest with its time, the description with its time, the first words, the newest answer; each cut short', () => {
-    const t = { ...his('th-f', 'Prune the apple', 'Late January, on a dry day.'), latest: 'Waiting on the frost', latest_at: AT, reply: 'Prune in late January. ' + 'Start with the crossing branches. '.repeat(20), replyAt: AT } as OrgThread
+  it('its words: the latest with its time, the summary with its time, its own description; each cut short; never a message\'s words', () => {
+    const t = { ...his('th-f', 'Prune the apple', 'Late January, on a dry day.'), latest: 'Waiting on the frost', latest_at: AT, reply: 'Prune in late January. ' + 'Start with the crossing branches. '.repeat(20), replyAt: AT, description: 'The old apple by the shed.' } as OrgThread
     const w = wentWordsOf(t)!
     expect(w.latest).toBe('Waiting on the frost')
     expect(w.latest_at).toBe(AT)
     expect(w.reply_at).toBe(AT)
-    expect(w.first).toBe('Prune the apple')
-    expect(w.answer).toBe('Late January, on a dry day.')
+    expect(w.description).toBe('The old apple by the shed.')
     expect(Array.from(w.reply!).length).toBe(WENT_MAX + 1)
+    expect(Object.keys(w).sort()).toEqual(['description', 'latest', 'latest_at', 'reply', 'reply_at'])
+    expect(JSON.stringify(w)).not.toContain('Late January, on a dry day.')
     expect(wentWordsOf({ messages: [] } as unknown as OrgThread)).toBe(null)
+    // A thread with only his message and an answer lends no words at all (2026-12-19: no message's words on a head line).
+    expect(wentWordsOf(his('th-f2', 'Prune the pear', 'In February.'))).toBe(null)
+  })
+  it('a summary that is one of its messages filed again is no word of its own (review r1 of 2026-12-19): its time stays', () => {
+    const answer = 'Yes, prune it in late February. Take out the crossing branches first.'
+    // The answer stored again as the summary, at another time than the answer.
+    const again = his('th-r1', 'Prune the quince?', answer, { reply: answer, replyAt: '2026-12-19T08:00:00.000Z', latest: 'Pruning planned', latest_at: AT })
+    expect(wentWordsOf(again)).toEqual({ latest: 'Pruning planned', latest_at: AT, reply_at: '2026-12-19T08:00:00.000Z' })
+    // A part of a chat reply (replyIs): the reply's words too.
+    expect(wentWordsOf(his('th-r2', 'Prune the quince?', answer, { reply: 'Take out the crossing branches first.', replyIs: 'reply', replyAt: AT }))).toBe(null)
+    // The node's first post stored again as the summary.
+    expect(wentWordsOf({ ...his('th-r3', 'Quince', 'x'), messages: [], opener: { text: 'The quince blocks the gate.', at: AT, from: 'chat', by: 'agent' }, reply: 'The quince blocks the gate.', replyAt: AT } as unknown as OrgThread)).toBe(null)
+    // A summary in its own words stays.
+    expect(wentWordsOf(his('th-r4', 'Prune the quince?', answer, { reply: 'Pruned in February.', replyAt: AT }))?.reply).toBe('Pruned in February.')
   })
   it('the credential rule first, its lines kept, then the cut: a code on its own line is out, a password never halved', () => {
     // FAKE_PASSWORD is invented test data, never a real secret.
     const FAKE_PASSWORD = 'fake-Tr0ub4dor&3'
-    const t = { ...his('th-g', 'Shed', 'Padlock for the shed\n4839'), reply: 'The shed sits by the hedge, '.repeat(10).slice(0, WENT_MAX - 3) + ' the password ' + FAKE_PASSWORD } as OrgThread
+    const t = { ...his('th-g', 'Shed', 'Padlock for the shed\n4839'), reply: 'The shed sits by the hedge, '.repeat(10).slice(0, WENT_MAX - 3) + ' the password ' + FAKE_PASSWORD, description: 'Padlock for the shed\n4839' } as OrgThread
     const w = wentWordsOf(t)!
-    expect(w.answer).toBe('Padlock for the shed')
+    expect(w.description).toBe('Padlock for the shed')
     expect(w.reply).not.toContain('Tr0ub')
     expect(w.reply!.endsWith('\u2026')).toBe(true)
-    expect(wentWordsOf({ ...his('th-h', 'Shed', 'Padlock for the shed\nand the gate'), title: 'x' } as OrgThread)!.answer).toBe('Padlock for the shed\nand the gate')
+    expect(wentWordsOf({ ...his('th-h', 'Shed', 'x'), description: 'Padlock for the shed\nand the gate' } as OrgThread)!.description).toBe('Padlock for the shed\nand the gate')
     // A text that is only a code gives no word field at all.
     expect(wentWordsOf({ id: 'th-i', title: 'x', messages: [], reply: '4839' } as unknown as OrgThread)).toBe(null)
   })
@@ -75,10 +91,12 @@ describe('a record with no words of its own', () => {
 
 describe('wentWordsFor follows each record to the thread that holds its words', () => {
   it('merged on its node, merged on another task, a pointer, a pointer merged there, a merge into a thread that moved on', async () => {
-    const roses = his('th-b', 'Mulch the roses', 'Bark mulch, five centimetres deep.')
-    const beans = his('th-c', 'Sow the beans', 'Two rows by the fence, in May.')
-    const peas = his('th-p', 'Peas or beans first?', 'Peas first, they like the cold.')
-    const leeks = his('th-l', 'Leeks', 'Plant them out in early May.')
+    // Each target with a summary of its own (a message's words are lent to no record).
+    const own = (id: string, title: string, reply: string) => his(id, title, 'Yes.', { reply, replyAt: AT })
+    const roses = own('th-b', 'Mulch the roses', 'Bark mulch, five centimetres deep.')
+    const beans = own('th-c', 'Sow the beans', 'Two rows by the fence, in May.')
+    const peas = own('th-p', 'Peas or beans first?', 'Peas first, they like the cold.')
+    const leeks = own('th-l', 'Leeks', 'Plant them out in early May.')
     const moved = pointer('th-l', 'Leeks', 'task-crew')
     const nodes = {
       lead: [
@@ -93,11 +111,11 @@ describe('wentWordsFor follows each record to the thread that holds its words', 
     }
     const { holder, reads } = holderOver(nodes)
     const went = await wentWordsFor('lead', nodes.lead, holder)
-    expect(went.get('th-a')?.answer).toBe('Bark mulch, five centimetres deep.')
-    expect(went.get('th-x')?.answer).toBe('Peas first, they like the cold.')
-    expect(went.get('th-c')?.answer).toBe('Two rows by the fence, in May.')
-    expect(went.get('th-q')?.answer).toBe('Peas first, they like the cold.')
-    expect(went.get('th-m')?.answer).toBe('Plant them out in early May.')
+    expect(went.get('th-a')?.reply).toBe('Bark mulch, five centimetres deep.')
+    expect(went.get('th-x')?.reply).toBe('Peas first, they like the cold.')
+    expect(went.get('th-c')?.reply).toBe('Two rows by the fence, in May.')
+    expect(went.get('th-q')?.reply).toBe('Peas first, they like the cold.')
+    expect(went.get('th-m')?.reply).toBe('Plant them out in early May.')
     // A thread that keeps its words, and a pointer whose thread is gone, get none.
     expect(went.has('th-b')).toBe(false)
     expect(went.has('th-gone')).toBe(false)
@@ -116,8 +134,8 @@ describe('a read past its deadline answers the last words computed for each row'
     const a = pointer('th-ka', 'Sow the beans', 'task-crew')
     const b = pointer('th-kb', 'Sow the peas', 'task-crew')
     const kept = his('th-kc', 'Leeks', 'In May.')
-    keepWent('lead-k', [a, b, kept], new Map([['th-ka', { answer: 'Two rows.' }], ['th-kb', { answer: 'In March.' }], ['th-kc', { answer: 'x' }]]))
-    expect([...lastWentFor('lead-k', [a, b, kept]).entries()]).toEqual([['th-ka', { answer: 'Two rows.' }], ['th-kb', { answer: 'In March.' }]])
+    keepWent('lead-k', [a, b, kept], new Map([['th-ka', { reply: 'Two rows.' }], ['th-kb', { reply: 'In March.' }], ['th-kc', { reply: 'x' }]]))
+    expect([...lastWentFor('lead-k', [a, b, kept]).entries()]).toEqual([['th-ka', { reply: 'Two rows.' }], ['th-kb', { reply: 'In March.' }]])
     expect(lastWentFor('other-node', [a]).size).toBe(0)
     keepWent('lead-k', [a], new Map())
     expect([...lastWentFor('lead-k', [a, b]).keys()]).toEqual(['th-kb'])

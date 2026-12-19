@@ -7,10 +7,13 @@
  * every card head naming its thread and with the reply-card switches too, open and foldable.
  *
  * Fails when any of them draws an element whose words are the title other than the title itself, or
- * a line that says the title inside it ("Moved to <title>", "Closed by Walnut: <title>").
+ * a line that says the title inside it ("Moved to <title>", "Closed by Walnut: <title>"). And, review
+ * r1 of 2026-12-19, when a title-once rule hides words that are more than the title: a close reason
+ * that rewords a question title (the answer in it), his message on an open card, a box left with no
+ * words, or a stand-in footnote left with nothing to name.
  *
  * The kinds that drew it twice and their fix, each by the rules that already hold (bodyWithoutTitle,
- * sameWords, tldrSaid): his message that is only the title (thread-card-text.tsx titleOnly), Walnut's
+ * sameWords): his message that is only the title, on a closed card (thread-card-text.tsx bubblesOf), Walnut's
  * stand-in summary made one line before its title block was out (OrgThreads.tsx summaryShown), the
  * closed reason's place and why (closed-reason.ts). Invented garden data.
  */
@@ -48,8 +51,8 @@ const KINDS: Record<string, unknown> = {
   dropped: base('th-0000000000a2', { closed: { how: 'dropped', at: at(20), by: 'human' } }),
   finished: base('th-0000000000a3', { closed: { how: 'acked', at: at(20), by: 'agent', why: 'Mulch the rose beds' } }),
   archived: base('th-0000000000a4', { closed: { how: 'acked', at: at(24 * 9), by: 'human' }, updatedAt: at(24 * 9) }),
-  merged: { id: 'th-0000000000a5', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], closed: { how: 'acked', at: at(20), by: 'human' }, mergedInto: { id: 'th-0000000000b5', title: 'Mulch the rose beds.', at: at(20), by: 'human' }, went: { reply: 'Mulch the rose beds', first: 'Mulch the rose beds?', answer: 'Mulch the rose beds.' } },
-  moved: { id: 'th-0000000000a6', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], closed: { how: 'dropped', at: at(20), by: 'agent' }, movedTo: { task: 'task-roses', title: 'Mulch the rose beds', at: at(20), by: 'agent' }, went: { reply: 'Mulch the rose beds', first: 'Mulch the rose beds?' } },
+  merged: { id: 'th-0000000000a5', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], closed: { how: 'acked', at: at(20), by: 'human' }, mergedInto: { id: 'th-0000000000b5', title: 'Mulch the rose beds.', at: at(20), by: 'human' }, went: { reply: 'Mulch the rose beds', description: 'Mulch the rose beds.' } },
+  moved: { id: 'th-0000000000a6', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], closed: { how: 'dropped', at: at(20), by: 'agent' }, movedTo: { task: 'task-roses', title: 'Mulch the rose beds', at: at(20), by: 'agent' }, went: { reply: 'Mulch the rose beds' } },
   read: base('th-0000000000a7', { reactedAt: at(19), known: { through: 'tm-00000000a001', by: 'human', at: at(19) } }),
   latestIsTitle: base('th-0000000000a8', { latest: 'Mulch the rose beds', latest_at: at(27), closed: { how: 'acked', at: at(20), by: 'human' } }),
   openerTitle: { id: 'th-0000000000a9', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], opener: { text: 'Mulch the rose beds\n\nThe beds dry out by noon.', at: at(30), from: 'chat', by: 'agent' }, closed: { how: 'acked', at: at(20), by: 'human' } },
@@ -130,5 +133,49 @@ describe('every closed card kind draws its title once', () => {
     await draw(t as never, ON as never, false)
     expect(host.querySelectorAll('[data-testid="org-thread-bubble"]').length).toBe(1)
     expect(leaves().some((x) => x.startsWith('Closed by Walnut: Bark mulch is down.'))).toBe(true)
+  })
+})
+
+describe('a title-once rule never hides words that are more than the title (review r1 of 2026-12-19)', () => {
+  const HEATER = 'Should the greenhouse heater run overnight?'
+  it('a close reason that rewords a question title keeps its answer', async () => {
+    const t = { ...base('th-0000000000e1'), title: HEATER, closed: { how: 'acked', at: at(20), by: 'agent', why: 'Heater stays off overnight in the greenhouse' } }
+    await draw(t as never, ON as never, false)
+    expect(leaves().some((x) => x.startsWith('Closed by Walnut: Heater stays off overnight in the greenhouse'))).toBe(true)
+  })
+  it('a close reason that is the title word for word is left out', async () => {
+    const t = { ...base('th-0000000000e2'), title: HEATER, closed: { how: 'acked', at: at(20), by: 'agent', why: 'Should the greenhouse heater run overnight?' } }
+    await draw(t as never, ON as never, false)
+    expect(leaves().some((x) => x.includes('Closed by Walnut:'))).toBe(false)
+  })
+  it.each([['every switch', ON], ['card names only', { threads_conversation_status: true }]] as const)('an open card keeps his opening message that is its title (%s)', async (_n, on) => {
+    const t = { id: 'th-0000000000e3', title: 'Order compost for the bed', titled: true, state: 'working', createdAt: at(2), updatedAt: at(2), messages: [{ id: 'tm-00000000e003', at: at(2), text: 'Order compost for the bed', via: 'chat' }] }
+    await draw(t as never, on as never, false)
+    const bubbles = Array.from(host.querySelectorAll('[data-testid="org-thread-bubble"]'))
+    // Drawn where the card draws his messages: with the boxes his box holds it, never a box of only its time.
+    if ((on as Record<string, boolean>).threads_card_boxes) expect(bubbles.map((b) => words(b))).toEqual(['Order compost for the bed'])
+    for (const box of Array.from(host.querySelectorAll('[data-testid="org-thread-entry"]'))) {
+      expect(box.querySelector('[data-testid="org-thread-bubble"]'), `a box with no words: ${words(box)}`).not.toBe(null)
+    }
+  })
+  it('an open card keeps his message that is its title though its box says more (an answer under it)', async () => {
+    const t = { id: 'th-0000000000e6', title: 'Order compost for the bed', titled: true, state: 'answered', createdAt: at(3), updatedAt: at(2), messages: [{ id: 'tm-00000000e006', at: at(3), text: 'Order compost for the bed', via: 'chat', answer: { text: 'Ordered 240 litres, it comes on Friday.', at: at(2) } }] }
+    await draw(t as never, ON as never, false)
+    expect(Array.from(host.querySelectorAll('[data-testid="org-thread-bubble"]')).map((b) => words(b))).toEqual(['Order compost for the bed'])
+  })
+  it('a closed card whose box holds only his title message keeps it: no box is left with no words', async () => {
+    const t = { id: 'th-0000000000e4', title: 'Order compost for the bed', titled: true, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [{ id: 'tm-00000000e004', at: at(30), text: 'Order compost for the bed', via: 'chat' }], closed: { how: 'dropped', at: at(20), by: 'human' } }
+    await draw(t as never, ON as never, false)
+    for (const box of Array.from(host.querySelectorAll('[data-testid="org-thread-entry"]'))) {
+      expect(box.querySelector('[data-testid="org-thread-bubble"]'), `a box with no words: ${words(box)}`).not.toBe(null)
+    }
+  })
+  it('the stand-in footnote shows only with the stand-in words it names', async () => {
+    const only = { ...(KINDS.openerTitle as Record<string, unknown>), id: 'th-0000000000e5', opener: { text: 'Mulch the rose beds', at: at(30), from: 'chat', by: 'agent' } }
+    await draw(only as never, { threads_conversation_status: true } as never, false)
+    expect(host.querySelector('[data-testid="org-thread-stand-in"]'), 'a footnote with no words drawn').toBe(null)
+    await act(async () => { root!.unmount() }); root = createRoot(host)
+    await draw(KINDS.openerTitle as never, { threads_conversation_status: true } as never, false)
+    expect(host.querySelector('[data-testid="org-thread-stand-in"]'), 'the footnote under words drawn').not.toBe(null)
   })
 })

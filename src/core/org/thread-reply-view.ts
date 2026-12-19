@@ -263,3 +263,19 @@ export function answerIsDescription(answer: string | undefined, description: str
   const d = flat(splitEarlier(description).head);
   return !!d && (a === d || (isReply && a.includes(d)));
 }
+
+/**
+ * The stored summary is one of the thread's messages filed again: a part of a chat reply (`replyIs`),
+ * or the very words of an answer on it or of the node's first post (answerIsDescription), written at
+ * any time. The line under a card's title never takes it (web thread-tldr.ts headTldrOf, the `went`
+ * words of thread-went-words.ts): it is a copy of the conversation, drawn below in its own box
+ * (2026-12-19, review r1 of the head line: a summary that was the answer gave its first sentence as
+ * the line, the reply drawn again under it). It decides only that line, never which answer the
+ * summary is (summaryHost). Pure.
+ */
+export function summaryIsMessage(t: Described & { replyIs?: string; opener?: { text?: string }; messages?: ReadonlyArray<{ answer?: { text?: string } }> }): boolean {
+  const stored = descriptionOf(t)?.trim();
+  if (!stored) return false;
+  if (t.replyIs === 'reply') return true;
+  return answerIsDescription(t.opener?.text, stored, false) || (t.messages ?? []).some((m) => answerIsDescription(m.answer?.text, stored, false));
+}

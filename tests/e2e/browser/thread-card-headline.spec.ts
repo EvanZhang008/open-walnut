@@ -65,17 +65,21 @@ const GONE = {
   // Its thread holds only his message and an answer: no line (2026-12-19, never a sentence cut out of a reply).
   moved: { title: `Do the dahlias come up before the frost ${STAMP}?`, answer: 'Lift them this weekend. Dry them for a week, then store them in sand.', line: null },
 }
-/** Threads he opened: titled with his question, his message saying more after it. */
+/**
+ * Threads he opened: titled with his question, his message saying more after it. `answer`: the node's answer to it,
+ * in other words than its summary; with none the summary IS the answer filed again (review r1 of 2026-12-19: that is
+ * the conversation, never the head's line).
+ */
 const HIS = {
   latest: { title: `Do the tomato seedlings need more light ${STAMP}?`, more: 'They look leggy on the kitchen sill.', latest: 'Moved them under the grow lamp' },
-  summary: { title: `When do the leeks go out ${STAMP}?`, more: 'The tray is full.', reply: 'Plant the leeks out in early May, once they are pencil thick. Water them in well.' },
+  summary: { title: `When do the leeks go out ${STAMP}?`, more: 'The tray is full.', reply: 'Plant the leeks out in early May, once they are pencil thick. Water them in well.', answer: 'Early May, when they are as thick as a pencil.' },
   bare: { title: `Is the hose by the shed still split ${STAMP}?`, more: 'It sprayed the path on Sunday.' },
   // Its latest was written 20 minutes before the summary it no longer describes (review r1, 1).
-  stale: { title: `Are the apple trees ready for pruning ${STAMP}?`, more: 'The leaves are all down.', reply: 'Prune them in late January, on a dry day. Start with the crossing branches.', latest: 'Checking the frost forecast first', latestAgo: 20 },
+  stale: { title: `Are the apple trees ready for pruning ${STAMP}?`, more: 'The leaves are all down.', reply: 'Prune them in late January, on a dry day. Start with the crossing branches.', answer: 'Yes, from late January.', latest: 'Checking the frost forecast first', latestAgo: 20 },
   // Its latest says its title word for word (review r1, 3).
-  // Closed after its answer: its card in the closed list (review amendment 05:10Z: closed copies draw the line too).
+  // Closed after its answer, its summary that answer filed again (QA 12-19: 10 such closed cards read the reply under the title): no line.
   closed: { title: `Did the garlic go in ${STAMP}?`, more: 'Before the frost, I hope.', reply: 'The garlic is in, two rows by the gate. It went in on Tuesday.' },
-  same: { title: `Where should the compost bin go ${STAMP}?`, more: 'The old spot floods.', reply: 'Put it behind the shed, on the higher ground. It drains there.', latest: `Where should the compost bin go ${STAMP}?` },
+  same: { title: `Where should the compost bin go ${STAMP}?`, more: 'The old spot floods.', reply: 'Put it behind the shed, on the higher ground. It drains there.', answer: 'Behind the shed, where the ground is higher.', latest: `Where should the compost bin go ${STAMP}?` },
 }
 /**
  * Threads a task opened whose first post starts with the title (2026-12-18, QA on his data: three such cards, answered,
@@ -137,10 +141,10 @@ test.beforeAll(async ({ request }) => {
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   const shedThreads: unknown[] = []
   for (const [own, below, x, r] of [[ids.lead, ids.below, T, R], [ids.task, ids.taskBelow, T2, R2]] as const) {
-    const his = (id: string, h: { title: string; more: string; reply?: string; latest?: string; latestAgo?: number }, min: number) => ({
+    const his = (id: string, h: { title: string; more: string; reply?: string; answer?: string; latest?: string; latestAgo?: number }, min: number) => ({
       id, title: h.title, titled: true, state: h.reply || h.latest ? 'answered' : 'working', createdAt: at(min + 10), updatedAt: at(min), tno: 1,
       ...(h.reply ? { reply: h.reply, replyAt: at(min) } : {}), ...(h.latest ? { latest: h.latest, latest_at: at(min + (h.latestAgo ?? 0)) } : {}),
-      messages: [{ id: `tm-${id.slice(3)}1`, at: at(min + 10), text: `${h.title} ${h.more}`, via: 'chat', ...(h.reply ? { answer: { at: at(min), text: h.reply, part: true } } : {}), req: 1, round: 'A', replies: h.reply ? [reply('A1', at(min), h.reply)] : [] }],
+      messages: [{ id: `tm-${id.slice(3)}1`, at: at(min + 10), text: `${h.title} ${h.more}`, via: 'chat', ...(h.reply ? { answer: { at: at(min), text: h.answer ?? h.reply, part: true } } : {}), req: 1, round: 'A', replies: h.reply ? [reply('A1', at(min), h.answer ?? h.reply)] : [] }],
     })
     const taskOpened = (id: string, o: { title: string; head: (t: string) => string; more: string; answer?: string }, min: number, extra: Record<string, unknown> = {}) => ({
       id, title: o.title, titled: true, state: o.answer ? 'answered' : 'pending', createdAt: at(min + 10), updatedAt: at(min), tno: 1, by: 'agent',
@@ -321,7 +325,7 @@ async function foldByHim(root: Locator, id: string, title: string): Promise<void
 }
 
 /** The cards whose only words besides their title are their messages: no line on the head or the folded row (2026-12-19). */
-const NO_LINE: ReadonlySet<string> = new Set(['opened', 'openedWait', 'openedClosed', 'bare', 'hisBare'])
+const NO_LINE: ReadonlySet<string> = new Set(['opened', 'openedWait', 'openedClosed', 'bare', 'hisBare', 'closed'])
 
 /** Each card's title, by its key in T and T2. */
 const TITLES: Record<keyof typeof T, string> = {
@@ -336,7 +340,8 @@ async function checkAll(root: Locator, x: typeof T): Promise<void> {
     await headlineOf(cardIn(root, id), o.title, null)
     await titleLeaves(cardIn(root, id), o.title, o.more)
   }
-  await headlineOf(cardIn(root, x.closed), HIS.closed.title)
+  // Its summary is its answer filed again: the conversation, so no line (review r1 of 2026-12-19).
+  await headlineOf(cardIn(root, x.closed), HIS.closed.title, null)
   await headlineOf(cardIn(root, x.bare), BARE.title, null)
   await headlineOf(cardIn(root, x.own), ASK)
   await headlineOf(cardIn(root, x.latest), `Net the raspberry canes too ${STAMP}?`, LATEST)
