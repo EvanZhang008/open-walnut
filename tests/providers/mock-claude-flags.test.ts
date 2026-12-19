@@ -136,7 +136,7 @@ describe('the mock CLI keeps the input line uuid of the turn it runs', () => {
     const fn = `function armSnapshotNextTurn(opts = {}) {${blockAfter('function armSnapshotNextTurn(opts = {}) {')}}`
     const run = new Function('queuedUserLines', 'prev', `let lastInputUserUuid = prev, onUserLine = null, plainStaysAlive, message;
       const seen = []; const emitRemainingEvents = () => seen.push([message, lastInputUserUuid]);
-      const computeMessageParts = () => {}; const setTimeout = (f) => f();
+      const computeMessageParts = () => {}; const beginTurn = () => {}; const setTimeout = (f) => f();
       const process = { stdout: { write: () => true }, cwd: () => '/' }; const outputSessionId = 's', modelFlag = '', permissionMode = '';
       ${fn}
       armSnapshotNextTurn();

@@ -86,7 +86,6 @@ afterEach(async () => {
   await endKeptWork()
   ClaudeCodeSession.TURN_END_MOUNT_GAP_MS = restoreGap
   delete process.env.MOCK_CLAUDE_MCP_INIT_TOOLS
-  delete process.env.MOCK_CLAUDE_INIT_EVERY_TURN
   delete process.env.MOCK_CLAUDE_MCP_SERVER_VERSION
   const { closeUsageWatchStore, setUsageWatchFile } = await import('../../src/core/usage-watch/store.js')
   const { _resetUsageRecorderForTesting } = await import('../../src/core/usage-watch/record.js')
@@ -116,7 +115,6 @@ describe('a turn that starts without its Walnut tools', () => {
   async function begin(taskId: string, walnut: number): Promise<ClaudeCodeSession> {
     await fsp.writeFile(initTools(), `walnut=${walnut}`)
     process.env.MOCK_CLAUDE_MCP_INIT_TOOLS = initTools()
-    process.env.MOCK_CLAUDE_INIT_EVERY_TURN = '1'
     // The server runs the host's build: nothing restarts it for its build.
     process.env.MOCK_CLAUDE_MCP_SERVER_VERSION = host.version!
     const session = start(taskId, 'snapshot-clean-turn:t1')

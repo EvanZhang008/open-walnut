@@ -203,8 +203,11 @@ const failedMcpServers = new Set();
 const mcpConfigs = new Map();
 const mcpConfigOf = (srv) => { const { type: _type, ...rest } = srv ?? {}; return JSON.stringify(rest); };
 const fileGone = (p) => typeof p === 'string' && p.startsWith('/') && !p.startsWith('/$bunfs/') && !fs.existsSync(p);
+// What the last mcp_status answer said of each server (MOCK_CLAUDE_MCP_STATUS): a server stays so into
+// the next turn's init, as one that failed stays failed in Claude Code's inits until it restarts.
+const answeredMcpStatus = new Map();
 // MOCK_CLAUDE_MCP_INIT_PENDING=1: every init says each server is still starting, as one slower than init does.
-const mcpServerStatuses = () => liveMcpServers.map((name) => ({ name, status: process.env.MOCK_CLAUDE_MCP_INIT_PENDING === '1' ? 'pending' : failedMcpServers.has(name) ? 'failed' : 'connected' }));
+const mcpServerStatuses = () => liveMcpServers.map((name) => ({ name, status: process.env.MOCK_CLAUDE_MCP_INIT_PENDING === '1' ? 'pending' : answeredMcpStatus.get(name) ?? (failedMcpServers.has(name) ? 'failed' : 'connected') }));
 // The tools a turn's init lists, as the real CLI's do (2.1.322): each connected server's by name,
 // three each. MOCK_CLAUDE_MCP_INIT_TOOLS="walnut=0" (or a file path holding that text, read at each
 // init) gives one server that count instead: a turn that starts without its tools.
@@ -495,7 +498,7 @@ if (inputFormat === 'stream-json') {
           // restarted and named in `added` (a failed one then connects); the same config is not.
           const added = names.filter((n) => !liveMcpServers.includes(n) || mcpConfigs.get(n) !== mcpConfigOf(servers[n]));
           for (const n of names) mcpConfigs.set(n, mcpConfigOf(servers[n]));
-          for (const n of added) failedMcpServers.delete(n);
+          for (const n of added) { failedMcpServers.delete(n); answeredMcpStatus.delete(n); }
           const removed = liveMcpServers.filter((n) => !names.includes(n));
           liveMcpServers = names;
           process.stdout.write(JSON.stringify({
@@ -505,6 +508,7 @@ if (inputFormat === 'stream-json') {
         } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'mcp_reconnect') {
           // The real CLI restarts the named server and answers once it is connected (2.1.322).
           failedMcpServers.delete(parsed.request.serverName);
+          answeredMcpStatus.delete(parsed.request.serverName);
           process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: parsed.request_id } }) + '\n');
         } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'list_models' && process.env.MOCK_LIST_MODELS) {
           // MOCK_LIST_MODELS="opus=Opus 5.5,gpt-6.2-sol=GPT-6.2 Sol": the CLI's model menu (2.1.322 list_models),
@@ -524,6 +528,7 @@ if (inputFormat === 'stream-json') {
           const said = Object.fromEntries(spec.split(',').filter((p) => p.includes('=')).map((p) => p.split('=')));
           const row = (name) => {
             const [status, count] = String(said[name] ?? (failedMcpServers.has(name) ? 'failed' : 'connected')).split(':');
+            answeredMcpStatus.set(name, status);
             if (status !== 'connected') return { name, status };
             const n = count === undefined ? 3 : Number(count);
             const tools = Array.from({ length: n }, (_, i) => ({ name: `tool_${i}`, annotations: { readOnly: i % 2 === 0 } }));
@@ -1004,8 +1009,9 @@ function takeLineMidTurn(parsed) {
 
 // ── stream-json mode: emit JSONL lines ──
 if (outputFormat === 'stream-json') {
-  // 1. Init event
-  const initEvent = {
+  // 1. Init event: the one shape every init line has, read fresh each time (a live model switch
+  // or a server that drops its tools shows in the next turn's init, as in the real CLI's).
+  const initLine = () => ({
     type: 'system',
     subtype: 'init',
     session_id: outputSessionId,
@@ -1024,7 +1030,18 @@ if (outputFormat === 'stream-json') {
     ...(process.env.MOCK_CLAUDE_NO_LIFECYCLE_CAPS === '1' ? {} : {
       capabilities: ['interrupt_receipt_v1', 'interrupt_cancel_queued_v1', 'msg_lifecycle_v1', 'mcp_read_resource_v1', 'mcp_tool_ui_meta_v1'],
     }),
-  };
+  });
+  // Every turn prints one init, right after its line is named started: Claude Code 2.1.322 (live
+  // probe 2026-12-18) prints queued, started, init, the answer, result, completed for each line,
+  // and a line queued behind a turn gets its started and init as soon as that turn's result is out,
+  // on the same process. `/compact` prints its one init late, after its compacting status. Without
+  // it Walnut reads the second result of a process as a replay of the first and drops it
+  // ("ignoring duplicate result event", claude-missing-retry-e2e.test.ts, 2026-12-18).
+  const turnInit = () => process.stdout.write(JSON.stringify(initLine()) + '\n');
+  /** A turn on this process begins: its init comes now, or from `/compact` itself. */
+  function beginTurn() {
+    if (!isCompactCommand(effectiveMessage)) turnInit();
+  }
   // Claude Code prints its init when it takes a line (QueryEngine.submitMessage
   // yields it per message), never at boot: a resumed CLI given no line prints
   // nothing at all. Printed at boot, it told Walnut a turn began in a resume the
@@ -1033,7 +1050,7 @@ if (outputFormat === 'stream-json') {
   // prints it with its first line (the init-only branch below). A fork keeps the
   // boot init its tests were written against.
   const initOnFirstLine = inputFormat === 'stream-json' && !message && resume && !args.includes('--fork-session');
-  if (!initOnFirstLine) process.stdout.write(JSON.stringify(initEvent) + '\n');
+  if (!initOnFirstLine) beginTurn();
 
   // 1b. For "mode-change:<from>-to-<to>" messages, emit a second system event
   //     with a different permissionMode to simulate EnterPlanMode / mode transitions.
@@ -1084,20 +1101,17 @@ if (outputFormat === 'stream-json') {
     snapshotCostUsd = Math.round((snapshotCostUsd + increment) * 1e6) / 1e6;
     return snapshotCostUsd;
   }
-  // `announce`: the queued line starts its own turn with an init, as the real CLI does after a
-  // `/compact` (probed 2026-11-04, CLI 2.1.312: started, init, then the turn).
+  // The next line, queued or still to come, is a turn of its own on this process, started with its
+  // init (beginTurn). `stayAlive`: a plain turn after this one stays on this process instead of
+  // exiting, as the real CLI does after a `/compact` or a refused line.
   function armSnapshotNextTurn(opts = {}) {
-    const announceInit = () => process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: outputSessionId, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode }) + '\n');
-    let announced = false;
     onUserLine = (content) => {
       onUserLine = null;
       queuedTurnPending = false;
-      // A line that came after the arm starts its turn with its init too.
-      if (opts.announce && !announced) { announced = true; announceInit(); }
-      // A plain turn after a `/compact` stays on this process, as the real CLI does, instead of exiting.
-      plainStaysAlive = opts.announce === true;
+      plainStaysAlive = opts.stayAlive === true;
       message = content;
       computeMessageParts();
+      beginTurn();
       emitRemainingEvents();
     };
     const queued = queuedUserLines.shift();
@@ -1107,7 +1121,6 @@ if (outputFormat === 'stream-json') {
       // question's follow-up queued behind a running turn lost its anchor.
       lastInputUserUuid = queued.uuid ?? null;
       if (queued.uuid) process.stdout.write(JSON.stringify({ type: 'command_lifecycle', command_uuid: queued.uuid, state: 'started', session_id: outputSessionId }) + '\n');
-      if (opts.announce) { announced = true; announceInit(); }
       const c = queued.message.content;
       // The hook is this line's from here: a line that comes before the tick is queued behind it,
       // never run in its place while this one, already named started, is skipped.
@@ -1613,7 +1626,6 @@ if (outputFormat === 'stream-json') {
       const emit = (line) => process.stdout.write(JSON.stringify(line) + '\n');
       const text = `API Error: ${modelFlag || 'mock-model'}'s safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations.\n\nDetails: \`[reasoning_extraction]\``;
       emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'running' });
-      emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
       setTimeout(() => {
         const refused = { id: randomUUID(), type: 'message', role: 'assistant', model: '<synthetic>', stop_reason: 'refusal', stop_sequence: '',
           stop_details: { type: 'refusal', category: 'reasoning_extraction', explanation: 'blocked' },
@@ -1623,7 +1635,7 @@ if (outputFormat === 'stream-json') {
         emit({ type: 'result', subtype: 'success', is_error: true, stop_reason: 'refusal', terminal_reason: 'api_error', duration_ms: 60, num_turns: 1, result: text, session_id: sid,
           total_cost_usd: nextSnapshotCost(0.0001), usage: { input_tokens: 0, output_tokens: 0 } });
         emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
-        armSnapshotNextTurn({ announce: true });
+        armSnapshotNextTurn({ stayAlive: true });
       }, 60);
       return;
     }
@@ -1632,7 +1644,6 @@ if (outputFormat === 'stream-json') {
       const sid = outputSessionId;
       const emit = (line) => process.stdout.write(JSON.stringify(line) + '\n');
       emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'running' });
-      emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
       setTimeout(() => {
         const refused = { id: `msg_ptl_${randomUUID()}`, type: 'message', role: 'assistant', model: '<synthetic>', stop_reason: 'stop_sequence',
           content: [{ type: 'text', text: 'Prompt is too long' }], usage: { input_tokens: 0, output_tokens: 0 } };
@@ -1643,7 +1654,7 @@ if (outputFormat === 'stream-json') {
         emit({ type: 'result', subtype: 'success', is_error: true, duration_ms: 60, num_turns: 1, result: 'Prompt is too long', session_id: sid,
           total_cost_usd: nextSnapshotCost(0.0001), usage: { input_tokens: 0, output_tokens: 0 } });
         emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
-        armSnapshotNextTurn({ announce: true });
+        armSnapshotNextTurn({ stayAlive: true });
       }, 60);
       return;
     }
@@ -1664,8 +1675,6 @@ if (outputFormat === 'stream-json') {
       const text = `Read ${Math.round(tokens / 1000)}K tokens of context (cache ${ttl}). Turn ${seq} done.`;
       mockContextTokens = tokens;
       emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'running' });
-      // The real CLI announces itself at every turn's start (probed 2026-11-04, CLI 2.1.312).
-      emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
       setTimeout(() => {
         emit(wrap({ type: 'message_start', message: { id, type: 'message', role: 'assistant', model: 'mock-model', content: [], usage } }));
         emit(wrap({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }));
@@ -1703,7 +1712,7 @@ if (outputFormat === 'stream-json') {
       onInterrupt = () => {
         clearTimeout(compacting);
         emit({ type: 'system', subtype: 'status', status: null, session_id: sid, uuid: randomUUID() });
-        emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
+        emit(initLine());
         emit({ type: 'assistant', session_id: sid, parent_tool_use_id: null, message: { id: `msg_compact_cancel_${randomUUID()}`, type: 'message', role: 'assistant', model: '<synthetic>',
           content: [{ type: 'text', text: 'Compaction canceled.' }], stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 } } });
         emit({ type: 'result', subtype: 'success', is_error: false, duration_ms: 300, num_turns: 0, result: '', session_id: sid,
@@ -1711,14 +1720,14 @@ if (outputFormat === 'stream-json') {
         if (compactLineUuid) emit({ type: 'command_lifecycle', command_uuid: compactLineUuid, state: 'cancelled', session_id: sid });
         emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
         mockCompacting = false;
-        armSnapshotNextTurn({ announce: true });
+        armSnapshotNextTurn({ stayAlive: true });
       };
       const compacting = setTimeout(() => {
         onInterrupt = null;
         mockContextTokens = 18_000;
         // Claude Code 2.1.31x re-announces itself mid-compaction, before the boundary (probed 2026-11-04).
         emit({ type: 'system', subtype: 'status', status: null, session_id: sid, uuid: randomUUID() });
-        emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
+        emit(initLine());
         // One uuid on the stream and in the transcript, as the real CLI writes it.
         const boundaryUuid = randomUUID();
         emit({ type: 'system', subtype: 'compact_boundary', session_id: sid, uuid: boundaryUuid,
@@ -1729,7 +1738,7 @@ if (outputFormat === 'stream-json') {
           total_cost_usd: nextSnapshotCost(0.02), usage: { input_tokens: 0, output_tokens: 0 } });
         emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
         mockCompacting = false;
-        armSnapshotNextTurn({ announce: true });
+        armSnapshotNextTurn({ stayAlive: true });
       }, Number(process.env.MOCK_COMPACT_MS ?? 1500));
       return;
     }
@@ -1791,8 +1800,7 @@ if (outputFormat === 'stream-json') {
         emit({ type: 'assistant', message: { id: 'msg_snap_clean_' + (++snapshotTurnSeq) + '_' + process.pid, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 20, output_tokens: 8 } }, session_id: sid });
         emit({ type: 'result', subtype: 'success', is_error: false, duration_ms: 40, num_turns: 1, result: text, session_id: sid, total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 20, output_tokens: 8 } });
         emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
-        // MOCK_CLAUDE_INIT_EVERY_TURN=1: the next turn starts with its init, as every real one does.
-        armSnapshotNextTurn(process.env.MOCK_CLAUDE_INIT_EVERY_TURN === '1' ? { announce: true } : {});
+        armSnapshotNextTurn();
       };
       // Minimum "think time" before the turn's output. NOT cosmetic — it is
       // ordering fidelity for the turn-start MARKER. Walnut delivers a send by
@@ -2060,7 +2068,7 @@ if (outputFormat === 'stream-json') {
       setTimeout(() => {
         // ── Turn B: a BARE init. No {running}, no user line, no marker — this
         //    is the whole incident. Streaming follows immediately.
-        emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
+        beginTurn();
         emit({ type: 'stream_event', session_id: sid, parent_tool_use_id: null, event: { type: 'message_start', message: { id: `msg_edge_b_${seq}`, role: 'assistant', content: [], model: modelFlag || 'mock-model', usage: { input_tokens: 40, output_tokens: 0 } } } });
         emit({ type: 'stream_event', session_id: sid, parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } });
         emit({ type: 'stream_event', session_id: sid, parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'turnB ' } } });
@@ -3187,6 +3195,8 @@ if (outputFormat === 'stream-json') {
       let backgroundCost = 0.002;
       if (isError) {
         onUserLine = (line) => {
+          // Each later line is a turn of its own on this process: its init first.
+          turnInit();
           const stillRunning = stripInputDecorations(stripBanners(line), false).startsWith('check background status');
           const reply = stillRunning ? 'Status checked; background command is still running.' : 'Background check finished; followup received.';
           if (!stillRunning) emitBg({ type: 'system', subtype: 'task_notification', session_id: sid, task_id: 'bg-detached', status: 'completed' });
@@ -3435,8 +3445,8 @@ if (outputFormat === 'stream-json') {
     hardStop.unref?.();
     (async () => {
       message = await new Promise((resolve) => { pendingUserResolve = resolve; });
-      if (initOnFirstLine) process.stdout.write(JSON.stringify(initEvent) + '\n');
       computeMessageParts();
+      if (initOnFirstLine) beginTurn();
       // Known limits of the adopted-message path (extend when a test needs one):
       // mode-change:* (matched before adoption) and error/parse-error (checked at
       // top level) don't apply when they arrive as the adopted first FIFO message.

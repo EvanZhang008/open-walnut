@@ -44,7 +44,7 @@ describe('the mock CLI reports the mode Claude Code would run in', () => {
 
   it('every init event the mock prints names that one mode', () => {
     const inits = [...SRC.matchAll(/subtype: 'init'[^\n]*/g)].map((m) => m[0])
-    const block = /const initEvent = \{([\s\S]*?)\n {2}\};/.exec(SRC)?.[1] ?? ''
+    const block = /const initLine = \(\) => \(\{([\s\S]*?)\n {2}\}\);/.exec(SRC)?.[1] ?? ''
     expect(block).toMatch(/permissionMode: runMode,/)
     for (const line of inits.filter((l) => /permissionMode/.test(l))) expect(line).toMatch(/permissionMode: runMode\b/)
     expect(SRC).not.toMatch(/permissionMode: permissionMode \|\|/)
