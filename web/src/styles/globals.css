@@ -23533,12 +23533,10 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
    marks that element's parent as one whose children go by their place. From
    then on a row added to the chat has its other rows styled again
    (tests/web/css-positional-subject-ratchet.test.ts). The `:has()` below keeps
-   `:nth-child(2)`: its argument is tried on the body's own children only.
-   Under an open split the margin is --sp-split-first-flow-top, which wins over
-   every other value as the rule it replaces won over this one (see below). */
+   `:nth-child(2)`: its argument is tried on the body's own children only. */
 .session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])),
 .session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :not(:first-child):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])) {
-  margin-top: var(--sp-split-first-flow-top, var(--sp-first-flow-top, calc(var(--sp-header-h, 76px) + 4px)));
+  margin-top: var(--sp-first-flow-top, calc(var(--sp-header-h, 76px) + 4px));
 }
 .session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history,
 .session-panel-body:where([data-kept]):has(> :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history {
@@ -23555,18 +23553,9 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 .session-panel-split.is-changed-open .session-history {
   padding-top: calc(12px + var(--sp-top-h, 0px));
 }
-/* The body's first flow child keeps 4px under an open split. Said as a variable
-   on the body, which the first flow child's rule above reads before anything
-   else, and not as a rule of its own on that child
-   (`.session-panel-split.is-changed-open .session-panel-body > :first-child:not(...)`):
-   the child is whatever stands first, so that rule's styled compound named no
-   tag, id, class or attribute, and Chromium then has nothing to look for under
-   an element that gains or loses `is-changed-open`. It styled every element of
-   the panel again each time a view opened or closed beside the chat
-   (tests/web/css-whole-subtree-names-ratchet.test.ts). The variable stops at
-   the rows like the panel's other ones (below). */
-.session-panel-split.is-changed-open .session-panel-body {
-  --sp-split-first-flow-top: 4px;
+.session-panel-split.is-changed-open .session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])),
+.session-panel-split.is-changed-open .session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :not(:first-child):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])) {
+  margin-top: 4px;
 }
 
 /* A flow sibling between the header and the split (error banner, messages
@@ -23602,7 +23591,6 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   --sp-top-h: initial;
   --sp-cover: initial;
   --sp-first-flow-top: initial;
-  --sp-split-first-flow-top: initial;
   --sp-bar-cover: initial;
 }
 
