@@ -42,6 +42,18 @@
  *     moved its stderr mark and rewrote all of it with an fsync, the largest writer of the server
  *     that its disk-write ledger did not name. A crash loses at most laterMs of marks: the next
  *     runtime then quotes a little older stderr, or replays a few more bytes of cron metadata.
+ *   - Each live CLI's inline command line rides a file of its own (`packArgs`, the args files):
+ *     the entry's `args` is the argv the CLI runs (its content values as the files it read them
+ *     from, cli-argv-files-core.ts) and `argsFile` names `sessions-args/<sha>.json` beside the
+ *     registry, which holds the inline args the process manager keeps. Written once per session
+ *     (content-addressed, fsynced, never rewritten) beside the first registry write that carries
+ *     the args, which still carries them inline; every write after the file landed carries only
+ *     the small entry, and a registry never names an args file that is not on disk. Why (2026-12-19): the
+ *     inline args are about 300 KB a session (its settings with their hook scripts, its prompt),
+ *     4.6 MB for 14 sessions on the maintainer's Mac, written whole with an fsync at every start,
+ *     stop and mark: 1.4 to 2.3 GB a day. An older process manager reads `args` and runs it as it
+ *     is (the CLI reads a path for each content flag); a newer one puts the inline args back from
+ *     `argsFile` (daemon-core.ts readRegistry), or keeps `args` when that file is gone.
  *   - An inventory that is, byte for byte, the last one this process put in the file is not
  *     written again while the file still is that write's (same inode, size and mtime): the ask is
  *     answered as on disk. The registry holds every live CLI's whole command line (1.4 MB for 7
@@ -99,6 +111,26 @@ export interface RegistryWriterDeps {
   later?: (fn: () => void, ms: number) => { cancel(): void }
   /** Each file write's bytes, for the disk-write ledger of the process it runs in (observability/disk-writes.ts). */
   noteWrite?: (file: string, bytes: number) => void
+  /**
+   * A session's recorded (inline) args as the registry stores them: the argv its CLI runs, and
+   * the args file (`name`, its `text`) that holds the inline form. Null keeps them inline (no
+   * content value rode a file, or a file the CLI read is not there). Asked once per args array.
+   */
+  packArgs?: (args: string[]) => PackedArgs | null
+}
+
+/** A session's args as the registry stores them (RegistryWriterDeps.packArgs). */
+export interface PackedArgs {
+  /** The argv the CLI runs, program first: what an older process manager reads and re-runs. */
+  spawned: string[]
+  /** The args file's name in sessions-args/ (content-addressed) and its text ({ v: 1, args }). */
+  name: string
+  text: string
+}
+
+/** The args files' folder beside a registry file. */
+export function registryArgsDir(registryDir: string): string {
+  return registryDir + '/sessions-args'
 }
 
 export interface RegistryWriter {
@@ -109,6 +141,8 @@ export interface RegistryWriter {
   writeSync(opts?: { strict?: boolean; unlessClean?: boolean }): void
   hold(): Promise<void>
   readonly held: boolean
+  /** Args files already on disk (the registry a start read named them): written over by no one. */
+  argsFilesOnDisk(names: Iterable<string>): void
   /** `async` and `sync`: writes made. `same`: async writes not made because the file already was that inventory. `later`: requestLater calls. */
   stats(): { async: number; sync: number; requests: number; same: number; later: number }
 }
@@ -128,6 +162,76 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     return { cancel() { clearTimeout(t as unknown as ReturnType<typeof setTimeout>) } }
   }
   const noteWrite = deps.noteWrite || function () {}
+  const argsDir = registryArgsDir(deps.dirname(file))
+  /** packArgs's answer per args array (a session's args never change in place). */
+  const packed = new WeakMap<string[], PackedArgs | null>()
+  /** Args files known to be on disk, and the ones the inventory needs that are not yet. */
+  const argsOnDisk = new Set<string>()
+  const argsPending = new Map<string, string>()
+  /** The args files the last inventory named (the sweep keeps them). */
+  let argsNamed = new Set<string>()
+  let argsWriting = false
+  let lastArgsSweep = 0
+  function packOf(args: string[]): PackedArgs | null {
+    if (!deps.packArgs || !Array.isArray(args)) return null
+    if (packed.has(args)) return packed.get(args) as PackedArgs | null
+    let p: PackedArgs | null = null
+    try { p = deps.packArgs(args) } catch { p = null }
+    packed.set(args, p)
+    return p
+  }
+  /** Writes the args files the inventory needs (once each: temp, fsync, rename), off the thread; then sweeps old ones. */
+  async function writeArgsFiles(): Promise<void> {
+    if (argsWriting || argsPending.size === 0) return
+    argsWriting = true
+    let wrote = false
+    try {
+      for (const [name, text] of [...argsPending]) {
+        const target = argsDir + '/' + name
+        try {
+          // Content-addressed: a file of this name holds this text already (another runtime wrote it).
+          await fsp.stat(target)
+        } catch {
+          try {
+            await fsp.mkdir(argsDir, { recursive: true, mode: 0o700 })
+            const part = target + '.' + pid + '.tmp'
+            const fh = await fsp.open(part, 'w', 0o600)
+            try { await fh.writeFile(text); await fh.sync() } finally { await fh.close().catch(() => {}) }
+            await fsp.rename(part, target)
+            noteWrite(target, Buffer.byteLength(text))
+          } catch (err) {
+            deps.log('warn', 'registry args file not written; the session stays inline in the registry', { name, error: (err as Error)?.message || String(err) })
+            argsPending.delete(name)
+            continue
+          }
+        }
+        argsPending.delete(name)
+        argsOnDisk.add(name)
+        wrote = true
+      }
+    } finally {
+      argsWriting = false
+    }
+    // The files written are named from the next write on; it is asked so it comes soon.
+    if (wrote && !held) request()
+    if (deps.now() - lastArgsSweep >= ARGS_SWEEP_EVERY_MS) { lastArgsSweep = deps.now(); await sweepArgsFiles() }
+  }
+  const ARGS_SWEEP_EVERY_MS = 60 * 60_000
+  const ARGS_KEEP_MS = 24 * 60 * 60_000
+  /** Args files no inventory named for a day go (a rollback's registry names none of them). */
+  async function sweepArgsFiles(): Promise<void> {
+    let names: string[] = []
+    try { names = await fsp.readdir(argsDir) } catch { return }
+    for (const name of names) {
+      if (argsNamed.has(name) || argsPending.has(name)) continue
+      try {
+        const st = await fsp.stat(argsDir + '/' + name)
+        if (deps.now() - st.mtimeMs < ARGS_KEEP_MS) continue
+        await fsp.unlink(argsDir + '/' + name)
+        argsOnDisk.delete(name)
+      } catch { /* gone, or not ours to remove */ }
+    }
+  }
   type Waiter = { strict: boolean; resolve: () => void; reject: (err: unknown) => void }
   /** One async write: its batch is answered once, by it, by a sync write that covers it, or at its deadline. */
   type Flight = { batch: Waiter[]; strict: boolean; answered: boolean; cancel: (() => void) | null; answer: (err: unknown) => void }
@@ -170,6 +274,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     // Every write takes its inventory here: the marks requestLater left are in it.
     tookLater()
     const out: Record<string, unknown> = {}
+    const named = new Set<string>()
     const now = new Date(deps.now()).toISOString()
     const live = new Set<string>()
     for (const [sid, s] of deps.sessions.entries()) {
@@ -184,7 +289,8 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
         jsonlPath: s.jsonlPath,
         pgidPath: s.pgidPath,
         cwd: s.cwd,
-        args: s.args,
+        // The argv the CLI runs, with its inline form in its args file once that is on disk; inline until then.
+        ...argsFields(s.args, named),
         spawnedAt,
         parented: s.parented,
         mode: s.mode,
@@ -207,7 +313,18 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
       }
     }
     for (const sid of [...firstWritten.keys()]) if (!live.has(sid)) firstWritten.delete(sid)
+    argsNamed = named
+    if (argsPending.size > 0) void writeArgsFiles()
     return JSON.stringify({ version: 1, sessions: out })
+  }
+
+  /** A session's `args` (and `argsFile`) as this write stores them. */
+  function argsFields(args: string[] | undefined, named: Set<string>): { args: string[] | undefined; argsFile?: string } {
+    const p = args ? packOf(args) : null
+    if (!p) return { args }
+    if (argsOnDisk.has(p.name)) { named.add(p.name); return { args: p.spawned, argsFile: p.name } }
+    argsPending.set(p.name, p.text)
+    return { args }
   }
 
   function current(): string { return held && heldBody !== null ? heldBody : body() }
@@ -494,6 +611,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     writeSync,
     hold,
     get held() { return held },
+    argsFilesOnDisk(names: Iterable<string>) { for (const n of names) argsOnDisk.add(n) },
     stats: () => ({ async: counts.async, sync: counts.sync, requests: counts.requests, same: counts.same, later: counts.later }),
   }
 }

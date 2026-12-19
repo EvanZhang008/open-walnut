@@ -280,6 +280,21 @@ export function createCliArgvFiles(deps: CliArgvFilesDeps) {
     return { forms: forms, files: files }
   }
 
+  /**
+   * A session's recorded args as the registry stores them (registry-writer-core.ts packArgs): the
+   * argv its CLI runs (program first, content values as their files) and the args file that keeps
+   * the inline args. Null when no content value rides a file, or one of those files is not on
+   * disk (its write failed at the spawn, so the CLI got it inline): the registry keeps them inline.
+   */
+  function registryPack(args: readonly string[]): { spawned: string[]; text: string; name: string } | null {
+    var spawned = spawnedForms(args)
+    if (spawned.files.length === 0) return null
+    for (var i = 0; i < spawned.files.length; i++) if (!fs.existsSync(path.join(deps.dir, spawned.files[i]))) return null
+    var inline = inlineArgs(args)
+    var text = JSON.stringify({ v: 1, args: args.slice() })
+    return { spawned: [inline[0]].concat(spawned.forms[0] as string[]), text: text, name: hashOf(text) + '.json' }
+  }
+
   /** The file names args would use (no writes): what a live session keeps on its command line. */
   function namesIn(args: readonly string[]): string[] {
     return spawnedForms(args).files.slice()
@@ -430,7 +445,7 @@ export function createCliArgvFiles(deps: CliArgvFilesDeps) {
     return /claude/i.test(base) || /claude/i.test(String(args[0] || ''))
   }
 
-  return { toFiles: toFiles, inlineArgs: inlineArgs, spawnedForms: spawnedForms, namesIn: namesIn, sweep: sweep, isClaude: isClaude, resolveRefs: resolveRefs, rememberRefs: rememberRefs, dir: deps.dir }
+  return { toFiles: toFiles, inlineArgs: inlineArgs, spawnedForms: spawnedForms, registryPack: registryPack, namesIn: namesIn, sweep: sweep, isClaude: isClaude, resolveRefs: resolveRefs, rememberRefs: rememberRefs, dir: deps.dir }
 }
 
 export type CliArgvFiles = ReturnType<typeof createCliArgvFiles>

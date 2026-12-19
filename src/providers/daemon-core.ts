@@ -21,7 +21,7 @@ import { dirname, join as pathJoin } from 'node:path'
 import { userLineContent } from './user-line-images-core.js'
 import { networkCausedAuthError } from './network-cause-core.js'
 import { settledTurnEnd, streamBirthMs, type FoldState } from './daemon-fold.js'
-import { createRegistryWriter } from './registry-writer-core.js'
+import { createRegistryWriter, registryArgsDir, type PackedArgs } from './registry-writer-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { lineFateScan, lineFateVerdict, lineReachedSession, lineTornEnd, lineWriteBegun, lineWriteCut, lineWrittenPart, transcriptLineScan, transcriptLineVerdict, type LineFate, type LineFateKind, type LineFateScan, type LineReached, type LineWritten, type TranscriptLineScan } from './line-fate-core.js'
 import { clause } from '../utils/format.js'
@@ -55,6 +55,11 @@ export interface RegistryEntry {
   pgidPath: string
   cwd: string
   args: string[]
+  /**
+   * The args file (registry-writer-core.ts packArgs) holding this entry's inline args; `args` is
+   * then the argv the CLI runs. readRegistry puts the inline args back into `args` and drops this.
+   */
+  argsFile?: string
   spawnedAt: string
   parented: boolean
   mode?: SessionMode
@@ -255,6 +260,8 @@ export interface DaemonCoreDeps<S extends CoreSessionData = CoreSessionData> {
   registryLaterMs?: number
   /** Each registry write's bytes, for the disk-write ledger of the process this runs in. */
   noteDiskWrite?: (file: string, bytes: number) => void
+  /** A session's args as the registry stores them (registry-writer-core.ts packArgs): absent, inline. */
+  packRegistryArgs?: (args: string[]) => PackedArgs | null
   /**
    * How long the pool probe at that deadline may take before the pool counts as wedged
    * (file-pool-deadline.ts; default 500 ms). A runtime inside a server's process passes a longer
@@ -847,7 +854,28 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
         && !Array.isArray(data.sessions)
         && (!deps.bootId || data.version === 1)
       ) {
-        return data.sessions as Record<string, RegistryEntry>
+        const entries = data.sessions as Record<string, RegistryEntry>
+        // The inline args of an entry a newer writer packed: from its args file (registry-writer-core.ts).
+        const onDisk: string[] = []
+        for (const [sid, entry] of Object.entries(entries)) {
+          if (!entry || typeof entry !== 'object' || typeof entry.argsFile !== 'string') continue
+          const name = entry.argsFile
+          delete entry.argsFile
+          if (!/^[0-9a-f]{32}\.json$/.test(name)) continue
+          try {
+            const kept = JSON.parse(fs.readFileSync(pathJoin(registryArgsDir(dirname(registryFile)), name), 'utf-8')) as { v?: number; args?: unknown }
+            if (kept && kept.v === 1 && Array.isArray(kept.args) && kept.args.every((a) => typeof a === 'string')) {
+              entry.args = kept.args as string[]
+              onDisk.push(name)
+              continue
+            }
+            logger('warn', 'registry: an args file is not a list of args; the session keeps the argv its CLI runs', { sid, argsFile: name })
+          } catch (error) {
+            logger('warn', 'registry: an args file could not be read; the session keeps the argv its CLI runs', { sid, argsFile: name, error: (error as Error).message })
+          }
+        }
+        registryWriter.argsFilesOnDisk(onDisk)
+        return entries
       }
       if (deps.bootId) throw new Error('Invalid managed session registry')
     } catch (error) {
@@ -873,6 +901,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     asyncDeadlineMs: deps.registryAsyncDeadlineMs,
     laterMs: deps.registryLaterMs,
     noteWrite: deps.noteDiskWrite,
+    packArgs: deps.packRegistryArgs,
     armDeadline: deps.poolProbeMs ? (o) => armFilePoolDeadline({ ...o, probeMs: deps.poolProbeMs }) : armFilePoolDeadline,
   })
   /**

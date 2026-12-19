@@ -1613,6 +1613,10 @@ const core = createDaemonCore<SessionData>({
   registryFile: REGISTRY_FILE,
   // In a server's process its disk-write ledger names the registry's bytes (in-process-daemon.ts).
   ...(options.noteDiskWrite ? { noteDiskWrite: options.noteDiskWrite } : {}),
+  // Each live CLI's inline args ride an args file; the registry keeps the argv the CLI runs
+  // (registry-writer-core.ts packArgs). Only when every content file that argv names is on disk
+  // (the spawn wrote them; a write that failed ran the CLI inline, and so stays the registry).
+  packRegistryArgs: (args) => cliArgvFiles.registryPack(args),
   orphanPollIntervalMs: 1000,
   orphanStartTimeCheckMs: 30_000,
   logger: logMsg,
