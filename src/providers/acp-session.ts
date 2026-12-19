@@ -2038,6 +2038,18 @@ export class AcpSession {
     if (!wanted || wanted === current) return
     const { base } = splitAcpModelId(wanted)
     if (base === splitAcpModelId(current).base || !control.options.some((o) => o.value === base)) return
+    // A model picked for this session while the probe ran (acpConfig.model, by a writer other than
+    // this object: a person's pick through it waits for establish, which runs this) is judged before
+    // the engine moves, and put on the engine, so the engine and the record agree.
+    const fallback = this.cfg.acpConfig
+    const picked = (row: SessionRecord | null | undefined) => (row?.acpConfig ?? fallback)?.model !== undefined
+    if (picked(await getSessionByClaudeId(this.trackingId()).catch(() => undefined))) {
+      log.session.info('acp: a model was picked for the session while the default was probed; the engine takes the pick', {
+        sessionId: this.trackingId(), engine: this.engineId, from: current,
+      })
+      await this.replayPersistedConfig(conn)
+      return
+    }
     const resp = await conn.send('acpSetConfigOption', {
       sid: this.runtimeId,
       commandId: `acp-default-model-${crypto.randomBytes(8).toString('hex')}`,
@@ -2054,17 +2066,15 @@ export class AcpSession {
     this._configOptions = result?.configOptions ?? this._configOptions.map((c) => (c.id === 'model' ? { ...c, currentValue: base } : c))
     this._models = result?.models ?? { ...this._models, currentModelId: base }
     const now = this._models.currentModelId ?? base
-    // Judged again in the write's own section: a model someone picked for this session meanwhile
-    // (acpConfig.model, written while the probe ran) keeps the record; the next load replays it.
-    // A person's pick through this object cannot land in the window: setConfigOption waits for
-    // establish, which runs this.
-    const fallback = this.cfg.acpConfig
+    // Judged again in the write's own section: a pick that landed while the engine moved keeps the
+    // record, and the engine is put back on it.
     const written = await updateSessionRecordConditionally(this.trackingId(), { acpModel: now, ...this.acpModelNamePatch(now) },
-      (current) => (current.acpConfig ?? fallback)?.model === undefined, { judgeStub: true }).catch(() => null)
+      (row) => !picked(row), { judgeStub: true }).catch(() => null)
     if (!written) {
-      log.session.info('acp: a model was picked for the session while it moved to the engine default; the record keeps the pick', {
+      log.session.info('acp: a model was picked for the session while it moved to the engine default; the engine takes the pick', {
         sessionId: this.trackingId(), engine: this.engineId, from: current, to: now,
       })
+      await this.replayPersistedConfig(conn)
       return
     }
     log.session.info('acp: loaded session moved to the engine default model', {

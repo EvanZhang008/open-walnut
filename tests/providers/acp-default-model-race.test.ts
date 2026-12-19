@@ -4,10 +4,12 @@
  * a catalog probe of up to a few seconds, and then wrote the default as the record's model: a
  * model set on the record while the probe ran (acpConfig.model, by a writer other than this
  * object: a person's pick through this object waits for establish, which runs the move) was
- * followed by the default anyway. The record write now judges acpConfig.model in its own section.
+ * followed by the default anyway. A pick seen before the move now keeps the engine off the default,
+ * and the record write judges acpConfig.model in its own section; either way the engine is put on
+ * the pick, so the engine and the record agree.
  *
  * Real: the tracker and its SQLite store, AcpSession.followEngineDefaultModel. Faked: the catalog
- * probe (it writes the pick while it runs) and the daemon connection.
+ * probe and the daemon connection (each can write the pick while it runs).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -38,13 +40,13 @@ interface Internals {
   followEngineDefaultModel(conn: unknown): Promise<void>
 }
 
-function loaded(): { session: AcpSession; sends: unknown[][] } {
+function loaded(): { session: AcpSession } {
   const session = new AcpSession({ taskId: '', project: '', cwd: '/tmp', mode: 'default', engine: 'opencode', runtimeId: 'acp-default-model-race' } as never)
   const inner = session as unknown as Internals
   inner._providerSessionId = SID
   inner._models = { currentModelId: 'old-model', availableModels: [] }
-  inner._configOptions = [{ id: 'model', options: [{ value: 'old-model' }, { value: 'engine-default' }] }]
-  return { session, sends: [] }
+  inner._configOptions = [{ id: 'model', options: [{ value: 'old-model' }, { value: 'engine-default' }, { value: 'picked-model' }] }]
+  return { session }
 }
 
 beforeEach(async () => {
@@ -64,25 +66,46 @@ afterEach(async () => {
 })
 
 describe('a cold load that follows the engine default model', () => {
-  const conn = (sends: unknown[][]) => ({
-    send: async (...args: unknown[]) => { sends.push(args); return { ok: true, result: { models: { currentModelId: 'engine-default', availableModels: [] } } } },
+  /** A daemon whose engine takes each model it is sent; `during` runs while the default's move is out. */
+  const conn = (sends: Array<{ value?: string }>, during?: () => Promise<void>) => ({
+    send: async (_command: string, args: { value?: string }) => {
+      sends.push(args)
+      if (args.value === 'engine-default') await during?.()
+      return { ok: true, result: { models: { currentModelId: args.value, availableModels: [] } } }
+    },
   })
+  const engineModel = (session: AcpSession) => (session as unknown as Internals)._models.currentModelId
 
-  it('keeps the record on a model set for the session while the probe ran', async () => {
-    const { session, sends } = loaded()
+  it('a model set for the session while the probe ran: the engine takes the pick, never the default', async () => {
+    const { session } = loaded()
+    const sends: Array<{ value?: string }> = []
     probe.during = async () => { await updateSessionRecord(SID, { acpConfig: { model: 'picked-model' } } as never) }
     await (session as unknown as Internals).followEngineDefaultModel(conn(sends))
-    // The probe answered and the engine was moved (this test is about the record, not the wait).
-    expect(sends).toHaveLength(1)
+    expect(sends.map((s) => s.value)).toEqual(['picked-model'])
     const row = await getSessionByClaudeId(SID)
     expect(row?.acpConfig).toEqual({ model: 'picked-model' })
-    expect(row?.acpModel).toBe('old-model')
+    expect(row?.acpModel).toBe('picked-model')
+    expect(engineModel(session)).toBe(row?.acpModel)
+  })
+
+  it('a model set for the session while the engine moved: the engine is put back on the pick', async () => {
+    const { session } = loaded()
+    const sends: Array<{ value?: string }> = []
+    await (session as unknown as Internals).followEngineDefaultModel(conn(sends, async () => {
+      await updateSessionRecord(SID, { acpConfig: { model: 'picked-model' } } as never)
+    }))
+    expect(sends.map((s) => s.value)).toEqual(['engine-default', 'picked-model'])
+    const row = await getSessionByClaudeId(SID)
+    expect(row?.acpModel).toBe('picked-model')
+    expect(engineModel(session)).toBe(row?.acpModel)
   })
 
   it('moves the record to the engine default when nobody picked one', async () => {
-    const { session, sends } = loaded()
+    const { session } = loaded()
+    const sends: Array<{ value?: string }> = []
     await (session as unknown as Internals).followEngineDefaultModel(conn(sends))
-    expect(sends).toHaveLength(1)
+    expect(sends.map((s) => s.value)).toEqual(['engine-default'])
     expect((await getSessionByClaudeId(SID))?.acpModel).toBe('engine-default')
+    expect(engineModel(session)).toBe('engine-default')
   })
 })
