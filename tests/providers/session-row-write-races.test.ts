@@ -18,9 +18,11 @@
  *   to the new file meanwhile lost the follow-up said in it.
  * - An attach persists the prompt its daemon vouches for (no race on its record; a withdrawal after
  *   it is cleared in queue order), and a send clears a stale error unless a new error came.
- * - An init line writes the turn's status only after its record persist and model write: a stop
- *   someone else wrote meanwhile (the stop coordinator's confirm) was written over with whatever the
- *   runner held by then, 'idle' after a short turn or 'running' mid-turn, on a CLI that was gone.
+ * - An init line writes the turn's status only after its record persist (or rename) and model write:
+ *   a stop someone else wrote meanwhile (the stop coordinator's confirm) was written over with whatever
+ *   the runner held by then, 'idle' after a short turn or 'running' mid-turn, on a CLI that was gone,
+ *   and its persist or rename wrote back the pid the stop had cleared. A stop that was there before
+ *   the line is not this race: the init still writes its turn running over it.
  *
  * Each race test holds the tracker's write lock, queues the first write behind it, runs the second
  * until it has made its decision, and only then lets the lock go. The init tests hold the init's
@@ -663,6 +665,66 @@ describe('an init whose status write lands after a stop someone else wrote', () 
     await live._statusCommit
     const row = await tracker.getSessionByClaudeId(SID)
     expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+    expect(row?.pid).toBeUndefined()
+  })
+
+  it('a row a stop ended before the init line is written running, its init\'s persist changing the row\'s mode', async () => {
+    // Yesterday's stop; a person's send resumed the session, and the row still says the stop.
+    await tracker.updateSessionRecord(SID, { process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' } as never)
+    // The persist writes the runner's mode: an edit of the stopped row after the line, not a new end.
+    ;(session as unknown as { _mode: string })._mode = 'accept'
+    await initWhile(async () => {})
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'running', mode: 'accept' })
+  })
+
+  it('a resume that got a new id, stopped while the init\'s rename waits, keeps the row stopped and its pid cleared', async () => {
+    const NEW = '7a000000-0000-4000-8000-0000000000b2'
+    await tracker.updateSessionRecord(SID, { pid: 4242 })
+    // A resume of SID: the runner expected SID, the CLI came back under NEW.
+    Object.assign(session as unknown as { pid: number | null; _expectedSessionId: string | null }, { pid: 4242, _expectedSessionId: SID })
+    const rename = holdTrackerCall((name, args) => name === 'renameSessionId' && args[0] === SID && args[1] === NEW)
+    try {
+      feed({ ...initLine, session_id: NEW })
+      await callAfter(0, (c) => c.name === 'renameSessionId' && c.args[0] === SID)
+      await personStops()
+    } finally {
+      rename.release()
+    }
+    await session.sessionReady
+    await live._statusCommit
+    expect(await tracker.getSessionByClaudeId(SID)).toBeNull()
+    const row = await tracker.getSessionByClaudeId(NEW)
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+    expect(row?.pid).toBeUndefined()
+  })
+
+  it('reads the row\'s status at the init line narrowly, and judges the late write on the row\'s own fields', async () => {
+    await initWhile(async () => {})
+    expect(calls.filter((c) => c.name === 'readStatusSync').map((c) => c.args[0])).toEqual([SID])
+    const judged = calls.filter((c) => c.name === 'updateSessionRecordConditionally' && typeof c.args[1] === 'function')
+    expect(judged.map((c) => c.args[3])).toEqual([{ judgeStub: true }])
+  })
+
+  it('a row ended after the init line by a raw writer that leaves no status stamps keeps its end and its pid cleared', async () => {
+    await tracker.updateSessionRecord(SID, { pid: 4242 })
+    ;(session as unknown as { pid: number | null }).pid = 4242
+    const persist = holdTrackerCall((name, args) => name === 'createSessionRecord' && args[0] === SID)
+    try {
+      feed(initLine)
+      await callAfter(0, (c) => c.name === 'createSessionRecord' && c.args[0] === SID)
+      // An old writer straight to the table: stopped, no pid, and no status time of its own.
+      const { getDb } = await import('../../src/core/session-db.js')
+      getDb()!.prepare("UPDATE sessions SET process_status = 'stopped', pid = NULL, status_updated_at = '', last_status_change = NULL WHERE claude_session_id = ?").run(SID)
+      tracker._dropSessionStoreCacheForTesting()
+      session.detach()
+    } finally {
+      persist.release()
+    }
+    await session.sessionReady
+    await live._statusCommit
+    tracker._dropSessionStoreCacheForTesting()
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row?.process_status).toBe('stopped')
     expect(row?.pid).toBeUndefined()
   })
 
