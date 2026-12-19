@@ -261,7 +261,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         {...(names ? { question: <><CardHeadName t={t} title {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
           ? <ThreadCardBoxes t={t} boxes={boxes} description={description} decides={decides} name={below.title} now={now} state={state} leave={leave} node={node} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
-          : replyBody && card
+          : replyCard && replyBody && card
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
