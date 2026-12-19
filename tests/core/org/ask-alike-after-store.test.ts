@@ -13,7 +13,8 @@
  *    told once, and keeps both, each waiting while the report asks.
  *  - One reminder whichever path tells first (2026-12-19, the late-line e2e failing now and then): the
  *    stored answer's tell (tellAlikeAfterAnswer) and the recompute's (tellAlikeCard, from keepAskOnThread)
- *    are the same situation, so they ride one key with one text, in either order and at once.
+ *    are the same situation, so they ride one key with one text, in either order and at once; and a pair
+ *    the Stop check already sent its alike question back for is told by that send-back, so neither rides.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -50,7 +51,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { __resetAlikeTold, tellAlikeAfterAnswer, tellAlikeCard } from '../../../src/core/org/ask-alike.js'
+import { __resetAlikeTold, alikeStopKey, noteAlikeSentBack, tellAlikeAfterAnswer, tellAlikeCard } from '../../../src/core/org/ask-alike.js'
 import { askNowOnThread, askOnNeedsThread, declareTaskDecision } from '../../../src/core/org/thread-report-ask.js'
 import { updateTaskRaw } from '../../../src/core/task-manager.js'
 import { mergeThreads, ThreadError } from '../../../src/core/org/threads-model.js'
@@ -167,7 +168,8 @@ describe('one reminder whichever path tells first', () => {
       rides.length = 0
       ridden.length = 0
       const t = node()
-      await put(t, [card()])
+      // A card the task's own session put up, as the recompute's path finds it (putUpByTask).
+      await put(t, [card({ by: `task:${t}` })])
       asking(t, report())
       const c = (await store.readThreads(t)).threads[0]!
       const told = await run(t, c)
@@ -177,8 +179,49 @@ describe('one reminder whichever path tells first', () => {
     }
     expect(new Set(texts).size).toBe(1)
     // The words a session needs in either case: the card it is alike, and both ways to make them one.
-    expect(texts[0]).toBe(`- On your last status answer: Your FOR_USER_ASK looks like the decision th-hedge001's card asks ("${HEDGE}"): `
-      + `if it is that one, leave it out of FOR_USER_ASK, the card asks him; if another, nothing. Or make them one: its card line with decision="${D}".`)
+    expect(texts[0]).toBe(`- Your report's ask looks like the decision th-hedge001's card asks ("${HEDGE}"): `
+      + `if it is that one, its card line with decision="${D}" makes them one, or leave it out of FOR_USER_ASK, the card asks him; if another, nothing.`)
+  })
+
+  it('two recomputes at once (both reach the told check before any await): told once', async () => {
+    const t = node()
+    await put(t, [card({ by: `task:${t}` })])
+    asking(t, report())
+    const c = (await store.readThreads(t)).threads[0]!
+    expect((await Promise.all([tellAlikeCard(t, SID, c, D), tellAlikeCard(t, SID, c, D)])).filter(Boolean)).toHaveLength(1)
+    expect(rides).toEqual([{ sid: SID, key: 'alike-answer:th-hedge001' }])
+  })
+
+  it('a card the Stop check sent its alike question back for is told by it: neither path rides, in either order', async () => {
+    for (const name of Object.keys(orders) as Array<keyof typeof orders>) {
+      const t = node()
+      await put(t, [card({ by: `task:${t}` })])
+      asking(t, report())
+      const c = (await store.readThreads(t)).threads[0]!
+      noteAlikeSentBack(t, alikeStopKey('th-hedge001', D))
+      expect(await orders[name](t, c), name).toEqual([false, false])
+      expect(rides, name).toEqual([])
+    }
+    // A send-back about another decision is no tell of this one.
+    const t = node()
+    await put(t, [card({ by: `task:${t}` })])
+    asking(t, report())
+    noteAlikeSentBack(t, alikeStopKey('th-hedge001', 'ask-0ther001'))
+    expect(await tellAlikeAfterAnswer(t, SID)).toBe(true)
+  })
+
+  it('a lead\'s alike card is told with no join (it leaves the report asking); the task\'s own card names the id', async () => {
+    const lead = node()
+    await put(lead, [card({ by: 'task:lead-garden01' })])
+    asking(lead, report())
+    expect(await tellAlikeAfterAnswer(lead, SID)).toBe(true)
+    expect(ridden[0]).toContain('if it is that one, leave it out of FOR_USER_ASK, the card asks him; if another, nothing.')
+    expect(ridden[0]).not.toContain('decision=')
+    const own = node()
+    await put(own, [card({ by: `task:${own}` })])
+    asking(own, report())
+    expect(await tellAlikeAfterAnswer(own, SID)).toBe(true)
+    expect(ridden[1]).toContain(`if it is that one, its card line with decision="${D}" makes them one, or leave it out of FOR_USER_ASK`)
   })
 })
 

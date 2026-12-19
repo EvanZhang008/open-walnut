@@ -84,7 +84,7 @@ import { saidLinesNow } from './reply-said.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded, stopCheckHeard } from './done-read.js';
 import { turnBound } from './reply-card-op.js';
-import { alikeOpenAsk, type AlikeAsk } from './ask-alike.js';
+import { alikeOpenAsk, alikeStopKey, noteAlikeSentBack, type AlikeAsk } from './ask-alike.js';
 import { cutEnd } from '../text-cut.js';
 import { lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
 
@@ -425,7 +425,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   for (const c of openAsk ? good : []) {
     if (c.state !== 'needs' || c.merge || c.rides) continue;
     const a = alikeOpenAsk(file.threads, c, openAsk);
-    const key = a && `alike:${c.thread}:${a.id}`;
+    const key = a && alikeStopKey(c.thread, a.id);
     if (a && key && (nudged.get(`${taskId}:${key}`) ?? 0) < ALIKE_NUDGES) things.push({ key, kind: 'alike', thread: c.thread, line: CARD_STOP_LINES.alike(c.thread, a) });
   }
   // A held line never carries the shape's stand-in for its part: the turn's end has the words, or none.
@@ -460,7 +460,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const open = things.filter((x) => (nudged.get(`${taskId}:${x.key}`) ?? 0) < MAX_CARD_NUDGES).slice(0, 8);
   // A line for no open thread, or for no thread at all, has nothing to write in its place: it holds no turn by itself.
   const due = open.some((x) => !CARD_STOP_NO_HOLD.includes(x.kind)) ? open : [];
-  for (const x of due) nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1);
+  for (const x of due) { nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1); if (x.kind === 'alike') noteAlikeSentBack(taskId, x.key); }
   // Only a verdict that goes back now counts as sent; the turn's end tells the rest (past its sends, or nothing held the turn).
   sentAtStop(done, due.flatMap((x) => (x.kind === 'nothing' && x.thread ? [x.thread] : [])));
   // What else goes back now marks nothing said: its hook may time out at the CLI, so the turn's end tells it too

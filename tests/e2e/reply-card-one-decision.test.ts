@@ -306,14 +306,14 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     expect((await waitingOnHim()).filter((c) => !ownAsk(t).some((i) => HELD_BY_THREAD.ask!(i, c))).map((c) => c.id)).toContain(hedge)
 
     // Asked once which decision the hedge card is (review 2026-12-16): the Stop check's send-back is
-    // the only one that reaches the session. The derive that runs when the Stop check puts the card up
-    // rides its own told line for it (thread-report-ask.ts tellOwnCardAlike, the one alike reminder a
-    // stored answer would ride too, ask-alike.ts alikeRide), and the turn's end takes that line back
-    // when it writes the card's line (status-thread-asked.ts forgetRefusedRows): it is on no status
-    // question's row and rides no message.
+    // the only one that reaches the session. The alike reminder the derive after the card's write would
+    // ride (thread-report-ask.ts tellOwnCardAlike, the one a stored answer would ride too, ask-alike.ts
+    // alikeRide) counts that send-back as its tell (ask-alike.ts noteAlikeSentBack), whether the
+    // derive runs before or after the turn's take-back (status-thread-asked.ts forgetRefusedRows): it
+    // is on no status question's row and rides no message.
     await keepAskOnThread(await task())
     const heard = [...flow.asked.slice(askedBefore).map((q) => q.prompt), pendingRiding(SID)?.text ?? ''].join('\n')
-    expect(heard).not.toContain(`its card line with decision="${appleId}"`)
-    expect(heard).not.toContain(`looks like the decision ${hedge}'s card asks`)
+    expect(heard).not.toContain(`its card line with decision="${appleId}" makes them one`)
+    expect(heard).not.toContain(`Your report's ask looks like the decision ${hedge}'s card asks`)
   }, 90_000)
 })

@@ -119,9 +119,16 @@ describe('a decision line later than the status answer\'s read', () => {
     // Both show: the card, and the task's own ask (no id joins them; alike words never do).
     expect((await getTask(flow.taskId))!.status_report?.ask).toBe(BEANS)
     expect((await readThreads(flow.taskId)).threads.find((t) => t.id === beans)).toMatchObject({ state: 'needs', ask: 'Canes or a net for the runner beans to climb?' })
-    // Told once, on its next message (or the next question's row of the card, whichever comes first).
+    // Told once, on its next message (or the next question's row of the card, whichever comes first):
+    // still riding, or carried already by a message queued for the session and not taken yet (the derive
+    // the card's write starts may tell before the store, and an asked-again of the turn's ask goes out
+    // at once). One of the two, never both, never none.
     const { ridingLine } = await import('../../src/core/sessions/status-riding.js')
-    expect(ridingLine(SID, `alike-answer:${beans}`)).toMatch(new RegExp(`Your FOR_USER_ASK looks like the decision ${beans}'s card asks \\("Canes or a net for the runner beans to climb\\?"\\): if it is that one, leave it out of FOR_USER_ASK`))
+    const { getQueue } = await import('../../src/core/session-message-queue.js')
+    const told = new RegExp(`Your report's ask looks like the decision ${beans}'s card asks \\("Canes or a net for the runner beans to climb\\?"\\): if it is that one, its card line with decision="ask-[a-z0-9]+" makes them one, or leave it out of FOR_USER_ASK`)
+    const riding = ridingLine(SID, `alike-answer:${beans}`)
+    const heard = [riding ?? '', ...(await getQueue(SID)).map((r) => r.message)].filter((m) => told.test(m))
+    expect(heard).toHaveLength(1)
     // The session follows it: its next answer leaves the ask out, and one card is left.
     await say('Thanks.', beans)
     rows = await cliTakes()

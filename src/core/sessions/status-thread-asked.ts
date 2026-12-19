@@ -100,12 +100,12 @@ const TOLD_ASK_MAX = 160;
  * The one line a session hears when its report's ask looks like an open card's decision, whichever
  * of the two paths saw it first (org/ask-alike.ts tellAlikeAsk: status-riding.ts rideLine, and the
  * card's row of the next question). It names the side question's field, so it lives here. `askId`:
- * the task's decision id, which the card's line may name to make the two one.
+ * the task's decision id, given only for a card the task's own session put up, whose line may name it.
  */
 export function alikeAnswerText(thread: string, cardAsk: string, askId?: string): string {
   const w = cardAsk.replace(/\s+/g, ' ').trim();
-  const join = askId ? ` Or make them one: its card line with decision="${askId}".` : '';
-  return `Your FOR_USER_ASK looks like the decision ${thread}'s card asks ("${w.length > TOLD_ASK_MAX ? `${w.slice(0, TOLD_ASK_MAX - 1)}…` : w}"): if it is that one, leave it out of FOR_USER_ASK, the card asks him; if another, nothing.${join}`;
+  const join = askId ? `its card line with decision="${askId}" makes them one, or ` : '';
+  return `Your report's ask looks like the decision ${thread}'s card asks ("${w.length > TOLD_ASK_MAX ? `${w.slice(0, TOLD_ASK_MAX - 1)}…` : w}"): if it is that one, ${join}leave it out of FOR_USER_ASK, the card asks him; if another, nothing.`;
 }
 
 /**

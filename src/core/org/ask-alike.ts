@@ -105,6 +105,18 @@ export function alikeOpenAsk(threads: readonly OrgThread[], c: DecisionLine, ope
   return { id: open.id, ask: open.ask, ...(on ? { on } : {}) };
 }
 
+/**
+ * The Stop check's `alike` send-backs that went out (reply-card-stop.ts), by task, card and the task's
+ * decision: each is the one tell of that pair, so no reminder follows it, whether the derive after the
+ * card's write runs before or after the turn's take-back (2026-12-19). In memory, as the Stop's own count.
+ */
+const stopAsked = new Set<string>();
+export const alikeStopKey = (thread: string, askId: string): string => `alike:${thread}:${askId}`;
+export function noteAlikeSentBack(taskId: string, key: string): void {
+  stopAsked.add(`${taskId}:${key}`);
+  while (stopAsked.size > TOLD_MAX) stopAsked.delete(stopAsked.keys().next().value as string);
+}
+
 /** Status answers told: once per task and card while it stays in needs (in memory: see the header). */
 const told = new Map<string, number>();
 const TOLD_MAX = 2000;
@@ -125,30 +137,32 @@ export const alikeRide = (thread: string): string => `alike-answer:${thread}`;
 
 /**
  * Tell the session once that its report's ask looks like the decision the card `card` asks. The
- * words name both ways to make them one: leave the ask out (the card asks him), or, given the
- * task's decision id, the card's line naming it. It rides the session's next message and the next
+ * words name the ways to make them one: given the task's decision id (a card its own session put
+ * up), the card's line naming it first, as it works at once; then leaving the ask out (the card asks him). It rides the session's next message and the next
  * status question's row of that card, whichever comes first (reply-card-told.ts tellRefusals, the
  * same path). The key is claimed before anything is awaited, so two paths at once tell once, and
- * kept only on a tell that went out. Never throws; true when told.
+ * kept only on a tell that went out. None for a pair the Stop check asked already: its `alike`
+ * send-back for this card and `decision` (the report's own id) told it (noteAlikeSentBack).
+ * Never throws; true when told.
  */
-async function tellAlikeAsk(taskId: string, sessionId: string, card: OrgThread, askId: string | undefined, now = Date.now()): Promise<boolean> {
+async function tellAlikeAsk(taskId: string, sessionId: string, card: OrgThread, askId: string | undefined, decision: string | undefined, now = Date.now()): Promise<boolean> {
   const key = toldKey(taskId, card.id);
-  if (told.has(key)) return false;
+  if (told.has(key) || (decision && stopAsked.has(`${taskId}:${alikeStopKey(card.id, decision)}`))) return false;
   told.set(key, now);
-  let out = false;
+  let keep = false;
   try {
     const [{ rideLine }, { alikeAnswerText, noteRefusedRow }] = await Promise.all([import('../sessions/status-riding.js'), import('../sessions/status-thread-asked.js')]);
     const ride = alikeRide(card.id);
     const text = alikeAnswerText(card.id, threadAskText(card) ?? '', isDecisionId(askId) ? askId : undefined);
-    if (!rideLine(sessionId, ride, `- On your last status answer: ${text}`, now)) return false;
+    if (!rideLine(sessionId, ride, `- ${text}`, now)) return false;
     noteRefusedRow(taskId, card.id, sessionId, { ride, text }, now);
     while (told.size > TOLD_MAX) told.delete(told.keys().next().value as string);
-    out = true;
+    keep = true;
     return true;
   } catch {
     return false;
   } finally {
-    if (!out && told.get(key) === now) told.delete(key);
+    if (!keep && told.get(key) === now) told.delete(key);
   }
 }
 
@@ -173,7 +187,9 @@ export async function tellAlikeAfterAnswer(taskId: string, sessionId: string, sa
     forgetLeftCards(taskId, threads);
     if (!asks || !cards.asksOwn(r)) return false;
     const alike = cards.alikeNeedsThread(threads, cards.reportWords(r, r.ask_id));
-    if (!alike || !(await tellAlikeAsk(taskId, sessionId, alike, r.ask_id))) return false;
+    // The join (its card line naming the report's id) only for a card the task's own session put up:
+    // a lead's card leaves the report asking (docs/reference/user-status.md), so it hears only "leave it out".
+    if (!alike || !(await tellAlikeAsk(taskId, sessionId, alike, cards.putUpByTask(alike, taskId) ? r.ask_id : undefined, r.ask_id))) return false;
     log.session.info('status answer: its ask looks like the decision a card asks, with no id joining them: told once, both show', { taskId, threadId: alike.id });
     return true;
   } catch {
@@ -188,7 +204,7 @@ export async function tellAlikeAfterAnswer(taskId: string, sessionId: string, sa
  * one: its card line with decision="<askId>" (declareTaskDecision). Never throws; true when told.
  */
 export async function tellAlikeCard(taskId: string, sessionId: string, card: OrgThread, askId: string): Promise<boolean> {
-  if (!(await tellAlikeAsk(taskId, sessionId, card, askId))) return false;
+  if (!(await tellAlikeAsk(taskId, sessionId, card, askId, askId))) return false;
   log.session.info('own card: alike the task\'s open ask, with no id joining them: told once, both show', { taskId, threadId: card.id });
   return true;
 }
@@ -254,4 +270,5 @@ export async function ownAlikeReportRefusal(taskId: string, report: StatusReport
 /** Tests: forget what was told. */
 export function __resetAlikeTold(): void {
   told.clear();
+  stopAsked.clear();
 }

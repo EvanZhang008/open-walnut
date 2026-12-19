@@ -82,13 +82,13 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     expect((await waitingOnHim()).some((t) => t.id === fence)).toBe(true)
     await vi.waitFor(async () => { expect(ownAsk(await task())).toHaveLength(1) }, { timeout: 10_000, interval: 200 })
     // Told once: on its next message, or the card's row of the next question.
-    expect(ridingLine(SID, `alike-answer:${fence}`)).toMatch(/Your FOR_USER_ASK looks like the decision th-[0-9a-f]+'s card asks \("Larch or oak for the orchard fence posts\?"\): if it is that one, leave it out of FOR_USER_ASK, the card asks him; if another, nothing\./)
+    expect(ridingLine(SID, `alike-answer:${fence}`)).toMatch(/Your report's ask looks like the decision th-[0-9a-f]+'s card asks \("Larch or oak for the orchard fence posts\?"\): if it is that one, its card line with decision="ask-[a-z0-9]+" makes them one, or leave it out of FOR_USER_ASK, the card asks him; if another, nothing\./)
 
     // The next turn: his next message carries the told line (it came first, so the card's row of the
     // question says it no more); the question lists the card with its id, and the session names that id.
     await say('Thanks, I will think.', shed)
     rows = await cliTakes()
-    expect(rows[0].message).toContain(`On your last status answer: Your FOR_USER_ASK looks like the decision ${fence}'s card asks`)
+    expect(rows[0].message).toContain(`- Your report's ask looks like the decision ${fence}'s card asks`)
     expect(ridingLine(SID, `alike-answer:${fence}`)).toBeUndefined()
     let listed = ''
     flow.statusAnswer = (prompt: string) => {
@@ -97,7 +97,7 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     }
     const q = await questionAfter(await turnEnds(rows, 'Take your time.'))
     expect(listed).toMatch(/^ask-/)
-    expect(q.prompt).not.toContain('Your FOR_USER_ASK looks like the decision')
+    expect(q.prompt).not.toContain('Your report\'s ask looks like the decision')
     expect((await task()).status_report?.ask).toBeUndefined()
     await vi.waitFor(async () => {
       expect(ownAsk(await task())).toEqual([])
