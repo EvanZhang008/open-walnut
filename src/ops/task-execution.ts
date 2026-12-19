@@ -11,6 +11,8 @@ import { machineWanted, summaryAt } from '../core/user-status.js'
 import { clause } from '../utils/format.js'
 import { thisMachine } from '../core/own-machine.js'
 import { answerPlatform } from './answer-platform.js'
+import { failureClass } from '../core/usage-watch/normalize.js'
+import { OUTCOME_SIDE } from '../core/usage-watch/agg.js'
 
 type Call = Parameters<NonNullable<WalnutOp['handler']>>[1]
 
@@ -234,6 +236,40 @@ export function startTaskKeptOutcome(taskId: string, started: Record<string, unk
     `Do not start it again and do not create another task: your Mac starts ${taskId} once it answers`
       + `${body.expect_reply === false ? '' : ', and its reply comes to you then'}. Do not do its work yourself.`,
   )
+}
+
+/**
+ * A start task_create made that did not run, as its answer keeps it (`execution.code`, and
+ * `refused` when it was refused by design: nothing is broken). Real use counts it from there
+ * (startFailureKind). 2026-12-19: one start refused because the Mac's 7 slots were taken
+ * (hosts_full) failed a task_create watch as "new error code: start_failed" (rq-d500337ec5ea).
+ */
+export interface StartFailure { code: string; refused?: true }
+
+/** A start refused by design: no host has room, the start needs your Mac, the running-subtask cap. */
+export const startRefused = (code: string): StartFailure => ({ code, refused: true })
+
+const CODE_RE = /^[a-z][a-z0-9_]{1,40}$/
+
+/**
+ * Any other start that did not run, counted as task_start's own failure is (usage-watch
+ * normalize.ts failureClass): a refusal the start route answered (a 4xx or 501: a session already
+ * there, a lead handed over, no capable host) or a server away (502, 503) is not Walnut's fault;
+ * a 5xx, an answer lost or an error thrown is.
+ */
+export function startFailureOf(err: unknown): StartFailure {
+  const e = (err && typeof err === 'object' ? err : {}) as { code?: unknown; status?: unknown; lost?: unknown; message?: unknown }
+  const opened = typeof e.message === 'string' ? /^Walnut API error \(([a-z][a-z0-9_]{1,40})\)/.exec(e.message)?.[1] : undefined
+  const named = typeof e.code === 'string' && CODE_RE.test(e.code) ? e.code : opened
+  const code = named ?? 'start_failed'
+  const { cls } = failureClass({ ...(typeof e.status === 'number' ? { status: e.status } : {}), ...(named ? { code: named } : {}), ...(e.lost === true ? { lost: true } : {}) })
+  return OUTCOME_SIDE[cls] === 'own' ? { code } : startRefused(code)
+}
+
+/** Whose task_create's failed start is (WalnutOp.resultErrorKind): its code, Walnut's fault unless refused by design. */
+export function startFailureKind(result: unknown): { code: string; fault: boolean } {
+  const x = (result as { execution?: { code?: unknown; refused?: unknown } } | undefined)?.execution
+  return { code: typeof x?.code === 'string' && CODE_RE.test(x.code) ? x.code : 'start_failed', fault: x?.refused !== true }
 }
 
 /**

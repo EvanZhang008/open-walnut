@@ -96,6 +96,9 @@ export interface OpCaller {
   callId?: string
 }
 
+/** Whose a failure an op answers inside its result is: its code, and whether it is Walnut's own fault. */
+export interface ResultErrorKind { code: string; fault: boolean }
+
 export interface WalnutOp {
   /** Snake_case tool name, e.g. 'task_get'. Stable — it is the public contract. */
   name: string
@@ -174,9 +177,10 @@ export interface WalnutOp {
    * Whose a resultError is, for real use (core/usage-watch/normalize.ts failureClass): its code, and
    * whether it is Walnut's own fault (a session that did not start, tasks that did not move) or a
    * refusal by design (settings a rule refused). Every op with a resultError names it
-   * (tests/core/usage-watch/caller-side.test.ts).
+   * (tests/core/usage-watch/caller-side.test.ts). A function of the result where one op's failure
+   * can be either (task_create: a start no host had room for is by design, a start that broke is not).
    */
-  resultErrorKind?: { code: string; fault: boolean }
+  resultErrorKind?: ResultErrorKind | ((result: unknown) => ResultErrorKind)
   /**
    * Per-op HTTP timeout override (ms). Search ops need more than the 10s
    * default: a cold embedding model + semantic legs measured 10s+, and a

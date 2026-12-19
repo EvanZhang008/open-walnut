@@ -14,7 +14,8 @@
  *   - the report's rows and its list name the caller's side apart from `failed`;
  *   - nothing in the real-use code adds the caller's side to Walnut's faults (a source ratchet);
  *   - an op that answers a failure inside its result (resultError) says whose it is (resultErrorKind):
- *     task_create's session that did not start was counted "refused by design" (2026-11-25 review);
+ *     task_create's session that did not start was counted "refused by design" (2026-11-25 review),
+ *     and one refused by design counted as a fault (2026-12-19: start-refusals.test.ts);
  *   - an hour row written before the codes were kept by side still finds a new code of Walnut's own,
  *     and never reads a caller's code as one (agg.ts backfillSides).
  */
@@ -165,8 +166,10 @@ describe('Walnut\'s own faults, apart from the caller\'s side', () => {
     const missing = listOps({ includeDeprecated: true }).filter((op) => op.resultError && !op.resultErrorKind).map((op) => op.name)
     expect(missing).toEqual([])
     const kinds = Object.fromEntries(listOps().filter((op) => op.resultErrorKind).map((op) => [op.name, op.resultErrorKind]))
-    // A session that did not start is Walnut's own fault, never a refusal by design.
-    expect(kinds.task_create).toEqual({ code: 'start_failed', fault: true })
+    // A session that did not start is Walnut's own fault unless it was refused by design (no host with
+    // room, the start needs the Mac: start-refusals.test.ts); one that says nothing more is a fault.
+    expect(typeof kinds.task_create).toBe('function')
+    expect((kinds.task_create as (r: unknown) => unknown)({ execution: { state: 'unconfirmed', error: 'x' } })).toEqual({ code: 'start_failed', fault: true })
     expect(failureClass({ fault: true, code: 'start_failed', result: {} })).toEqual({ cls: 'error', code: 'start_failed' })
     expect(failureClass({ code: 'settings_refused', result: {} })).toEqual({ cls: 'refused', code: 'settings_refused' })
     // A full disk is neither side's: the disk alarms watch it.

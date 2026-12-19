@@ -53,7 +53,7 @@ export function _inCallerScopeForTesting<T>(scope: { sid?: string; kind: 'person
  */
 interface KeepMark { notKept?: string; parent?: KeepMark }
 const keepScope = new AsyncLocalStorage<KeepMark>()
-import { getOp, getOpOwner, type AnswerReader, type HttpBinding, type WalnutOp } from './registry.js'
+import { getOp, getOpOwner, type AnswerReader, type HttpBinding, type ResultErrorKind, type WalnutOp } from './registry.js'
 import { DEFAULT_WALNUT_API_ROOT, defaultAddressNote, demoApiHeaders, getSelfApiRoot, getSelfCallToken, walnutApiTarget } from '../lib/self-api-root.js'
 import { fetchErrorCode } from '../lib/fetch-error.js'
 import {
@@ -125,9 +125,10 @@ export type OpOutcome =
       /** How long it said to wait before trying again (its `retryAfter`, seconds), in ms. */
       retryAfterMs?: number }
 
-/** A resultError's code and whose it is (WalnutOp.resultErrorKind), for real use. */
-function resultErrorFields(op: WalnutOp): { code?: string; fault?: true } {
-  const k = op.resultErrorKind
+/** A resultError's code and whose it is (WalnutOp.resultErrorKind, read from the result), for real use; a kind that throws names none. */
+export function resultErrorFields(op: WalnutOp, result: unknown): { code?: string; fault?: true } {
+  let k: ResultErrorKind | undefined
+  try { k = typeof op.resultErrorKind === 'function' ? op.resultErrorKind(result) : op.resultErrorKind } catch { k = undefined }
   return k ? { code: k.code, ...(k.fault ? { fault: true as const } : {}) } : {}
 }
 
@@ -895,7 +896,7 @@ async function runOp(
       // acts for the same caller: the nested call cannot climb above this origin.
       const result = await withCallerOrigin(prov.origin, () => op.handler!(args, call, { sid: prov.explicitSid, kind: prov.callerKind, ...(prov.pluginId ? { pluginId: prov.pluginId } : {}), ...(prov.reader ? { reader: prov.reader } : {}), ...(fit ? { answer: fit } : {}), ...(prov.callId ? { callId: prov.callId } : {}) }))
       const message = op.resultError?.(result)
-      return message ? { ok: false, message, result, ...resultErrorFields(op), ...(reachedNoServer(prov) ? { unreachable: true as const } : {}) } : { ok: true, result }
+      return message ? { ok: false, message, result, ...resultErrorFields(op, result), ...(reachedNoServer(prov) ? { unreachable: true as const } : {}) } : { ok: true, result }
     } catch (err) {
       // The handler's own refusal under a code (an `api` write of a shortened read): nothing ran.
       // One it came to because no server answered (a read of the caller that came back empty) is
@@ -939,7 +940,7 @@ async function runOp(
   try {
     const result = op.mapResult ? op.mapResult({ body: r.result, args, ...(fit ? { answer: fit } : {}), ...(agentSurface ? { surface: agentSurface } : {}) }) : r.result
     const message = op.resultError?.(result)
-    return message ? { ok: false, message, result, ...resultErrorFields(op) } : { ok: true, result }
+    return message ? { ok: false, message, result, ...resultErrorFields(op, result) } : { ok: true, result }
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) }
   }

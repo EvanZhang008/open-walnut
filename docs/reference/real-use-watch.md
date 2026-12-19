@@ -115,7 +115,12 @@ refusal by design: `same_ask`, `reply_language`, `user_kind`, a conflict, a stop
 reported apart: `caller_side` on each target and report row, a "not failures" line in the verdict,
 the report's `caller_side` list, and the bad-arguments alarm (`usage-watch/agg.ts` `ownFaults`,
 `callerSide`; 2026-11-25: a watch failed `task_report_set` at 21.7% on agents' wrong arguments
-alone). A host away (`unreachable`, `asleep`) is neither. `admitSessionClose` refuses a task's own
+alone). A host away (`unreachable`, `asleep`) is neither. An op that answers its failure inside
+its result names whose it is (`resultErrorKind`, read from the result): a `task_create` whose
+start was refused by design (`hosts_full`, the start needs the Mac, the running-subtask cap, the
+start route's own refusal) is the caller's side under that code, and only a start that broke is a
+fault (`ops/task-execution.ts` `startFailureOf`; 2026-12-19: one `hosts_full` failed a watch as a
+new code `start_failed`). `admitSessionClose` refuses a task's own
 session closing it after it shipped with no watch and no exemption (`usage-watch/gate.ts`); its
 lead or a person closing it is not held, and such a close with nothing named is recorded as
 `unwatched` on the page (the gap shows; nothing is refused). A ship is a command the session ran (its first word, as

@@ -14,7 +14,7 @@ import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, pageOnce, pagedResult 
 import { materializeBinding } from './executor.js'
 import { taskRefTag } from '../utils/entity-refs.js'
 import { awayAnswer, dispatchHint, withOutcome } from './outcome.js'
-import { startNeedsLeaderWords, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView } from './task-execution.js'
+import { startFailureKind, startFailureOf, startNeedsLeaderWords, startRefused, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView, type StartFailure } from './task-execution.js'
 import { PHASE_ORDER } from '../core/phase-order.js'
 import { KEPT_ENTRIES_HEADER, NOTE_LEFT_OUT_FILE, splitNote } from '../core/note-sections.js'
 import { NOTE_REORG_CAP } from '../core/note-budget.js'
@@ -790,13 +790,16 @@ defineOp({
       )
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
+      // What its execution keeps: the start's code, and whether it was refused by design (startFailureKind).
+      const failed = (state: 'not_started' | 'unconfirmed', f: StartFailure) => ({ state, error, ...f })
       // No host that can run it has room (core/sessions/host-admission.ts): a definite "no", said
       // as an error so the caller acts on it now (2026-11-06, the user: a start that did not start
       // is an error, never a start left waiting).
       if (error.includes('(hosts_full)')) {
+        const execution = failed('not_started', startRefused('hosts_full'))
         return withOutcome(
-          withRef({ ...view, execution: { state: 'not_started', error } }, {
-            ...extra, execution: { state: 'not_started', error }, start_error: error,
+          withRef({ ...view, execution }, {
+            ...extra, execution, start_error: error,
           }),
           `${where}Task ${id} was created but did not start: no host that can run it has room.${await cardLine(false)}`,
           `This start is not queued. Check host_load and retry walnut tools call task_start '{"id":"${id}"}' when a suitable host has room, or arm a trigger on host_load (full=false) to retry (walnut-trigger). When the user asked for it now, `
@@ -810,9 +813,10 @@ defineOp({
       if (needsMac !== null) {
         const kept = (created as { queued?: unknown }).queued === true
         const said = `Task ${id} was created${kept ? ' and is kept on this host for your Mac' : ''}, but it did not start: ${needsMac}`
+        const execution = failed('not_started', startRefused(startNeedsLeaderWords(err) !== null ? 'needs_leader' : 'not_supported_cloud'))
         return withOutcome(
-          withRef({ ...view, execution: { state: 'not_started', error } }, {
-            ...extra, ...(kept ? { queued: true } : {}), execution: { state: 'not_started', error }, start_error: said,
+          withRef({ ...view, execution }, {
+            ...extra, ...(kept ? { queued: true } : {}), execution, start_error: said,
           }),
           `${where}${said}${await cardLine(false)}`,
           `Do not create another task: it exists as ${id}. Start it with task_start '{"id":"${id}"}' once your Mac answers.`,
@@ -823,9 +827,10 @@ defineOp({
       // Its words are not repeated: they told the caller to do the work itself.
       if (error.includes('(too_many_running_subtasks)')) {
         const running = /Running: ([^.]+)\./.exec(error)?.[1]?.split(', ').filter(Boolean) ?? []
+        const execution = failed('not_started', startRefused('too_many_running_subtasks'))
         return withOutcome(
-          withRef({ ...view, execution: { state: 'not_started', error } }, {
-            ...extra, execution: { state: 'not_started', error }, start_error: error,
+          withRef({ ...view, execution }, {
+            ...extra, execution, start_error: error,
           }),
           `${where}Task ${id} was created but not started yet: your task already runs the most subtasks at once, `
             + `and this Walnut server does not queue starts.${await cardLine(false)}`,
@@ -834,9 +839,10 @@ defineOp({
             + 'When the user asked for it now, pass their words as user_request.',
         )
       }
+      const execution = failed('unconfirmed', startFailureOf(err))
       return withOutcome(
-        withRef({ ...view, execution: { state: 'unconfirmed', error } }, {
-          ...extra, execution: { state: 'unconfirmed', error }, start_error: error,
+        withRef({ ...view, execution }, {
+          ...extra, execution, start_error: error,
         }),
         `${where}Task ${id} was created, but starting work was not confirmed: ${error}`,
         `Do not create another task. Read task_get, then retry with task_start '{"id":"${id}"}' after resolving the error.`,
@@ -844,8 +850,9 @@ defineOp({
     }
   },
   resultError: (result) => (result as { start_error?: string } | undefined)?.start_error,
-  // The task was made and its session did not start: Walnut's own fault, never the caller's.
-  resultErrorKind: { code: 'start_failed', fault: true },
+  // The task was made and its session did not start: Walnut's own fault only when nothing refused it by
+  // design (no host with room, the start needs the Mac, the subtask cap, the start route's own refusal).
+  resultErrorKind: startFailureKind,
   answer: TASK_CREATE_ANSWER,
   // Its start answers once the session is up or failed (up to 110 s: src/web/routes/task-v1.ts).
   timeoutMs: 130_000,
