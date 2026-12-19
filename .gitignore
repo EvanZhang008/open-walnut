@@ -123,6 +123,9 @@ vendor/sqlite/
 
 # walnut-net (native/walnut-net): cargo output when built in place (CI); local builds use ~/.cache/walnut-net-target
 native/walnut-net/target/
+# Left behind when the vendored crate's tests are run in place (VENDORED.md says to run them on a copy).
+native/walnut-net/vendor/*/target/
+native/walnut-net/vendor/*/Cargo.lock
 # walnut-connect (native/walnut-connect, the iOS app's Walnut Connect library): cargo output
 native/walnut-connect/target/
 

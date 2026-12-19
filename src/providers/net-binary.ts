@@ -14,19 +14,14 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 
 /** native/walnut-net/Cargo.toml's version (tests/providers/net-binary.test.ts keeps them equal). */
-export const NET_BIN_VERSION = '0.4.1'
+export const NET_BIN_VERSION = '0.4.2'
 export const NET_BIN_TAG = `walnut-net-v${NET_BIN_VERSION}`
 const RELEASE_BASE = 'https://github.com/EvanZhang008/open-walnut/releases/download'
 /**
  * Pinned SHA-256 of each `.gz` asset of NET_BIN_TAG (its SHA256SUMS); a target not here is
  * checked by SHA256SUMS. Empty from a version bump until that release is built and pinned.
  */
-export const NET_BIN_SHA256: Readonly<Record<string, string>> = {
-  'darwin-arm64': '7097a6418283c3d6b656f3a98a467be93319c828c7384e6ffd02326bd90cb958',
-  'darwin-x64': 'bb95a9754f913c95ee19237c109777a12920ccdfa360ee017f879951c51f9a7b',
-  'linux-arm64': '937e78807f9b94a3429865a7a01c39fc5300b5adb73c7ae153ea9355763f2c7a',
-  'linux-x64': '5150e2fe068617b827c94820ccd8ca472aebc8fc52ec4a76d124ff8e2295d777',
-}
+export const NET_BIN_SHA256: Readonly<Record<string, string>> = {}
 const MAX_BYTES = 64 * 1024 * 1024
 /** One download's limit; a join waits longer than this for the network key (commands/net.ts). */
 export const FETCH_TIMEOUT_MS = 180_000

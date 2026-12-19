@@ -589,9 +589,42 @@ live.
 Tests: `native/walnut-net/src/runtime.rs` (an echo answers within 1 s while 1, 2 and 3 of the 4
 workers are held 3 s, which fails without the keeper at 3 s; all four held is one stall),
 `liveness_tests.rs` `a_worker_held_in_a_blocking_call_does_not_stop_the_link` (a real link whose
-peer has a worker held 4 s). `cargo test` runs in no workflow: run it by hand when walnut-net
-changes. The guard a land runs is `tests/providers/net-runtime-keeper.test.ts`: no module of
+peer has a worker held 4 s). `cargo test` runs in no GitHub workflow: the maintainer's land check
+runs `cargo test --locked` when a change touches `native/walnut-net/`; anywhere else run it by
+hand. The guard every land runs is `tests/providers/net-runtime-keeper.test.ts`: no module of
 walnut-net builds a runtime of its own, and `runtime::build()` starts the keeper.
+
+## Containers that come and go (0.4.2)
+
+After 0.4.1 the same dev host still went silent now and then: in 15 minutes the Mac once heard
+nothing from it for 1,761 ms, in the same second as an interface scan the kernel held for 1.0 s.
+The keeper could not help: the task that was held is the one that sends.
+
+- netwatch counts every interface on Linux, so each container that starts or stops (a veth pair
+  appears or goes) is a major network change to iroh. Measured there with an idle walnut-net
+  logging iroh's link changes: 63 in 10 minutes, all 63 major; between one state and the next
+  only `veth*` interfaces came or went (75 of them) while `eth0` never changed. Later 10 minute
+  runs there had 123, 44 and 51, all major.
+- On a major change iroh rebinds its sockets, checks its relay connections, resets its resolver
+  and probes the network again. The rebind and the relay check each make iroh's relay actor list
+  the interfaces over rtnetlink (iroh 1.4.1 `relay/actor.rs` `send_check_connection`), and that
+  actor is the task that forwards every outgoing packet of the relay path. While the kernel
+  holds its scan, the machine sends nothing on that path.
+- `native/walnut-net/vendor/netwatch` is netwatch 0.19.3 with one change (`VENDORED.md` there):
+  on Linux, `State::is_major_change` leaves container plumbing out. That is an interface that is
+  not the default route's and either has no address but link-local ones (the host side of a
+  veth pair, a VM's tap) or is a bridge a container tool keeps (`docker*`, `br-` and 12 hex
+  digits, `podman*`, `virbr*`, `lxcbr*`, `lxdbr*`, `cni*`, `flannel*`, `kube-ipvs*`). A container
+  is then a minor change: iroh probes the network again (no packet while its relay connection
+  is up) and tells QUIC, which pings each path; no rebind, no relay check, no scan in the relay
+  actor. The machine's own interfaces (`eth0`, a VPN, Wi-Fi, `br0`, `br-lan`), an interface
+  that gains a routable address, and the default route's interface are major as before.
+- iroh has no switch for this, so the crate is replaced with `[patch.crates-io]` in
+  `native/walnut-net/Cargo.toml`. When iroh moves to another netwatch the copy moves with it
+  (`tests/providers/net-vendored-netwatch.test.ts` fails until it does).
+
+Measured side by side for 10 minutes on that host, each logging iroh's link changes: the
+released 0.4.1 saw 51 changes, all 51 major; 0.4.2 saw 51 changes, none major.
 
 ## Across a server restart (experiment `net_survives_restart`, off by default)
 

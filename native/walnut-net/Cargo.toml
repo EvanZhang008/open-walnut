@@ -1,6 +1,6 @@
 [package]
 name = "walnut-net"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 license = "MIT"
 description = "Walnut's host network connector: carries Walnut daemon links between the user's own machines, and the user's phones to their Walnut (Walnut Connect), over iroh, direct or through a relay"
@@ -33,3 +33,8 @@ lto = "thin"
 codegen-units = 4
 strip = true
 panic = "abort"
+
+# netwatch 0.19.3 (the network monitor iroh 1.4.1 runs) with one change: on Linux, container
+# plumbing that comes and goes is not a major network change (vendor/netwatch/VENDORED.md).
+[patch.crates-io]
+netwatch = { path = "vendor/netwatch" }
