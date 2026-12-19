@@ -53,7 +53,7 @@ import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine, useStayHeld } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { bodyWithoutHead, bodyWithoutTitle, drawnOnPoppedCard, questionSaysTitle } from './thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnPoppedCard, entryWords, questionSaysTitle } from './thread-tldr';
 import { CardEarlierOpen, CardHeadLine } from './thread-card-text';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
@@ -208,14 +208,14 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const description = useStayHeld(t.id, useMemo(() => (names && boxed ? cardDescriptionOf(t, boxes) : null), [names, boxed, t, boxes]));
   // Its body drawn without boxes is its entries (thread-reply-body.tsx), each its own row, its detail not drawn then.
   const replyBody = !boxed && replyCard && !!card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole);
-  const entryWords = replyBody && card ? [...(card.entries ?? []).map((e) => e.text), ...card.waiting.filter(isInterim).map((h) => h.answer?.text)] : null;
+  const entriesDrawn = replyBody && card ? entryWords(card.entries ?? [], card.waiting.filter(isInterim)) : null;
   // Its boxes behind Load earlier, open or not: kept here, so its head counts them only while they show (thread-card-text.tsx CardEarlierOpen).
   const [earlierOpen, setEarlierOpen] = useState(false);
   const earlier = useMemo(() => [earlierOpen, setEarlierOpen] as const, [earlierOpen]);
   const question = t.heldAsk?.ask || t.ask?.trim() || t.title;
   // The question its decision box draws whole (none its title says).
   const boxQuestion = decides && !(names && questionSaysTitle(question, t.title)) ? question : null;
-  const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, earlierOpen, question: boxQuestion, description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null, entries: entryWords });
+  const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, earlierOpen, question: boxQuestion, description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null, entries: entriesDrawn });
   // The description it draws, its time: the head's line and the folded row read its latest by it (freshLatest).
   const desc = card?.summary.whole ? card.summary : null;
   // The line its head draws (useHeadLine, the one CardHeadName below draws), the one its boxes and summary read (bodyWithoutHead).

@@ -462,6 +462,9 @@ const openBoxTexts = (b: OpenBoxes | null | undefined): Drawn[] => (b ? [...boxT
 /** The boxes' own words, his messages in them aside (drawn as his bubbles, never through bodyWithoutHead). */
 const boxBodies = (b: OpenBoxes | null | undefined, earlierOpen = false): Drawn[] => (b ? [b.decision?.text, ...b.open.map((x) => x.text), ...(earlierOpen ? (b.earlier ?? []).map((x) => x.text) : [])] : []);
 
+/** The words a card's entries draw (thread-reply-entries.tsx, drawn without boxes): each answer row's, each holding row's. */
+export const entryWords = (entries: readonly { text?: string }[], holding: readonly { answer?: { text?: string } }[]): Drawn[] => [...entries.map((e) => e.text), ...holding.map((h) => h.answer?.text)];
+
 /**
  * What the node's own card draws whole besides its title (OrgThreads.tsx ThreadCard): its body's
  * summary, its head's latest line, its open boxes, its decision's background and summary (the held

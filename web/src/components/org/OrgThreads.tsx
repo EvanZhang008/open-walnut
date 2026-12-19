@@ -79,7 +79,7 @@ import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, questionSaysTitle, sameWords } from './thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, entryWords, questionSaysTitle, sameWords } from './thread-tldr';
 import { cardDescriptionOf } from './thread-description';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { noteInTriage } from './thread-triage';
@@ -443,7 +443,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     folded, body: bodyWhole, latest: names || fold.latestHeld ? null : headLatest?.text, boxes: boxed ? boxes : null,
     decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text } : null,
     held: held && !boxed ? heldText : null, description: description?.text,
-    entries: !boxed && drawn ? [...entries.map((e) => e.text), ...holding.map((h) => h.answer?.text)] : null, earlierOpen,
+    entries: !boxed && drawn ? entryWords(entries, holding) : null, earlierOpen,
     question: boxQuestion && !(names && questionSaysTitle(boxQuestion, t.title)) ? boxQuestion : null,
   });
   // The line its head draws (useHeadLine, held as CardHeadName holds it), the one its replies read: its latest line is not drawn again under it.

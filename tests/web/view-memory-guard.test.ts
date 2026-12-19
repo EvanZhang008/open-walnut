@@ -207,7 +207,9 @@ const PASSING: Record<string, string> = {
   'components/common/FileContentView.tsx#fullscreen': 'one preview blown up over its own pane, an overlay of the file open now; the panel around it keeps its full screen (fullscreen-owner.ts)',
   'components/notes/slash-commands/SlashCommandPortal.tsx#subPanel': 'a level of the slash menu',
   'components/org/OrgThreads.tsx#openAt': 'the message a You asked click opens the conversation at, for that one open (the next open is at the newest again)',
-  'components/org/thread-card-boxes.tsx#earlierOpen': 'the boxes he acknowledged on one thread card, opened for one look (threads_card_boxes): a card drawn again starts with them folded, as the conversation fold it replaces',
+  // Kept by the card, which hands it to its boxes (thread-card-text.tsx CardEarlierOpen) so its head line counts them only while they show.
+  'components/org/OrgThreads.tsx#earlierOpen': 'the boxes he acknowledged on one thread card, opened for one look (threads_card_boxes): a card drawn again starts with them folded, as the conversation fold it replaces',
+  'components/org/PoppedThreadCard.tsx#earlierOpen': 'the boxes he acknowledged on a thread of a task below, opened for one look (threads_card_boxes): a card drawn again starts with them folded, as the node\'s own card',
   'components/org/ThreadCompactBox.tsx#foldOpen': 'the replies inside one combined box of a thread card, opened for one look (threads_compact): a card drawn again starts with them folded, as the Earlier fold beside it',
   'components/org/OrgThreads.tsx#copyOpen': 'a watched thread\'s row in Watching opened in place for a look: the card itself stays open in its own group',
   'components/org/OrgChartSheet.tsx#panel': 'a panel inside the org chart sheet, itself passing',
