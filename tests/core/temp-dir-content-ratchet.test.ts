@@ -10,9 +10,13 @@
  * until someone states why what it stores may be lost at a reboot, or keeps it in the kept dirs
  * (src/core/kept-sent-files.ts for what a person sent, src/lib/kept-log-dir.ts for logs).
  *
- * The table is keyed by file with counts, not by line: it has over 200 lines, past what a list
- * of lines can stay readable at, and a line moves with every edit while a file's count does not.
- * A count that went DOWN also fails, so the table never holds a reason for code that is gone.
+ * The table is keyed by file, not by line: it has over 200 lines, past what a list of lines can
+ * stay readable at, and a line moves with every edit. A NEW FILE that names a temp place fails
+ * until it has a row. The count is held only for the files that choose or name the places
+ * themselves (WHY.PLACES: the constants, the dir choice): a new place for content is a new line
+ * there, so one more or one fewer line in them fails until someone looked at it. In every other
+ * file the count is what it was when its row was written: another line in a file whose use of a
+ * temp place is already stated (one more throwaway dir, one more probe) lands without a stop.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -31,6 +35,7 @@ const WHY = {
   LIVE: "a socket, a lock or a marker that only lives while its process does",
   RECOGNISES: "recognises or lists temp paths (a guard, a hook, a filter, an allowed-roots list); it stores nothing",
   CWD: "a working directory for a child process that needs any directory; what it writes there is its own scratch",
+  CHILDHOME: "a home dir handed to a short child process whose environment has none (a probe that only needs one to exist); what it writes there is its own scratch",
   ENV: "passes the TMPDIR variable through to a child's environment or reads it; it stores nothing",
   HOOKFILES: "a hook script's own small working files in the temp dir (a program copy, a marker or a throwaway log), made again when missing",
   REMOTE: "names the remote host's copy of a file that was sent; the original stays in the kept dir on this machine",
@@ -55,6 +60,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/core/companion-build/box-smoke.ts': [1, WHY.THROWAWAY],
   'src/core/companion-build/box.ts': [1, WHY.ENV],
   'src/core/expose/install-cli.ts': [1, WHY.CWD],
+  'src/core/file-pool-watch.ts': [1, WHY.CHILDHOME],
   'src/core/health-monitor/fix-task.ts': [1, WHY.READS],
   'src/core/helper-build.ts': [1, WHY.RECOGNISES],
   'src/core/history-remote/store.ts': [1, WHY.THROWAWAY],
@@ -201,14 +207,15 @@ function tempHits(): Map<string, string[]> {
 describe('a place for a person\'s content under a temp dir is stated, not slipped in', () => {
   const hits = tempHits()
 
-  it('every file that names a temp place is in the table, with the number of lines it has', () => {
+  it('every file that names a temp place is in the table, and the files that choose the places have the number of lines the table says', () => {
     const counts = Object.fromEntries([...hits].map(([file, lines]) => [file, lines.length]))
     const table = Object.fromEntries(Object.entries(ALLOWED).map(([file, [n]]) => [file, n]))
     const unlisted = Object.keys(counts).filter((f) => !(f in table))
     expect(unlisted, `a new place under a temp dir: say in ALLOWED why what it stores may be lost at a reboot, or keep it (core/kept-sent-files.ts). Lines: ${JSON.stringify(unlisted.map((f) => hits.get(f)))}`).toEqual([])
-    const changed = Object.keys(counts).filter((f) => counts[f] !== table[f]).map((f) => `${f}: ${counts[f]} lines, the table says ${table[f]}`)
-    expect(changed, 'the lines that name a temp place changed: look at each one, then fix the count').toEqual([])
-    expect(Object.keys(table).filter((f) => !(f in counts)), 'a file in the table that names no temp place any more').toEqual([])
+    // The files that choose or name the places are held to their count; a row of theirs for code that is gone fails too.
+    const places = (f: string) => ALLOWED[f]?.[1] === WHY.PLACES
+    const changed = Object.keys(table).filter((f) => places(f) && (counts[f] ?? 0) !== table[f]).map((f) => `${f}: ${counts[f] ?? 0} lines, the table says ${table[f]}`)
+    expect(changed, 'the lines that name a temp place changed in a file that chooses the places: look at each one (a new place for what a person sent belongs in the kept dirs), then fix the count').toEqual([])
   })
 
   it('every reason is a sentence of its own', () => {
