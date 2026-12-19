@@ -26,6 +26,8 @@ interface Words {
   pushCritical: (pct: number) => string;
   pushBody: (left: string) => string;
   pushCriticalBody: string;
+  pushRepeat: (pct: number) => string;
+  pushRepeatBody: string;
 }
 
 function minutes(lang: LetterLang, min: number): string {
@@ -46,6 +48,8 @@ const WORDS: ByLang<Words> = {
     pushCritical: (pct) => `Mac battery at ${pct}%: it stops in minutes`,
     pushBody: (left) => `At about 1% it goes to sleep and Walnut on it stops.${left ? ` ${left}` : ''}`,
     pushCriticalBody: 'Plug it in now, or Walnut on it stops when it goes to sleep.',
+    pushRepeat: (pct) => `Mac battery at ${pct}%: still not plugged in`,
+    pushRepeatBody: 'At about 1% it goes to sleep and Walnut on it stops.',
   },
   zh: {
     subject: (pct) => `Mac 电量只剩 ${pct}%，请接上电源`,
@@ -57,12 +61,15 @@ const WORDS: ByLang<Words> = {
     pushCritical: (pct) => `Mac 电量 ${pct}%，几分钟内就会停`,
     pushBody: (left) => `到 1% 左右会睡眠，Mac 上的 Walnut 随之停下。${left}`,
     pushCriticalBody: '现在接上电源，不然它睡眠后 Mac 上的 Walnut 会停下。',
+    pushRepeat: (pct) => `Mac 电量 ${pct}%，还没接上电源`,
+    pushRepeatBody: '到 1% 左右会睡眠，Mac 上的 Walnut 随之停下。',
   },
 };
 
 /** The phone notification for a level, in the user's language. */
-export function batteryPushWords(lang: LetterLang, level: BatteryLevel, p: MacBatteryLowParams): { title: string; body: string } {
+export function batteryPushWords(lang: LetterLang, level: BatteryLevel, p: MacBatteryLowParams, opts: { repeat?: boolean } = {}): { title: string; body: string } {
   const w = WORDS[lang];
+  if (opts.repeat) return { title: w.pushRepeat(p.pct), body: w.pushRepeatBody };
   if (level === 'critical') return { title: w.pushCritical(p.pct), body: w.pushCriticalBody };
   return { title: w.pushLow(p.pct), body: w.pushBody(p.remainingMin ? w.left(minutes(lang, p.remainingMin)) : '') };
 }

@@ -226,7 +226,7 @@ describe('the one push that goes through quiet: the Mac about to stop on battery
     expect(JSON.stringify(payload)).toContain('Mac battery at 14%')
     expect((payload.aps as Record<string, unknown>)['interruption-level']).toBe('time-sensitive')
     expect(payload.letterId).toBe('lt-1')
-    expect(opts).toMatchObject({ priority: 10, collapseId: 'mac-battery:mac-battery-low:x' })
+    expect(opts).toMatchObject({ priority: 10, collapseId: 'mac-battery:mac-battery-low:x:low' })
     // Only the held letter waits for after quiet, never the battery notification.
     expect(heldPushes().items.map((i) => i.key)).toEqual(['letter:l-action_required'])
   })
