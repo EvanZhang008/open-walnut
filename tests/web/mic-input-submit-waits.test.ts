@@ -11,6 +11,10 @@
  * owners below are the patterns the app's boxes use (EditableSessionTitle, KanbanLaneHead,
  * NotesTreePanel: save on Enter in onKeyDown and on blur, then close; OrgEditableName: onEnter
  * plus onBlur; TierSeparatorRow: a form). The browser walk of the same flows is the main task's.
+ *
+ * Words that wait for an input method to finish composing in the box (R4 of
+ * web/src/utils/dictation-landing.ts) are still on their way: the last part holds that an Enter
+ * and a blur wait for them as they wait for the recorder (BoxMic's handle).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -165,6 +169,36 @@ function pointerDown(el: Element) {
   const ev = new (win as unknown as { Event: typeof Event }).Event('pointerdown', { bubbles: true })
   Object.assign(ev, { button: 0 })
   return act(async () => { el.dispatchEvent(ev) })
+}
+
+/** The person leaves the box: its own listeners hear the blur, then React the focusout, in one task as an engine sends them. */
+function leaveBox(to: Element | null) {
+  const Evt = (win as unknown as { Event: typeof Event }).Event
+  const out = new Evt('focusout', { bubbles: true })
+  Object.assign(out, { relatedTarget: to })
+  return act(async () => {
+    input()!.dispatchEvent(new Evt('blur'))
+    input()!.dispatchEvent(out)
+  })
+}
+/** An input method starts or ends composing in the box (linkedom has no CompositionEvent: a plain event of that name). */
+function ime(type: 'compositionstart' | 'compositionend') {
+  const ev = new (win as unknown as { Event: typeof Event }).Event(type, { bubbles: true })
+  return act(async () => { input()!.dispatchEvent(ev) })
+}
+/**
+ * The box holds `text` after the person's keys: its owner hears the change (linkedom sends no
+ * input event of its own), then the box's listeners hear the input event and what it says of
+ * the input method.
+ */
+async function typeInto(text: string, isComposing: boolean) {
+  const el = input()!
+  const propsKey = Object.keys(el).find((k) => k.startsWith('__reactProps$'))!
+  const props = (el as unknown as Record<string, { onChange: (e: unknown) => void }>)[propsKey]!
+  await act(async () => { props.onChange({ target: { value: text } }) })
+  const ev = new (win as unknown as { Event: typeof Event }).Event('input', { bubbles: true })
+  Object.assign(ev, { isComposing })
+  await act(async () => { el.dispatchEvent(ev) })
 }
 
 /** Start a recording that has already streamed `draft` into the box as a live preview (onDraft:
@@ -469,5 +503,61 @@ describe('MicInput: Enter mid-dictation', () => {
     await key(input()!, 'Enter')
     expect(saves).toEqual(['now'])
     expect(rec.finishes).toBe(0)
+  })
+})
+
+describe('MicInput: words that wait for an input method to finish composing in the box', () => {
+  // Test data: the letters "ni" being composed, and the characters they become (\u escapes keep the source ASCII).
+  const HELLO = '\u4f60\u597d'
+
+  /** A take's final words arrive while the person composes in the box. */
+  async function wordsArriveUnderComposition(words: string) {
+    await record()
+    await ime('compositionstart')
+    await typeInto('ni', true)
+    await finalWords(words)
+  }
+
+  it('nothing is written under the composition: the words land at its end, behind the characters', async () => {
+    const saves: string[] = []
+    await mount(createElement(OpenBox, { saves }))
+    await wordsArriveUnderComposition('rename this lane')
+    expect(input()!.value, 'nothing is written under the composition').toBe('ni')
+    await typeInto(HELLO, true)
+    await ime('compositionend')
+    await flush()
+    expect(input()!.value).toBe(`${HELLO} rename this lane`)
+    await key(input()!, 'Enter')
+    expect(saves, 'an Enter after that is a plain Enter').toEqual([`:enter:${HELLO} rename this lane`])
+  })
+
+  it('an Enter while the words still wait is held for them: the owner\'s Enter runs once, with the words in', async () => {
+    const saves: string[] = []
+    await mount(createElement(OpenBox, { saves }))
+    await wordsArriveUnderComposition('rename this lane')
+    expect(input()!.value, 'nothing is written under the composition').toBe('ni')
+    // The characters are picked, and the end of the composition is never heard.
+    await typeInto(HELLO, true)
+    const ev = await key(input()!, 'Enter')
+    // Caught, not handed to the owner as it came: words are on their way. It runs once they are in.
+    expect(ev.defaultPrevented).toBe(true)
+    await flush()
+    await flush()
+    expect(saves).toEqual([`:enter:${HELLO} rename this lane`])
+  })
+
+  it('leaving the box while the words wait: the owner hears the blur once, with the words in, and they do not pull the focus back', async () => {
+    const saves: string[] = []
+    const blurs: string[] = []
+    await mount(createElement(OpenBox, { saves, blurs }))
+    await wordsArriveUnderComposition('for review')
+    expect(input()!.value, 'nothing is written under the composition').toBe('ni')
+    const focusSpy = vi.fn()
+    input()!.focus = focusSpy
+    await leaveBox(outside())
+    await flush()
+    await flush()
+    expect(blurs).toEqual([':blur:ni for review'])
+    expect(focusSpy).not.toHaveBeenCalled()
   })
 })

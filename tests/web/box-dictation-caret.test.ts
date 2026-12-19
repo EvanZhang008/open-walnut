@@ -41,6 +41,9 @@ class Box {
   focused = false
   /** Every caret placed by script, with the number of frames that had run by then. */
   placed: Array<{ from: number; to: number; frames: number }> = []
+  /** The hook listens on the box for an input method (R4); none composes in this file (tests/web/box-dictation-typing.test.ts). */
+  addEventListener(): void {}
+  removeEventListener(): void {}
   focus(): void { this.focused = true }
   setSelectionRange(from: number, to: number): void {
     this.selectionStart = from; this.selectionEnd = to

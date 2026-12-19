@@ -174,15 +174,36 @@ show inline after the open ones, other completed hits that show the query fold i
   too). A composition is over at its `compositionend` and also when a key or an input event
   says none composes, when the box loses the focus (not when the whole window does), and when
   the box is replaced: one end that is never heard must not hold the words for good. The
-  composer follows all four rules; a plain box (`useBoxDictation`) follows the first, and the
-  notes editor (`useEditorDictation`) and the session note still land words at the caret whoever
-  is typing. `tests/web/dictation-landing.test.ts` holds the tables, runs the same functions over
-  seeded sequences (clicks, text the page puts in, compositions, messages sent), and lists who is
-  handed dictated words, who assigns `dictationRef`, who writes the box by script and which ways
-  the words leave it: a new one fails it until it is listed. `tests/web/composer-dictation.test.ts`
-  runs the composer's own lines in the real ChatInput, `tests/web/box-dictation-caret.test.ts`
-  the plain box's hook, and `tests/e2e/browser/dictation-typing*.spec.ts` hold the composer in
-  the engines.
+  composer and every plain box follow all four rules; the notes editor (`useEditorDictation`)
+  and the session note still land words at the caret whoever is typing.
+  `tests/web/dictation-landing.test.ts` holds the tables, runs the same functions over seeded
+  sequences (clicks, text the page puts in, compositions, messages sent;
+  `tests/web/helpers/dictation-run.ts`), and lists who is handed dictated words, who assigns
+  `dictationRef`, who writes the box by script and which ways the words leave it: a new one
+  fails it until it is listed. `tests/web/composer-dictation.test.ts` runs the composer's own
+  lines in the real ChatInput, and `tests/e2e/browser/dictation-typing*.spec.ts` hold the
+  composer in the engines.
+- A plain box (`BoxMic`, `MicField`, `MicInput`, the quick bar) takes dictation through
+  `useBoxDictation`, which holds the composer's state and calls the composer's functions
+  (2026-12-19; before, a live draft threw the caret to the end of the box and words landed
+  under an input method). Its own lines: the box's owner writes the box, so the caret is placed
+  in the commit that shows the text (`settle`, the one place), never on a text the box does not
+  hold; `follow` is the ONE place its places follow the text; it listens on the box itself for
+  an input method (the same five ways a composition is over), and words that wait land in a
+  task after its end. A box's words leave through its send gate, so whoever sends them waits
+  for the words that wait: `BoxMic`'s handle is `busy` while they do and its `finish` resolves
+  once they are in (a take begun meanwhile is waited for too), and the quick bar's take awaits
+  `landed()` before it reads the box. A box that shows another text than the hook is given (the
+  quick bar in a search mode) is not read and not moved: the words go to the end of the text.
+  The hook needs `setText` to hold the words when it returns (React state, or a store that
+  tells its listeners in the call): one that stores them later shows them in a later commit and
+  loses the caret. `tests/web/box-dictation-guard.test.ts` reads that for every box, through
+  shared boxes (`AnswerBox`, `SearchField`) to every place that uses them
+  (`tests/web/box-setter-scan.ts`), with who writes dictated words without the rules and who
+  calls the hook. `tests/web/box-dictation-typing.test.ts` runs the rules in the hook,
+  `tests/web/box-dictation-caret.test.ts` its caret, `tests/web/box-dictation-run.test.ts` the
+  seeded sequences over the real `BoxMic` and send gate, and
+  `tests/web/mic-input-submit-waits.test.ts` the Enter and the blur that wait.
 - Optimistic bubble dedup is two-tier (`optimistic-dedup.ts`): non-committed messages only dedup
   against history since the turn watermark; committed against all. Id-first
   (`walnutMessageId`), then count-based multiset text matching.

@@ -95,6 +95,11 @@ export function useQuickTake(bar: TakeBar) {
   const sttStatus = useSttStatus();
   const voiceOff = !stt.isSupported || sttBlocksMic(sttStatus, stt.isRecording || stt.isTranscribing);
   const recording = stt.isRecording || stt.micOpening;
+  // The take is over for the recorder, with words or without, or its mic never opened: nothing
+  // typed from here on is typed during it (utils/dictation-landing.ts, R2).
+  const takeBusy = recording || stt.isTranscribing;
+  const takeSettled = dictation.settled;
+  useEffect(() => { if (!takeBusy) takeSettled(); }, [takeBusy, takeSettled]);
 
   const stopCount = useLeanCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -139,6 +144,9 @@ export function useQuickTake(bar: TakeBar) {
   const finishTake = useLeanCallback(async () => {
     const epoch = takeEpoch.current;
     const outcome = await stt.finishRecording();
+    // Final words that wait for an input method to finish composing in the box (R4) are this
+    // take's: the box is read once they are in it.
+    await dictation.landed();
     if (epoch !== takeEpoch.current) { quietAfterTake.current = false; return; }
     if (outcome.error) {
       bar.setNotice(outcome.error);
@@ -149,7 +157,7 @@ export function useQuickTake(bar: TakeBar) {
     }
     // The final words reach the box a frame after the promise; read them after it paints.
     afterPaint(() => tookWords());
-  }, [stt, tookWords]);
+  }, [stt, dictation, tookWords]);
 
   const startTake = useLeanCallback(() => {
     if (!bar.inSend()) return;

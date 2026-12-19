@@ -1,0 +1,60 @@
+/**
+ * A stand-in for a plain text box, with the members useBoxDictation reads and listens on: its
+ * text, its selection, the focus and its events. It does what an engine does to a box whose text
+ * is written by script: the caret goes to the end of it, and an open composition is cut (its
+ * letters stay in as text).
+ */
+export class StandInBox {
+  value = ''
+  selectionStart = 0
+  selectionEnd = 0
+  focused = false
+  /** Every selection placed by script. */
+  placed: Array<{ from: number; to: number }> = []
+  /** The letters an input method is composing, and where: [start, end). */
+  composing: { start: number; end: number } | null = null
+  private readonly heard = new Map<string, Set<(e: Event) => void>>()
+
+  addEventListener(type: string, run: (e: Event) => void): void {
+    if (!this.heard.has(type)) this.heard.set(type, new Set())
+    this.heard.get(type)!.add(run)
+  }
+  removeEventListener(type: string, run: (e: Event) => void): void { this.heard.get(type)?.delete(run) }
+  /** How many listeners the box has, of every kind. */
+  get listeners(): number { return [...this.heard.values()].reduce((n, set) => n + set.size, 0) }
+  /** An event of the box, as the engine sends it to the box's own listeners. */
+  emit(type: string, fields: Record<string, unknown> = {}): void {
+    for (const run of [...(this.heard.get(type) ?? [])]) run({ type, ...fields } as unknown as Event)
+  }
+
+  focus(): void { this.focused = true }
+  setSelectionRange(from: number, to: number): void {
+    this.selectionStart = from; this.selectionEnd = to
+    this.placed.push({ from, to })
+  }
+  /** The box's text written by script. */
+  show(text: string): void {
+    if (text === this.value) return
+    this.value = text
+    this.selectionStart = this.selectionEnd = text.length
+    this.composing = null
+  }
+  /** A click in the box. */
+  caretTo(from: number, to = from): void { this.selectionStart = from; this.selectionEnd = to }
+  /** The person's key: `letters` go in at the caret, over the selection. */
+  insert(letters: string): void {
+    this.value = this.value.slice(0, this.selectionStart) + letters + this.value.slice(this.selectionEnd)
+    this.selectionStart = this.selectionEnd = this.selectionStart + letters.length
+    if (this.composing) this.composing.end = this.selectionStart
+  }
+  /** An input method starts composing at the caret. */
+  composeStart(): void { this.composing = { start: this.selectionStart, end: this.selectionStart } }
+  /** It commits `characters` for its letters. A composition a script write cut has none left: the characters go in where the caret is. */
+  composeCommit(characters: string): void {
+    const run = this.composing
+    this.composing = null
+    if (run) { this.selectionStart = run.start; this.selectionEnd = run.end }
+    this.insert(characters)
+  }
+  get caret(): [string, number, number] { return [this.value, this.selectionStart, this.selectionEnd] }
+}
