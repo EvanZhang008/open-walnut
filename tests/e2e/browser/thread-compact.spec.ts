@@ -604,13 +604,18 @@ test('the NEWEST part read elsewhere: the combined box goes, each reply left is 
   await expect(combinedOf(card)).toHaveCount(0, { timeout: 30_000 })
   await expect(fold(card)).toHaveCount(0)
   await expect(card).not.toContainText(COMBINED_TEXT)
-  await expect(boxesOf(card)).toHaveCount(2)
+  // A formal thread (threads_conversation_status, on with every experiment) is ONE time line, oldest
+  // first, read or not (thread-card-boxes-model.ts timeLineOf): the newest, read, stays in its place
+  // at the end with no Acknowledge, and nothing is behind Load earlier (no read box is older than
+  // every box shown). The two left unread are each their own box with their own key.
+  await expect(boxesOf(card)).toHaveCount(3)
   await expect(boxesOf(card).nth(0)).toContainText(SAID[0]!)
   await expect(boxesOf(card).nth(1)).toContainText(SAID[1]!)
+  await expect(boxesOf(card).nth(2)).toContainText(SAID[2]!)
+  await expect(boxesOf(card).nth(2).getByTestId('org-thread-entry-ack')).toHaveCount(0)
   await everyReplyHasItsKey(card, 2)
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(2))
-  // The newest, read, is where a read reply is: behind Earlier.
-  await expect(card.getByTestId('org-thread-history').getByTestId('org-thread-count')).toHaveText('1')
+  await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
   // The record is stored still, and only that reply was read.
   const after = await stored(request, K.newest)
   expect(after.compact?.parts.length).toBe(3)
