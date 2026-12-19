@@ -311,6 +311,30 @@ describe('GET /api/tasks — canonical query params', () => {
     await expect400('?completedWithinDays=-1');
   });
 
+  // 2026-12-19: every home list request copied every task in the store, then cut the completed
+  // window, to return a few hundred of 9,256 rows (16 such requests at a start: +222 MB). A list
+  // request copies only the rows it returns; one that copies the whole store again fails here.
+  it('a list request copies only the tasks it returns, not every task in the store', async () => {
+    const { completeTask, updateTaskRaw, _storeStatsForTesting } = await import('../../../src/core/task-manager.js');
+    const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    for (let i = 0; i < 30; i++) {
+      const { task } = await addTask({ title: `Task ${String(i).padStart(2, '0')}` });
+      if (i < 25) { await completeTask(task.id); await updateTaskRaw(task.id, { completed_at: old }); }
+    }
+    const copiesFor = async (q: string): Promise<{ copies: number; returned: number }> => {
+      const before = _storeStatsForTesting().queryCopies;
+      const res = await request(createApp()).get(`/api/tasks${q}`);
+      expect(res.status).toBe(200);
+      return { copies: _storeStatsForTesting().queryCopies - before, returned: res.body.tasks.length };
+    };
+    // The first read may load the store; the counted ones read its cache.
+    await copiesFor('?fields=list');
+    expect(await copiesFor('?fields=list&completedWithinDays=7')).toEqual({ copies: 5, returned: 5 });
+    expect(await copiesFor('?fields=list&completedWithinDays=7&sort=title_asc&limit=2')).toEqual({ copies: 2, returned: 2 });
+    expect(await copiesFor('?slim=1&limit=3')).toEqual({ copies: 3, returned: 3 });
+    expect(await copiesFor('?fields=list')).toEqual({ copies: 30, returned: 30 });
+  });
+
   it('the unloaded completed count excludes every hidden organization role', async () => {
     const { completeTask, updateTaskRaw } = await import('../../../src/core/task-manager.js');
     const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();

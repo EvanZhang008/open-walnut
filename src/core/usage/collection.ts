@@ -38,12 +38,44 @@ const OVERLAP_MS = 2 * 60 * 60_000;
 
 /** How often the leader collects every host's usage (server.ts). */
 export const USAGE_COLLECT_MS = 30 * 60_000;
+/**
+ * How long after a server start its first pass waits on a machine that already holds usage records
+ * (and then only when the last finished pass is an interval old). Out of the boot ramp: at 2 minutes
+ * the local host's scan (in this process, its whole file index read) landed on the start's other
+ * work, and the Mac's footprint peaks of 3.5 to 5.8 GB at 124 to 155 s after a start fell inside it
+ * (2026-12-16 to 12-19). Later passes keep USAGE_COLLECT_MS.
+ */
+export const USAGE_FIRST_PASS_AFTER_START_MS = 10 * 60_000;
+/** The first pass on a machine with no usage record yet (a fresh install): soon, so Usage & Costs is not empty for 10 minutes. */
+export const USAGE_FIRST_PASS_FRESH_MS = 2 * 60_000;
 
 /** True when a host never finished a pass, or the oldest finished one is a collect interval old. */
 export function collectionStale(now = Date.now()): boolean {
   const untils = responseUsageStore().countedUntil();
   if (!untils.length) return true;
   return untils.some(u => !u.until || now - Date.parse(u.until) >= USAGE_COLLECT_MS);
+}
+
+/**
+ * The first pass after a server start (server.ts): at USAGE_FIRST_PASS_FRESH_MS a machine with no
+ * usage record yet reads at once; one with records waits until USAGE_FIRST_PASS_AFTER_START_MS and
+ * reads only if its records are stale. The store is first read at the fresh mark, never during boot.
+ * Returns a cancel.
+ */
+export function scheduleFirstUsagePass(
+  kick: () => void,
+  deps: { hasRecord: () => boolean; stale: () => boolean } = {
+    hasRecord: () => responseUsageStore().countedUntil().length > 0,
+    stale: () => collectionStale(),
+  },
+): () => void {
+  let timer = setTimeout(() => {
+    if (!deps.hasRecord()) { kick(); return; }
+    timer = setTimeout(() => { if (deps.stale()) kick(); }, USAGE_FIRST_PASS_AFTER_START_MS - USAGE_FIRST_PASS_FRESH_MS);
+    timer.unref?.();
+  }, USAGE_FIRST_PASS_FRESH_MS);
+  timer.unref?.();
+  return () => clearTimeout(timer);
 }
 
 /** Ask `collectUsage` to read each host from where its last finished pass ended. */

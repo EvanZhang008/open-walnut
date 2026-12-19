@@ -5686,11 +5686,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   if (!process.env.VITEST) void import('../core/hosts/daemon-twins.js').then((m) => m.daemonTwinsReady()).catch(() => {})
 
   // Usage & Costs: read each host's new usage every 30 min (incremental, so
-  // Today stays current); the first pass waits 2 min after boot.
+  // Today stays current); the first pass after boot is scheduleFirstUsagePass (2 min on a fresh
+  // install, 10 min once records exist).
   if (bootPolicy('usage-collect') && !process.env.VITEST) {
     void (async () => {
       try {
-        const { collectUsage, collectionStale, INCREMENTAL, USAGE_COLLECT_MS } = await import('../core/usage/collection.js')
+        const { collectUsage, INCREMENTAL, USAGE_COLLECT_MS, scheduleFirstUsagePass } = await import('../core/usage/collection.js')
         const { runPeriodic } = await import('../core/periodic-task.js')
         // Each host reads only what its transcripts gained since its last pass (its file
         // index, usage-scan-index.ts); a restart starts a pass only when the last finished
@@ -5699,8 +5700,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           if (homeWritesStopped()) return
           await collectUsage(INCREMENTAL).catch((err) => log.usage.warn('usage collection failed', { error: String(err) }))
         })
-        const kick = setTimeout(() => { if (collectionStale()) handle.kick() }, 120_000)
-        kick.unref?.()
+        scheduleFirstUsagePass(() => handle.kick())
       } catch (err) {
         log.web.warn('usage collection wiring failed; Usage & Costs only updates on Update now', {
           error: err instanceof Error ? err.message : String(err),

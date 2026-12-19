@@ -3,7 +3,7 @@ import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, trunca
 import os from 'node:os';
 import path from 'node:path';
 import { scanCanonicalUsage, type CanonicalUsageRecord } from '../../src/providers/usage-scan-core.js';
-import { INDEX_HORIZON_MS, _setIndexGrowSlackForTesting, scanCanonicalUsageIndexed } from '../../src/providers/usage-scan-index.js';
+import { INDEX_HORIZON_MS, _entryLinesMadeForTesting, _setIndexGrowSlackForTesting, scanCanonicalUsageIndexed } from '../../src/providers/usage-scan-index.js';
 
 // The index must give exactly the full scan's answer for the same files and window.
 const NOW = Date.parse('2026-10-14T12:00:00.000Z');
@@ -198,6 +198,30 @@ describe('what a scan writes to the index file', () => {
     // Ten scans wrote less than the whole index once, where they used to write it ten times.
     expect(written).toBeLessThan(first.text.length);
     expect((await both()).records.map(r => r.responseId)).toContain('grow-9');
+  });
+
+  // 2026-12-19: every save still serialized and hashed every entry to find the few that changed, about
+  // 150 MB of strings on the Mac's 74 MB index, at every server start and every 30 minutes. A scan now
+  // makes the lines of only the transcripts whose entry changed; one that grows with the store fails here.
+  it('makes the lines of only the transcripts whose entry changed', async () => {
+    await seed(40);
+    await appendFile(file('p/s3.jsonl'), line(reply('grow', at(11))));
+    let made = _entryLinesMadeForTesting();
+    expect((await both()).scan).toMatchObject({ mode: 'incremental', filesUnchanged: 39 });
+    expect(_entryLinesMadeForTesting() - made).toBe(1);
+    made = _entryLinesMadeForTesting();
+    expect((await both()).scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
+    expect(_entryLinesMadeForTesting() - made).toBe(0);
+    // The horizon moving past every file's responses changes every entry: all are written again, and
+    // the file read back gives the same answers and needs nothing more.
+    const later = NOW + INDEX_HORIZON_MS + 86_400_000;
+    const window = { now: later, since: new Date(later - 3 * 3_600_000).toISOString(), until: new Date(later).toISOString() };
+    made = _entryLinesMadeForTesting();
+    expect((await both(window)).scan.mode).toBe('incremental');
+    expect(_entryLinesMadeForTesting() - made).toBe(40);
+    made = _entryLinesMadeForTesting();
+    expect((await both(window)).scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
+    expect(_entryLinesMadeForTesting() - made).toBe(0);
   });
 
   it('forgets a transcript that is gone', async () => {

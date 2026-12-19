@@ -319,11 +319,11 @@ function invalidateTaskStoreCache(): void {
 }
 
 /** Store-shape counters for tests and the daily loop check (`scripts/walnut-logs.sh loop`). */
-/** `copiedRows`: task rows copied out by listTasks and the whole-store clone. */
+/** `copiedRows`: task rows copied out by listTasks and the whole-store clone. `queryCopies`: rows a task query copied out of the cache (only the ones it returns). */
 /** `inPlaceLoads`/`offThreadLoads`: full loads read on the loop thread / on a worker (the boot load). */
 /** `reusedRows`: cached task objects a full load kept, their rows unchanged (droppedTasks); `comparedRows`: rows it compared with the object kept for them to know. */
 /** `catchUps`/`caughtUpRows`: reloads made from the change log, and the rows they read again; `fullCompares`/`fullCompareMismatches`: full compares run (compareEveryRow), and the rows they found differing. */
-const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadLoads: 0, reusedRows: 0, comparedRows: 0, catchUps: 0, caughtUpRows: 0, fullCompares: 0, fullCompareMismatches: 0, initsInsideSection: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
+const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadLoads: 0, reusedRows: 0, comparedRows: 0, catchUps: 0, caughtUpRows: 0, fullCompares: 0, fullCompareMismatches: 0, initsInsideSection: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, queryCopies: 0, sampledRows: 0, visitedRows: 0 };
 export function _storeStatsForTesting(): Readonly<typeof storeStats> { return { ...storeStats }; }
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache(); }
@@ -5388,6 +5388,8 @@ export interface TaskQueryPage<T> {
   total: number;
   /** True when `limit` cut rows off the end (`tasks.length < total`). */
   truncated: boolean;
+  /** With a completed window: the visible completed tasks older than it that were left out. */
+  completedHidden?: number;
 }
 
 /** Timestamp columns a time window can be pushed down onto. */
@@ -5620,9 +5622,9 @@ async function runTaskQuery(
   projection: 'full' | 'slim' | 'minimal',
   /** Leave out the tasks a plugin keeps to its own view (Task.plugin_only), before the sort
    *  and the limit, so a capped page still fills and `total` counts only what it may show.
-   *  deferLimit validates the query's limit but leaves its slice to the request's
-   *  final visibility and archive filters. */
-  opts: { hidePluginOnly?: boolean; deferLimit?: boolean } = {},
+   *  completedWithinDays: the completed tasks older than that many days are left out before
+   *  the limit (task-query-page.ts), and counted. */
+  opts: { hidePluginOnly?: boolean; completedWithinDays?: number } = {},
 ): Promise<TaskQueryPage<Task> | TaskQueryPage<SlimTask>> {
   // A test run's own window sees its test tasks, unmarked (test-run.ts); everyone else does not.
   const testViewer = ambientTestRun() !== undefined;
@@ -5636,18 +5638,25 @@ async function runTaskQuery(
   const sort: TaskQuerySort = normalized.sort ?? 'updated_desc';
 
   let candidates: Task[];
+  // The cache's own rows (read only), copied once the page is cut (below); false on the SQL path.
+  let fromView = false;
   // A service with no copy shows its slice beneath the store: never the SQL path, which does not hold it.
   const view = peekStoreView() ?? (hasUnstoredRows() ? await loadStore() : null);
   if (view) {
     // The canonical cache is current: every row is already a parsed Task, so the
-    // candidate set is the whole list projected in JS. The home list
+    // candidate set is the whole list in JS. The home list
     // (`GET /api/tasks?fields=list`, 6.5k rows) took 170 to 700ms through the
     // SQL path below (SELECT + a JSON.parse of every payload) on every fetch;
     // this is ~15ms. SQL below stays the cold-cache path.
+    // Filtered, sorted and cut on the cache's rows, and only the page copied: the predicate, the
+    // comparator and the completed window read none of the fields a projection drops (note,
+    // conversation_log, and for `minimal` summary, description, ext and the status fields), and
+    // none of them writes. 2026-12-19: every home list request copied all 9,256 rows to return
+    // about 600, and 16 at once at a start peaked at +222 MB on a server's real-size heap.
     storeStats.viewReads += 1;
-    candidates = projection === 'full'
-      ? view.tasks.map(cloneTask)
-      : view.tasks.map((t) => taskToSlimTask(t, projection === 'minimal')) as unknown as Task[];
+    // A copy of the pointers only: a write during the awaits below does not change the set mid-query.
+    candidates = view.tasks.slice() as unknown as Task[];
+    fromView = true;
   } else {
     const { conds, params } = buildTaskQueryWhere(normalized, true);
     // No SQL ORDER BY / LIMIT: SQL reduces candidates, JS decides. Ordering in SQL
@@ -5690,7 +5699,13 @@ async function runTaskQuery(
   // capped one — a silent cap once made a board review report 13 satellite
   // tasks out of 36 and conclude the rest had vanished.
   const { taskMatchPage } = await import('./task-query-page.js');
-  const page = taskMatchPage(matched, opts.deferLimit ? undefined : normalized.limit);
+  const page = taskMatchPage(matched, normalized.limit, opts.completedWithinDays);
+  if (fromView) {
+    storeStats.queryCopies += page.tasks.length;
+    page.tasks = projection === 'full'
+      ? page.tasks.map((t) => cloneTask(t as unknown as FrozenTask))
+      : page.tasks.map((t) => taskToSlimTask(t, projection === 'minimal')) as unknown as Task[];
+  }
   return projection === 'full'
     ? page as TaskQueryPage<Task>
     : page as unknown as TaskQueryPage<SlimTask>;
@@ -5709,7 +5724,7 @@ export async function queryTasks(query: TaskQuery): Promise<Task[]> {
  * tell the caller their answer was capped (the REST list route and the
  * `task_list` op both report `total` / `truncated` from this).
  */
-export async function queryTasksPage(query: TaskQuery, opts: { hidePluginOnly?: boolean; deferLimit?: boolean } = {}): Promise<TaskQueryPage<Task>> {
+export async function queryTasksPage(query: TaskQuery, opts: { hidePluginOnly?: boolean; completedWithinDays?: number } = {}): Promise<TaskQueryPage<Task>> {
   return await runTaskQuery(query, 'full', opts) as TaskQueryPage<Task>;
 }
 
@@ -5755,7 +5770,7 @@ export async function listOpenTaskViews(max: number, opts: { completedSince?: st
 /** queryTasksSlim plus the pre-limit `total` / `truncated` pair. */
 export async function queryTasksSlimPage(
   query: TaskQuery,
-  opts: { minimal?: boolean; hidePluginOnly?: boolean; deferLimit?: boolean } = {},
+  opts: { minimal?: boolean; hidePluginOnly?: boolean; completedWithinDays?: number } = {},
 ): Promise<TaskQueryPage<SlimTask>> {
   return await runTaskQuery(query, opts.minimal ? 'minimal' : 'slim', opts) as TaskQueryPage<SlimTask>;
 }

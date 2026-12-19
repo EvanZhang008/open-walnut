@@ -84,7 +84,13 @@ interface IndexFileState {
   whole: boolean;
 }
 
-export interface UsageScanIndex { horizon: number; entries: Map<string, IndexEntry>; stored?: IndexFileState }
+/**
+ * `unchanged`: the paths whose entry is still the one the file's current line was read as (a scan found
+ * the transcript not written since, prune left it alone). A save writes their lines as they are, never
+ * serializing them again (2026-12-19: on the Mac's 74 MB index every save made and hashed all 35,000
+ * lines, about 150 MB of strings, to add the few dozen that changed).
+ */
+export interface UsageScanIndex { horizon: number; entries: Map<string, IndexEntry>; stored?: IndexFileState; unchanged?: Set<string> }
 
 export interface IndexedScanStats {
   /** incremental: from the index; rebuilt: index made fresh; full: window past the horizon. */
@@ -120,7 +126,12 @@ function loadSnapshot(file: ScanLogFile, r: StoredSnapshot): ScanSnapshot {
 
 const lineDigest = (line: string): string => createHash('sha1').update(line).digest('base64');
 
+let entryLinesMade = 0;
+/** Tests: how many entry lines were serialized (a save that skips unchanged entries makes only the changed ones). */
+export function _entryLinesMadeForTesting(): number { return entryLinesMade; }
+
 function entryLine(e: IndexEntry): string {
+  entryLinesMade++;
   return JSON.stringify({ p: e.file.path, s: e.file.sessionId, ...(e.file.agentId ? { a: e.file.agentId } : {}),
     d: e.dev, i: e.ino, z: e.size, c: e.ctimeMs, o: e.offset, l: e.line, h: e.head, m: e.mark,
     ...(e.old.length ? { x: e.old.toString('base64') } : {}),
@@ -246,8 +257,11 @@ export async function saveUsageIndex(indexPath: string, projectsDir: string, ind
   if (((await stat(indexPath).catch(() => null))?.size ?? -1) !== stored.bytes) return whole();
   let liveBytes = 0, addBytes = 0, n = 0;
   const add: string[] = [];
-  for (const e of index.entries.values()) {
+  for (const [path_, e] of index.entries) {
     if (++n % 200 === 0) await setImmediate();
+    const kept = index.unchanged?.has(path_) ? stored.live.get(path_) : undefined;
+    // The file's line for it is this entry already: counted as it stands, never made again.
+    if (kept) { liveBytes += kept.bytes; continue; }
     const line = entryLine(e);
     const bytes = Buffer.byteLength(line) + 1;
     liveBytes += bytes;
@@ -284,6 +298,8 @@ export async function saveUsageIndex(indexPath: string, projectsDir: string, ind
 // ── reading one file from where the index left it ──
 
 function hash(buf: Buffer): string { return createHash('sha1').update(buf).digest('hex'); }
+/** The same transcript as the loaded entry names (its line holds path, session and agent). */
+const sameFile = (a: ScanLogFile, b: ScanLogFile): boolean => a.path === b.path && a.sessionId === b.sessionId && a.agentId === b.agentId;
 const keyBytes = (key: string): Buffer => createHash('sha1').update(key).digest().subarray(0, 8);
 
 async function readAt(handle: FileHandle, start: number, length: number, stats: IndexedScanStats): Promise<Buffer> {
@@ -319,8 +335,10 @@ function foldRow(snapshots: Map<string, ScanSnapshot>, old: Buffer[], file: Scan
  * again next time, never written into the entry).
  */
 async function refreshFile(prev: IndexEntry | undefined, file: ScanLogFile, keepFrom: number, diag: UsageScanDiagnostics,
-  pause: Pause, stats: IndexedScanStats, chunk: Buffer): Promise<{ entry: IndexEntry; tail?: Map<string, ScanSnapshot>; tailOld?: Buffer } | undefined> {
+  pause: Pause, stats: IndexedScanStats, chunk: Buffer): Promise<{ entry: IndexEntry; unchanged?: boolean; tail?: Map<string, ScanSnapshot>; tailOld?: Buffer } | undefined> {
   let handle: FileHandle | undefined;
+  // True when the entry returned is the loaded one as it was (UsageScanIndex.unchanged).
+  let unchanged = false;
   try {
     handle = await open(file.path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     const stat = await handle.stat();
@@ -341,7 +359,7 @@ async function refreshFile(prev: IndexEntry | undefined, file: ScanLogFile, keep
     if (F.isArchivedLog(file.path)) {
       if (prev && prev.ino === stat.ino && prev.size === stat.size && prev.ctimeMs === stat.ctimeMs) {
         stats.filesUnchanged++;
-        return { entry: { ...prev, file } };
+        return { entry: { ...prev, file }, unchanged: sameFile(prev.file, file) };
       }
       if (prev) stats.filesReread++;
       entry = { file, dev: stat.dev, ino: stat.ino, size: stat.size, ctimeMs: stat.ctimeMs, offset: 0, line: 0, head: '', mark: '', snapshots: new Map(), old: Buffer.alloc(0) };
@@ -375,7 +393,9 @@ async function refreshFile(prev: IndexEntry | undefined, file: ScanLogFile, keep
       // Not written since the last scan: only a last line without its newline is read again.
       stats.filesUnchanged++;
       entry = { ...prev, file };
-      if (entry.offset === stat.size) return { entry };
+      // Its entry stays the one loaded (a last line without its newline goes to `tail` only).
+      unchanged = sameFile(prev.file, file);
+      if (entry.offset === stat.size) return { entry, unchanged };
       stats.filesRead++;
       rest = await readAt(handle, entry.offset, stat.size - entry.offset, stats);
     } else {
@@ -415,18 +435,18 @@ async function refreshFile(prev: IndexEntry | undefined, file: ScanLogFile, keep
       const markStart = Math.max(0, entry.offset - MARK_BYTES);
       entry.mark = hash(await readAt(handle, markStart, entry.offset - markStart, stats));
     }
-    if (!rest.length || !F.CANDIDATES.some(p => rest.includes(p))) return { entry };
+    if (!rest.length || !F.CANDIDATES.some(p => rest.includes(p))) return { entry, unchanged };
     let row: unknown;
-    try { row = JSON.parse(rest.toString('utf8').replace(/^\0+/, '')); } catch { return { entry }; }
-    if (!F.object(row)) return { entry };
+    try { row = JSON.parse(rest.toString('utf8').replace(/^\0+/, '')); } catch { return { entry, unchanged }; }
+    if (!F.object(row)) return { entry, unchanged };
     const identity = F.responseIdentity(row, diag);
-    if (!identity) return { entry };
+    if (!identity) return { entry, unchanged };
     const tail = new Map<string, ScanSnapshot>();
     const base = entry.snapshots.get(identity.key);
     if (base) tail.set(identity.key, { ...base, counters: { ...base.counters } });
     const tailOld: Buffer[] = [];
     foldRow(tail, tailOld, file, entry.line + 1, row, keepFrom, diag);
-    return tailOld.length ? { entry, tailOld: tailOld[0] } : { entry, tail };
+    return tailOld.length ? { entry, unchanged, tailOld: tailOld[0] } : { entry, unchanged, tail };
   } catch { diag.unreadable_files++; return undefined; }
   finally { await handle?.close().catch(() => {}); }
 }
@@ -436,6 +456,7 @@ async function refreshFile(prev: IndexEntry | undefined, file: ScanLogFile, keep
 async function refreshIndex(base: UsageScanIndex | undefined, root: string, keepFrom: number, diag: UsageScanDiagnostics,
   pause: Pause, stats: IndexedScanStats) {
   const entries = new Map<string, IndexEntry>();
+  const unchanged = new Set<string>();
   const tails = new Map<string, Map<string, ScanSnapshot>>();
   const tailOld: Buffer[] = [];
   const chunk = Buffer.allocUnsafe(F.CHUNK_BYTES);
@@ -443,10 +464,11 @@ async function refreshIndex(base: UsageScanIndex | undefined, root: string, keep
     const done = await refreshFile(base?.entries.get(file.path), file, keepFrom, diag, pause, stats, chunk);
     if (!done) continue;
     entries.set(file.path, done.entry);
+    if (done.unchanged) unchanged.add(file.path);
     if (done.tail) tails.set(file.path, done.tail);
     if (done.tailOld) tailOld.push(done.tailOld);
   }
-  return { index: { horizon: keepFrom, entries } as UsageScanIndex, tails, tailOld: Buffer.concat(tailOld) };
+  return { index: { horizon: keepFrom, entries, unchanged } as UsageScanIndex, tails, tailOld: Buffer.concat(tailOld) };
 }
 
 /** The full scan's owner and fold rules over the indexed files, for one window. */
@@ -518,12 +540,15 @@ async function answer({ index, tails, tailOld }: Awaited<ReturnType<typeof refre
 
 function prune(index: UsageScanIndex, horizon: number): UsageScanIndex {
   if (horizon <= index.horizon) return index;
-  for (const entry of index.entries.values()) {
+  for (const [path_, entry] of index.entries) {
     const old: Buffer[] = [];
     for (const [key, s] of entry.snapshots) if (s.time < horizon) { entry.snapshots.delete(key); old.push(keyBytes(key)); }
-    if (old.length) entry.old = Buffer.concat([entry.old, ...old]);
+    if (!old.length) continue;
+    entry.old = Buffer.concat([entry.old, ...old]);
+    // Its line changes: the save writes it again.
+    index.unchanged?.delete(path_);
   }
-  return { horizon, entries: index.entries };
+  return { horizon, entries: index.entries, ...(index.unchanged ? { unchanged: index.unchanged } : {}) };
 }
 
 /**

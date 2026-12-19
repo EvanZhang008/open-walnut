@@ -545,32 +545,24 @@ tasksRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
     // (see the `total` / `truncated` fields on the response below).
     let total: number
     let truncated: boolean
+    let completedHidden: number | undefined
     try {
-      // The completed-window cut below counts and limits the rows itself.
-      const deferLimit = completedWithinDays !== undefined
       // A plugin's own tasks (Task.plugin_only) are in no general list: not the web
       // board's store, not an agent's task_list. A query naming ids still gets them, so a
       // plugin's own view can read the ones it knows.
       const hidePluginOnly = !query.ids?.length
+      // The completed window is cut in the query, after every row-hiding filter and before the
+      // limit, so only the rows this answer returns are copied out of the store.
       const page = isSlim
-        ? await queryTasksSlimPage(query, { minimal: isMinimal, hidePluginOnly, deferLimit })
-        : await queryTasksPage(query, { hidePluginOnly, deferLimit })
-      queried = page.tasks
-      total = page.total
-      truncated = page.truncated
-    } catch (err) {
-      if (err instanceof TaskQueryError) { res.status(400).json({ error: err.message }); return }
-      throw err
-    }
-    // All row-hiding filters precede count and limit.
-    let completedHidden: number | undefined
-    if (completedWithinDays !== undefined) {
-      const { taskMatchPage } = await import('../../core/task-query-page.js')
-      const page = taskMatchPage(queried as Task[], query.limit, completedWithinDays)
+        ? await queryTasksSlimPage(query, { minimal: isMinimal, hidePluginOnly, completedWithinDays })
+        : await queryTasksPage(query, { hidePluginOnly, completedWithinDays })
       queried = page.tasks
       total = page.total
       truncated = page.truncated
       completedHidden = page.completedHidden
+    } catch (err) {
+      if (err instanceof TaskQueryError) { res.status(400).json({ error: err.message }); return }
+      throw err
     }
     const tList = Date.now()
 
