@@ -684,6 +684,6 @@ describe('a release pass and the line anchor (useLineAnchor.ts)', () => {
     // go, and the chat came back 653 px off. Each of the three links is needed.
     expect(read('release-offscreen-layers.ts')).toContain('wrote(box.scrollTop - before);');
     expect(read('SessionChatHistory.tsx')).toContain('useReleaseOffscreenLayers(containerRef, isStreaming, isAtBottom, lineAnchor.held);');
-    expect(read('useLineAnchor.ts')).toContain('door.current = (by) => { if (origin) origin.at += by; topAtRead += by; };');
+    expect(read('useLineAnchor.ts')).toContain('door.current = (by) => { if (origin) origin.at += by; topAtRead += by; if (chasing) chaseHeld(by); };');
   });
 });

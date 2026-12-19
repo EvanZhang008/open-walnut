@@ -143,6 +143,8 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     let readRaf = 0;
     let chaseRaf = 0;
     let chasing = false;
+    /** The running chase's places moved by another hold's scroll (the door): set by each chase. */
+    let chaseHeld: (by: number) => void = () => {};
 
     const offEnd = () => el.scrollHeight - el.clientHeight - el.scrollTop > 2;
     /** The anchor to keep: the same character while its line has not moved (see the header). */
@@ -186,12 +188,13 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
      * Apply `step` now and on the next CHASE_FRAMES frames, unless another writer moves
      * the box meanwhile (a value that is neither what the last step left nor what was
      * there before it: WebKit's revert goes back to that). Then the anchor stays `a`
-     * (held when its line could not be brought back), or is read afresh.
+     * (held when its line could not be brought back), or is read afresh. Another hold that
+     * says what it scrolled the box by (the door) moves both by as much: it kept the line.
      */
     const chase = (step: () => void, a?: LineAnchor) => {
       stopChase();
       chasing = true;
-      const before = el.scrollTop;
+      let before = el.scrollTop;
       revertTo = before;
       /** Where this hook left the box: its own write, never another writer's (see the header). */
       const wrote = () => {
@@ -199,8 +202,11 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
         if (origin) origin.at = topAtRead;
         return topAtRead;
       };
+      /** What this hook's last step left (NaN until the first is written). */
+      let left = NaN;
+      chaseHeld = (by) => { left += by; before += by; revertTo = before; };
       step();
-      let left = wrote();
+      left = wrote();
       let frames = 0;
       const done = () => {
         chasing = false;
@@ -313,7 +319,11 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     el.addEventListener('load', readSoon, true);
     for (const t of READER_HOLD_INPUTS) el.addEventListener(t, onInput, { passive: true });
     // Not read yet: NaN stays NaN, and the read takes the scroll this hold left.
-    door.current = (by) => { if (origin) origin.at += by; topAtRead += by; };
+    // A hold inside a chase (a layer release pass coming back across the width change) moves the
+    // chase's places too: else its next frame takes the hold's scroll for another writer's and lets
+    // go of the line, and of the line kept for the width the box left (2026-12-19, WebKit, trunk:
+    // after a round of full screen the chat stood 183368 px from its end, 908 before).
+    door.current = (by) => { if (origin) origin.at += by; topAtRead += by; if (chasing) chaseHeld(by); };
     readSoon();
     // Shown again: the anchor is read again (a read while away was skipped).
     const unwatch = shown?.watch((now) => { if (now) readSoon(); });
