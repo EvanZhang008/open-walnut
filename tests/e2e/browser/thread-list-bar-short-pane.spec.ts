@@ -162,18 +162,20 @@ test('a short pane: the bar row scrolls away with the cards; beside the chat it 
     const v = body.getBoundingClientRect()
     const cards = () => Array.from(body.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])'))
     const tops = new Map(cards().filter((c) => { const r = c.getBoundingClientRect(); return r.height > 0 && r.bottom > v.top && r.top < v.bottom }).map((c) => [c.dataset.threadId!, c.getBoundingClientRect().top]))
-    const w = window as unknown as { __mv: { moved: number; tracked: number; scroll: number[] } }
-    w.__mv = { moved: 0, tracked: tops.size, scroll: [Math.round(body.scrollTop)] }
+    const w = window as unknown as { __mv: { moved: number; tracked: number; scroll: number[]; done: boolean } }
+    w.__mv = { moved: 0, tracked: tops.size, scroll: [Math.round(body.scrollTop)], done: false }
     const until = performance.now() + 3000
     const tick = () => {
       for (const c of cards()) { const t = tops.get(c.dataset.threadId!); if (t !== undefined) w.__mv.moved = Math.max(w.__mv.moved, Math.round(Math.abs(c.getBoundingClientRect().top - t))) }
       const s = Math.round(body.scrollTop); if (w.__mv.scroll[w.__mv.scroll.length - 1] !== s) w.__mv.scroll.push(s)
       if (performance.now() < until) requestAnimationFrame(tick)
+      else w.__mv.done = true
     }
     requestAnimationFrame(tick)
   }, RAIL)
   await page.mouse.down(); await page.mouse.up()
-  await page.waitForTimeout(3300)
+  // The watch above ends by itself after its 3 s of frames: wait for that end, not a fixed time.
+  await page.waitForFunction(() => (window as unknown as { __mv?: { done?: boolean } }).__mv?.done === true)
   const mv = await page.evaluate(() => (window as unknown as { __mv: { moved: number; tracked: number; scroll: number[] } }).__mv)
   console.log(`[thread-list-bar-short-pane] 390: the Acknowledge, 3 s of frames: ${JSON.stringify(mv)}`)
   await expect(page.locator(`${RAIL} [data-testid="thread-list-clear"]`), 'Clear all comes into the row').toHaveCount(1, { timeout: 15_000 })
