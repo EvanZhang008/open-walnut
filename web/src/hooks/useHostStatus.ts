@@ -363,6 +363,8 @@ export function hydrateHostStatus(opts?: { force?: boolean }): Promise<void> {
       lastHydrateAt = Date.now();
       if (replaceAll(hosts)) notify('hydrate-answer');
       setHydration('done');
+      // Each host whose frame the store took (a kept entry holds the answer's clock now).
+      for (const h of hosts) if (h && typeof h.host === 'string' && statuses.get(h.host)?.at === h.at) tellFrame(h.host);
     })
     .catch((err) => {
       lastHydrateAt = Date.now();
@@ -407,7 +409,26 @@ wsClient.onEvent('host:status', (data: unknown) => {
   const wasDone = hydration === 'done';
   hydration = 'done';
   if (taken === 'changed' || !wasDone) notify('push');
+  tellFrame((data as HostStatus).host);
 });
+
+/**
+ * Every frame the store takes, pushed or re-read, including one that moves only the clock (which
+ * keeps the entry's object and notifies no reader). For logic that compares a host's server time,
+ * such as the folder picker lifting a failure the user retried once a newer frame says it again.
+ */
+const frameListeners = new Set<(host: string) => void>();
+
+function tellFrame(host: string): void {
+  for (const l of frameListeners) {
+    try { l(host); } catch (err) { log.warn('host-status', 'a frame listener failed', { error: String(err) }); }
+  }
+}
+
+export function onHostFrame(cb: (host: string) => void): () => void {
+  frameListeners.add(cb);
+  return () => { frameListeners.delete(cb); };
+}
 
 /** True once at least one host:status push has arrived on this socket. */
 export function hasSeenHostStatusPush(): boolean {
@@ -549,7 +570,9 @@ export function useAllHostStatus(): HostStatus[] {
  * lands second a no-op.
  */
 export function seedHostStatus(status: HostStatus | null | undefined): void {
-  if (upsert(status) === 'changed') notify('seed');
+  const taken = upsert(status);
+  if (taken === 'changed') notify('seed');
+  if (taken && status) tellFrame(status.host);
 }
 
 /** Test hook. */
@@ -571,6 +594,7 @@ export function __resetHostStatusForTests(): void {
   focusRecheckInstalled = false;
   notify();
   listeners.clear();
+  frameListeners.clear();
   if (clockTimer) clearTimeout(clockTimer);
   clockTimer = null;
   clockTimerAt = null;

@@ -32,6 +32,7 @@ import { markHostConnectAsked } from '@/components/hosts/background-connect';
 import type { FirstRunStep } from '@/api/first-run';
 import { WalkthroughSteps, useSshKey } from '@/components/hosts/SshWalkthrough';
 import { addedRowState, firstRunHostRows, type FirstRunHostRow } from './first-run-model';
+import { useFollowAnswer } from './use-follow-answer';
 import { EmptyState } from '@/components/common/EmptyState';
 import { clockTime } from '@/utils/time';
 import '@/styles/first-run.css';
@@ -142,12 +143,7 @@ function HostRow({ row, adding, addError, onAdd, onUndo }: {
   // A Try again's answer can come half a minute later, below the visible part of the list:
   // once it lands (failed again, or connected), the row scrolls into view.
   const liRef = useRef<HTMLLIElement | null>(null);
-  const follow = useRef(false);
-  useEffect(() => {
-    if (!follow.current || stateType === 'connecting') return;
-    follow.current = false;
-    liRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [stateType, status?.at]);
+  const follow = useFollowAnswer(row, stateType, liRef);
   return (
     <li ref={liRef} className={`fr-host${failed ? ' fr-host-failed' : ''}`} data-testid={`first-run-host-${row.alias}`} data-added={row.waits ? 'no' : 'yes'}>
       <div className="fr-host-line">

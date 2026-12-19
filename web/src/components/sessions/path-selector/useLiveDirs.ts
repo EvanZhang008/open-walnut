@@ -34,7 +34,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { listDirsCached, type ConfiguredHost, type DirListingHostError, type DirListingIncomplete, type DirListingPending } from '@/api/sessions';
 import { wsClient } from '@/api/ws';
-import { getHostStatus, hasSeenHostStatusPush, serverNow, subscribeHostStatus, useAllHostStatus } from '@/hooks/useHostStatus';
+import { getHostStatus, hasSeenHostStatusPush, onHostFrame, serverNow, subscribeHostStatus, useAllHostStatus } from '@/hooks/useHostStatus';
 import { isHostFailed } from '@/utils/host-connect';
 import {
   connectGaveUp, decidePollDelay, GIVE_UP_HINT, isRetriedFailure, mergeHostStateWithStatus, mergeHostStatesWithStore,
@@ -136,6 +136,10 @@ export function useLiveDirs(
   const actedPhaseRef = useRef<Map<string, string>>(new Map());
   // Per host: the `at` of the failure the user already answered with Retry.
   const retrySuppressRef = useRef<Map<string, number>>(new Map());
+  // Moves when a newer frame lifts a retried failure. That frame can say the same failure again:
+  // the store then keeps the entry (only its clock moves) and draws no reader, so the card would
+  // stay hidden until the listing answered.
+  const [liftedRetries, setLiftedRetries] = useState(0);
   // Hosts whose CONNECT failed or gave up, each with whether a not-connected
   // frame has been seen since: a later `connected` frame re-lists them (no
   // give-up card left under a green dot), once, on the transition. A folder that
@@ -301,41 +305,54 @@ export function useLiveDirs(
   //     then sat on a spinner for another 1.5s" — with the lazy WS cadence it would
   //     be 5s);
   //   failed → show the failure card immediately and stop polling a dead host.
-  useEffect(() => subscribeHostStatus(() => {
-    // A host shown as failed or given up that has since come back (not connected,
-    // then connected): list it again, so the card goes away and the folders
-    // appear without a click. Once per transition, never per frame.
-    for (const [key, watch] of Array.from(erroredRef.current)) {
-      const status = statusFor(key);
-      const batch = batchRef.current;
-      const target = key === '__local__' ? null : key;
-      if (!batch || batch.epoch !== epochRef.current || !batch.targets.includes(target)) continue;
-      // (Asked first: a missing frame is a down frame, and arms the watch.)
-      if (!shouldRelistAfterError(watch, status) || !status) continue;
-      erroredRef.current.delete(key);
-      actedPhaseRef.current.set(key, status.phase);
-      batch.markLoading(key);
-      batch.fetchHost(target);
-    }
-    for (const key of Array.from(connectingRef.current.keys())) {
-      const status = statusFor(key);
-      if (!status) continue;
-      if (actedPhaseRef.current.get(key) === status.phase) continue;
-      actedPhaseRef.current.set(key, status.phase);
-      const batch = batchRef.current;
-      const target = key === '__local__' ? null : key;
-      if (status.connected) {
-        if (batch && batch.epoch === epochRef.current && batch.targets.includes(target)) {
-          batch.fetchHost(target);
-        }
-      } else if (isHostFailed(status)) {
-        connectingRef.current.delete(key);
-        if (batch && batch.epoch === epochRef.current && batch.targets.includes(target)) {
-          batch.update(key, mergeHostStateWithStatus(LOADING, status));
+  useEffect(() => {
+    const onStore = () => {
+      // A host shown as failed or given up that has since come back (not connected,
+      // then connected): list it again, so the card goes away and the folders
+      // appear without a click. Once per transition, never per frame.
+      for (const [key, watch] of Array.from(erroredRef.current)) {
+        const status = statusFor(key);
+        const batch = batchRef.current;
+        const target = key === '__local__' ? null : key;
+        if (!batch || batch.epoch !== epochRef.current || !batch.targets.includes(target)) continue;
+        // (Asked first: a missing frame is a down frame, and arms the watch.)
+        if (!shouldRelistAfterError(watch, status) || !status) continue;
+        erroredRef.current.delete(key);
+        actedPhaseRef.current.set(key, status.phase);
+        batch.markLoading(key);
+        batch.fetchHost(target);
+      }
+      for (const key of Array.from(connectingRef.current.keys())) {
+        const status = statusFor(key);
+        if (!status) continue;
+        if (actedPhaseRef.current.get(key) === status.phase) continue;
+        actedPhaseRef.current.set(key, status.phase);
+        const batch = batchRef.current;
+        const target = key === '__local__' ? null : key;
+        if (status.connected) {
+          if (batch && batch.epoch === epochRef.current && batch.targets.includes(target)) {
+            batch.fetchHost(target);
+          }
+        } else if (isHostFailed(status)) {
+          connectingRef.current.delete(key);
+          if (batch && batch.epoch === epochRef.current && batch.targets.includes(target)) {
+            batch.update(key, mergeHostStateWithStatus(LOADING, status));
+          }
         }
       }
-    }
-  }), [statusFor]);
+    };
+    const offStore = subscribeHostStatus(onStore);
+    // A frame newer than a retried failure lifts it, and is acted on like any change.
+    const offFrame = onHostFrame((host) => {
+      const held = retrySuppressRef.current.get(host);
+      const status = getHostStatus(host);
+      if (held === undefined || !status || status.at <= held) return;
+      retrySuppressRef.current.delete(host);
+      setLiftedRetries((n) => n + 1);
+      onStore();
+    });
+    return () => { offStore(); offFrame(); };
+  }, [statusFor]);
 
   const retryHost = useCallback((hostKey: string) => {
     const batch = batchRef.current;
@@ -362,7 +379,8 @@ export function useLiveDirs(
   const mergedByHost = useMemo(
     () => mergeHostStatesWithStore(byHost, statusFor),
     // allStatuses is the store's change token — the getter it feeds is imperative.
-    [byHost, allStatuses, statusFor],
+    // liftedRetries: a newer frame lifted a retried failure.
+    [byHost, allStatuses, statusFor, liftedRetries],
   );
 
   let anyLoading = !!activePath && snapshot.key !== requestKey;
