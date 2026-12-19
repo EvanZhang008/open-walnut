@@ -30,15 +30,15 @@ function StatusLabel({ row, onRetry, onMarkDone, onNotYet }: { row: AskedFromRow
     case 'failed':
       return (
         <span className="thread-asked-state thread-asked-state--failed">
-          No answer · <button type="button" className="thread-asked-inline-btn" onClick={stop(() => onRetry(row.key))}>Retry</button>
+          No answer · <button type="button" className="btn btn-link btn-sm" onClick={stop(() => onRetry(row.key))}>Retry</button>
         </span>
       );
     case 'suggested':
       return (
         <span className="thread-asked-state thread-asked-state--suggested">
           Looks answered
-          <button type="button" className="thread-asked-inline-btn" onClick={stop(() => onMarkDone(row.key))}>Archive</button>
-          <button type="button" className="thread-asked-inline-btn" onClick={stop(() => onNotYet(row.key))}>Not yet</button>
+          <button type="button" className="btn btn-link btn-sm" onClick={stop(() => onMarkDone(row.key))}>Archive</button>
+          <button type="button" className="btn btn-link btn-sm" onClick={stop(() => onNotYet(row.key))}>Not yet</button>
         </span>
       );
     case 'resolved': return <span className="thread-asked-done">Archived</span>;

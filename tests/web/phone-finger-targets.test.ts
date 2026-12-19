@@ -272,7 +272,6 @@ const PORTAL_LAYER_NOT_MEASURED = new Set([
   'components/org/TopThreadRow.tsx',
   'components/passwords/PasswordsUnlockSheet.tsx',
   'components/sessions/ProjectStartFlyout.tsx',
-  'components/sessions/QuotePinPopover.tsx',
   'components/sessions/SessionBrowserChip.tsx',
   'components/sessions/SessionHeaderLabels.tsx',
   'components/sessions/SessionServersChip.tsx',

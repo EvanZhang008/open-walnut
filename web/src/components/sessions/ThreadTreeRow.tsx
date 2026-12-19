@@ -63,7 +63,7 @@ function TextButton({ label, onPress }: { label: string; onPress: (el: HTMLEleme
     <button
       type="button"
       tabIndex={-1}
-      className="thread-tree-text-btn"
+      className="btn btn-link btn-sm thread-tree-text-btn"
       onMouseDown={(e) => e.preventDefault()}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => { e.stopPropagation(); onPress(e.currentTarget); }}

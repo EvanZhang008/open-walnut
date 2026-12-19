@@ -220,7 +220,7 @@ function ThreadToastView({ toast, panelRef, composerRef, onDone }: {
       {action && (
         <button
           type="button"
-          className="thread-toast-action"
+          className="btn btn-sm thread-toast-action"
           onClick={(e) => { e.stopPropagation(); onDoneRef.current(); action.run(); }}
         >
           {action.label}

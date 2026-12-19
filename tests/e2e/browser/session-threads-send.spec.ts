@@ -446,7 +446,7 @@ test.describe('Question stack: asking and sending', () => {
     await page.keyboard.press('Escape')
     await shot(page, 'c68-no-answer')
     const anchorsBefore = ((await readRecord(request, FAILED_SESSION)).threadAnchors ?? []).length
-    await rows.first().locator('.thread-asked-inline-btn', { hasText: 'Retry' }).click()
+    await rows.first().getByRole('button', { name: 'Retry', exact: true }).click()
     await expect.poll(async () => ((await readRecord(request, FAILED_SESSION)).threadAnchors ?? []).length).toBe(anchorsBefore + 1)
     await expect(rows.first()).not.toHaveAttribute('data-status', 'failed', { timeout: 60_000 })
     await rows.first().click()

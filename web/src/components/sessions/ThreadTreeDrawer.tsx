@@ -311,7 +311,7 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
         {p.hiddenCount > 0 && !p.showHidden && filter === 'all' && (
           <div className="thread-drawer-hidden">
             <span>{p.hiddenCount === 1 ? '1 hidden question' : `${p.hiddenCount} hidden questions`}</span>
-            <button type="button" className="thread-tree-text-btn" onClick={() => p.setShowHidden(true)}>
+            <button type="button" className="btn btn-link btn-sm thread-tree-text-btn" onClick={() => p.setShowHidden(true)}>
               {`Show hidden questions (${p.hiddenCount})`}
             </button>
           </div>
@@ -319,7 +319,7 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
         {olderKeys.length > 0 && (
           <div className="thread-drawer-older">
             <span>{pluralQuestions(olderKeys.length).replace(/question/, 'older question')}</span>
-            <button type="button" className="thread-tree-text-btn" onClick={() => { void p.actions.markOlderDone(olderKeys); }}>
+            <button type="button" className="btn btn-link btn-sm thread-tree-text-btn" onClick={() => { void p.actions.markOlderDone(olderKeys); }}>
               Archive older questions
             </button>
           </div>

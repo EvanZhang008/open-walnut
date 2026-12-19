@@ -453,7 +453,7 @@ export function PassageCommentMarks({ containerRef, comments, panelKey, renderNo
                 <button
                   ref={editBtn}
                   type="button"
-                  className="passage-comment-card-remove"
+                  className="btn btn-link btn-sm"
                   data-testid="passage-comment-edit"
                   onClick={() => startEdit(openItem.id)}
                 >
@@ -462,7 +462,7 @@ export function PassageCommentMarks({ containerRef, comments, panelKey, renderNo
               )}
               <button
                 type="button"
-                className="passage-comment-card-remove"
+                className="btn btn-link btn-sm"
                 data-testid="passage-comment-remove"
                 onClick={() => { onRemove(openItem.id); setOpen(null); }}
               >

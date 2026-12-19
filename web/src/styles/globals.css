@@ -26921,18 +26921,12 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   font-size: var(--font-size-sm);
 }
 
-.quote-pin-popover-unpin {
-  flex-shrink: 0;
-  padding: 4px 8px;
-  border: none;
-  background: none;
-  border-radius: var(--radius-full);
-  color: var(--accent-text);
-  cursor: pointer;
-  font-size: var(--font-size-sm);
-  white-space: nowrap;
+/* Unpin is the family's link key; this is only its place at the popover's end. */
+.quote-pin-popover .quote-pin-popover-unpin { flex: none; margin: 0 8px; }
+/* The popover is one line: on a phone Unpin is a finger tall itself, so its target stays inside. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .is-phone-layer .quote-pin-popover-unpin { min-height: 44px; }
 }
-.quote-pin-popover-unpin:hover { background: var(--bg-hover); }
 
 /* ── Per-message hover strip: pin / rewind / time ── */
 /* Sticky variant = the live tail's last reply, whose actions stay on screen. */

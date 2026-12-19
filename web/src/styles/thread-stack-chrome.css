@@ -61,8 +61,9 @@
   color: var(--fg-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums;
 }
 .thread-drawer-summary-seg { white-space: nowrap; }
+/* A note and its link key: the key has no padding of its own, so the row keeps them a gap apart. */
 .thread-drawer-older, .thread-drawer-hidden {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 12px 4px; color: var(--fg-muted);
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 12px 4px; color: var(--fg-muted);
   font-size: var(--font-size-sm);
 }
 .thread-drawer-search { margin: 4px 10px 6px; }
@@ -149,12 +150,13 @@
 }
 .thread-tree-action:hover { background: var(--bg-hover); color: var(--fg); }
 .thread-tree-action--danger:hover { color: var(--error); }
-.thread-tree-text-btn {
-  flex: none; border: 0; padding: 1px 5px; border-radius: var(--radius-full); background: transparent;
-  color: var(--accent-text); font: inherit; font-size: var(--font-size-sm); cursor: pointer;
+/* A text key of the drawer or a row is the family's link key; this is only its place in the row. */
+.thread-tree-text-btn { flex: none; }
+/* The drawer's one-line notes stand between its head and its search: on a phone their key is a
+   finger tall itself. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) :is(.thread-drawer-older, .thread-drawer-hidden) .thread-tree-text-btn { min-height: 44px; }
 }
-.thread-tree-text-btn:hover { background: var(--bg-hover); }
-.thread-tree-text-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .thread-tree-secondary--suggested { color: var(--fg-secondary); overflow: visible; }
 /* The verdict label stays whole (N11); its Mark done / Not yet are the row's
    hover / cursor icon buttons, never text that could be clipped. */

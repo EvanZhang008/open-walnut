@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { pinKeyOf, pinLabelFor } from '@/hooks/useSessionPins';
 import type { SessionPinnedMessage } from '@/types/session';
 import { isPressClaimed } from '@/utils/thread-mark-hit';
@@ -92,6 +93,8 @@ export function caretAtPoint(x: number, y: number): { node: Node; offset: number
 
 export function QuotePinPopover({ containerRef, pins, paintedRanges, onUnpin, resetKey }: QuotePinPopoverProps) {
   const [open, setOpen] = useState<OpenState | null>(null);
+  // Portalled to the body: on a phone it joins the phone layer, so Unpin takes a finger's target.
+  const phone = usePhoneLayout();
   useEffect(() => { setOpen(null); }, [resetKey]);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const noTrigger = useRef<HTMLElement | null>(null);
@@ -242,7 +245,7 @@ export function QuotePinPopover({ containerRef, pins, paintedRanges, onUnpin, re
   return createPortal(
     <div
       ref={menuRef}
-      className="quote-pin-popover wn-overlay"
+      className={`quote-pin-popover wn-overlay${phone ? ' is-phone-layer' : ''}`}
       style={menuPlacementStyle(placement)}
       role="dialog"
       aria-label="Pinned passage"
@@ -252,7 +255,7 @@ export function QuotePinPopover({ containerRef, pins, paintedRanges, onUnpin, re
       <span className="quote-pin-popover-snippet" title={pin.quote?.exact}>
         <span className="wn-text-icon" aria-hidden="true">{ICON_QUOTE}</span> {pinLabelFor(pin.quote?.exact, 'Quoted passage')}
       </span>
-      <button type="button" className="quote-pin-popover-unpin" onClick={unpin}>
+      <button type="button" className="btn btn-link btn-sm quote-pin-popover-unpin" onClick={unpin}>
         Unpin
       </button>
     </div>,

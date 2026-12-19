@@ -53,7 +53,12 @@
 /* While it waits for the send its words are editable: a press on them opens the editor. */
 .passage-comment-card-text.is-editable { cursor: text; border-radius: var(--radius-sm); margin: 0 -4px; padding: 2px 4px; }
 .passage-comment-card-text.is-editable:hover { background: var(--bg-hover); }
-.passage-comment-card-actions { display: flex; justify-content: flex-end; gap: 2px; }
+/* Its keys are the family's link keys: two of them stand a gap apart. */
+.passage-comment-card-actions { display: flex; justify-content: flex-end; gap: 12px; }
+/* On a phone the keys' 44 px targets stay inside the card. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .passage-comment-card.is-phone-layer .passage-comment-card-actions { min-height: 44px; align-items: center; }
+}
 /* The editor: the answer box, then what the keys do and Cancel, quieter than Save. */
 .passage-comment-card-edit { display: flex; flex-direction: column; gap: 6px; }
 .passage-comment-card-edit-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -65,16 +70,6 @@
   color: var(--fg-secondary);
   font-size: var(--font-size-sm);
 }
-.passage-comment-card-remove {
-  padding: 4px 8px;
-  border: none;
-  background: none;
-  border-radius: var(--radius-full);
-  color: var(--accent-text);
-  cursor: pointer;
-  font-size: var(--font-size-sm);
-}
-.passage-comment-card-remove:hover { background: var(--bg-hover); }
 
 /* The pending list right above the composer: one row each, three in view. */
 .pending-comments {

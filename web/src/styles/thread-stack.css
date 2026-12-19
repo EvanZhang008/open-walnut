@@ -159,18 +159,8 @@ html .thread-toast.wn-notice.wn-notice.is-bare { padding: 8px 10px 8px 14px; }
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
 }
-.thread-toast-action {
-  flex: none;
-  padding: 3px 8px;
-  border: none;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--accent-text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.thread-toast-action:hover { background: var(--bg-hover); }
+/* The action is the family's plain small key; this is only its place in the row. */
+.thread-toast-action { flex: none; }
 @keyframes thread-toast-in {
   from { opacity: 0; transform: translate(-50%, 6px); }
   to { opacity: 1; transform: translate(-50%, 0); }
@@ -198,12 +188,10 @@ html .thread-toast.wn-notice.wn-notice.is-bare { padding: 8px 10px 8px 14px; }
 }
 
 /* ── Focus: keyboard rings only, visible in WebKit too ── */
-.thread-toast-action:focus-visible,
 [data-thread-focus-ring]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.thread-toast-action:focus:not(:focus-visible) { outline: none; }
 /* The confirm's buttons are the family's (.btn); its default button keeps a ring
    while it holds focus, keyboard or not (N46, WebKit). */
 .thread-confirm .btn[data-default="true"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }

@@ -135,18 +135,8 @@
 }
 .thread-asked-state--failed { color: var(--error); }
 .thread-asked-done { color: var(--fg-muted); font-weight: 500; }
-.thread-asked-inline-btn {
-  padding: 1px 6px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--accent-text);
-  font: inherit;
-  font-weight: 550;
-  cursor: pointer;
-}
-.thread-asked-inline-btn:hover { background: var(--bg-hover); }
-.thread-asked-inline-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Its keys (Retry; Archive, Not yet) are the family's link keys: two of them stand a gap apart. */
+.thread-asked-state--suggested { gap: 12px; }
 .thread-asked-chevron { flex: none; display: inline-flex; color: var(--fg-muted); }
 
 /* The page's quote head already shows the passage: the head row hides the quote
