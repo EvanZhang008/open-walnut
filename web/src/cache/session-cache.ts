@@ -791,6 +791,7 @@ export function setSubagentCache(sid: string, agentId: string, msgs: SessionHist
 /** Reset all internal state — for tests only. */
 export function __resetForTesting(): void {
   historyCache.clear();
+  forgetWrittenRead();
   streamStates.clear();
   trackedSessions.clear();
   inflightBgFetches.clear();

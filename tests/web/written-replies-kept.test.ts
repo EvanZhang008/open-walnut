@@ -11,10 +11,16 @@
  *    and were never read again. The two are taken together now.
  *  - F9: the kept reads were bounded by their count alone (ten sessions), not by what they hold.
  *  - and the rows a failed read gave up are asked again by the next open.
+ * Review round 2: N5, a chat of the session that came before its caches were dropped (a rewind)
+ * wrote what it read before back into the store; N6, a chat back on a session it showed before
+ * took what it read there then as its own; N7, a kept read taken by a chat was not the newest
+ * again, and the session caches' reset left the store as it was.
  *
  * Invented garden data, real React on a DOM, fake clocks, the history read faked.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
@@ -28,7 +34,7 @@ vi.mock('../../web/src/components/sessions/chat-cards-mode', () => ({ useChatCar
 vi.mock('../../web/src/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useWrittenReplies, __resetWrittenRepliesForTesting } = await import('../../web/src/components/sessions/written-replies')
-const { KEPT_CHARS, KEPT_SESSIONS } = await import('../../web/src/cache/written-replies-kept')
+const { KEPT_CHARS, KEPT_SESSIONS, forgetWrittenRead } = await import('../../web/src/cache/written-replies-kept')
 const { windowFromId } = await import('../../web/src/components/sessions/written-replies-model')
 type Row = import('../../web/src/components/sessions/written-replies-model').WrittenRow
 type Replies = NonNullable<ReturnType<typeof useWrittenReplies>>
@@ -41,26 +47,31 @@ const chat = (from: number, to: number): Row[] => Array.from({ length: to - from
 ]).flat()
 const served = (rows: Row[], written = (m: Row) => `Bed ${m.msgId!.slice(4)} is weeded.`) => rows.map((m) => (m.role === 'assistant' ? { ...m, rawText: written(m) } : m))
 
-/** One chat per session, each on its own root; what each hook answered last. */
+/** Each chat on its own root, by its key (the session's id unless two chats of it are open); what each hook answered last. */
 const roots = new Map<string, { render: (n: unknown) => void; unmount: () => void }>()
 const out = new Map<string, Replies | null>()
-function Harness({ sid, rows }: { sid: string; rows: Row[] }) {
+function Harness({ sid, rows, k }: { sid: string; rows: Row[]; k: string }) {
   // The chat's window drawn whole (its first row): the open's own window is the other file's.
-  out.set(sid, useWrittenReplies(sid, rows, 'Claude Code', true, { sid, id: windowFromId(rows, 0) }))
+  out.set(k, useWrittenReplies(sid, rows, 'Claude Code', true, { sid, id: windowFromId(rows, 0) }))
   return null
 }
 async function advance(ms: number) {
   for (let left = ms; left > 0; left -= 50) await act(async () => { await vi.advanceTimersByTimeAsync(Math.min(50, left)) })
 }
-async function open(sid: string, rows: Row[], settle = 2000) {
+async function open(sid: string, rows: Row[], settle = 2000, k = sid) {
   const root = createRoot(document.createElement('div'))
-  roots.set(sid, root)
-  await act(async () => { root.render(createElement(Harness, { sid, rows })) })
+  roots.set(k, root)
+  await act(async () => { root.render(createElement(Harness, { sid, rows, k })) })
   await advance(settle)
 }
-async function close(sid: string) {
-  const root = roots.get(sid)
-  roots.delete(sid)
+/** The chat of key `k` drawn again, on this session and these rows (the same chat, another session or the same one changed). */
+async function show(k: string, sid: string, rows: Row[], settle = 0) {
+  await act(async () => { roots.get(k)!.render(createElement(Harness, { sid, rows, k })) })
+  await advance(settle)
+}
+async function close(k: string) {
+  const root = roots.get(k)
+  roots.delete(k)
   if (root) await act(async () => { root.unmount() })
 }
 
@@ -158,5 +169,61 @@ describe("what a chat's raw read keeps for the next chat of the session", () => 
     expect(failed).toBeGreaterThan(1)
     expect(tailRead).toHaveBeenCalledTimes(1)
     expect(out.get('s-orchard')!.byId.get('msg_29')).toBe('Bed 29 is weeded.')
+  })
+
+  it("a chat of the session that came before its caches were dropped (a rewind) keeps nothing more: the next chat reads anew", async () => {
+    let rows = chat(0, 10)
+    tailRead.mockImplementation(async (_sid: string, o: { tail: number }) => ({ messages: served(rows.slice(-o.tail)) }))
+    // Two chats of the session (the rewound panel's, and another surface's that is not drawn again).
+    await open('s-herbs', rows, 2000, 'panel')
+    await open('s-herbs', rows, 2000, 'beside')
+    await close('panel')
+    // The rewind drops the session's caches (session-cache.ts clearSessionCaches); the chat beside reads on.
+    forgetWrittenRead('s-herbs')
+    rows = [...rows, ...chat(10, 12)]
+    await show('beside', 's-herbs', rows, 2000)
+    expect(out.get('beside')!.byId.get('msg_11')).toBe('Bed 11 is weeded.')
+    // The panel drawn again after the rewind: nothing kept, it reads every row.
+    tailRead.mockClear()
+    await open('s-herbs', rows, 0, 'again')
+    expect(out.get('again')!.byId.size, 'nothing of what the chat beside read').toBe(0)
+    await advance(2000)
+    expect(tailRead.mock.calls.map(([, o]) => (o as { tail: number }).tail)).toEqual([24])
+  })
+
+  it('a chat back on a session it showed before takes nothing of what it read there then as its own: a row changed since draws none of it', async () => {
+    const rows = chat(0, 10)
+    tailRead.mockImplementation(async (sid: string, o: { tail: number }) => ({ messages: served((sid === 's-peas' ? rows : chat(0, 3)).slice(-o.tail)) }))
+    await open('s-peas', rows, 2000, 'one')
+    expect(out.get('one')!.byId.get('msg_5')).toBe('Bed 5 is weeded.')
+    // Another session in the same chat, then back before it read anything there.
+    await show('one', 's-beans', chat(0, 3), 100)
+    const changed = rows.map((m) => (m.msgId === 'msg_5' ? { ...m, text: `${m.text} and watered` } : m))
+    await show('one', 's-peas', changed)
+    expect(out.get('one')!.byId.get('msg_5'), 'its words changed since it was read').toBeUndefined()
+    expect(out.get('one')!.byId.get('msg_4')).toBe('Bed 4 is weeded.')
+  })
+
+  it('a kept read a chat took is the newest again: the next session kept does not push it out first', async () => {
+    tailRead.mockImplementation(async (_sid: string, o: { tail: number }) => ({ messages: served(chat(0, 3).slice(-o.tail)) }))
+    const beds = Array.from({ length: KEPT_SESSIONS }, (_, i) => `s-row-${i}`)
+    for (const sid of beds) { await open(sid, chat(0, 3)); await close(sid) }
+    // The oldest kept, taken again by a chat of it.
+    await open(beds[0]!, chat(0, 3), 0)
+    await close(beds[0]!)
+    // One more session kept: the bound drops the oldest, which is now the second.
+    await open('s-row-new', chat(0, 3))
+    await close('s-row-new')
+    await open(beds[0]!, chat(0, 3), 0, 'first-again')
+    expect(out.get('first-again')!.byId.get('msg_2')).toBe('Bed 2 is weeded.')
+    await open(beds[1]!, chat(0, 3), 0, 'second-again')
+    expect(out.get('second-again')!.byId.size).toBe(0)
+  })
+
+  it("the session caches' drop and their reset for tests forget the kept reads too", () => {
+    const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/cache/session-cache.ts'), 'utf8')
+    const body = (fn: string) => src.slice(src.indexOf(`export function ${fn}(`), src.indexOf('\n}\n', src.indexOf(`export function ${fn}(`)))
+    expect(body('clearSessionCaches')).toMatch(/\bforgetWrittenRead\(sid\);/)
+    expect(body('__resetForTesting')).toMatch(/\bforgetWrittenRead\(\);/)
   })
 })
