@@ -4,8 +4,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  _resetDiskWritesForTesting, _setDiskWrittenReaderForTesting, diskTopNote, diskWriteKind, diskWritesSince,
-  lastDiskReadingWasFirst, noteDiskWrite, noteDiskWriteSkipped, processDiskBytesWritten, processDiskBytesWrittenSinceLast,
+  _resetDiskWritesForTesting, _setDiskWrittenReaderForTesting, appendDiskCost, diskTopNote, diskWriteKind, diskWritesSince,
+  lastDiskReadingWasFirst, noteDiskAppend, noteDiskWrite, noteDiskWriteSkipped, processDiskBytesWritten, processDiskBytesWrittenSinceLast,
+  VM_PAGE_BYTES,
 } from '../../../src/core/observability/disk-writes.js';
 
 beforeEach(() => _resetDiskWritesForTesting());
@@ -56,6 +57,19 @@ describe('which files', () => {
     expect(diskWriteKind('/home/u/.open-walnut/tmp/offline-host/slice-a26217e859f01fe9.json')).toBe('offline-host/slice-<id>.json');
     expect(diskWriteKind('/home/u/.open-walnut/local/health-monitor/minutes-2026-12-09.jsonl')).toBe('health-monitor/minutes-<date>.jsonl');
     expect(diskWriteKind('/home/u/.open-walnut/sessions.sqlite')).toBe('.open-walnut/sessions.sqlite');
+    // The process manager's files in this process: its registry, and its log named by pid and instance.
+    expect(diskWriteKind('/home/u/.cache/open-walnut/sessions.json')).toBe('open-walnut/sessions.json');
+    expect(diskWriteKind('/home/u/.cache/open-walnut/daemon-d-36203-926671b7.log')).toBe('open-walnut/daemon-d-<id>.log');
+  });
+
+  it('an append that opens and closes the file is noted at the memory page its close writes', () => {
+    // 2026-12-19, the Mac: 300 appends of 200 bytes to a 5 MB file cost 16.2 KB each by the kernel's count.
+    expect(appendDiskCost(0)).toBe(0);
+    expect(appendDiskCost(200)).toBe(VM_PAGE_BYTES);
+    expect(appendDiskCost(VM_PAGE_BYTES + 1)).toBe(2 * VM_PAGE_BYTES);
+    noteDiskAppend('/h/.cache/open-walnut/daemon-d-1234-0badcafe.log', 200);
+    noteDiskAppend('/h/.cache/open-walnut/daemon-d-1234-0badcafe.log', 300);
+    expect(diskWritesSince()).toEqual([{ kind: 'open-walnut/daemon-d-<id>.log', bytes: 2 * VM_PAGE_BYTES, writes: 2 }]);
   });
 
   it('sums bytes and writes per kind, most bytes first', () => {

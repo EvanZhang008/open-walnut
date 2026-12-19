@@ -54,6 +54,8 @@ export interface DaemonSessionTailerDeps<W extends { data: WsData; readyState: n
   streamEpochOf: (session: SessionData<W>) => string | null
   pushSnapshot: (sid: string, immediate: boolean) => void
   persistRegistry: () => void
+  /** A mark only the next runtime starts from: rides the next registry write (daemon-core.ts persistRegistryLater). */
+  persistRegistryLater: () => void
   writeFifoRaw: (pipePath: string, raw: string) => boolean
   checkCronFires: (sid: string, session: SessionData<W>) => void
   checkDurableCronCreate: (sid: string, session: SessionData<W>, line: string, parseLine?: () => unknown) => void
@@ -108,7 +110,7 @@ export function stderrMarkAfterRead(
 }
 
 export function createDaemonSessionTailer<W extends { data: WsData; readyState: number }>(deps: DaemonSessionTailerDeps<W>) {
-  const { SERVICE_MODE, TAILER_CARRY_MAX, TAILER_TICK_READ_MAX, sessions, core, cliOwner, offlineHost, liveSettings, usageBudget, budgetControl, cronMetadata, cronMetadataConfig, cronProcess, hookActions, applyTaskEvent, appendSpawnJournal, namedSessionId, streamEpochOf, pushSnapshot, persistRegistry, writeFifoRaw, checkCronFires, checkDurableCronCreate, checkTurnRetry, turnSnapshots, parsedFor, wsId, setInterval, clearInterval, logMsg, sendEvent, socketBuffered, closeClient } = deps
+  const { SERVICE_MODE, TAILER_CARRY_MAX, TAILER_TICK_READ_MAX, sessions, core, cliOwner, offlineHost, liveSettings, usageBudget, budgetControl, cronMetadata, cronMetadataConfig, cronProcess, hookActions, applyTaskEvent, appendSpawnJournal, namedSessionId, streamEpochOf, pushSnapshot, persistRegistry, persistRegistryLater, writeFifoRaw, checkCronFires, checkDurableCronCreate, checkTurnRetry, turnSnapshots, parsedFor, wsId, setInterval, clearInterval, logMsg, sendEvent, socketBuffered, closeClient } = deps
 
   // ── File watching for JSONL streaming ──
   //
@@ -126,7 +128,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     startHoldMs: REPLAY_START_HOLD_MS,
     ...(onRuntimeTimer ? { startTimer: onRuntimeTimer, later: onRuntimeTimer } : {}),
     ...deps.cronReplay,
-    sessions, cronMetadata, cronProcess, streamEpochOf, logMsg, cronConfig: cronMetadataConfig, cursorsKept: persistRegistry,
+    sessions, cronMetadata, cronProcess, streamEpochOf, logMsg, cronConfig: cronMetadataConfig, cursorsKept: persistRegistryLater,
     stopped: deps.stopping,
   })
 
@@ -485,12 +487,14 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
       // finished turn. A later death quotes only what came after it (daemon-core.ts reapSession;
       // shell start-up noise is written long before a death). A failed turn (is_error) moves no
       // mark: what it wrote to stderr before its result may be why it failed, and stays quoted.
-      // Persisted when it moves (the write is coalesced and async), so the daemon that adopts this
-      // CLI after a restart or a reboot starts from it (2026-12-12 review: an unwritten mark let a
-      // lone /loop session quote hours-old shell noise again after a reboot).
+      // Persisted when it moves, so the daemon that adopts this CLI after a restart or a reboot
+      // starts from it (2026-12-12 review: an unwritten mark let a lone /loop session quote
+      // hours-old shell noise again after a reboot). As a mark (persistRegistryLater): it rides
+      // the next registry write or is written within minutes, and an exit writes it; each turn
+      // rewriting the whole registry for it was most of the server's unnamed disk writes (2026-12-19).
       if (s.state === 'running') {
         const mark = stderrMarkAfterRead(s.stderrAtLastResult, resultBefore, s.foldState.lastResult, s.stderrSizeBeforeRead)
-        if (mark !== s.stderrAtLastResult) { s.stderrAtLastResult = mark; persistRegistry() }
+        if (mark !== s.stderrAtLastResult) { s.stderrAtLastResult = mark; persistRegistryLater() }
       }
       // ── C1: after each tailer batch, push the snapshot if it changed (this
       // also covers pendingCtrl set/clear — both happen inside this loop).

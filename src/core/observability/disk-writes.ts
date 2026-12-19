@@ -12,7 +12,9 @@
  *    (macOS proc_pid_rusage ri_diskio_byteswritten, Linux /proc/self/io write_bytes). The
  *    health monitor keeps its growth per minute and alarms on a day's total (alarms.ts
  *    `disk.written`).
- *  - noteDiskWrite(): each write the shared helpers make (utils/fs.ts writeTextFile, and
+ *  - noteDiskWrite(): each write the shared helpers make (utils/fs.ts writeTextFile, the
+ *    session registry and the log of the process manager running in this process (through
+ *    in-process-daemon.ts, an append at its page: noteDiskAppend), and
  *    each database's WAL frames and checkpoint copies from the checkpointer, a copy at its
  *    memory-page cost: sqlite-wal-checkpoint.ts walCopyGroups), summed per kind of file. The
  *    memory ledger's sample line carries the top ones as `diskTop`, so a day over its
@@ -119,6 +121,8 @@ export function diskWriteKind(file: string): string {
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>')
     .replace(/\b[0-9a-f]{12,}\b/gi, '<id>')
     .replace(/\b[a-z0-9]{8}-[0-9a-f]{4}\b/g, '<id>')
+    // A process's own files: its pid and instance (the process manager's daemon-d-<pid>-<hex8>.log).
+    .replace(/\b\d{2,}-[0-9a-f]{8}\b/g, '<id>')
     .replace(/\d{4}-\d{2}-\d{2}(?:T[\d-]+Z?)?/g, '<date>');
 }
 
@@ -134,6 +138,24 @@ export function noteDiskWrite(file: string, bytes: number): void {
   }
   t.bytes += bytes;
   t.writes += 1;
+}
+
+/** What one page written into a file costs the disk: the memory page (16 KB on Apple silicon). */
+export const VM_PAGE_BYTES = process.platform === 'darwin' && process.arch === 'arm64' ? 16_384 : 4096
+
+/**
+ * What an append that opens and closes the file costs the disk: at its close the kernel writes the
+ * file's last memory page, however few bytes went in (measured 2026-12-19 on the Mac: 300 appends
+ * of 200 bytes to a 5 MB file, with appendFile or appendFileSync, 16.2 KB each by the kernel's
+ * count). A write to a handle kept open costs nothing then: the kernel writes it later, for many.
+ */
+export function appendDiskCost(bytes: number): number {
+  return bytes > 0 ? Math.ceil(bytes / VM_PAGE_BYTES) * VM_PAGE_BYTES : 0
+}
+
+/** One append of `bytes` to `file` that opened and closed it, at what it costs the disk (appendDiskCost). */
+export function noteDiskAppend(file: string, bytes: number): void {
+  noteDiskWrite(file, appendDiskCost(bytes))
 }
 
 /** Writes the helpers did not make because the file already held the text, since the process started. */

@@ -33,11 +33,10 @@ import { heldPaths, readHeld, releaseStaleHeld } from '../lib/held-file-handle.j
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { setAwakeTimeout } from '../lib/awake-deadline.js'
 import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, sqliteWorker, type Database } from '../lib/sqlite.js'
-import { noteDiskWrite } from './observability/disk-writes.js'
+import { noteDiskWrite, VM_PAGE_BYTES } from './observability/disk-writes.js'
 
+export { VM_PAGE_BYTES }
 export const CHECK_EVERY_MS = 10_000
-/** What one page written into a file costs the disk: the memory page (16 KB on Apple silicon). */
-export const VM_PAGE_BYTES = process.platform === 'darwin' && process.arch === 'arm64' ? 16_384 : 4096
 /**
  * The least time between two full checkpoints of one file, unless its WAL reaches the hard cap.
  * Only where a page written costs more than itself (Apple silicon): elsewhere the copies are what

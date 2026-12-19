@@ -17,6 +17,14 @@
  *     after it: a repeated line after an exit is better than a gap before it.
  *   - The queue is capped (maxQueuedBytes, in UTF-8 bytes): past it, lines are counted and
  *     dropped, and the count is written in their place once the writer catches up.
+ *   - The async appends go to the file held open (an appendFile on its handle), checked by device
+ *     and inode before each batch and let go after IDLE_CLOSE_MS without one. Why (2026-12-19): an
+ *     append that opens and closes the file writes the file's last 16 KB page to disk at every
+ *     close on macOS (measured: 200-byte appends to a 5 MB file, 16.2 KB each by the kernel's
+ *     count), and the process manager inside the Mac's server appended about 60,000 batches a day:
+ *     about 1 GB written for 20 MB of lines, none of it named by the server's disk-write ledger.
+ *     Held, the kernel writes the page once for many appends (the server's own log, 2026-12-15).
+ *     The synchronous paths (an urgent line, a wedged pool, an exit) still append by path.
  *   - A wedged file pool never silences the log (the log is how that incident is diagnosed): an
  *     append in flight past deadlineMs (2 s) whose pool does not answer a probe either
  *     (file-pool-deadline.ts, the registry writer's rule) is written again synchronously with
@@ -44,6 +52,15 @@ export interface LogAppenderDeps {
    * The exit paths (flushSync) and a wedged pool still write synchronously.
    */
   urgentSync?: boolean
+  /**
+   * Each append's bytes, for the disk-write ledger of the process it runs in (a server's:
+   * observability/disk-writes.ts noteDiskAppend, which counts an append at what it costs the disk).
+   */
+  noteWrite?: (file: string, bytes: number) => void
+  /** The same for an append that opened and closed the file (the synchronous paths): a server notes it at its page. */
+  noteAppend?: (file: string, bytes: number) => void
+  /** How long the held file stays open with no append. Default 60 s. */
+  idleCloseMs?: number
 }
 
 export interface LogAppender {
@@ -61,6 +78,53 @@ export function createLogAppender(deps: LogAppenderDeps): LogAppender {
   let dropped = 0
   const deadlineMs = typeof deps.deadlineMs === 'number' && deps.deadlineMs > 0 ? deps.deadlineMs : 2000
   const urgentSync = deps.urgentSync !== false
+  const noteWrite = deps.noteWrite || function () {}
+  const noteAppend = deps.noteAppend || function () {}
+  const idleCloseMs = typeof deps.idleCloseMs === 'number' && deps.idleCloseMs > 0 ? deps.idleCloseMs : 60_000
+  /** Appends `text` synchronously (the exit paths, an urgent line, a wedged pool); a failure loses the lines. */
+  function appendNowSync(text: string): void {
+    try { fs.appendFileSync(deps.file, text); noteAppend(deps.file, Buffer.byteLength(text)) } catch { /* as append */ }
+  }
+  type Handle = Awaited<ReturnType<typeof fs.promises.open>>
+  /** The file the async appends go to, held open, and which file it is. */
+  let held: { fh: Handle; dev: number; ino: number } | null = null
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
+  function letGo(): void {
+    const was = held
+    held = null
+    if (was) void was.fh.close().catch(() => {})
+  }
+  /** The held handle while the path still names its file (a log removed or replaced is opened again). */
+  async function heldHandle(): Promise<Handle> {
+    const now = await fs.promises.stat(deps.file).catch(() => null)
+    if (held && now && now.dev === held.dev && now.ino === held.ino) return held.fh
+    letGo()
+    const fh = await fs.promises.open(deps.file, 'a')
+    try {
+      const st = await fh.stat()
+      held = { fh, dev: st.dev, ino: st.ino }
+    } catch (err) {
+      await fh.close().catch(() => {})
+      throw err
+    }
+    return fh
+  }
+  /** One async append of `text`: to the held file, or by path once when the handle failed. */
+  async function appendAsync(text: string): Promise<void> {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null }
+    try {
+      await fs.promises.appendFile(await heldHandle(), text)
+      noteWrite(deps.file, Buffer.byteLength(text))
+    } catch {
+      letGo()
+      await fs.promises.appendFile(deps.file, text)
+      noteAppend(deps.file, Buffer.byteLength(text))
+    } finally {
+      idleTimer = setTimeout(() => { idleTimer = null; if (!inFlight) letGo() }, idleCloseMs)
+      const t = idleTimer as unknown as { unref?: () => void }
+      if (typeof t.unref === 'function') t.unref()
+    }
+  }
   let inFlight: Promise<void> | null = null
   /** The append in flight went past its deadline with the pool wedged: lines are written here until it ends. */
   let stuck = false
@@ -85,8 +149,7 @@ export function createLogAppender(deps: LogAppenderDeps): LogAppender {
   function writeQueuedSync(): void {
     urgentQueued = false
     if (queue.length === 0 && dropped === 0) return
-    const text = take()
-    try { fs.appendFileSync(deps.file, text) } catch { /* as append */ }
+    appendNowSync(take())
   }
 
   /** No async append is waited for: none in flight, or the one in flight is stuck. */
@@ -104,7 +167,7 @@ export function createLogAppender(deps: LogAppenderDeps): LogAppender {
     const text = take()
     inFlightText = text
     let cancel: (() => void) | null = null
-    const flight: Promise<void> = fs.promises.appendFile(deps.file, text).catch(() => { /* a log write that fails loses its lines, as before */ })
+    const flight: Promise<void> = appendAsync(text).catch(() => { /* a log write that fails loses its lines, as before */ })
       .then(() => {
         if (cancel) cancel()
         if (inFlight === flight) { inFlightText = null; inFlight = null; stuck = false }
@@ -124,7 +187,7 @@ export function createLogAppender(deps: LogAppenderDeps): LogAppender {
         const rest = queue.length > 0 || dropped > 0 ? take() : ''
         urgentQueued = false
         const why = JSON.stringify({ ts: new Date().toISOString(), level: 'warn', msg: 'log: the file pool did not answer; writing synchronously', waitedMs: deadlineMs }) + '\n'
-        try { fs.appendFileSync(deps.file, again + rest + why) } catch { /* as append */ }
+        appendNowSync(again + rest + why)
         pump()
       },
     })
@@ -152,7 +215,7 @@ export function createLogAppender(deps: LogAppenderDeps): LogAppender {
     urgentQueued = false
     const text = (before || '') + (queue.length > 0 || dropped > 0 ? take() : '')
     if (!text) return
-    try { fs.appendFileSync(deps.file, text) } catch { /* as append */ }
+    appendNowSync(text)
   }
 
   function drained(): Promise<void> {

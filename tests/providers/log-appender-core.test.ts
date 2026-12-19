@@ -42,6 +42,51 @@ function slowFs(gate: Promise<void>, wedged = false, probes = { answered: 0 }) {
 }
 
 describe('log appender', () => {
+  it('appends a day of batches through one held handle: the file is opened once, not once a batch', async () => {
+    // 2026-12-19: each append that opened and closed the log cost the Mac's disk a 16 KB page at
+    // its close, about 1 GB a day for 20 MB of lines. Held, the kernel writes the page for many.
+    let opens = 0
+    const promises = new Proxy(fs.promises, { get(t, p, r) { if (p === 'open') return async (...a: Parameters<typeof fs.promises.open>) => { opens++; return t.open(...a) }; return Reflect.get(t, p, r) } })
+    const counted = new Proxy(fs, { get(t, p, r) { return p === 'promises' ? promises : Reflect.get(t, p, r) } }) as typeof fs
+    const byPath: string[] = []
+    const log = appender({ fs: counted, file, noteAppend: (f) => { byPath.push(f) } })
+    for (let i = 0; i < 50; i++) {
+      log.append(`line ${i}\n`)
+      await new Promise((r) => setImmediate(r))
+    }
+    await log.drained()
+    expect(lines()).toEqual(Array.from({ length: 50 }, (_, i) => `line ${i}`))
+    expect(opens).toBe(1)
+    expect(byPath).toEqual([])
+    // The file replaced under it (a prune, a hand): the next batch opens the new one.
+    fs.renameSync(file, `${file}.old`)
+    log.append('after\n')
+    await log.drained()
+    expect(lines()).toEqual(['after'])
+    expect(opens).toBe(2)
+  })
+
+  it('tells the disk-write ledger each append it made, async and sync, and none that failed', async () => {
+    // 2026-12-19: the process manager inside the Mac's server appended its log about 60,000 times a
+    // day, each a 16 KB page to the disk, and the server's disk-write ledger named none of it.
+    const noted: Array<[string, number]> = []
+    const note = (f: string, bytes: number) => { noted.push([f, bytes]) }
+    const log = appender({ fs, file, noteWrite: note, noteAppend: note })
+    log.append('one\n')
+    log.append('two\n')
+    await log.drained()
+    log.append('urgent\n', true)
+    log.flushSync()
+    expect(noted.reduce((n, [, b]) => n + b, 0)).toBe(fs.statSync(file).size)
+    expect(noted.every(([f]) => f === file)).toBe(true)
+    const gone = appender({ fs, file: path.join(dir, 'missing', 'daemon.log'), noteWrite: note, noteAppend: note })
+    const before = noted.length
+    gone.append('lost\n')
+    await gone.drained()
+    gone.append('lost too\n', true)
+    expect(noted.length).toBe(before)
+  })
+
   it('writes every line once, in order, across turns', async () => {
     const log = appender({ fs, file })
     for (let i = 0; i < 200; i++) {

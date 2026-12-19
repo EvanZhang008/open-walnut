@@ -251,6 +251,10 @@ export interface DaemonCoreDeps<S extends CoreSessionData = CoreSessionData> {
   onRegistryWrite?: (kind: 'async' | 'sync' | 'hold') => void
   /** An async registry write in flight longer than this is made synchronously (a wedged pool; tests shorten it). Default 2000. */
   registryAsyncDeadlineMs?: number
+  /** How long a registry mark asked for with persistRegistryLater may wait for a write of its own (tests). Default 5 min. */
+  registryLaterMs?: number
+  /** Each registry write's bytes, for the disk-write ledger of the process this runs in. */
+  noteDiskWrite?: (file: string, bytes: number) => void
   /**
    * How long the pool probe at that deadline may take before the pool counts as wedged
    * (file-pool-deadline.ts; default 500 ms). A runtime inside a server's process passes a longer
@@ -424,6 +428,12 @@ export interface DaemonCore<S extends CoreSessionData = CoreSessionData> {
   readRegistry: () => Record<string, RegistryEntry>
   /** A change to remember: written soon, coalesced, off the thread (registry-writer-core.ts). Never throws. */
   persistRegistry: () => void
+  /**
+   * A change that only moves a mark the next runtime starts from (a finished turn's stderr offset,
+   * a cron cursor): it rides the next write, or is written within minutes, or at the exit
+   * (registry-writer-core.ts requestLater). Never throws.
+   */
+  persistRegistryLater: () => void
   /**
    * Resolves once a write that took the inventory after this call is on disk: the write-ahead
    * before a spawn answers ok, and every reply that says a registry change happened. `strict`
@@ -861,6 +871,8 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     onWrite: deps.onRegistryWrite,
     pid: process.pid,
     asyncDeadlineMs: deps.registryAsyncDeadlineMs,
+    laterMs: deps.registryLaterMs,
+    noteWrite: deps.noteDiskWrite,
     armDeadline: deps.poolProbeMs ? (o) => armFilePoolDeadline({ ...o, probeMs: deps.poolProbeMs }) : armFilePoolDeadline,
   })
   /**
@@ -873,6 +885,10 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
   function persistRegistry(): void {
     if (reconciling > 0) { reconcileAsked = true; return }
     registryWriter.request()
+  }
+  function persistRegistryLater(): void {
+    if (reconciling > 0) { reconcileAsked = true; return }
+    registryWriter.requestLater()
   }
   function holdRegistryForExit(): Promise<void> { return registryWriter.hold() }
 
@@ -2000,6 +2016,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
   return {
     readRegistry,
     persistRegistry,
+    persistRegistryLater,
     persistRegistryDurable: (strict?: boolean) => registryWriter.durable(strict),
     persistRegistrySync: (opts?: { strict?: boolean; unlessClean?: boolean }) => registryWriter.writeSync(opts),
     holdRegistryForExit,

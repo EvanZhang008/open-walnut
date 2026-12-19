@@ -107,6 +107,14 @@ export interface DaemonRuntimeOptions {
    * while its runtime runs (in-process-daemon.ts), its fatal signal path included.
    */
   onExitFlush?: (flush: () => void) => void
+  /**
+   * Each file write the runtime makes that the process's disk-write ledger should name (the
+   * registry, the log): a server's process passes its ledger (observability/disk-writes.ts
+   * noteDiskWrite, in-process-daemon.ts); a program of its own keeps none.
+   */
+  noteDiskWrite?: (file: string, bytes: number) => void
+  /** The same for an append that opens and closes the file (the log): noted at what it costs the disk. */
+  noteDiskAppend?: (file: string, bytes: number) => void
 }
 
 /** A message from the daemon to an in-process client: an answer (`id`, `ok`) or an event (`ev`). */

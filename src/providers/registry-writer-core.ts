@@ -33,6 +33,15 @@
  *     reaped CLIs' exits must not drop them from it (the next daemon reads the sessions it may
  *     resume there). Every later request is ignored; a `writeSync()` before the hold's write
  *     finished writes the held inventory.
+ *   - `requestLater()`: a change that only moves a mark the next runtime starts from (a finished
+ *     turn's stderr offset, a cron cursor), never which CLIs live or how to reach them. It rides
+ *     the next write anything else asks for, or is written laterMs (5 min) after the first such
+ *     mark, or by the exit's write (`writeSync` with unlessClean writes it: the file is not clean
+ *     while one waits). Why (2026-12-19): the registry holds every live CLI's inline command line
+ *     (4.6 MB for 14 sessions on the maintainer's Mac), and each finished turn of each session
+ *     moved its stderr mark and rewrote all of it with an fsync, the largest writer of the server
+ *     that its disk-write ledger did not name. A crash loses at most laterMs of marks: the next
+ *     runtime then quotes a little older stderr, or replays a few more bytes of cron metadata.
  *   - An inventory that is, byte for byte, the last one this process put in the file is not
  *     written again while the file still is that write's (same inode, size and mtime): the ask is
  *     answered as on disk. The registry holds every live CLI's whole command line (1.4 MB for 7
@@ -84,16 +93,24 @@ export interface RegistryWriterDeps {
   asyncDeadlineMs?: number
   /** The deadline rule (file-pool-deadline.ts armFilePoolDeadline), shared with the log appender. */
   armDeadline: typeof import('./file-pool-deadline.js').armFilePoolDeadline
+  /** How long a mark asked for with requestLater may wait for a write of its own. Default 5 min. */
+  laterMs?: number
+  /** Arms the requestLater wait (tests; default an unref'd setTimeout). */
+  later?: (fn: () => void, ms: number) => { cancel(): void }
+  /** Each file write's bytes, for the disk-write ledger of the process it runs in (observability/disk-writes.ts). */
+  noteWrite?: (file: string, bytes: number) => void
 }
 
 export interface RegistryWriter {
   request(): void
+  /** A mark only the next runtime starts from: written with the next write, laterMs after, or at the exit. */
+  requestLater(): void
   durable(strict?: boolean): Promise<void>
   writeSync(opts?: { strict?: boolean; unlessClean?: boolean }): void
   hold(): Promise<void>
   readonly held: boolean
-  /** `async` and `sync`: writes made. `same`: async writes not made because the file already was that inventory. */
-  stats(): { async: number; sync: number; requests: number; same: number }
+  /** `async` and `sync`: writes made. `same`: async writes not made because the file already was that inventory. `later`: requestLater calls. */
+  stats(): { async: number; sync: number; requests: number; same: number; later: number }
 }
 
 export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
@@ -104,6 +121,13 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
   const tmp = file + '.' + pid + '.tmp'
   const syncTmp = file + '.' + pid + '.sync.tmp'
   const deadlineMs = typeof deps.asyncDeadlineMs === 'number' && deps.asyncDeadlineMs > 0 ? deps.asyncDeadlineMs : 2000
+  const laterMs = typeof deps.laterMs === 'number' && deps.laterMs >= 0 ? deps.laterMs : 5 * 60_000
+  const armLater = deps.later || function (fn: () => void, ms: number) {
+    const t = setTimeout(fn, ms) as unknown as { unref?: () => void }
+    if (t && typeof t.unref === 'function') t.unref()
+    return { cancel() { clearTimeout(t as unknown as ReturnType<typeof setTimeout>) } }
+  }
+  const noteWrite = deps.noteWrite || function () {}
   type Waiter = { strict: boolean; resolve: () => void; reject: (err: unknown) => void }
   /** One async write: its batch is answered once, by it, by a sync write that covers it, or at its deadline. */
   type Flight = { batch: Waiter[]; strict: boolean; answered: boolean; cancel: (() => void) | null; answer: (err: unknown) => void }
@@ -127,7 +151,15 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
   let heldBody: string | null = null
   let holdDone = false
   let holding: Promise<void> | null = null
-  const counts = { async: 0, sync: 0, requests: 0, same: 0 }
+  const counts = { async: 0, sync: 0, requests: 0, same: 0, later: 0 }
+  /** A mark asked for with requestLater that no write has taken yet, and its wait. */
+  let laterDue = false
+  let laterWait: { cancel(): void } | null = null
+  /** A write takes the inventory now: the marks waiting are in it. */
+  function tookLater(): void {
+    laterDue = false
+    if (laterWait) { laterWait.cancel(); laterWait = null }
+  }
   /** When each live session was first written here: its `spawnedAt` in every later write. */
   const firstWritten = new Map<string, string>()
   /** The last inventory this process put in the file, the file as that write left it (null: unknown), and whether its directory was synced. */
@@ -135,6 +167,8 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
   const stampOf = (st: { ino: number | bigint; size: number | bigint; mtimeMs: number }): string => st.ino + ':' + st.size + ':' + st.mtimeMs
 
   function body(): string {
+    // Every write takes its inventory here: the marks requestLater left are in it.
+    tookLater()
     const out: Record<string, unknown> = {}
     const now = new Date(deps.now()).toISOString()
     const live = new Set<string>()
@@ -192,6 +226,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     const fh = await fsp.open(tmp, 'w', 0o600)
     try {
       await fh.writeFile(text)
+      noteWrite(file, Buffer.byteLength(text))
       try { await fh.sync() } catch (err) { if (strict) throw err }
       // The temp's own inode, size and mtime: the rename keeps all three, so they name this write's file.
       try { stamp = stampOf(await fh.stat()) } catch { /* no stamp: the next write is made */ }
@@ -228,6 +263,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     let stamp: string | null = null
     try {
       fs.writeFileSync(syncTmp, text, { mode: 0o600 })
+      noteWrite(file, Buffer.byteLength(text))
       try {
         const fd = fs.openSync(syncTmp, 'r+')
         try {
@@ -289,7 +325,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
         // The deadline stays armed until the write ends: a flight a writeSync answered while the
         // pool is wedged still turns into `stuck` there, so later requests are not left behind it.
         settle(batch, strict, err)
-        if (err === undefined && !dirty && waiters.length === 0 && !inFlight) clean = true
+        if (err === undefined && !dirty && !laterDue && waiters.length === 0 && !inFlight) clean = true
         if (err === undefined) done.resolve()
         else done.reject(err)
       },
@@ -361,7 +397,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
       // The pool is still wedged: written here (a failure answers the batch, never retried in a loop).
       const err = writeNow(body(), strict)
       settle(batch, strict, err === null ? undefined : err)
-      if (err === null && !dirty && waiters.length === 0) clean = true
+      if (err === null && !dirty && !laterDue && waiters.length === 0) clean = true
       return
     }
     if (deps.onWrite) deps.onWrite('async')
@@ -374,6 +410,20 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     dirty = true
     clean = false
     kick()
+  }
+
+  function requestLater(): void {
+    counts.later++
+    if (held) return
+    laterDue = true
+    clean = false
+    if (laterWait) return
+    laterWait = armLater(() => {
+      laterWait = null
+      if (!laterDue || held) return
+      dirty = true
+      kick()
+    }, laterMs)
   }
 
   function durable(strict?: boolean): Promise<void> {
@@ -405,7 +455,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     waiters = []
     dirty = false
     if (inFlight) inFlight.answer(undefined)
-    clean = !inFlight
+    clean = !inFlight && !laterDue
     for (const w of batch) w.resolve()
   }
 
@@ -439,10 +489,11 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
 
   return {
     request,
+    requestLater,
     durable,
     writeSync,
     hold,
     get held() { return held },
-    stats: () => ({ async: counts.async, sync: counts.sync, requests: counts.requests, same: counts.same }),
+    stats: () => ({ async: counts.async, sync: counts.sync, requests: counts.requests, same: counts.same, later: counts.later }),
   }
 }

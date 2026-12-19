@@ -20,6 +20,7 @@ import { IN_PROCESS_DAEMON_URL, type InProcessConnect } from './in-process-daemo
 import { decideLauncherEnd } from './launcher-leaving.js'
 import { DAEMON_BINARIES_DIR, WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
+import { noteDiskAppend, noteDiskWrite } from '../core/observability/disk-writes.js'
 import os from 'node:os'
 import { readDaemonInstanceOwner, type DaemonLockOwnerInfo } from './daemon-instance-lock.js'
 import { serviceRuntime } from '../core/server-role.js'
@@ -250,6 +251,8 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       netSurvivesRestart: await netSurvivesRestartWanted(),
       program: { script },
       onExitFlush: (flush) => addExitFlush(entry, flush),
+      noteDiskWrite,
+      noteDiskAppend,
       // The runtime ended itself (another daemon took its dir, a stop it was asked for): the
       // server stays up; its next dial starts it again or finds the daemon that took the dir.
       exit: (code) => {

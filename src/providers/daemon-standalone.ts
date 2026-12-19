@@ -1045,7 +1045,7 @@ function logMsg(level: string, msg: string, data?: Record<string, unknown>) {
   // In a try: a line logged before this module's state exists (its first lines) is dropped, as before.
   try {
     // In a server's process an error line is queued like any other (log-appender-core.ts urgentSync): its thread is the web server's.
-    if (!logAppender) logAppender = createLogAppender({ fs, file: LOG_FILE, urgentSync: LISTEN, armDeadline: LISTEN ? armFilePoolDeadline : (o) => armFilePoolDeadline({ ...o, probeMs: SERVER_POOL_PROBE_MS }) })
+    if (!logAppender) logAppender = createLogAppender({ fs, file: LOG_FILE, urgentSync: LISTEN, noteWrite: options.noteDiskWrite, noteAppend: options.noteDiskAppend, armDeadline: LISTEN ? armFilePoolDeadline : (o) => armFilePoolDeadline({ ...o, probeMs: SERVER_POOL_PROBE_MS }) })
     logAppender.append(entry + '\n', level === 'error')
   } catch {}
   if (level === 'error') console.error(msg, data || '')
@@ -1611,6 +1611,8 @@ const core = createDaemonCore<SessionData>({
   streamsDir: STREAMS_DIR,
   pictureRoots,
   registryFile: REGISTRY_FILE,
+  // In a server's process its disk-write ledger names the registry's bytes (in-process-daemon.ts).
+  ...(options.noteDiskWrite ? { noteDiskWrite: options.noteDiskWrite } : {}),
   orphanPollIntervalMs: 1000,
   orphanStartTimeCheckMs: 30_000,
   logger: logMsg,
@@ -1760,6 +1762,8 @@ function sessionSidOf(session: SessionData): string {
 // Expose primitive names for the rest of the file (no large rewrite needed).
 const readRegistry = core.readRegistry
 const persistRegistry = core.persistRegistry
+// A mark only the next runtime starts from (a finished turn's stderr offset, a cron cursor): rides the next write, or minutes later.
+const persistRegistryLater = core.persistRegistryLater
 // The write-ahead: resolves once the registry holds what this daemon knows now (registry-writer-core.ts).
 const persistRegistryDurable = core.persistRegistryDurable
 // One synchronous write now: the exit cleanup and a server's shutdown bail (saveNow).
@@ -6694,7 +6698,7 @@ const { TURN_RETRY_CFG, checkDurableCronCreate, checkTurnRetry, cancelTurnRetry,
 // ── File watching for JSONL streaming: the session tailer and its subscribers (daemon-session-tailer.ts) ──
 const sessionTailer: DaemonSessionTailer<ServerWebSocket<WsData>> = createDaemonSessionTailer({ SERVICE_MODE, TAILER_CARRY_MAX, TAILER_TICK_READ_MAX, sessions, core, cliOwner, offlineHost, liveSettings, usageBudget,
   budgetControl, cronMetadata, cronMetadataConfig: () => cronMetadataConfig, cronProcess, hookActions, applyTaskEvent, appendSpawnJournal, namedSessionId,
-  streamEpochOf, pushSnapshot, persistRegistry, writeFifoRaw, checkCronFires, checkDurableCronCreate, checkTurnRetry,
+  streamEpochOf, pushSnapshot, persistRegistry, persistRegistryLater, writeFifoRaw, checkCronFires, checkDurableCronCreate, checkTurnRetry,
   // Made further down (the transcripts), so asked on use.
   turnSnapshots: { onTurnEnd: (sid, cwd, v) => turnSnapshots.onTurnEnd(sid, cwd, v) },
   parsedFor, wsId, setInterval, clearInterval, setTimeout, logMsg, sendEvent,
@@ -7945,7 +7949,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       if (session.state !== 'running') continue
       try { checkpointSessionFold(session, false) } catch {}
     }
-    try { if (saveCronCursors(CRON_CURSOR_KEEP_BYTES)) persistRegistry() } catch {}
+    try { if (saveCronCursors(CRON_CURSOR_KEEP_BYTES)) persistRegistryLater() } catch {}
   }, FOLD_CHECKPOINT_SWEEP_MS).unref?.()
 
   void cronRuntime?.tick().catch((error) => logMsg('error', 'cron supervision startup failed', { error: String(error) }))
