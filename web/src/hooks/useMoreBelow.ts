@@ -91,8 +91,8 @@ function footHeld(box: HTMLElement): boolean {
   for (; el && el !== box; el = el.parentElement) {
     const cs = getComputedStyle(el);
     if (cs.position === 'sticky' && cs.bottom !== 'auto') return true;
-    // What a sticky row sticks to: the nearest box that clips its rows by scrolling (hidden too).
-    if (cs.overflowY !== 'visible' && cs.overflowY !== 'clip') return false;
+    // What a sticky row sticks to: the nearest scroll container (a hidden overflow is one too).
+    if (cs.overflowY === 'auto' || cs.overflowY === 'scroll' || cs.overflowY === 'hidden') return false;
   }
   return false;
 }

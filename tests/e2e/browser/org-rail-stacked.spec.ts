@@ -27,6 +27,7 @@ import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { menuButton } from './phone-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { PROD, cardSel, openLead, preparePage, resting, type View } from './thread-leave-stay-helpers'
 import { ago as at, asked as m, cardBase, cardBefore, holdSweepMoment, threadsOf } from './thread-sweep-helpers'
@@ -295,8 +296,8 @@ test('opened at 390 from the start: the same room as narrowed to it', async ({ p
   await preparePage(page, { width: 390, height: 844, theme: 'dark' }, ON)
   const { loadHome } = await import('./draft-helpers')
   await loadHome(page)
-  // A phone keeps the sidebar behind its Menu key.
-  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  // A phone keeps the sidebar behind its Menu key (there because preparePage keeps this page's prefs to itself: isolateUiPrefs).
+  await menuButton(page).click()
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
   await page.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()

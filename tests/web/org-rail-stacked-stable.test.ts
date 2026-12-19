@@ -72,7 +72,7 @@ describe('a list the rail above a chat cuts fades its foot', () => {
     // A layer that fades shows what is under it: while the hits cover the list, the list is not drawn.
     expect(search).toMatch(/className=\{`threads-search-host\$\{search\.showHits \? ' is-covered' : ''\}`\}/);
     // By opacity: a part of a card can set its own visibility back, never its opacity above the list's.
-    expect(rulesOf(/^\.org-rail\.is-top \.threads-search-host\.is-covered > :first-child$/).join(';').trim()).toMatch(/^opacity:\s*0;?$/);
+    expect(rulesOf(/^\.org-rail\.is-top \.threads-search-host\.is-covered > \.org-rail-body$/).join(';').trim()).toMatch(/^opacity:\s*0;?$/);
   });
 
   it('no other part of the rail scrolls by itself above the chat', () => {
@@ -114,7 +114,7 @@ describe('a list the rail above a chat cuts fades its foot', () => {
     // What lies over the pane's foot is looked through, a scroller inside a row ends the search, and a
     // row that comes to the foot with no scroll and no resize is read again.
     expect(fn(hook, 'footHeld')).toMatch(/elementsFromPoint\([^)]*\)\.find\(\(hit\) => hit !== box && box\.contains\(hit\)\)/);
-    expect(fn(hook, 'footHeld')).toMatch(/cs\.overflowY !== 'visible' && cs\.overflowY !== 'clip'\) return false/);
+    expect(fn(hook, 'footHeld')).toMatch(/cs\.overflowY === 'auto' \|\| cs\.overflowY === 'scroll' \|\| cs\.overflowY === 'hidden'\) return false/);
     expect(hook).toMatch(/solidFoot && typeof MutationObserver === 'function' \? new MutationObserver\(soon\)/);
     // No rule of the pane above the chat names a card's parts, moves a card's row or keeps room for one.
     const stacked = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].flatMap((m) => m[1]!.split(',').map((sel) => [sel.trim(), m[2]!] as const)).filter(([sel]) => /\.org-rail\.is-top/.test(sel));
