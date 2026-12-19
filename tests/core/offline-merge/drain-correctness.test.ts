@@ -20,6 +20,7 @@ import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackof
 import { addTask, getTask, listTasks, updateTaskRaw, updateTasksBulk, ensureProject, deleteProject } from '../../../src/core/task-manager.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { _resetHostClocksForTesting, _setHostClockForTesting } from '../../../src/core/offline-merge/host-clock.js'
+import { fieldTimeOf } from '../../../src/core/task-field-times.js'
 import { ConflictLog, conflictDir, readConflictLog, type ConflictEntry } from '../../../src/core/offline-merge/conflict-log.js'
 import { recordApplied, lookupApplied } from '../../../src/core/offline-merge/ledger.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -126,9 +127,22 @@ describe('a queued note write and the kept entries the Mac holds', () => {
     const b = await seeded('Session header')
     const kept = await drained(fieldsRec(b, { note: { base: NOTE, value: `${BARE}\n\n## Kept Entries\n### 2026-12-16 03:00 UTC\nEntry three: kelp 77.` } }))
     expect(kept).toBe(`${BARE}\n\n## Kept Entries\n${ENTRIES}\n\n### 2026-12-16 03:00 UTC\nEntry three: kelp 77.`)
-    // From a host whose rows hold no note.
+    // From a host whose rows hold no note. With no base the newer write wins, so the record is
+    // made after the Mac's note time by construction: one in the same millisecond is a tie, which
+    // the Mac keeps (the next test). The pinned link keeps the drain from shifting it.
+    _setHostClockForTesting('marina', 0)
     const c = await seeded('Session no base')
-    expect(await drained(fieldsRec(c, { note: { base: 'unknown', value: BARE } }))).toBe(`${BARE}\n\n## Kept Entries\n${ENTRIES}`)
+    const macAt = fieldTimeOf(await getTask(c), 'note')
+    expect(await drained(fieldsRec(c, { note: { base: 'unknown', value: BARE } }, { at: macAt + 1 }))).toBe(`${BARE}\n\n## Kept Entries\n${ENTRIES}`)
+  })
+
+  it('with no base, a write stamped in the same millisecond as the Mac\'s note is a tie: the Mac keeps its note, listed', async () => {
+    _setHostClockForTesting('marina', 0)
+    const id = await seeded('Session no base, a tie')
+    const macAt = fieldTimeOf(await getTask(id), 'note')
+    const rec = fieldsRec(id, { note: { base: 'unknown', value: BARE } }, { at: macAt })
+    expect(await drained(rec)).toBe(NOTE)
+    expect(allEntries().filter((e) => e.opId === rec.opId)).toMatchObject([{ kind: 'task-field', field: 'note', kept: 'mac', why: 'base-unknown' }])
   })
 
   it('a record that names no writer, a trigger\'s and a plugin job\'s keep them too', async () => {

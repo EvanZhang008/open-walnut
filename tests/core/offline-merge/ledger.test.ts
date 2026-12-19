@@ -25,6 +25,8 @@ import {
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask, getTask } from '../../../src/core/task-manager.js'
 import { closeDb } from '../../../src/core/task-db.js'
+import { _resetHostClocksForTesting, _setHostClockForTesting } from '../../../src/core/offline-merge/host-clock.js'
+import { fieldTimeOf } from '../../../src/core/task-field-times.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { __resetBackgroundTurnsForTest, WAKE_QUIET_MS, wakeWindowOpen } from '../../../src/core/background-turns.js'
 import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
@@ -54,6 +56,7 @@ async function drain(host: string, records: Array<Record<string, unknown> & { se
 
 beforeEach(() => {
   _resetOfflineHandoverForTesting()
+  _resetHostClocksForTesting()
   _setHandoverBackoffForTesting([])
 })
 
@@ -81,8 +84,13 @@ describe('applied-ops ledger', () => {
 
   it('the same op id with a new rev applies', async () => {
     const id = (await addTask({ title: 'Coalesced', project: 'Acme' })).task.id
+    _setHostClockForTesting('marina', 0)
     await drain('marina', [rec(id, 'op-coalesce-0001', 'immediate', 1, 'title', 'Coalesced')])
-    await drain('marina', [rec(id, 'op-coalesce-0001', 'Coalesced twice', 2, 'title', 'Coalesced')])
+    // Rev 2 writes over the title rev 1 set, from the same base: both changed, so it wins only when
+    // it is newer than rev 1's stamp (a tie keeps the Mac's). Made so by construction, never by the
+    // clock having moved between the two drains.
+    const rev1At = fieldTimeOf(await getTask(id), 'title')
+    await drain('marina', [{ ...rec(id, 'op-coalesce-0001', 'Coalesced twice', 2, 'title', 'Coalesced'), at: rev1At + 1 }])
     expect((await getTask(id)).title).toBe('Coalesced twice')
   })
 
