@@ -6,7 +6,7 @@ import { mapLimit } from '../utils/map-limit.js';
 import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js';
 import { log } from '../logging/index.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
-import { endedSince } from './sessions/ended-since.js';
+import { endedSince, type RowAtDecision } from './sessions/ended-since.js';
 import { countHostOverviews, hostsWithOverviews, newestHostOverviews, type HostSessionLine } from './sessions/host-overviews.js';
 import type {
   AcpSessionCapabilities,
@@ -1896,6 +1896,19 @@ export async function getSessionByClaudeId(claudeSessionId: string): Promise<Ses
   return getSessionByClaudeIdSync(claudeSessionId);
 }
 
+/**
+ * A session row's status as it stands now, read at once and narrowly (one column, no payload): what a
+ * runner reads when it decides a write it makes after awaits (sessions/ended-since.ts). Null when the
+ * row does not exist or the store is not open.
+ */
+export function readStatusSync(claudeSessionId: string): { process_status: SessionRecord['process_status'] } | null {
+  const db = getDb();
+  if (!db) return null;
+  const row = prepared(db, 'SELECT process_status FROM sessions WHERE claude_session_id = ?')
+    .get(claudeSessionId) as { process_status: SessionRecord['process_status'] } | undefined;
+  return row ? { process_status: row.process_status } : null;
+}
+
 export function getSessionByClaudeIdSync(claudeSessionId: string): SessionRecord | null {
   const db = getDb();
   if (!db) return null;
@@ -2445,10 +2458,10 @@ export async function createSessionRecord(
      *  on creation only; later changes go through updateSessionRecord. */
     appliedAppendSystemPrompt?: string;
     initialProcessStatus?: SessionRecord['process_status'];
-    /** When the caller decided this persist, for one whose fields were read after an await (an
-     *  init line's): a row another writer ended at or after it keeps its end, so neither this pid
+    /** What the row said when the caller decided this persist, for one whose fields were read after
+     *  an await (an init line's): a row another writer ended since keeps its end, so neither this pid
      *  nor the status a pid change resets lands (sessions/ended-since.ts). */
-    leaveEndedSince?: string;
+    decidedOn?: RowAtDecision;
     /** Why the row starts in `initialProcessStatus` (e.g. 'awaiting_spawn' for a
      *  record seeded before its CLI process exists). */
     initialStatusReason?: import('./types.js').StatusReason;
@@ -2477,11 +2490,11 @@ export async function createSessionRecord(
 
       if (row) {
         const existing = decodeSessionRow(row);
-        initializeStatusVersion(existing);
-        const beforeStatus = canonicalStatusProjection(existing);
         // An end newer than the caller's decision (a person's stop): the pid that stop cleared is the
         // process it ended, so this call neither writes it back nor reads it as a new process.
-        const pid = extra?.leaveEndedSince && endedSince(existing, extra.leaveEndedSince) ? undefined : extra?.pid;
+        const pid = extra?.decidedOn && endedSince(existing, extra.decidedOn) ? undefined : extra?.pid;
+        initializeStatusVersion(existing);
+        const beforeStatus = canonicalStatusProjection(existing);
         // Detect whether anything material would actually change. Remote daemon replays
         // and resume paths can re-invoke persistSessionRecord() 9× with identical values;
         // skipping the write avoids starving readers on the write lock.
@@ -3486,6 +3499,9 @@ export async function renameSessionId(
   oldClaudeSessionId: string,
   newClaudeSessionId: string,
   updates?: SessionRecordUpdates,
+  /** `decidedOn`: what the row said when the caller decided this rename (createSessionRecord's). A row
+   *  another writer ended since keeps its end: `updates.pid` does not land (sessions/ended-since.ts). */
+  opts?: { decidedOn?: RowAtDecision },
 ): Promise<SessionRecord | null> {
   await ensureSessionInit();
   return withWriteLock(async () => {
@@ -3507,6 +3523,11 @@ export async function renameSessionId(
       }
 
       const session = decodeSessionRow(oldRow);
+      // The pid a stop since the caller's decision cleared is the process it ended: not written back.
+      if (updates && 'pid' in updates && opts?.decidedOn && endedSince(session, opts.decidedOn)) {
+        const { pid: _endedPid, ...rest } = updates;
+        updates = rest;
+      }
       const historyBefore = storedHistoryFields(handle, oldClaudeSessionId)!;
       initializeStatusVersion(session);
       const beforeStatus = canonicalStatusProjection(session);

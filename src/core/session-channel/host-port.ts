@@ -238,6 +238,7 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
     getAllAliveSessionsByHost: callThrough(t, 'getAllAliveSessionsByHost'),
     getSessionByClaudeId: callThrough(t, 'getSessionByClaudeId'),
     listOrphanCandidates: callThrough(t, 'listOrphanCandidates'),
+    readStatusSync: callThrough(t, 'readStatusSync'),
     rollbackAcpSessionIdMigration: callThrough(t, 'rollbackAcpSessionIdMigration'),
     stageAcpSessionIdMigration: callThrough(t, 'stageAcpSessionIdMigration'),
     updateSessionRecord: callThrough(t, 'updateSessionRecord'),
@@ -249,12 +250,12 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
       // A row made with this host's own key is judge 'host' at birth (session-db.ts, the own-row writer).
       return t().createSessionRecord(sid, taskId, project, cwd, { ...extra, host: hostKey })
     }) as SessionTrackerPort['createSessionRecord'],
-    renameSessionId: (async (from, to, updates) => {
+    renameSessionId: (async (from, to, updates, opts) => {
       // Said before the write: the store announces the new id's row before this call returns.
       o.beforeRename?.(from, to)
       let r: Awaited<ReturnType<SessionTrackerPort['renameSessionId']>>
       try {
-        r = await t().renameSessionId(from, to, updates)
+        r = await t().renameSessionId(from, to, updates, opts)
       } catch (err) {
         o.renameFailed?.(from, to)
         throw err

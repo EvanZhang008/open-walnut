@@ -38,7 +38,7 @@ import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
 import { registerSessionServerProbe } from '../core/sessions/session-server-state.js'
 import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mount-verdict.js'
 import { frameStartData } from '../core/sessions/send-frame.js'
-import { endedSince } from '../core/sessions/ended-since.js'
+import { endedSince, isEndedStatus, type RowAtDecision } from '../core/sessions/ended-since.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
 import { noteSessionLiveChanged } from '../core/session-channel/row-hook.js'
 import { hostJudgedSession, installHostJudgedRouting, recoversCancelled, routeHostJudgedEvent, startGoesToHost, startOnJudgingHost } from './host-judged-runner.js'
@@ -8731,8 +8731,10 @@ export class ClaudeCodeSession {
           // handleStreamLine is sync, so we wrap in an async IIFE.
           const initModel = rawModel
           // The record and status written below are read after awaits: an end another writer
-          // makes from now on (a person's stop) is newer than this line, and stays (ended-since.ts).
-          const decidedAt = new Date().toISOString()
+          // makes from now on (a person's stop) is newer than this line, and stays. What the row
+          // says now is the decision they are judged by (ended-since.ts); the row is the old id's
+          // on a resume that got a new one.
+          const decidedOn = this.rowAtDecision(expectedId && expectedId !== newId ? expectedId : newId)
           void keepStoreWork((async () => {
             try {
               if (expectedId && expectedId !== newId) {
@@ -8755,10 +8757,10 @@ export class ClaudeCodeSession {
                   pid: this.pid ?? undefined,
                   consumedOffset: undefined,
                   followupSaidV: undefined,
-                })
+                }, { decidedOn })
                 if (!renamed) {
                   // Original record not found — fall back to creating a fresh record
-                  await this.persistSessionRecord(newId, this._cwd ?? undefined, undefined, { decidedAt })
+                  await this.persistSessionRecord(newId, this._cwd ?? undefined, undefined, { decidedOn })
                 }
                 // Move any still-queued messages to the new identity. Without
                 // this, rows enqueued against the OLD id strand forever: the
@@ -8768,7 +8770,7 @@ export class ClaudeCodeSession {
                 // migration's queue move.
                 await migrateSessionQueue(expectedId, newId)
               } else {
-                await this.persistSessionRecord(newId, this._cwd ?? undefined, undefined, { decidedAt })
+                await this.persistSessionRecord(newId, this._cwd ?? undefined, undefined, { decidedOn })
               }
               // Write model after persist — record is guaranteed to exist now
               if (initModel) {
@@ -8778,7 +8780,7 @@ export class ClaudeCodeSession {
               // The persist above is async: a turn that failed at once (a native command
               // settles within milliseconds of init) has already recorded its error, and
               // this late write would replace it with a message-less one.
-              if (this._processStatus !== 'error') this.emitStatusChanged('IN_PROGRESS', undefined, undefined, { decidedAt })
+              if (this._processStatus !== 'error') this.emitStatusChanged('IN_PROGRESS', undefined, undefined, { decidedOn })
               // A transfer waits for this, not for sessionReady: by now the record
               // carries the id the CLI really runs under and its queue moved with it.
               const attemptId = this.transferAttemptId
@@ -11305,10 +11307,10 @@ export class ClaudeCodeSession {
     errorKind?: SessionErrorKind
   }, opts?: {
     rowMayNotExistYet?: boolean
-    /** When the runner decided this write (the event it answers), for a status read after awaits:
-     *  a live status ('running', 'idle') then leaves a row another writer ended at or after it
-     *  (ended-since.ts); the rest of the patch lands. */
-    decidedAt?: string
+    /** What the row said when the runner decided this write (the event it answers), for a status
+     *  read after awaits: a live status ('running', 'idle') then leaves a row another writer ended
+     *  since (ended-since.ts); the rest of the patch lands. */
+    decidedOn?: RowAtDecision
   }): void {
     const sessionId = this.claudeSessionId
     if (!sessionId) return
@@ -11352,18 +11354,18 @@ export class ClaudeCodeSession {
         ...updates,
         ...(updates.process_status === 'error' ? { pid: this.hasPipe ? this.pid ?? undefined : undefined } : {}),
       }
-      const decidedAt = opts?.decidedAt
-      const live = patch.process_status !== 'stopped' && patch.process_status !== 'error'
-      // Judged inside the write: the end may land while this write waits for the lock.
-      const record = decidedAt && live
+      const decidedOn = opts?.decidedOn
+      // Judged inside the write: the end may land while this write waits for the lock. The judge
+      // reads only the row's own fields (judgeStub): no prompt text is read for it.
+      const record = decidedOn && !isEndedStatus(patch.process_status)
         ? await updateSessionRecordConditionally(sessionId, (row) => {
-          if (!endedSince(row, decidedAt)) return patch
+          if (!endedSince(row, decidedOn)) return patch
           log.session.info('session status left as another writer ended it after the runner decided', {
             sessionId, phase, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: patch.process_status,
           })
           const { process_status: _status, activity: _activity, errorMessage: _error, ...rest } = patch
           return rest
-        }, () => true)
+        }, () => true, { judgeStub: true })
         : await updateSessionRecord(sessionId, patch)
       // As updateSessionRecord says it (the conditional write answers a missing row with null).
       if (!record) throw new Error(`Session not found: ${sessionId}`)
@@ -13472,12 +13474,27 @@ export class ClaudeCodeSession {
     }
   }
 
+  /**
+   * What `sid`'s row says now, as the decision a write made after awaits is judged by
+   * (ended-since.ts). Undefined when the row cannot be read: that write then lands as it always did.
+   */
+  private rowAtDecision(sid: string): RowAtDecision | undefined {
+    try {
+      return { endedThen: isEndedStatus(sessionPort().records.tracker.readStatusSync(sid)?.process_status) }
+    } catch (err) {
+      log.session.debug('session status could not be read at a decision: its late writes land as before', {
+        sessionId: sid, error: err instanceof Error ? err.message : String(err),
+      })
+      return undefined
+    }
+  }
+
   private async persistSessionRecord(
     claudeSessionId: string, cwd?: string,
     /** The status a NEW record starts in, when it is not the spawn's own (a refused start: stopped). */
     initial?: { status: SessionRecord['process_status']; reason: StatusReason },
-    /** `decidedAt`: when the caller decided this persist (createSessionRecord's leaveEndedSince). */
-    opts?: { decidedAt?: string },
+    /** `decidedOn`: what the row said when the caller decided this persist (createSessionRecord's). */
+    opts?: { decidedOn?: RowAtDecision },
   ): Promise<void> {
     // Kept (src/lib/kept-work.ts): four of its callers drop it (the result handler at every turn end).
     await keepStoreWork((async () => {
@@ -13509,7 +13526,7 @@ export class ClaudeCodeSession {
         // other callers persist mid-turn, where the default 'running' is right.
         initialProcessStatus: initial?.status ?? (this._processStatus === 'idle' ? 'idle' : undefined),
         ...(initial ? { initialStatusReason: initial.reason } : {}),
-        ...(opts?.decidedAt ? { leaveEndedSince: opts.decidedAt } : {}),
+        ...(opts?.decidedOn ? { decidedOn: opts.decidedOn } : {}),
       })
     })())
   }
