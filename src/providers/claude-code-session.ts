@@ -4591,45 +4591,69 @@ export class ClaudeCodeSession {
     if (ok(record.followupSaidV)) session._followupSaidV = record.followupSaidV
   }
 
+  /**
+   * True when this attach reset its watermarks to the new file; false when they were not stale, or
+   * when the row had moved on before the reset's write (then they are seeded again from that row).
+   */
   private static async healStaleWatermark(
     session: ClaudeCodeSession,
     record: SessionRecord,
     streamEvidence: Exclude<StreamEvidence, string>,
-  ): Promise<void> {
-    if (session._consumedOffset >= 0 || session._followupSaidV >= 0) {
-      try {
-        const { isStaleWatermark } = await import('../core/session-reconcile.js')
-        if (isStaleWatermark({ ...record, consumedOffset: Math.max(record.consumedOffset ?? 0, record.followupSaidV ?? 0) }, streamEvidence)) {
-          log.session.warn('attachToExisting: consumedOffset belongs to a dead stream-file incarnation — resetting watermark', {
+  ): Promise<boolean> {
+    if (session._consumedOffset < 0 && session._followupSaidV < 0) return false
+    let reset = false
+    try {
+      const { isStaleWatermark } = await import('../core/session-reconcile.js')
+      const stale = (row: Pick<SessionRecord, 'consumedOffset' | 'followupSaidV' | 'streamEpoch'>) =>
+        isStaleWatermark({ ...row, consumedOffset: Math.max(row.consumedOffset ?? 0, row.followupSaidV ?? 0) }, streamEvidence)
+      if (!stale(record)) return false
+      log.session.warn('attachToExisting: consumedOffset belongs to a dead stream-file incarnation — resetting watermark', {
+        sessionId: record.claudeSessionId,
+        staleConsumedOffset: session._consumedOffset,
+        fileSize: streamEvidence.fileSize,
+        recordEpoch: record.streamEpoch ?? null,
+        fileEpoch: streamEvidence.streamEpoch ?? null,
+      })
+      session._consumedOffset = -1
+      session._followupSaidV = -1
+      reset = true
+      if (streamEvidence.streamEpoch && record.claudeSessionId) {
+        // Judged again on the row in the write's own section: a row already moved to this file
+        // (the snapshot channel's epoch reset, a follow-up said in it since) is not stale any
+        // more, and keeps what was written for the new file. This attach then goes from that row.
+        let movedOn: SessionRecord | undefined
+        const { updateSessionRecordConditionally } = await sessionPort().records.loadTracker()
+        const written = await updateSessionRecordConditionally(record.claudeSessionId, {
+          consumedOffset: 0,
+          followupSaidV: undefined,
+          streamEpoch: streamEvidence.streamEpoch,
+        }, (current) => {
+          if (stale(current)) return true
+          movedOn = current
+          return false
+        }, { judgeStub: true }).catch(() => undefined)
+        if (written === null && movedOn) {
+          ClaudeCodeSession.seedWatermarks(session, movedOn)
+          record.consumedOffset = movedOn.consumedOffset
+          record.followupSaidV = movedOn.followupSaidV
+          record.streamEpoch = movedOn.streamEpoch
+          log.session.info('attachToExisting: the row moved to the new stream file meanwhile; its watermark is kept', {
             sessionId: record.claudeSessionId,
-            staleConsumedOffset: session._consumedOffset,
-            fileSize: streamEvidence.fileSize,
-            recordEpoch: record.streamEpoch ?? null,
-            fileEpoch: streamEvidence.streamEpoch ?? null,
+            consumedOffset: movedOn.consumedOffset ?? null,
+            recordEpoch: movedOn.streamEpoch ?? null,
           })
-          session._consumedOffset = -1
-          session._followupSaidV = -1
-          if (streamEvidence.streamEpoch && record.claudeSessionId) {
-            // Judged again on the row in the write's own section: a row already moved to this file
-            // (the snapshot channel's epoch reset, a follow-up said in it since) is not stale any
-            // more, and keeps what was written for the new file.
-            const { updateSessionRecordConditionally } = await sessionPort().records.loadTracker()
-            await updateSessionRecordConditionally(record.claudeSessionId, {
-              consumedOffset: 0,
-              followupSaidV: undefined,
-              streamEpoch: streamEvidence.streamEpoch,
-            }, (current) => isStaleWatermark({ ...current, consumedOffset: Math.max(current.consumedOffset ?? 0, current.followupSaidV ?? 0) }, streamEvidence),
-            { judgeStub: true }).catch(() => {})
-            record.consumedOffset = 0
-            record.streamEpoch = streamEvidence.streamEpoch
-          }
+          return false
         }
-      } catch (err) {
-        log.session.warn('attachToExisting: stale-watermark check failed', {
-          sessionId: record.claudeSessionId,
-          error: err instanceof Error ? err.message : String(err),
-        })
+        record.consumedOffset = 0
+        record.streamEpoch = streamEvidence.streamEpoch
       }
+      return true
+    } catch (err) {
+      log.session.warn('attachToExisting: stale-watermark check failed', {
+        sessionId: record.claudeSessionId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+      return reset
     }
   }
 
@@ -4864,8 +4888,9 @@ export class ClaudeCodeSession {
 
     // ── Stale-watermark heal (incident inc-1786428350008, healStaleWatermark) ──
     const watermarkBeforeHeal = session._consumedOffset
-    if (typeof streamEvidence !== 'string') await ClaudeCodeSession.healStaleWatermark(session, record, streamEvidence)
-    const healed = watermarkBeforeHeal >= 0 && session._consumedOffset < 0
+    const healed = typeof streamEvidence !== 'string'
+      && await ClaudeCodeSession.healStaleWatermark(session, record, streamEvidence)
+      && watermarkBeforeHeal >= 0
     let told = ownJudged && record.claudeSessionId ? (await import('../core/session-channel/host-judged-lines.js')).toldLineOf(record.claudeSessionId) : undefined
     // A fold with no verdict (no turn anchor in its window) still had a file: its size and epoch place the told line.
     let file: { fileSize: number; streamEpoch?: string } | null = null

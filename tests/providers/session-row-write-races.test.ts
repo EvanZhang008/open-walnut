@@ -342,8 +342,27 @@ describe('a stale stream watermark healed on attach', () => {
   const NEW_EPOCH = '1:200:2000'
   const evidence = { fold: {}, fileSize: 100, streamEpoch: NEW_EPOCH }
   const heal = (record: SessionRecord) => (ClaudeCodeSession as unknown as {
-    healStaleWatermark(s: ClaudeCodeSession, r: SessionRecord, e: typeof evidence): Promise<void>
+    healStaleWatermark(s: ClaudeCodeSession, r: SessionRecord, e: typeof evidence): Promise<boolean | void>
   }).healStaleWatermark(session, record, evidence)
+  const watermarks = () => inner as unknown as { _consumedOffset: number; _followupSaidV: number }
+
+  /** The heal runs while the snapshot channel's reset to the new file and `meanwhile` wait for the lock. */
+  async function healBehind(meanwhile: Array<Record<string, unknown>>): Promise<{ healed: boolean | void; record: SessionRecord }> {
+    const record = (await tracker.getSessionByClaudeId(SID)) as SessionRecord
+    const lock = holdTrackerLock()
+    let healing: Promise<boolean | void> | undefined
+    try {
+      for (const patch of meanwhile) void tracker.updateSessionRecord(SID, patch as never).catch(() => {})
+      const from = calls.length
+      healing = heal(record)
+      await callAfter(from, (c) => c.name.startsWith('updateSessionRecord') && c.args[0] === SID)
+    } finally {
+      await lock.release()
+    }
+    const healed = await healing
+    await allSettled()
+    return { healed, record }
+  }
 
   beforeEach(async () => {
     await createRow()
@@ -352,11 +371,20 @@ describe('a stale stream watermark healed on attach', () => {
   })
 
   it('resets the row to the new file', async () => {
-    await heal((await tracker.getSessionByClaudeId(SID)) as SessionRecord)
+    expect(await heal((await tracker.getSessionByClaudeId(SID)) as SessionRecord)).toBe(true)
+    expect(watermarks()).toMatchObject({ _consumedOffset: -1, _followupSaidV: -1 })
     await allSettled()
     const row = await tracker.getSessionByClaudeId(SID)
     expect(row).toMatchObject({ consumedOffset: 0, streamEpoch: NEW_EPOCH })
     expect(row?.followupSaidV).toBeUndefined()
+  })
+
+  it('an attach whose heal lost to a row moved to the new file goes from that row, not healed', async () => {
+    const { healed, record } = await healBehind([{ consumedOffset: 80, streamEpoch: NEW_EPOCH }, { followupSaidV: 90 }])
+    // Not healed: the attach reads on from the row's watermark, so a result past it is still handled.
+    expect(healed).toBe(false)
+    expect(watermarks()).toMatchObject({ _consumedOffset: 80, _followupSaidV: 90 })
+    expect(record).toMatchObject({ consumedOffset: 80, followupSaidV: 90, streamEpoch: NEW_EPOCH })
   })
 
   it('keeps what was written for the new file while its write waited for the lock', async () => {
