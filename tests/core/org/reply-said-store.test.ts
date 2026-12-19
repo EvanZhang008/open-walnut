@@ -85,7 +85,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
     it('writeOwnThreads: the line\'s state and summary', async () => {
       const q = await asked()
-      await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { state: 'working', reply: LONG_HOLDING } }], opens: [] }), by(), undefined, undefined, undefined, undefined, working(q.thread.id))
+      await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { state: 'working', reply: LONG_HOLDING } }], opens: [] }), by(), undefined, undefined, undefined, working(q.thread.id))
       expect(await kinds(q.thread.id)).toEqual([['A1', kind, marked]])
     })
 
@@ -112,7 +112,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Fifteen centimetres, pointed end up.', at: ago(29), part: true }]]), { said, saidOut })
     expect(saidOut.map((r) => [r.thread, r.what, r.code])).toEqual([[q.thread.id, 'continues', 'unknown']])
     expect(saidOut[0]!.text).toContain(`#9 is no request of ${q.thread.id}; its requests: #1`)
-    await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { state: 'answered', reply: 'Fifteen centimetres, pointed end up.' } }], opens: [] }), by(), undefined, undefined, undefined, { refused: [], said: saidOut }, said)
+    await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { state: 'answered', reply: 'Fifteen centimetres, pointed end up.' } }], opens: [] }), by(), undefined, undefined, { refused: [], said: saidOut }, said)
     expect(await kinds(q.thread.id)).toEqual([['A1', 'answer', true]])
     await store.patchThread(NODE, q.thread.id, { reply: 'Fifteen centimetres, pointed end up, in every bed.' }, by(), undefined, { said, saidOut })
     expect(saidOut.map((r) => r.code)).toEqual(['unknown', 'unknown', 'unknown'])

@@ -43,7 +43,7 @@ afterAll(async () => {
 /** The opens given to the store as a status answer gives them, and what it said it did not make. */
 async function opens(list: store.OwnThreadOpen[]) {
   const out: store.OwnWritesOut = { refused: [] }
-  await store.writeOwnThreads(NODE, () => ({ writes: [], opens: list }), BY, undefined, undefined, undefined, out)
+  await store.writeOwnThreads(NODE, () => ({ writes: [], opens: list }), BY, undefined, undefined, out)
   return { threads: (await store.readThreads(NODE)).threads, refused: out.refused }
 }
 
