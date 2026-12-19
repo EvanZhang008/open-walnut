@@ -1825,18 +1825,24 @@ if (outputFormat === 'stream-json') {
     //          text is <chars> characters long (default 1500), then idle, then STAYS ALIVE like
     //          snapshot-clean-turn. Walnut's stamped turn-end write keeps the first 1000
     //          characters of the text, its status commit the whole text
-    //          (tests/e2e/send-turn-session-writes.test.ts).
+    //          (tests/e2e/send-turn-session-writes.test.ts). ` until:<file>` (after the mode)
+    //          fails it only once that file exists (60 s at most), as snapshot-long-turn's does.
     if (effectiveMessage.startsWith('snapshot-error-turn')) {
-      const chars = Number(effectiveMessage.split('\n')[0].split(':')[1]) || 1500;
+      const modeLine = effectiveMessage.split('\n')[0];
+      const until = (modeLine.match(/\suntil:(\S+)/) || [])[1];
+      const chars = Number(modeLine.replace(/\suntil:\S+/, '').split(':')[1]) || 1500;
       const head = 'Mock turn failed: ';
       const text = head + 'x'.repeat(Math.max(0, chars - head.length));
       const sid = outputSessionId;
       const emit = (line) => process.stdout.write(JSON.stringify(line) + '\n');
-      setTimeout(() => {
+      const fail = () => {
         emit({ type: 'result', subtype: 'success', is_error: true, duration_ms: 40, num_turns: 1, result: text, session_id: sid, total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 20, output_tokens: 0 } });
         emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
         armSnapshotNextTurn();
-      }, Number(process.env.MOCK_SNAPSHOT_TURN_DELAY_MS ?? 300));
+      };
+      const capAt = Date.now() + 60_000;
+      const poll = () => (fs.existsSync(until) || Date.now() >= capAt ? fail() : setTimeout(poll, 100));
+      setTimeout(until ? poll : fail, Number(process.env.MOCK_SNAPSHOT_TURN_DELAY_MS ?? 300));
       // Do NOT exit: stream-json FIFO mode stays alive between turns.
       return;
     }

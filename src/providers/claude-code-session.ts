@@ -186,7 +186,7 @@ import { isWalnutOwnToolUse } from './acp-permission-posture.js'
 import { CRON_JOB_LIFETIME_MS, cronEndOf, cronJobFactsOf, cronJobUntil, cronOneShotFireMs, isWakeupArmed, lineTimeMs, snapshotCronUntil, type CronJobFacts, type SessionSnapshot } from './daemon-fold.js'
 import { resumesEndedCall } from './bg-task-resume.js'
 import { outlivingOf, type OutlivingSource } from '../core/sessions/outliving-work.js'
-import { noteSuppressedErrorReason } from '../core/session-snapshot-gate.js'
+import { getSnapshotStatusMode, isSnapshotCovered, noteSuppressedErrorReason } from '../core/session-snapshot-gate.js'
 import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, classifyDeliveryFailure, EngineSignInRequiredError, isDaemonCommandOutcomeUnknown, isHostLinkFailure, isPermanentDeliveryFailure, isSlowHostFailure, SendHeldError, SendOutcomeUnknownError, SessionHeldElsewhereError } from './delivery-failure.js'
 import { linkFailureKind } from './link-failure.js'
 import { trialDialsClosed } from './daemon-dial-gate.js'
@@ -11381,6 +11381,7 @@ export class ClaudeCodeSession {
     const commit = keepStoreWork(this._statusCommit.then(async () => {
       const {
         emitSessionStatusChanged,
+        heldSessionRecord,
         isNoOpUpdate,
         updateSessionRecord,
         updateSessionRecordConditionally,
@@ -11415,22 +11416,41 @@ export class ClaudeCodeSession {
         // As updateSessionRecord says it (the conditional write answers a missing row with null).
         if (!written) throw new Error(`Session not found: ${sessionId}`)
         record = written
-      } else if (isNoOpUpdate(ran, patch)) {
-        // The write would change nothing on that row: the event goes out on it.
-        record = ran
       } else {
-        // The write is needed, but now lands after any writer that came in while the runner's
-        // write waited for the lock, where before it went first. A field such a writer changed
-        // since `ran` (the next turn's running, a confirmed stop, a mode change) keeps its newer
-        // value; the rest is written. A row gone meanwhile (a renamed session) writes nothing.
-        // The event then goes out on `ran`, as it went out on that row before.
-        const later = await updateSessionRecordConditionally(sessionId, patch, (current) => {
-          for (const key of Object.keys(patch) as Array<keyof SessionRecord>) {
-            if (!isNoOpUpdate(current, { [key]: ran[key] } as Partial<SessionRecord>)) delete patch[key]
-          }
-          return Object.keys(patch).length > 0
-        }, { judgeStub: true })
-        record = later ?? ran
+        if (isNoOpUpdate(ran, patch)) {
+          // The write would change nothing on that row.
+          record = ran
+        } else {
+          // The write is needed, but now lands after any writer that came in while the runner's
+          // write waited for the lock, where before it went first. A field such a writer changed
+          // since `ran` (the next turn's running, a confirmed stop, a mode change) keeps its newer
+          // value; the rest is written. A row gone meanwhile (a renamed session) writes nothing.
+          // The predicate changes `patch` in place and so relies on running once per write (it
+          // does today: session-db runs a section once). Before sections can run again on a
+          // conflict, this field dropping must move into the updates function: the function form
+          // updateSessionRecordConditionally takes (`updates` as a function of the row, called in
+          // the same section once the predicate passed), building a new patch from the row.
+          const later = await updateSessionRecordConditionally(sessionId, patch, (current) => {
+            for (const key of Object.keys(patch) as Array<keyof SessionRecord>) {
+              if (!isNoOpUpdate(current, { [key]: ran[key] } as Partial<SessionRecord>)) delete patch[key]
+            }
+            // Where the snapshot gate strips this un-stamped status write's status and text (enforce
+            // mode, a covered session: session-tracker.ts applyUpdateToSession), a write left
+            // without its status is no longer that shape: its text is dropped as the gate would.
+            if (!('process_status' in patch) && getSnapshotStatusMode() === 'enforce' && isSnapshotCovered(sessionId)) delete patch.errorMessage
+            return Object.keys(patch).length > 0
+          }, { judgeStub: true })
+          record = later ?? ran
+        }
+        // The event goes out on the row this write left, or on `ran` when nothing was left to
+        // write. A writer that came in meanwhile may have sent its own event already (a confirmed
+        // stop): whichever event goes last must not carry a state older than the row's, so a newer
+        // state the snapshot holds (patched under the lock, no row read) is the one sent. A row
+        // gone meanwhile (deleted, or renamed to another id) has none: the event still goes out on
+        // `ran` under its old id, as it went out just before the row went when the commit wrote
+        // first, so a listener of that id (an open panel, the task's phase) still hears the turn end.
+        const held = heldSessionRecord(sessionId)
+        if (held && (held.statusRevision ?? 0) > (record.statusRevision ?? 0)) record = held
       }
       // When the C2 gate strips our status, `record` still carries the
       // snapshot's previous verdict. Publishing it as 'session-runner' turned a

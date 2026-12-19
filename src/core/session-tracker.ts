@@ -701,6 +701,23 @@ function currentStoreSnapshot(): readonly SessionRecord[] | null {
 }
 
 /**
+ * A copy of one session's record as the whole-store snapshot holds it, when the snapshot describes
+ * the database now (every locked write patches its rows in before the lock is released), without
+ * reading the row. Null when there is no current snapshot or it has no such row (a deleted or
+ * renamed session). For a writer that must not publish a state older than the row's
+ * (claude-code-session.ts, the turn-end status commit).
+ */
+export function heldSessionRecord(claudeSessionId: string): SessionRecord | null {
+  if (currentStoreSnapshot() === null) return null;
+  const cache = sessionStoreCache!;
+  let index = cacheIndexOf(cache).get(claudeSessionId);
+  // A reader that reordered the array it was handed: the places are read again.
+  if (index !== undefined && cache[index]?.claudeSessionId !== claudeSessionId) index = cacheIndexOf(cache, true).get(claudeSessionId);
+  const record = index === undefined ? undefined : cache[index];
+  return record?.claudeSessionId === claudeSessionId ? { ...record } : null;
+}
+
+/**
  * The store version a single-row read may take a held whole record at (session-whole-records.ts):
  * the snapshot's, while it is current and no section of this process is between its writes and
  * their patch. Else null: read the row.
