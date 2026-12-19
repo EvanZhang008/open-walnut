@@ -46,7 +46,7 @@ import type { DoneKind } from './done-has-result.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'titled' | 'latest' | 'newer' | 'turnunread' | 'said';
+export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'titled' | 'latest' | 'newer' | 'turnunread' | 'said' | 'notapplied' | 'unchecked';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -128,6 +128,10 @@ export const refusal = {
     : `${thread}: a newer turn already wrote this thread, so this ${opts.what ? `${opts.what} ` : ''}line was not applied (its words are filed). Nothing to redo.` }),
   /** A turn end heard late whose messages could not all be read for sure (turn-lines-durable.ts): their lines, if any, may be unwritten. Told once, after the turn. */
   turnUnread: (endedAt: string): LineRefusal => ({ kind: 'turnunread', key: `turnunread:${endedAt}`, reason: `Walnut could not read all of your turn that ended at ${endedAt}: write any card line of it again in your next reply.` }),
+  /** The turn end's write of the lines failed part way, or before it began (reply-card.ts applyReplyCards, card-lines-lost.ts): some or all were not written. Told once per turn end. */
+  notApplied: (endedAt: string): LineRefusal => ({ kind: 'notapplied', key: `notapplied:${endedAt}`, reason: `Walnut failed while writing the card lines of your turn that ended at ${endedAt}, so some or all of them were not written: read each thread they named (thread_get) and write again, in your next reply, every line whose state or words are not there.` }),
+  /** A turn end heard late (its host was away from Walnut when it ended) whose lines had no Stop check: written at its end, but nothing checked them before (reply-card.ts applyReplyCards). One riding line per session (its key holds no time), rewritten by the newest such end, so a host back with many ends rides one line. */
+  unchecked: (endedAt: string): LineRefusal => ({ kind: 'unchecked', key: 'unchecked', reason: `Your turn that ended at ${endedAt} ended while your host was away from Walnut, so no check read its card lines before it ended: they were written when Walnut heard the turn, and any refused is named here. If a message of his that turn has no line of yours, give it one in your next reply.` }),
   /** The Done check read the line's card as holding nothing for him, after the Stop check's time (done-read.ts); the Stop check's key. */
   nothing: (thread: string, kind: DoneKind, summary: string, why = '', undone = false): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; ${undone ? 'its words and state were taken off the card again' : 'it was written as given'}`, done: kind, ...(undone ? { undone: true as const } : {}) }),
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
@@ -267,6 +271,8 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'latest':
     case 'newer':
     case 'said':
+    case 'notapplied':
+    case 'unchecked':
     case 'turnunread': return r.reason;
   }
 }
@@ -415,4 +421,19 @@ async function tellLateNow(taskId: string, sessionId: string, items: readonly La
 export function resetToldRefusals(): void {
   said.clear();
   lateSent.clear();
+}
+
+/**
+ * A turn end's queued write (reply-card.ts turnEndedWith), told when it throws outside applyReplyCards,
+ * which tells its own: the queue keeps going whatever a write does (status-thread-carded.ts heldAtMost),
+ * so a throw there was a turn's lines dropped with a log row alone (2026-12-19, Walnut VP on the user's
+ * 12-08 question, "will it show error to ai if failed?"). `cards`: the task asks card lines. Never throws.
+ */
+export async function linesLostTold(at: { taskId: string; sessionId: string; endedAt: string; cards: boolean }, write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch (err) {
+    log.task.warn('reply card lines: the turn end write threw', { taskId: at.taskId, sessionId: at.sessionId, error: err instanceof Error ? err.message : String(err) });
+    if (at.cards) await tellRefusals({ taskId: at.taskId, sessionId: at.sessionId, refusals: [refusal.notApplied(at.endedAt)], turnEnd: at.endedAt }).catch(() => []);
+  }
 }

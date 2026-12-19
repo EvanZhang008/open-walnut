@@ -63,6 +63,8 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   cut: () => [refusal.cut(T, 20_000, 16_000, T, 'part'), refusal.cut(T, 400, 240, T, 'summary')],
   newer: () => [refusal.newer(T)],
   turnUnread: () => [refusal.turnUnread('2026-12-08T01:35:09.000Z')],
+  notApplied: () => [refusal.notApplied('2026-12-08T01:35:09.000Z')],
+  unchecked: () => [refusal.unchecked('2026-12-08T01:35:09.000Z')],
   said: () => [refusal.said({ thread: T, what: 'continues', code: 'unknown', attr: 'continues="#9"', why: `#9 is no request of ${T}; its requests: #1, #3`, text: `${T}: its line's continues="#9" was not applied (#9 is no request of ${T}; its requests: #1, #3), so its reply was filed where Walnut places it by itself.` })],
 }
 
