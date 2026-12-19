@@ -83,6 +83,9 @@ export function PhoneTaskDetailHead({ task }: { task: Task }) {
       <label className="phone-detail-title-label" htmlFor={`phone-detail-title-${task.id}`}>Title</label>
       <MicField boxRef={titleBox} text={draft} setText={(t) => setDraft(t.replace(/\n/g, ' '))} handleRef={titleMic} target={task.id}>
       <textarea data-no-draft="autosave"
+        // The task's own title, not words typed and not saved: a restart has nothing to lose here
+        // (utils/unsaved-work.ts SAVED_BOX). A title typed and not saved yet drops the mark.
+        data-walnut-saved={draft === task.title && save !== 'saving' ? '' : undefined}
         ref={titleBox}
         id={`phone-detail-title-${task.id}`}
         className="phone-detail-title"

@@ -188,6 +188,32 @@ test('at phone width, a task link in the Scratchpad sheet opens the task and clo
   } finally { release?.() }
 })
 
+// 2026-12-19: the phone task detail's title box holds the task's title from the moment it opens,
+// and the restart check counted it as "Unsent text" (the test above, red in 5 of 9 main CI runs,
+// whenever its click on the note opened a finished task before the restart). A box showing what it
+// saved holds nothing a restart loses (unsaved-work.ts SAVED_BOX).
+test('at phone width, an open task detail never holds a restart: its title box shows the saved title', async ({ page }) => {
+  const { tasks } = await (await page.request.get('/api/tasks')).json() as { tasks: Array<{ id: string; title: string; status?: string; session_ids?: string[] }> }
+  // A finished task with no session opens in the task detail (one with a session opens its chat).
+  const done = tasks.find((t) => t.id === 'pw-task-done-marmalade')
+  expect(done && done.status === 'done' && !done.session_ids?.length, 'the fixture keeps a finished task with no session').toBe(true)
+  await page.route(STATUS, r => r.fulfill({ json: { available: true, token: '12:old:new', version: '1.0' } }))
+  const bodies = await restartRoute(page)
+  await page.route('**/api/notes/global', r => r.request().method() === 'GET'
+    ? r.fulfill({ json: { content: `Linked: [Open the task](/tasks/${done!.id})`, contentHash: 'initial' } })
+    : r.fulfill({ json: { ok: true, contentHash: 'saved' } }))
+  await loadApp(page)
+  await page.getByRole('button', { name: 'Scratchpad', exact: true }).click()
+  await page.locator('.global-notes-section .tiptap .task-link').click()
+  await expect(page.locator('.task-detail-modal')).toBeVisible()
+  await page.setViewportSize({ width: 700, height: 900 })
+  await expect(page.locator('.task-detail-modal .phone-detail-title')).toHaveValue(done!.title)
+  await button(page).click()
+  await expect.poll(() => bodies.length).toBe(1)
+  expect(bodies[0]).toEqual({ token: '12:old:new', force: false })
+  await expect(unsaved(page)).toHaveCount(0)
+})
+
 test('another app window that this app cannot check is named, and Restart Anyway closes it', async ({ page }) => {
   await page.route(STATUS, r => r.fulfill({ json: { available: true, token: '12:old:new', windows: 2 } }))
   const bodies = await restartRoute(page)

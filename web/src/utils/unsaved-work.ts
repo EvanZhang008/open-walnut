@@ -15,6 +15,11 @@
  *    file with unsaved edits, a note still saving or failing to save, and the
  *    text of the field being edited right now ARE lost, and each one is reported
  *    with the place it sits in, so the notice can take the user there.
+ *  - A box that saves itself and shows exactly what it saved says so with
+ *    `data-walnut-saved` (SAVED_BOX), and its words are not counted: they are
+ *    where they belong. 2026-12-19: the phone task detail's title box holds the
+ *    task's title from the moment it opens, so every restart with a task open on
+ *    a phone listed "Unsent text" nobody typed (installed-app-update.spec.ts).
  *  - A voice take still recording or still being heard is lost too: its audio is
  *    only in this page (dictation-live.ts).
  *  - Work only a module's memory holds, which no element marks (a quick bar message
@@ -93,6 +98,11 @@ const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'email', 'tel', 'pass
  */
 const DOCUMENT_EDITOR_SELECTOR = '.cm-editor, .ProseMirror, .tiptap';
 const EDITABLE_ATTR_VALUES = new Set(['', 'true', 'plaintext-only']);
+/**
+ * A box that saves its own words (data-no-draft="autosave") marks itself while what it shows is
+ * what it saved; a box with words not saved yet drops the mark and counts as any other.
+ */
+export const SAVED_BOX = '[data-walnut-saved]';
 /** A message composer's root (ChatInput.tsx). */
 const COMPOSER = '.chat-input-container';
 
@@ -157,7 +167,7 @@ export function listUnsavedWork(doc: Document = document, active: Element | null
   }
   for (const el of Array.from(doc.querySelectorAll('textarea'))) {
     // A text box in a rendered reply holds the model's words, not the user's draft.
-    if (el.closest(MODEL_MARKUP_HOSTS)) continue;
+    if (el.closest(MODEL_MARKUP_HOSTS) || el.matches(SAVED_BOX)) continue;
     const value = (el as HTMLTextAreaElement).value ?? '';
     if (value.trim() && !saved.has(el)) items.push(item('message', 'Unsent text', el));
   }
@@ -192,8 +202,9 @@ export function listUnsavedWork(doc: Document = document, active: Element | null
     items.push(item('note', 'A note that could not be saved', el, el.matches('.global-notes-error') ? 'Scratchpad' : undefined));
   }
   const tag = active?.tagName?.toUpperCase();
-  // A box kept in the draft store (useDraft) comes back with its words.
-  if (active && saved.has(active)) return items;
+  // A box kept in the draft store (useDraft) comes back with its words; a field marked as showing
+  // what it saved (SAVED_BOX) holds nothing to lose.
+  if (active && (saved.has(active) || active.matches?.(SAVED_BOX))) return items;
   if (tag === 'INPUT') {
     const type = (active!.getAttribute('type') ?? '').toLowerCase();
     // Focus-gated on purpose: most single-line inputs are search and filter boxes.
