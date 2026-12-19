@@ -14,6 +14,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { pinWindowBound, WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture';
 import { taskRowFromSearch } from './home-search-open';
+import { endWrites, recordEndWrites } from './scroll-end-writes';
 
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 test.describe.configure({ timeout: 180_000 });
@@ -56,6 +57,8 @@ function topOver(history: Locator, frames: number): Promise<{ max: number; min: 
 /** One open with a wheel up before its rows: off the end once they land, and the top holds. */
 async function wheelBeforeRows(page: Page, baseURL: string, bound: boolean): Promise<Locator> {
   await pinWindowBound(page, bound);
+  // It fails on main CI's runners and not on a dev host: its message names what put the box at its end.
+  await recordEndWrites(page);
   const { history, release } = await openHeld(page, baseURL);
   // Nothing to scroll yet: the history is held back.
   const before = await history.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, rows: el.querySelectorAll('[data-msg-index]').length }));
@@ -75,7 +78,7 @@ async function wheelBeforeRows(page: Page, baseURL: string, bound: boolean): Pro
   // second read, the window's growth steps): never at the end over two seconds of frames.
   const settle = await topOver(history, 120);
   const end = await history.evaluate((el) => el.scrollHeight - el.clientHeight);
-  expect(settle.max, `the box is never taken to its end (${end})`).toBeLessThan(end - 200);
+  expect(settle.max, `the box is never taken to its end (${end}); ${settle.max >= end - 200 ? await endWrites(page) : ''}`).toBeLessThan(end - 200);
 
   // A write to the top holds: nothing follows the end for a reader who left it.
   await history.evaluate((el) => { el.scrollTop = 0; });
