@@ -21,7 +21,12 @@ const RELEASE_BASE = 'https://github.com/EvanZhang008/open-walnut/releases/downl
  * Pinned SHA-256 of each `.gz` asset of NET_BIN_TAG (its SHA256SUMS); a target not here is
  * checked by SHA256SUMS. Empty from a version bump until that release is built and pinned.
  */
-export const NET_BIN_SHA256: Readonly<Record<string, string>> = {}
+export const NET_BIN_SHA256: Readonly<Record<string, string>> = {
+  'darwin-arm64': '8b7a1f86fd5a21a520e36ba0a82866327680e9efde3a3f0c01fc6e274d15ab6a',
+  'darwin-x64': '0dabcda0a5678f5041089cff71d2b75376e0634345bac5572342ff4195827035',
+  'linux-arm64': '55908f5a5bdda0c3af7eec78a47eefced96212e739966e826f8bf9d93f837da2',
+  'linux-x64': 'c3cb2b347d460fe7b3d7696658691523375e48fb58c5e10b3e475a3e5412df37',
+}
 const MAX_BYTES = 64 * 1024 * 1024
 /** One download's limit; a join waits longer than this for the network key (commands/net.ts). */
 export const FETCH_TIMEOUT_MS = 180_000
