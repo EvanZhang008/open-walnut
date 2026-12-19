@@ -46,7 +46,7 @@ vi.mock('../../../src/providers/session-manager.js', () => ({
   getRegisteredSessionManager: () => undefined,
 }))
 
-import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
+import { acceptAcpPrompt, createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { closeDb } from '../../../src/core/session-db.js'
 import { terminateSession } from '../../../src/core/sessions/session-lifecycle.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -127,27 +127,66 @@ describe('terminateSession on a detached ACP session', () => {
     expect(calls).toEqual([])
   })
 
-  it('a run that started while the stop asked the daemon is not written stopped', async () => {
-    // A send right after Stop: its new run writes the row running while acpStop is out.
-    await createSessionRecord('acp-runs-again', 'task-acp-runs-again', 'proj', undefined, {
-      engine: 'codex', acpRuntimeId: 'rt-acp-runs-again', pid: PID, initialProcessStatus: 'idle',
-    })
+  /** The daemon answers acpStop after `meanwhile` wrote the row, as a write landing while the stop is out. */
+  function daemonWhile(meanwhile: () => Promise<unknown>) {
     calls = []
     state.conn = {
       connected: true,
       hasCapability: () => true,
       async send(command, args) {
         calls.push({ command, args })
-        await updateSessionRecord('acp-runs-again', { process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner' } as never)
+        await meanwhile()
         return { ok: true, stopped: true }
       },
     }
+  }
+
+  async function seedWith(sid: string, initialProcessStatus: 'idle' | 'running'): Promise<void> {
+    await createSessionRecord(sid, `task-${sid}`, 'proj', undefined, {
+      engine: 'codex', acpRuntimeId: `rt-${sid}`, pid: PID, initialProcessStatus,
+    })
+    await acceptAcpPrompt(sid, 'cmd-before-stop', { preserveTerminalState: true })
+  }
+
+  it('a turn accepted while the stop asked the daemon is not written stopped', async () => {
+    // A send right after Stop: the new turn's acceptance (the write every ACP turn makes) lands while acpStop is out.
+    await seedWith('acp-runs-again', 'idle')
+    daemonWhile(() => acceptAcpPrompt('acp-runs-again', 'cmd-after-stop'))
 
     const result = await terminateSession('acp-runs-again')
 
     expect(result.status).toBe('terminated')
     expect(calls).toEqual([{ command: 'acpStop', args: { sid: 'rt-acp-runs-again' } }])
-    expect(await getSessionByClaudeId('acp-runs-again')).toMatchObject({ process_status: 'running', status_reason: 'message_sent' })
+    expect(await getSessionByClaudeId('acp-runs-again')).toMatchObject({
+      process_status: 'running', status_reason: 'message_sent', lastAcceptedAcpCommandId: 'cmd-after-stop',
+    })
+  })
+
+  it('the daemon\'s reconnect recovery writing the row idle meanwhile is no new turn: the stop lands', async () => {
+    // daemon-connection.ts recovery after a reconnect: the worker is gone, so it writes idle, no new command.
+    await seedWith('acp-recovered', 'running')
+    daemonWhile(() => updateSessionRecord('acp-recovered', {
+      process_status: 'idle', errorMessage: undefined, activity: undefined, pendingPermission: undefined,
+      status_reason: 'daemon_reported_exit', status_changed_by: 'daemon',
+    } as never))
+
+    await terminateSession('acp-recovered')
+
+    const rec = await getSessionByClaudeId('acp-recovered')
+    expect(rec).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', lastAcceptedAcpCommandId: 'cmd-before-stop' })
+    expect(rec?.pid).toBeUndefined()
+  })
+
+  it('the stopped turn\'s own closing write meanwhile is no new turn: the stop lands', async () => {
+    // The cancelled turn ends while acpStop is out: idle, activity cleared.
+    await seedWith('acp-turn-ends', 'running')
+    daemonWhile(() => updateSessionRecord('acp-turn-ends', { process_status: 'idle', activity: undefined } as never))
+
+    await terminateSession('acp-turn-ends')
+
+    const rec = await getSessionByClaudeId('acp-turn-ends')
+    expect(rec).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+    expect(rec?.pid).toBeUndefined()
   })
 
   it('a disconnected or refusing daemon still signals nothing', async () => {

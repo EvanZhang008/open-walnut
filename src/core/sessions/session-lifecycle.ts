@@ -880,10 +880,13 @@ export async function terminateSession(
   // immediately instead of waiting out the 60s safety timeout.
   sessionRunner.settleInFlightTurn(sessionId);
 
-  // Judged in the write's own section: a run that started while this stop asked its owner (a send
-  // right after Stop) is not written stopped; what this stop asked to end has ended.
-  const runsAgain = (current: SessionRecord): boolean => (current.process_status === 'running' || current.process_status === 'idle')
-    && (current.statusRevision ?? 0) !== (record.statusRevision ?? 0);
+  // Judged in the write's own section: a turn accepted while this stop asked its owner (a send
+  // right after Stop) is not written stopped; what this stop asked to end has ended. Every ACP turn
+  // is accepted through acceptAcpPrompt, which moves lastAcceptedAcpCommandId; a new worker moves
+  // acpRuntimeId. Any other write meanwhile (the stopped turn's own end, the daemon's reconnect
+  // recovery) is no new turn, so the stop still lands.
+  const runsAgain = (current: SessionRecord): boolean => current.acpRuntimeId !== record.acpRuntimeId
+    || current.lastAcceptedAcpCommandId !== record.lastAcceptedAcpCommandId;
   const updated = await updateSessionRecordConditionally(sessionId, {
     process_status: 'stopped',
     errorMessage: undefined,
@@ -893,7 +896,7 @@ export async function terminateSession(
     status_changed_by: 'user',
   } as Record<string, unknown>, (current) => !runsAgain(current), { judgeStub: true });
   if (updated) emitSessionStatusChanged(updated, {}, ['*'], { source: 'terminate' });
-  else log.session.info('session terminate: a new run started meanwhile; it is left running', { sessionId });
+  else log.session.info('session terminate: a new turn was accepted meanwhile; it is left running', { sessionId });
 
   return { status: 'terminated', sessionId, tookMs: Date.now() - startedAt };
 }
