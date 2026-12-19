@@ -20,9 +20,8 @@ extension WalnutAPI: InboxItemTransport {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
         }
-        let config = URLSessionConfiguration.ephemeral; config.waitsForConnectivity = false
-        let session = suppliedSession ?? URLSession(configuration: DemoMode.configured(config.keepingNoHTTPCache()))
-        defer { if suppliedSession == nil { session.invalidateAndCancel() } }
+        // The client's shared session: a call goes over the connection the app already holds.
+        let session = suppliedSession ?? Self.sharedSession
         let (data, response) = try await session.data(for: request)
         return try Self.decode(T.self, data: data, response: response)
     }

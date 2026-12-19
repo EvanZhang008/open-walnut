@@ -8,13 +8,37 @@ struct WalnutAPI {
 
     private let session: URLSession
 
-    init(protocolClasses: [AnyClass] = []) {
+    /// The one session every client of the server shares, so a page that opens reads over the
+    /// connection the app already holds instead of dialing a new one. A URLSession keeps its own
+    /// connections: each `WalnutAPI()` used to build one, so every new page or call paid a whole
+    /// TCP and TLS setup first (2026-12-19, build 303 on the owner's phone: a session's first
+    /// transcript read waited 0.55 s for it while an older client's reads answered in 40 ms).
+    /// Guard: tests/ios/url-session-reuse-guard.test.ts and WalnutAPISessionReuseTests.
+    static let sharedSession = URLSession(configuration: DemoMode.configured(makeConfiguration().keepingNoHTTPCache()))
+
+    /// Over HTTP/1.1 (a direct address of the Mac) each request holds a connection of its own, and
+    /// sends, uploads, launches and voice wait up to 180 s: room for several of them beside the
+    /// reads a page opens with (each client used to have its own few).
+    static let maxConnectionsPerHost = 24
+
+    private static func makeConfiguration(protocolClasses: [AnyClass] = []) -> URLSessionConfiguration {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
         config.waitsForConnectivity = false
+        config.httpMaximumConnectionsPerHost = maxConnectionsPerHost
         if !protocolClasses.isEmpty { config.protocolClasses = protocolClasses + (config.protocolClasses ?? []) }
-        session = URLSession(configuration: DemoMode.configured(config.keepingNoHTTPCache()))
+        return config
     }
+
+    init(protocolClasses: [AnyClass] = []) {
+        // A test's own protocol classes need a session of their own; every other client shares.
+        session = protocolClasses.isEmpty
+            ? Self.sharedSession
+            : URLSession(configuration: DemoMode.configured(Self.makeConfiguration(protocolClasses: protocolClasses).keepingNoHTTPCache()))
+    }
+
+    /// The session this client sends on (tests: every default client shares one).
+    var urlSession: URLSession { session }
 
     // MARK: - Endpoints
 
@@ -777,7 +801,8 @@ struct WalnutAPI {
     private func performOnce(_ request: URLRequest) async throws -> (Data, URLResponse) {
         let started = Date()
         do {
-            let result = try await session.data(for: request)
+            // The probe logs a request that had to set up a connection of its own.
+            let result = try await session.data(for: request, delegate: ConnectionMetricsProbe.shared)
             // Single funnel for HTTP outcomes — every endpoint in this client
             // goes through here, so no per-call-site instrumentation is needed.
             // AppLog's own uploader uses AppHTTP.session directly, so this
