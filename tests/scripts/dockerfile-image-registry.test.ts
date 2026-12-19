@@ -23,26 +23,34 @@ const ECR = /^(public\.ecr\.aws\/|\d{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com(\
 /** Images this repo builds and tags itself (the fleet's base is tagged from an ECR image). */
 const LOCAL = /^walnut-[a-z0-9-]+(:[\w.-]+)?$/
 
-/** The image references of one Dockerfile that are not from ECR, as "line: ref". */
+/** The image references of one Dockerfile that are not from ECR, as "line -> ref". */
 function outsideImages(text: string): string[] {
-  const lines = text.replace(/\\\r?\n/g, ' ').split(/\r?\n/)
+  const bad: string[] = []
+  // A `# syntax=` directive pulls the Dockerfile frontend image itself.
+  for (const m of text.matchAll(/^#\s*syntax\s*=\s*(\S+)/gim)) if (!ECR.test(m[1]!)) bad.push(`${m[0]} -> ${m[1]}`)
+  // Comment lines go first: Docker never continues a comment onto the next line.
+  const code = text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n')
   const args = new Map<string, string>()
   const stages = new Set<string>()
-  const bad: string[] = []
-  const resolve = (ref: string) => ref.replace(/\$\{?(\w+)\}?/g, (_, n: string) => args.get(n) ?? '')
+  const resolve = (ref: string) => ref.replace(/\$\{(\w+)(?::?-([^}]*))?\}|\$(\w+)/g, (_, a?: string, def?: string, b?: string) => args.get((a ?? b)!) ?? def ?? '')
   const check = (ref: string, raw: string) => {
     const r = resolve(ref)
-    if (r === 'scratch' || stages.has(r) || /^\d+$/.test(r) || LOCAL.test(r) || ECR.test(r)) return
+    if (r === 'scratch' || stages.has(r.toLowerCase()) || /^\d+$/.test(r) || LOCAL.test(r) || ECR.test(r)) return
     bad.push(`${raw.trim()} -> ${r}`)
   }
-  for (const raw of lines) {
-    const line = raw.trim()
-    if (!line || line.startsWith('#')) continue
-    const arg = /^ARG\s+(\w+)(?:=(\S*))?/i.exec(line)
-    if (arg) { if (arg[2] !== undefined) args.set(arg[1]!, arg[2].replace(/^["']|["']$/g, '')); continue }
+  for (const raw of code.replace(/\\\r?\n/g, ' ').split(/\r?\n/)) {
+    const line = raw.trim().replace(/^ONBUILD\s+/i, '')
+    if (!line) continue
+    const arg = /^ARG\s+(.*)$/i.exec(line)
+    if (arg) {
+      for (const m of arg[1]!.matchAll(/(\w+)=("[^"]*"|'[^']*'|\S*)/g)) args.set(m[1]!, resolve(m[2]!.replace(/^["']|["']$/g, '')))
+      continue
+    }
     const from = /^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(line)
-    if (from) { check(from[1]!, raw); if (from[2]) stages.add(from[2]); continue }
-    for (const m of line.matchAll(/--from=(\S+)/gi)) if (/^(COPY|ADD|RUN)\b/i.test(line)) check(m[1]!, raw)
+    if (from) { check(from[1]!, raw); if (from[2]) stages.add(from[2].toLowerCase()); continue }
+    if (!/^(COPY|ADD|RUN)\b/i.test(line)) continue
+    // COPY --from=<image> and RUN --mount=...,from=<image>
+    for (const m of line.matchAll(/(?:--|,|=)from=([^\s,]+)/gi)) check(m[1]!, raw)
   }
   return bad
 }
@@ -58,11 +66,18 @@ describe('container images come from ECR', () => {
     expect(outsideImages('FROM public.ecr.aws/docker/library/debian:12\nCOPY --from=oven/bun:1.4.4 /a /b')).toHaveLength(1)
     expect(outsideImages('ARG R=docker.io/library\nFROM ${R}/ubuntu:24.04@sha256:00')).toHaveLength(1)
     expect(outsideImages('FROM --platform=$BUILDPLATFORM \\\n  quay.io/x/y:1 AS b')).toHaveLength(1)
+    expect(outsideImages('FROM public.ecr.aws/x/y:1\nRUN --mount=type=bind,from=oven/bun:1.4.4,source=/b,target=/b true')).toHaveLength(1)
+    expect(outsideImages('# syntax=docker/dockerfile:1\nFROM public.ecr.aws/x/y:1')).toHaveLength(1)
+    expect(outsideImages('# docker run x \\\nFROM node:22')).toHaveLength(1)
+    expect(outsideImages('ARG R=${X:-docker.io/library}\nFROM ${R}/debian:12')).toHaveLength(1)
     expect(outsideImages([
       'ARG R=public.ecr.aws/docker/library',
       'FROM ${R}/ubuntu:24.04@sha256:00 AS build',
       'FROM 123456789012.dkr.ecr.us-west-2.amazonaws.com/x:1',
-      'COPY --from=build /a /b',
+      'COPY --from=Build /a /b',
+      'ARG A=1 B=public.ecr.aws/docker/library',
+      'FROM ${B}/debian:12',
+      'FROM ${C:-public.ecr.aws/docker/library}/debian:12',
       'COPY --from=0 /a /b',
       'FROM walnut-fleet-base:node22-bookworm-slim',
       'FROM scratch',

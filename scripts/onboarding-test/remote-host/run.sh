@@ -96,10 +96,11 @@ trap cleanup EXIT
 t0=$(date +%s)
 echo "remote-host: building $IMAGE"
 # The base image is pinned by digest (see the Dockerfile), so every registry
-# below hands out the same bytes. Docker Hub limits anonymous pulls per address
-# and a hosted runner shares its address with other jobs: 2026-10-09 both
-# attempts got 429 Too Many Requests. A base image a registry would not hand out
-# moves to the next one; any other build failure is reported as it is.
+# below hands out the same bytes. ECR Public goes first; a registry can still
+# limit anonymous pulls per address, and a hosted runner shares its address with
+# other jobs (2026-10-09 Docker Hub answered both attempts with 429 Too Many
+# Requests). A base image a registry would not hand out moves to the next one;
+# any other build failure is reported as it is.
 BASE_REGISTRIES="public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library"
 BASE_REFUSED_PATTERN='failed to resolve source metadata|toomanyrequests|429 Too Many Requests'
 built=0
