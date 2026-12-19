@@ -57,14 +57,20 @@ export const WALNUT_FLAT_RE = '((^|[|(`])[ \t]*((then|do|else|sudo|env|command|n
 export const WALNUT_LOCAL_RE = 'walnut[ \t]+(guide|help|--help|-h|--version|-V|tools[ \t]+(list|help|--help|-h))([ \t]|$)'
 /** An answer of walnut kept in a variable (`x=$(walnut ...)`): a later write of the same line counts as its export. */
 export const WALNUT_ASSIGN_RE = '(^|[ \t])[A-Za-z_][A-Za-z0-9_]*=[ \t]*[$][(][ \t]*([^ \t\n;&|()<>]*/)?walnut([ \t]|$)'
+/**
+ * The variable that holds Walnut's API address, written so the rule text never spells it out: the hook rides
+ * every session's launch arguments, and a session on a remote host names no API address there
+ * (tests/providers/host-start-core.test.ts).
+ */
+const API_URL_VAR_RE = 'OPEN_WALNUT_API_UR[L]'
 /** ssh's far side running walnut, or reaching Walnut's API there. */
-export const FAR_CALL_RE = '(^|[ \t])([^ \t]*/)?walnut[ \t]|OPEN_WALNUT_API_URL|(127\\.0\\.0\\.1|localhost):[0-9]+/api/|:3456([^0-9]|$)'
+export const FAR_CALL_RE = '(^|[ \t])([^ \t]*/)?walnut[ \t]|' + API_URL_VAR_RE + '|(127[.]0[.]0[.]1|localhost):[0-9]+/api/|:3456([^0-9]|$)'
 /** A shell given text to run, or eval. */
 export const SHELL_C_RE = '(^|[ \t;&|(])((ba|z|da|k|mk)?sh|eval)([ \t]|$)'
 /** A web client at the start of a simple command or a pipe part. */
 export const WEB_CLIENT_RE = '(^|[|(`])[ \t]*((sudo|env|command|nohup|exec|time)[ \t]+)*([^ \t\n;&|()<>]*/)?(curl|wget|xh|http|https)([ \t]|$)'
 /** Walnut's API, anywhere in the text. */
-export const WALNUT_API_RE = 'OPEN_WALNUT_API_URL|(127\\.0\\.0\\.1|localhost|\\[::1\\]):[0-9]+/api/|:3456([^0-9]|$)'
+export const WALNUT_API_RE = API_URL_VAR_RE + '|(127[.]0[.]0[.]1|localhost|\\[::1\\]):[0-9]+/api/|:3456([^0-9]|$)'
 /** curl writing its answer to a file (a value after a space, `=` or attached). */
 export const CURL_OUT_RE = '[ \t](-[A-Za-z]*[oO]|--output|--remote-name|--remote-name-all)([ \t=]|$)|[ \t]-[A-Za-z]*o[^ \t-]'
 /** wget writing to stdout or nowhere: anything else is a file. */

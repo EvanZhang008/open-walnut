@@ -168,6 +168,8 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
           ...(c.env.WALNUT_READBACK_GUARD === '0' ? [] : ['Bash|mcp__walnut__.*']),
           // The transcript read guard (transcript-read-guard-hook.ts) on every tool that can read or copy a file.
           ...(c.env.WALNUT_TRANSCRIPT_READ_GUARD === '0' ? [] : [TRANSCRIPT_READ_GUARD_MATCHER]),
+          // The user-data export guard (user-data-export-guard-hook.ts) on every shell command.
+          ...(c.env.WALNUT_USER_DATA_EXPORT_GUARD === '0' ? [] : ['Bash|Monitor']),
         ])
         expect(settings.hooks?.PostToolUse?.map((g) => g.matcher)).toEqual([
           ...(c.env.WALNUT_TMP_WRITE_NOTE === '0' ? [] : ['Write|Bash']), ...(c.env.WALNUT_CLONE_IDENTITY === '0' ? [] : ['Bash']),

@@ -570,11 +570,18 @@ describe('a template with hook texts (hook-files-v1) is never read by a daemon f
   // A daemon from before hook files reads spawn-template-<key>.json and spawn-template-routine-<key>.json only,
   // and would hand the CLI --walnut-hook-file (a rollback while the Mac is away): it must find nothing and refuse.
   const compact = <T extends { argv: unknown[] }>(t: T): T => ({ ...t, argv: compactHookArgs(t.argv) })
-  /** The form a leader from before 2026-12-17 pushed to a daemon from before hook files: every hook in the one settings string, the long ones gzipped. */
+  /**
+   * The form a leader from before 2026-12-17 pushed to a daemon from before hook files: every hook in the one
+   * settings string, the long ones gzipped. That leader had fewer hooks than today's build, whose set no longer
+   * fits one string (the reason hook files exist), so the hooks are kept in order while the string still fits.
+   */
+  const OLDER_FORM_MAX = 120 * 1024
   const olderForm = <T extends { argv: unknown[] }>(t: T): T => {
     const at = t.argv.indexOf('--settings') + 1
     const settings = JSON.parse(t.argv[at] as string) as { hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }
     for (const groups of Object.values(settings.hooks)) for (const g of groups) for (const h of g.hooks) if (h.command.length >= 2048) h.command = packedHookCommand(h.command)
+    for (const groups of Object.values(settings.hooks).reverse()) while (JSON.stringify(settings).length > OLDER_FORM_MAX && groups.length > 1) groups.pop()
+    expect(JSON.stringify(settings).length).toBeLessThanOrEqual(OLDER_FORM_MAX)
     return { ...t, argv: [...t.argv.slice(0, at), JSON.stringify(settings), ...t.argv.slice(at + 1)] }
   }
   const names = () => fs.readdirSync(dir).filter((f) => f.startsWith('spawn-template')).sort()

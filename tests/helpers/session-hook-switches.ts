@@ -23,6 +23,7 @@ export const SESSION_HOOK_SWITCHES = [
   'WALNUT_ORG_WORK_GUARD',
   'WALNUT_READBACK_GUARD',
   'WALNUT_TRANSCRIPT_READ_GUARD',
+  'WALNUT_USER_DATA_EXPORT_GUARD',
 ] as const
 
 export type SessionHookSwitch = (typeof SESSION_HOOK_SWITCHES)[number]

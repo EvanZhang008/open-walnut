@@ -15,7 +15,7 @@
  */
 import { JSON_AWK, shQuoteAwk } from './tmp-path-awk.js'
 import {
-  COPY_ADVICE, CURL_OUT_RE, EXPORT_ADVICE, EXPORT_GUARD_ENV, FAR_CALL_RE, HOME_RE, NET_SENDERS, NOT_HOME_RE, REMOTE_OPERAND_RE, REMOTE_READ_RE, SHELL_C_RE,
+  COPY_ADVICE, CURL_OUT_RE, EXPORT_ADVICE, FAR_CALL_RE, HOME_RE, NET_SENDERS, NOT_HOME_RE, REMOTE_OPERAND_RE, REMOTE_READ_RE, SHELL_C_RE,
   UNPACK_RE, VALUE_OPTIONS, WALNUT_API_RE, WALNUT_ASSIGN_RE, WALNUT_CALL_RE, WALNUT_FLAT_RE, WALNUT_LOCAL_RE, WEB_CLIENT_RE, WGET_STDOUT_RE, WRITER_PIPE_RE,
 } from './user-data-export-rules.js'
 
@@ -270,7 +270,8 @@ export const EXPORT_GUARD_COMMAND = [
 const HOOK_TIMEOUT_SECS = 10
 
 export function userDataExportGuardHooks(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> | null {
-  if (env[EXPORT_GUARD_ENV] === '0') return null
+  // Read by its name so the switch ratchet (tests/providers/session-hook-switches.test.ts) sees it (EXPORT_GUARD_ENV).
+  if (env.WALNUT_USER_DATA_EXPORT_GUARD === '0') return null
   return {
     PreToolUse: [{
       matcher: 'Bash|Monitor',
