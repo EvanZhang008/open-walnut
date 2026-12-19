@@ -50,6 +50,7 @@ import { holdServerFlags } from './server-flags'
 import { CLEAR_ALL_WORD, clearAllName } from '../../../web/src/components/org/stay-words'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { ONE_FRAME_MS, startSpread, stopCopies, watchCopies, type CopiesSeen } from './thread-close-copies'
 import { cssColorToRgba } from './css-color'
 import { markTopAtPress, movedSincePress, writesFrom } from './chat-cards-mode-helpers'
 import { STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '../../../web/src/utils/stay-live'
@@ -226,13 +227,16 @@ async function endTimer(page: Page): Promise<number> {
   }, RAIL)
 }
 
+/** One frame of the list: where each card on screen stands in its list's content, and the greyed cards. */
+interface StayFrame { cards: Record<string, number>; greyed: string[] }
 /**
  * Page side, every frame: where each card on screen stands in its list's content (its top less the
- * scroll box's, plus the scroll), how many greyed cards and copies there are. Stopped by stopRecord.
+ * scroll box's, plus the scroll), and the greyed cards; and the copies of a close as the page changes
+ * (watchCopies: a frame may never be drawn while a copy lives). Stopped by stopRecord.
  */
 async function record(page: Page): Promise<void> {
   await page.evaluate((rail) => {
-    const rec = { frames: [] as Array<{ cards: Record<string, number>; greyed: string[]; copies: number }>, stop: false }
+    const rec = { frames: [] as StayFrame[], stop: false }
     ;(window as unknown as { __stay: typeof rec }).__stay = rec
     const boxOf = (el: Element): Element => { let s = el.parentElement; while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement; return s ?? document.documentElement }
     const tick = () => {
@@ -247,14 +251,16 @@ async function record(page: Page): Promise<void> {
         cards[c.dataset.threadId!] = r.top - br.top + box.scrollTop
       }
       const greyed = Array.from(root?.querySelectorAll<HTMLElement>('[data-ack-stay][data-thread-id]') ?? []).map((c) => c.dataset.threadId!)
-      rec.frames.push({ cards, greyed, copies: root?.querySelectorAll('[data-testid="thread-leaving"]').length ?? 0 })
+      rec.frames.push({ cards, greyed })
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
   }, RAIL)
+  await watchCopies(page, RAIL)
 }
-async function stopRecord(page: Page) {
-  return page.evaluate(() => { const r = (window as unknown as { __stay: { frames: Array<{ cards: Record<string, number>; greyed: string[]; copies: number }>; stop: boolean } }).__stay; r.stop = true; return r.frames })
+async function stopRecord(page: Page): Promise<{ frames: StayFrame[]; copies: CopiesSeen }> {
+  const frames = await page.evaluate(() => { const r = (window as unknown as { __stay: { frames: StayFrame[]; stop: boolean } }).__stay; r.stop = true; return r.frames })
+  return { frames, copies: await stopCopies(page) }
 }
 /** How far each card on screen moved in its list across `frames` (px). */
 function moved(frames: Array<{ cards: Record<string, number> }>): Record<string, number> {
@@ -339,12 +345,12 @@ test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, un
   await framesDrawn(page, 20)
   await page.mouse.wheel(0, -500)
   await framesDrawn(page, 20)
-  const held = await stopRecord(page)
+  const { frames: held, copies: heldCopies } = await stopRecord(page)
   expect(held.length).toBeGreaterThan(30)
   const moves = moved(held)
   console.log('ackstay moved before the timer', JSON.stringify(moves))
   for (const [id, px] of Object.entries(moves)) expect(px, `card ${id} moved in its list before the timer ran out`).toBeLessThanOrEqual(1)
-  expect(held.every((f) => f.copies === 0), 'no copy plays before the timer').toBe(true)
+  expect(heldCopies.most, 'no copy plays before the timer').toBe(0)
   // Nothing runs per frame while they wait: no animation on the page's root or in the list (the timer
   // is one timeout, the ring moves in steps), and the ring starts as a countdown already under way.
   const waiting = await page.evaluate((rail) => document.getAnimations().filter((x) => {
@@ -364,10 +370,12 @@ test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, un
   await expect(page.locator(cardSel(b))).toHaveCount(0)
   await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
   await framesDrawn(page, 6)
-  const out = await stopRecord(page)
+  const { frames: out, copies } = await stopRecord(page)
   const goneAt = (id: string) => out.findIndex((f) => !f.greyed.includes(id))
   expect(goneAt(a), 'both leave in the same frame').toBe(goneAt(b))
-  expect(Math.max(...out.map((f) => f.copies)), 'both copies play the one close').toBe(2)
+  expect(copies.ids.sort(), 'the copies are the two cards').toEqual([a, b].sort())
+  expect(copies.most, 'both copies play the one close').toBe(2)
+  expect(startSpread(copies), `their fades start in the same frame (starts ${JSON.stringify(copies.starts)})`).toBeLessThanOrEqual(ONE_FRAME_MS)
   // The card below them moves once: up, never back.
   const ys = out.map((f) => f.cards[below]).filter((y): y is number => y !== undefined)
   for (let i = 1; i < ys.length; i++) expect(ys[i]!, `the card below, frame ${i}`).toBeLessThanOrEqual(ys[i - 1]! + 0.5)
@@ -407,9 +415,9 @@ test('with Reduce Motion the greyed cards fade fast where they stand when the ti
   await expect(page.locator(cardSel(ids[1]!))).toHaveCount(0)
   await expect(page.locator(`${RAIL} [data-testid="thread-leaving"]`)).toHaveCount(0, { timeout: 5_000 })
   await framesDrawn(page, 4)
-  const frames = await stopRecord(page)
+  const { frames, copies } = await stopRecord(page)
   // A fast fade where it stands (MOTION_MS.fast), one copy at a time.
-  expect(Math.max(...frames.map((f) => f.copies)), 'one copy').toBeLessThanOrEqual(1)
+  expect(copies.most, 'one copy').toBeLessThanOrEqual(1)
   // Each card below takes its place in one step: never a top between where it stood and where it ends.
   for (const id of new Set(frames.flatMap((f) => Object.keys(f.cards)))) {
     const tops = frames.map((f) => f.cards[id]).filter((y): y is number => y !== undefined)
@@ -426,7 +434,7 @@ test('with the switch off his Acknowledge plays today\'s close: a copy, never a 
   await acknowledge(page, ids[1]!)
   await expect(page.locator(`${RAIL} [data-testid="thread-leaving"]`)).toHaveCount(1)
   await expect(page.locator(cardSel(ids[1]!))).toHaveCount(0)
-  const frames = await stopRecord(page)
+  const { frames } = await stopRecord(page)
   expect(frames.every((f) => f.greyed.length === 0)).toBe(true)
   expect(await untils(page)).toEqual([])
 })
@@ -638,24 +646,19 @@ test('a box he acknowledges stays greyed in place: nothing moves, the card keeps
   await framesDrawn(page, 20)
   await page.mouse.wheel(0, -300)
   await framesDrawn(page, 30)
-  const held = await stopRecord(page)
+  const { frames: held, copies: heldCopies } = await stopRecord(page)
   const moves = moved(held)
   console.log('ackstay box moved before the timer', JSON.stringify(moves))
   for (const [cid, px] of Object.entries(moves)) expect(px, `card ${cid} moved before the timer`).toBeLessThanOrEqual(1)
-  expect(held.every((f) => f.copies === 0), 'no copy before the timer').toBe(true)
+  expect(heldCopies.most, 'no copy before the timer').toBe(0)
   expect((await card.boundingBox())!.height, 'the card keeps its height').toBeCloseTo(before, 0)
   // The timer runs out: the box leaves in the one close, the card stays with its other box.
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await framesDrawn(page, 4)
-  const copies = page.evaluate(() => new Promise<number>((done) => {
-    let most = 0
-    const end = performance.now() + 3_000
-    const tick = () => { most = Math.max(most, document.querySelectorAll('[data-testid="thread-entry-leaving"]').length); if (performance.now() < end) requestAnimationFrame(tick); else done(most) }
-    requestAnimationFrame(tick)
-  }))
+  await watchCopies(page, 'body', 'thread-entry-leaving')
   expect(await endTimer(page)).toBe(1)
   await expect(card.locator(`[data-testid="org-thread-boxes"] > ol [data-ack-id="${boxes[0]}"]`)).toHaveCount(0, { timeout: 10_000 })
-  expect(await copies, 'the box left in the close motion').toBeGreaterThan(0)
+  expect((await stopCopies(page)).most, 'the box left in the close motion').toBeGreaterThan(0)
   await expect(card).toHaveCount(1)
   await expect(card.locator(`[data-ack-id="${boxes[1]}"] [data-testid="org-thread-entry-ack"]`)).toBeVisible()
   await expect(rail.locator('[data-ack-stay-box]')).toHaveCount(0)
@@ -677,14 +680,14 @@ test('his press on the other box later starts the timer again and greys the card
   expect(second).toHaveLength(1)
   expect(second[0]!).toBeGreaterThanOrEqual(first[0]! + 1_900)
   await framesDrawn(page, 20)
-  const held = await stopRecord(page)
+  const { frames: held } = await stopRecord(page)
   for (const [cid, px] of Object.entries(moved(held))) expect(px, `card ${cid} moved before the timer`).toBeLessThanOrEqual(1)
   await record(page)
   expect(await endTimer(page)).toBe(1)
   await expect(card).toHaveCount(0)
   await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
-  const out = await stopRecord(page)
-  expect(Math.max(...out.map((f) => f.copies)), 'the card left in one close').toBe(1)
+  const { copies } = await stopRecord(page)
+  expect(copies.most, 'the card left in one close').toBe(1)
 })
 
 test('news on another part of the card is drawn at once and keeps the greyed box; his reply on the card reads it all and ends the grey', async ({ page, request }) => {
@@ -989,10 +992,12 @@ for (const name of ['clear', 'clear-dark']) {
       for (const id of [a, b, d]) await expect(page.locator(cardSel(id))).toHaveCount(0)
       await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
       await framesDrawn(page, 6)
-      const out = await stopRecord(page)
+      const { frames: out, copies } = await stopRecord(page)
       const goneAt = (id: string) => out.findIndex((f) => !f.greyed.includes(id))
       expect(new Set([a, b, d].map(goneAt)).size, 'all three leave in the same frame').toBe(1)
-      expect(Math.max(...out.map((f) => f.copies)), 'the three copies play the one close').toBe(3)
+      expect(copies.ids.sort(), 'the copies are the three cards').toEqual([a, b, d].sort())
+      expect(copies.most, 'the three copies play the one close').toBe(3)
+      expect(startSpread(copies), `their fades start in the same frame (starts ${JSON.stringify(copies.starts)})`).toBeLessThanOrEqual(ONE_FRAME_MS)
       expect(writes, 'Clear all writes nothing').toEqual([])
       await expect(page.locator(`${cardSel(u)}:not([data-ack-stay])`), 'the card put back by its Undo stays').toHaveCount(1)
       // The cards below end where the list without the three puts them: each moved up by the room
@@ -1049,20 +1054,18 @@ test('Clear all while his Undo is on its way: that card never plays a leave and 
     })
     await undoU.click()
     await expect.poll(() => held, { timeout: 10_000 }).toBe(1)
-    // Every frame from now: whether the card is drawn, and which cards a copy of the close motion plays.
+    // Every frame from now: whether the card is drawn; and, as the page changes, which cards a copy of the close motion plays (watchCopies).
     await page.evaluate(([sel]) => {
-      const rec = { missing: 0, copies: [] as string[], most: 0, stop: false }
+      const rec = { missing: 0, stop: false }
       ;(window as unknown as { __out: typeof rec }).__out = rec
       const tick = () => {
         if (rec.stop) return
         if (!document.querySelector(sel!)) rec.missing++
-        const copies = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="thread-leaving"]'))
-        rec.most = Math.max(rec.most, copies.length)
-        for (const cp of copies) for (const el of [cp, ...Array.from(cp.querySelectorAll<HTMLElement>('[data-leaving-id]'))]) if (el.dataset.leavingId && !rec.copies.includes(el.dataset.leavingId)) rec.copies.push(el.dataset.leavingId)
         requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
     }, [cardSel(u)])
+    await watchCopies(page, 'body')
     await page.locator(cardSel(a)).getByTestId('thread-ack-stay-clear').click()
     for (const id of [a, b]) await expect(page.locator(cardSel(id))).toHaveCount(0)
     await expect(page.locator(`${cardSel(u)}[data-ack-stay]`), 'its Undo is out: it keeps its grey').toHaveCount(1)
@@ -1072,11 +1075,12 @@ test('Clear all while his Undo is on its way: that card never plays a leave and 
     await expect(page.locator(`${cardSel(u)}:not([data-ack-stay])`), 'live once the server answered').toHaveCount(1)
     await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
     await framesDrawn(page, 6)
-    const rec = await page.evaluate(() => { const r = (window as unknown as { __out: { missing: number; copies: string[]; most: number; stop: boolean } }).__out; r.stop = true; return r })
+    const rec = await page.evaluate(() => { const r = (window as unknown as { __out: { missing: number; stop: boolean } }).__out; r.stop = true; return r })
+    const copies = await stopCopies(page)
     expect(rec.missing, 'the card was drawn in every frame').toBe(0)
-    expect(rec.copies, 'no leave played for it').not.toContain(u)
-    expect(rec.copies.sort(), 'the others left').toEqual([a, b].sort())
-    expect(rec.most, 'in one close').toBe(2)
+    expect(copies.ids, 'no leave played for it').not.toContain(u)
+    expect(copies.ids.sort(), 'the others left').toEqual([a, b].sort())
+    expect(copies.most, 'in one close').toBe(2)
     expect(await page.locator(cardSel(u)).evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')!.dataset.group), 'in its place').toBe(group)
     await expect(page.locator(cardSel(u)).getByTestId('org-thread-ack'), 'its keys take a press again').toBeVisible()
     expect(errors).toEqual([])

@@ -32,6 +32,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { ONE_FRAME_MS, startSpread, stopCopies, watchCopies } from './thread-close-copies'
 import { PROD, RAIL, cardSel, openCard, openLead, overlap, preparePage, type View } from './thread-leave-stay-helpers'
 import { acknowledge, bar, boxOf, card, countKey, focusNow, greyed, hx, placeAfter, plainOf, rail, row, scroller, shotOf, swept, threadsOf, topKey } from './thread-clear-all-top-helpers'
 import { CLEAR_ALL_WORD, clearAllName } from '../../../web/src/components/org/stay-words'
@@ -130,8 +131,12 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-/** One frame of the rail: the cards drawn greyed, the copies that play their leaving, how far the list is scrolled, the card that has the focus. */
-interface ClearFrame { greyed: string[]; copies: number; top: number; on: string | null }
+/**
+ * One frame of the rail: the cards drawn greyed, how far the list is scrolled, the card that has the focus.
+ * The copies that play their leaving are read as the page changes (watchCopies), never per frame: a
+ * frame may never be drawn while a copy lives.
+ */
+interface ClearFrame { greyed: string[]; top: number; on: string | null }
 /** Frame by frame from now (ClearFrame). */
 async function record(p: Page): Promise<void> {
   await p.evaluate((sel) => {
@@ -142,7 +147,6 @@ async function record(p: Page): Promise<void> {
       const root = document.querySelector(sel)
       rec.frames.push({
         greyed: Array.from(root?.querySelectorAll<HTMLElement>('[data-ack-stay][data-thread-id]:not([data-copy])') ?? []).map((c) => c.dataset.threadId!),
-        copies: root?.querySelectorAll('[data-testid="thread-leaving"]').length ?? 0,
         top: Math.round(root?.querySelector('.org-rail-body')?.scrollTop ?? 0),
         on: (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-testid="org-thread"]')?.dataset.threadId ?? null,
       })
@@ -225,6 +229,7 @@ test('two cards acknowledged: the top key reads "Clear all (2)", a press lets bo
   // What he sees at the press, the key's row gone with it: the first card that stays, its head whole in view.
   const first = (await focusNow(page, true)).first
   await record(page)
+  await watchCopies(page, RAIL)
   await key.click()
   for (const id of [one, two]) await expect(card(page, id)).toHaveCount(0, { timeout: 30_000 })
   await expect(rail(page).locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
@@ -232,12 +237,17 @@ test('two cards acknowledged: the top key reads "Clear all (2)", a press lets bo
   await expect.poll(async () => (await focusNow(page)).on, { timeout: 15_000 }).toBe('org-thread-head')
   await framesDrawn(page, 30)
   const frames = await stopRecord(page)
+  const seen = await stopCopies(page)
   page.off('request', heard)
   console.log(`clear-all-top: after the press, frame by frame (scroll, focused card): ${told(frames)}`)
   const goneAt = (id: string) => frames.findIndex((f) => !f.greyed.includes(id))
   expect(goneAt(one), 'the first card went').toBeGreaterThan(0)
   expect(new Set([one, two].map(goneAt)).size, 'both leave in the same frame').toBe(1)
-  expect(Math.max(...frames.map((f) => f.copies)), 'the two copies play the one close').toBe(2)
+  // Both copies are in the page together and their fades start on one clock (the press's), whether or not
+  // a frame is drawn while both live (Linux WebKit draws its first frame after a click about 200 ms late).
+  expect(seen.ids.sort(), 'the copies are the two cards').toEqual([one, two].sort())
+  expect(seen.most, 'the two copies play the one close').toBe(2)
+  expect(startSpread(seen), `their fades start in the same frame (starts ${JSON.stringify(seen.starts)})`).toBeLessThanOrEqual(ONE_FRAME_MS)
   expect(writes, 'Clear all writes nothing').toEqual([])
   // The list holds still where he reads: a card that stays was in his view, so nothing is scrolled for the focus.
   expect(Math.max(...frames.map((f) => f.top)), 'the list is never scrolled for the focus (px)').toBe(0)
