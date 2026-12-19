@@ -27,9 +27,16 @@ const probe = vi.hoisted(() => ({
   onTransaction: null as null | (() => void),
   /** The cross-process lock taken at once, with no file system call: a writer as quick as it can be. */
   quickLock: false,
+  /** The next takes of the cross-process lock that time out (another process holds it), fn never run. */
+  lockTimeouts: 0,
 }))
-/** The task whose derivation throws, by its due date (user-status.ts deriveUserStatus reads `dueDate`). */
-const derive = vi.hoisted(() => ({ throwFor: null as string | null }))
+/**
+ * The task whose derivation throws, by its due date (user-status.ts deriveUserStatus reads `dueDate`),
+ * and the one whose derived status throws only when it is compared (JSON), after the derivation itself.
+ */
+const derive = vi.hoisted(() => ({ throwFor: null as string | null, poisonFor: null as string | null }))
+/** Routine runs taken to close (routines/run-close.ts), by id, and the closes the pass ran. */
+const closing = vi.hoisted(() => ({ ids: new Set<string>(), closed: [] as string[] }))
 
 vi.mock('../../src/utils/file-lock.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/utils/file-lock.js')>()
@@ -38,6 +45,10 @@ vi.mock('../../src/utils/file-lock.js', async (importOriginal) => {
     ...real,
     withFileLock: ((file: string, ...rest: unknown[]) => {
       if (probe.counting && file === TASKS_FILE) probe.locks += 1
+      if (probe.lockTimeouts > 0 && file === TASKS_FILE) {
+        probe.lockTimeouts -= 1
+        return Promise.reject(new real.FileLockTimeoutError(`${file}.lock`, 10_000))
+      }
       if (probe.quickLock && file === TASKS_FILE) return (rest[0] as () => Promise<unknown>)()
       return (real.withFileLock as (...a: unknown[]) => unknown)(file, ...rest)
     }) as typeof real.withFileLock,
@@ -66,8 +77,22 @@ vi.mock('../../src/core/user-status.js', async (importOriginal) => {
     ...real,
     deriveUserStatus: ((input: { dueDate?: string | null }, ...rest: unknown[]) => {
       if (derive.throwFor && input.dueDate === derive.throwFor) throw new TypeError('a rule met a field of an unexpected shape')
-      return (real.deriveUserStatus as (...a: unknown[]) => unknown)(input, ...rest)
+      const status = (real.deriveUserStatus as (...a: unknown[]) => Record<string, unknown>)(input, ...rest)
+      if (derive.poisonFor && input.dueDate === derive.poisonFor) return { ...status, toJSON: () => { throw new TypeError('a status that cannot be compared') } }
+      return status
     }) as typeof real.deriveUserStatus,
+  }
+})
+
+vi.mock('../../src/core/routines/run-close.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/routines/run-close.js')>()
+  return {
+    ...real,
+    routineRunToClose: ((task: { id: string }, ...rest: unknown[]) => closing.ids.has(task.id) || (real.routineRunToClose as (...a: unknown[]) => boolean)(task, ...rest)) as typeof real.routineRunToClose,
+    closeRoutineRun: (async (task: { id: string }, ...rest: unknown[]) => {
+      if (closing.ids.has(task.id)) { closing.closed.push(task.id); return }
+      return (real.closeRoutineRun as (...a: unknown[]) => Promise<void>)(task, ...rest)
+    }) as typeof real.closeRoutineRun,
   }
 })
 
@@ -88,8 +113,10 @@ import type { UserStatus } from '../../src/core/user-status.js'
 beforeEach(async () => {
   stopUserStatusSync()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  Object.assign(probe, { counting: false, locks: 0, transactions: 0, onTransaction: null, quickLock: false })
-  derive.throwFor = null
+  Object.assign(probe, { counting: false, locks: 0, transactions: 0, onTransaction: null, quickLock: false, lockTimeouts: 0 })
+  Object.assign(derive, { throwFor: null, poisonFor: null })
+  closing.ids.clear()
+  closing.closed = []
 })
 
 afterEach(() => {
@@ -207,6 +234,26 @@ describe('a pass writes its changed statuses in chunks', () => {
     }
   })
 
+  it('a chunk that cannot take the cross-process lock in time is left whole to the next pass, never waited for again row by row', async () => {
+    const all = await tasks(3)
+    probe.lockTimeouts = 1
+    probe.counting = true
+    const warn = vi.spyOn(log.task, 'warn')
+    const marked: string[] = []
+    expect(await syncUserStatuses(null, Date.now(), (id) => marked.push(id))).toBe(0)
+    probe.counting = false
+    // One take of the lock, the chunk's: none per row after it.
+    expect(probe.locks).toBe(1)
+    for (const t of all) expect((await getTask(t.id)).user_status).toBeUndefined()
+    // Each of its rows queued for the next pass, which derives it again.
+    expect(marked.sort()).toEqual(all.map((t) => t.id).sort())
+    expect(warn.mock.calls.filter((c) => c[0] === 'user-status: a chunk write failed, its rows written one at a time')).toHaveLength(0)
+    const lines = warn.mock.calls.filter((c) => c[0] === 'user-status: a chunk could not take the task store\'s lock in time, its rows left to the next pass')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]![1]).toMatchObject({ rows: 3 })
+    expect(await syncUserStatuses(null)).toBe(3)
+  })
+
   it('a chunk is one transaction the loop never leaves, and a writer that queues meanwhile goes before the next chunk', async () => {
     const other = (await addTask({ title: 'Written by someone else', project: 'Acme' })).task
     await syncUserStatuses(null)
@@ -278,6 +325,20 @@ describe('a pass writes its changed statuses in chunks', () => {
     const lines = warn.mock.calls.filter((c) => c[0] === 'user-status: tasks whose status could not be derived were skipped')
     expect(lines).toHaveLength(1)
     expect(lines[0]![1]).toMatchObject({ count: 1, firstTaskId: all[1]!.id })
+  })
+
+  it('a routine run whose derivation throws after it was found closable is never closed by the pass', async () => {
+    const [run, done] = await tasks(2)
+    for (const t of [run!, done!]) closing.ids.add(t.id)
+    await updateTaskRaw(run!.id, { due_date: '2031-01-03' })
+    derive.poisonFor = '2031-01-03'
+    const warn = vi.spyOn(log.task, 'warn')
+    await syncUserStatuses(null)
+    const lines = warn.mock.calls.filter((c) => c[0] === 'user-status: tasks whose status could not be derived were skipped')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]![1]).toMatchObject({ count: 1, firstTaskId: run!.id })
+    // The one derived to its end is closed; the one that threw is not.
+    expect(closing.closed).toEqual([done!.id])
   })
 
   it('the derivation lets the loop go once it has run DERIVE_TURN_MS, by the clock it reads', async () => {
@@ -376,6 +437,18 @@ describe('with leader_status_follows_workers on, a pass writes one row at a time
     expect(changed).toBe(3)
     expect(probe.locks).toBe(changed)
     for (const t of [p, m, w]) expect((await getTask(t.id)).user_status?.state).toBe('working')
+  })
+
+  it('the time a write waits and runs is never taken for derivation time: no extra turn after each write', async () => {
+    await team()
+    await updateConfig({ experimental: { leader_status_follows_workers: true } })
+    let now = 0
+    let yields = 0
+    // The clock moves only while a write waits for the lock: the derivation itself takes no time.
+    deriveTurnsForTest({ now: () => now, yieldTurn: async () => { yields += 1 } })
+    holdStatusWritesForTest(async () => { now += 10 })
+    expect(await syncUserStatuses(null)).toBe(3)
+    expect(yields).toBe(0)
   })
 
   it('a worker\'s status the lock refuses is never what its leaders read: they keep the status it has', async () => {
