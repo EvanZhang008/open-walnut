@@ -7,6 +7,7 @@
 #   disk-floor.sh [--need-gb N] [--label TEXT] [--path DIR] -- CMD ARGS...
 #   disk-floor.sh --check [--need-gb N] [--label TEXT] [--path DIR]
 #   disk-floor.sh --stop-check [--label TEXT] [--path DIR]
+#   disk-floor.sh --hold --need-gb N --pid PID [--label TEXT] [--path DIR]
 #
 # Why: on 2026-12-18 one `xctrace record --all-processes` of a simulator wrote 19.6 GiB in about
 # 15 minutes and took a Mac from 45 GiB free to 3.4 GiB, under the 5 GiB at which the Walnut server stops
@@ -49,6 +50,8 @@
 # --check only answers: 0 room to start, 75 no room (the reason on stderr). --stop-check answers
 # for a run already going that watches itself (a recorder in a script's own process,
 # scripts/lib/disk-floor.mjs): 0 it may go on, 75 it must stop (the reason on stderr).
+# --hold refuses nothing: it writes a ledger line for PID (a writer that must not be held back, a
+# deploy) so other writers count its need; the line goes once PID is gone. Exit 0 always.
 # GITHUB_ACTIONS=true (a CI runner nobody works on) runs the command as it is, unwatched.
 # DISK_FLOOR_FREE_MIB_FILE: a test's stand-in for the disk (a file holding the free MiB);
 # DISK_FLOOR_PRESSURE_FILE and DISK_FLOOR_GROUP_MIB_FILE: for the pressure level and what the group
@@ -65,12 +68,14 @@ fi
 unset _DISK_FLOOR_REEXEC
 
 usage="usage: disk-floor.sh [--need-gb N] [--label TEXT] [--path DIR] -- CMD ARGS..."
-need=0; label=; dir=${DISK_FLOOR_PATH:-${TMPDIR:-/tmp}}; check=
+need=0; label=; dir=${DISK_FLOOR_PATH:-${TMPDIR:-/tmp}}; check=; hold_pid=
 while [ $# -gt 0 ]; do
   case $1 in
     --need-gb|--label|--path) [ $# -ge 2 ] || { echo "disk-floor: $1 needs a value ($usage)" >&2; exit 64; }
       case $1 in --need-gb) need=$2 ;; --label) label=$2 ;; --path) dir=$2 ;; esac; shift 2 ;;
     --check) check=1; shift ;;
+    --hold) check=hold; shift ;;
+    --pid) [ $# -ge 2 ] || { echo "disk-floor: $1 needs a value ($usage)" >&2; exit 64; }; hold_pid=$2; shift 2 ;;
     --stop-check) check=stop; shift ;;
     --) shift; break ;;
     *) echo "disk-floor: unknown option $1 ($usage)" >&2; exit 64 ;;
@@ -147,7 +152,18 @@ num() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
 
 if [ "${GITHUB_ACTIONS:-}" = true ]; then [ -n "$check" ] && exit 0; exec "$@"; fi
 
+# One ledger line, its fields tab-separated: pid, need and free at its start in bytes, volume, ms, label.
+res_line() { # $1 = pid, $2 = free MiB at the start
+  local start0=0; num "${2:-}" && start0=$(( $2 * 1048576 ))
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" $((need * 1073741824)) "$start0" "$(vol_id "$dir")" "$(date +%s)000" "$(printf '%s' "$label" | tr '\t\n' '  ')"
+}
+
 f=$(free_mib); warned=
+if [ "$check" = hold ]; then
+  num "$hold_pid" && [ "$hold_pid" -gt 1 ] && [ "$need" -gt 0 ] || exit 0
+  mkdir -p "$res_dir" 2>/dev/null && res_line "$hold_pid" "$f" > "$res_dir/$hold_pid.$RANDOM$RANDOM.res" 2>/dev/null
+  exit 0
+fi
 if [ "$check" = stop ]; then
   num "$f" || exit 0
   [ "$f" -lt $((stop_gb * 1024)) ] || exit 0
@@ -172,8 +188,7 @@ fi
 # This run's line in the ledger, for as long as this script runs (the EXIT trap and the end remove it).
 if [ "$need" -gt 0 ] && mkdir -p "$res_dir" 2>/dev/null; then
   res_file="$res_dir/$$.$RANDOM$RANDOM.res"
-  num "${f:-}" && start0=$((f * 1048576)) || start0=0
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$$" $((need * 1073741824)) "$start0" "$(vol_id "$dir")" "$(date +%s)000" "$(printf '%s' "$label" | tr '\t\n' '  ')" > "$res_file" 2>/dev/null || res_file=
+  res_line $$ "$f" > "$res_file" 2>/dev/null || res_file=
 fi
 
 pid= reaped= guard=

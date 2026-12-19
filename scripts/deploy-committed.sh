@@ -155,6 +155,13 @@ if [[ "$DQ_IS_RUNNER" != "1" && "${WALNUT_DEVPROD_FORCE:-0}" != "1" && "${WALNUT
   echo "No deploy queue at $DQ_LIB; deploying at once." >&2
 fi
 
+# A deploy holds about 3 GiB for a few minutes (its build, a new stage, the last dist kept for a
+# rollback, the service's copy; measured on a Mac 2026-12-19: 1.7 GiB came back within three
+# minutes of a restart). Its line in the disk floor's ledger (scripts/lib/disk-floor.sh --hold)
+# keeps a restore drill or a test server on a copy of the data from starting into that room. It
+# never holds a deploy back, and the line goes once this script has ended.
+bash "$(dirname "$DQ_SCRIPT")/lib/disk-floor.sh" --hold --need-gb "${WALNUT_DEPLOY_HOLD_GB:-3}" --pid $$ --label "a deploy of ${SHA:0:9}" >/dev/null 2>&1 || true
+
 BUILD="${TMPDIR:-/tmp}"
 # A rehearsal (scripts/dev-prod.sh) writes everything into the dir it is given,
 # its clone included. A dir it would refuse is left to it to refuse.

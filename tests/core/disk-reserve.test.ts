@@ -159,6 +159,30 @@ describe('the shell wrapper and Walnut read one ledger', () => {
   })
 })
 
+describe('a deploy holds its room and is never held back', () => {
+  it('disk-floor.sh --hold writes a line for the deploy that others count, refuses nothing, and the line goes with the deploy', async () => {
+    free = 9 * GiB
+    const deploy = otherWriter()
+    const r = spawnSync('bash', [FLOOR_SH, '--hold', '--need-gb', '3', '--pid', String(deploy), '--label', 'a deploy of abc', '--path', root], {
+      encoding: 'utf8', env: { ...process.env, WALNUT_DISK_RESERVE_DIR: ledger, DISK_FLOOR_FREE_MIB_FILE: path.join(root, 'none'), DISK_FLOOR_START_GB: '4' },
+    })
+    expect(r.status).toBe(0)
+    expect((await readReservations(ledger)).map((l) => [l.pid, l.needBytes, l.label])).toEqual([[deploy, 3 * GiB, 'a deploy of abc']])
+    expect(await reserve(3, 'a test server')).toMatchObject({ ok: false, reason: expect.stringMatching(/a deploy of abc holds 3\.0 GiB/) })
+    kids.splice(0).forEach((k) => k.kill('SIGKILL'))
+    await new Promise((res) => setTimeout(res, 200))
+    expect((await reserve(3, 'a test server')).ok).toBe(true)
+  })
+
+  it('deploy-committed.sh holds its room before it builds, and never fails on it', () => {
+    const text = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/deploy-committed.sh'), 'utf8')
+    const hold = text.split('\n').findIndex((l) => /disk-floor\.sh" --hold .*--pid \$\$/.test(l) && /\|\| true\s*$/.test(l))
+    const build = text.split('\n').findIndex((l) => /^BUILD="\$\{TMPDIR/.test(l))
+    expect(hold).toBeGreaterThan(-1)
+    expect(hold).toBeLessThan(build)
+  })
+})
+
 describe("a test server's expected writes", () => {
   it('are the indexes it builds again from the snapshot plus its run, and a real copy where the volume cannot clone', () => {
     const home = path.join(root, 'home')

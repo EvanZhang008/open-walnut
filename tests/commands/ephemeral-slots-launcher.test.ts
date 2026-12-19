@@ -57,3 +57,35 @@ describe('web --ephemeral launcher with no free slot', () => {
     expect(fs.readdirSync(slots).sort()).toEqual(['slot-0.json'])
   }, 90_000)
 })
+
+describe('web --ephemeral launcher with no room on the disk', () => {
+  it('refuses before it copies anything, says why on its JSON line, and leaves no snapshot, slot or ledger line', () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-eph-disk-e2e-')))
+    const runtimeRoot = fs.mkdtempSync('/tmp/wsd-')
+    fs.chmodSync(runtimeRoot, 0o700)
+    dirs.push(root, runtimeRoot)
+    const home = path.join(root, 'home'); fs.mkdirSync(home)
+    const tmp = path.join(root, 'tmp'); fs.mkdirSync(tmp)
+    const slots = path.join(root, 'slots'); fs.mkdirSync(slots)
+    const ledger = path.join(root, 'ledger')
+    const driver = path.join(root, 'launch.ts')
+    fs.writeFileSync(driver, `const m = await import(${JSON.stringify(LAUNCHER)}); await m.runEphemeralLauncher()\n`)
+    const r = spawnSync(process.execPath, [driver, '--ephemeral'], {
+      encoding: 'utf-8', timeout: 60_000,
+      env: {
+        PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: tmp,
+        OPEN_WALNUT_HOME: home, WALNUT_EPHEMERAL_SLOT_DIR: slots, WALNUT_EPHEMERAL_RUNTIME_ROOT: runtimeRoot,
+        WALNUT_EPHEMERAL_EXIT_LOG: path.join(root, 'exit.log'), WALNUT_EPHEMERAL_OWNER_PID: '0',
+        // A floor no disk has: the start is refused whatever this machine holds.
+        WALNUT_DISK_RESERVE_DIR: ledger, DISK_FLOOR_START_GB: '1000000',
+      },
+    })
+    expect(r.status, r.stderr).toBe(1)
+    const json = JSON.parse(r.stdout.trim().split('\n').pop()!)
+    expect(json).toMatchObject({ error: true, reason: expect.stringMatching(/^The test server did not start: A test server on a copy of the data \(web --ephemeral\) did not start: this disk has .* free, and a run needs 1000000\.0 GiB plus the /) })
+    expect(fs.readdirSync(tmp).filter((n) => n.startsWith('open-walnut-'))).toEqual([])
+    expect(fs.readdirSync(runtimeRoot)).toEqual([])
+    expect(fs.readdirSync(slots).filter((n) => n.endsWith('.json'))).toEqual([])
+    expect(fs.existsSync(ledger) ? fs.readdirSync(ledger) : []).toEqual([])
+  }, 90_000)
+})
