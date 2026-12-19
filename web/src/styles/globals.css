@@ -3027,9 +3027,9 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 /* Armed in a toast or the panel: the second click's words in the accent, on the choice's own line. */
 .perm-option-confirm-name { color: var(--accent); }
 .perm-options-stack > button > .perm-option-sub.perm-option-confirm-sub { color: var(--accent); font-size: var(--font-size-sm); }
-.perm-option-confirm-name > /* A toast or panel item that just moved or appeared under the pointer ignores clicks for a
+/* A toast or panel item that just moved or appeared under the pointer ignores clicks for a
    moment (useShiftClickGuard): its choices dim for that moment, so the click reads as held. */
-:is(.notification-toast, .notification-feed-item)[data-settling] :is(button, [role="button"]) { opacity: 0.55; transition: opacity 0.15s ease-out; }
+.notification-toast[data-settling] button, .notification-toast[data-settling] [role="button"], .notification-feed-item[data-settling] button, .notification-feed-item[data-settling] [role="button"] { opacity: 0.55; transition: opacity 0.15s ease-out; }
 .perm-saved-mark { color: var(--accent); }
 .perm-saved-mark { display: inline-block; margin-right: 4px; vertical-align: -1px; color: var(--fg-muted); }
 .perm-options-stack > button > .perm-option-failed { flex: 1 0 100%; display: block; margin-top: 1px; font-size: var(--font-size-sm); font-weight: 500; color: var(--error); white-space: normal; overflow-wrap: anywhere; }

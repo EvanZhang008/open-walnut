@@ -26,9 +26,12 @@ export function rowEdges(row: Element): [number, number] {
  * they move, so a second click meant for the row that left never answers the
  * one that took its place. So does a row that appears while the pointer is over
  * the list (a new ask pushed in under it) or just after a click there (an ask
- * unfolding where the answered one was). A row that stays put, a new row that
- * appears away from the pointer, and a key press (a click with no pointer)
- * answer at once.
+ * unfolding where the answered one was). A row that stays put, a row that moves
+ * or appears while the pointer is away from the list, and a key press (a click
+ * with no pointer) answer at once: a click that comes from elsewhere is aimed at
+ * where the row is now. Holding a row that moved with the pointer away dropped
+ * the click on an older Undo toast that moved down when the newer one left by
+ * mod+z, so that Undo did nothing (2026-12-18, keyboard-triage.spec.ts).
  */
 export function useShiftClickGuard(rowSelector: string): {
   ref: (root: HTMLElement | null) => void;
@@ -69,6 +72,8 @@ export function useShiftClickGuard(rowSelector: string): {
     }
     function read(): void {
       const now = performance.now();
+      // The pointer is where a click meant for another row would land on this one.
+      const pointerThere = inside || now - lastDown < SHIFT_GUARD_MS;
       const rows = new Set(root!.querySelectorAll(rowSelector));
       for (const row of observed) if (!rows.has(row)) { resize?.unobserve(row); observed.delete(row); }
       for (const row of rows) {
@@ -77,8 +82,8 @@ export function useShiftClickGuard(rowSelector: string): {
         if (was === undefined) {
           resize?.observe(row);
           observed.add(row);
-          if (inside || now - lastDown < SHIFT_GUARD_MS) guard(row, now);
-        } else if (was[0] !== top && was[1] !== bottom) guard(row, now);
+          if (pointerThere) guard(row, now);
+        } else if (pointerThere && was[0] !== top && was[1] !== bottom) guard(row, now);
         edges.set(row, [top, bottom]);
       }
     }

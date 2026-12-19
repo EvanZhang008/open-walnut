@@ -893,11 +893,18 @@ test('with going on off, the caret moves to the neighbour column; two Undos, the
     await expect(both.filter({ hasText: TITLE('c') }).locator('.notification-toast-kbd')).toHaveCount(1)
     await expect(both.filter({ hasText: TITLE('b') }).locator('.notification-toast-kbd')).toHaveCount(0)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    await page.keyboard.press('Meta+z')
-    await expect(col(page, 'c')).toHaveCount(1, { timeout: 15_000 })
+    // The key takes C's toast down and B's moves into its place, the pointer nowhere near: B's
+    // toast is never held for the click that comes for it. The click comes the moment B's toast
+    // moved, the order that dropped it (useShiftClickGuard held every toast that moved, so the Undo
+    // did nothing, about one run in three).
     const older = toast(page, 'Task completed').filter({ hasText: TITLE('b') })
-    await expect(older).toBeVisible({ timeout: 10_000 })
+    await expect(older).not.toHaveAttribute('data-settling')
+    await watchToastPlace(page, TITLE('b'))
+    await page.keyboard.press('Meta+z')
+    await page.waitForFunction(() => (window as unknown as { __toastPlace?: { moved: () => boolean } }).__toastPlace?.moved(), null, { polling: 'raf', timeout: 15_000 })
+    expect(await toastHeld(page), "B's toast moved with the pointer away: it is not held").toBe(false)
     await older.locator('.notification-toast-action', { hasText: 'Undo' }).click({ timeout: 10_000 })
+    await expect(col(page, 'c')).toHaveCount(1, { timeout: 15_000 })
     await expect(col(page, 'b')).toHaveCount(1, { timeout: 15_000 })
     await expect(both).toHaveCount(0)
     await expect.poll(() => phase(page, 'b')).toBe('IN_PROGRESS')
@@ -925,6 +932,27 @@ test('with going on off, the caret moves to the neighbour column; two Undos, the
     await setGoingOn(page, true)
   }
 })
+
+/**
+ * Watch the toast that says `text` from now on: whether it moved (its layout place, as the click
+ * guard reads it) and whether it was ever held for clicks (`data-settling`, useShiftClickGuard.ts).
+ */
+async function watchToastPlace(page: Page, text: string) {
+  await page.evaluate((text) => {
+    const w = window as unknown as { __toastPlace?: { moved: () => boolean; held: boolean }; __toastPlaceObs?: MutationObserver }
+    const el = [...document.querySelectorAll<HTMLElement>('.notification-toast')].find((t) => t.textContent?.includes(text))
+    if (!el) throw new Error(`no toast says ${text}`)
+    const top = () => { let y = 0; for (let at: HTMLElement | null = el; at; at = at.offsetParent as HTMLElement | null) y += at.offsetTop; return y }
+    const start = top()
+    const place = { moved: () => top() !== start, held: false }
+    w.__toastPlace = place
+    w.__toastPlaceObs?.disconnect()
+    const obs = new MutationObserver(() => { if (el.hasAttribute('data-settling')) place.held = true })
+    obs.observe(el, { attributes: true, attributeFilter: ['data-settling'] })
+    w.__toastPlaceObs = obs
+  }, text)
+}
+const toastHeld = (page: Page) => page.evaluate(() => (window as unknown as { __toastPlace?: { held: boolean } }).__toastPlace?.held ?? true)
 
 /** The task's row in the task list (the row is a button named for its complete control and title). */
 const listRow = (page: Page, k: Key) => taskListRow(page, TITLE(k)).first()

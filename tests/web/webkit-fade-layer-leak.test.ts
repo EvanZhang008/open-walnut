@@ -45,7 +45,7 @@ const KNOWN_FADES = new Map<string, Reason>([
   ["styles/globals.css .notification-panel-backdrop::after animation", 'overlay'],
   ["styles/globals.css .notification-panel animation", 'overlay'],
   ["styles/globals.css .subtask-delete transition", 'leaf'],
-  ["styles/globals.css .perm-option-confirm-name > :is(.notification-toast, .notification-feed-item)[data-settling] :is(button, [role='button']) transition", 'leaf'],
+  ["styles/globals.css .notification-toast[data-settling] button, .notification-toast[data-settling] [role='button'], .notification-feed-item[data-settling] button, .notification-feed-item[data-settling] [role='button'] transition", 'leaf'],
   ["styles/globals.css .bash-tool-expand-btn transition", 'leaf'],
   ["styles/globals.css .chat-input-task-pill animation", 'leaf'],
   ["styles/globals.css .mic-silence-warning, .mic-start-hint animation", 'leaf'],

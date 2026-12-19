@@ -148,7 +148,6 @@
     ".notes-editor .tiptap > *:first-child",
     ".notes-editor .tiptap > *:last-child",
     ".notification-toaster .nfc-perm-toast > *",
-    ".perm-option-confirm-name > :is(.notification-toast, .notification-feed-item)[data-settling] :where(button):is(button, [role=\"button\"])",
     ".popout-root.has-update-notice > :first-child",
     ".provenance-body.markdown-body > *:first-child",
     ".provenance-body.markdown-body > *:last-child",
