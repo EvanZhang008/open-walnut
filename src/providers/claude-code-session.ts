@@ -38,6 +38,7 @@ import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
 import { registerSessionServerProbe } from '../core/sessions/session-server-state.js'
 import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mount-verdict.js'
 import { frameStartData } from '../core/sessions/send-frame.js'
+import { endedSince } from '../core/sessions/ended-since.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
 import { noteSessionLiveChanged } from '../core/session-channel/row-hook.js'
 import { hostJudgedSession, installHostJudgedRouting, recoversCancelled, routeHostJudgedEvent, startGoesToHost, startOnJudgingHost } from './host-judged-runner.js'
@@ -8729,6 +8730,9 @@ export class ClaudeCodeSession {
           // concurrent starts could return an ID that has no matching record.
           // handleStreamLine is sync, so we wrap in an async IIFE.
           const initModel = rawModel
+          // The status written below is read after the awaits: an end another writer made from
+          // now on (a person's stop) is newer than this line, and stays (ended-since.ts).
+          const decidedAt = new Date().toISOString()
           void keepStoreWork((async () => {
             try {
               if (expectedId && expectedId !== newId) {
@@ -8774,7 +8778,7 @@ export class ClaudeCodeSession {
               // The persist above is async: a turn that failed at once (a native command
               // settles within milliseconds of init) has already recorded its error, and
               // this late write would replace it with a message-less one.
-              if (this._processStatus !== 'error') this.emitStatusChanged('IN_PROGRESS')
+              if (this._processStatus !== 'error') this.emitStatusChanged('IN_PROGRESS', undefined, undefined, { decidedAt })
               // A transfer waits for this, not for sessionReady: by now the record
               // carries the id the CLI really runs under and its queue moved with it.
               const attemptId = this.transferAttemptId
@@ -11299,7 +11303,13 @@ export class ClaudeCodeSession {
     status_reason: StatusReason
     status_changed_by: StatusChangedBy
     errorKind?: SessionErrorKind
-  }, opts?: { rowMayNotExistYet?: boolean }): void {
+  }, opts?: {
+    rowMayNotExistYet?: boolean
+    /** When the runner decided this write (the event it answers), for a status read after awaits:
+     *  a live status ('running', 'idle') then leaves a row another writer ended at or after it
+     *  (ended-since.ts); the rest of the patch lands. */
+    decidedAt?: string
+  }): void {
     const sessionId = this.claudeSessionId
     if (!sessionId) return
     // Default shape is deliberately UN-stamped (no status_reason/changed_by) —
@@ -11336,11 +11346,27 @@ export class ClaudeCodeSession {
       const {
         emitSessionStatusChanged,
         updateSessionRecord,
+        updateSessionRecordConditionally,
       } = await sessionPort().records.loadTracker()
-      const record = await updateSessionRecord(sessionId, {
+      const patch = {
         ...updates,
         ...(updates.process_status === 'error' ? { pid: this.hasPipe ? this.pid ?? undefined : undefined } : {}),
-      })
+      }
+      const decidedAt = opts?.decidedAt
+      const live = patch.process_status !== 'stopped' && patch.process_status !== 'error'
+      // Judged inside the write: the end may land while this write waits for the lock.
+      const record = decidedAt && live
+        ? await updateSessionRecordConditionally(sessionId, (row) => {
+          if (!endedSince(row, decidedAt)) return patch
+          log.session.info('session status left as another writer ended it after the runner decided', {
+            sessionId, phase, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: patch.process_status,
+          })
+          const { process_status: _status, activity: _activity, errorMessage: _error, ...rest } = patch
+          return rest
+        }, () => true)
+        : await updateSessionRecord(sessionId, patch)
+      // As updateSessionRecord says it (the conditional write answers a missing row with null).
+      if (!record) throw new Error(`Session not found: ${sessionId}`)
       // When the C2 gate strips our status, `record` still carries the
       // snapshot's previous verdict. Publishing it as 'session-runner' turned a
       // stale 'running' at turn end into a fresh turn-start edge, which wiped
