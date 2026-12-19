@@ -18,7 +18,8 @@
  * motion library's position check after an awaited animation) and in the frames up to the paint (the
  * page's other frame callbacks, scroll events, observers), are logged with the judged ones, and judged
  * by their own guards. One
- * project is open in the home list. Pushes of five kinds, each the server's own push of a write made
+ * project is open in the home list, and a tier's list is drawn above the projects (a pinned task of the
+ * spec's own). Pushes of five kinds, each the server's own push of a write made
  * through its API to a task of its own (its frames about its other tasks are dropped): a row of that
  * project renamed (it draws anew), the same task with nothing its row draws changed, and a task of a
  * folded project, drawn nowhere on Home, changed, all with the list at its top; then with the list
@@ -28,6 +29,9 @@
  * keeps, as what is above the row it holds can move it, and the held row stays at its place in the
  * view, the list's scroll moving by the renamed row's change of height where the engine lays that row
  * out (Chromium; WebKit skips its layout off screen and nothing moves).
+ *
+ * Each place of the list is the spec's own, not one it takes for granted: it puts the list at its top
+ * for the first three kinds, as a person scrolls it, and reads that back before the pushes.
  *
  * PUSH_READERS is what still forces a layout per push, by kind, named as the switch's count names a
  * reader (the read and the element): a reader not on it fails, and so does a push with more than a
@@ -73,6 +77,8 @@ const PUSH_READERS: Record<Kind, Record<string, Reader>> = {
 }
 
 const PUSHES = 3
+/** The home list's one scroll box in the view the page opens in (All: the stacked view). */
+const LIST = '.home-navigation-scroll'
 const HOME_SHOWN = '.main-page-wrapper:not(.main-page-wrapper-hidden) .main-page-session-column .session-panel'
 /** The project of the row renamed (opened in the home list) and the folded one of the task drawn nowhere. */
 const OPEN = 'Project 0'
@@ -157,21 +163,35 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
     // 19.2 lays them out: another version is checked there first.
     expect(await page.evaluate(() => (window as unknown as { __commitReadsReact?: string }).__commitReadsReact ?? ''), 'the React the count knows the lanes of').toMatch(/^19\.2\./)
     // One project open in the home list, its rows drawn (the rest folded, as the page opens).
-    const project = page.locator('.home-navigation-scroll').getByRole('button', { name: new RegExp(`^${OPEN} \\d+ `) })
+    const project = page.locator(LIST).getByRole('button', { name: new RegExp(`^${OPEN} \\d+ `) })
     await project.getByRole('button', { name: 'Collapse/Expand' }).click()
-    const rowOf = (id: string) => page.locator(`.home-navigation-scroll [data-task-id="${id}"]`)
+    const rowOf = (id: string) => page.locator(`${LIST} [data-task-id="${id}"]`)
     await expect(rowOf(shown)).toBeVisible({ timeout: 30_000 })
     await expect(rowOf(second)).toBeVisible({ timeout: 30_000 })
     await expect(rowOf(third)).toBeVisible({ timeout: 30_000 })
     expect(await page.locator(`[data-task-id="${nowhere}"]`).count(), 'the task of the folded project is drawn nowhere').toBe(0)
     // The tier's list, drawn in the home list with the pinned row in it: its keeper is on the page
     // for every push below.
-    const tierLists = page.locator('.home-navigation-scroll .todo-pinned-subgroup > .todo-pinned-list-scroll')
+    const tierLists = page.locator(`${LIST} .todo-pinned-subgroup > .todo-pinned-list-scroll`)
     await expect(tierLists.locator(`[data-task-id="${pinned}"]`), 'the pinned task\'s row in a tier\'s list of the home list').toBeVisible({ timeout: 30_000 })
+    // The list at its top for the three kinds counted there: put there, as a person scrolls it, once
+    // every press is done, and read back two frames later. Not taken for granted: nothing is held at
+    // the very top, and off it the keeper holds a row, which those kinds do not count.
+    const listAt = () => project.evaluate((el, sel) => {
+      const box = el.closest(sel) as HTMLElement
+      const edge = box.getBoundingClientRect().top
+      const r = el.getBoundingClientRect()
+      return { heading: [Math.round(r.top - edge), Math.round(r.bottom - edge)], view: box.clientHeight, scrollTop: box.scrollTop, range: box.scrollHeight - box.clientHeight }
+    }, LIST)
+    const was = await listAt()
+    await page.evaluate((sel) => new Promise<void>((done) => {
+      (document.querySelector(sel) as HTMLElement).scrollTop = 0
+      requestAnimationFrame(() => requestAnimationFrame(() => done()))
+    }), LIST)
     await idle(page)
-    // Where the home list stands as the first three kinds begin (they are counted with it at its top).
-    const listAt = await page.evaluate(() => { const b = document.querySelector('.home-navigation-scroll') as HTMLElement; return { top: b.scrollTop, range: b.scrollHeight - b.clientHeight } })
-    console.log(`PUSH-READS ${browserName} census: Home ${homeNodes} nodes, ${await tierLists.count()} tier lists, the home list scrolled ${listAt.top} px of ${listAt.range}`)
+    const atTop = await listAt()
+    console.log(`PUSH-READS ${browserName} census: Home ${homeNodes} nodes, ${await tierLists.count()} tier lists, the home list scrolled ${atTop.scrollTop} px of ${atTop.range} (${was.scrollTop} px before it was put at its top)`)
+    expect(atTop.scrollTop, `the home list at its top (the open project's heading at ${atTop.heading[0]} to ${atTop.heading[1]} px of a view of ${atTop.view}, the list scrolled ${atTop.scrollTop} px of ${atTop.range}, ${was.scrollTop} px before it was put there, Home ${homeNodes} nodes)`).toBe(0)
     const over: string[] = []
     const seen = { framesAt }
     await countPushes(page, browserName, pushes, seen, {
