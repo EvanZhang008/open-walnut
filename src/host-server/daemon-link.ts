@@ -19,7 +19,7 @@ import type { Duplex } from 'node:stream'
 import WebSocket from '#ws'
 import { createStreamEndpoint, type IncomingStreamInfo, type StreamEndpoint } from '../lib/link-stream.js'
 import { assertFrameFits } from '../providers/daemon-frame-cap.js'
-import { DRAIN_SWAP_WINDOW_MS, resendThroughSwap, waitHostLink, wakeHostLink } from '../providers/daemon-drain-resend.js'
+import { DRAIN_SWAP_WINDOW_MS, paramsAfter, resendThroughSwap, waitHostLink, wakeHostLink } from '../providers/daemon-drain-resend.js'
 
 export interface FollowerView {
   walnutId: string
@@ -154,15 +154,15 @@ export function preflightFrame(cmd: string, params: Record<string, unknown>, id:
  * `linked` says the link is up; `answered()` is the link's edge of a daemon answering again.
  */
 export function swapResender(now: () => number, linked: () => boolean): {
-  request(cmd: string, once: (budget: number) => Promise<Record<string, unknown>>, timeoutMs: number): Promise<Record<string, unknown>>
+  request(cmd: string, once: (budget: number, spent: number) => Promise<Record<string, unknown>>, timeoutMs: number): Promise<Record<string, unknown>>
   answered(): void
 } {
   const key = `host-server-link:${++linkSeq}`
   let drainSeenAt = 0
   return {
     request: (cmd, once, timeoutMs) => resendThroughSwap(cmd, {
-      once: async (budget) => {
-        const reply = await once(budget)
+      once: async (budget, spent) => {
+        const reply = await once(budget, spent)
         if (reply.ok === false && reply.error === 'closed') throw new LinkClosed(reply)
         return reply
       },
@@ -384,9 +384,9 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
     },
     // A daemon swap is invisible here too: a refusal of the draining daemon, or a request the
     // swap left without a link, is sent again once the next daemon is followed.
-    request: (cmd, params = {}, timeoutMs) => swaps.request(cmd, async (budget) => {
+    request: (cmd, params = {}, timeoutMs) => swaps.request(cmd, async (budget, spent) => {
       if (!linked() || !ws) throw notSent(new Error('not linked to the Walnut server'))
-      return call(ws, cmd, params, budget)
+      return call(ws, cmd, paramsAfter(params, spent), budget)
     }, timeoutMs ?? CALL_TIMEOUT_MS),
     report: (body) => {
       if (state !== 'following' || !ws || ws.readyState !== WebSocket.OPEN) return

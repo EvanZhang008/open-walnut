@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
-  DRAIN_RESEND_EXEMPT, RESEND_AFTER_LOST, isDaemonDrainRefusal, resendThroughSwap, resendsAfter, wakeHostLink, waitHostLink,
+  DRAIN_RESEND_EXEMPT, RESEND_AFTER_LOST, isDaemonDrainRefusal, paramsAfter, resendThroughSwap, resendsAfter, wakeHostLink, waitHostLink,
 } from '../../src/providers/daemon-drain-resend.js'
 import { createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
 import { answerTableCommands, daemonAreaModules } from '../helpers/daemon-runtime-text.js'
@@ -175,5 +175,49 @@ describe('every client of a daemon is listed', () => {
 
   it('no listed client is gone', () => {
     for (const rel of Object.keys(CLIENTS)) expect(found, `${rel} is listed but writes no frame now`).toContain(rel)
+  })
+})
+
+describe('a command sent again holds on the next daemon only what is left of its time', () => {
+  // 2026-12-19 04:29Z: waits on one clouddev job were resent through a daemon swap asking their
+  // whole minute again; the server's reads of them ended first, and the same callers' next reads
+  // were refused busy at that job's 4 waits until the resent ones ran out (host.busy{cap=host-side}).
+  it('each try after the first gets the time since the first, and the hold fields shrink by it', async () => {
+    const spent: number[] = []
+    let n = 0
+    await resendThroughSwap('exec.read', {
+      once: async (_budget, s) => {
+        spent.push(s)
+        if (n++ === 0) return { ok: false, error: 'Daemon is shutting down; retry after reconnecting' }
+        return { ok: true }
+      },
+      failure: () => null, swapUnderway: () => true, noteRefusal: () => {},
+      waitLink: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 300))),
+    }, 10_000)
+    expect(spent[0]).toBe(0)
+    expect(spent[1]).toBeGreaterThanOrEqual(250)
+    const p = { jobId: 'hx-1', wait: 60_000, by: 61_000, offset: 5 }
+    expect(paramsAfter(p, 0)).toBe(p)
+    expect(paramsAfter(p, 20_000)).toEqual({ jobId: 'hx-1', wait: 40_000, by: 41_000, offset: 5 })
+    expect(paramsAfter(p, 90_000)).toMatchObject({ wait: 1, by: 1 })
+    expect(paramsAfter({ wait: 0 }, 5_000)).toEqual({ wait: 0 })
+    expect(p).toEqual({ jobId: 'hx-1', wait: 60_000, by: 61_000, offset: 5 })
+  })
+
+  it('every caller of the resend loop sends its tries through paramsAfter (the class)', () => {
+    const callers: string[] = []
+    const walk = (d: string): void => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (p.endsWith('.ts') && !p.endsWith('daemon-drain-resend.ts')) {
+          const text = fs.readFileSync(p, 'utf8')
+          if (/resendThroughSwap\(|swaps\.request\(/.test(text)) callers.push(path.relative(REPO, p))
+        }
+      }
+    }
+    walk(path.join(REPO, 'src'))
+    expect(callers.length).toBeGreaterThanOrEqual(5)
+    for (const rel of callers) expect(read(rel), `${rel} resends a command without paramsAfter`).toMatch(/paramsAfter\(/)
   })
 })

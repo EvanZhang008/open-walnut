@@ -194,7 +194,7 @@ import { linkFailureFields, linkFailureKind, markLinkFailure, markLinkSilent } f
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
 import { countLinkLost, judgeHeldLoss, type HeldLinkLoss } from './link-lost-metric.js'
 import { SocketBacklogs } from './link-backlog.js'
-import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, isDaemonDrainRefusal, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
+import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, isDaemonDrainRefusal, paramsAfter, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
 import { parseServes, thisWalnutSharedVerdict, walnutKeyOf, REPLACE_BREAKER_MS, SERVES_FILE, type DaemonServes } from './daemon-shared.js'
 import { selfHostConnection } from '../replica/self-host.js'
 import { dispatchOneShotEvent } from './oneshot-client.js'
@@ -4085,10 +4085,11 @@ export class DaemonConnection {
   ): Promise<DaemonCommandResult> {
     const host = this.hostKey
     return resendThroughSwap(cmd, {
-      once: (budget) => {
+      once: (budget, spent) => {
         const conn = current()
         const refs = !!withoutRefs && conn.hasCapability(START_ARG_REFS_CAPABILITY) && conn.hasCapability(HOOK_FILES_CAPABILITY)
-        const params = withoutRefs && !refs ? withoutRefs : traced
+        // A try after the first holds on the daemon only what is left of the caller's time (paramsAfter).
+        const params = paramsAfter(withoutRefs && !refs ? withoutRefs : traced, spent)
         // A daemon from before hook files takes a session's hooks in one argv string, which they no longer
         // fit: no session starts there, and the need starts its update past the gap (hook-files.ts). A link
         // whose hello got no answer (this machine's own daemon or a direct URL under load, which go on

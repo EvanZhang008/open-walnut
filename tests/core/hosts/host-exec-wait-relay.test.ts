@@ -141,6 +141,26 @@ describe('the server\'s wait on a run at its deadline', () => {
   }, 20_000)
 })
 
+describe('a caller that stopped waiting', () => {
+  it('gets no more reads sent to the host for it, so the host\'s places for waits on the job are not held for nobody', async () => {
+    // 2026-12-19: one job's 4 waits on clouddev full, the same callers' reads refused busy (host.busy{cap=host-side}).
+    const gone = new AbortController()
+    let reads = 0
+    const conn = {
+      hasCapability: () => true,
+      send: async (_cmd: string, params: Record<string, unknown>) => {
+        reads += 1
+        if (reads === 2) gone.abort()
+        await new Promise((r) => setTimeout(r, 5))
+        return { ok: true, running: true, output: '', offset: 0, nextOffset: 0, waitedFor: { matched: null, ms: params.wait, scanned: 0 } }
+      },
+    }
+    const r = await waitOnJob(conn as never, 'clouddev', local, 'hx-gone-0001', { output: 'ready' }, { since: Date.now(), within: 10_000, gone: gone.signal })
+    expect(r.reply.running).toBe(true)
+    expect(reads).toBe(2)
+  })
+})
+
 describe('a read at the host\'s bound', () => {
   it('tells the host when its answer must go, so an answer at that bound gets back before the read gives up: never host_offline', async () => {
     // Code review 6, item 3: a relayed read waited `wait` and gave up 2 s later, while the host's

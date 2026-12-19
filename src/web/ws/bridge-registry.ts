@@ -45,7 +45,7 @@ import { onCredentialsRevoked } from '../../core/device-auth.js'
 import { assertFrameFits } from '../../providers/daemon-frame-cap.js'
 import { hasCapability } from '../../core/capabilities.js'
 import { WITNESS_RELAY_PURPOSE } from '../../lib/leader-relay-names.js'
-import { DRAIN_SWAP_WINDOW_MS, resendThroughSwap, waitHostLink, wakeHostLink } from '../../providers/daemon-drain-resend.js'
+import { DRAIN_SWAP_WINDOW_MS, paramsAfter, resendThroughSwap, waitHostLink, wakeHostLink } from '../../providers/daemon-drain-resend.js'
 import {
   sessionChannelKey, scheduleOfflineAnnouncement, cancelOfflineAnnouncement, offlineAnnouncementPending,
   markAnnouncedOffline, announceOnline, forgetPresence, clearBridgePresence,
@@ -1068,7 +1068,7 @@ const bridgeDrainSeenAt = new Map<string, number>()
  * A daemon swap is invisible through the bridge too: a command the old daemon refused while it
  * drains, or one the swap left without a bridge, is sent again once the new daemon dials in.
  */
-function throughSwap(hostAlias: string, cmd: string, timeoutMs: number, once: (budget: number) => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+function throughSwap(hostAlias: string, cmd: string, timeoutMs: number, once: (budget: number, spent: number) => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
   // A bridge still listed while its socket closes is no link to send on (its 'close' has not run yet).
   const open = () => { const conn = bridges.get(hostAlias); return !!conn && (conn.ws.readyState === undefined || conn.ws.readyState === 1) }
   return resendThroughSwap(cmd, {
@@ -1088,7 +1088,7 @@ export function bridgeRequest(
   params: Record<string, unknown> = {},
   timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<Record<string, unknown>> {
-  return throughSwap(hostAlias, cmd, timeoutMs, (budget) => bridgeRequestOnce(hostAlias, cmd, params, budget))
+  return throughSwap(hostAlias, cmd, timeoutMs, (budget, spent) => bridgeRequestOnce(hostAlias, cmd, paramsAfter(params, spent), budget))
 }
 
 function bridgeRequestOnce(

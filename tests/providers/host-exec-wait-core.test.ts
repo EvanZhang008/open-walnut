@@ -240,6 +240,51 @@ describe('exec.read and exec.run until on the host core', () => {
     await core.kill({ jobId: 'hx-wait-core-cap' })
   }, 20_000)
 
+  it('a wait whose asker is gone (its socket closed) ends at once and gives its place back: the next read of the job is not refused busy', async () => {
+    // 2026-12-19 04:32Z: the Mac's link to clouddev dropped under waits on one job; they held that
+    // job's 4 places for up to a minute more, and the same callers' reads after the reconnect were
+    // refused busy 86 times (alarm host.busy{cap=host-side}). Every kind of read that waits ends.
+    await core.run({ jobId: 'hx-wait-core-gone', taskId: 't-1', command: 'sleep 30', cwd: root, background: true })
+    const sockets = Array.from({ length: 4 }, () => new AbortController())
+    const t0 = Date.now()
+    const waits = sockets.map((s) => core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 25_000, until: { output: 'never' } }, s.signal))
+    const plain = new AbortController()
+    const plainRead = core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 25_000 }, plain.signal)
+    await new Promise((r) => setImmediate(r))
+    await expect(core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 100, until: { output: 'never' } })).rejects.toMatchObject({ code: 'busy' })
+    for (const s of sockets) s.abort()
+    plain.abort()
+    for (const w of await Promise.all(waits)) expect(w.waitedFor).toMatchObject({ matched: null })
+    expect(await plainRead).toMatchObject({ running: true })
+    // Within a look or two (WAIT_CHECK_MS), never the 25 s each asked for.
+    expect(Date.now() - t0).toBeLessThan(10_000)
+    expect((await core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 100, until: { output: 'never' } })).waitedFor).toMatchObject({ matched: null })
+    // An asker gone before its read arrived waits for nothing.
+    const before = new AbortController()
+    before.abort()
+    const t1 = Date.now()
+    await core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 25_000, until: { output: 'never' } }, before.signal)
+    await core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 25_000 }, before.signal)
+    expect(Date.now() - t1).toBeLessThan(10_000)
+    await core.kill({ jobId: 'hx-wait-core-gone' })
+  }, 30_000)
+
+  it('the Walnut server hands each exec.read the close of the socket it came on (the wiring the test above relies on)', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../src/providers/daemon-standalone.ts'), 'utf8')
+    expect(src).toMatch(/'exec\.read': hostLocal\('exec\.read', \(cmd, from\) => hostExec\.read\(cmd, socketGoneSignal\(from\)\)\)/)
+    const disconnect = src.slice(src.indexOf('function handleDisconnect('), src.indexOf('function handleDisconnect(') + 2_000)
+    expect(disconnect).toMatch(/socketGone\.get\(ws\)\?\.abort\(\)/)
+  })
+
+  it('a read answers by its `by` (ms from when it arrived), whatever wait it asked for', async () => {
+    await core.run({ jobId: 'hx-wait-core-by', taskId: 't-1', command: 'sleep 30', cwd: root, background: true })
+    const t0 = Date.now()
+    const r = await core.read({ jobId: 'hx-wait-core-by', taskId: 't-1', wait: 20_000, by: 1_500, until: { output: 'never' } })
+    expect(r.waitedFor).toMatchObject({ matched: null })
+    expect(Date.now() - t0).toBeLessThan(8_000)
+    await core.kill({ jobId: 'hx-wait-core-by' })
+  }, 30_000)
+
   it('a run again under an id the host no longer holds gets a log of its own: its wait never matches the run before', async () => {
     // 2026-11-04 review: the rerun appended to the old log and the server tests from 0, so after the
     // daemon dropped the old job (an hour on, or a restart) a wait matched the previous run's line at once.

@@ -85,6 +85,11 @@ export interface WaitOpts {
   scanFrom?: number
   /** The run as host_exec started it: a failed read then ends the wait with this instead of failing the call. */
   started?: Record<string, unknown>
+  /**
+   * Aborts when the caller stopped waiting (its HTTP answer closed unsent): no read goes to the host
+   * after that, so the host's places for waits on this job (WAITS_PER_JOB) are not held for nobody.
+   */
+  gone?: AbortSignal
 }
 
 /** A matched line in an answer: at most this much of it, after its redaction. */
@@ -160,6 +165,7 @@ export async function waitOnJob(conn: Conn, host: string, caller: Caller, jobId:
       }
       // A job that ended is waited on while its output is still being tested.
       if (left() <= 0 || (r.running !== true && !w?.untested)) break
+      if (opts.gone?.aborted) break
       if (typeof w?.scanned === 'number') scanFrom = w.scanned
     }
   } catch (err) {

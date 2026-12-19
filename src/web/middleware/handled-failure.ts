@@ -153,10 +153,16 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
 type HostCallRequest = Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown; params?: Record<string, unknown> }
 
 /**
- * What a busy call's resends share, for counting it once: its op id, else the run or copy id its caller gave it.
- * host_exec's line keeps a relayed refused call's turn for its resend under the same id (host-exec-line.ts).
+ * What a busy call's resends share, for counting it once: a read of a job, that job (the same caller
+ * reading it again is the same wait asked again, whatever new op id each read came with); else its
+ * op id, else the run or copy id its caller gave it. host_exec's line keeps a relayed refused
+ * call's turn for its resend under the same id (host-exec-line.ts). 2026-12-19 04:30Z: one task's
+ * loop read one clouddev job 34 times in 7 s, each refused at the job's full waits and each counted
+ * as a call, and host.busy{cap=host-side} rang for one wait.
  */
 export function busyCallId(req: HostCallRequest): string | undefined {
+  const jobId = req.method === 'GET' ? req.params?.jobId : undefined
+  if (typeof jobId === 'string' && jobId) return `read\u0000${callerOf(req)}\u0000${jobId.slice(0, 80)}`
   const opId = req.headers['x-walnut-op-id']
   if (typeof opId === 'string' && opId) return `op\u0000${opId.slice(0, 80)}`
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {}

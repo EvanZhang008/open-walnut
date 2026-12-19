@@ -20,7 +20,7 @@ import path from 'node:path'
 import { WebSocket } from '#ws'
 import { decodeTicket, TICKET_PREFIX, type JoinTicket } from '../core/net/join-ticket.js'
 import { FETCH_TIMEOUT_MS as NET_FETCH_TIMEOUT_MS } from '../providers/net-binary.js'
-import { DRAIN_SWAP_WINDOW_MS, resendThroughSwap } from '../providers/daemon-drain-resend.js'
+import { DRAIN_SWAP_WINDOW_MS, paramsAfter, resendThroughSwap } from '../providers/daemon-drain-resend.js'
 
 const STEP_W = 19
 function step(n: number, label: string, text: string): void {
@@ -45,7 +45,7 @@ async function daemonDir(): Promise<string> {
 export async function daemonRpc(cmd: string, params: Record<string, unknown> = {}, timeoutMs = 30_000, atPort?: number): Promise<Record<string, unknown>> {
   let refusedAt = 0
   return resendThroughSwap(cmd, {
-    once: (budget) => daemonRpcOnce(cmd, params, budget, atPort),
+    once: (budget, spent) => daemonRpcOnce(cmd, paramsAfter(params, spent), budget, atPort),
     // Each try reads the port anew and opens its own socket: one that never opened sent nothing.
     failure: (err) => ((err as { unopened?: boolean }).unopened ? 'no-link' : null),
     swapUnderway: () => Date.now() - refusedAt < DRAIN_SWAP_WINDOW_MS,

@@ -34,6 +34,7 @@
 import type { Duplex } from 'node:stream'
 import { createStreamEndpoint, type StreamEndpoint } from '../../lib/link-stream.js'
 import { followerViewOf, notSent, preflightFrame, swapResender, type DaemonLinkState, type FollowerView } from '../../host-server/daemon-link.js'
+import { paramsAfter } from '../../providers/daemon-drain-resend.js'
 import type { DaemonClient, FollowerSeat } from '../../providers/daemon-runtime-types.js'
 import { createLinkEvents, type LinkDoor, type LinkPeerRole, type LinkState } from './link.js'
 import type { FollowerLink, FollowerLinkWiring } from './follower-link.js'
@@ -235,7 +236,7 @@ export function createDirectFollowerLink(opts: DirectFollowerLinkOptions): Follo
     peer: { host: opts.host, walnutId: opts.walnutId },
     state: (): LinkState => (state === 'following' ? 'up' : 'down'),
     heard: () => (heardAt === null ? Infinity : Math.max(0, now() - heardAt)),
-    request: (cmd, params = {}, timeoutMs) => swaps.request(cmd, (budget) => ask(cmd, params, budget), timeoutMs ?? CALL_TIMEOUT_MS),
+    request: (cmd, params = {}, timeoutMs) => swaps.request(cmd, (budget, spent) => ask(cmd, paramsAfter(params, spent), budget), timeoutMs ?? CALL_TIMEOUT_MS),
     on: (event, cb) => events.on(event, cb),
     openStream: (to: LinkPeerRole, door: LinkDoor): Promise<Duplex> => {
       if (to === 'follower') return Promise.reject(new Error('a follower opens streams to the primary or the companion'))

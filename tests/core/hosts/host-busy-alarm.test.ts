@@ -82,6 +82,24 @@ describe('host.busy: refused calls counted', () => {
     expect(busyFor('olddev', 'unnamed')).toBe(1)
   })
 
+  it('B7: a caller\'s reads of one job refused busy are one call, whatever op id each read came with; another job or caller is its own', () => {
+    // 2026-12-19 04:30Z: one task's loop read one clouddev job 34 times in 7 s, each refused at the
+    // job's 4 waits (host-side) and each counted, and host.busy{cap=host-side} rang for one wait.
+    const read = (job: string, sid: string, opId: string) => {
+      const res = new EventEmitter() as unknown as Response
+      ;(res as unknown as Record<string, unknown>).setHeader = () => res
+      ;(res as unknown as Record<string, unknown>).getHeader = () => undefined
+      const path = `/api/v1/hosts/clouddev/exec/${job}`
+      const req = { method: 'GET', path, originalUrl: path, params: { host: 'clouddev', jobId: job }, headers: { 'x-walnut-caller-sid': sid, 'x-walnut-op-id': opId } } as unknown as Request
+      markHostRefusalRepeat(req, res, { status: 429, code: 'busy', data: { cap: 'host-side' } })
+    }
+    for (let i = 0; i < 34; i++) read('hx-f5cd56c7', 'sid-a', `oc-${i}-0`)
+    expect(busyFor('clouddev', 'host-side')).toBe(1)
+    read('hx-other', 'sid-a', 'oc-x-0')
+    read('hx-f5cd56c7', 'sid-b', 'oc-y-0')
+    expect(busyFor('clouddev', 'host-side')).toBe(3)
+  })
+
   it('B4: every busy a host call answers in src/core/hosts names its cap, and only the refusal mark counts it (the class)', () => {
     const dir = join(ROOT, 'src/core/hosts')
     let sites = 0

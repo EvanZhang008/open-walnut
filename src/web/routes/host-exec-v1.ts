@@ -182,6 +182,7 @@ hostExecV1Router.get('/hosts/:host/exec/:jobId', (req: Request, res: Response, n
     ...(req.query.wait_for !== undefined ? { wait_for: json(req.query.wait_for) } : {}),
     // An agent's op call reads a cut answer: a read from an offset asks its host for no more than it shows.
     ...answerMaxOf(req),
+    gone: lineCall(req, res).signal,
   }, callerSid(req)))
 })
 

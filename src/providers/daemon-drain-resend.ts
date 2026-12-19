@@ -74,8 +74,11 @@ export function resendsAfter(cmd: string, failure: 'refused' | 'lost'): boolean 
 
 /** One link to one host's daemon, as the resend loop needs it. */
 export interface SwapLink<R> {
-  /** Send the command once on the link as it is now, waiting at most `timeoutMs` for its answer. */
-  once(timeoutMs: number): Promise<R>
+  /**
+   * Send the command once on the link as it is now, waiting at most `timeoutMs` for its answer.
+   * `spentMs`: the time since the first try; a later try sends `paramsAfter(params, spentMs)`.
+   */
+  once(timeoutMs: number, spentMs: number): Promise<R>
   /** What a thrown failure says of the link: none (`no-link`), closed under the command (`lost`), or anything else (null). */
   failure(err: unknown): 'no-link' | 'lost' | null
   /** A swap of this host's daemon is under way: a refusal seen in the window, or a swap this server started. */
@@ -91,14 +94,42 @@ export interface SwapLink<R> {
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
+ * The fields of a command that say how long the daemon may hold it, counted from when it arrives
+ * (exec.read's `wait` and `by`, mcp.call's and mcp.result's `wait`).
+ */
+export const HELD_FOR_FIELDS = ['wait', 'by'] as const
+
+/**
+ * A command sent again `spentMs` after its first try: what it may hold, less what the wait for the
+ * next daemon took. The caller's own timeout runs from the first try, so a resend that asked the
+ * daemon for its whole hold again waited there for nobody once the caller gave up: 2026-12-19
+ * 04:29Z, three waits on one clouddev job were resent through a swap with their whole minute, the
+ * server's reads of them ended before they did, and the same callers' next reads were refused
+ * busy (that job's 4 waits held) until 04:30:26 (alarm host.busy{cap=host-side}).
+ */
+export function paramsAfter<P extends Record<string, unknown>>(params: P, spentMs: number): P {
+  // Every caller of resendThroughSwap sends its tries through this: tests/providers/daemon-drain-resend-guard.test.ts.
+  if (!(spentMs > 0)) return params
+  let out: P | null = null
+  for (const f of HELD_FOR_FIELDS) {
+    const v = params[f]
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
+    out ??= { ...params }
+    ;(out as Record<string, unknown>)[f] = Math.max(1, Math.round(v - spentMs))
+  }
+  return out ?? params
+}
+
+/**
  * Send `cmd` through a daemon swap: a refusal is sent again on the next daemon (or on this one
  * once it stops draining), and so is a command whose link was gone or closed under it while
  * the swap runs, when `resendsAfter` allows it. All of it inside `timeoutMs` (capped at `maxMs`)
  * from the first try; each later try waits only for what is left of it.
  */
 export async function resendThroughSwap<R>(cmd: string, link: SwapLink<R>, timeoutMs: number, maxMs = DRAIN_RESEND_MAX_MS): Promise<R> {
-  if (Object.hasOwn(DRAIN_RESEND_EXEMPT, cmd)) return link.once(timeoutMs)
-  const deadline = Date.now() + Math.min(maxMs, timeoutMs)
+  if (Object.hasOwn(DRAIN_RESEND_EXEMPT, cmd)) return link.once(timeoutMs, 0)
+  const t0 = Date.now()
+  const deadline = t0 + Math.min(maxMs, timeoutMs)
   let told = false
   const wait = async (why: 'refused' | 'no-link' | 'lost', ms: number, fresh: boolean) => {
     if (!told) { told = true; link.onWait?.(why) }
@@ -111,7 +142,7 @@ export async function resendThroughSwap<R>(cmd: string, link: SwapLink<R>, timeo
     const budget = attempt === 0 ? timeoutMs : Math.max(1, deadline - Date.now())
     let result: R
     try {
-      result = await link.once(budget)
+      result = await link.once(budget, attempt === 0 ? 0 : Date.now() - t0)
     } catch (err) {
       const left = deadline - Date.now()
       const kind = link.failure(err)

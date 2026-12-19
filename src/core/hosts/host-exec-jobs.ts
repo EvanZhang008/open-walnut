@@ -167,7 +167,7 @@ async function finalIfUnknown<T>(caller: { taskId: string }, host: string, jobId
  * `wait_for`, also until its output matches, a port listens or a file exists (host-exec-wait.ts),
  * by default as long as a read may hold.
  */
-export async function readHostJob(params: { host: string; job_id: string; offset?: number; limit?: number; wait_ms?: number; wait_for?: unknown; answer_max?: number }, callerSid: string | undefined): Promise<Record<string, unknown>> {
+export async function readHostJob(params: { host: string; job_id: string; offset?: number; limit?: number; wait_ms?: number; wait_for?: unknown; answer_max?: number; gone?: AbortSignal }, callerSid: string | undefined): Promise<Record<string, unknown>> {
   const t0 = Date.now()
   const waits = await import('./host-exec-wait.js')
   const waitFor = waits.checkWaitFor(params.wait_for, 'Nothing was read.')
@@ -194,7 +194,7 @@ const UNKNOWN_HOLD_MAX_MS = 15_000
  * id that never started goes at the pace of its own wait, not as fast as the 404s come back
  * (2026-11-22: one task's script read an id 201 times in 105 s while its start was in flight).
  */
-async function readOnceKnown(params: { job_id: string; offset?: number; limit?: number; wait_ms?: number; answer_max?: number }, caller: Caller, callerSid: string | undefined, host: string,
+async function readOnceKnown(params: { job_id: string; offset?: number; limit?: number; wait_ms?: number; answer_max?: number; gone?: AbortSignal }, caller: Caller, callerSid: string | undefined, host: string,
   waitFor: import('./host-exec-wait.js').WaitFor | null, t0: number): Promise<Record<string, unknown>> {
   const asked = typeof params.wait_ms === 'number' && params.wait_ms >= 0 ? params.wait_ms : waitFor ? HOST_WAIT_MAX_MS : 0
   // The unknown id is held at most UNKNOWN_HOLD_MAX_MS; once found, the read waits what is left of its own.
@@ -220,7 +220,7 @@ async function readOnceKnown(params: { job_id: string; offset?: number; limit?: 
   }
 }
 
-async function readOn(params: { job_id: string; offset?: number; limit?: number; wait_ms?: number; answer_max?: number }, caller: Caller, callerSid: string | undefined, host: string,
+async function readOn(params: { job_id: string; offset?: number; limit?: number; wait_ms?: number; answer_max?: number; gone?: AbortSignal }, caller: Caller, callerSid: string | undefined, host: string,
   waitFor: import('./host-exec-wait.js').WaitFor | null, t0: number): Promise<Record<string, unknown>> {
   const waits = await import('./host-exec-wait.js')
   // The host's answer needs a moment to get back: the wait leaves it 2 s. With wait_for the wait
@@ -250,7 +250,7 @@ async function readOn(params: { job_id: string; offset?: number; limit?: number;
   }
   if (waitFor) {
     await waits.assertWaitSupported(conn, host, waitFor)
-    const { reply, waitedFor } = await waits.waitOnJob(conn, host, caller, params.job_id, waitFor, { since: t0, within: wait, ...(fromOffset ? { offset: params.offset } : {}) })
+    const { reply, waitedFor } = await waits.waitOnJob(conn, host, caller, params.job_id, waitFor, { since: t0, within: wait, ...(fromOffset ? { offset: params.offset } : {}), ...(params.gone ? { gone: params.gone } : {}) })
     seen(reply)
     const out = await jobAnswer(host, params.job_id, reply, { fromOffset })
     return { ...out, ...held(out, waitedFor), waitedFor: await waits.shownWait(reply, out, waitedFor, waits.readAtOf(conn, host, caller, params.job_id, t0)) }

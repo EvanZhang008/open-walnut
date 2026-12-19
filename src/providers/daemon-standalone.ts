@@ -6898,6 +6898,14 @@ const { turnSnapshots } = transcripts
 // is a case of dispatchCommand: one that streams, pushes events, answers more than once or keeps
 // something on its socket.
 type WsOf = ServerWebSocket<WsData>
+/** Each socket's close as a signal, made on its first ask and fired by handleDisconnect. */
+const socketGone = new WeakMap<object, AbortController>()
+function socketGoneSignal(ws: object | undefined): AbortSignal | undefined {
+  if (!ws) return undefined
+  let gone = socketGone.get(ws)
+  if (!gone) { gone = new AbortController(); socketGone.set(ws, gone) }
+  return gone.signal
+}
 /** A host-local core's command (transferAnswer): its result, or `{error, code}`; `tracked` work rides the drain. */
 function hostLocal(name: string, work: (cmd: Record<string, unknown>, from: WsOf) => Promise<unknown>, tracked = false): AnswerFn<WsOf> {
   return (cmd, from) => transferAnswer(name, () => work(cmd, from), tracked)
@@ -6913,7 +6921,8 @@ const hostCommandAnswers: Answers<WsOf> = {
   // can, so only the trusted walnut socket asks, after the server checked the
   // user's grant.
   'exec.run': hostLocal('exec.run', (cmd) => hostExec.run(cmd)),
-  'exec.read': hostLocal('exec.read', (cmd) => hostExec.read(cmd)),
+  // A read's wait ends when the socket it came on closes (its asker is gone): host-exec-core.ts read.
+  'exec.read': hostLocal('exec.read', (cmd, from) => hostExec.read(cmd, socketGoneSignal(from))),
   'exec.kill': hostLocal('exec.kill', (cmd) => hostExec.kill(cmd)),
   'exec.list': hostLocal('exec.list', (cmd) => hostExec.list(cmd)),
   // A plugin's short script (host-script-v1, host-script-core.ts): the same rule as exec.*.
@@ -7318,6 +7327,7 @@ function handleDisconnect(ws: ServerWebSocket<WsData>) {
   const saidStops = !!leaderOf && serverStopping(ws)
   const tookCalls = !!leaderOf && !saidStops && leaderTakesNow(leaderOf)
   featureRelay.disconnect(featureSocket(ws))
+  socketGone.get(ws)?.abort()
   wsClients.delete(ws)
   if (leaderOf && (saidStops || tookCalls)) {
     const holdMs = linkDropHoldMs({ saidStops, tookCalls, leaderTakes: leaderTakesNow(leaderOf), windowMs: LEADER_RESTART_WINDOW_MS, graceMs: LEADER_DROP_GRACE_WINDOW_MS })

@@ -447,7 +447,7 @@ function endOrAfter(job: { ended: () => boolean; onEnd: (wake: () => void) => ()
  */
 export async function waitUntil(
   check: ((ended: boolean, deadline: number, hard: number) => Promise<WaitLook>) & { close?: () => void },
-  job: { ended: () => boolean; onEnd: (wake: () => void) => () => void },
+  job: { ended: () => boolean; onEnd: (wake: () => void) => () => void; gone?: AbortSignal },
   waitMs: number,
   hardMs = Number.POSITIVE_INFINITY,
 ): Promise<WaitedFor> {
@@ -484,6 +484,9 @@ export async function waitUntil(
         }
       }
       if (look.stop) return { matched: null, ms, ...seen, ...look.stop }
+      // Its asker is gone (the socket it came on closed): nobody reads this answer, and the wait
+      // would hold its place in WAITS_PER_JOB for nobody (host-exec-core.ts read, `gone`).
+      if (job.gone?.aborted) return { matched: null, ms, ...seen }
       const left = deadline - Date.now()
       // The job ended during this look, at the bound: one short look more, so what it wrote last is
       // tested (or counted as untested) before the answer says nothing matched.
@@ -499,8 +502,11 @@ export async function waitUntil(
       if (!look.settled && !look.idle) { await new Promise<void>((resolve) => setImmediate(resolve)); continue }
       await new Promise<void>((resolve) => {
         let off = () => {}
-        const timer = setTimeout(() => { off(); resolve() }, Math.min(WAIT_CHECK_MS, left))
-        off = job.onEnd(() => { clearTimeout(timer); resolve() })
+        const gone = job.gone
+        const wake = () => { clearTimeout(timer); off(); gone?.removeEventListener('abort', wake); resolve() }
+        const timer = setTimeout(wake, Math.min(WAIT_CHECK_MS, left))
+        off = job.onEnd(wake)
+        gone?.addEventListener('abort', wake, { once: true })
       })
     }
   } finally {
@@ -556,7 +562,7 @@ export async function waitBefore(raw: unknown, place: { cwd: string; home: strin
 /** exec.read's wait on one job: its log from `from`, its port and file, until one holds, it ended, or `waitMs` passed. */
 export async function waitOnJob(
   raw: unknown,
-  job: WaitPlace & { before: HeldBefore; ended: () => boolean; onEnd: (wake: () => void) => () => void },
+  job: WaitPlace & { before: HeldBefore; ended: () => boolean; onEnd: (wake: () => void) => () => void; gone?: AbortSignal },
   matcher: Matcher | null,
   waitMs: number,
   hardMs?: number,

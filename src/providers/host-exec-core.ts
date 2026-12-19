@@ -946,12 +946,18 @@ export function createHostExec(deps: HostExecDeps) {
    * holds, in `waitedFor`; the output is tested from `scanFrom` (a line start an earlier wait got
    * to), else `offset`, else the start; `by` (ms) is when the answer must go at the latest, every
    * look included (the server's read gives up soon after). A match on a line still being written
-   * (`partial`) comes back with that line in `output`.
+   * (`partial`) comes back with that line in `output`. `gone`: the asker stopped listening (the
+   * socket the read came on closed): a wait ends at once, so it never holds a place in
+   * WAITS_PER_JOB for nobody. 2026-12-19 04:32Z: the Mac's link to clouddev dropped under three
+   * waits on one job; they held their places for up to a minute more, and the same callers' reads
+   * after the reconnect were refused busy 86 times (alarm host.busy{cap=host-side}).
    */
-  async function read(req: { jobId?: unknown; taskId?: unknown; offset?: unknown; maxBytes?: unknown; afterBytes?: unknown; wait?: unknown; until?: unknown; scanFrom?: unknown; by?: unknown }): Promise<(JobView & { output: string; offset: number; nextOffset: number; waitedFor?: WaitedFor }) | ExecError> {
+  async function read(req: { jobId?: unknown; taskId?: unknown; offset?: unknown; maxBytes?: unknown; afterBytes?: unknown; wait?: unknown; until?: unknown; scanFrom?: unknown; by?: unknown }, gone?: AbortSignal): Promise<(JobView & { output: string; offset: number; nextOffset: number; waitedFor?: WaitedFor }) | ExecError> {
     // A run of this id still starting (a same-id call refused job_exists reads it next): it, once recorded.
     // A detached run an earlier daemon left is adopted first, so it never reads as ended meanwhile.
-    await adopter.adoptedFirst(req.jobId, typeof req.by === 'number' && Number.isFinite(req.by) ? req.by : undefined)
+    // `by` is ms from now (the server's read gives up soon after); adoptedFirst takes a time.
+    const byAt = typeof req.by === 'number' && Number.isFinite(req.by) && req.by >= 0 ? now() + req.by : undefined
+    await adopter.adoptedFirst(req.jobId, byAt)
     await started(req.jobId)
     const j = await own(req.jobId, req.taskId)
     if (!j) return noJob(req.jobId, req.taskId, ' (a finished job is answered for up to a day after it ended; its log file stays where the run wrote it)')
@@ -966,7 +972,8 @@ export function createHostExec(deps: HostExecDeps) {
       if (j.waits >= WAITS_PER_JOB) return bad(`${WAITS_PER_JOB} waits on job ${j.id} already run; let one end (or read it with no wait_for) before starting another`, 'busy')
       if (hostWaits >= WAITS_PER_HOST) return bad(`${WAITS_PER_HOST} waits already run on this host's jobs; let one end (or read with no wait_for) before starting another`, 'busy')
       const from = typeof req.scanFrom === 'number' && req.scanFrom >= 0 ? req.scanFrom : offset ?? 0
-      const by = typeof req.by === 'number' && Number.isFinite(req.by) && req.by >= 0 ? req.by : undefined
+      // What is left of `by` after the adoption and the start this read waited for.
+      const by = byAt !== undefined ? Math.max(0, byAt - now()) : undefined
       j.waits += 1
       hostWaits += 1
       let w: Awaited<ReturnType<typeof waitOnJob>>
@@ -975,6 +982,7 @@ export function createHostExec(deps: HostExecDeps) {
           logFile: j.logFile, cwd: j.cwd, home: deps.home, taskDir: j.taskDir, from, before: j.before, jobId: j.id,
           ended: () => j.endedAt !== null,
           onEnd: (wake) => { j.waiters.push(wake); return () => { const i = j.waiters.indexOf(wake); if (i !== -1) j.waiters.splice(i, 1) } },
+          ...(gone ? { gone } : {}),
         }, matcher, wait, by)
       } finally {
         j.waits -= 1
@@ -982,11 +990,19 @@ export function createHostExec(deps: HostExecDeps) {
       }
       if ('ok' in w) return bad(w.error, w.code)
       waitedFor = w
-    } else if (wait && j.endedAt === null) {
+    } else if (wait && j.endedAt === null && !gone?.aborted) {
       await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, wait)
+        const wake = () => {
+          clearTimeout(t)
+          gone?.removeEventListener('abort', wake)
+          const i = j.waiters.indexOf(wake)
+          if (i !== -1) j.waiters.splice(i, 1)
+          resolve()
+        }
+        const t = setTimeout(wake, wait)
         t.unref?.()
-        j.waiters.push(() => { clearTimeout(t); resolve() })
+        j.waiters.push(wake)
+        gone?.addEventListener('abort', wake, { once: true })
       })
     }
     const max = typeof req.maxBytes === 'number' && req.maxBytes > 0 ? Math.min(req.maxBytes, OUTPUT_MAX_BYTES) : OUTPUT_MAX_BYTES
@@ -1129,7 +1145,7 @@ export function createHostExec(deps: HostExecDeps) {
     scripts: scripts.count,
     /** Detached plugin scripts running now (they hold no handover). */
     detachedScripts: scripts.detachedCount,
-    read: (req: Parameters<typeof read>[0]) => thrown(read(req)),
+    read: (req: Parameters<typeof read>[0], gone?: AbortSignal) => thrown(read(req, gone)),
     kill: (req: { jobId?: unknown; taskId?: unknown }) => thrown<JobView>(stopJob(req)),
     list: async (req: { taskId?: unknown } = {}) => ({ jobs: await list(req) }),
     running,
