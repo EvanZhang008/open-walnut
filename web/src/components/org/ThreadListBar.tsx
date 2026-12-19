@@ -26,7 +26,7 @@ import { LIST_ONWARD } from './ack-stay-focus';
 import type { StayClear } from './ack-stay-release';
 import { clearAllName } from './stay-words';
 import { LIST_BAR } from './thread-focus';
-import { BAR_ROW, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, type ClearDoor } from './thread-list-bar-model';
+import { BAR_ROW, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import { useHoldsPresses, useStayClear } from './useAckStay';
@@ -68,6 +68,8 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   const [, drawn] = useReducer((n: number) => n + 1, 0);
   // The focus after that press (keepFocusAfterClear), until it ends by itself, the next press, or the row's end.
   const stopFocus = useRef<(() => void) | null>(null);
+  // What the presses let go while their focus rule is in force (pressLetGo): a second press keeps the first's.
+  const letGo = useRef<LetGo | null>(null);
   useLayoutEffect(() => {
     const pressed = pressedIn.current;
     pressedIn.current = null;
@@ -79,7 +81,8 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   if (row === 'none') return null;
   const press = (key: HTMLButtonElement) => {
     const list = key.closest<HTMLElement>(`.${BAR_ROW}`)?.parentElement ?? null;
-    pressedIn.current = list ? { list, letGo: letGoBy(list, door) } : null;
+    if (list) letGo.current = pressLetGo(letGo.current, letGoBy(list, door), Date.now());
+    pressedIn.current = list ? { list, letGo: letGo.current!.ids } : null;
     // The key is in no card: the list's own rule for a card's Clear all moves no focus, this row's does (above).
     clear?.run(key);
     drawn();

@@ -161,35 +161,43 @@ describe('the key gone after the press: the focus on the first card that stays',
   const row = (id: string, drawn: 'whole' | 'greyed' | 'folded') => (drawn === 'folded'
     ? createElement('li', { key: id, className: 'org-thread-folded', 'data-testid': 'org-thread', 'data-thread-id': id }, createElement('button', { 'data-testid': 'org-thread-show', id: `${id}-show` }))
     : createElement('li', { key: id, className: 'org-thread', 'data-testid': 'org-thread', 'data-thread-id': id, ...(drawn === 'greyed' ? { 'data-ack-stay': '' } : {}) }, createElement('button', { 'data-testid': 'org-thread-head', id: `${id}-head` })))
+  type Drawn = 'whole' | 'greyed' | 'folded'
+  type Stage = ReadonlyArray<readonly [string, Drawn]>
   /**
-   * A list whose Clear all lets its greyed cards go in the commit of the press: `old`, the card above,
-   * greyed by his × (it folds to its line as it is let go: the new Threads screen's old cards, useAckStay
-   * `folds`) or folded before the press (not greyed: it stays); `th-grey`, a greyed card that leaves;
-   * `th-live`, a card that stays.
+   * A list drawn stage by stage: its Clear all (while a card is greyed) lets its greyed cards go in the
+   * commit of the press, the list drawn as the next stage; `at.go` draws a stage of the test's own (his
+   * press greying a card). A card his × greyed folds to its line as it is let go (the new Threads screen's
+   * old cards, useAckStay `folds`); a card folded before the press is not greyed and stays.
    */
-  function List({ old }: { old: 'greyed' | 'folded' }) {
-    const [cleared, setCleared] = useState(false)
-    const clear = cleared ? null : { n: old === 'greyed' ? 2 : 1, run: () => setCleared(true) }
-    return createElement('div', { 'data-testid': 'list' },
-      createElement(ThreadListBar, { clear }),
-      row('th-old', cleared || old === 'folded' ? 'folded' : 'greyed'),
-      ...(cleared ? [] : [row('th-grey', 'greyed')]),
-      row('th-live', 'whole'))
+  function Steps({ stages, at }: { stages: readonly Stage[]; at: { go?: (n: number) => void } }) {
+    const [n, setN] = useState(0)
+    at.go = setN
+    const cards = stages[n]!
+    const greyed = cards.filter(([, d]) => d === 'greyed').length
+    const clear = greyed ? { n: greyed, run: () => setN(n + 1) } : null
+    return createElement('div', { 'data-testid': 'list', id: 'the-list' }, createElement(ThreadListBar, { clear }), ...cards.map(([id, d]) => row(id, d)))
   }
-  async function pressIn(old: 'greyed' | 'folded'): Promise<string[]> {
+  /** Draws `stages`, then runs `walk` (its presses) with every card in his view, one under the other; returns what took the focus, in order. */
+  async function focusIn(stages: readonly Stage[], walk: (press: () => Promise<void>, at: { go?: (n: number) => void }) => Promise<void>): Promise<string[]> {
     const focused: string[] = []
     const proto = dom.HTMLElement.prototype as unknown as { focus: (this: Element) => void; getBoundingClientRect: (this: Element) => unknown }
     const was = { focus: proto.focus, rect: proto.getBoundingClientRect }
     proto.focus = function focus() { focused.push(this.id) }
-    // Every card in his view, one under the other.
     proto.getBoundingClientRect = function rect() { const i = Array.from(this.closest('li')?.parentElement?.children ?? []).indexOf(this.closest('li')!); const top = 100 + Math.max(0, i) * 40; return { top, bottom: top + 20, height: 20, left: 0, right: 300, width: 300 } }
+    const at: { go?: (n: number) => void } = {}
     try {
-      await act(async () => { root.render(createElement(List, { old })) })
-      await click(host.querySelector('[data-testid="thread-list-clear"]'))
-      expect(host.querySelector('[data-testid="thread-list-clear"]'), 'the key went with the press').toBeNull()
+      await act(async () => { root.render(createElement(Steps, { stages, at })) })
+      await walk(async () => {
+        await click(host.querySelector('[data-testid="thread-list-clear"]'))
+        expect(host.querySelector('[data-testid="thread-list-clear"]'), 'the key went with the press').toBeNull()
+      }, at)
       return focused
     } finally { proto.focus = was.focus; proto.getBoundingClientRect = was.rect }
   }
+  const pressIn = (old: 'greyed' | 'folded') => focusIn([
+    [['th-old', old], ['th-grey', 'greyed'], ['th-live', 'whole']],
+    [['th-old', 'folded'], ['th-live', 'whole']],
+  ], (press) => press())
 
   it('the card his × greyed, folded to its line as the press lets it go, is one he cleared: the card that stays under it takes the focus', async () => {
     expect(await pressIn('greyed')).toEqual(['th-live-head'])
@@ -197,6 +205,25 @@ describe('the key gone after the press: the focus on the first card that stays',
 
   it('a card folded before the press stays: its Show key takes the focus', async () => {
     expect(await pressIn('folded')).toEqual(['th-old-show'])
+  })
+
+  it('two presses in a row: a card the first let go never takes the focus on its folded line after the second', async () => {
+    expect(await focusIn([
+      [['th-a', 'greyed'], ['th-b', 'whole'], ['th-live', 'whole']],
+      [['th-a', 'folded'], ['th-b', 'whole'], ['th-live', 'whole']],
+      // He greys th-b, then presses Clear all again while the first press's rule is in force.
+      [['th-a', 'folded'], ['th-b', 'greyed'], ['th-live', 'whole']],
+      [['th-a', 'folded'], ['th-b', 'folded'], ['th-live', 'whole']],
+    ], async (press, at) => {
+      await press()
+      await act(async () => { at.go!(2) })
+      await press()
+    })).toEqual(['th-b-head', 'th-live-head'])
+  })
+
+  it('every card left is one the press let go, and no key is left in the row: the list itself takes the focus, never the page', async () => {
+    expect(await focusIn([[['th-old', 'greyed']], [['th-old', 'folded']]], (press) => press())).toEqual(['the-list'])
+    expect(host.querySelector('#the-list')!.getAttribute('tabindex')).toBe('-1')
   })
 })
 

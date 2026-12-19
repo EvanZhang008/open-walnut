@@ -91,14 +91,37 @@ const FOLDED_KEY = '[data-testid="org-thread-show"]';
 /** A card or a box greyed in place, on either Threads screen (useAckStay.tsx ackStayAttrs, utils/stay-live.ts STAY_GREYED). */
 const GREYED = `[data-ack-stay], [${Object.keys(STAY_GREYED)[0]}]`;
 
+/** A copy that plays a card's leaving, or a card inside one: no card of the list (placeFocusAfterClear, letGoBy). */
+const isCopy = (c: HTMLElement): boolean => c.hasAttribute('data-copy') || !!c.closest(COPY_ROWS);
+
 /**
  * The cards of `list` greyed as his press on the bar's Clear all finds them, by thread: what the press
  * lets go. Read before the press runs: a card his × greyed (useAckStay `folds`, the new Threads screen's
  * old cards) is drawn after it folded to its line, no longer greyed, and only this says the press let it go.
+ * Its scope is only that: a card still greyed at the press. A card folded before the press is not in it
+ * and keeps its Show key for the focus (a card he folded stays in the list). A copy playing a card's
+ * leaving is no card here either.
  */
 export function letGoBy(list: HTMLElement, door: ClearDoor): ReadonlySet<string> {
-  const ids = Array.from(list.querySelectorAll<HTMLElement>(door.cards)).filter((c) => c.matches(GREYED)).map((c) => c.dataset.threadId);
+  const ids = Array.from(list.querySelectorAll<HTMLElement>(door.cards)).filter((c) => !isCopy(c) && c.matches(GREYED)).map((c) => c.dataset.threadId);
   return new Set(ids.filter((id): id is string => !!id));
+}
+
+/** How long after the press the focus is placed again when what took it leaves, and how often that is looked at. */
+const KEEP_MS = 3000;
+const LOOK_MS = 100;
+
+/** What a run of presses let go (pressLetGo), till `until`. */
+export interface LetGo { ids: ReadonlySet<string>; until: number }
+
+/**
+ * What his press at `now` lets go, with `fresh` its own (letGoBy): while the focus rule of an earlier
+ * press is still in force (`was`, till its `until`), what that one let go is let go still, so a card the
+ * first press folded to its line never takes the focus on its Show key after a second press. Pure.
+ */
+export function pressLetGo(was: LetGo | null, fresh: ReadonlySet<string>, now: number): LetGo {
+  const ids = was && now < was.until ? new Set([...was.ids, ...fresh]) : fresh;
+  return { ids, until: now + KEEP_MS };
 }
 
 /**
@@ -109,12 +132,12 @@ export function letGoBy(list: HTMLElement, door: ClearDoor): ReadonlySet<string>
  * folded to its line: it is one of the cards he cleared, not one that stays, and Enter on its Show
  * key would open again what he just let go (2026-12-18: on the new Threads screen the old card his ×
  * greyed took the focus above the request card that stays). No card in his view to take it: the
- * first key left in the bar row (the Organize key), where his press was, never the page. Nothing is
- * scrolled. Returns what took the focus, or null.
+ * first key left in the bar row (the Organize key), where his press was, else the list itself (made
+ * focusable by script, out of the Tab order), never the page. Nothing is scrolled. Returns what took the focus.
  */
-export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null, door: ClearDoor, letGo: ReadonlySet<string> = new Set()): HTMLElement | null {
+export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null, door: ClearDoor, letGo: ReadonlySet<string> = new Set()): HTMLElement {
   if (key?.isConnected) { key.focus({ preventScroll: true }); return key; }
-  const cards = Array.from(list.querySelectorAll<HTMLElement>(door.cards)).filter((c) => !c.hasAttribute('data-copy') && !c.closest(COPY_ROWS));
+  const cards = Array.from(list.querySelectorAll<HTMLElement>(door.cards)).filter((c) => !isCopy(c));
   const foldedKey = (c: HTMLElement) => (c.dataset.threadId && letGo.has(c.dataset.threadId) ? null : c.querySelector<HTMLElement>(FOLDED_KEY));
   const heads = cards.map((c) => (c.matches(GREYED) ? null : c.querySelector<HTMLElement>(door.head) ?? foldedKey(c)));
   const bar = listBarOf(list);
@@ -124,18 +147,17 @@ export function placeFocusAfterClear(list: HTMLElement, key: HTMLElement | null,
   const shown = (card: HTMLElement): boolean => { const r = card.getBoundingClientRect(); const v = viewBelowBar(card); return r.height > 0 && r.bottom > v.top && r.top < v.bottom; };
   const to = focusAfterClear(false, heads.map((h, i) => ({ takes: !!h, seen: !!h && seen(h), shown: !!h && shown(cards[i]!)})));
   if (to.to !== 'card') {
-    const other = bar?.querySelector<HTMLElement>('button:not([disabled])') ?? null;
-    other?.focus({ preventScroll: true });
+    // No key there either (no Organize key, a row with nothing to press): the list itself, so the focus
+    // is never on the page, where his next Tab would start from the top of the screen.
+    const other = bar?.querySelector<HTMLElement>('button:not([disabled])') ?? list;
+    if (other === list && !list.hasAttribute('tabindex')) list.setAttribute('tabindex', '-1');
+    other.focus({ preventScroll: true });
     return other;
   }
   const head = heads[to.at]!;
   head.focus({ preventScroll: true });
   return head;
 }
-
-/** How long after the press the focus is placed again when what took it leaves, and how often that is looked at. */
-const KEEP_MS = 3000;
-const LOOK_MS = 100;
 
 /**
  * The focus after a press on the bar's Clear all, in `list`: placed once the list stands still, no

@@ -17,7 +17,7 @@ import { parseHTML } from 'linkedom'
 
 vi.mock('../../web/src/utils/clip-ancestors', () => ({ viewOf: () => ({ left: 0, top: 100, right: 400, bottom: 700 }) }))
 
-const { barRow, keyMayCome, clearKeyWords, sumClears, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy } = await import('../../web/src/components/org/thread-list-bar-model')
+const { barRow, keyMayCome, clearKeyWords, sumClears, focusAfterClear, placeFocusAfterClear, keepFocusAfterClear, letGoBy, pressLetGo } = await import('../../web/src/components/org/thread-list-bar-model')
 const { LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
 
 describe('barRow: how the row is drawn', () => {
@@ -112,6 +112,8 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
 
   /** A card of the list at `top` (its head 20 px tall), `more`: its other attributes. */
   const cardAt = (id: string, top: number, more = '') => `<div data-testid="org-thread" data-thread-id="${id}" ${more}><button data-testid="org-thread-head" data-top="${top}" id="${id}"></button></div>`
+  /** A card folded to one line at `top`: only its Show key. */
+  const folded = (id: string, top: number) => `<li class="org-thread-folded" data-testid="org-thread" data-thread-id="${id}" data-top="${top}"><div data-testid="org-thread-folded"><button data-testid="org-thread-show" data-top="${top}" id="${id}-show"></button></div></li>`
   const draw = (rows: string, bar = ''): HTMLElement => {
     const dom = parseHTML(`<!doctype html><html><body><div id="list" data-testid="org-threads">${bar}${rows}</div></body></html>`)
     doc = dom.document as unknown as Document
@@ -147,10 +149,28 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     expect(focused).toEqual(['th-bean'])
   })
 
-  it('no card that stays is in his view: nothing is scrolled and nothing focused', () => {
+  it('no card that stays is in his view and no key in a bar: nothing is scrolled, the list itself takes the focus (never the page)', () => {
     const list = draw(cardAt('th-far', 900) + cardAt('th-farther', 1400))
-    expect(placeFocusAfterClear(list, null, LIST_ONWARD)).toBeNull()
-    expect(focused).toEqual([])
+    expect(placeFocusAfterClear(list, null, LIST_ONWARD)).toBe(list)
+    expect(focused).toEqual(['list'])
+    // Focusable by script only, out of his Tab order.
+    expect(list.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('every card that stays is one the press let go, and the bar has no key (no Organize key): the list itself takes the focus', () => {
+    const bar = '<div class="thread-list-bar" data-thread-list-bar data-top="100" data-height="36"><span id="count"></span></div>'
+    const list = draw(folded('th-cleared', 150) + folded('th-cleared-2', 200), bar)
+    expect(placeFocusAfterClear(list, null, LIST_ONWARD, new Set(['th-cleared', 'th-cleared-2']))).toBe(list)
+    expect(focused).toEqual(['list'])
+    expect(list.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('a list that is focusable already keeps its own tabindex', () => {
+    const list = draw('')
+    list.setAttribute('tabindex', '0')
+    placeFocusAfterClear(list, null, LIST_ONWARD)
+    expect(list.getAttribute('tabindex')).toBe('0')
+    expect(focused).toEqual(['list'])
   })
 
   it('a card cut by the view\'s top, its head above the view: its head takes the focus, with no scroll', () => {
@@ -174,7 +194,6 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
   // A card the press let go that stays drawn folded to its line (the new Threads screen's old card his ×
   // greyed: it folds when the stay ends) is one he cleared, not one that stays (2026-12-18: its Show key
   // took the focus above the request card that stays).
-  const folded = (id: string, top: number) => `<li class="org-thread-folded" data-testid="org-thread" data-thread-id="${id}" data-top="${top}"><div data-testid="org-thread-folded"><button data-testid="org-thread-show" data-top="${top}" id="${id}-show"></button></div></li>`
   it.each([
     ['a folded card the press let go is passed over: the card that stays under it takes the focus', ['th-cleared'], 'th-bean'],
     ['a folded card the press did not let go (folded before it) still takes it on its Show key', ['th-other'], 'th-cleared-show'],
@@ -184,9 +203,14 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     expect(focused).toEqual([takes])
   })
 
-  it('what the press lets go: the cards greyed as it finds them, by thread (letGoBy)', () => {
+  it('what the press lets go: the cards still greyed as it finds them, by thread (letGoBy); a card folded before it is not among them', () => {
     const list = draw(cardAt('th-grey', 150, 'data-ack-stay') + cardAt('th-box', 200, 'data-ack-stay-box') + cardAt('th-live', 250) + folded('th-folded', 300))
     expect([...letGoBy(list, LIST_ONWARD)].sort()).toEqual(['th-box', 'th-grey'])
+  })
+
+  it('a greyed copy that plays a card\'s leaving is no card the press lets go, as for the focus', () => {
+    const list = draw(cardAt('th-copy', 150, 'data-ack-stay data-copy="leaving"') + `<div data-testid="thread-leaving">${cardAt('th-left', 200, 'data-ack-stay')}</div>` + cardAt('th-grey', 250, 'data-ack-stay'))
+    expect([...letGoBy(list, LIST_ONWARD)]).toEqual(['th-grey'])
   })
 
   it('no card in his view takes it: the key left in the bar row (Organize) does, never the page', () => {
@@ -204,9 +228,28 @@ describe('placeFocusAfterClear: the rule on a drawn list', () => {
     expect(focused).toEqual(['th-bean'])
   })
 
-  it('no card left: the focus is placed nowhere', () => {
+  it('no card left: the list itself takes the focus, never the page', () => {
     placeFocusAfterClear(draw(''), null, LIST_ONWARD)
-    expect(focused).toEqual([])
+    expect(focused).toEqual(['list'])
+  })
+})
+
+describe('pressLetGo: what a run of presses lets go', () => {
+  it('a press while the focus rule of the one before is in force keeps what that one let go', () => {
+    const first = pressLetGo(null, new Set(['th-a']), 1_000)
+    expect([...pressLetGo(first, new Set(['th-b']), 2_000).ids].sort()).toEqual(['th-a', 'th-b'])
+  })
+
+  it('a press after that rule ended starts again from its own', () => {
+    const first = pressLetGo(null, new Set(['th-a']), 1_000)
+    expect([...pressLetGo(first, new Set(['th-b']), first.until).ids]).toEqual(['th-b'])
+  })
+
+  it('each press holds what it let go for the rule\'s moment from its own time', () => {
+    const first = pressLetGo(null, new Set(['th-a']), 1_000)
+    const second = pressLetGo(first, new Set(), 2_000)
+    expect(second.until - 2_000).toBe(first.until - 1_000)
+    expect([...second.ids]).toEqual(['th-a'])
   })
 })
 
