@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { besideName, prepareKeptFolder, sameBytes } from '../../../src/core/observability/kept-move.js'
+import { besideName, PART_FILE_RE, prepareKeptFolder, sameBytes, sweepPartFiles } from '../../../src/core/observability/kept-move.js'
 import { log } from '../../../src/logging/index.js'
 
 describe('the move into a kept folder', () => {
@@ -143,6 +143,53 @@ describe('the move into a kept folder', () => {
     await prepareKeptFolder(from, to)
     expect(await fsp.readlink(from)).toBe(to)
   })
+
+  it('a file that lands in the scratch dir after the move read it is moved by a second pass, and the link is made', async () => {
+    await put(path.join(from, 'a.png'), 'first')
+    const hook = vi.fn(async (pass: number) => { if (pass === 0) await put(path.join(from, 'late.png'), 'landed meanwhile') })
+
+    await prepareKeptFolder(from, to, 'pictures', { afterPass: hook })
+
+    expect(hook).toHaveBeenCalledTimes(2) // the first pass, then the pass the late file asked for
+    expect(await fsp.readlink(from)).toBe(to)
+    expect(await text(path.join(to, 'late.png'))).toBe('landed meanwhile')
+    expect(await text(path.join(to, 'a.png'))).toBe('first')
+  })
+
+  it('files that keep landing stop the move after two passes: no throw, nothing lost, the next try finishes it', async () => {
+    await put(path.join(from, 'a.png'), 'first')
+    let n = 0
+    const hook = async () => { await put(path.join(from, `late-${n++}.png`), 'again') }
+
+    await prepareKeptFolder(from, to, 'pictures', { afterPass: hook })
+
+    expect(n).toBe(2)
+    expect((await fsp.lstat(from)).isDirectory()).toBe(true) // still the real folder: no link over files
+    expect(await text(path.join(to, 'late-0.png'))).toBe('again')
+    expect(await text(path.join(from, 'late-1.png'))).toBe('again')
+    await prepareKeptFolder(from, to, 'pictures')
+    expect(await fsp.readlink(from)).toBe(to)
+    expect(await text(path.join(to, 'late-1.png'))).toBe('again')
+  })
+
+  it('a dot file written in the last minute (a writer\'s own temp file) is left alone; an older one moves like any file', async () => {
+    const now = Date.now()
+    await put(path.join(from, '.a.png.123.beef.tmp'), 'in flight', new Date(now - 5_000))
+    await put(path.join(from, '.old.png.123.beef.tmp'), 'left long ago', new Date(now - 10 * 60_000))
+    await put(path.join(from, 'b.png'), 'plain')
+
+    await prepareKeptFolder(from, to, 'pictures', { now: () => now })
+
+    expect(await exists(path.join(from, '.a.png.123.beef.tmp'))).toBe(true)
+    expect(await exists(path.join(to, '.a.png.123.beef.tmp'))).toBe(false)
+    expect(await text(path.join(to, '.old.png.123.beef.tmp'))).toBe('left long ago')
+    expect(await text(path.join(to, 'b.png'))).toBe('plain')
+    expect((await fsp.lstat(from)).isDirectory()).toBe(true) // the young file keeps the folder from being a link for now
+    // a minute and a bit later the writer is done with it: it moves, the link is made
+    await prepareKeptFolder(from, to, 'pictures', { now: () => now + 61_000 })
+    expect(await fsp.readlink(from)).toBe(to)
+    expect(await text(path.join(to, '.a.png.123.beef.tmp'))).toBe('in flight')
+  })
 })
 
 describe('sameBytes', () => {
@@ -175,5 +222,65 @@ describe('sameBytes', () => {
     const link = path.join(dir, 'link')
     await fsp.link(a!, link)
     expect(await sameBytes(a!, await fsp.stat(a!), link, await fsp.stat(link))).toBe(true)
+  })
+})
+
+describe('sweepPartFiles', () => {
+  let dir: string
+  beforeEach(async () => { dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'sweep-parts-')) })
+  afterEach(async () => { await fsp.rm(dir, { recursive: true, force: true }) })
+  const DAY = 24 * 60 * 60 * 1000
+  const put = async (rel: string, ageMs: number) => {
+    const file = path.join(dir, rel)
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    await fsp.writeFile(file, rel)
+    const t = new Date(Date.now() - ageMs)
+    await fsp.utimes(file, t, t)
+    return file
+  }
+  const exists = (file: string) => fsp.lstat(file).then(() => true, () => false)
+
+  it('removes a partial copy named exactly as a move names it, once it is older than a day, here and in a folder below', async () => {
+    const top = await put('.a.png.part-4242', 2 * DAY)
+    const below = await put('remote/sid/.h-x.png.part-7', 3 * DAY)
+    expect(await sweepPartFiles(dir)).toBe(2)
+    expect(await exists(top)).toBe(false)
+    expect(await exists(below)).toBe(false)
+  })
+
+  it('leaves a young part file (a copy still running) and every file that only looks alike', async () => {
+    const keep = [
+      await put('.young.png.part-1', DAY / 2), // a copy that may still run
+      await put('mine.png.part-1', 5 * DAY), // no leading dot
+      await put('.mine.png.part-x', 5 * DAY), // not a pid
+      await put('.mine.png.part-1.bak', 5 * DAY), // something after the pid
+      await put('.part-1', 5 * DAY), // nothing between the dots
+      await put('.hidden', 5 * DAY),
+      await put('1797284033839-8bc79881ce34.jpg', 5 * DAY), // a picture
+    ]
+    expect(await sweepPartFiles(dir)).toBe(0)
+    for (const f of keep) expect(await exists(f), f).toBe(true)
+  })
+
+  it('never follows a link and never removes a folder', async () => {
+    const outside = await fsp.mkdtemp(path.join(os.tmpdir(), 'sweep-outside-'))
+    try {
+      const target = path.join(outside, '.x.png.part-9')
+      await fsp.writeFile(target, 'not ours')
+      const old = new Date(Date.now() - 5 * DAY)
+      await fsp.utimes(target, old, old)
+      await fsp.symlink(outside, path.join(dir, 'linked'))
+      await fsp.symlink(target, path.join(dir, '.link.png.part-3'))
+      await fsp.mkdir(path.join(dir, '.dir.png.part-5'))
+      expect(await sweepPartFiles(dir)).toBe(0)
+      expect(await exists(target)).toBe(true)
+      expect(await exists(path.join(dir, '.dir.png.part-5'))).toBe(true)
+    } finally {
+      await fsp.rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('the pattern is the name moveOne gives', () => {
+    expect(PART_FILE_RE.test(`.a.png.part-${process.pid}`)).toBe(true)
   })
 })

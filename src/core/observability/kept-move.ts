@@ -29,6 +29,14 @@ export const myUid = (): number | null => (typeof process.getuid === 'function' 
 /** `kind` names the folder in the log lines. */
 export type KeptWhat = string
 
+/** How long a dot file (a writer's temp file in flight, a part file of a move) is left alone by the move. */
+const DOT_FILE_GRACE_MS = 60 * 1000
+/** A part file this old belongs to no move still running (a copy takes seconds). */
+const PART_FILE_STALE_MS = 24 * 60 * 60 * 1000
+/** Exactly the name moveOne gives its partial copy: `.<name>.part-<pid>`. Nothing else is ever swept. */
+export const PART_FILE_RE = /^\..+\.part-\d+$/
+const partName = (name: string): string => `.${name}.part-${process.pid}`
+
 export interface KeptFolderOptions {
   /**
    * A scratch path that is already a link to a folder that exists, other than `to`, is the store
@@ -37,7 +45,14 @@ export interface KeptFolderOptions {
    * (any link of ours to another place is pointed at `to`).
    */
   keepLiveLink?: boolean
+  /** Test seam: runs after each pass of the move and before the folder is replaced by its link (a file that lands there meanwhile). */
+  afterPass?: (pass: number) => Promise<void>
+  /** Test seam: the clock the dot-file grace is read against. */
+  now?: () => number
 }
+
+/** The move and the link are run again once when files landed in the folder meanwhile. */
+const MAX_PASSES = 2
 
 const warnedLinks = new Set<string>()
 
@@ -66,9 +81,15 @@ export async function prepareKeptFolder(from: string, to: string, what: KeptWhat
     const st = await fsp.lstat(from).catch(() => null)
     const uid = myUid()
     if (st && uid !== null && st.uid !== uid) return to
-    const moved = await moveFolderFiles(from, to)
+    // A save that lands in the scratch dir after the move read it makes the folder non-empty, so no
+    // link is made: the move runs once more, then the link is tried again (two passes at most).
+    let moved = 0
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      moved += await moveFolderFiles(from, to, opts.now?.() ?? Date.now())
+      await opts.afterPass?.(pass)
+      if ((await linkOldPlace(from, to, 'dir', opts)) !== 'not-empty') break
+    }
     if (moved > 0) log.web.info(`kept ${what}: moved the scratch dir's files into the kept folder`, { from, to, files: moved })
-    await linkOldPlace(from, to, 'dir', opts)
   } catch (err) {
     log.web.warn(`kept ${what}: could not move the scratch dir's files, the upkeep tries again`, { from, to, error: String(err) })
   }
@@ -128,7 +149,7 @@ export async function prepareKeptFile(from: string, to: string, onClash: 'append
  * how many files. A file or folder that fails is logged with its name and the error, every round,
  * stays where it is, and the move goes on with the next one.
  */
-async function moveFolderFiles(from: string, to: string): Promise<number> {
+async function moveFolderFiles(from: string, to: string, now: number): Promise<number> {
   const st = await fsp.lstat(from).catch(() => null)
   if (!st || !st.isDirectory()) return 0
   let moved = 0
@@ -136,13 +157,16 @@ async function moveFolderFiles(from: string, to: string): Promise<number> {
     const src = path.join(from, entry.name)
     try {
       if (entry.isFile()) {
+        // A dot file written a moment ago may be a writer's own temp file in flight (it links it into
+        // place and removes it): never taken from under it. An older one moves like any other file.
+        if (entry.name.startsWith('.') && now - (await fsp.stat(src)).mtimeMs < DOT_FILE_GRACE_MS) continue
         await moveOne(src, to, entry.name)
         moved++
       } else if (entry.isDirectory()) {
         const sub = path.join(to, entry.name)
         const srcSt = await fsp.stat(src)
         await fsp.mkdir(sub, { recursive: true, mode: 0o700 })
-        moved += await moveFolderFiles(src, sub)
+        moved += await moveFolderFiles(src, sub, now)
         // The folder keeps its time (moving files in renewed it): the prune ages a bundle by it.
         await fsp.utimes(sub, srcSt.atime, srcSt.mtime).catch(() => {})
         await fsp.rmdir(src).catch(() => {}) // something other than files is left in it
@@ -187,7 +211,7 @@ export async function moveOne(src: string, to: string, name: string): Promise<vo
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
     // /tmp is a tmpfs: copy whole, then put it in place in one step.
-    const part = path.join(to, `.${name}.part-${process.pid}`)
+    const part = path.join(to, partName(name))
     try {
       await fsp.copyFile(src, part)
       await appendFrom(src, part, (await fsp.stat(part)).size)
@@ -258,24 +282,52 @@ function sameFile(a: import('node:fs').Stats, b: import('node:fs').Stats): boole
  * Replace the emptied `from` with a link to `to`, or our link to another place with one to `to`.
  * With `keepLiveLink`, a link that reaches a folder that exists is left as it is (see KeptFolderOptions).
  */
-export async function linkOldPlace(from: string, to: string, kind: 'dir' | 'file', opts: KeptFolderOptions = {}): Promise<void> {
+export async function linkOldPlace(from: string, to: string, kind: 'dir' | 'file', opts: KeptFolderOptions = {}): Promise<'linked' | 'left' | 'not-empty'> {
   const st = await fsp.lstat(from).catch(() => null)
   if (st?.isSymbolicLink()) {
-    if (path.resolve(path.dirname(from), await fsp.readlink(from)) === path.resolve(to)) return
+    if (path.resolve(path.dirname(from), await fsp.readlink(from)) === path.resolve(to)) return 'linked'
     if (opts.keepLiveLink && (await fsp.stat(from).catch(() => null))?.isDirectory()) {
       if (!(await samePlace(from, to)) && !warnedLinks.has(from)) {
         warnedLinks.add(from)
         log.web.warn('kept folder: the scratch path is a link to another live folder, which is left as the store', { from, to, store: await fsp.realpath(from).catch(() => null) })
       }
-      return
+      return 'left'
     }
     await fsp.unlink(from)
   } else if (st?.isDirectory() && kind === 'dir') {
-    try { await fsp.rmdir(from) } catch { return } // something other than files is left in it
+    try {
+      await fsp.rmdir(from)
+    } catch (err) {
+      // Not empty: a file landed meanwhile, or something other than files is left in it.
+      const code = (err as NodeJS.ErrnoException).code
+      return code === 'ENOTEMPTY' || code === 'EEXIST' ? 'not-empty' : 'left'
+    }
   } else if (st) {
-    return
+    return 'left'
   }
   // Only inside a LOG dir that exists: never make the scratch dir for a link.
-  if (!(await fsp.stat(path.dirname(from)).catch(() => null))?.isDirectory()) return
-  await fsp.symlink(to, from, kind).catch(() => {})
+  if (!(await fsp.stat(path.dirname(from)).catch(() => null))?.isDirectory()) return 'left'
+  return (await fsp.symlink(to, from, kind).then(() => true, () => false)) ? 'linked' : 'left'
+}
+
+/**
+ * Remove the partial copies a crashed move left in a kept folder (and the folders under it, to
+ * `depth`): files named exactly `.<name>.part-<pid>` that are older than 24 h. Nothing else is ever
+ * removed here: not a file that only looks alike, not a link, not a young part file (a copy that is
+ * still running). Answers how many were removed.
+ */
+export async function sweepPartFiles(dir: string, now: number = Date.now(), depth = 4): Promise<number> {
+  let removed = 0
+  for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory() && depth > 0) {
+      removed += await sweepPartFiles(p, now, depth - 1)
+    } else if (e.isFile() && PART_FILE_RE.test(e.name)) {
+      const st = await fsp.lstat(p).catch(() => null)
+      if (st?.isFile() && now - st.mtimeMs > PART_FILE_STALE_MS) {
+        if (await fsp.unlink(p).then(() => true, () => false)) removed++
+      }
+    }
+  }
+  return removed
 }
