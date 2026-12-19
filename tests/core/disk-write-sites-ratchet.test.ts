@@ -9,8 +9,8 @@
  * every direct fs write elsewhere is a byte nobody can name when the day's alarm rings.
  *
  * The class, found from the source: a call that writes a file's bytes or forces them to the disk
- * (writeFile, appendFile, writeSync, createWriteStream, copyFile, cp, fsync, fdatasync, Bun.write,
- * sync or async). A call is named when the ledger hears it: a `noteDiskWrite(` or `noteDiskAppend(`
+ * (writeFile, appendFile, writeSync, writev, createWriteStream, copyFile, cp, fsync, fdatasync,
+ * Bun.write, a FileHandle's or an fd's write; sync or async). A call is named when the ledger hears it: a `noteDiskWrite(` or `noteDiskAppend(`
  * (or a daemon factory's injected `noteWrite(` / `noteAppend(`) within NAMED_WITHIN lines after it.
  *
  * The count of unnamed calls per file only falls: it must equal disk-write-sites-baseline.json, so a
@@ -32,7 +32,7 @@ const SCANNED = ['src/', ':(glob)plugin-store/*/src/**']
 /** Lines after a write in which its noteDiskWrite counts as naming it. */
 const NAMED_WITHIN = 12
 
-const WRITE_CALL = /(?:^|[^\w.])(?:[\w$]+\.)*(?:appendFile|appendFileSync|writeFile|writeFileSync|writeSync|createWriteStream|copyFile|copyFileSync|cpSync|fsync|fsyncSync|fdatasync|fdatasyncSync)\s?\(|\bBun\.write\s?\(|\bfs\.(?:promises\.)?cp\s?\(/
+const WRITE_CALL = /(?:^|[^\w.])(?:[\w$]+\.)*(?:appendFile|appendFileSync|writeFile|writeFileSync|writeSync|writev|writevSync|createWriteStream|copyFile|copyFileSync|cpSync|fsync|fsyncSync|fdatasync|fdatasyncSync)\s?\(|\bBun\.write\s?\(|\b(?:fs|fsp|fsPromises)\.(?:promises\.)?(?:cp|write)\s?\(|\b(?:fh|handle|fileHandle)\.write\s?\(/
 const NOTED = /\bnote(?:DiskWrite|DiskAppend|Write|Append)\??\.?\(/
 const COMMENT = /^\s*(?:\/\/|\*|\/\*)/
 
@@ -57,7 +57,7 @@ function scannedFiles(): string[] {
 function candidateFiles(): string[] {
   let out = ''
   try {
-    out = execFileSync('git', ['grep', '-lE', '(appendFile|writeFile|writeSync|createWriteStream|copyFile|cpSync|fsync|fdatasync|Bun\\.write|\\.cp ?\\()', '--', ...SCANNED], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+    out = execFileSync('git', ['grep', '-lE', '(appendFile|writeFile|writeSync|writev|createWriteStream|copyFile|cpSync|fsync|fdatasync|Bun\\.write|\\.cp ?\\(|\\.write ?\\()', '--', ...SCANNED], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
   } catch { /* git grep exits 1 on no matches */ }
   const scanned = new Set(scannedFiles())
   return out.split('\n').filter((f) => scanned.has(f))
@@ -84,6 +84,9 @@ describe('disk write sites ratchet', () => {
     expect(unnamedWrites("await Bun.write(file, bytes)\n")).toEqual([1])
     expect(unnamedWrites("await fs.promises.cp(a, b, { recursive: true })\n")).toEqual([1])
     expect(unnamedWrites("await file.writeFile(text, 'utf-8')\n")).toEqual([1])
+    // A held file's own writes: a FileHandle, an fd.
+    expect(unnamedWrites("const { bytesWritten } = await handle.write(bytes, at, n)\n")).toEqual([1])
+    expect(unnamedWrites("await fh.write(buf)\nfs.write(fd, buf, cb)\nawait fsp.cp(a, b)\nfs.writevSync(fd, bufs)\n")).toEqual([1, 2, 3, 4])
     // Named: the ledger hears it.
     expect(unnamedWrites("await fsp.writeFile(tmp, payload)\nawait fsp.rename(tmp, file)\nnoteDiskWrite(file, payload.length)\n")).toEqual([])
     expect(unnamedWrites("fs.appendFileSync(file, text)\ndeps.noteWrite?.(file, text.length)\n")).toEqual([])

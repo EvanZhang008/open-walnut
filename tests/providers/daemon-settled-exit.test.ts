@@ -275,8 +275,8 @@ describe('the pieces the verdict and the stderr mark stand on', () => {
     // pushStderrTail (after the result, after an async stat) no longer moves it.
     const push = tailer.slice(tailer.indexOf('async function pushStderrTail('), tailer.indexOf('function ensureWatcher('))
     expect(push).not.toContain('stderrAtLastResult')
-    // A mark that moved is written to the registry, so the next daemon adopts it.
-    expect(tailer).toMatch(/if \(mark !== s\.stderrAtLastResult\) \{ s\.stderrAtLastResult = mark; persistRegistry\(\) \}/)
+    // A mark that moved is written to the registry (with its next write, or minutes later), so the next daemon adopts it.
+    expect(tailer).toMatch(/if \(mark !== s\.stderrAtLastResult\) \{ s\.stderrAtLastResult = mark; persistRegistryLater\(\) \}/)
     // A read that is catching up (capped at the read size) takes no stderr size, so it moves no mark.
     expect(tailer).toMatch(/if \(!capped\) s\.stderrSizeBeforeRead = await stderrSizeWithin/)
     const runtime = daemonRuntimeText()

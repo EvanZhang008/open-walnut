@@ -165,6 +165,8 @@ export interface CronReplayDeps<S extends CronReplaySession> {
   cronConfig?: () => unknown
   /** Cursors moved once replays that read ended, or one was dropped: the registry has something to write. */
   cursorsKept?: () => void
+  /** A cursor was dropped: the registry must say so before a crash could hand it on (default cursorsKept). */
+  cursorDropped?: () => void
   /**
    * The runtime began its exit cleanup, where its registry is written for the last time. A process
    * ends there. A runtime inside a server's process does not: its replays would read on beside the
@@ -300,7 +302,7 @@ export function createCronMetadataReplay<S extends CronReplaySession>(deps: Cron
    */
   function cursorDropped(): void {
     if (stopped()) return
-    try { deps.cursorsKept?.() } catch (error) { logMsg('error', 'cron cursor dropped but not written', { error: String(error) }) }
+    try { (deps.cursorDropped ?? deps.cursorsKept)?.() } catch (error) { logMsg('error', 'cron cursor dropped but not written', { error: String(error) }) }
   }
 
   const tailerAt = (session: S) => session.watcher?.offset ?? session.offset

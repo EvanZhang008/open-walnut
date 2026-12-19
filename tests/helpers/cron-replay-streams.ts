@@ -364,6 +364,8 @@ export function replayDaemon(opts: ReplayDaemonOptions) {
     cronMetadata: tracker, cronMetadataConfig: opts.cronConfig ?? (() => ({ enabled: true, recurringMaxAgeMs: 7 * 86_400_000 })),
     cronProcess: cronProcessOf, streamEpochOf: (s: ReplaySession) => streamEpoch(s.jsonlPath),
     persistRegistry: () => { persists++ },
+    // A cursor kept is a mark (it rides the next registry write): counted as an ask all the same.
+    persistRegistryLater: () => { persists++ },
     setInterval: () => noTimer, clearInterval: () => {},
     setTimeout: opts.setTimeout ?? manualTimer,
     ...(opts.stopping ? { stopping: opts.stopping } : {}),

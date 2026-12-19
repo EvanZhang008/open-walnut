@@ -88,39 +88,74 @@ export function createLogAppender(deps: LogAppenderDeps): LogAppender {
   type Handle = Awaited<ReturnType<typeof fs.promises.open>>
   /** The file the async appends go to, held open, and which file it is. */
   let held: { fh: Handle; dev: number; ino: number } | null = null
+  /** Appends on the held handle now (a wedged pool's append and the next one can overlap). */
+  let using = 0
+  /** An open of the file in progress: a second asker waits for it, so no handle is opened twice and lost. */
+  let opening: Promise<Handle> | null = null
   let idleTimer: ReturnType<typeof setTimeout> | null = null
+  /** Lets the held file go: closed now when no append uses it, else by the last one that does. */
   function letGo(): void {
     const was = held
     held = null
-    if (was) void was.fh.close().catch(() => {})
+    if (was && using === 0) void was.fh.close().catch(() => {})
+    else if (was) retired.push(was.fh)
+  }
+  /** Handles let go while an append still used them: closed once none does. */
+  let retired: Handle[] = []
+  function closeRetired(): void {
+    if (using > 0 || retired.length === 0) return
+    const all = retired
+    retired = []
+    for (const fh of all) void fh.close().catch(() => {})
   }
   /** The held handle while the path still names its file (a log removed or replaced is opened again). */
   async function heldHandle(): Promise<Handle> {
+    if (opening) return opening
     const now = await fs.promises.stat(deps.file).catch(() => null)
     if (held && now && now.dev === held.dev && now.ino === held.ino) return held.fh
+    if (opening) return opening
     letGo()
-    const fh = await fs.promises.open(deps.file, 'a')
-    try {
-      const st = await fh.stat()
-      held = { fh, dev: st.dev, ino: st.ino }
-    } catch (err) {
-      await fh.close().catch(() => {})
-      throw err
-    }
-    return fh
+    opening = (async () => {
+      const fh = await fs.promises.open(deps.file, 'a')
+      try {
+        const st = await fh.stat()
+        held = { fh, dev: st.dev, ino: st.ino }
+      } catch (err) {
+        await fh.close().catch(() => {})
+        throw err
+      }
+      return fh
+    })()
+    try { return await opening } finally { opening = null }
   }
-  /** One async append of `text`: to the held file, or by path once when the handle failed. */
+  /**
+   * One async append of `text`: to the held file; by path only when the file could not be opened
+   * (a write that failed on the handle loses its lines, as an append by path always did: written
+   * again, a part already in would be twice in the log).
+   */
   async function appendAsync(text: string): Promise<void> {
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = null }
+    let fh: Handle | null = null
+    try { fh = await heldHandle() } catch { /* no handle: by path below */ }
     try {
-      await fs.promises.appendFile(await heldHandle(), text)
-      noteWrite(deps.file, Buffer.byteLength(text))
-    } catch {
-      letGo()
-      await fs.promises.appendFile(deps.file, text)
-      noteAppend(deps.file, Buffer.byteLength(text))
+      if (!fh) {
+        await fs.promises.appendFile(deps.file, text)
+        noteAppend(deps.file, Buffer.byteLength(text))
+        return
+      }
+      using++
+      try {
+        await fs.promises.appendFile(fh, text)
+        noteWrite(deps.file, Buffer.byteLength(text))
+      } catch (err) {
+        if (held && held.fh === fh) letGo()
+        throw err
+      } finally {
+        using--
+        closeRetired()
+      }
     } finally {
-      idleTimer = setTimeout(() => { idleTimer = null; if (!inFlight) letGo() }, idleCloseMs)
+      idleTimer = setTimeout(() => { idleTimer = null; if (using === 0) letGo() }, idleCloseMs)
       const t = idleTimer as unknown as { unref?: () => void }
       if (typeof t.unref === 'function') t.unref()
     }
@@ -214,6 +249,9 @@ export function createLogAppender(deps: LogAppenderDeps): LogAppender {
     inFlightText = null
     urgentQueued = false
     const text = (before || '') + (queue.length > 0 || dropped > 0 ? take() : '')
+    // The exit: the held file goes too (a runtime inside a server ends without the process).
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null }
+    letGo()
     if (!text) return
     appendNowSync(text)
   }

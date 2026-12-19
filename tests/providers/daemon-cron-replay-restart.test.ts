@@ -614,14 +614,14 @@ describe('a kept cron cursor is used only for the process, stream, rule and conf
     expect(runtime.indexOf("if (settled === 'cap') persistRegistryNow()")).toBeGreaterThan(0)
     expect(runtime).toMatch(/saveNow: \(\) => \{\s*try \{ saveCronCursors\(\) \}[^\n]*\n\s*try \{ persistRegistryNow\(\) \}/)
     expect(runtime).toMatch(/if \(opts\.registrySaved !== true\) \{ try \{ saveCronCursors\(\) \} catch \{\} \}\s*try \{ persistRegistryNow\(\{ unlessClean: opts\.registrySaved === true \}\) \}/)
-    expect(runtime).toMatch(/if \(saveCronCursors\(CRON_CURSOR_KEEP_BYTES\)\) persistRegistry\(\)[\s\S]{0,40}FOLD_CHECKPOINT_SWEEP_MS/)
+    expect(runtime).toMatch(/if \(saveCronCursors\(CRON_CURSOR_KEEP_BYTES\)\) persistRegistryLater\(\)[\s\S]{0,40}FOLD_CHECKPOINT_SWEEP_MS/)
     // The tailer gives the replays the runtime's start hold and timer, the cron config a cursor is
     // kept under, and the registry's write for what they read.
     expect(runtime).toContain('startHoldMs: REPLAY_START_HOLD_MS,')
     expect(runtime).toContain('...(onRuntimeTimer ? { startTimer: onRuntimeTimer, later: onRuntimeTimer } : {}),')
-    expect(runtime).toContain('cronConfig: cronMetadataConfig, cursorsKept: persistRegistry,')
+    expect(runtime).toContain('cronConfig: cronMetadataConfig, cursorsKept: persistRegistryLater,')
     // And the runtime's stop flag, set where its exit cleanup begins: past it a replay reads no further turn and asks the registry for nothing.
-    expect(runtime).toMatch(/cursorsKept: persistRegistry,\n\s+stopped: deps\.stopping,\n/)
+    expect(runtime).toMatch(/cursorsKept: persistRegistryLater,\n(?:\s*\/\/[^\n]*\n)?\s+cursorDropped: persistRegistry,\n\s+stopped: deps\.stopping,\n/)
     expect(runtime).toContain('stopping: () => daemonStopping,')
     expect(runtime).toMatch(/function cleanup\(opts: \{ registrySaved\?: boolean \} = \{\}\) \{\n(\s+[^\n]*\n){0,4}\s+daemonStopping = true\n/)
     expect(runtime).toContain('parsedFor, wsId, setInterval, clearInterval, setTimeout, logMsg, sendEvent,')

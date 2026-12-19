@@ -125,6 +125,8 @@ describe('registry marks (requestLater)', () => {
     const tailer = fs.readFileSync(path.join(repoRoot, 'src/providers/daemon-session-tailer.ts'), 'utf8')
     expect(tailer).toMatch(/s\.stderrAtLastResult = mark; persistRegistryLater\(\)/)
     expect(tailer).toMatch(/cursorsKept: persistRegistryLater,/)
+    // A dropped cursor is no mark: it is written at once (daemon-cron-replay.ts cursorDropped).
+    expect(tailer).toMatch(/cursorDropped: persistRegistry,/)
     const standalone = fs.readFileSync(path.join(repoRoot, 'src/providers/daemon-standalone.ts'), 'utf8')
     expect(standalone).toMatch(/if \(saveCronCursors\(CRON_CURSOR_KEEP_BYTES\)\) persistRegistryLater\(\)/)
     // No mark assignment is followed by an immediate full write anywhere in the runtime.

@@ -886,8 +886,9 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     if (reconciling > 0) { reconcileAsked = true; return }
     registryWriter.request()
   }
+  let reconcileLaterAsked = false
   function persistRegistryLater(): void {
-    if (reconciling > 0) { reconcileAsked = true; return }
+    if (reconciling > 0) { reconcileLaterAsked = true; return }
     registryWriter.requestLater()
   }
   function holdRegistryForExit(): Promise<void> { return registryWriter.hold() }
@@ -1235,6 +1236,8 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     try { await reconcilePass() } finally {
       reconciling--
       if (reconciling === 0 && reconcileAsked) { reconcileAsked = false; persistRegistry() }
+      // A mark asked for meanwhile stays a mark (it rides that write, or waits its minutes).
+      if (reconciling === 0 && reconcileLaterAsked) { reconcileLaterAsked = false; persistRegistryLater() }
     }
   }
   async function reconcilePass(): Promise<void> {

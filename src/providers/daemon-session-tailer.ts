@@ -129,6 +129,8 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     ...(onRuntimeTimer ? { startTimer: onRuntimeTimer, later: onRuntimeTimer } : {}),
     ...deps.cronReplay,
     sessions, cronMetadata, cronProcess, streamEpochOf, logMsg, cronConfig: cronMetadataConfig, cursorsKept: persistRegistryLater,
+    // A dropped cursor is written now: a crash must not hand the next runtime the cursor it dropped.
+    cursorDropped: persistRegistry,
     stopped: deps.stopping,
   })
 
