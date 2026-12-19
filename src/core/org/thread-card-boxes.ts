@@ -148,16 +148,17 @@ export const opensThread = (b: OpenerShape): boolean => b.kind === 'opener' || (
  * The thread's own first post first, whatever its time: a thread the node opened can take in by a merge
  * his messages from before it (2026-12-19: a thread opened at 19:51 took in his messages of 18:45 to
  * 19:22, and its opening post with the decision it asks drew below them, read as another card). The
- * rest keep their order. Pure.
+ * rest keep their order. Only where the card is drawn (boxesInTimeOrder, timeLineOf, the Earlier list):
+ * the model's own lists stay in time order, as every reader of "the newest box" takes their last one
+ * (review r1 B1: the compact box, the card's one field and the chat card's Reply). Pure.
  */
 export function openerFirst<B extends OpenerShape>(xs: B[]): B[] {
   const i = xs.findIndex(opensThread);
   return i <= 0 ? xs : [xs[i]!, ...xs.slice(0, i), ...xs.slice(i + 1)];
 }
 
-/** Oldest first, the thread's own first post ahead of all (openerFirst). */
-const byTime = <T extends { at: string } & OpenerShape>(xs: T[]): T[] =>
-  openerFirst(xs.map((b, i) => ({ b, i })).sort((a, b) => (a.b.at && b.b.at && a.b.at !== b.b.at ? a.b.at.localeCompare(b.b.at) : a.i - b.i)).map(({ b }) => b));
+const byTime = <T extends { at: string }>(xs: T[]): T[] =>
+  xs.map((b, i) => ({ b, i })).sort((a, b) => (a.b.at && b.b.at && a.b.at !== b.b.at ? a.b.at.localeCompare(b.b.at) : a.i - b.i)).map(({ b }) => b);
 
 /**
  * An exchange of his messages as a box. `open`: drawn among the open boxes of an open card: a real
@@ -301,7 +302,7 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
   const readHolds = holdingAckRead() && !x.closed && opened.some((b) => !!b.ack) ? opened.filter(readHold) : [];
   if (readHolds.length) opened = opened.filter((b) => !readHolds.includes(b));
   const held = readHolds.map((b): CardBox<M> => ({ ...b, heldRead: true }));
-  return { decision, open: openerFirst(opened), earlier: [...byTime([...earlier, ...held]), ...folded.map((h) => box(h, null))] };
+  return { decision, open: opened, earlier: [...byTime([...earlier, ...held]), ...folded.map((h) => box(h, null))] };
 }
 
 /**
