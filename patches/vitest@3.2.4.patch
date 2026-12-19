@@ -1,5 +1,5 @@
 diff --git a/dist/chunks/execute.B7h3T_Hc.js b/dist/chunks/execute.B7h3T_Hc.js
-index 076b14a36109094a66158c411f9877b8343cf42f..d2cf84f9da87a39faf24021d114aa755666253d4 100644
+index 076b14a..a9861ad 100644
 --- a/dist/chunks/execute.B7h3T_Hc.js
 +++ b/dist/chunks/execute.B7h3T_Hc.js
 @@ -1,6 +1,7 @@
@@ -94,3 +94,19 @@ index 076b14a36109094a66158c411f9877b8343cf42f..d2cf84f9da87a39faf24021d114aa755
  		}
  		else if (mock.type === "redirect" && !callstack.includes(mock.redirect)) return mock.redirect;
  	}
+@@ -688,6 +721,15 @@ class VitestExecutor extends ViteNodeRunner {
+ 		if (this.externalModules) return this.externalModules.import(path);
+ 		return super.importExternalModule(path);
+ 	}
++	/**
++	 * open-walnut patch: inside a mock factory still running, a module may wait on that factory, which the
++	 * runner's walk cannot see (the factory's imports are the test file's): undefined, so the module
++	 * runner's older cycle rules decide, as before its walk (patches/vite-node@3.2.4.patch waitsOnImporter).
++	 */
++	waitsOnImporter(fsPath, importee) {
++		for (let scope = mockFactoryScope.getStore(); scope; scope = scope.parent) if (!scope.done) return void 0;
++		return super.waitsOnImporter(fsPath, importee);
++	}
+ 	async dependencyRequest(id, fsPath, callstack) {
+ 		const mocked = await this.mocker.requestWithMock(fsPath, callstack);
+ 		if (typeof mocked === "string") return super.dependencyRequest(mocked, mocked, callstack);

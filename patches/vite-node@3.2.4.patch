@@ -1,8 +1,8 @@
 diff --git a/dist/client.cjs b/dist/client.cjs
-index 451a75c95cba357d53a5c01372672a42647e5648..4aaf3f045faa9cb488d1d48c0bbcf300261978d1 100644
+index 451a75c..1773875 100644
 --- a/dist/client.cjs
 +++ b/dist/client.cjs
-@@ -175,7 +175,10 @@ class ViteNodeRunner {
+@@ -175,7 +175,19 @@ class ViteNodeRunner {
  		if (importee) importers.add(importee);
  		const getStack = () => `stack:\n${[...callstack, fsPath].reverse().map((p) => `  - ${p}`).join("\n")}`;
  		// check circular dependency
@@ -10,11 +10,20 @@ index 451a75c95cba357d53a5c01372672a42647e5648..4aaf3f045faa9cb488d1d48c0bbcf300
 +		// open-walnut patch: also a module still being evaluated (by another import) that is among
 +		// the importers of this module's importers, as Vite's module runner does (isCircularImport).
 +		// Two imports that enter one cycle at different modules otherwise wait for each other forever.
-+		if (callstack.includes(fsPath) || Array.from(imports.values()).some((i) => importers.has(i)) || mod.promise && !mod.evaluated && this.isCircularImport(importers, fsPath)) {
++		// Both rules read every import ever made, so they hold for most modules of a long-running
++		// process: they are asked only when it is not known whether this module waits on the
++		// importer's own evaluation (waitsOnImporter). When it cannot (an import from code that runs
++		// after its module loaded, a function's import()), the import waits for the evaluation, as
++		// Node and Bun do, instead of reading state whose body has not run (2026-12-19: "Cannot access
++		// 'inFlight' before initialization", tests/setup/concurrent-held-import.test.ts). Not seen:
++		// a wait through a top-level await of a loaded module's function, which hangs in Node too, nor a
++		// wait on a mock's factory: the patched vitest executor answers undefined inside one.
++		let waits;
++		if (callstack.includes(fsPath) || mod.promise && !mod.evaluated && ((waits = this.waitsOnImporter(fsPath, importee)) === true || waits === void 0 && (Array.from(imports.values()).some((i) => importers.has(i)) || this.isCircularImport(importers, fsPath)))) {
  			if (mod.exports) return mod.exports;
  		}
  		let debugTimer;
-@@ -194,6 +197,17 @@ class ViteNodeRunner {
+@@ -194,6 +206,44 @@ class ViteNodeRunner {
  			if (debugTimer) clearTimeout(debugTimer);
  		}
  	}
@@ -29,14 +38,41 @@ index 451a75c95cba357d53a5c01372672a42647e5648..4aaf3f045faa9cb488d1d48c0bbcf300
 +		}
 +		return false;
 +	}
++	/**
++	 * open-walnut patch: may `fsPath`, still being evaluated, wait on the evaluation of `importee`, the module
++	 * whose code makes this import. Walked up from `importee` through its importers still being evaluated:
++	 * true when one is `fsPath`, false when none leads there (a loaded module waits on nothing), undefined
++	 * when a module on the way is not one this runner evaluates (a mock's entry, an id it never loaded).
++	 */
++	waitsOnImporter(fsPath, importee) {
++		if (!importee) return void 0;
++		const target = this.moduleCache.normalizePath(fsPath);
++		const seen = new Set();
++		const next = [importee];
++		let unknown = false;
++		while (next.length) {
++			const id = next.pop();
++			if (seen.has(id)) continue;
++			seen.add(id);
++			if (id === target) return true;
++			const mod = this.moduleCache.has(id) ? this.moduleCache.getByModuleId(id) : void 0;
++			if (mod && mod.evaluated) continue;
++			if (!mod || !mod.promise) {
++				unknown = true;
++				continue;
++			}
++			for (const importer of mod.importers) next.push(importer);
++		}
++		return unknown ? void 0 : false;
++	}
  	shouldResolveId(id, _importee) {
  		return !utils.isInternalRequest(id) && !utils.isNodeBuiltin(id) && !id.startsWith("data:");
  	}
 diff --git a/dist/client.mjs b/dist/client.mjs
-index 8f2bc623dba855f95bc728f60aa08b82d1d0e167..7e39bd54c07a39e551d55d4791fddd279f349f7b 100644
+index 8f2bc62..48a7bca 100644
 --- a/dist/client.mjs
 +++ b/dist/client.mjs
-@@ -173,7 +173,10 @@ class ViteNodeRunner {
+@@ -173,7 +173,19 @@ class ViteNodeRunner {
  		if (importee) importers.add(importee);
  		const getStack = () => `stack:\n${[...callstack, fsPath].reverse().map((p) => `  - ${p}`).join("\n")}`;
  		// check circular dependency
@@ -44,11 +80,20 @@ index 8f2bc623dba855f95bc728f60aa08b82d1d0e167..7e39bd54c07a39e551d55d4791fddd27
 +		// open-walnut patch: also a module still being evaluated (by another import) that is among
 +		// the importers of this module's importers, as Vite's module runner does (isCircularImport).
 +		// Two imports that enter one cycle at different modules otherwise wait for each other forever.
-+		if (callstack.includes(fsPath) || Array.from(imports.values()).some((i) => importers.has(i)) || mod.promise && !mod.evaluated && this.isCircularImport(importers, fsPath)) {
++		// Both rules read every import ever made, so they hold for most modules of a long-running
++		// process: they are asked only when it is not known whether this module waits on the
++		// importer's own evaluation (waitsOnImporter). When it cannot (an import from code that runs
++		// after its module loaded, a function's import()), the import waits for the evaluation, as
++		// Node and Bun do, instead of reading state whose body has not run (2026-12-19: "Cannot access
++		// 'inFlight' before initialization", tests/setup/concurrent-held-import.test.ts). Not seen:
++		// a wait through a top-level await of a loaded module's function, which hangs in Node too, nor a
++		// wait on a mock's factory: the patched vitest executor answers undefined inside one.
++		let waits;
++		if (callstack.includes(fsPath) || mod.promise && !mod.evaluated && ((waits = this.waitsOnImporter(fsPath, importee)) === true || waits === void 0 && (Array.from(imports.values()).some((i) => importers.has(i)) || this.isCircularImport(importers, fsPath)))) {
  			if (mod.exports) return mod.exports;
  		}
  		let debugTimer;
-@@ -192,6 +195,17 @@ class ViteNodeRunner {
+@@ -192,6 +204,44 @@ class ViteNodeRunner {
  			if (debugTimer) clearTimeout(debugTimer);
  		}
  	}
@@ -62,6 +107,33 @@ index 8f2bc623dba855f95bc728f60aa08b82d1d0e167..7e39bd54c07a39e551d55d4791fddd27
 +			if (mod && mod.importers && mod.importers.size && this.isCircularImport(mod.importers, fsPath, visited)) return true;
 +		}
 +		return false;
++	}
++	/**
++	 * open-walnut patch: may `fsPath`, still being evaluated, wait on the evaluation of `importee`, the module
++	 * whose code makes this import. Walked up from `importee` through its importers still being evaluated:
++	 * true when one is `fsPath`, false when none leads there (a loaded module waits on nothing), undefined
++	 * when a module on the way is not one this runner evaluates (a mock's entry, an id it never loaded).
++	 */
++	waitsOnImporter(fsPath, importee) {
++		if (!importee) return void 0;
++		const target = this.moduleCache.normalizePath(fsPath);
++		const seen = new Set();
++		const next = [importee];
++		let unknown = false;
++		while (next.length) {
++			const id = next.pop();
++			if (seen.has(id)) continue;
++			seen.add(id);
++			if (id === target) return true;
++			const mod = this.moduleCache.has(id) ? this.moduleCache.getByModuleId(id) : void 0;
++			if (mod && mod.evaluated) continue;
++			if (!mod || !mod.promise) {
++				unknown = true;
++				continue;
++			}
++			for (const importer of mod.importers) next.push(importer);
++		}
++		return unknown ? void 0 : false;
 +	}
  	shouldResolveId(id, _importee) {
  		return !isInternalRequest(id) && !isNodeBuiltin(id) && !id.startsWith("data:");
