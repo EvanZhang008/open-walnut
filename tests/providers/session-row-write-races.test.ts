@@ -647,6 +647,25 @@ describe('an init whose status write lands after a stop someone else wrote', () 
     expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
   })
 
+  it('a stop that lands while the init\'s record persist waits keeps the row stopped and its pid cleared', async () => {
+    // The process the stop ends: the row and the runner both name its pid.
+    await tracker.updateSessionRecord(SID, { pid: 4242 })
+    ;(session as unknown as { pid: number | null }).pid = 4242
+    const persist = holdTrackerCall((name, args) => name === 'createSessionRecord' && args[0] === SID)
+    try {
+      feed(initLine)
+      await callAfter(0, (c) => c.name === 'createSessionRecord' && c.args[0] === SID)
+      await personStops()
+    } finally {
+      persist.release()
+    }
+    await session.sessionReady
+    await live._statusCommit
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+    expect(row?.pid).toBeUndefined()
+  })
+
   it('an init with no other writer in between still writes the turn running and says so as the runner', async () => {
     await tracker.updateSessionRecord(SID, { process_status: 'idle' })
     events = []

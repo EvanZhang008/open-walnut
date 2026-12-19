@@ -10,8 +10,8 @@
  * decision; an end before it was already there when the runner decided, and is the runner's to
  * answer as before.
  *
- * Pure and import-free (type-only imports vanish), so a tracker write and the session runner can both
- * ask it.
+ * Pure and import-free (type-only imports vanish): the tracker's createSessionRecord (its
+ * leaveEndedSince) and the session runner's status commit both ask it.
  */
 import type { SessionRecord } from '../types.js'
 

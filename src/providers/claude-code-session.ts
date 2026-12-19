@@ -8730,8 +8730,8 @@ export class ClaudeCodeSession {
           // concurrent starts could return an ID that has no matching record.
           // handleStreamLine is sync, so we wrap in an async IIFE.
           const initModel = rawModel
-          // The status written below is read after the awaits: an end another writer made from
-          // now on (a person's stop) is newer than this line, and stays (ended-since.ts).
+          // The record and status written below are read after awaits: an end another writer
+          // makes from now on (a person's stop) is newer than this line, and stays (ended-since.ts).
           const decidedAt = new Date().toISOString()
           void keepStoreWork((async () => {
             try {
@@ -8758,7 +8758,7 @@ export class ClaudeCodeSession {
                 })
                 if (!renamed) {
                   // Original record not found — fall back to creating a fresh record
-                  await this.persistSessionRecord(newId, this._cwd ?? undefined)
+                  await this.persistSessionRecord(newId, this._cwd ?? undefined, undefined, { decidedAt })
                 }
                 // Move any still-queued messages to the new identity. Without
                 // this, rows enqueued against the OLD id strand forever: the
@@ -8768,7 +8768,7 @@ export class ClaudeCodeSession {
                 // migration's queue move.
                 await migrateSessionQueue(expectedId, newId)
               } else {
-                await this.persistSessionRecord(newId, this._cwd ?? undefined)
+                await this.persistSessionRecord(newId, this._cwd ?? undefined, undefined, { decidedAt })
               }
               // Write model after persist — record is guaranteed to exist now
               if (initModel) {
@@ -13476,6 +13476,8 @@ export class ClaudeCodeSession {
     claudeSessionId: string, cwd?: string,
     /** The status a NEW record starts in, when it is not the spawn's own (a refused start: stopped). */
     initial?: { status: SessionRecord['process_status']; reason: StatusReason },
+    /** `decidedAt`: when the caller decided this persist (createSessionRecord's leaveEndedSince). */
+    opts?: { decidedAt?: string },
   ): Promise<void> {
     // Kept (src/lib/kept-work.ts): four of its callers drop it (the result handler at every turn end).
     await keepStoreWork((async () => {
@@ -13507,6 +13509,7 @@ export class ClaudeCodeSession {
         // other callers persist mid-turn, where the default 'running' is right.
         initialProcessStatus: initial?.status ?? (this._processStatus === 'idle' ? 'idle' : undefined),
         ...(initial ? { initialStatusReason: initial.reason } : {}),
+        ...(opts?.decidedAt ? { leaveEndedSince: opts.decidedAt } : {}),
       })
     })())
   }

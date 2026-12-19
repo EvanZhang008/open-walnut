@@ -6,6 +6,7 @@ import { mapLimit } from '../utils/map-limit.js';
 import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js';
 import { log } from '../logging/index.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
+import { endedSince } from './sessions/ended-since.js';
 import { countHostOverviews, hostsWithOverviews, newestHostOverviews, type HostSessionLine } from './sessions/host-overviews.js';
 import type {
   AcpSessionCapabilities,
@@ -2444,6 +2445,10 @@ export async function createSessionRecord(
      *  on creation only; later changes go through updateSessionRecord. */
     appliedAppendSystemPrompt?: string;
     initialProcessStatus?: SessionRecord['process_status'];
+    /** When the caller decided this persist, for one whose fields were read after an await (an
+     *  init line's): a row another writer ended at or after it keeps its end, so neither this pid
+     *  nor the status a pid change resets lands (sessions/ended-since.ts). */
+    leaveEndedSince?: string;
     /** Why the row starts in `initialProcessStatus` (e.g. 'awaiting_spawn' for a
      *  record seeded before its CLI process exists). */
     initialStatusReason?: import('./types.js').StatusReason;
@@ -2474,15 +2479,18 @@ export async function createSessionRecord(
         const existing = decodeSessionRow(row);
         initializeStatusVersion(existing);
         const beforeStatus = canonicalStatusProjection(existing);
+        // An end newer than the caller's decision (a person's stop): the pid that stop cleared is the
+        // process it ended, so this call neither writes it back nor reads it as a new process.
+        const pid = extra?.leaveEndedSince && endedSince(existing, extra.leaveEndedSince) ? undefined : extra?.pid;
         // Detect whether anything material would actually change. Remote daemon replays
         // and resume paths can re-invoke persistSessionRecord() 9× with identical values;
         // skipping the write avoids starving readers on the write lock.
         const spawnConfirmed = existing.status_reason === 'awaiting_spawn'
-          && extra?.pid != null && !existing.archived && !existing.stopRequest
+          && pid != null && !existing.archived && !existing.stopRequest
           && (existing.process_status === 'idle' || existing.process_status === 'running');
         let materialChange = spawnConfirmed;
         if (cwd && existing.cwd !== cwd) materialChange = true;
-        if (extra?.pid != null && existing.pid !== extra.pid) materialChange = true;
+        if (pid != null && existing.pid !== pid) materialChange = true;
         if (extra?.outputFile && existing.outputFile !== extra.outputFile) materialChange = true;
         if (extra?.mode && existing.mode !== extra.mode) materialChange = true;
         if (extra?.planFile && existing.planFile !== extra.planFile) materialChange = true;
@@ -2515,7 +2523,7 @@ export async function createSessionRecord(
         existing.lastActiveAt = now;
         existing.messageCount++;
         if (cwd) existing.cwd = cwd;
-        if (extra?.pid != null) {
+        if (pid != null) {
           // persistSessionRecord is called from the result handler to persist metadata
           // (title, mode, cliModel) that only becomes available at result time, not at spawn.
           // Only reset status when the PID actually CHANGES (new process started).
@@ -2523,13 +2531,13 @@ export async function createSessionRecord(
           // AND the result handler (same PID). Without this guard, the result handler's
           // call races with the session-runner's updateSessionRecord('agent_complete'),
           // and the createSessionRecord overwrites agent_complete → in_progress.
-          const pidChanged = extra.pid !== existing.pid;
-          existing.pid = extra.pid;
+          const pidChanged = pid !== existing.pid;
+          existing.pid = pid;
           if (spawnConfirmed) {
             // Snapshot intake excludes reservations until the confirmed PID releases them.
             existing.status_reason = 'session_started';
             existing.status_changed_by = 'session-runner';
-            const status = existing.pendingPermission ? 'running' : extra.initialProcessStatus ?? 'running';
+            const status = existing.pendingPermission ? 'running' : extra?.initialProcessStatus ?? 'running';
             if (existing.process_status !== status) {
               existing.process_status = status;
               existing.last_status_change = now;
