@@ -96,7 +96,8 @@ describe('every switch the prompt builder reads is read before a prompt is built
     const cache = src.match(new RegExp(`export const ${name} = (\\w+)\\.now\\b`))?.[1];
     if (cache) {
       // Its cache is this experiment's (under its own name or an exported alias, as brief-off.ts keeps it).
-      expect(src).toContain(`experimentCache('${known!.id}')`);
+      // A kept switch (config-memory.ts) names the same experiment with its option after it.
+      expect(src).toMatch(new RegExp(`experimentCache\\('${known!.id}'(, \\{ kept: true \\})?\\)`));
       // The setter is the cache's own, or a function of another module that sets it (ask-threads.ts).
       const own = new RegExp(`export const ${known!.setter} = ${cache}\\.set\\b`).test(src);
       if (!own) expect(inputs).toMatch(new RegExp(`import \\{[^}]*\\b${known!.setter}\\b[^}]*\\} from`));
