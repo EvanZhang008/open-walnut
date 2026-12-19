@@ -12,7 +12,7 @@
  *     own key), the card under his pointer keeps its place as the key comes; a press lets both go in
  *     one motion and writes nothing, the key goes and the focus is on the first card that stays in
  *     his view; with a press still on its way the key stays, counts it, and keeps the focus;
- *  4. a list too short to scroll: the card he presses, and the cards around it, stand where they
+ *  4. a list too short to scroll (1440 x 1000, V_SHORT): the card he presses, and the cards around it, stand where they
  *     stood as the key comes and as it goes, read every frame for 4.5 s after each press;
  *  5. with threads_sweep on too: one row, the count at the left and the key at the right, the count's
  *     jump still lands a card below the row; after the clear the row stays for the count;
@@ -43,6 +43,12 @@ const PROJECT = `Garden clearing ${STAMP}`
 const PROJECT_SHORT = `Garden herbs ${STAMP}`
 const OUT = process.env.CLEAR_OUT ?? 'test-results/thread-clear-all-top'
 const V: View = { width: 1440, height: 900, theme: 'light' }
+/**
+ * Scenario 4's window: its two open cards fit with room to spare. Since every card head draws its
+ * title and one line under it (thread-tldr.ts headTldrOf: "never empty while the thread has words
+ * other than its title"), the two filled 900 px with 14 px over, and the list scrolled.
+ */
+const V_SHORT: View = { ...V, height: 1000 }
 const CLEAR_ID = 'threads_ack_clear'
 const NEW_SCREEN = 'threads_request_view'
 /** The Threads list as production draws it, with Clear all on; the sweep and the new screen per test. */
@@ -288,7 +294,7 @@ test('two cards acknowledged: the top key reads "Clear all (2)", a press lets bo
 // ── 4. A list too short to scroll ──────────────────────────────────────────────────────────────────────
 
 test('a list too short to scroll: the pressed card and the card above it stand where they stood as the key comes and goes', async ({ page: short }) => {
-  await preparePage(short, V, ON, [SWEEP_ID, NEW_SCREEN])
+  await preparePage(short, V_SHORT, ON, [SWEEP_ID, NEW_SCREEN])
   await openLead(short, PROJECT_SHORT, S.p[0]!)
   const [above, pressed] = [S.p[0]!, S.p[1]!]
   const room = await scroller(short).evaluate((el) => el.scrollHeight - el.clientHeight)

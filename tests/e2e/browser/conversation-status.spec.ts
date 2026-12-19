@@ -10,7 +10,9 @@
  *     Earlier), the card's head says the thread's, the most urgent: For your information.
  *  2. The chat card of that reply: its head says the thread's status, its conversation its own.
  *  3. The switch off: no conversation word, and the head reads today's word again.
- *  Amendment 1: on both, the head shows the thread's title and one TLDR line (its summary's first sentence).
+ *  Amendment 1: on both, the head shows the thread's title and one TLDR line: on the chat card its
+ *  summary's first sentence; on the Threads card, which draws that summary in its folded Description
+ *  row, the next line of the fallback (thread-tldr.ts headTldrOf), his first message.
  *
  * The chat's rows and stream are mocked (mock-session-harness.ts) over a real lead task whose threads
  * file is written before its first read, as chat-thread-cards.spec.ts does.
@@ -46,6 +48,8 @@ const ASK = `CS_ASK how deep do the tulip bulbs go? ${STAMP}`
 const PART = 'CS_TULIPS Plant them three times as deep as the bulb is tall, pointed end up, in mid October.'
 const END = `<walnut-card thread="${T}" state="answered" latest="Three times their height"/>`
 const TLDR = 'The tulip bed is planned for October.'
+/** His first message: the Threads card's line, as its Description row holds the summary (test 1). */
+const OPENED = 'Which tulips flower first?'
 const WRITTEN = [cardOpenLine(T), PART, END].join('\n')
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cs-u1' },
@@ -76,7 +80,7 @@ test.beforeAll(async ({ request }) => {
     // Its summary, which he already acknowledged: the TLDR under the title (amendment 1), no box of its own to read.
     reply: `${TLDR} Bone meal is still to decide.`, replyAt: at(110), entriesRead: { description: at(110) },
     messages: [
-      { id: M.done, at: at(120), text: 'Which tulips flower first?', via: 'chat', readAt: at(60), answer: { at: at(100), text: 'Early singles, in March.' }, req: 1, round: 'A', replies: [reply('A1', 100, 'Early singles, in March.', { acted: { at: at(60), how: 'ack' } })] },
+      { id: M.done, at: at(120), text: OPENED, via: 'chat', readAt: at(60), answer: { at: at(100), text: 'Early singles, in March.' }, req: 1, round: 'A', replies: [reply('A1', 100, 'Early singles, in March.', { acted: { at: at(60), how: 'ack' } })] },
       // A real answer he has not read (never an interim part: that keeps its conversation In progress, requestStatus).
       { id: M.fyi, at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: FILED_AT, text: PART, sid: MOCK_SESSION_ID }, req: 2, round: 'B', replies: [reply('B1', FILED_AT, PART, { sid: MOCK_SESSION_ID })] },
       { id: M.working, at: at(5), text: 'And should the bed get bone meal this year?', via: 'chat', req: 3, round: 'C', replies: [] },
@@ -117,9 +121,12 @@ test('the old Threads list: each conversation its own status, the head the threa
   await expect(card).toBeVisible({ timeout: 30_000 })
   // The head: the thread's status, the most urgent of its conversations.
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).toHaveText('For your information')
-  // Amendment 1: the head names its thread, its title and one TLDR line under it.
+  // Amendment 1: the head names its thread, its title and one TLDR line under it. The formal card
+  // (2026-12-18, thread-tldr.ts headTldrOf: "never a sentence of the card's Description row") draws the
+  // summary he read in its folded Description row, so the line is the fallback after it: his opener.
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
-  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).toHaveText(TLDR)
+  await expect(card.getByTestId('org-thread-description-row')).toHaveCount(1)
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).toHaveText(OPENED)
   // Each box its own conversation's status. The old view reads an answer as read once a later message of
   // his came after it (thread-view.ts exchangesOf `later`, switch off too): M.fyi's answer is behind Earlier
   // while its stored reply is still unacted (For your information). Open Earlier first (convstatus/left.md).
