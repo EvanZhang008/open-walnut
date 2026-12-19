@@ -4221,7 +4221,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 {splitOpen && sessionId && activeView !== 'code' && (
                   // data-time-view: which part of the panel had the input (time tracking).
                   <div className={`session-panel-diff-col${terminalDocked ? ' has-terminal-dock' : ''}`} data-time-view={activeView ?? undefined}>
-                    <Suspense fallback={null}>
+                    {/* While a view's code is on its way the column says so under the view's own bar (TaskViewWaiting). */}
+                    <Suspense fallback={activeView && activeView !== 'terminal' ? <TaskViewWaiting view={activeView} waitsFor="code" barRightSlot={chatBarSlot} /> : null}>
                     {activeView === 'changed' && (
                       <SessionChangedTab sessionId={sessionId} sessionCwd={session?.cwd} sessionHost={session?.host} onSelectCode={handleSelectCode} onComment={handleDiffComment} barRightSlot={dockBarSlot} onOpenFile={handleFileOpen} />
                     )}
@@ -4333,7 +4334,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                       <TerminalUnavailableView host={session?.host} why={terminalBlockedWhy} barRightSlot={chatBarSlot} />
                     )}
                     {terminalShown && !terminalBlockedWhy && (
-                      <Suspense fallback={null}>
+                      <Suspense fallback={terminalDocked ? null : <TaskViewWaiting view="terminal" waitsFor="code" barRightSlot={chatBarSlot} />}>
                       <TerminalDock docked={terminalDocked} px={terminalDock.px} wantPx={terminalWantPx} onResized={resizeTerminalDock}>
                         <SessionTerminal
                           // Its layout belongs to one session: a panel that moves to
@@ -4545,7 +4546,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
               </>
             )}
         {threadsOnly && sessionTask && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<TaskViewWaiting view="threads" waitsFor="code" />}>
             <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} searchKeySlot={kebabSlot ? onlyPhoneSearchSlot : onlySearchSlot} />
           </Suspense>
         )}

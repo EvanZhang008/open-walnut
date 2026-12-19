@@ -148,4 +148,18 @@ describe('the panel draws by that rule', () => {
     expect(panel.match(/\bfetchTask\(/g)).toHaveLength(1)
     expect(panel).toMatch(/return readTaskRecord\(\s*\(\) => fetchTask\(linkedTaskId\),/)
   })
+
+  it('a view whose code is still on its way says so: no lazy boundary of the panel falls back to nothing', () => {
+    // 2026-12-19, on a copy of the user's data: the Threads column stood empty between the task's
+    // arrival and its pane's code, because the boundary around the views fell back to null.
+    const fallbacks = [...panel.matchAll(/<Suspense fallback=\{([^\n]*)\}>\s*$/gm)].map((m) => m[1])
+    expect(fallbacks.length).toBeGreaterThanOrEqual(3)
+    expect(panel).not.toMatch(/<Suspense(?![^>]*fallback=)/)
+    for (const f of fallbacks) expect(f, 'a lazy boundary of the panel names what it loads (TaskViewWaiting waitsFor="code")').toContain('<TaskViewWaiting view=')
+    for (const f of fallbacks) expect(f).toContain('waitsFor="code"')
+    // The one boundary that may fall back to nothing: a terminal docked under a view that is drawn.
+    expect(fallbacks.filter((f) => /\bnull\b/.test(f)).every((f) => /^terminalDocked \? null : |^activeView && activeView !== 'terminal' \? /.test(f))).toBe(true)
+    const waiting = fs.readFileSync(path.resolve(__dirname, '../../web/src/components/sessions/TaskViewWaiting.tsx'), 'utf8')
+    for (const view of PANEL_VIEWS) expect(waiting, view).toMatch(new RegExp(`\\b${view}: '`))
+  })
 })

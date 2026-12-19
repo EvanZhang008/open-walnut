@@ -133,3 +133,48 @@ test('a panel reopened on its Threads view says what it waits for, offers Retry 
   await expect(waiting).toHaveCount(0)
   await expect(panel.locator('.chat-input-textarea')).toBeVisible()
 })
+
+test('a Threads view whose code is still loading says so under its own bar, then draws', async ({ page }) => {
+  // 2026-12-19, on a copy of the user's data: the task arrived before the code of the Threads
+  // pane, and the column stood empty until it came (the boundary around the views fell back to nothing).
+  await isolateUiPrefs(page)
+  // (Its own turn-on: the walk above turns Threads off at its end, when both run on one worker.)
+  await call(page.request, 'patch', `/api/tasks/${ids.task}`, { threads_on: true })
+  await seedColumns(page, [ids.sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`)
+  const pane = panel.getByTestId('session-threads-pane')
+  const waiting = panel.getByTestId('task-view-waiting')
+  const chip = panel.getByTestId('session-threads-chip')
+  await expect(chip).toBeVisible({ timeout: 30_000 })
+  // The view closed, so the next page opens it with nothing of it loaded.
+  if ((await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
+  await expect(chip).toHaveAttribute('aria-pressed', 'false')
+  await expect(pane).toHaveCount(0)
+
+  // The page loads again with the pane's code held back, and the view is opened.
+  let open!: () => void
+  const released = new Promise<void>((r) => { open = r })
+  let held = 0
+  await page.route((url) => /\/SessionThreadsPane[-.\w]*\.(js|tsx)/.test(url.pathname), async (route) => {
+    held++
+    await released
+    await route.continue().catch(() => {})
+  })
+  await page.reload()
+  await expect(chip).toBeVisible({ timeout: 30_000 })
+  await expect(chip).toHaveAttribute('aria-pressed', 'false')
+  await chip.click()
+  // The column says what it loads under the view's own bar; it is never empty, and the chat is there.
+  await expect(waiting).toBeVisible({ timeout: 30_000 })
+  await expect(waiting).toHaveAttribute('data-waits-for', 'code')
+  await expect(waiting.locator('.session-threads-bar-title')).toHaveText('Threads')
+  await expect(waiting.getByTestId('task-view-loading')).toContainText('Loading Threads')
+  await expect(pane).toHaveCount(0)
+  await expect(panel.locator('.chat-input-textarea')).toBeVisible()
+  expect(held).toBeGreaterThan(0)
+
+  open()
+  await expect(pane.getByText(`The plum tree ${STAMP}`).first()).toBeVisible({ timeout: 30_000 })
+  await expect(waiting).toHaveCount(0)
+})
