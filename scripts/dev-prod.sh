@@ -1736,6 +1736,16 @@ if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_wait_quiet >/dev/n
     wait_for_full_wake
   fi
 fi
+# And a busy Mac holds the stop until its load eases, bounded (dq_hold_busy): read after the pause,
+# the last long wait, so the load is the one the new server starts beside. A move or a freeze may
+# have begun meanwhile.
+if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then
+  dq_hold_busy
+  if [[ "${DQ_BUSY_HELD:-0}" == "1" ]]; then
+    dq_hold_moves
+    if declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
+  fi
+fi
 unset WALNUT_DEPLOY_URGENT
 
 # ── The checkout's dist is the new build BEFORE the stop ─────────────────────

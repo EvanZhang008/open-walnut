@@ -40,7 +40,8 @@
 #   busy, moving   why next-at waits (a busy Mac, a move production runs)
 #   disk           why a deploy waits for room on the data disk (with next-at: until when)
 #   holding        what the running deploy's built server waits on before it stops production
-#                  (the gap, a move, the Mac asleep): "<since> <pid> <reason>"; dq_hold_note reads it
+#                  (the gap, a move, a freeze, a busy Mac, the Mac asleep, a pause in the input):
+#                  "<since> <pid> <reason>"; dq_hold_note reads it
 # Ratchet: tests/scripts/deploy-queue.test.ts. Needs SERVE_ROOT, JS_RUN and DQ_SCRIPT (the runner;
 # dev-prod.sh sources it for its holds before the stop: dq_hold_gap, dq_hold_moves, dq_hold_set).
 
@@ -95,14 +96,57 @@ fi
 DQ_BUSY_LOAD="${WALNUT_DEPLOY_BUSY_LOAD:-4}"
 [[ "$DQ_BUSY_LOAD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || DQ_BUSY_LOAD=4
 # The 1-minute load when it is over the busy line, else nothing. WALNUT_DEPLOY_LOAD_TEST stands in
-# for the machine's load in tests.
+# for the machine's load in tests (a path: the load written in that file, read each time).
 dq_busy_load() {
-  local l c
+  local l c line="${1:-$DQ_BUSY_LOAD}"
   l="${WALNUT_DEPLOY_LOAD_TEST:-}"
+  [[ "$l" != /* ]] || l="$(cat "$l" 2>/dev/null)"
   [[ -n "$l" ]] || l="$(sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}')"
   [[ -n "$l" ]] || l="$(awk '{print $1}' /proc/loadavg 2>/dev/null)"
   c="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 1)"
-  awk -v l="$l" -v c="$c" -v m="$DQ_BUSY_LOAD" 'BEGIN { if (c < 1) c = 1; if (l != "" && l / c > m) print l }'
+  awk -v l="$l" -v c="$c" -v m="$line" 'BEGIN { if (c < 1) c = 1; if (l != "" && l / c > m) print l }'
+}
+
+# Right before production is stopped (dev-prod.sh, after the build and the smoke boot): the stop
+# waits while the Mac's 1-minute load is over WALNUT_DEPLOY_STOP_BUSY_LOAD (3) per CPU, at most
+# WALNUT_DEPLOY_STOP_BUSY_SECS (900) from the start of that wait, and goes once it eases. Lower than
+# the build's line (DQ_BUSY_LOAD, 4): the server warns at 2 per CPU, and 8 of those 9 starts were
+# over 3. Read after the wait for a pause in the input, the last long wait before the stop. The build's own wait for a busy Mac ends when the
+# build starts; the restart came minutes later at whatever load the Mac then had. A new server
+# refills its caches and catches up every window, and the deploy checks it in Chromium, beside what
+# loads the Mac: 2026-12-18 17:00Z to 12-19 07:36Z, 9 of 21 server starts logged "machine heavily
+# overloaded at server start" (load 34 to 112 on 14 cores), and after the one at 19:33:11Z (load
+# 86) 110 of the user's 143 keys in Chrome took over 50 ms for four minutes. A Deploy-Urgent commit
+# waits for nothing. WALNUT_DEPLOY_STOP_BUSY_POLL_SECS (10) is how often it looks.
+DQ_STOP_BUSY="${WALNUT_DEPLOY_STOP_BUSY_SECS:-900}"
+[[ "$DQ_STOP_BUSY" =~ ^[0-9]+$ ]] && DQ_STOP_BUSY=$(( 10#$DQ_STOP_BUSY )) || DQ_STOP_BUSY=900
+DQ_STOP_LOAD="${WALNUT_DEPLOY_STOP_BUSY_LOAD:-3}"
+[[ "$DQ_STOP_LOAD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || DQ_STOP_LOAD=3
+dq_hold_busy() {
+  local l start now left poll="${WALNUT_DEPLOY_STOP_BUSY_POLL_SECS:-10}"
+  [[ "$poll" =~ ^[0-9]+$ ]] && (( 10#$poll > 0 )) && poll=$(( 10#$poll )) || poll=10
+  DQ_BUSY_HELD=0
+  [[ -z "${WALNUT_DEPLOY_URGENT:-}" ]] || return 0
+  (( DQ_STOP_BUSY > 0 )) || return 0
+  # A rehearsal (scripts/release-rehearsal/) reads no real load: it has no production to spare.
+  if dq_rehearsal && [[ -z "${WALNUT_DEPLOY_LOAD_TEST:-}" ]]; then return 0; fi
+  l="$(dq_busy_load "$DQ_STOP_LOAD")"
+  [[ -n "$l" ]] || return 0
+  start="$(date +%s)"; DQ_BUSY_HELD=1
+  dq_log "the Mac is busy (load $l, over $DQ_STOP_LOAD per CPU): stopping production waits for it to ease, until $(dq_clock "$(( start + DQ_STOP_BUSY ))") at the latest"
+  dq_hold_set "for the Mac's load to ease (load $l, over $DQ_STOP_LOAD per CPU), until $(dq_utc "$(( start + DQ_STOP_BUSY ))") at the latest; a new server started now catches up beside it"
+  while :; do
+    now="$(date +%s)"; left=$(( start + DQ_STOP_BUSY - now ))
+    (( left > 0 )) || left=1
+    sleep "$(( poll < left ? poll : left ))"
+    l="$(dq_busy_load "$DQ_STOP_LOAD")"
+    if [[ -z "$l" ]]; then dq_log "the Mac's load eased: the deploy goes on"; dq_hold_clear; return 0; fi
+    now="$(date +%s)"
+    if (( now - start >= DQ_STOP_BUSY )); then
+      dq_log "the Mac is still busy (load $l) at the end of its ${DQ_STOP_BUSY}s hold: the deploy goes on"
+      dq_hold_clear; return 0
+    fi
+  done
 }
 
 # When this machine last woke, in epoch seconds, else nothing (macOS kern.waketime; Linux has no
@@ -989,7 +1033,7 @@ dq_answer() {
 # 1 its deploy failed or was refused, 3 still waiting at the cap (the runner goes on), 4 held
 # past the deploy ceiling (walnut.deployCeiling).
 dq_request() {
-  local sha="$1" q id served served_sha said="" line now deadline target log next rc knobs disk hold
+  local sha="$1" q id served served_sha said="" line now deadline target log next rc knobs disk hold wfor
   q="$(dq_dir)"
   mkdir -p "$q/requests" "$q/results" "$q/logs"
   knobs="$(dq_caller_knobs | tr '\n' ' ')"
@@ -1006,7 +1050,8 @@ dq_request() {
   # The default wait covers a busy Mac's longer gap, a move's hold and the wait for a pause in the
   # input too (a commit that comes just after a deploy started waits for that build, the busy gap, a
   # move, its own build and dq_wait_quiet).
-  now="$(date +%s)"; deadline=$(( now + ${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + DQ_BUSY_GAP + DQ_MOVE_HOLD + ${DQ_QUIET_MAX:-0} ))} ))
+  wfor=${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + DQ_BUSY_GAP + DQ_MOVE_HOLD + ${DQ_QUIET_MAX:-0} + DQ_STOP_BUSY + DQ_MOVE_HOLD ))}
+  now="$(date +%s)"; deadline=$(( now + wfor ))
   while :; do
     rc=0; dq_answer "$q" "$id" "$sha" || rc=$?
     (( rc == 2 )) || return "$rc"
@@ -1054,7 +1099,7 @@ dq_request() {
     now="$(date +%s)"
     if (( now >= deadline )); then
       hold="$(dq_hold_note "$q")"
-      echo "Still waiting after ${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + DQ_BUSY_GAP + DQ_MOVE_HOLD ))}s${hold:+: the deploy $hold}; the queue goes on without this call (state $q). Run the deploy again to wait for it." >&2
+      echo "Still waiting after ${wfor}s${hold:+: the deploy $hold}; the queue goes on without this call (state $q). Run the deploy again to wait for it." >&2
       return 3
     fi
     sleep 3
