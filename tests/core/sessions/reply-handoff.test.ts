@@ -53,34 +53,42 @@ describe('answerChain', () => {
 
 /**
  * The class guard (2026-12-18: an ask in between settled by its target's close stopped the
- * innermost answer from reaching the first asker). Every status a request can be in says, by the
- * one table (REPLY_TO_STATUS), whether an answer up a chain passes it: one with no answer yet does,
- * as the answered row, a step in between and the outermost; one answered already never does. A new
- * status joins the table, and so this list, with no edit here.
+ * innermost answer from reaching the first asker). Every status a request can be in is listed
+ * here by hand with whether an answer up a chain passes it, as the answered row, a step in
+ * between and the outermost: one with no answer yet does, one answered already never does. A new
+ * status in REPLY_TO_STATUS fails the first test until it is classified here.
  */
 describe('every status: an answer up a chain passes a request that has none yet', () => {
-  const statuses = Object.keys(REPLY_TO_STATUS) as SessionRequestStatus[];
-  const passes = (s: SessionRequestStatus, closed: boolean) => REPLY_TO_STATUS[s] !== 'answered' && (s !== 'withdrawn' || closed);
+  const PASSES: Record<SessionRequestStatus, boolean> = {
+    pending: true, notified: true, expired: true, replied: false,
+    // Taken back, unless its asker closed (below).
+    withdrawn: false,
+  };
 
-  it.each(statuses.flatMap((s) => [[s, false], [s, true]] as const))('%s (asker closed: %s)', (status, isClosed) => {
-    const closed = new Set(isClosed ? ['from-a', 'from-b', 'from-c'] : []);
+  it('classifies every status', () => {
+    expect(Object.keys(PASSES).sort()).toEqual(Object.keys(REPLY_TO_STATUS).sort());
+  });
+
+  it.each(Object.keys(REPLY_TO_STATUS) as SessionRequestStatus[])('%s', (status) => {
     const a = row('a', { carriedBy: [{ id: 'b' }] });
     const b = row('b', { carries: ['a'], carriedBy: [{ id: 'c' }] });
     const c = row('c', { carries: ['b'] });
-    const expected = passes(status, isClosed);
-    expect(awaitsAnswer({ ...c, status }, closed)).toBe(expected);
+    const expected = PASSES[status];
+    expect(awaitsAnswer({ ...c, status })).toBe(expected);
     // In between.
-    expect(answerChain(c, [a, { ...b, status }, c], closed).map((r) => r.id)).toEqual(expected ? ['b', 'a'] : []);
+    expect(answerChain(c, [a, { ...b, status }, c]).map((r) => r.id)).toEqual(expected ? ['b', 'a'] : []);
     // The outermost.
-    expect(answerChain(c, [{ ...a, status }, b, c], closed).map((r) => r.id)).toEqual(expected ? ['b', 'a'] : ['b']);
+    expect(answerChain(c, [{ ...a, status }, b, c]).map((r) => r.id)).toEqual(expected ? ['b', 'a'] : ['b']);
   });
 
   it('a withdrawn request is passed only when its asker closed: one taken back while its asker carries on stops the answer there', () => {
     const a = row('a', { carriedBy: [{ id: 'b' }] });
     const b = row('b', { carries: ['a'], status: 'withdrawn' });
     expect(awaitsAnswer(b)).toBe(false);
-    expect(awaitsAnswer(b, new Set(['from-b']))).toBe(true);
-    expect(answerChain(b, [a, b], new Set(['from-b'])).map((r) => r.id)).toEqual(['a']);
+    expect(answerChain(row('c', { carries: ['b'] }), [a, { ...b, carriedBy: [{ id: 'c' }] }])).toEqual([]);
+    const closed = { ...b, withdrawnFor: 'asker_closed' as const };
+    expect(awaitsAnswer(closed)).toBe(true);
+    expect(answerChain(closed, [a, closed]).map((r) => r.id)).toEqual(['a']);
   });
 });
 

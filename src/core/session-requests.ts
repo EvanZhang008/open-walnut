@@ -151,6 +151,12 @@ export interface SessionRequest {
   answeredAt?: string;
   /** Settled by an answer already delivered for this request (sameAnswerOf): its asker read it once. */
   sameAnswerAs?: string;
+  /**
+   * Why it was withdrawn: `asker_closed` when its asker's task completed (nobody there to read an
+   * answer; an answer up a hand-off chain passes it, sessions/reply-handoff.ts awaitsAnswer).
+   * Absent: taken back while its asker carries on (a team stop). Additive, 2026-12-19.
+   */
+  withdrawnFor?: 'asker_closed';
   /** When its asker was told its target showed nothing since the ask (once; session-request-notify.ts remindSilent). */
   silentToldAt?: string;
   /**
@@ -557,6 +563,7 @@ async function settle(
   forwardedTo?: string,
   answer?: AnswerStamp,
   outbox?: (settled: SessionRequest) => ReplyOutbox | undefined,
+  extra?: Pick<SessionRequest, 'withdrawnFor'>,
 ): Promise<SessionRequest | null> {
   let settled: SessionRequest | null = null;
   await updateRequests((store) => {
@@ -565,6 +572,7 @@ async function settle(
     if (idx === -1 || requests[idx].status !== 'pending') return undefined;
     const row: SessionRequest = {
       ...requests[idx],
+      ...extra,
       status,
       settledAt: new Date().toISOString(),
       ...(outcome ? { outcome } : {}),
@@ -796,8 +804,8 @@ export async function settleNotified(
  * nobody is told, the target stops seeing it as owed (open_items), and the
  * sweeper never fires a notice for it. `restoreRequest` undoes it.
  */
-export async function withdrawRequest(id: string): Promise<SessionRequest | null> {
-  return settle(id, 'withdrawn');
+export async function withdrawRequest(id: string, why?: 'asker_closed'): Promise<SessionRequest | null> {
+  return settle(id, 'withdrawn', undefined, undefined, undefined, undefined, undefined, why ? { withdrawnFor: why } : undefined);
 }
 
 /**
@@ -841,7 +849,7 @@ export async function restoreRequest(id: string): Promise<SessionRequest | null>
     const requests = [...(store.requests ?? [])];
     const idx = requests.findIndex((r) => r.id === id);
     if (idx === -1 || requests[idx].status !== 'withdrawn') return undefined;
-    const { settledAt: _settledAt, outcome: _outcome, ...rest } = requests[idx];
+    const { settledAt: _settledAt, outcome: _outcome, withdrawnFor: _why, ...rest } = requests[idx];
     restored = { ...rest, status: 'pending' };
     requests[idx] = restored;
     return { requests };

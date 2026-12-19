@@ -408,7 +408,7 @@ export async function quietCompletedParent(parentTaskId: string): Promise<{ with
     let withdrawn = 0;
     let dropped = heldDropped;
     for (const r of asks) {
-      if (r.toTaskId && children.has(r.toTaskId) && await requests.withdrawRequest(r.id)) withdrawn++;
+      if (r.toTaskId && children.has(r.toTaskId) && await requests.withdrawRequest(r.id, 'asker_closed')) withdrawn++;
     }
     for (const q of queued) {
       if (q.about.every((id) => children.has(id)) && await queue.deleteMessage(q.sid, q.id)) dropped++;

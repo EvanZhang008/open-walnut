@@ -1507,7 +1507,7 @@ describe('performSessionSend — an answer to a handed-on request goes to the or
     // The lead's close: its notice settles Main's request, and its own ask to its subtask is withdrawn (quietCompletedParent).
     tasks = tasks.map((t) => (t.id === 'task-lead' ? { ...t, phase: 'COMPLETE' } : t));
     await settleNotified(a.id, 'completed');
-    await withdrawRequest(b.id);
+    await withdrawRequest(b.id, 'asker_closed');
     const result = await performSessionSend({ text: 'Done: 412 rows.', inReplyTo: b.id, callerSid: WORKER });
     expect(dispatched().sid).toBe(MAIN);
     expect(result.answeredFor).toEqual([a.id]);
@@ -1527,6 +1527,15 @@ describe('performSessionSend — an answer to a handed-on request goes to the or
     expect(dispatched().sid).toBe(LEAD);
     expect(result.answeredFor).toBeUndefined();
     expect((await getSessionRequest(a.id))?.status).toBe('pending');
+
+    // Taken back first, the lead's close later: still taken back, so the closed lead's refusal stands.
+    sendMessageToSession.mockClear();
+    const second = await chain();
+    await withdrawRequest(second.b.id);
+    tasks = tasks.map((t) => (t.id === 'task-lead' ? { ...t, phase: 'COMPLETE' } : t));
+    await expect(performSessionSend({ text: 'Done: the second count.', inReplyTo: second.b.id, callerSid: WORKER })).rejects.toThrow();
+    expect(sendMessageToSession).not.toHaveBeenCalled();
+    expect((await getSessionRequest(second.a.id))?.status).toBe('pending');
   });
 
   it('the second of two workers answering after the first: still a part, still the lead\'s to combine', async () => {

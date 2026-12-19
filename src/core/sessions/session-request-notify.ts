@@ -530,7 +530,7 @@ async function gateRequest(
   // waits for it, and delivering would run a turn on finished work. Withdrawn,
   // not notified (nobody was told), so reopening the task restores it.
   if (await askerTaskIsComplete(request.fromSessionId)) {
-    if (await withdrawRequest(request.id)) {
+    if (await withdrawRequest(request.id, 'asker_closed')) {
       log.session.info('request fallback: asker task is complete, request withdrawn, nobody told', {
         requestId: request.id, fromSessionId: request.fromSessionId, outcome,
       });

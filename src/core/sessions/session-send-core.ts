@@ -1518,7 +1518,7 @@ async function replyOnce(
       const asker = await getSessionByClaudeId(request.fromSessionId).catch(() => undefined);
       await refuseSendToCompleteParent(caller, asker?.taskId);
     } catch (err) {
-      if (request.status === 'pending') await withdrawRequest(id).catch(() => null);
+      if (request.status === 'pending') await withdrawRequest(id, 'asker_closed').catch(() => null);
       throw err;
     }
   }
