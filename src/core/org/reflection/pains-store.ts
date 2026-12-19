@@ -18,7 +18,7 @@ import { withUserFileLock } from '../../../utils/user-file-lock.js';
 import { clause } from '../../../utils/format.js';
 import {
   guardRunFileOf, guardRunOf, normalizePain, painsFileOf, painsMarkdownOf, renderPains, resolvePainPath,
-  PAIN_KNOWN_KEYS, PAIN_SCHEMA_VERSION, type GuardRun, type PainEntry,
+  GUARD_RUN_STALE_MS, PAIN_KNOWN_KEYS, PAIN_SCHEMA_VERSION, type GuardRun, type PainEntry,
 } from './pains.js';
 
 export class PainsUnwritable extends Error {
@@ -118,4 +118,38 @@ export async function writeGuardRun(nodeId: string, nodeName: string, run: Guard
     // The Markdown follows the registry: an unreadable one is left as it is, and only the run is kept.
     if (read.state === 'ok') await writeRegistry(nodeId, nodeName, read, read.entries, nowMs);
   });
+}
+
+/** One node's registry as the daily guard run sees it (listRegistries). */
+export interface RegistryRow {
+  nodeId: string; nodeName: string; state: 'ok' | 'bad';
+  /** Entries, and those with a guard test the run checks (a test named, not an audit). */
+  entries: number; guarded: number;
+  guardRunAt: string | null;
+  /** Guards to check and no run of them in GUARD_RUN_STALE_MS: the run missed this node. */
+  stale: boolean;
+}
+
+/** A pain whose test the guard run checks (scripts/pain-guards.mjs reads the same). Pure. */
+export const isGuarded = (e: PainEntry): boolean => !!e.test?.file && !!e.test?.name && e.guard?.kind !== 'audit';
+
+/**
+ * Every Main and lead task with a registry, and whether its guard tests ran lately: what the daily guard run
+ * walks, so no node's registry is left out (2026-12-19, Walnut VP: the run named one node by hand, and Main's
+ * registry, its own guard among them, never ran once).
+ */
+export async function listRegistries(nowMs: number): Promise<RegistryRow[]> {
+  const { orgTasks } = await import('../org-store.js');
+  const out: RegistryRow[] = [];
+  for (const t of await orgTasks()) {
+    if (t.org_role !== 'main' && t.org_role !== 'lead') continue;
+    const read = await readPainsFile(t.id);
+    if (read.state === 'missing') continue;
+    const entries = read.state === 'ok' ? read.entries : [];
+    const guarded = entries.filter(isGuarded).length;
+    const run = await readGuardRun(t.id);
+    const stale = guarded > 0 && (!run || nowMs - Date.parse(run.at) > GUARD_RUN_STALE_MS);
+    out.push({ nodeId: t.id, nodeName: t.title, state: read.state, entries: entries.length, guarded, guardRunAt: run?.at ?? null, stale });
+  }
+  return out;
 }

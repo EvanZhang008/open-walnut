@@ -102,4 +102,24 @@ describe('the pain registry routes', () => {
     const plain = await addTask({ title: 'Just a task' })
     expect((await api('GET', `/org/nodes/${plain.task.id}/pains`)).status).toBe(404)
   })
+
+  it('lists every node with a registry for the daily guard run, and marks one the run missed', async () => {
+    // 2026-12-19, Walnut VP: the daily run named one node by hand; Main's registry never ran once.
+    const mk = async (name: string) => (await api<{ task: { id: string } }>('POST', '/org/vps', { name })).json.task.id
+    const [reef, cove, dune, bay] = [await mk('Reef'), await mk('Cove'), await mk('Dune'), await mk('Bay')]
+    const pain = (id: string, extra: Record<string, unknown>) => ({ id, title: `Pain ${id}`, kind: 'regression', scope: 'all_users', firstAt: '2026-12-01T10:00:00Z', lastAt: '2026-12-01T10:00:00Z', count: 1, status: 'unowned', quotes: [{ at: '2026-12-01T10:00:00Z', text: 'again' }], ...extra })
+    const test = { file: 'tests/core/x.test.ts', name: 'keeps the reply' }
+    await api('POST', `/org/nodes/${reef}/pains`, { entries: [pain('pn-r1', { test })] })
+    await api('POST', `/org/nodes/${cove}/pains`, { entries: [pain('pn-c1', { test })] })
+    await api('POST', `/org/nodes/${bay}/pains`, { entries: [pain('pn-b1', { guard: { kind: 'audit', by: 'a reviewer' } })] })
+    expect((await api('PUT', `/org/nodes/${cove}/pains-tests`, { at: new Date().toISOString(), results: { 'pn-c1': { result: 'passed' } } })).status).toBe(200)
+    const list = await api<{ registries: Array<{ nodeId: string; nodeName: string; entries: number; guarded: number; guardRunAt: string | null; stale: boolean }> }>('GET', '/org/pains')
+    expect(list.status).toBe(200)
+    const row = (id: string) => list.json.registries.find((r) => r.nodeId === id)
+    expect(row(reef)).toMatchObject({ entries: 1, guarded: 1, guardRunAt: null, stale: true })
+    expect(row(cove)).toMatchObject({ entries: 1, guarded: 1, stale: false })
+    expect(row(bay)).toMatchObject({ entries: 1, guarded: 0, stale: false })
+    // A node with no registry has nothing to run.
+    expect(row(dune)).toBeUndefined()
+  })
 })

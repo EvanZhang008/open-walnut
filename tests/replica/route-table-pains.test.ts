@@ -16,7 +16,7 @@ describe('the pain registry reads need the leader on a replica', () => {
   const routes = [...fs.readFileSync(SOURCE, 'utf-8').matchAll(/orgPainsV1Router\.get\('([^']+)'/g)].map((m) => m[1]!)
 
   it('reads every GET route of the pains router from its source', () => {
-    expect(routes).toEqual(expect.arrayContaining(['/org/nodes/:id/pains', '/org/nodes/:id/pains-tests']))
+    expect(routes).toEqual(expect.arrayContaining(['/org/pains', '/org/nodes/:id/pains', '/org/nodes/:id/pains-tests']))
   })
 
   it('each one answers needs_leader while away, never the empty copy', () => {

@@ -1,6 +1,9 @@
 /**
  * /api/v1/org/nodes/:id/pains: a reflecting node's pain registry (src/core/org/reflection/pains.ts).
  *
+ *   GET   /org/pains                     → { registries: [{ nodeId, nodeName, state, entries, guarded, guardRunAt, stale }] }
+ *                                          every Main and lead with a registry: what the daily guard run walks;
+ *                                          stale = guards to check and no run of them lately (the run missed it)
  *   GET   /org/nodes/:id/pains           → { file, markdown, entries, guardRun }   entries carry `shown`, the status as read
  *   POST  /org/nodes/:id/pains { entries } → { added, kept, refused }   pains written elsewhere added; an id already there is kept
  *   PATCH /org/nodes/:id/pains/:painId { title?, rootCause?, rule?, test?, owner?, guard?, status?, scope?, note? } → { entry }
@@ -35,6 +38,15 @@ function fail(res: Response, next: NextFunction, err: unknown): void {
 }
 
 const textOr = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
+
+orgPainsV1Router.get('/org/pains', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const store = await import('../../core/org/reflection/pains-store.js')
+    res.json({ registries: await store.listRegistries(Date.now()) })
+  } catch (err) {
+    fail(res, next, err)
+  }
+})
 
 orgPainsV1Router.get('/org/nodes/:id/pains', async (req: Request, res: Response, next: NextFunction) => {
   try {

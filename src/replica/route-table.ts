@@ -252,6 +252,7 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   // A reflecting node's pain registry and its guard run live in the leader's node memory folder,
   // which no replica copies: read here it answers "missing" with no entries (2026-11-24: the
   // daily guard run read that empty answer and wrote an empty run over the last real one).
+  { method: 'GET', pattern: '/api/v1/org/pains', away: 'needs-leader', why: 'pains_need_leader' },
   { method: 'GET', pattern: '/api/v1/org/nodes/:id/pains', away: 'needs-leader', why: 'pains_need_leader' },
   { method: 'GET', pattern: '/api/v1/org/nodes/:id/pains-tests', away: 'needs-leader', why: 'pains_need_leader' },
   // ORG rules live in each node's artifacts folder, which no replica copies: an empty answer would look real.
