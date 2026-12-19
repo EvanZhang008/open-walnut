@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  recordStaleReload, initStaleAssetRecovery, type StaleAssetDeps,
+  recordStaleReload, initStaleAssetRecovery, initStaleBuildUpgrade, type StaleAssetDeps,
 } from '../../web/src/utils/stale-assets';
 
 class FakeStorage {
@@ -100,6 +100,43 @@ describe('stale-assets: reload rate limit', () => {
       }
       expect(reloads).toBe(0);
       stop();
+    });
+
+    // Chrome with site data blocked: `window.sessionStorage` itself throws. The entry evaluates
+    // this module's wiring, so a read left to throw there failed the whole start.
+    it('reading the storage itself throws: both recoveries are wired all the same, count nothing and reload for nothing', async () => {
+      const g = globalThis as { window?: unknown };
+      const saved = g.window;
+      g.window = { get sessionStorage(): Storage { throw new DOMException('The operation is insecure.', 'SecurityError'); } };
+      try {
+        expect(recordStaleReload({ now: () => now })).toBe('uncounted');
+        const target = new FakeTarget();
+        let reloads = 0;
+        let stop: () => void = () => {};
+        expect(() => {
+          stop = initStaleAssetRecovery({ now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false, target, retry: () => () => {}, refresh: () => Promise.resolve() });
+        }).not.toThrow();
+        target.emit('walnut:file-gone', undefined);
+        await new Promise((r) => setTimeout(r, 0));
+        expect(reloads).toBe(0);
+        stop();
+        // The upgrade of a hidden tab reads the same storage.
+        let hiddenFor: (() => void) | null = null;
+        let stopUpgrade: () => void = () => {};
+        expect(() => {
+          stopUpgrade = initStaleBuildUpgrade({
+            running: () => 'OLD', served: () => Promise.resolve('NEW'), hidden: () => true,
+            onReconnect: (cb) => { cb(); return () => {}; }, onVisibility: () => () => {},
+            setTimeout: (fn) => { hiddenFor = fn; return 1; }, clearTimeout: () => {},
+            hasUnsaved: () => false, reload: () => { reloads++; }, now: () => now, onPrompt: () => {},
+          });
+        }).not.toThrow();
+        stopUpgrade();
+        expect(hiddenFor).not.toBeNull();
+        expect(reloads).toBe(0);
+      } finally {
+        g.window = saved;
+      }
     });
   });
 });

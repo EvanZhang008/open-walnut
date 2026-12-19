@@ -134,9 +134,23 @@ function reloadWithLogs(): void {
   window.location.reload();
 }
 
+const refused = (): never => { throw new Error('sessionStorage is not available to this page'); };
+/** A storage whose every use throws. */
+const REFUSING_STORAGE: Storage = { length: 0, clear: refused, getItem: refused, key: refused, removeItem: refused, setItem: refused };
+
+/**
+ * This tab's sessionStorage. Where site data is blocked for the site, reading the property itself
+ * throws (Chrome): the entry evaluates this module, and a read left to throw there failed the
+ * whole start. Such a tab gets a storage whose every use throws, which the count below reads as
+ * one it cannot keep (`uncounted`): the recovery is wired, and makes no reload.
+ */
+function tabSession(): Storage {
+  try { return window.sessionStorage; } catch { return REFUSING_STORAGE; }
+}
+
 function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
   return {
-    session: deps?.session ?? window.sessionStorage,
+    session: deps?.session ?? tabSession(),
     now: deps?.now ?? Date.now,
     reload: deps?.reload ?? reloadWithLogs,
     hasUnsaved: deps?.hasUnsaved ?? (() => hasUnsavedWork()),
@@ -160,7 +174,7 @@ function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
  * still has the browser's reload and the failure screen's key.
  */
 export function recordStaleReload(deps?: Partial<Pick<StaleAssetDeps, 'session' | 'now'>>): 'reload' | 'give-up' | 'uncounted' {
-  const session = deps?.session ?? window.sessionStorage;
+  const session = deps?.session ?? tabSession();
   const now = deps?.now ?? Date.now;
   let history: number[] = [];
   let stored: string | null;
@@ -213,7 +227,7 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
         return;
       }
       if (verdict === 'uncounted') {
-        log.error('assets', 'this tab cannot keep the count of its reloads (its storage refuses the write) — not reloading');
+        log.error('assets', 'this tab cannot keep the count of its reloads (its storage refuses the write): not reloading');
         return;
       }
       log.warn('assets', 'reloading to pick up the current build');
@@ -351,7 +365,7 @@ function resolveUpgradeDeps(deps?: Partial<StaleBuildUpgradeDeps>): StaleBuildUp
     clearTimeout: deps?.clearTimeout ?? ((id) => window.clearTimeout(id as number)),
     hasUnsaved: deps?.hasUnsaved ?? (() => hasUnsavedWork()),
     reload: deps?.reload ?? reloadWithLogs,
-    session: deps?.session ?? window.sessionStorage,
+    session: deps?.session ?? tabSession(),
     now: deps?.now ?? Date.now,
   };
 }
@@ -453,7 +467,7 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
     if (verdict !== 'reload') {
       log.error('assets', verdict === 'give-up'
         ? 'stale build keeps coming back after reload — not reloading again'
-        : 'this tab cannot keep the count of its reloads (its storage refuses the write) — not reloading', { running, served });
+        : 'this tab cannot keep the count of its reloads (its storage refuses the write): not reloading', { running, served });
       return true; // stop trying either way
     }
     log.warn('assets', 'reloading hidden tab onto the current build', { running, served });
