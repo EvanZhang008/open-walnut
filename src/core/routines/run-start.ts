@@ -150,7 +150,8 @@ export async function judgeOnceSession(
   const fate = await deps.cancelStart(sid, opts.host);
   if (fate === 'alive') return 'started';
   if (fate === 'cancelled') {
-    if (rec && verdict.kind === 'pending') await deps.failSession(sid, 'its start never came: the trigger fire went on under its next own session id');
+    if (rec && verdict.kind === 'pending'
+      && await deps.failSession(sid, 'its start never came: the trigger fire went on under its next own session id') === 'came_up') return 'started';
     return 'failed';
   }
   return pending ? 'pending' : 'unsure';
@@ -407,14 +408,14 @@ export class RoutineRunStarter {
       const blocked = await this.retryBlocker(taskId, current, fate, verdict.definite);
       if (blocked === 'started') return await this.started(taskId, current);
       if (blocked === 'closed') {
-        if (current.session_id) await this.deps.failSession(current.session_id, reason);
+        if (await this.failAttempt(current, reason) === 'came_up') return await this.started(taskId, current);
         await this.settle(taskId, current, { state: 'failed', error: 'the task was closed before its retry' });
         return;
       }
       if (blocked) {
         reason = `${reason}; ${blocked}`;
       } else {
-        if (current.session_id) await this.deps.failSession(current.session_id, reason);
+        if (await this.failAttempt(current, reason) === 'came_up') return await this.started(taskId, current);
         const retried = await this.retry(taskId, current);
         if ('continued' in retried) {
           await this.settle(taskId, { ...current, session_id: retried.continued }, { state: 'started' });
@@ -435,7 +436,7 @@ export class RoutineRunStarter {
         }
       }
     }
-    if (current.session_id) await this.deps.failSession(current.session_id, reason);
+    if (await this.failAttempt(current, reason) === 'came_up') return await this.started(taskId, current);
     const error = `The session for this run never started (${current.attempt === 2 ? 'tried twice' : 'not retried'}): ${reason}`;
     log.cron.error('routine run: session never started', { taskId, jobId: current.job_id, reason });
     await this.settle(taskId, current, { state: 'failed', error });
@@ -445,6 +446,11 @@ export class RoutineRunStarter {
     if (!task || task.phase === 'COMPLETE') return;
     if (startedElsewhere(await this.deps.sessionsForTask(taskId), current.session_id, first.attempt_at)) return;
     await this.deps.handBack(taskId, current, error);
+  }
+
+  /** Mark the attempt's record failed; 'came_up' when its session came up meanwhile (a start, not a failure). */
+  private async failAttempt(rs: RoutineStart, reason: string): Promise<'came_up' | void> {
+    if (rs.session_id) return await this.deps.failSession(rs.session_id, reason);
   }
 
   private async started(taskId: string, rs: RoutineStart): Promise<void> {

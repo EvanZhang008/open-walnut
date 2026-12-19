@@ -310,6 +310,42 @@ describe('a routine run is a run once its session is up', () => {
     expect(w.launches[0].preassignedSessionId).toBeUndefined();
   });
 
+  /** The attempt under `sid` comes up just as its record is marked failed: failSession finds it started. */
+  function comesUpAtFail(w: World, deps: RunStartDeps, sid: string): void {
+    const fail = deps.failSession;
+    deps.failSession = async (s, reason) => {
+      if (s !== sid) return fail(s, reason);
+      w.sessions.set(s, { ...w.sessions.get(s)!, pid: 4242, process_status: 'running' });
+      return 'came_up';
+    };
+  }
+
+  it('a first attempt that comes up as it is marked failed is the run: no retry, no failure', async () => {
+    const w = new World();
+    w.plan = ['fail', 'up'];
+    const deps = w.deps();
+    comesUpAtFail(w, deps, 'sid-1');
+    await new RoutineRunStarter(deps, TIMINGS).start({ job: JOB, runAtMs: T0, launch: LAUNCH });
+    await Promise.all([..._runStartWatchesForTesting().values()]);
+    expect(w.launches).toHaveLength(1);
+    expect(w.lastStart('task-1')).toMatchObject({ state: 'started', attempt: 1, session_id: 'sid-1' });
+    expect(w.failures).toEqual([]);
+    expect(w.handBacks).toEqual([]);
+  });
+
+  it('a last attempt that comes up as it is marked failed is the run: no failure recorded, the task not handed back', async () => {
+    const w = new World();
+    w.plan = ['fail', 'fail'];
+    const deps = w.deps();
+    comesUpAtFail(w, deps, 'sid-2');
+    await new RoutineRunStarter(deps, TIMINGS).start({ job: JOB, runAtMs: T0, launch: LAUNCH });
+    await Promise.all([..._runStartWatchesForTesting().values()]);
+    expect(w.launches).toHaveLength(2);
+    expect(w.lastStart('task-1')).toMatchObject({ state: 'started', attempt: 2, session_id: 'sid-2' });
+    expect(w.failures).toEqual([]);
+    expect(w.handBacks).toEqual([]);
+  });
+
   it('a start that missed its deadline is cancelled on its host before the retry, so the two never both run', async () => {
     // The daemon would run attempt 1 at 400s, after its deadline (inc-1787511363340's shape).
     const w = new World();

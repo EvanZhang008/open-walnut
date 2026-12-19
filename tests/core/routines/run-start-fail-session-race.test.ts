@@ -72,7 +72,7 @@ describe('a routine start marked failed', () => {
     await createSessionRecord(SID, 'task-routine-race', 'proj', '/tmp', { initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
     let open!: () => void
     const held = _withSessionWriteLockForTesting(() => new Promise<void>((r) => { open = r }))
-    let failing: Promise<void> | undefined
+    let failing: Promise<'came_up' | void> | undefined
     try {
       // The session came up: its pid and status are written, and wait behind the held lock.
       void updateSessionRecord(SID, { pid: 4242, process_status: 'running', status_reason: 'message_sent' } as never).catch(() => {})
@@ -83,13 +83,14 @@ describe('a routine start marked failed', () => {
       open()
       await held
     }
-    await failing
+    // The caller is told, so it neither retries the attempt nor records it failed.
+    expect(await failing).toBe('came_up')
     expect(await getSessionByClaudeId(SID)).toMatchObject({ pid: 4242, process_status: 'running', status_reason: 'message_sent' })
   })
 
   it('still marks a session that never came up', async () => {
     await createSessionRecord(SID, 'task-routine-race', 'proj', '/tmp', { initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
-    await defaultRunStartDeps().failSession(SID, 'its start never came')
+    expect(await defaultRunStartDeps().failSession(SID, 'its start never came')).toBeUndefined()
     expect(await getSessionByClaudeId(SID)).toMatchObject({ process_status: 'error', status_reason: 'api_error', errorMessage: 'its start never came' })
   })
 })

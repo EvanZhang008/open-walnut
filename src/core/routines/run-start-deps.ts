@@ -29,8 +29,11 @@ export interface RunStartDeps {
   findRunBySession?(sids: readonly string[]): Promise<Map<string, Task>>;
   writeStart(taskId: string, start: RoutineStart): Promise<void>;
   failClaimedStart?(taskId: string, expected: RoutineStart, error: string): Promise<boolean>;
-  /** Mark an attempt's never-spawned record failed, so the task is free for the retry. */
-  failSession(sessionId: string, reason: string): Promise<void>;
+  /**
+   * Mark an attempt's never-spawned record failed, so the task is free for the retry. 'came_up':
+   * the record was left alone because its session came up after all, so the attempt is a start.
+   */
+  failSession(sessionId: string, reason: string): Promise<'came_up' | void>;
   /** The host's daemon is connected (undefined = this machine). */
   hostServing(host: string | undefined): Promise<boolean>;
   /**
@@ -247,10 +250,15 @@ export function defaultRunStartDeps(): RunStartDeps {
       const { startVerdictOf } = await import('./run-start.js');
       // It came up after all: that record is a real session, not ours to mark. Judged in the write's
       // own section, so a start whose pid or status still waits for the lock lands first and stays.
+      let cameUp = false;
       await updateSessionRecordConditionally(sessionId, {
         process_status: 'error', status_reason: 'api_error', status_changed_by: 'session-runner',
         errorMessage: reason.slice(0, 500),
-      }, (rec) => startVerdictOf(rec).kind !== 'started', { judgeStub: true }).catch(() => {});
+      }, (rec) => {
+        cameUp = startVerdictOf(rec).kind === 'started';
+        return !cameUp;
+      }, { judgeStub: true }).catch(() => {});
+      if (cameUp) return 'came_up';
     },
     async hostServing(host) {
       const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js');
