@@ -129,8 +129,12 @@ async fn a_join_over_loopback_uses_its_invite_once() {
     assert!(used["at"].as_u64().unwrap() <= now_ms());
     // Where the machine is: the address the join came from first (with no relay, how this
     // host reaches it later), then the ones it named, each with the port it listens on.
-    assert_eq!(used["addrs"][0], b.addr().to_string());
+    // Loopback, or another address of this machine: with several paths open at once (a busy
+    // host), the first one listed is not always the one dialled.
     let port = b.addr().port();
+    let from: std::net::SocketAddr = used["addrs"][0].as_str().unwrap().parse().unwrap();
+    let own: Vec<std::net::IpAddr> = b.node.ep.addr().ip_addrs().map(|a| a.ip()).collect();
+    assert!(from.port() == port && (from.ip().is_loopback() || own.contains(&from.ip())), "the join came from {from}, not from this machine's {own:?} on port {port}");
     assert!(used["addrs"].as_array().unwrap().iter().all(|a| a.as_str().unwrap().ends_with(&format!(":{port}"))), "{used}");
     assert_eq!(s["invites"][1]["used"], Value::Null);
     assert_eq!(s["invites"][2]["used"], Value::Null);
@@ -263,8 +267,14 @@ async fn a_restart_listens_on_the_port_it_had_and_a_taken_one_is_not_fatal() {
     second.ep.close().await;
     first.ep.close().await;
     drop((first, second));
-    // Free again: the port it has kept.
+    // Free again: the port it has kept. A closed endpoint lets go of its socket a moment after
+    // close() returns (on a busy host the bind right after it found the port still taken).
     let kept: u16 = std::fs::read_to_string(dir.join("net.key.port")).unwrap().trim().parse().unwrap();
+    let free_by = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::net::UdpSocket::bind(("0.0.0.0", kept)).is_err() {
+        assert!(std::time::Instant::now() < free_by, "port {kept} is still taken 10 s after its endpoints closed");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let third = Node::bind(&cfg(&dir, json!([]))).await.unwrap();
     assert_eq!(port(&third), kept);
     third.ep.close().await;
