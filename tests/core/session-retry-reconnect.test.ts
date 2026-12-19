@@ -166,6 +166,39 @@ describe('retrySession — a run that starts while Retry checks the process', ()
   })
 })
 
+describe('retrySession — two Retries of a session whose conversation never persisted', () => {
+  it('a double click starts one replacement session, and the second Retry starts none', async () => {
+    const sid = 'retry-rc-double-click'
+    const { addTask } = await import('../../src/core/task-manager.js')
+    const { task } = await addTask({ title: 'Retry pressed twice', project: 'proj' })
+    await createSessionRecord(sid, task.id, 'proj', CWD, { initialProcessStatus: 'error' })
+    // The message the user sent: the replacement starts with it (no stream history read).
+    await sendMessageToSession(sid, 'original user prompt', { taskId: task.id, source: 'ui' })
+    stub.jsonlPath = null
+    // Both Retries read the row as error before either archives it: each waits at the liveness
+    // check until the other has reached it too.
+    let arrived = 0
+    let bothRead!: () => void
+    const together = new Promise<void>((resolve) => { bothRead = resolve })
+    stub.onLiveness = async () => {
+      if (++arrived === 2) bothRead()
+      await together
+    }
+    const cap = captureLaunchEvents()
+    let outcomes: PromiseSettledResult<unknown>[] = []
+    try {
+      outcomes = await Promise.allSettled([retrySession(sid), retrySession(sid)])
+      expect(cap.events.filter((e) => e.name === EventNames.SESSION_START)).toHaveLength(1)
+    } finally {
+      cap.stop()
+    }
+    expect(arrived).toBe(2)
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1)
+    const refused = outcomes.find((o): o is PromiseRejectedResult => o.status === 'rejected')
+    expect(refused?.reason).toMatchObject({ statusCode: 409, extra: { code: 'session_runs_again' } })
+  })
+})
+
 describe('retrySession — dead process, resumable conversation, EMPTY queue', () => {
   it('sends NO message and leaves the record resumable, stamped as user intent', async () => {
     const sid = 'retry-rc-empty'

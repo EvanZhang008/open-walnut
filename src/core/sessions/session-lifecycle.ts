@@ -1261,13 +1261,14 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
   if (!task) throw new SessionControlError('Associated task not found', 404);
 
   // Archived and detached, not deleted: the row stays as the task's history
-  // (legacy_session_ids). Before anything else changes: a session that runs again is not replaced.
+  // (legacy_session_ids). Before anything else changes: a session that runs again, or one another
+  // Retry archived meanwhile (a double click, web and phone), is not replaced again.
   const archived = await updateSessionRecordConditionally(sessionId, {
     archived: true,
     archive_reason: conversationLost ? 'conversation_never_persisted' : 'retry',
-  }, stillRetryable, { judgeStub: true });
+  }, (current) => stillRetryable(current) && !current.archived, { judgeStub: true });
   if (!archived) {
-    throw new SessionControlError('This session started again while Retry ran; nothing was replaced', 409, { code: 'session_runs_again' });
+    throw new SessionControlError('This session started again, or another Retry replaced it, while Retry ran; nothing was replaced', 409, { code: 'session_runs_again' });
   }
 
   // One session per task (one-session-per-task.ts): a session that never held a
