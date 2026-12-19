@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
-import { HELD_WAKE_MS, heldIdentity, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
+import { HELD_WAKE_MS, NO_DESCRIPTION, heldIdentity, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { heldWakeDue, heldWakeMessage } from '../../../src/core/org/threads-held-wake.js'
 import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
 import type { SessionHintState } from '../../../src/core/types.js'
@@ -55,6 +55,28 @@ describe('the open-thread list four hours on', () => {
     const text = threadsHeldText(heldStateOf(NODE, [withUnread], [], NOW))!
     setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false)
     expect(text).toContain('th-0a1d00000003 "Seed tray 3": Seed tray 3: watered, waits on sprouts [2 unread by him]')
+  })
+})
+
+describe('a thread with no description', () => {
+  it('its row says so and the head asks for each; one with a description, a task below\'s, or the switch off says nothing', () => {
+    on(true)
+    const below = { ...thread(5), owner: { task_id: 'task-shed', title: 'Shed' } }
+    const text = threadsHeldText(heldStateOf(NODE, [thread(1), thread(2, { description: 'Trays by the south window, watered daily.' })], [below], NOW))!
+    expect(text).toContain(`th-0a1d00000001 "Seed tray 1": Seed tray 1: watered, waits on sprouts ${NO_DESCRIPTION}`)
+    expect(text).toContain(`1 of yours ${NO_DESCRIPTION}: write each`)
+    expect(text).toContain('thread_update {"id":"<id>","description":"..."}')
+    const row = (id: string) => text.split('\n').find((l) => l.startsWith(`- ${id} `))!
+    expect(row('th-0a1d00000002')).toBeTruthy()
+    expect(row('th-0a1d00000002')).not.toContain(NO_DESCRIPTION)
+    expect(row('th-0a1d00000005')).toContain('task-shed')
+    expect(row('th-0a1d00000005')).not.toContain(NO_DESCRIPTION)
+    // Blank words are no description.
+    expect(threadsHeldText(heldStateOf(NODE, [thread(3, { description: '  ' })], [], NOW))).toContain(NO_DESCRIPTION)
+    const described = threadsHeldText(heldStateOf(NODE, [thread(2, { description: 'Trays by the south window.' })], [], NOW))!
+    expect(described).not.toContain('no description')
+    on(false)
+    expect(threadsHeldText(heldStateOf(NODE, [thread(1)], [], NOW)) ?? '').not.toContain(NO_DESCRIPTION)
   })
 })
 

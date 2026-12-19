@@ -26,7 +26,7 @@ import { unreadReplies } from './thread-view.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
-export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string }; latest?: string; /** threads_explicit_open: his unread replies on it. */ unread?: number }
+export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string }; latest?: string; /** threads_explicit_open: his unread replies on it. */ unread?: number; /** threads_explicit_open: an own thread with no description yet. */ noDescription?: boolean }
 
 export interface ThreadsHeldState {
   node: string;
@@ -76,11 +76,16 @@ const cut = (s: string, n: number): string => {
 const newestFirst = (a: HeldRow, b: HeldRow): number => b.updatedAt.localeCompare(a.updatedAt);
 const onTask = (r: HeldRow): string => (r.task ? ` (task ${JSON.stringify(cut(r.task.title, TASK_CUT))} ${r.task.id})` : '');
 const rowOf = (t: OrgThread, task?: HeldRow['task']): HeldRow => {
-  const unread = explicitOpenNow() ? unreadReplies(t).length : 0;
-  return { id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}), ...(unread ? { unread } : {}) };
+  const on = explicitOpenNow();
+  const unread = on ? unreadReplies(t).length : 0;
+  // A thread of a task below is that task's to describe (BELOW_WRITES: its line writes state, words and TL;DR only).
+  const noDescription = on && !task && !t.description?.trim();
+  return { id: t.id, title: t.title, state: t.state, updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}), ...(unread ? { unread } : {}), ...(noDescription ? { noDescription } : {}) };
 };
 /** A row's count of replies he has not read, with threads_explicit_open ('' else, or with none). */
 const unreadOf = (r: HeldRow): string => (r.unread ? ` [${r.unread} unread by him]` : '');
+/** An own row's mark for a missing description, with threads_explicit_open ('' else). */
+const describedOf = (r: HeldRow): string => (r.noDescription ? ` ${NO_DESCRIPTION}` : '');
 /** A row's one line after its title, with threads_explicit_open on ('' else, or with none). */
 const tldrOf = (r: HeldRow, on: boolean): string => (!on ? '' : r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : r.task ? '' : `: ${NO_TLDR}`);
 /**
@@ -90,15 +95,24 @@ const tldrOf = (r: HeldRow, on: boolean): string => (!on ? '' : r.latest ? `: ${
  * task below is that task's to keep.
  */
 export const NO_TLDR = '(no TL;DR yet)';
+/**
+ * An own thread with no description (opened before threads_explicit_open asked for one, or by thread_file or
+ * thread_split, which take none): the row says so
+ * and the head asks for each, so every thread gets its own and keeps it (2026-12-19, #213 and #215 as
+ * relayed by e7d47ac7: each thread its own TL;DR and description, kept current).
+ */
+export const NO_DESCRIPTION = '[no description]';
 /** The head's ask for the own threads with no one line, or ''. Pure. */
 const tldrAsk = (rows: readonly HeldRow[], on: boolean): string => {
   if (!on || !rows.length) return '';
   const n = rows.filter((r) => !r.latest).length;
+  const d = rows.filter((r) => r.noDescription).length;
+  const describe = d ? ` ${d} of yours ${NO_DESCRIPTION}: write each, what it is about and what he asked, thread_update {"id":"<id>","description":"..."}.` : '';
   // A line written before (an old status line, a line from before a combine) can say where it stood then:
   // the node reads each and rewrites what no longer holds (QA 2026-12-18: three cards kept "not started yet" after the work).
   // QA cw7 2026-12-18: rewrites at the list tied facts the replies only listed into a cause ("slugs holing the lettuce after rain").
   const stale = ' The line after each title of yours is its TL;DR: rewrite any that no longer says what it is and where it stands now, giving no cause the replies did not give.';
-  return n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`;
+  return (n ? `${stale} ${n} of yours ${n === 1 ? 'has' : 'have'} no TL;DR: write each now in your own words, never a reply's sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.` : `${stale} Rewrite one by thread_update {"id":"<id>","tldr":"..."}.`) + describe;
 };
 
 const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> = [
@@ -159,7 +173,7 @@ export function threadsHeldText(s: ThreadsHeldState, tldr = explicitOpenNow()): 
       if ('head' in l) { if (shown < n) out.push(l.head); continue; }
       if (shown >= n) continue;
       shown++;
-      out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${tldrOf(l.row, tldr)}${unreadOf(l.row)}${onTask(l.row)}`);
+      out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${tldrOf(l.row, tldr)}${unreadOf(l.row)}${describedOf(l.row)}${onTask(l.row)}`);
     }
     // A group head with no line under it after the cut says nothing.
     const kept = out.filter((x, i) => i === 0 || x.startsWith('- ') || (out[i + 1] ?? '').startsWith('- '));
