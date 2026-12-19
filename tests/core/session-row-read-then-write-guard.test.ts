@@ -49,7 +49,6 @@ const LISTED: Record<string, { writes: number; why: string }> = {
   'src/core/sessions/session-controls.ts#applySessionEffortChange(sessionId)': { writes: 1, why: 'a person\'s effort pick: judges the engine and the live state outside the lock, then writes the pick' },
   'src/core/sessions/session-controls.ts#applySessionModelChange(sessionId)': { writes: 2, why: 'a person\'s model pick: judges the engine and modelTemporary outside the lock, then writes the pick and its mark' },
   'src/core/sessions/session-lifecycle.ts#patchSession(sessionId)': { writes: 2, why: 'a client patch: judges the terminal state and mode outside the lock, then writes the patch' },
-  'src/core/sessions/session-lifecycle.ts#terminateSession(sessionId)': { writes: 1, why: 'a person\'s stop: judges the record outside the lock, then writes it stopped' },
   'src/core/sessions/side-thread-promote.ts#promoteSideThread(sessionId)': { writes: 1, why: 'judges the side thread\'s record outside the lock, then links it to its new task' },
   'src/providers/acp-session.ts#setConfigOption(this.trackingId())': { writes: 1, why: 'writes the chosen config option with fields of the record read outside the lock' },
   'src/providers/claude-code-session.ts#recordDeathWindowResumeCut(sessionId)': { writes: 1, why: 'judges pendingResumeSessionAt and inPlaceRewinds outside the lock, then appends a cut' },

@@ -791,7 +791,7 @@ export async function terminateSession(
   opts: { force?: boolean; /** 'human' or 'task:<id>', kept on a lost session's record. */ by?: string } = {},
 ): Promise<TerminateResult> {
   const startedAt = Date.now();
-  const { getSessionByClaudeId, updateSessionRecord, emitSessionStatusChanged } = await import('../session-tracker.js');
+  const { getSessionByClaudeId, updateSessionRecord, updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
   if (!record) throw new SessionControlError('Session not found', 404);
 
@@ -880,15 +880,20 @@ export async function terminateSession(
   // immediately instead of waiting out the 60s safety timeout.
   sessionRunner.settleInFlightTurn(sessionId);
 
-  const updated = await updateSessionRecord(sessionId, {
+  // Judged in the write's own section: a run that started while this stop asked its owner (a send
+  // right after Stop) is not written stopped; what this stop asked to end has ended.
+  const runsAgain = (current: SessionRecord): boolean => (current.process_status === 'running' || current.process_status === 'idle')
+    && (current.statusRevision ?? 0) !== (record.statusRevision ?? 0);
+  const updated = await updateSessionRecordConditionally(sessionId, {
     process_status: 'stopped',
     errorMessage: undefined,
     activity: undefined,
     pid: undefined,
     status_reason: 'user_terminated',
     status_changed_by: 'user',
-  } as Record<string, unknown>);
-  emitSessionStatusChanged(updated, {}, ['*'], { source: 'terminate' });
+  } as Record<string, unknown>, (current) => !runsAgain(current), { judgeStub: true });
+  if (updated) emitSessionStatusChanged(updated, {}, ['*'], { source: 'terminate' });
+  else log.session.info('session terminate: a new run started meanwhile; it is left running', { sessionId });
 
   return { status: 'terminated', sessionId, tookMs: Date.now() - startedAt };
 }

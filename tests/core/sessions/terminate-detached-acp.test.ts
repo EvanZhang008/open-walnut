@@ -46,7 +46,7 @@ vi.mock('../../../src/providers/session-manager.js', () => ({
   getRegisteredSessionManager: () => undefined,
 }))
 
-import { createSessionRecord, getSessionByClaudeId, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { closeDb } from '../../../src/core/session-db.js'
 import { terminateSession } from '../../../src/core/sessions/session-lifecycle.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -125,6 +125,29 @@ describe('terminateSession on a detached ACP session', () => {
     const result = await terminateSession('acp-copied')
     expect(result.status).toBe('terminated')
     expect(calls).toEqual([])
+  })
+
+  it('a run that started while the stop asked the daemon is not written stopped', async () => {
+    // A send right after Stop: its new run writes the row running while acpStop is out.
+    await createSessionRecord('acp-runs-again', 'task-acp-runs-again', 'proj', undefined, {
+      engine: 'codex', acpRuntimeId: 'rt-acp-runs-again', pid: PID, initialProcessStatus: 'idle',
+    })
+    calls = []
+    state.conn = {
+      connected: true,
+      hasCapability: () => true,
+      async send(command, args) {
+        calls.push({ command, args })
+        await updateSessionRecord('acp-runs-again', { process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner' } as never)
+        return { ok: true, stopped: true }
+      },
+    }
+
+    const result = await terminateSession('acp-runs-again')
+
+    expect(result.status).toBe('terminated')
+    expect(calls).toEqual([{ command: 'acpStop', args: { sid: 'rt-acp-runs-again' } }])
+    expect(await getSessionByClaudeId('acp-runs-again')).toMatchObject({ process_status: 'running', status_reason: 'message_sent' })
   })
 
   it('a disconnected or refusing daemon still signals nothing', async () => {
