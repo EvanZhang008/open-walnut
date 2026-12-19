@@ -147,12 +147,30 @@ async function walk(page: Page, project: string): Promise<void> {
   // One row: no key wraps under another (a phone's switch is a 44 px touch target, its other keys shorter).
   const tops = await page.getByTestId('thread-list-bar-keys').evaluate((el) => Array.from(el.children).map((c) => { const r = c.getBoundingClientRect(); return [r.top, r.bottom] }))
   for (const [top] of tops) for (const [, bottom] of tops) expect(top < bottom, 'the keys stay on one row').toBe(true)
+  // Every key of the row on its middle line, the switch as tall as the keys beside it (a phone's segment is
+  // drawn 44 px elsewhere; here its finger target is a ::before, as a key's is).
+  const mids = tops.map(([top, bottom]) => (top + bottom) / 2)
+  for (const m of mids) expect(Math.abs(m - mids[0]!), 'the keys share one middle line').toBeLessThan(2)
+  // The sweep's count key at the row's left stands on the same line.
+  const count = await page.getByTestId('thread-sweep-key').boundingBox()
+  if (count) expect(Math.abs(count.y + count.height / 2 - mids[0]!), 'the count key shares the keys\' middle line').toBeLessThan(2)
+  const seg = (await treeKey(page).boundingBox())!
+  expect(seg.height <= 32, 'the switch is drawn at the keys\' height').toBe(true)
+  // A tap 20 px above or below the middle of Tree still lands on it (44 px each way on a phone).
+  if ((page.viewportSize()?.width ?? 1440) < 768) {
+    for (const dy of [-20, 20]) {
+      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-testid]')?.getAttribute('data-testid') ?? null, [seg.x + seg.width / 2, seg.y + seg.height / 2 + dy])
+      expect(hit, `a tap ${dy} px off the middle lands on Tree`).toBe('org-threads-view-tree')
+    }
+  }
   await shot(page, 'list')
 
   // Tree: the cards give way to the tree.
   await treeKey(page).click()
   await expect(page.getByTestId('org-threads-tree')).toBeVisible()
   await expect(page.locator('[data-testid="org-threads"] [data-testid="org-thread"]')).toHaveCount(0)
+  // One line above the rows says what a row does.
+  await expect(page.getByTestId('org-threads-tree-hint')).toHaveText('Pick a thread to go to its card in the list.')
   for (const id of P_KIDS) await expect(row(page, P).locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)).toHaveAttribute('data-depth', '1')
   await expect(row(page, NAMED)).toHaveAttribute('data-depth', '0')
   await expect(row(page, NAMED).getByTestId('org-request-tree-name').first()).toHaveText('Office move')

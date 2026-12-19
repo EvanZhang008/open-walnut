@@ -38,6 +38,9 @@ const OPTIONS = [
   { value: 'tree', label: 'Tree', testId: 'org-threads-view-tree' },
 ] as const;
 
+/** Said above the tree's rows: a row goes back to the list, at that thread's card. */
+export const TREE_HINT = 'Pick a thread to go to its card in the list.';
+
 /** The card a tree row opens: the thread's own; a named parent's (no card of its own) its first sub-thread's; none for an id not in the tree. Pure. */
 export function rowCard(tree: readonly TreeNode[], id: string): string | null {
   for (const n of tree) {
@@ -91,6 +94,8 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   ) : null), [on, view, setView]);
   const body = useMemo(() => (tree ? (
     <div className="org-threads-tree" data-testid="org-threads-tree">
+      {/* What a row does, said once above the rows: it leaves the Tree for the thread's card. */}
+      {all !== null && rows.length > 0 && <p className="org-request-note org-threads-tree-hint" data-testid="org-threads-tree-hint">{TREE_HINT}</p>}
       {all !== null ? <RequestTree tree={rows} nav={nav} node={node} /> : !failed && <LoadingState size="section" title="Loading threads…" />}
     </div>
   ) : null), [tree, all, failed, rows, nav, node]);
