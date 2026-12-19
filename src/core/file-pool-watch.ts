@@ -29,6 +29,13 @@
  * run (`outsideRunMs`, its start included): a slow outside open means the kernel's open is slow for
  * every process at that moment, not only this server's pool; a fast one points back at this server.
  *
+ * 12-19 05:55Z a 14.2 s hold (14 pool threads in the kernel's open) while perl's open took 62 ms. Perl is
+ * an Apple platform binary, and an endpoint agent on the Mac (it watches every open) may treat those apart
+ * from other programs, so a fast perl open does not clear the machine. The capture also times the same
+ * open by this server's own executable in a child process (`selfOpen`, the compiled binary run as its
+ * runtime with BUN_BE_BUN=1): slow there and fast in perl means opens by programs like this one were held
+ * at that moment, not this server's pool alone; fast in both points back at this server.
+ *
  * 12-14 23:45Z the outside open took 257 ms and its run 6.2 s: the whole machine was slow, not this
  * server alone. So the capture also takes the machine's state in that second (`machine`): on macOS a
  * two-sample `top` (CPU split, memory used and compressed, swap-ins and swap-outs during the sample,
@@ -37,6 +44,7 @@
 
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
+import os from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { log } from '../logging/index.js';
 
@@ -126,9 +134,9 @@ export function filesFromLsof(text: string): { fifos: string[]; files: string[] 
 }
 
 /** `killSignal`: `sample` ends on SIGINT and writes its report; a SIGTERM could leave the server stopped mid-stack. */
-function run(bin: string, args: string[], killSignal: NodeJS.Signals = 'SIGTERM'): Promise<string> {
+function run(bin: string, args: string[], killSignal: NodeJS.Signals = 'SIGTERM', env?: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve) => {
-    execFile(bin, args, { timeout: CAPTURE_TIMEOUT_MS, killSignal, maxBuffer: 16 * 1024 * 1024 }, (_err, stdout) => resolve(String(stdout ?? '')));
+    execFile(bin, args, { timeout: CAPTURE_TIMEOUT_MS, killSignal, maxBuffer: 16 * 1024 * 1024, ...(env ? { env } : {}) }, (_err, stdout) => resolve(String(stdout ?? '')));
   });
 }
 
@@ -136,7 +144,7 @@ function run(bin: string, args: string[], killSignal: NodeJS.Signals = 'SIGTERM'
  * `opened`: files open now that were not 30 s after boot (a read held in a file keeps it open).
  * `outside`: an open of the probed directory by another process (see the header); absent where none ran.
  */
-export interface PoolCapture { pool: PoolView; fifos: string[]; opened: string[]; outside?: OutsideOpen; machine?: MachineView }
+export interface PoolCapture { pool: PoolView; fifos: string[]; opened: string[]; outside?: OutsideOpen; self?: OutsideOpen; machine?: MachineView }
 
 /** `openMs`: the open as timed inside the other process (null when it printed no time); `runMs`: its whole run. */
 export interface OutsideOpen { openMs: number | null; runMs: number }
@@ -151,6 +159,23 @@ export async function outsideOpen(dir: string, perl = '/usr/bin/perl'): Promise<
   if (!out) return runMs >= CAPTURE_TIMEOUT_MS ? { openMs: null, runMs } : null;
   const openMs = Number(out);
   return { openMs: Number.isFinite(openMs) ? openMs : null, runMs };
+}
+
+// The same open as OUTSIDE_OPEN, in this server's own runtime (bun or node: both take -e and the path last).
+const SELF_OPEN = 'const fs = require("fs"); const t = performance.now(); fs.closeSync(fs.openSync(process.argv[process.argv.length - 1], "r")); console.log((performance.now() - t).toFixed(1))';
+
+/**
+ * Times an open of `dir` by this server's own executable in a child process (see the header):
+ * BUN_BE_BUN=1 makes a compiled Walnut binary run as its runtime; bun and node ignore it. Null when
+ * it printed nothing in time.
+ */
+export async function selfOpen(dir: string, exe = process.execPath): Promise<OutsideOpen | null> {
+  const start = performance.now();
+  const out = (await run(exe, ['-e', SELF_OPEN, dir], 'SIGTERM', { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.tmpdir(), BUN_BE_BUN: '1' })).trim().split('\n').pop() ?? '';
+  const runMs = Math.round(performance.now() - start);
+  if (!out) return runMs >= CAPTURE_TIMEOUT_MS ? { openMs: null, runMs } : null;
+  const openMs = Number(out);
+  return Number.isFinite(openMs) ? { openMs, runMs } : null;
 }
 
 /** The machine in the second of a hold: what was busy and whether memory was swapping. */
@@ -255,6 +280,7 @@ async function capture(platform: NodeJS.Platform, pid: number, atBoot: ReadonlyS
   if (platform !== 'darwin' && platform !== 'linux') return null;
   // Started with the stacks, while the hold still holds: by the time `sample` ends it may be over.
   const outside = outsideOpen(probePath).catch(() => null);
+  const self = selfOpen(probePath).catch(() => null);
   const machine = machineView(platform).catch(() => null);
   let pool: PoolView;
   if (platform === 'darwin') pool = parsePoolSample(await run('/usr/bin/sample', [String(pid), '1', '10', '-mayDie', '-file', '/dev/stdout'], 'SIGINT'));
@@ -264,10 +290,12 @@ async function capture(platform: NodeJS.Platform, pid: number, atBoot: ReadonlyS
   }
   const open = await openFiles(platform, pid);
   const other = await outside;
+  const own = await self;
   const box = await machine;
   return {
     pool, fifos: (open?.fifos ?? []).slice(0, LIST_MAX), opened: (open?.files ?? []).filter((f) => !atBoot.has(f)).slice(0, LIST_MAX),
     ...(other ? { outside: other } : {}),
+    ...(own ? { self: own } : {}),
     ...(box ? { machine: box } : {}),
   };
 }
@@ -350,7 +378,7 @@ export function startFilePoolWatch(opts: FilePoolWatchOptions): FilePoolWatch {
       const seen = pending ? await pending : null;
       log.web.warn('file pool held', {
         probeMs: ms, heldSinceStart: held,
-        ...(seen ? { poolThreads: seen.pool.threads, poolBusy: seen.pool.busy, poolLeaves: seen.pool.leaves, fifos: seen.fifos, opened: seen.opened, ...(seen.outside ? { outsideOpenMs: seen.outside.openMs, outsideRunMs: seen.outside.runMs } : {}), ...(seen.machine ? { machine: seen.machine } : {}) } : { captured: false }),
+        ...(seen ? { poolThreads: seen.pool.threads, poolBusy: seen.pool.busy, poolLeaves: seen.pool.leaves, fifos: seen.fifos, opened: seen.opened, ...(seen.outside ? { outsideOpenMs: seen.outside.openMs, outsideRunMs: seen.outside.runMs } : {}), ...(seen.self ? { selfOpenMs: seen.self.openMs, selfRunMs: seen.self.runMs } : {}), ...(seen.machine ? { machine: seen.machine } : {}) } : { captured: false }),
       });
     } finally {
       probing = false;

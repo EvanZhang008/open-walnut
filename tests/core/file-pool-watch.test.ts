@@ -14,7 +14,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { log } from '../../src/logging/index.js';
-import { filesFromLsof, machineView, outsideOpen, parsePoolProc, parsePoolSample, parseProcPressure, parseTopSample, parseVmStatSecond, startFilePoolWatch, type PoolCapture } from '../../src/core/file-pool-watch.js';
+import { filesFromLsof, machineView, outsideOpen, parsePoolProc, parsePoolSample, parseProcPressure, parseTopSample, parseVmStatSecond, selfOpen, startFilePoolWatch, type PoolCapture } from '../../src/core/file-pool-watch.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -121,6 +121,26 @@ describe('startFilePoolWatch', () => {
     await watch.probeOnce();
     watch.stop();
     expect(warn.mock.calls.find((c) => c[0] === 'file pool held')?.[1]).toMatchObject({ outsideOpenMs: 2100.5, outsideRunMs: 2230 });
+  });
+});
+
+describe('selfOpen', () => {
+  it('times an open of a real directory in a child of this runtime, as the held line carries it', async () => {
+    const got = await selfOpen(os.tmpdir());
+    expect(got, 'the runtime printed no time').not.toBeNull();
+    expect(got!.openMs).toBeGreaterThanOrEqual(0);
+    expect(got!.runMs).toBeGreaterThanOrEqual(got!.openMs!);
+    const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => undefined);
+    const captureFn = async (): Promise<PoolCapture> => ({ pool: { threads: 18, busy: 14, leaves: [] }, fifos: [], opened: [], outside: { openMs: 62, runMs: 3637 }, self: got! });
+    const watch = startFilePoolWatch({ probePath: '/', everyMs: 3_600_000, heldMs: 200, statFn: () => new Promise((r) => setTimeout(r, 400)), captureFn });
+    await watch.probeOnce();
+    watch.stop();
+    expect(warn.mock.calls.find((c) => c[0] === 'file pool held')?.[1]).toMatchObject({ outsideOpenMs: 62, selfOpenMs: got!.openMs, selfRunMs: got!.runMs });
+  }, 30_000);
+
+  it('a missing executable or directory gives no time', async () => {
+    expect(await selfOpen(os.tmpdir(), '/nonexistent/runtime')).toBeNull();
+    expect(await selfOpen(path.join(os.tmpdir(), `no-such-dir-${process.pid}-${Date.now()}`))).toBeNull();
   });
 });
 
