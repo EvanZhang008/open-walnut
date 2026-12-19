@@ -218,7 +218,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads',
     name: 'Threads',
-    description: 'Threads file what you ask the CEO, a VP or a task one thread per subject, each with its own card beside the chat and on the Org page. They are still being built and change often. Off: nobody keeps Threads, the CEO and the VPs included; they keep their Brief and what needs you, and every part of Threads stays off. Its parts have no switch of their own in Settings: while Threads is on, each follows a choice saved for it in config.yaml, else "Every experiment on", else its default. Threads you already have stay on disk and come back when you turn this on. It reads as on where "Every experiment on" or any Threads experiment was already turned on.',
+    description: 'Threads file what you ask the CEO, a VP or a task one thread per subject, each with its own card beside the chat and on the Org page. They are still being built and change often. Off: nobody keeps Threads, the CEO and the VPs included; they keep their Brief and what needs you, and every part of Threads stays off. On, its parts come on together as one set; they have no switch of their own in Settings, and each can still be set in config.yaml (experimental.<id>). Threads you already have stay on disk and come back when you turn this on. It reads as on where "Every experiment on" or any Threads experiment was already turned on.',
     summary: 'Early preview: your requests as cards, one per subject. Off: a plain chat, and your threads are kept.',
     default: false,
   },
@@ -1168,6 +1168,36 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
 ];
 
 export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'];
+
+/**
+ * What each part of Threads reads while Threads are on by a person's choice and the part has no
+ * choice saved of its own (2026-12-19: Settings lists Threads as one switch, so "Threads on" is one
+ * whole set, the one the owner ran that day). "Every experiment on" and `ownSwitchOnly` no longer
+ * decide a part; a saved choice (config.yaml `experimental.<id>`) still wins. A new experiment of
+ * Threads picks its value here: tests/core/threads-part-values.test.ts fails on one with none.
+ */
+export const THREADS_PART_VALUES: Readonly<Partial<Record<ExperimentalFeatureId, boolean>>> = {
+  thread_id_links: true, task_threads: true, threads_modes: true, threads_sqlite: true, threads_pop_up: true,
+  top_thread: true, reply_thread_line: true, reply_turn_threads: true, letters_as_threads: true,
+  threads_one_card: true, ask_threads: true, threads_kept_by_walnut: true, threads_each_question: true,
+  threads_agent_files: true, threads_chat_first: true, threads_explicit_open: true, threads_reply_tag: true,
+  threads_related: false, threads_one_id: false, threads_hand_quoted: true, threads_benchmark: true,
+  threads_one_matter: true, threads_card_whole: true, threads_card_full: true, threads_ask_is_needs: true,
+  threads_reply_is_card: true, threads_card_stream: true, threads_card_check: true, threads_join_later: true,
+  threads_decision_one_card: true, threads_line_words_current: true, threads_close_settled: true,
+  threads_done_group: true, threads_layers: true, threads_cards_tree: true, threads_followup_joins: true,
+  threads_matter_home: true, threads_branch_keeps_parent: true, threads_settle_seen_own: true,
+  threads_apart_own_card: true, threads_layers_auto: true, threads_done_has_result: true,
+  threads_working_by_task: true, threads_leave_at_once: true, threads_close_motion: true,
+  threads_ack_stays: true, threads_ack_clear: true, threads_compact: true, threads_compact_ask: true,
+  threads_organize: true, threads_work_ended_tell: true, ack_means_known: true, brief_off: true,
+  threads_fold_by_state: true, threads_feed_stable: true, threads_card_boxes: true, threads_box_input: true,
+  threads_holding_ack: true, threads_ack_every_card: true, threads_choice_reads_box: true,
+  threads_requests: true, threads_reply_said: true, threads_node_closes_finished: true,
+  threads_complete_task_closes: true, threads_request_readable: true, threads_one_matter_open: true,
+  threads_search: true, threads_request_view: false, threads_conversation_status: true,
+  threads_chat_cards: true, threads_sweep: true,
+};
 /** Unknown boolean flags stay on disk for newer versions, but have no effect here. */
 export type ExperimentalFlags = Record<string, boolean>;
 
@@ -1271,11 +1301,24 @@ export function threadsExperimentOn(flags: ExperimentalFlags | undefined): boole
   return on;
 }
 
+/**
+ * Set beside `threads` by config-manager.ts withRunExperiments when a test run (runExperimentIds)
+ * turned Threads on where the config never chose: its fixtures keep the rule from before the
+ * one-set Threads (a part with no choice reads "Every experiment on" unless it keeps its own switch,
+ * else its default), so the suites do not move. A person's config never holds it.
+ */
+export const THREADS_BY_RUN = 'threads_by_test_run';
+
+/** Threads are on and nobody chose them but a test run's default (THREADS_BY_RUN): the old rule for their parts. */
+const threadsByRunOnly = (flags: ExperimentalFlags | undefined): boolean => flags?.[THREADS_BY_RUN] === true;
+
 export function experimentalEnabled(flags: ExperimentalFlags | undefined, id: ExperimentalFeatureId): boolean {
   if (id === THREADS_EXPERIMENT) return threadsExperimentOn(flags);
   if (needsThreads(id) && !threadsExperimentOn(flags)) return false;
   const feature = FEATURE_BY_ID.get(id)!;
   if (typeof flags?.[id] === 'boolean') return flags[id];
+  // A part of Threads, with Threads on by a person's choice: the one set (THREADS_PART_VALUES).
+  if (needsThreads(id) && !threadsByRunOnly(flags)) return THREADS_PART_VALUES[id] ?? feature.default;
   return (everyExperimentOn(flags) && !ownSwitchOnly(feature)) || feature.default;
 }
 

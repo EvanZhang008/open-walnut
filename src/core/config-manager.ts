@@ -24,7 +24,7 @@ import { dropCopyOnlyConfigKeys, isCopyOnlyConfigKey } from './replication/copy-
 import { noteLeaderMachine } from './replication/needs-leader.js';
 import { setExperimentConfigReader } from './experimental-cache.js';
 import { readingConfigKept, withConfigReadKept } from './config-memory.js';
-import { runExperimentIds } from './experimental.js';
+import { runExperimentIds, THREADS_BY_RUN, THREADS_EXPERIMENT } from './experimental.js';
 import {
   dumpConfig,
   modifyConfigDoc,
@@ -269,7 +269,9 @@ export function withRunExperiments<T extends Config['experimental'] | undefined>
   if (ids.length === 0 || (flags !== undefined && (flags === null || typeof flags !== 'object'))) return flags;
   const unset = ids.filter((id) => typeof flags?.[id] !== 'boolean');
   if (unset.length === 0) return flags;
-  return { ...flags, ...Object.fromEntries(unset.map((id) => [id, true])) } as T;
+  // Threads on by the run alone: their parts keep the rule from before the one set (THREADS_BY_RUN).
+  const byRun = unset.includes(THREADS_EXPERIMENT) ? { [THREADS_BY_RUN]: true } : {};
+  return { ...flags, ...Object.fromEntries(unset.map((id) => [id, true])), ...byRun } as T;
 }
 
 /** Configs getConfig made up because config.yaml could not be read. */

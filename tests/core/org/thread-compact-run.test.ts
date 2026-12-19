@@ -37,7 +37,6 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { withAnswerBy } from '../../../src/lib/answer-by.js'
-import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js'
 import { COMPACT_ASKED_MIN, COMPACT_AUTO_MIN, compactDrawn, compactParts, partRef, undoneRecord, withoutCompact, type CompactThread, type ThreadCompact } from '../../../src/core/org/thread-compact.js'
 import { COMPACT_NEEDS, compactNode, compactOffWhy, compactOn, compactRunCounts, undoCompact } from '../../../src/core/org/thread-compact-run.js'
 
@@ -97,7 +96,8 @@ const HEDGE_SAID = [
 ]
 const hedge = (answered: number, extra: Record<string, unknown> = {}) => thread(HEDGE, 'Hedge', HEDGE_SAID.map((said, i) => q(HEDGE, i + 1, (i + 1) * 10, `Hedge question ${i + 1}?`, i < answered ? said : undefined)), extra)
 const ALL_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true }
-const nameOf = (id: string) => `"${EXPERIMENTAL_FEATURES.find((f) => f.id === id)!.name}"`
+/** A switch as the words name it: its config.yaml key (a part of Threads has no row in Settings). */
+const nameOf = (id: string) => `experimental.${id}: true`
 
 beforeEach(async () => {
   closeThreadsDb()
@@ -407,19 +407,19 @@ describe('N1: what is off is named, switch by switch', () => {
   })
 
   it('its own switch off: that one is named', async () => {
-    expect(await why({ threads_compact: false })).toBe(`Compact is off. Turn on ${nameOf('threads_compact')} in Settings, Experimental.`)
+    expect(await why({ threads_compact: false })).toBe(`Compact is off. Set ${nameOf('threads_compact')} in config.yaml.`)
   })
 
   it.each(COMPACT_NEEDS.map((id) => [id]))('only %s off: only that switch is named, never one that is on', async (id) => {
     const said = (await why({ [id]: false }))!
-    expect(said).toBe(`Compact needs one more switch in Settings, Experimental: turn on ${nameOf(id)}.`)
+    expect(said).toBe(`Compact needs one more switch in config.yaml: set ${nameOf(id)}.`)
     for (const other of COMPACT_NEEDS) if (other !== id) expect(said, other).not.toContain(nameOf(other))
     expect(await compactOn()).toBe(false)
   })
 
   it('several off: each is named', async () => {
     const said = (await why({ threads_reply_is_card: false, threads_one_matter: false }))!
-    expect(said).toBe(`Compact needs 2 more switches in Settings, Experimental: turn on ${nameOf('threads_reply_is_card')} and ${nameOf('threads_one_matter')}.`)
+    expect(said).toBe(`Compact needs 2 more switches in config.yaml: set ${nameOf('threads_reply_is_card')} and ${nameOf('threads_one_matter')}.`)
     expect(said).not.toContain(nameOf('threads_card_boxes'))
   })
 })

@@ -11,7 +11,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import {
   EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, RETIRED_THREADS_EXPERIMENTS, THREADS_EXPERIMENT, effectiveExperimentalFlags, experimentalEnabled,
-  needsThreads, threadsExperimentOn, type ExperimentalFeatureId,
+  needsThreads, THREADS_BY_RUN, threadsExperimentOn, type ExperimentalFeatureId,
 } from '../../../src/core/experimental.js'
 import {
   hearsAway, holdsAskThreads, keepsThreads, leaderThreadsOff, setThreadsOn, threadsLeader, threadsOnNow, threadsOnlyFor, threadsSwitchable,
@@ -170,8 +170,10 @@ describe('WALNUT_EXPERIMENTS_ON (the test runs)', () => {
 
   it('set, the named experiments read on where the config never chose; its own choice wins', () => {
     process.env.WALNUT_EXPERIMENTS_ON = 'threads, change_status'
-    expect(withRunExperiments(undefined)).toEqual({ threads: true, change_status: true })
+    // Threads on by the run alone carry its mark, so their parts keep the rule from before (THREADS_BY_RUN).
+    expect(withRunExperiments(undefined)).toEqual({ threads: true, change_status: true, [THREADS_BY_RUN]: true })
     expect(withRunExperiments({ threads: false })).toEqual({ threads: false, change_status: true })
+    expect(withRunExperiments({ threads: true })).toEqual({ threads: true, change_status: true })
     const chosen = { threads: false, change_status: false }
     expect(withRunExperiments(chosen)).toBe(chosen)
   })

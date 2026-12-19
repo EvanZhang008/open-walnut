@@ -11,4 +11,4 @@ const flag = experimentCache(ORGANIZE_ID);
 export const organizeOn = flag.on;
 
 /** What whoever asked is told while it is off. */
-export const ORGANIZE_OFF_WHY = 'Organize is off. Turn on "Organize the Threads view: compact, merge, close and refresh from one key" in Settings, Experimental.';
+export const ORGANIZE_OFF_WHY = `Organize is off. Set experimental.${ORGANIZE_ID}: true in config.yaml.`;

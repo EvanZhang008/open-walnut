@@ -57,21 +57,17 @@ async function openExperimental(page: Page): Promise<void> {
 }
 
 /** The switches of Threads the list shows, the one named Threads aside: none, on or off. */
-const threadSwitches = (page: Page) => page.locator('[id^="experimental-"][id*="thread"]:not(#experimental-threads), #experimental-brief_off')
+const threadSwitches = (page: Page) => page.locator('[id^="experimental-"][id*="thread"]:not(#experimental-threads), #experimental-brief_off, #experimental-ack_means_known')
 
 async function setThreads(page: Page, on: boolean): Promise<void> {
   const toggle = page.locator('#experimental-threads')
   await toggle.scrollIntoViewIfNeeded()
-  if ((await toggle.getAttribute('aria-checked')) !== String(on)) {
-    // The page knows only once it read the config back after the save (useExperimental.ts reads
-    // again on config:changed); the switch itself turns at once. No other row moves with it now,
-    // so wait for that read, or the next step's reads race the save.
-    const readBack = page.waitForResponse(async (res) => res.request().method() === 'GET' && /\/api\/config(\?|$)/.test(res.url())
-      && (await res.json().catch(() => null))?.config?.experimental?.threads === on, { timeout: 30_000 })
-    await toggle.click()
-    await readBack
-  }
+  if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', String(on))
+  // The switch turns at once; the page's own copy of the flags (the one every view of Threads reads)
+  // moves after the save is read back. The line under the row shows only while that copy reads
+  // Threads on: wait for it, or the next step's reads race the save.
+  await expect(page.getByTestId('experimental-threads-parts')).toHaveCount(on ? 1 : 0, { timeout: 30_000 })
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -118,6 +114,7 @@ test('Threads off: one switch in Settings, no Threads on the Org page, a row tha
     await expect(threadSwitches(page)).toHaveCount(0)
     // The switch says what it is in one line.
     await expect(page.locator('#experimental')).toContainText('Early preview: your requests as cards, one per subject. Off: a plain chat, and your threads are kept.')
+    await expect(page.getByTestId('experimental-threads-parts')).toHaveText('The parts of Threads have no switch here: each can still be set in config.yaml.')
     await page.locator('#experimental-threads').evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await shot(page, 'settings-on')
     await setThreads(page, false)

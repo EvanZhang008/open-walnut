@@ -4,7 +4,7 @@
  * 2 minutes of the Org page under live traffic spent 0.9 s in those searches).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, experimentalEnabled, keepsOwnSwitch } from '../../src/core/experimental'
+import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, THREADS_PART_VALUES, experimentalEnabled, keepsOwnSwitch, needsThreads } from '../../src/core/experimental'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -16,7 +16,9 @@ describe('an experiment read by its id', () => {
       expect(keepsOwnSwitch(f.id), f.id).toBe(own)
       for (const flags of cases) {
         const every = (flags as Record<string, unknown> | undefined)?.[EVERY_EXPERIMENT] === true
-        expect(experimentalEnabled(flags, f.id), `${f.id} ${JSON.stringify(flags)}`).toBe((every && !own) || f.default)
+        // A part of Threads: off while Threads are off, the one set under Every experiment on (tests/core/threads-part-values.test.ts).
+        const want = needsThreads(f.id) ? every && THREADS_PART_VALUES[f.id]! : (every && !own) || f.default
+        expect(experimentalEnabled(flags, f.id), `${f.id} ${JSON.stringify(flags)}`).toBe(want)
       }
       expect(experimentalEnabled({ [f.id]: !f.default }, f.id), `${f.id} its own choice`).toBe(!f.default)
     }

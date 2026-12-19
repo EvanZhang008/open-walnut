@@ -35,7 +35,6 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { readReplyIsCardOwn, replyIsCardOn } from './reply-is-card-switch.js';
 import { sharedAnswers } from './thread-view.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
-import { EXPERIMENTAL_FEATURES } from '../experimental.js';
 import { ANSWER_RETURN_MS, fitToCaller } from '../fast-model-call.js';
 import { ambientAnswerBy } from '../../lib/answer-by.js';
 import { replyTagOn } from './reply-card-switch.js';
@@ -99,18 +98,19 @@ export async function compactOn(): Promise<boolean> {
 
 /** The switches Compact needs beside its own, in the order they are named: the boxed card, the reply as the card and what that one needs. */
 export const COMPACT_NEEDS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter'] as const;
-const switchName = (id: string): string => `"${EXPERIMENTAL_FEATURES.find((f) => f.id === id)?.name ?? id}"`;
+/** A switch by its config.yaml key: the parts of Threads have no row in Settings (2026-12-19). */
+const switchKey = (id: string): string => `experimental.${id}: true`;
 
 /**
  * What is missing for Compact to be in force, in words for whoever asked; null when it is. It names
- * the switches that are off, each by the name Settings shows, never one that is already on.
+ * the switches that are off, each by its config.yaml key, never one that is already on.
  */
 export async function compactOffWhy(): Promise<string | null> {
   const [on, ...needs] = await Promise.all([flag.on(), boxes.on(), readReplyIsCardOwn(), replyTagOn(), oneMatterOn()]);
-  if (!on) return `Compact is off. Turn on ${switchName(COMPACT_ID)} in Settings, Experimental.`;
-  const missing = COMPACT_NEEDS.filter((_id, i) => !needs[i]).map(switchName);
+  if (!on) return `Compact is off. Set ${switchKey(COMPACT_ID)} in config.yaml.`;
+  const missing = COMPACT_NEEDS.filter((_id, i) => !needs[i]).map(switchKey);
   if (!missing.length) return null;
-  return `Compact needs ${missing.length === 1 ? 'one more switch' : `${missing.length} more switches`} in Settings, Experimental: turn on ${missing.join(' and ')}.`;
+  return `Compact needs ${missing.length === 1 ? 'one more switch' : `${missing.length} more switches`} in config.yaml: set ${missing.join(' and ')}.`;
 }
 
 /**

@@ -27,7 +27,7 @@ import { describe, expect, it } from 'vitest'
 import type { OrganizeActionId, OrganizeActionRow, OrganizePreview, OrganizeResults } from '../../web/src/api/org-organize'
 import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental'
 import {
-  APPLY_ALL_FROM, ASKED_BEFORE_WORDS, CLOSED_SHOWN, COMPACT_OFF_LINE, COMPACT_OFF_WORDS, COMPACT_SWITCH_NAME, NOTHING_WORDS, NO_AGENT_WORDS, PARTIAL_NOTE, SENT_ONCE_WORDS, UNCOUNTED_WORDS, UNREACHED_NOTE, UNREACHED_SHOWN, applyAllWords, closeDone, closeSinceWords, compactDone,
+  APPLY_ALL_FROM, ASKED_BEFORE_WORDS, CLOSED_SHOWN, COMPACT_OFF_LINE, COMPACT_OFF_WORDS, COMPACT_SWITCH_PLACE, NOTHING_WORDS, NO_AGENT_WORDS, PARTIAL_NOTE, SENT_ONCE_WORDS, UNCOUNTED_WORDS, UNREACHED_NOTE, UNREACHED_SHOWN, applyAllWords, closeDone, closeSinceWords, compactDone,
   confirmSendWords, confirmStaleWords, confirmSteps, countOf, eachChangeWords, emptyPromptWords, mayRequest, menuRows, mergeDone, mergesHeadWords, mergesRowWords, nothingAtAll, nothingWords, notDeliveredWords,
   previewCount, previewWords, promptOwnerWords, proposalWords, requestNotAskedWords, requestOf, requestToWords, requestWords, runAllSteps, runAllWords, showAllWords, staleDone, stepDone, uncounted, undoAllNote,
 } from '../../web/src/components/org/thread-organize-model'
@@ -128,13 +128,14 @@ describe('the rows of the menu', () => {
     expect(rows.find((r) => r.id === 'stale')).toMatchObject({ count: '2 cards: agent not running', nothing: true })
   })
 
-  it('Compact switched off: the row says so, with the name of its switch in Settings in place of its line', () => {
+  it('Compact switched off: the row says so, with where it is turned on in place of its line', () => {
     const row = menuRows(ACTIONS, MANY, { compactOff: true })[0]!
     expect(row).toMatchObject({ id: 'compact', count: 'Compact is off', nothing: true, line: COMPACT_OFF_LINE })
     expect(COMPACT_OFF_WORDS).toBe('Compact is off')
-    expect(COMPACT_OFF_LINE).toBe(`Turn on "${COMPACT_SWITCH_NAME}" in Settings, Experimental.`)
-    // The name is the one Settings lists the switch under: it moves with the registry or this fails.
-    expect(COMPACT_SWITCH_NAME).toBe(EXPERIMENTAL_FEATURES.find((f) => f.id === 'threads_compact')!.name)
+    expect(COMPACT_OFF_LINE).toBe(`Turn Compact on in ${COMPACT_SWITCH_PLACE}.`)
+    // A part of Threads has no row in Settings: the line never sends him there.
+    expect(COMPACT_OFF_LINE).not.toContain('Settings')
+    expect(EXPERIMENTAL_FEATURES.some((f) => f.id === 'threads_compact')).toBe(true)
     // On, the row keeps its own line.
     expect(menuRows(ACTIONS, MANY)[0]!.line).toBe(ACTIONS[0]!.line)
     expect(nothingAtAll(ACTIONS, preview({ compact: { threads: 3, replies: 9 } }), { compactOff: true })).toBe(true)

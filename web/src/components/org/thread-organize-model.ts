@@ -23,11 +23,11 @@ export const NOTHING_WORDS = 'Nothing to do';
 export const OUTDATED_WORD = 'Outdated';
 export const VIEW_PROMPT_WORDS = 'View prompt';
 export const RUN_ALL_LINE = 'Says first what cannot be taken back. Merges come back as proposals.';
-/** The name of the switch that turns Compact on, as Settings, Experimental lists it (src/core/experimental.ts threads_compact). */
-export const COMPACT_SWITCH_NAME = 'Several replies you have not seen on one thread become one card';
+/** Where Compact is turned on (src/core/experimental.ts threads_compact): a part of Threads has no row in Settings, and the page names no raw key. */
+export const COMPACT_SWITCH_PLACE = "this Walnut's config.yaml";
 export const COMPACT_OFF_WORDS = 'Compact is off';
 /** Where he turns it on, in place of the row's own line. */
-export const COMPACT_OFF_LINE = `Turn on "${COMPACT_SWITCH_NAME}" in Settings, Experimental.`;
+export const COMPACT_OFF_LINE = `Turn Compact on in ${COMPACT_SWITCH_PLACE}.`;
 
 /** What the page knows beside the preview. `compactOff`: the Compact experiment is off, so its action combines nothing. */
 export interface MenuKnows { compactOff?: boolean }

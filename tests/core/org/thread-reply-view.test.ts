@@ -15,6 +15,7 @@ import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { mergeOneReply } from '../../../src/core/org/thread-one-reply.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { fullNote } from '../../../src/core/org/card-full.js'
+import { THREADS_BY_RUN } from '../../../src/core/experimental.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
 afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setEachQuestion(false) })
@@ -121,7 +122,9 @@ describe('the switch is in force only with card lines and one matter on', () => 
       expect(replyIsCardNow(), JSON.stringify(flags)).toBe(own && tag && one)
       expect(replyIsCardIn(flags), JSON.stringify(flags)).toBe(own && tag && one)
     }
-    // "Every experiment on" turns on none of them: each keeps its own switch.
-    expect(replyIsCardIn({ every_experiment: true })).toBe(false)
+    // "Every experiment on" turns Threads on as the one set (THREADS_PART_VALUES), the three of them in it.
+    expect(replyIsCardIn({ every_experiment: true })).toBe(true)
+    // A test run's own Threads keep the rule from before: each of the three keeps its own switch.
+    expect(replyIsCardIn({ every_experiment: true, threads: true, [THREADS_BY_RUN]: true })).toBe(false)
   })
 })

@@ -11,6 +11,7 @@ import {
   WHOLE_CAP_MS, wholeSig, wholeUnderLock, type CardFace, type WholeDoor,
 } from '../../../src/core/org/card-whole.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
+import { THREADS_BY_RUN } from '../../../src/core/experimental.js'
 import { log } from '../../../src/logging/index.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 
@@ -35,9 +36,13 @@ function stubJudge(): void {
   })
 }
 
-/** The experiment threads_card_whole, as each test sets it (on unless a test turns it off). */
+/**
+ * The experiment threads_card_whole, as each test sets it (on unless a test turns it off). The config
+ * a test run reads (THREADS_BY_RUN, as config-manager.ts withRunExperiments marks it): the other parts
+ * of Threads keep the rule from before the one set, so only this switch is on.
+ */
 let switchOn = true
-beforeEach(() => { switchOn = true; setExperimentConfigReader(async () => ({ experimental: { threads_card_whole: switchOn } })) })
+beforeEach(() => { switchOn = true; setExperimentConfigReader(async () => ({ experimental: { threads_card_whole: switchOn, [THREADS_BY_RUN]: true } })) })
 afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts(); reads = []; vi.useRealTimers(); vi.restoreAllMocks() })
 
 const face = (summary: string, buttons: CardFace['buttons'] = []): CardFace => ({ title: 'Spring planting in the garden', question: 'Which part of the spring planting should I start with?', summary, buttons })
