@@ -8,12 +8,11 @@
  */
 import { log } from '../../logging/index.js';
 import type { OrgThread } from './threads-model.js';
+import { clipTo } from './thread-answer-max.js';
 
-const WORDS_MAX = 160;
-const cut = (s: string): string => {
-  const flat = s.replace(/\s+/g, ' ').trim();
-  return flat.length <= WORDS_MAX ? flat : `${flat.slice(0, WORDS_MAX - 1).trimEnd()}…`;
-};
+/** Each of the notice's words on one line, cut as the store cuts a question it quotes. */
+const WORDS_MAX = 120;
+const cut = (s: string): string => clipTo(s.replace(/\s+/g, ' '), WORDS_MAX);
 
 /** The ride's key: one item per thread of the holder. */
 export const holderToldKey = (threadId: string): string => `thread-written:${threadId}`;

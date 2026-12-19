@@ -30,6 +30,8 @@ const MOVERS: Record<string, { calls: number; tests: Array<[file: string, name: 
   'src/core/org/thread-answered-check.ts': { calls: 1, tests: [['tests/core/org/thread-answered-check.test.ts', 'one reply answering two questions: one thread listed for him, holding both questions, each with the reply']] },
   // One reply, one card: only threads that read answered merge (2026-11-26: two answered questions, one reply, no card for either).
   'src/core/org/thread-one-reply.ts': { calls: 1, tests: [['tests/core/org/thread-one-reply.test.ts', 'three questions on one reply are one thread; one of them still working stays its own']] },
+  // belowAtStop: the Stop check's dry run, on a copy of the holder's file, of a merge line for a thread another task holds (writes nothing; the model's own refusal is the answer).
+  'src/core/org/card-line-below.ts': { calls: 1, tests: [[UNIT, 'mergeThreads: a node\'s merge of his question is refused, and he may merge it himself'], [UNIT, 'mergeThreads: he asked to combine them in his own words, so a waiting question may merge too']] },
   'src/core/org/reply-card-stop.ts': { calls: 1, tests: [[E2E, 'a card line\'s merge of a question no reply of the session answered is refused at the turn end and by the reply, and he is told why'], [E2E, 'a card line merges his question in the reply that answers it: one turn, no send-back, the target reads answered']] },
   // losesNothing: a dry run on a copy of two cards whose every word of his has its answer (writes nothing; a refusal reads as losing something).
   'src/core/org/thread-audit-merge.ts': { calls: 1, tests: [['tests/core/org/thread-one-matter-merge.test.ts', 'a merge loses nothing only when every summary and unread answer is still on the card']] },

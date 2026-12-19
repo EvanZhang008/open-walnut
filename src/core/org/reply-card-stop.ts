@@ -337,20 +337,17 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // Begun first, so its model read runs beside the writes below; it may outlast this check (done-read.ts).
   // With threads_reply_is_card on the card is the reply, which the shape does not hold: the turn's end reads it. A line held for its split is read there, on its new card.
   const doneRead = startDoneRead(taskId, sid, file.threads, replyIsCard ? [] : now.filter((c) => !apartDue.has(c)), turn);
-  // A line for a thread another node holds, any node, is written there at the turn's end (card-line-below.ts).
-  // Every foreign id of the turn in one pass (thread-elsewhere.ts holdersOf); each line is judged as the turn's end writes it (belowAtStop).
-  const foreign = [...new Set(now.filter((c) => notOpenReason(file, c.thread) && !file.threads.some((t) => t.id === c.thread && !t.movedTo)).map((c) => c.thread))];
-  const belowMod = foreign.length ? await import('./card-line-below.js') : undefined;
-  const holders = belowMod ? await (await import('./thread-elsewhere.js')).holdersOf(taskId, foreign) : new Map<string, { node: string; thread: OrgThread } | null>();
+  // A line for a thread another node holds, any node, is written there at the turn's end and judged here as it writes it (card-line-below.ts).
+  const belowMod = now.some((c) => notOpenReason(file, c.thread)) ? await import('./card-line-below.js') : undefined;
+  const holders = belowMod ? await belowMod.holdersAtStop(taskId, file, now) : new Map<string, { node: string; thread: OrgThread } | null>();
   for (const c of now) {
     named.add(c.thread);
     const gone = notOpenReason(file, c.thread);
     const there = gone ? holders.get(c.thread) ?? null : null;
-    const no = there && (mergeLineRefused(c) ? { kind: 'merge' as const, why: mergeLineRefusal(c.thread, c.merge!) } : await belowMod!.belowAtStop(taskId, there, c, nowMs));
+    const no = there && await belowMod!.belowAtStop(taskId, there, c, nowMs);
     if (there && !no) { good.push(c); continue; }
     if (no && no.kind === 'tldr') { things.push({ key: `tldr:${c.thread}`, kind: 'tldr', thread: c.thread, line: CARD_STOP_LINES.tldr(no.why) }); continue; }
-    if (no && no.kind === 'close') { things.push({ key: `close:${closeKey(c)}`, kind: 'close', thread: c.thread, line: CARD_STOP_LINES.close(c.thread, no.why) }); continue; }
-    if (no && no.kind === 'merge') { things.push({ key: `merge:${c.thread}:${c.merge}`, kind: 'merge', thread: c.thread, line: CARD_STOP_LINES.merge(c.thread, no.why) }); continue; }
+    if (no && (no.kind === 'close' || no.kind === 'merge')) { things.push({ key: no.kind === 'close' ? `close:${closeKey(c)}` : `merge:${c.thread}:${c.merge}`, kind: no.kind, thread: c.thread, line: CARD_STOP_LINES[no.kind](c.thread, no.why) }); continue; }
     if (no) { things.push({ key: `${no.kind === 'waits' ? 'waits' : 'gone'}:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(no.why) }); continue; }
     if (gone) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(gone) }); continue; }
     // Held for its split: tried where the turn's end writes it (the new card, or this one when the split is refused), never written here.

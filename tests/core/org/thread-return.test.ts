@@ -179,7 +179,8 @@ describe('class guard: every way a thread is put before him runs both checks', (
     // never before him in needs, so neither check has anything to judge there.
     // Organize's Reopen (threads_organize) takes back a close an Organize run made, in one write with
     // its check: `reopen` alone, no state. Organize never closes a card in needs, so none comes back before him in needs.
-    expect(direct).toEqual(['core/org/organize/reopen.ts', 'core/org/thread-ack.ts', 'core/org/thread-answered-check.ts', 'core/org/threads-store.ts'])
+    // The Stop check's dry run of a card line's close on a copy of another task's file (card-line-below.ts belowAtStop) writes nothing.
+    expect(direct).toEqual(['core/org/card-line-below.ts', 'core/org/organize/reopen.ts', 'core/org/thread-ack.ts', 'core/org/thread-answered-check.ts', 'core/org/threads-store.ts'])
     const reopen = all.find((a) => a.f === 'core/org/organize/reopen.ts')!.s
     expect(reopen.match(/\bupdateThread\(/g)).toHaveLength(1)
     expect(reopen).toMatch(/updateThread\(cur, threadId, \{ reopen: true \}, by, /)

@@ -978,7 +978,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     // His words a close quotes are in this node's chat: they go under the thread it closes there (core/org/thread-elsewhere.ts).
     const elsewhere = await import('../../core/org/thread-elsewhere.js')
     const hisWords = patch.close && patch.user_words ? await elsewhere.hisWordsOn(task.id, patch.user_words) : undefined
-    const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, ...(hisWords ? { hisWords } : {}) })
+    const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, hisWords })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     await noteNodeHandOff(task.id, by, was, patch, thread)
     // The holder hears that another task wrote its thread (core/org/thread-holder-told.ts).

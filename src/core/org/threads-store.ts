@@ -715,7 +715,7 @@ export interface ThreadDoor {
   saidOut?: SaidRefusal[];
   /** A line's apart= beside its under= (threads_apart_own_card): stored as the card's own reason when the branch places it (reply-card-apart.ts apartStays). */
   apartWhy?: string;
-  /** His message holding the close's user_words, read on the writer's own node (any task writes any thread): filed here first (threads-model.ts withHisWordsFrom). */
+  /** His message holding the close's quoted words, read on the writer's own node (any task writes any thread): filed here first (threads-model.ts withHisWordsFrom). */
   hisWords?: Pick<ThreadMessage, 'at' | 'text' | 'via'>;
 }
 

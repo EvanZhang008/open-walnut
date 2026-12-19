@@ -36,6 +36,7 @@ const GAP = 'not linked yet: a decision letter\'s or Board choice\'s held thread
 const UNWRAPPED: Record<string, [number, string]> = {
   'src/web/routes/org-threads-v1.ts fileThreadMessage': [1, HIS],
   'src/web/routes/org-threads-v1.ts mergeThread': [1, MERGE],
+  'src/core/org/thread-elsewhere.ts mergeThread': [1, MERGE],
   'src/core/sessions/status-threads.ts writeOwnThreads': [1, 'quiet: a status answer\'s lines, not a turn\'s chat reply'],
   'src/core/sessions/owed-waits.ts patchThread': [1, PENDING],
   'src/core/org/reply-card-apart.ts splitApartOut': [1, 'quiet: his messages a line marks apart move to a new card before the turn\'s lines; that line\'s own write, inside writtenByTurn, links it'],

@@ -19,10 +19,11 @@ import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import type { CardTag } from '../../lib/card-tag.js';
-import { movedAway, threadIdNow, type OrgThread, type ThreadPatch } from './threads-model.js';
+import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { openNotWaiting } from './thread-view.js';
 import { tldrRefusal } from './thread-tldr-check.js';
-import { closedWhy, closesNow } from './reply-card-decision.js';
+import { closedWhy, closesNow, notOpenReason } from './reply-card-decision.js';
+import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { waitsElsewhereWords } from './thread-named-verdict.js';
 import { descriptionOf } from './thread-reply-view.js';
@@ -154,7 +155,14 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
  * carried in from this task's own Threads (threads-model.ts withHisWordsFrom), so a close the store
  * would refuse is held now, as the holder's own close is (applyCloseCard). Reads only.
  */
+/** The Stop check's holders: every id of the turn's lines this file does not hold, found in one pass (thread-elsewhere.ts holdersOf). */
+export async function holdersAtStop(taskId: string, file: ThreadsFile, cards: CardTag[]): Promise<Map<string, { node: string; thread: OrgThread } | null>> {
+  const foreign = [...new Set(cards.filter((c) => notOpenReason(file, c.thread) && !file.threads.some((t) => t.id === c.thread && !t.movedTo)).map((c) => c.thread))];
+  return foreign.length ? (await import('./thread-elsewhere.js')).holdersOf(taskId, foreign) : new Map();
+}
+
 export async function belowAtStop(taskId: string, there: { node: string; thread: OrgThread }, c: CardTag, nowMs: number): Promise<Exclude<BelowRefusal, { kind: 'quiet' }> | { kind: 'close' | 'merge'; why: string } | null> {
+  if (mergeLineRefused(c)) return { kind: 'merge', why: mergeLineRefusal(c.thread, c.merge!) };
   const no = belowRefusal(there.thread, c, there.node, nowMs);
   if (no?.kind === 'quiet') return null;
   if (no || (!closesNow(c) && !c.merge)) return no;
