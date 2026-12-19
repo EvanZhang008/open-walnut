@@ -532,3 +532,64 @@ test('custom tiers, live completion, completed batches and opening a task', asyn
     await expect(page.locator('.task-detail-modal')).toHaveCount(0);
   } finally { await request.delete(`/api/focus/tiers/${custom.id}`); }
 });
+
+// 2026-12-18: the board's Tab trap wraps only at its ends and read them off its list. With the
+// list's last stop hidden by `visibility` (it keeps its box, takes no focus), Tab from the stop
+// before it went to <body>; with the first hidden, Shift+Tab went to a key of the page under the board.
+test('Tab and Shift+Tab stay on the board when the stop at an end cannot take the focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page);
+  const board = page.getByTestId('home-board');
+  await expect(card(page, ids.leader)).toBeVisible();
+  /** The board's stops as its trap lists them, marked in order; how many. */
+  const markStops = () => board.evaluate((root) => {
+    const stops = [...root.querySelectorAll<HTMLElement>('button, input:not(.wn-seg-input), [role=radio][tabindex="0"]')].filter((el) => el.getClientRects().length && !el.hasAttribute('disabled'));
+    root.querySelectorAll('[data-tab-stop]').forEach((el) => el.removeAttribute('data-tab-stop'));
+    stops.forEach((el, i) => el.setAttribute('data-tab-stop', String(i)));
+    return stops.length;
+  });
+  const at = () => page.evaluate(() => {
+    const a = document.activeElement;
+    return a?.closest('[data-testid="home-board"]') ? a.getAttribute('data-tab-stop') ?? 'board' : 'outside';
+  });
+  const count = await markStops();
+  expect(count).toBeGreaterThan(5);
+  const stop = (i: number) => board.locator(`[data-tab-stop="${i}"]`);
+  // As built: the two ends wrap.
+  await stop(count - 1).focus();
+  await page.keyboard.press('Tab');
+  expect(await at()).toBe('0');
+  await page.keyboard.press('Shift+Tab');
+  expect(await at()).toBe(String(count - 1));
+  // The last stop hidden: the stop before it is the end.
+  await stop(count - 1).evaluate((el) => { (el as HTMLElement).style.visibility = 'hidden'; });
+  await stop(count - 2).focus();
+  await page.keyboard.press('Tab');
+  expect(await at(), 'Tab from the last stop that can take the focus comes round to the first').toBe('0');
+  await page.keyboard.press('Shift+Tab');
+  expect(await at(), 'Shift+Tab from the first passes over the hidden last stop').toBe(String(count - 2));
+  // The first stop hidden too: the second is the other end.
+  await stop(0).evaluate((el) => { (el as HTMLElement).style.visibility = 'hidden'; });
+  await stop(1).focus();
+  await page.keyboard.press('Shift+Tab');
+  expect(await at(), 'Shift+Tab from the first stop that can take the focus goes round to the last').toBe(String(count - 2));
+  await page.keyboard.press('Tab');
+  expect(await at(), 'Tab from there passes over the hidden first stop').toBe('1');
+  // A full round each way: the focus never leaves the board and never lands on a hidden end.
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await stop(1).focus();
+    const seen: string[] = [];
+    for (let i = 0; i < count + 2; i++) {
+      await page.keyboard.press(key);
+      seen.push(await at());
+      if (seen[seen.length - 1] === '1') break;
+    }
+    expect(seen, `${key}: never outside the board`).not.toContain('outside');
+    expect(seen.filter((s) => s === '0' || s === String(count - 1)), `${key}: never on a hidden end`).toEqual([]);
+    expect(seen[seen.length - 1], `${key}: a round comes back to where it began`).toBe('1');
+  }
+  expect(await board.evaluate((root) => ['0', String(root.querySelectorAll('[data-tab-stop]').length - 1)].every((i) => {
+    const el = root.querySelector<HTMLElement>(`[data-tab-stop="${i}"]`);
+    return !!el && el.isConnected && getComputedStyle(el).visibility === 'hidden';
+  })), 'the two hidden ends were still drawn, and hidden').toBe(true);
+});

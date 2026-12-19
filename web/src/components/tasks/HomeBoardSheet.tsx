@@ -26,7 +26,7 @@ import '@/styles/home-board.css';
 import { DisclosureButton, SegmentedControl, MenuCaret } from '@/components/controls';
 import { MicInput } from '@/components/common/BoxMic';
 import { useFocusView } from '@/focus-spaces/useFocusView';
-import { focusStopFrom } from '@/utils/focus-walk';
+import { atTrapEnd, focusStopFrom } from '@/utils/focus-walk';
 import '@/styles/header-fit.css';
 
 function BoardTask({ family, mode, onOpen, onMove, onSnooze, onDone, depth = 0, folded, onFold, tierLabel, moving, snoozed }: {
@@ -328,9 +328,9 @@ export function HomeBoardSheet() {
     if (e.key === 'Escape' && searching) { e.preventDefault(); e.stopPropagation(); setQuery(''); return; }
     if (e.key !== 'Tab' || picker.state || datePicker.state || snoozePicker.state) return;
     const items = [...(sheetRef.current?.querySelectorAll<HTMLElement>('button, input:not(.wn-seg-input), [role=radio][tabindex="0"]') ?? [])].filter(el => el.getClientRects().length && !el.hasAttribute('disabled'));
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    if (e.shiftKey && current <= 0) { e.preventDefault(); focusStopFrom(items, -1, true); }
-    else if (!e.shiftKey && current === items.length - 1) { e.preventDefault(); focusStopFrom(items, 0, false); }
+    const active = document.activeElement;
+    // At an end of the board (by the stops that can take the focus), or Shift+Tab from what is not one of its listed stops (the board itself, a text box on it): round to the other end.
+    if (atTrapEnd(items, active, e.shiftKey) || (e.shiftKey && !items.includes(active as HTMLElement))) { e.preventDefault(); focusStopFrom(items, e.shiftKey ? -1 : 0, e.shiftKey); }
   }} role="dialog" aria-modal="true" aria-label="Task board" data-testid="home-board" data-mode={mode}>
     <header className="home-board-head" data-fit-header=""><h1 className="pane-title" data-fit-title="">Board</h1><span className="home-board-count" data-fit-sub="">{total} open {total === 1 ? 'task' : 'tasks'}{mode === 'status' && ` · ${completed} completed`}</span>
       <div className="home-board-controls"><SegmentedControl className="home-board-mode" aria-label="Group board" value={mode} onChange={setMode} options={BOARD_MODES} />

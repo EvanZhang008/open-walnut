@@ -11,7 +11,7 @@ import { SegmentedControl, type SegmentedOption } from '@/components/controls';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import '@/styles/header-fit.css';
 import { frameLater } from '@/utils/frame-later';
-import { focusStopFrom } from '@/utils/focus-walk';
+import { atTrapEnd, focusStopFrom } from '@/utils/focus-walk';
 
 /** What a press asked of the open label, run once its dictated words are in. */
 type LabelAction = { kind: 'close' } | { kind: 'tool'; tool: DrawingTool } | { kind: 'undo' } | { kind: 'clear' } | { kind: 'canvas'; at: DrawingPoint };
@@ -244,10 +244,8 @@ function DrawingDialog({ items, onChange, onClose, onAttach, canAttach }: Dialog
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Tab') {
       const controls = [...dialog.current!.querySelectorAll<HTMLElement>('button:not(:disabled), textarea, [role="radio"][tabindex="0"]')];
-      const first = controls[0];
-      const last = controls.at(-1);
-      if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { e.preventDefault(); focusStopFrom(controls, -1, true); }
-      else if (!e.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { e.preventDefault(); focusStopFrom(controls, 0, false); }
+      const active = document.activeElement;
+      if (active === dialog.current || atTrapEnd(controls, active, e.shiftKey)) { e.preventDefault(); focusStopFrom(controls, e.shiftKey ? -1 : 0, e.shiftKey); }
       return;
     }
     if (e.key === 'Escape') {

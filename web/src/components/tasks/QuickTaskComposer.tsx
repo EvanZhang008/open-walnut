@@ -8,7 +8,7 @@ import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { useDraftClaim } from '@/hooks/useDraft';
 import { useOutsidePress } from '@/hooks/useOutsidePress';
 import { clearDraft, draftKey, readDraftJson, writeDraftJson } from '@/utils/drafts';
-import { focusStopFrom } from '@/utils/focus-walk';
+import { atTrapEnd, focusStopFrom } from '@/utils/focus-walk';
 import '@/styles/task-mic.css';
 
 /** Built-in tier name or a custom tier id (`ct_*`). */
@@ -292,14 +292,9 @@ export function QuickTaskComposer({ open, onClose, onCreate, projectOptions, ini
         'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
       ) ?? [])];
       if (!focusables.length) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (!event.shiftKey && document.activeElement === last) {
+      if (atTrapEnd(focusables, document.activeElement, event.shiftKey)) {
         event.preventDefault();
-        focusStopFrom(focusables, 0, false);
-      } else if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        focusStopFrom(focusables, -1, true);
+        focusStopFrom(focusables, event.shiftKey ? -1 : 0, event.shiftKey);
       }
       return;
     }

@@ -17,15 +17,18 @@
  * 2. A file that calls the walk focuses no stop it picked itself: no `list[i].focus(`,
  *    `list.at(-1)?.focus(`, `first.focus(`, `last.focus(`, `next.focus(`, `target.focus(`.
  *    A focus that is no Tab step and reads like one is on NOT_A_STEP, by `<file>: <call>`.
+ * 3. A file that starts the walk from an end of its list (`focusStopFrom(list, 0, …)`, `-1`,
+ *    `back ? -1 : 0`: a wrap) asks `atTrapEnd(stops, current, back)` for where its ends are, and
+ *    tests the focus against no `first` or `last` of a list. `atTrapEnd` reads the ends by the stops
+ *    that can take the focus: with a hidden stop last in the list, Tab from the stop before it left
+ *    the task board for <body> (measured, Chromium and WebKit). The board had read its end by index
+ *    (`at === list.length - 1`), so the rule keys on the wrap, not on how the end was written.
  * Both lists hold only what is still there.
  *
  * What it cannot see: a trap whose Tab test and focus() stand in two files; a stop held under
  * another name (`const b = list[i]; b.focus()`); a file on NOT_A_TRAP that later grows a trap (its
- * reason is read by a person); arrow keys that focus a picked menu item (not a Tab trap).
- * Left, and not this guard's: the five traps that only wrap at their ends (the engine settings
- * popover's root keys, HomeBoardSheet, MailUnsubscribePlanDialog, QuickTaskComposer,
- * ClassicDrawingPad) leave the middle to the browser, so Tab or Shift+Tab gets out of them when the
- * stop at that end cannot take the focus: they know their end by the list, not by the browser.
+ * reason is read by a person); arrow keys that focus a picked menu item (not a Tab trap); a file
+ * that asks `atTrapEnd` for one wrap and reads the end of another by index.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -36,6 +39,9 @@ import { stripComments } from './source-text-scan'
 const ROOT = join(__dirname, '..', '..')
 const TAB_KEY = /(?:===|!==)\s*['"]Tab['"]|\bcase\s+['"]Tab['"]/
 const WALK = /\b(?:focusStopFrom|moveOverlayFocus)\s*\(/
+const LIST_END = /\b(?:activeElement|active)\s*===\s*(?:first|last)\b/g
+const END_WRAP = /\bfocusStopFrom\(\s*[\w.]+\s*,\s*(?:0|-1|[\w.]+\s*\?\s*-1\s*:\s*0)\s*,/
+const ASKS_END = /\batTrapEnd\s*\(/
 const PICKED = /\][!?]?\)?\??\.focus\(|\.at\(-?\d+\)[!?]?\??\.focus\(|\b(?:first|last|next|target)[!?]?\??\.focus\(/g
 
 /** `<file>` that tests the Tab key, calls focus() and is no trap: what its Tab does. */
@@ -62,17 +68,19 @@ const NOT_A_STEP: Record<string, string> = {
   'web/src/apps/mail/MailUnsubscribePlanDialog.tsx: first?.focus(': 'the focus on open: the first row that can be ticked',
 }
 
-/** What a source does with Tab and the focus: `walks`, `picked` (stops it focuses itself), or null when it is not read. */
-export function readTabFocus(source: string): { walks: boolean; picked: string[] } | null {
+/** What a source does with Tab and the focus: `walks`, `picked` (stops it focuses itself), `listEnds` (ends it reads off its list), or null when it is not read. */
+export function readTabFocus(source: string): { walks: boolean; picked: string[]; listEnds: number } | null {
   const src = stripComments(source)
   if (!TAB_KEY.test(src) || !src.includes('.focus(')) return null
-  return { walks: WALK.test(src), picked: [...src.matchAll(PICKED)].map((m) => m[0]) }
+  // An end read off the list: a first or last compared with the focus, or a wrap with no atTrapEnd beside it.
+  const listEnds = [...src.matchAll(LIST_END)].length + (END_WRAP.test(src) && !ASKS_END.test(src) ? 1 : 0)
+  return { walks: WALK.test(src), picked: [...src.matchAll(PICKED)].map((m) => m[0]), listEnds }
 }
 
 describe('a Tab trap moves the focus through the one walk', () => {
   const read = keyFiles(['.ts', '.tsx'])
     .map((file) => ({ file: relative(ROOT, file), found: readTabFocus(readFileSync(file, 'utf8')) }))
-    .filter((r): r is { file: string; found: { walks: boolean; picked: string[] } } => r.found !== null)
+    .filter((r): r is { file: string; found: { walks: boolean; picked: string[]; listEnds: number } } => r.found !== null)
 
   it('reads the traps: the dialogs hook, the plugin dialog and the hand-written ones', () => {
     expect(read.filter((r) => r.found.walks).map((r) => r.file)).toEqual(expect.arrayContaining([
@@ -95,6 +103,11 @@ describe('a Tab trap moves the focus through the one walk', () => {
     expect(picked, `focus() on a stop picked from a list has no check that the focus moved; give the list and the place to focusStopFrom:\n${picked.join('\n')}`).toEqual([])
   })
 
+  it('a file that walks finds its ends by the stops that can take the focus, not by its list', () => {
+    const byList = read.filter((r) => r.found.walks && r.found.listEnds > 0).map((r) => r.file)
+    expect(byList, `A trap that wraps at its ends (a walk started from 0 or -1) asks atTrapEnd(stops, document.activeElement, back) (web/src/utils/focus-walk.ts), never "is it the first or last of my list", by name or by index: a stop that cannot take the focus may stand there:\n${byList.join('\n')}`).toEqual([])
+  })
+
   it('NOT_A_TRAP and NOT_A_STEP hold only what is still there', () => {
     const live = new Set(read.filter((r) => !r.found.walks).map((r) => r.file))
     expect(Object.keys(NOT_A_TRAP).filter((file) => !live.has(file)), 'It walks now, or handles Tab no more: take it off NOT_A_TRAP').toEqual([])
@@ -104,13 +117,20 @@ describe('a Tab trap moves the focus through the one walk', () => {
 
   it('finds a walk by index, a wrap at the ends and a picked target, and passes the shared walk and a file with no Tab', () => {
     const tab = "if (e.key !== 'Tab') return;\n"
-    expect(readTabFocus(`${tab}stops[next].focus({ preventScroll: true });`)).toEqual({ walks: false, picked: ['].focus('] })
-    expect(readTabFocus(`${tab}focusStopFrom(stops, 0, false); btns[next]!.focus();`)).toEqual({ walks: true, picked: [']!.focus('] })
+    expect(readTabFocus(`${tab}stops[next].focus({ preventScroll: true });`)).toEqual({ walks: false, picked: ['].focus('], listEnds: 0 })
+    expect(readTabFocus(`${tab}focusStopFrom(stops, at, false); btns[next]!.focus();`)).toEqual({ walks: true, picked: [']!.focus('], listEnds: 0 })
     expect(readTabFocus(`${tab}focusStopFrom(a, 0, false); (back ? stops[stops.length - 1] : stops[0]).focus();`)?.picked).toEqual(['])' + '.focus('])
     expect(readTabFocus(`${tab}focusStopFrom(a, 0, false); items.at(-1)?.focus(); last.focus(); first?.focus(); target.focus();`)?.picked).toEqual(['.at(-1)?.focus(', 'last.focus(', 'first?.focus(', 'target.focus('])
-    expect(readTabFocus(`switch (e.key) { case 'Tab': controls[i]?.focus(); }`)).toEqual({ walks: false, picked: [']?.focus('] })
-    expect(readTabFocus(`${tab}e.preventDefault(); focusStopFrom(stops, at + 1, e.shiftKey); inputRef.current?.focus();`)).toEqual({ walks: true, picked: [] })
-    expect(readTabFocus(`${tab}if (!moveOverlayFocus(root, e.shiftKey)) root.focus({ preventScroll: true });`)).toEqual({ walks: true, picked: [] })
+    expect(readTabFocus(`switch (e.key) { case 'Tab': controls[i]?.focus(); }`)).toEqual({ walks: false, picked: [']?.focus('], listEnds: 0 })
+    expect(readTabFocus(`${tab}e.preventDefault(); focusStopFrom(stops, at + 1, e.shiftKey); inputRef.current?.focus();`)).toEqual({ walks: true, picked: [], listEnds: 0 })
+    expect(readTabFocus(`${tab}if (!moveOverlayFocus(root, e.shiftKey)) root.focus({ preventScroll: true });`)).toEqual({ walks: true, picked: [], listEnds: 0 })
+    // An end read off the list: the wrap misses when the stop there cannot take the focus.
+    expect(readTabFocus(`${tab}if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); focusStopFrom(stops, 0, false); } else if (e.shiftKey && document.activeElement === first) focusStopFrom(stops, -1, true); root.focus();`)?.listEnds).toBe(3)
+    // The same end read by index, or under another name: the wrap from a literal end still tells.
+    expect(readTabFocus(`${tab}const current = items.indexOf(document.activeElement); if (e.shiftKey && current <= 0) focusStopFrom(items, -1, true); else if (current === items.length - 1) focusStopFrom(items, 0, false); root.focus();`)?.listEnds).toBe(1)
+    expect(readTabFocus(`${tab}const active = document.activeElement; if (active === last) focusStopFrom(stops, at, false); root.focus();`)?.listEnds).toBe(1)
+    expect(readTabFocus(`${tab}if (edge) focusStopFrom(stops, e.shiftKey ? -1 : 0, e.shiftKey); root.focus();`)?.listEnds).toBe(1)
+    expect(readTabFocus(`${tab}if (atTrapEnd(stops, document.activeElement, e.shiftKey)) { e.preventDefault(); focusStopFrom(stops, e.shiftKey ? -1 : 0, e.shiftKey); } root.focus();`)).toEqual({ walks: true, picked: [], listEnds: 0 })
     // A comment that names the key or a focus call is not read; nor is a file with only one of the two.
     expect(readTabFocus(`// if (e.key === 'Tab') stops[0].focus()\nconst x = 1;`)).toBeNull()
     expect(readTabFocus(`if (e.key === 'Enter') input.focus();`)).toBeNull()
