@@ -9,6 +9,7 @@
  */
 import { CARD_ROWS } from './leave-motion-names';
 import { viewOf, type Box } from '@/utils/clip-ancestors';
+import { clearOfFields, extentOf } from './stay-label-clear';
 
 /** His last press on a card: its row's top (spotOf) and its key's left, from the card's top left, the key, the card then, the box it was in (its `data-entry`) and the section. */
 export interface PressPlace { dy: number; dx: number; key: HTMLElement; card: HTMLElement; entry?: string; list?: ParentNode }
@@ -75,18 +76,6 @@ export function stayPresses(): StayPresses {
   };
 }
 
-/** What of the label must be seen: its own box with every key in it (a key's margin may reach past the box). */
-function extentOf(slot: HTMLElement): Box {
-  const s = slot.getBoundingClientRect();
-  const e = { top: s.top, bottom: s.bottom, left: s.left, right: s.right };
-  for (const k of Array.from(slot.children)) {
-    const r = k.getBoundingClientRect();
-    if (!r.width && !r.height) continue;
-    e.top = Math.min(e.top, r.top); e.bottom = Math.max(e.bottom, r.bottom); e.left = Math.min(e.left, r.left); e.right = Math.max(e.right, r.right);
-  }
-  return e;
-}
-
 /** Kept this far inside his view's edge once moved, so a layout's snap to a device pixel never cuts it. */
 const EDGE = 2;
 
@@ -121,8 +110,10 @@ export function placeAtPress(slot: HTMLElement, host: HTMLElement, press: PressP
     const left = Math.max(Math.min(c.left + press.dx, hi.right - (e.right - e.left)), lo.left);
     const dy = top - e.top;
     const dx = left - e.left;
-    if (Math.abs(dy) < 0.01 && Math.abs(dx) < 0.01) return;
+    if (Math.abs(dy) < 0.01 && Math.abs(dx) < 0.01) break;
     slot.style.top = `${(parseFloat(slot.style.top) || 0) + dy}px`;
     slot.style.left = `${(parseFloat(slot.style.left) || 0) + dx}px`;
   }
+  // Never over the reply field the card keeps usable in its stay (his press was often its Send): beside it.
+  clearOfFields(slot, host, false);
 }

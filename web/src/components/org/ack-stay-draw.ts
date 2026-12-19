@@ -348,10 +348,10 @@ export const placedIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) 
  * (letPlacesGo; 2026-12-12, the lead: news never moves a card he pressed, and only his own input lets
  * it go, as a card past its turn: turn-groups.ts). Pure.
  */
-export function releaseAtTimer(m: AckStays, keep: (s: Stay) => boolean = placeOnly): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
-  const placed = [...m.stays].filter(([, s]) => keep(s));
+export function releaseAtTimer(m: AckStays, keep: (s: Stay, id: string) => boolean = placeOnly): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
+  const placed = [...m.stays].filter(([id, s]) => keep(s, id));
   if (!placed.length) return releaseAll(m);
-  const rest: AckStays = { ...m, stays: new Map([...m.stays].filter(([, s]) => !keep(s))) };
+  const rest: AckStays = { ...m, stays: new Map([...m.stays].filter(([id, s]) => !keep(s, id))) };
   return { ids: releaseIds(rest), boxes: releaseBoxes(rest), next: { stays: new Map(placed), deadline: null, presses: new Map() } };
 }
 

@@ -11,6 +11,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { boxDraftKey, cardDraftKey, carryCardDraftToDecision, decisionDraftKey } from './thread-box-draft';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
+import { useExperimental } from '@/hooks/useExperimental';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import type { OrgThread } from '@/api/org-threads';
 import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
@@ -96,9 +97,13 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
  * task below's card, a node's rail): why, and the task to open, where his first message starts one
  * (the words a task's own answer row says: OrgInlineAnswer.tsx). Never a card with no place at all
  * (2026-12-18 review, finding 2). Its key only goes somewhere, so it stays live on a greyed card.
+ * Drawn under threads_ack_stays, the switch that keeps a greyed card's reply place usable: with it off
+ * the card is drawn as before, with no such line (2026-12-18 review r2, finding 3: the old view unchanged).
  */
 export function NoSessionReply({ owner }: { owner: Task | undefined }) {
   const openTask = useOpenTask();
+  const on = useExperimental('threads_ack_stays');
+  if (!on) return null;
   return (
     <p className="org-answer-note org-thread-no-session" data-testid="org-thread-no-session" {...STAY_LIVE}>
       {owner ? (<>

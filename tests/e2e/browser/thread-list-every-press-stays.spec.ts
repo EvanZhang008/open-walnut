@@ -29,15 +29,15 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const STILLS = process.env.OLDLIST_STILLS ?? 'test-results/thread-list-every-press'
 const made: string[] = []
-type How = 'follow-up' | 'snooze' | 'snooze-undo' | 'resnooze' | 'approval' | 'follow-fail' | 'news' | 'box-follow' | 'box-follow-long' | 'box-follow-join' | 'his-message' | 'resort' | 'rename'
+type How = 'follow-up' | 'ack' | 'snooze' | 'snooze-undo' | 'resnooze' | 'approval' | 'follow-fail' | 'news' | 'box-follow' | 'box-follow-long' | 'box-follow-join' | 'his-message' | 'resort' | 'rename'
 const WIDTHS = [1440, 800, 390] as const
-const HOWS: readonly How[] = ['follow-up', 'snooze', 'snooze-undo', 'resnooze', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-join', 'his-message', 'resort', 'rename']
+const HOWS: readonly How[] = ['follow-up', 'ack', 'snooze', 'snooze-undo', 'resnooze', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-join', 'his-message', 'resort', 'rename']
 /** The stay's two rules for news (the lead, 2026-12-10), walked at 800 px only. */
 const AT_800: ReadonlySet<How> = new Set(['his-message', 'resort', 'rename'])
 /** Threads he acknowledged, their answers read: the card's own Follow up field, no box of its own. */
-const FOLLOWS: ReadonlySet<How> = new Set(['follow-up', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-join', 'resort', 'his-message', 'rename'])
+const FOLLOWS: ReadonlySet<How> = new Set(['follow-up', 'ack', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-join', 'resort', 'his-message', 'rename'])
 /** Leads whose session his words go to (a Follow up, a choice). */
-const SESSIONS: ReadonlySet<How> = new Set(['follow-up', 'snooze-undo', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-join', 'his-message', 'resort', 'rename'])
+const SESSIONS: ReadonlySet<How> = new Set(['follow-up', 'ack', 'snooze-undo', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-join', 'his-message', 'resort', 'rename'])
 const leads = new Map<string, { project: string; lead: string; below: string; ids: [string, string, string]; until?: string }>()
 const keyOf = (width: number, how: How) => `${width}-${how}`
 /**
@@ -217,6 +217,31 @@ async function watchPlace(page: Page, card: string, next: string, ms: number, ke
     requestAnimationFrame(tick)
   }, [card, next, ms, cardSel('ID')] as const)
 }
+/**
+ * During the stay the greyed card's reply field is his to use and its label stands clear of it (2026-12-18
+ * review r2, finding 1: at 390 px "Followed up" with Clear all lay on the field's mic and Send): the field's
+ * Send, and each key of the label (Undo, Clear all), is what a press at its centre reaches. Read where it
+ * stands, nothing scrolled (the key he pressed is in his view).
+ */
+async function expectFieldReached(page: Page, id: string): Promise<void> {
+  const card = page.locator(cardSel(id))
+  await expect(card.getByTestId('org-thread-follow-send')).toBeVisible()
+  await expect(card.getByTestId('thread-ack-stay-slot').first()).toBeVisible()
+  const hits = await card.evaluate((c) => {
+    const reach = (el: Element) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (at === el || el.contains(at)) }
+    const keys = [...c.querySelectorAll('[data-testid="org-thread-follow-send"], [data-testid="thread-ack-stay-clear"], [data-testid="thread-ack-stay-undo"]')].map((k) => [k.getAttribute('data-testid'), reach(k)] as const)
+    // Nothing of the label on the field's keys (its words pill takes no pointer, so the centre alone would not say).
+    const box = (el: Element) => el.getBoundingClientRect()
+    const over = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+    const field = [...c.querySelectorAll('[data-stay-live] .chat-input-container :is(button, textarea)')].map(box).filter((r) => r.width && r.height)
+    const label = [...c.querySelectorAll('[data-testid="thread-ack-stay-slot"] > *, [data-testid="thread-ack-stay-label"]')].map(box).filter((r) => r.width && r.height)
+    return { keys, covered: label.some((l) => field.some((f) => over(l, f))) }
+  })
+  expect(hits.keys.some(([k]) => k === 'org-thread-follow-send'), 'the field\'s Send is drawn').toBe(true)
+  for (const [k, ok] of hits.keys) expect(ok, `a press at the centre of ${k} reaches it`).toBe(true)
+  expect(hits.covered, 'no part of the label lies on a key of the field').toBe(false)
+}
+
 const driftOf = (page: Page) => page.evaluate(() => (window as unknown as { __drift: Record<string, number> }).__drift)
 
 /**
@@ -331,6 +356,8 @@ for (const width of WIDTHS) {
       }
       await expect(inFrom, 'greyed in place, in its group').toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
       await still(page, `${width}-${how}-2-pressed`)
+      // The card's reply field stays his in the stay, never under its label (review r2, finding 1).
+      if (how === 'follow-up') await expectFieldReached(page, pressed)
       // The server filed it: every frame, the card holds its place and height, and the card below it stays.
       await page.waitForTimeout(4_200)
       expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
@@ -360,6 +387,17 @@ for (const width of WIDTHS) {
       await still(page, `${width}-${how}-4-after`)
     })
   }
+
+  test(`${width} px: his Acknowledge greys the card in place; its Follow up field stays his, its Send never under the label (review r2, finding 1)`, async ({ page }) => {
+    const { ids: [, pressed] } = await open(page, width, 'ack')
+    const card = await openCard(page, pressed)
+    await toListEnd(card)
+    await card.getByTestId('org-thread-ack').click()
+    await expect(page.locator(`${cardSel(pressed)}[data-ack-stay]`), 'greyed in place').toHaveCount(1, { timeout: 5_000 })
+    await expect(card.getByTestId('thread-ack-stay-label').first()).toContainText('Acknowledged')
+    await expectFieldReached(page, pressed)
+    await still(page, `${width}-ack-stay-field`)
+  })
 
   test(`${width} px: his Undo of a Snooze brings the card back live in its place`, async ({ page, request }) => {
     const { ids: [, pressed], lead } = await open(page, width, 'snooze-undo')

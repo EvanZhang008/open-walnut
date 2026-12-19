@@ -25,7 +25,8 @@
  * all counted, inert and hidden ones too): not inert or hidden, not taken out of the keyboard's way, and on
  * a greyed card marked live, by the class rules the stay's sheets use (stayHides, read from the sheets).
  * After his Acknowledge he can still reply (the task owner, 2026-12-18): a card greyed in its stay keeps
- * its place. A card of a task with no session says why and opens it (`bare`). A card waiting on his
+ * its place. A card of a task with no session says why and opens it (`bare`), with threads_ack_stays on; off, it
+ * is drawn as before, with no such line (review r2, finding 3). A card waiting on his
  * decision held by his own answer to it shows that answer where its place was, for the stay (wrongOf).
  *
  * The shapes and the place reader are shared (helpers/reply-place-walk.ts) with the walk of the chat card
@@ -220,6 +221,13 @@ describe('every thread card has one place to reply', () => {
         if (!p) { wrong.push(`${shape} / ${way}: not one card drawn`); continue }
         for (const k of p.kinds) seen.kinds.add(k)
         for (const k of p.drew) seen.drew.add(k)
+        // With threads_ack_stays off a card of a task with no session is drawn as before: no line saying why
+        // (2026-12-18 review r2, finding 3: the old view unchanged); its reply place is that switch's.
+        if (BARE_WAYS.has(way) && !combo.threads_ack_stays) {
+          if (host.querySelector('[data-testid="org-thread-no-session"]')) wrong.push(`${shape} / ${way}: the no-session line drawn with threads_ack_stays off`)
+          await act(async () => { root!.render(null) })
+          continue
+        }
         const w = wrongOf(p, needsHim && way === 'heldAbove')
         if (w) wrong.push(`${shape} / ${way}: ${w} (${JSON.stringify(p)})`)
         await act(async () => { root!.render(null) })
@@ -267,6 +275,44 @@ describe('every thread card has one place to reply', () => {
     await act(async () => { await Promise.resolve() })
     expect(readDraft(boxDraftKey(ID, key!))).toBe('Mulch the hedge too?')
     expect(readDraft(cardDraftKey(ID))).toBe('')
+  })
+
+  it('his words in a box\'s field stay in that box when the card draws its field anew, the card staying (review r2, finding 4)', async () => {
+    Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_one_card: true, ask_threads: true, threads_choice_reads_box: true, threads_compact: true }, Object.fromEntries(SWITCHES.map((k) => [k, true])))
+    const fieldOf = (key: string) => host.querySelector(`[data-entry="${key}"] .org-thread-box-field`)
+    // Two replies he has not read, each its own field; then a stored compact combines them: the newest box is
+    // drawn by the compact row, its field drawn anew there, in the same card.
+    await draw('twoAnswers', 'list')
+    const newest = 'tm-0c1d2e3f4a09'
+    const card = host.querySelector('[data-testid="org-thread"]')
+    const field = fieldOf(newest)
+    expect(field, 'the newest box draws its own field').toBeTruthy()
+    writeDraft(boxDraftKey(ID, newest), 'Pine bark or cedar chips?')
+    await draw('twoAnswers', 'compactRecord')
+    await act(async () => { await Promise.resolve() })
+    expect(host.querySelector('[data-testid="org-thread"]'), 'the same card').toBe(card)
+    expect(fieldOf(newest), 'its field drawn anew').toBeTruthy()
+    expect(fieldOf(newest), 'its field drawn anew').not.toBe(field)
+    // Its words stay in its own key, read by its field there: never handed to the card's key on the way.
+    expect(readDraft(boxDraftKey(ID, newest))).toBe('Pine bark or cedar chips?')
+    expect(readDraft(cardDraftKey(ID))).toBe('')
+    for (const k of [cardDraftKey(ID), boxDraftKey(ID, newest)]) writeDraft(k, '')
+  })
+
+  it('a box\'s words move to the card\'s key only once no field of that box is drawn (boxFieldDrawn, review r2 finding 4)', async () => {
+    const { boxFieldDrawn, moveBoxDraftToCard } = await import('../../web/src/components/org/thread-box-draft')
+    const box = (SHAPES.answer!.thread.messages as Array<{ id: string }>)[0]!.id
+    writeDraft(cardDraftKey(ID), '')
+    writeDraft(boxDraftKey(ID, box), 'Three centimetres?')
+    const first = boxFieldDrawn(ID, box)
+    const again = boxFieldDrawn(ID, box)
+    first()
+    moveBoxDraftToCard(ID, box)
+    expect(readDraft(boxDraftKey(ID, box)), 'a field of it still drawn').toBe('Three centimetres?')
+    again()
+    moveBoxDraftToCard(ID, box)
+    expect(readDraft(cardDraftKey(ID)), 'none drawn: on to the card').toBe('Three centimetres?')
+    for (const k of [cardDraftKey(ID), boxDraftKey(ID, box)]) writeDraft(k, '')
   })
 
   it('the stay\'s sheets still hide and bring back what the walk reads as hidden and shown (stayHides)', async () => {

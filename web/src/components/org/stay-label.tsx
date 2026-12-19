@@ -16,6 +16,7 @@ import { nodeCloseWords } from './node-close-stay';
 import type { Writers } from './closed-reason';
 import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
 import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
+import { LIVE_FIELD, clearOfFields } from './stay-label-clear';
 import { focusLabel, ownLabelIn } from './ack-stay-focus';
 
 /**
@@ -243,6 +244,22 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reop
     if (host) sized?.observe(host);
     return () => { watch?.disconnect(); sized?.disconnect(); if (frame) cancelAnimationFrame(frame); };
   }, [atPress, moved, at, presses, root, keyed]);
+  // In its row's place, never over the reply field the card keeps usable in its stay: beside it, after each
+  // draw and each change of size (stay-label-clear.ts; at his press placeAtPress does the same).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const host = on && !moved ? el?.closest<HTMLElement>(scope) : null;
+    if (!el || !host) return;
+    let frame = 0;
+    const clear = () => { frame = 0; clearOfFields(el, host, true); };
+    clear();
+    const fields = host.querySelectorAll(LIVE_FIELD);
+    if (!fields.length || typeof ResizeObserver === 'undefined') return;
+    const sized = new ResizeObserver(() => { if (!frame) frame = requestAnimationFrame(clear); });
+    sized.observe(host);
+    for (const f of Array.from(fields)) sized.observe(f);
+    return () => { sized.disconnect(); if (frame) cancelAnimationFrame(frame); };
+  });
   const note = noted ? <span className="thread-ack-stay-final" data-testid="thread-ack-stay-final">{NO_UNDO_WORDS}</span> : null;
   const rootless = on && !!presses && !slot;
   const draw = (r: Ref<HTMLSpanElement>, held: boolean): ReactNode => {

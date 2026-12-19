@@ -40,6 +40,9 @@ export function carryCardDraft(threadId: string, key: string): void {
  */
 export function moveBoxDraftToCard(threadId: string, key: string): void {
   const from = boxDraftKey(threadId, key);
+  // Drawn again (a remount: the card turned compact, the box drawn by another row): its words stay in it,
+  // never handed to the newest box (2026-12-18 review r2, finding 4: words typed in an older box jumped).
+  if ((drawnFields.get(from) ?? 0) > 0) return;
   const words = shownDraft(from);
   if (!words) return;
   const into = cardDraftKey(threadId);
@@ -47,6 +50,23 @@ export function moveBoxDraftToCard(threadId: string, key: string): void {
   if (readDraft(into)) return;
   writeDraft(into, words);
   clearDraft(from);
+}
+
+/** How many fields of each box are drawn now, by the box's draft key (boxFieldDrawn). */
+const drawnFields = new Map<string, number>();
+
+/**
+ * A field of box `key` is drawn (thread-card-boxes.tsx BoxField, from its layout effect, so a field
+ * drawn again in the same commit counts before the one it replaces hands its words on); the returned
+ * undo is its going. moveBoxDraftToCard moves a box's words only once no field of it is drawn.
+ */
+export function boxFieldDrawn(threadId: string, key: string): () => void {
+  const at = boxDraftKey(threadId, key);
+  drawnFields.set(at, (drawnFields.get(at) ?? 0) + 1);
+  return () => {
+    const n = (drawnFields.get(at) ?? 1) - 1;
+    if (n > 0) drawnFields.set(at, n); else drawnFields.delete(at);
+  };
 }
 
 /** The decision's own field on a card waiting on his decision (thread-card-answer.tsx DecisionChoices). */

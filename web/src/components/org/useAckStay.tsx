@@ -25,10 +25,11 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 export { pressRecordOf };
 import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
+import { cardsWriting, useWritingHold } from './stay-writing';
 import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
 import { sentAccepted, withSent } from './stay-sent';
@@ -158,11 +159,18 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // while no press restarted it). Told first, so the close motion plays their leaving as one
   // (ack-stay-release.ts); seen late, they are simply gone, never a motion half run. A card holding only
   // its place keeps it till his next input elsewhere in a Threads list (below).
+  // A greyed card he is writing in (its field has the focus or his words) stays past it too, till he leaves
+  // the field empty or his next input elsewhere (stay-writing.ts; 2026-12-18 review r2, finding 2).
+  const holdWriting = useWritingHold(m.deadline, latest, (f) => setHeld((h) => ({ key: h.key, m: f(h.m) })));
   const letGo = useLeanCallback((deadline: number, late: boolean): void => {
     // A card whose Undo is still out stays past it, till the server answers (undoAnswered lets it go then).
-    const all = tillInput ? releaseAtTimer(latest.current) : releaseAtTimer(latest.current, undoStillOut);
+    // Only a card greyed whole moves at the timer; greyed boxes go behind Earlier in the card that stays.
+    const writing = cardsWriting([...latest.current.stays].filter(([, s]) => s.whole).map(([id]) => id));
+    const kept = tillInput ? placeOnly : undoStillOut;
+    const all = releaseAtTimer(latest.current, (s, id) => kept(s) || writing.has(id));
     if (!late) noteReleased(all.ids, all.boxes);
     setHeld((h) => (h.m.deadline === deadline ? { key: h.key, m: all.next } : h));
+    holdWriting([...writing].filter((id) => all.next.stays.has(id) && !kept(all.next.stays.get(id)!)));
   }, [tillInput]);
   // News ended a card's grey and it holds only its place: his next input in a Threads list outside it
   // lets it go where its state puts it, the frame after his press ends (let-go-input.ts, letPlacesGo).

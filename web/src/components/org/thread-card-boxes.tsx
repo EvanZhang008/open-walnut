@@ -80,7 +80,7 @@ import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { boxFootOf, drawsBoxField, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
-import { cardDraftKey, carryCardDraft, moveBoxDraftToCard } from './thread-box-draft';
+import { boxFieldDrawn, cardDraftKey, carryCardDraft, moveBoxDraftToCard } from './thread-box-draft';
 import { subscribeDraft } from '@/utils/drafts';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { CardWriteFailure } from './thread-write-failure';
@@ -156,6 +156,8 @@ function BoxField({ b, t, leave, follow, greyed }: { b: Box; t: OrgThread; leave
   // Gone while its card stays (the report flipped under his typing): its words go on to the field that remains.
   // After the commit, so its composer's own last save (ChatInput's unmount flush) is in; a card that went takes nothing.
   const root = useRef<HTMLDivElement>(null);
+  // Counted while drawn: a field of this box drawn again (a remount) keeps its words (moveBoxDraftToCard).
+  useLayoutEffect(() => boxFieldDrawn(t.id, b.key), [t.id, b.key]);
   useEffect(() => {
     const card = root.current?.closest('[data-testid="org-thread"]');
     return () => { queueMicrotask(() => { if (card?.isConnected) moveBoxDraftToCard(t.id, b.key); }); };
