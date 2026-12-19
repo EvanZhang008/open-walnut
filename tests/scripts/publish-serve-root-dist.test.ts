@@ -111,6 +111,23 @@ describe('publishDist', () => {
     expect(read(path.join(to, 'cli-fast.js'))).toBe(NEW_FAST)
   })
 
+  it('a bundle built without a map takes the old map beside it along; one built with a map keeps the new one', () => {
+    const { from, to } = fixture()
+    write(path.join(from, 'web', 'server.js'), 'new server, no map\n')
+    write(path.join(from, 'cli-fast.js.map'), 'new fast map')
+    write(path.join(to, 'cli.js.map'), 'map of the old cli')
+    write(path.join(to, 'web', 'server.js.map'), 'map of the old server')
+    write(path.join(to, 'cli-fast.js.map'), 'old fast map')
+    write(path.join(to, 'tools-V7WAW7MY.js.map'), 'map of a file the build does not write')
+    const { pruned } = publishDist(from, to, NO_PROBE)
+    expect(fs.existsSync(path.join(to, 'cli.js.map'))).toBe(false)
+    expect(fs.existsSync(path.join(to, 'web', 'server.js.map'))).toBe(false)
+    expect(pruned).toEqual(expect.arrayContaining(['cli.js.map', 'web/server.js.map']))
+    expect(read(path.join(to, 'cli-fast.js.map'))).toBe('new fast map')
+    // a file the build did not write is left with its map, as everything else it lacks
+    expect(read(path.join(to, 'tools-V7WAW7MY.js.map'))).toBe('map of a file the build does not write')
+  })
+
   it('mirrors web/static and data exactly, as a build empties both first', () => {
     const { from, to } = fixture()
     publishDist(from, to, NO_PROBE)

@@ -789,7 +789,11 @@ fi
 # WALNUT_WEB_PREBUILT=1: its vite step takes a build another machine made of this exact tree
 # with the same bun, when there is one (scripts/lib/web-prebuilt.sh: the build costs this
 # machine 5.4 to 5.7 GB and minutes of CPU); WALNUT_DEVPROD_WEB_PREBUILT=0 always builds here.
-(cd "$REPO_ROOT" && WALNUT_WEB_PREBUILT="${WALNUT_DEVPROD_WEB_PREBUILT:-1}" PATH="$(dirname "$BUN_BIN"):$PATH" "${BUILD_LOW[@]}" "$BUN_BIN" --bun run web:build)
+# WALNUT_TSUP_SOURCEMAP=0: the dist's bundles carry no source map (tsup.config.ts: they cost
+# the build about 1.7 GB at its peak). The server this deploy runs is the compiled file, which
+# has none either, and bun never reads a linked map for a stack, so the Mac app's own
+# `bun dist/cli.js web` reads the same stacks as before; WALNUT_DEVPROD_TSUP_SOURCEMAP=1 keeps them.
+(cd "$REPO_ROOT" && WALNUT_WEB_PREBUILT="${WALNUT_DEVPROD_WEB_PREBUILT:-1}" WALNUT_TSUP_SOURCEMAP="${WALNUT_DEVPROD_TSUP_SOURCEMAP:-0}" PATH="$(dirname "$BUN_BIN"):$PATH" "${BUILD_LOW[@]}" "$BUN_BIN" --bun run web:build)
 
 # Then the compiled files from that dist's web assets
 # (--reuse-web: the file and the dist name the same hashed bundles, so the

@@ -137,6 +137,14 @@ export function publishDist(from, to, { tmpTag = `publish-${process.pid}.tmp`, p
       pruned.push(it.rel)
     }
   }
+  // A bundle the build wrote without a map (tsup.config.ts, WALNUT_TSUP_SOURCEMAP=0) takes the
+  // map an older build left beside it along: that map describes other source.
+  for (const it of leaves.filter((i) => i.kind === 'file' && i.rel.endsWith('.js') && !keep.has(`${i.rel}.map`))) {
+    const stale = `${it.rel}.map`
+    if (!lstatOrNull(path.join(dst, stale))?.isFile()) continue
+    fs.rmSync(path.join(dst, stale), { force: true })
+    pruned.push(stale)
+  }
   return { order, pruned, probeRetried }
 }
 

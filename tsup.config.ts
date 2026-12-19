@@ -1,4 +1,4 @@
-import { defineConfig } from 'tsup';
+import { defineConfig, type Options } from 'tsup';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,29 @@ import { BUNDLE_EXTERNAL, WS_ON_BUN } from './scripts/build-cli-fast.mjs';
 const pkgVersion = (JSON.parse(fs.readFileSync('package.json', 'utf-8')) as { version: string }).version;
 
 const outDir = 'dist';
+
+// Source maps (cli.js.map and web/server.js.map are about 78 MB each) cost this build about
+// 1.7 GB more memory at its peak and about twice the time: measured 2026-12-18 on bun 1.4.4,
+// the whole build peaked at 4.0 to 4.1 GB with them and 2.35 GB without (esbuild alone 2.8
+// against 1.9 GB). WALNUT_TSUP_SOURCEMAP=0 turns them off; the production deploy does
+// (scripts/dev-prod.sh), as the server it runs is the compiled file, built without a map.
+export const sourcemap = process.env.WALNUT_TSUP_SOURCEMAP !== '0';
+
+/** This config's entries (read at build time, after the config below is made). */
+function buildEntries(): string[] {
+  return (config as Options).entry as string[];
+}
+
+/** The map tsup writes beside an entry's bundle: src/web/server.ts -> dist/web/server.js.map
+ * (esbuild's outbase is the entries' common folder, src/, as src/cli.ts sits right in it). */
+export function entryMapPath(entry: string, dir = outDir): string {
+  return path.join(dir, entry.replace(/^src\//, '').replace(/\.ts$/, '.js.map'));
+}
+
+/** Removes the map of each entry from `dir`: a build without maps leaves none of an older one. */
+export function removeStaleEntryMaps(entries: string[], dir = outDir): void {
+  for (const e of entries) fs.rmSync(path.resolve(entryMapPath(e, dir)), { force: true });
+}
 
 // dist/build-info.json: which commit this dist was built from (src/lib/build-info.ts
 // reads it). Stamped from onSuccess, never at config load: a FAILED build must leave
@@ -43,6 +66,9 @@ function buildCliFast(): void {
 async function afterBuild(): Promise<void> {
   // An older build (clean: false) left these; the package must not ship them.
   removeStalePluginBundles();
+  // A build without maps leaves no map of an older build beside its bundles (`clean: false`):
+  // a map of other source misleads whoever reads it, and the two big ones are about 156 MB.
+  if (!sourcemap) removeStaleEntryMaps(buildEntries());
   try {
     buildCliFast();
   } catch (err) {
@@ -71,7 +97,7 @@ function removeStalePluginBundles(): void {
 // (src/actions/builtin-modules.ts), so they share its module instances. As their
 // own entries each was a full copy of core, imported at every boot.
 
-export default defineConfig({
+const config = defineConfig({
   entry: [
     'src/cli.ts',
     // src/cli-fast.ts is not here: afterBuild() builds it with bun.
@@ -99,7 +125,7 @@ export default defineConfig({
   // (0.62s → 1.3s, ESM loader overhead dominates). The CLI fast path is the
   // dedicated cli-fast.ts entry instead (built by bun, see afterBuild).
   splitting: false,
-  sourcemap: true,
+  sourcemap,
   dts: false,
   // `#ws` (package.json "imports"): the npm `ws` package, never bun's own
   // WebSocket, which bun hands out for a bare `ws` import (src/lib/ws-npm.ts says
@@ -117,3 +143,5 @@ export default defineConfig({
   // Shared with dist/cli-fast.js's build (scripts/build-cli-fast.mjs says why each is external).
   external: BUNDLE_EXTERNAL,
 });
+
+export default config;
