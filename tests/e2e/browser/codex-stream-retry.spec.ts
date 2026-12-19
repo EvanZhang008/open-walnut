@@ -136,6 +136,41 @@ async function expectFinalOnce(page: Page) {
   await expect(failedAnswer(page)).toHaveCount(0);
 }
 
+/** The session's record and the routes beside its history, for a session idle once `finished()`. */
+async function routeSession(page: Page, finished: () => boolean) {
+  const record = () => ({
+    claudeSessionId: SID, taskId: '', project: 'Demo', title: TITLE,
+    engine: 'codex', provider: 'acp', acpModel: 'neutral-balanced', acpModelName: 'Neutral Balanced',
+    process_status: finished() ? 'idle' : 'running', mode: 'bypass', output_mode: 'markdown',
+    startedAt: BASE[0].timestamp, lastActiveAt: new Date().toISOString(), messageCount: finished() ? 3 : 1,
+  });
+  await page.route('**/api/sessions', (route) => route.fulfill({ json: { sessions: [record()] } }));
+  await page.route('**/api/sessions/recent**', (route) => route.fulfill({ json: { sessions: [record()] } }));
+  await page.route(`**/api/sessions/${SID}`, (route) => route.fulfill({ json: { session: record(), pendingPermissions: [], cron: null } }));
+  await page.route(`**/api/sessions/${SID}/controls`, (route) => route.fulfill({ json: { controls: [], source: 'acp' } }));
+  await page.route(`**/api/sessions/${SID}/model-catalog`, (route) => route.fulfill({ json: {
+    models: [{ modelId: 'neutral-balanced', name: 'Neutral Balanced' }], currentModelId: 'neutral-balanced', source: 'acp',
+  } }));
+  await page.route(`**/api/sessions/${SID}/plan`, (route) => route.fulfill({ json: { content: null } }));
+  await page.route(`**/api/sessions/${SID}/workflow`, (route) => route.fulfill({ json: null }));
+}
+
+/**
+ * Wait until the open's first load is over: until then the history takes a turn's end as its first
+ * load again and reads everything (no `since=`), so a retry notice in that time gets the rewritten
+ * row from a full read and never names the unsettled one (`revise=`). Its sign is the page's own:
+ * a turn end read as a delta. Each turn end waits for the read it caused to be answered.
+ */
+async function untilFirstLoadOver(page: Page, reads: { answered: number; lastDelta: boolean }) {
+  for (let k = 0; k < 6; k++) {
+    const before = reads.answered;
+    await inject(page, 'session:batch-completed', { sessionId: SID, count: 1 });
+    await expect.poll(() => reads.answered, { message: 'a turn end reads the history' }).toBeGreaterThan(before);
+    if (reads.lastDelta) return;
+  }
+  throw new Error('the open never finished its first load: every turn end read the whole history');
+}
+
 async function screenshot(page: Page, info: TestInfo, name: string) {
   await fs.mkdir(SHOTS, { recursive: true });
   await panel(page).screenshot({ path: `${SHOTS}/${info.project.name}-${name}.png` });
@@ -156,21 +191,8 @@ for (const scenario of ['live', 'persisted-prefix', 'offscreen'] as const) {
     let revisedRequests = 0;
     let retryRevisionRequests = 0;
     let finishedReads = 0;
-    const record = () => ({
-      claudeSessionId: SID, taskId: '', project: 'Demo', title: TITLE,
-      engine: 'codex', provider: 'acp', acpModel: 'neutral-balanced', acpModelName: 'Neutral Balanced',
-      process_status: phase === 'finished' ? 'idle' : 'running', mode: 'bypass', output_mode: 'markdown',
-      startedAt: BASE[0].timestamp, lastActiveAt: new Date().toISOString(), messageCount: phase === 'finished' ? 3 : 1,
-    });
-    await page.route('**/api/sessions', (route) => route.fulfill({ json: { sessions: [record()] } }));
-    await page.route('**/api/sessions/recent**', (route) => route.fulfill({ json: { sessions: [record()] } }));
-    await page.route(`**/api/sessions/${SID}`, (route) => route.fulfill({ json: { session: record(), pendingPermissions: [], cron: null } }));
-    await page.route(`**/api/sessions/${SID}/controls`, (route) => route.fulfill({ json: { controls: [], source: 'acp' } }));
-    await page.route(`**/api/sessions/${SID}/model-catalog`, (route) => route.fulfill({ json: {
-      models: [{ modelId: 'neutral-balanced', name: 'Neutral Balanced' }], currentModelId: 'neutral-balanced', source: 'acp',
-    } }));
-    await page.route(`**/api/sessions/${SID}/plan`, (route) => route.fulfill({ json: { content: null } }));
-    await page.route(`**/api/sessions/${SID}/workflow`, (route) => route.fulfill({ json: null }));
+    const reads = { answered: 0, lastDelta: false };
+    await routeSession(page, () => phase === 'finished');
     await page.route(`**/api/sessions/${SID}/history**`, async (route) => {
       const url = new URL(route.request().url());
       const rows = phase === 'finished' ? [...BASE, ERROR_ROW, FINAL_ROW]
@@ -178,7 +200,11 @@ for (const scenario of ['live', 'persisted-prefix', 'offscreen'] as const) {
           : phase === 'partial' ? [...BASE, PARTIAL_ROW] : BASE;
       if (phase === 'finished') finishedReads++;
       const since = url.searchParams.get('since');
-      if (since === null) return route.fulfill({ json: { messages: rows, cursor: rows.length, total: rows.length, delta: false } });
+      if (since === null) {
+        await route.fulfill({ json: { messages: rows, cursor: rows.length, total: rows.length, delta: false } });
+        reads.answered++; reads.lastDelta = false;
+        return;
+      }
       const revisionRequested = (phase === 'retry' || phase === 'finished') && (url.searchParams.get('revise') ?? '').split(',').includes(OLD_ID);
       if (revisionRequested) {
         revisedRequests++;
@@ -193,6 +219,7 @@ for (const scenario of ['live', 'persisted-prefix', 'offscreen'] as const) {
         messages: rows.slice(offset), cursor: rows.length, delta: true,
         ...(revisionRequested ? { revisedMessages: [ERROR_ROW] } : {}),
       } });
+      reads.answered++; reads.lastDelta = true;
     });
 
     if (!baseURL) throw new Error('The isolated Playwright fixture must provide baseURL');
@@ -201,6 +228,9 @@ for (const scenario of ['live', 'persisted-prefix', 'offscreen'] as const) {
     await waitForSubscription(page);
     await expect(history(page)).toContainText(BASE[0].text);
 
+    // The notice below must come after the open's first load: one that comes during it is its own
+    // case (the test after this loop).
+    if (scenario === 'persisted-prefix') await untilFirstLoadOver(page, reads);
     await inject(page, 'session:text-delta', { sessionId: SID, delta: PARTIAL, msgId: OLD_ID });
     await expect(failedAnswer(page)).toContainText(PARTIAL);
     if (scenario === 'persisted-prefix') {
@@ -291,3 +321,68 @@ for (const scenario of ['live', 'persisted-prefix', 'offscreen'] as const) {
     await screenshot(page, info, `stream-${scenario}-resubscribed`);
   });
 }
+
+// The notice comes while the open's first load is still out (seen 2026-12-19 on a busy host: the
+// full read answered 93 ms after the notice). That read brings the rewritten row itself, so the
+// page has no unsettled copy left to name and asks for no revision; what it shows must be the
+// same as when the notice comes after the load.
+test('Codex retry during the first load: the full read brings the rewritten row, shown once, with no revision asked', async ({ page, baseURL }) => {
+  test.setTimeout(60_000);
+  await isolateUiPrefs(page);
+  await seedColumns(page, [SID]);
+  await page.addInitScript(() => localStorage.setItem('open-walnut-home-chat-visible', 'false'));
+  await captureWs(page);
+  let phase: 'partial' | 'retry' = 'partial';
+  // The full reads of the open (no `since=`, not Phase 1's streams read) wait until released.
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  let heldReads = 0;
+  const reads = { answered: 0, lastDelta: false };
+  const deltaRevise: string[] = [];
+  const rowsNow = () => (phase === 'retry' ? [...BASE, ERROR_ROW] : [...BASE, PARTIAL_ROW]);
+  await routeSession(page, () => false);
+  await page.route(`**/api/sessions/${SID}/history**`, async (route) => {
+    const url = new URL(route.request().url());
+    const since = url.searchParams.get('since');
+    if (since === null) {
+      if (url.searchParams.get('source') === 'streams') {
+        // Phase 1: the streams file, before the interrupted row was written.
+        await route.fulfill({ json: { messages: BASE, cursor: BASE.length, total: BASE.length, delta: false } });
+      } else {
+        heldReads++;
+        await released;
+        const rows = rowsNow();
+        await route.fulfill({ json: { messages: rows, cursor: rows.length, total: rows.length, delta: false } });
+      }
+      reads.answered++; reads.lastDelta = false;
+      return;
+    }
+    deltaRevise.push(url.searchParams.get('revise') ?? '');
+    const rows = rowsNow();
+    await route.fulfill({ json: { messages: rows.slice(Number(since)), cursor: rows.length, delta: true } });
+    reads.answered++; reads.lastDelta = true;
+  });
+
+  if (!baseURL) throw new Error('The isolated Playwright fixture must provide baseURL');
+  await page.evaluate((url) => { location.href = url; }, `${baseURL}/`);
+  await expect(panel(page)).toBeVisible({ timeout: 30_000 });
+  await waitForSubscription(page);
+  await expect(history(page)).toContainText(BASE[0].text);
+  await expect.poll(() => heldReads, { message: 'the open asks for its full read' }).toBeGreaterThan(0);
+
+  await inject(page, 'session:text-delta', { sessionId: SID, delta: PARTIAL, msgId: OLD_ID });
+  await expect(failedAnswer(page)).toContainText(PARTIAL);
+  // The adapter rewrote the interrupted row; the notice comes before the open's full read answers.
+  phase = 'retry';
+  await inject(page, 'session:system-event', { sessionId: SID, variant: 'error', message: NOTICE, uuid: OLD_ID, replacesMsgId: OLD_ID, detail: PARTIAL });
+  release();
+
+  await openRetryTurn(page);
+  await expect(history(page).locator(`[data-message-id="${OLD_ID}"][data-msg-role="system"]`)).toHaveCount(1);
+  await expectRetryCard(page);
+  // A turn end after it reads a delta that names no unsettled row: none is left.
+  await untilFirstLoadOver(page, reads);
+  expect(deltaRevise.length, 'a delta was read').toBeGreaterThan(0);
+  expect(deltaRevise, 'no delta read names a revision').toEqual(deltaRevise.map(() => ''));
+  await expectRetryCard(page);
+});
