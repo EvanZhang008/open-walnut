@@ -13,7 +13,8 @@
  *
  *   who writes dictated words into a box without the rules (two are left, each with the
  *   branch that brings it under them);
- *   who moves the hook's places, who writes its text and who places its caret (one each);
+ *   who moves the hook's places, who writes its text and the box, and who places its caret
+ *   (one each);
  *   whether the hook hears an input method, and whether whoever sends a box's words waits
  *   for the words that wait for one;
  *   whether every box hands the hook a setter that holds the words when it returns, read
@@ -21,7 +22,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { scannedFiles } from './capture-open-scan'
-import { assignersOf, bodyOf, callersOf, dictationFiles, sourceOf } from './dictation-caret-scan'
+import { assignersOf, bodyOf, callersOf, dictationFiles, sourceOf, valueWritersOf } from './dictation-caret-scan'
 import { micBoxSetters, placesFollowed, sampleSetters } from './box-setter-scan'
 
 const HOOK = 'web/src/hooks/useBoxDictation.ts'
@@ -61,8 +62,8 @@ describe('the hook: its places move in one function, its text is written in one,
   it('the dictation\'s state is assigned in the listed functions only, and one of them moves its places with the text', () => {
     expect(assignersOf(HOOK, source, 'dRef')).toEqual([
       'follow', // THE one that moves the places with the text: followEdit
-      'landAfterComposition', // a composition is over: what waited is due
       'landArrival', // a landing
+      'landHeld', // no composition is left to wait for: what waited is due
       'listen', // the box's compositionstart
       'reset', // the box sent, or moved to another object
       'said', // a key or an input event says an input method composes
@@ -75,33 +76,39 @@ describe('the hook: its places move in one function, its text is written in one,
     expect(bodyOf(HOOK, source, 'landArrival')).toMatch(/^\{\s*follow\(textRef\.current\);/)
   })
 
-  it('the text is handed to the owner in one function, and the caret placed in one, in the commit that shows the text', () => {
+  it('one function writes the box and hands the text to the owner, and one places a caret', () => {
+    // What a write does is run in tests/web/box-dictation-caret.test.ts and box-dictation-typing.test.ts
+    // (the box first, in the task of the landing). Read here: that nobody else does any of it.
+    expect(valueWritersOf(HOOK, source)).toEqual(['put'])
     expect(source.match(/setTextRef\.current\(/g)).toHaveLength(1)
     expect(bodyOf(HOOK, source, 'put')).toMatch(/setTextRef\.current\(write\.text\)/)
-    expect(callersOf(HOOK, source, 'setSelectionRange')).toEqual(['settle'])
-    expect(callersOf(HOOK, source, 'focus')).toEqual(['settle'])
-    // Reached from the layout effect of the text, and from the wait for a box written outside the commit.
-    expect(callersOf(HOOK, source, 'settle')).toEqual(['useBoxDictation', 'wait'])
-    expect(source).toMatch(/useLayoutEffect\(\(\) => \{\s*follow\(text\);[\s\S]{0,160}?settle\(el\);\s*\}, \[text,/)
-    // And never on a text the box does not hold.
-    expect(bodyOf(HOOK, source, 'settle')).toMatch(/if \(due\.caret && el\.value === due\.text\) el\.setSelectionRange\(/)
+    expect(callersOf(HOOK, source, 'put')).toEqual(['landArrival'])
+    expect(callersOf(HOOK, source, 'focus')).toEqual(['put'])
+    expect(callersOf(HOOK, source, 'setSelectionRange')).toEqual(['placeCaret'])
+    // With the write, and in the commit that shows its text (a box React wrote twice).
+    expect(callersOf(HOOK, source, 'placeCaret')).toEqual(['put', 'useBoxDictation'])
   })
 
   it('the hook hears an input method on the box itself, and lands what waited in a task after its end, however that end is heard', () => {
     for (const event of ['compositionstart', 'compositionend', 'keydown', 'input', 'blur']) expect(source, event).toMatch(new RegExp(`\\['${event}', `))
-    expect(callersOf(HOOK, source, 'compositionEnded')).toEqual(['landAfterComposition'])
+    expect(callersOf(HOOK, source, 'compositionEnded')).toEqual(['landHeld'])
+    // After a composition's end in a task of its own; at once when the send is asked a second time
+    // (the hook that goes lands them too, through a ref: tests/web/box-dictation-typing.test.ts runs it).
+    expect(callersOf(HOOK, source, 'landHeld')).toEqual(['landAfterComposition', 'landNow'])
     expect(bodyOf(HOOK, source, 'landAfterComposition')).toMatch(/setTimeout\(/)
-    // The end heard, the box left ('listen' holds both listeners), and a key or an input event that says so.
+    // The end heard, the box left or replaced by another element ('listen' holds those), and a key or an input event that says so.
     expect(callersOf(HOOK, source, 'landAfterComposition')).toEqual(['listen', 'said'])
     expect(callersOf(HOOK, source, 'composingSaid')).toEqual(['said'])
   })
 
-  it('whoever holds the hook tells it when a take starts and when it is over: what is typed between the two is typed during the take', () => {
+  it('whoever holds the hook hands it the recorder\'s own answer to "a take runs", and tells it when the mic is idle again', () => {
+    // What is typed while the recorder runs is typed during the take (tests/web/box-dictation-run.test.ts
+    // runs a take begun by Retry through BoxMic). The quick bar's two lines have no run of their own.
     const mic = sourceOf(BOX_MIC)
-    expect(mic).toMatch(/dictation\.started\(\)/)
+    expect(mic).toMatch(/useBoxDictation\(boxRef, text, setText, \(\) => micControl\.current\?\.busy\(\) \?\? false\)/)
     expect(mic).toMatch(/onSettled=\{dictation\.settled\}/)
     const take = sourceOf(QUICK_TAKE)
-    expect(bodyOf(QUICK_TAKE, take, 'startTake')).toMatch(/dictation\.started\(\);\s*stt\.toggleRecording\(\);/)
+    expect(take).toMatch(/useBoxDictation\(bar\.boxRef, bar\.text, bar\.setText, \(\) => takeRuns\.current\(\)\);[\s\S]{0,200}?takeRuns\.current = stt\.isBusy;/)
     expect(take).toMatch(/const takeSettled = dictation\.settled;\s*useEffect\(\(\) => \{ if \(!takeBusy\) takeSettled\(\); \}, \[takeBusy, takeSettled\]\);/)
   })
 

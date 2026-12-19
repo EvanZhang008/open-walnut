@@ -67,8 +67,8 @@ type BoxMicHandle = import('../../web/src/components/common/BoxMic').BoxMicHandl
 let win: { Event: typeof Event }
 let box: StandInBox
 let frames: Array<() => void> = []
-/** What the owner hands the test: its text's setter, its send gate and its mic's handle. */
-const owner = { setText: (_: string) => {}, send: () => {}, leaveWaits: () => false, mic: { current: null as BoxMicHandle | null } }
+/** What the owner hands the test: its text and its setter, its send gate, its mic's handle, and whether the box has its mic. */
+const owner = { text: '', setText: (_: string) => {}, send: () => {}, leaveWaits: () => false, mic: { current: null as BoxMicHandle | null }, setMic: (_: boolean) => {} }
 let sent: string[] = []
 let onSent = () => {}
 /** The first half of the composer's seeds: each sequence is a few hundred React commits here. */
@@ -93,6 +93,7 @@ function Shows({ text }: { text: string }) {
 /** A box's owner as the app's are: the text in its state, the mic beside the box, the send through the gate. */
 function Owner() {
   const [text, setText] = useState('')
+  const [hasMic, setMic] = useState(true)
   const ref = useRef(box as unknown as HTMLTextAreaElement)
   const mic = useRef<BoxMicHandle | null>(null)
   const gate = useSendAfterDictation([mic], () => {
@@ -101,11 +102,13 @@ function Owner() {
     mic.current?.clear()
     onSent()
   })
+  owner.text = text
   owner.setText = setText
   owner.send = gate.send
   owner.leaveWaits = gate.isWaiting
   owner.mic = mic
-  return createElement(Fragment, null, createElement(Shows, { text }), createElement(BoxMic, { boxRef: ref, text, setText, handleRef: mic }))
+  owner.setMic = setMic
+  return createElement(Fragment, null, createElement(Shows, { text }), hasMic ? createElement(BoxMic, { boxRef: ref, text, setText, handleRef: mic }) : null)
 }
 
 /** The plain box, as the run drives it. */
@@ -210,7 +213,7 @@ class PlainBox implements Subject {
 
   /** The page puts text in for the person (setRangeText, then an input event of its own, which says nothing of an input method), the caret behind it. */
   async pageInsert(at: number, text: string): Promise<void> {
-    box.value = box.value.slice(0, at) + text + box.value.slice(at)
+    box.edit(box.value.slice(0, at) + text + box.value.slice(at))
     box.caretTo(at + text.length)
     this.puts++
     box.emit('input')
@@ -328,5 +331,68 @@ describe('the plain box under whole sequences: words typed while drafts, finals 
     await c.settled()
     expect(sent, 'the message, once, with the characters and both takes').toEqual([`before ${HELLO} one two`])
     expect(c.text).toBe('')
+  })
+
+  /** Words that wait for a composition, and a send that waits for them. */
+  const sendWaitsForWords = async (): Promise<PlainBox> => {
+    const c = await open()
+    await c.type('before ')
+    await c.takeStarts()
+    await c.composeStart()
+    await c.type('n')
+    await c.arrival({ kind: 'final', words: 'one' })
+    await c.settled()
+    expect(await c.leave('send'), 'not while the input method composes').toBe(false)
+    expect([sent, c.text], 'nothing went, nothing was written under the composition').toEqual([[], 'before n'])
+    return c
+  }
+
+  it('named: the send pressed a second time while words wait for a composition whose end is never heard: the message goes, with them', async () => {
+    // Until 2026-12-19 the second press cancelled the wait, the third waited again, and nothing
+    // went until the person typed a key in the box. A leaving waits only once (R4).
+    const c = await sendWaitsForWords()
+    expect(await c.leave('send'), 'the second press takes the words along').toBe(true)
+    expect(sent).toEqual(['before n one'])
+    expect(c.text).toBe('')
+  })
+
+  it('named (kept): the send pressed a second time while a take still records: the wait is cancelled, and its words land unsent', async () => {
+    const c = await open()
+    await c.type('before ')
+    await c.takeStarts()
+    expect(await c.leave('send'), 'the first press waits for the take').toBe(false)
+    expect(await c.leave('send'), 'the second cancels the wait').toBe(false)
+    await c.arrival({ kind: 'final', words: 'one' })
+    await c.settled()
+    expect([sent, c.text]).toEqual([[], 'before one'])
+  })
+
+  it('named (kept): pressed a second time while words wait and another take records: the wait is cancelled, and nothing is written under the composition', async () => {
+    const c = await sendWaitsForWords()
+    await c.takeStarts()
+    expect(await c.leave('send'), 'the take that records is not hurried: this press cancels').toBe(false)
+    expect([sent, c.text, c.leaveWaits()]).toEqual([[], 'before n', false])
+  })
+
+  it('named: the box\'s mic goes while a send waits for words under a composition (its row is closed, its owner stays): the words are in the owner\'s text, and the message goes once, with them', async () => {
+    // Until 2026-12-19 the words were dropped and the send waited for good.
+    await sendWaitsForWords()
+    await inAct(() => { owner.setMic(false) })
+    await inAct(() => {})
+    expect(sent).toEqual(['before n one'])
+    expect(owner.text).toBe('')
+  })
+
+  it('named: a take begun by Retry (the recorder runs, and nobody pressed the mic): a word typed while it runs is whole, its caret in it, the words behind it', async () => {
+    // Until 2026-12-19 "a take runs" was the press on the mic button, which Retry is not.
+    const c = await open()
+    await c.type('note: ')
+    rec.busy = true
+    await c.type('w')
+    await c.arrival({ kind: 'final', words: 'why so' })
+    await c.settled()
+    expect([c.text, c.from], 'behind the word, the caret in it').toEqual(['note: w why so', 7])
+    await c.type('12')
+    expect(c.text).toBe('note: w12 why so')
   })
 })

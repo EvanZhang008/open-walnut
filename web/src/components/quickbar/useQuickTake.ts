@@ -86,8 +86,12 @@ export function useQuickTake(bar: TakeBar) {
     setTakeDue(takeWhenKnown.current || takeAfterSend.current);
   };
 
-  const dictation = useBoxDictation(bar.boxRef, bar.text, bar.setText);
+  // "A take runs" is the recorder's own answer, as in the composer (the recorder is made
+  // below, with the hook's callbacks).
+  const takeRuns = useRef<() => boolean>(() => false);
+  const dictation = useBoxDictation(bar.boxRef, bar.text, bar.setText, () => takeRuns.current());
   const stt = useSpeechToText({ onDraft: dictation.onDraft, onTranscribe: dictation.onTranscribe, onRefine: dictation.onRefine });
+  takeRuns.current = stt.isBusy;
   // The microphone's own line (its failure, a silent mic, a stalled live draft) is the STT hook's to
   // keep: its × hides those words, and the next take that says something shows again.
   const sttWords = stt.error ?? stt.silenceWarning ?? (stt.isRecording ? stt.draftNotice : null) ?? null;

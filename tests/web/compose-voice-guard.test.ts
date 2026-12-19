@@ -191,7 +191,7 @@ const DELEGATED: Record<string, { markers: string[]; elsewhere?: Record<string, 
   'components/quickbar/QuickBar.tsx|textarea placeholder=placeholder': {
     markers: ['const take = useQuickTake({', 'boxRef,', 'ref={boxRef}'],
     // The bar's take is its own hook file: the speech hook and the dictation into the box live there.
-    elsewhere: { 'components/quickbar/useQuickTake.ts': ['useBoxDictation(bar.boxRef, bar.text, bar.setText)', 'onTranscribe: dictation.onTranscribe'] },
+    elsewhere: { 'components/quickbar/useQuickTake.ts': ['useBoxDictation(bar.boxRef, bar.text, bar.setText, ', 'onTranscribe: dictation.onTranscribe'] },
     why: "the quick bar listens as it opens: its own speech hook (useQuickTake.ts) writes the words into boxRef through useBoxDictation",
   },
   'components/common/BoxMic.tsx|input ref=setRefs': {

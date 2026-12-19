@@ -1,11 +1,14 @@
 /**
- * A stand-in for a plain text box, with the members useBoxDictation reads and listens on: its
- * text, its selection, the focus and its events. It does what an engine does to a box whose text
- * is written by script: the caret goes to the end of it, and an open composition is cut (its
- * letters stay in as text).
+ * A stand-in for a plain text box, with the members useBoxDictation reads, writes and listens
+ * on: its text, its selection, the focus and its events. It does what an engine does to a box
+ * whose text is written by script (`value = ...`, as the hook and React write it): the caret
+ * goes to the end of it, and an open composition is cut (its letters stay in as text). The
+ * same text written again changes nothing.
  */
 export class StandInBox {
-  value = ''
+  private text = ''
+  get value(): string { return this.text }
+  set value(text: string) { this.show(text) }
   selectionStart = 0
   selectionEnd = 0
   focused = false
@@ -34,16 +37,18 @@ export class StandInBox {
   }
   /** The box's text written by script. */
   show(text: string): void {
-    if (text === this.value) return
-    this.value = text
+    if (text === this.text) return
+    this.text = text
     this.selectionStart = this.selectionEnd = text.length
     this.composing = null
   }
+  /** The text after an edit that is not a script's write of the whole box (the person's keys, a setRangeText of the page): the caller puts the caret. */
+  edit(text: string): void { this.text = text }
   /** A click in the box. */
   caretTo(from: number, to = from): void { this.selectionStart = from; this.selectionEnd = to }
   /** The person's key: `letters` go in at the caret, over the selection. */
   insert(letters: string): void {
-    this.value = this.value.slice(0, this.selectionStart) + letters + this.value.slice(this.selectionEnd)
+    this.text = this.text.slice(0, this.selectionStart) + letters + this.text.slice(this.selectionEnd)
     this.selectionStart = this.selectionEnd = this.selectionStart + letters.length
     if (this.composing) this.composing.end = this.selectionStart
   }

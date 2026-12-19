@@ -46,11 +46,13 @@ export interface BoxMicProps {
 }
 
 export function BoxMic({ boxRef, text, setText, disabled, size = 'sm', className, handleRef, target }: BoxMicProps) {
-  const dictation = useBoxDictation(boxRef, text, setText);
   const micControl = useRef<MicControl | null>(null);
+  // "A take runs" is the recorder's own answer, as in the composer: a take begun by Retry is
+  // one, and a press on the mic that never recorded is none.
+  const dictation = useBoxDictation(boxRef, text, setText, () => micControl.current?.busy() ?? false);
   // On the stable `reset`, not the per-render `dictation` object: the handle would otherwise be
   // detached and re-attached on every commit, so a clear() from a layout cleanup found null.
-  const { reset, wordsWait, landed } = dictation;
+  const { reset, wordsWait, landed, landNow } = dictation;
   const takesBox = `box-mic:${useId()}`;
   useImperativeHandle(handleRef, () => ({
     clear: () => { micControl.current?.discard(); reset(); forgetDictatedTakes(takesBox); },
@@ -68,7 +70,11 @@ export function BoxMic({ boxRef, text, setText, disabled, size = 'sm', className
         if (outcome.error || takes >= MAX_TAKES_WAITED || !((micControl.current?.busy() ?? false) || wordsWait())) return outcome;
       }
     },
-  }), [reset, wordsWait, landed, takesBox]);
+    // The send was pressed again while it waits. Words that wait only for an input method go
+    // now, and the send with them (R4: a leaving waits only once). A take that still records or
+    // is being transcribed is not hurried: that press cancels the wait, as it always did.
+    wordsGoNow: () => !(micControl.current?.busy() ?? false) && landNow(),
+  }), [reset, wordsWait, landed, landNow, takesBox]);
   // An emptied box holds none of its dictations any more.
   useEffect(() => { if (!text.trim()) forgetDictatedTakes(takesBox); }, [text, takesBox]);
   // A box that goes away takes its recording with it.

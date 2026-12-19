@@ -20,9 +20,8 @@
  *
  * What it cannot read:
  *   a caret placed by a function that is handed over by name (`requestAnimationFrame(place)`)
- *   or reached through another call. useBoxDictation had that shape before the fix and its
- *   wait for a box written outside its commit still has it, so that hook is run instead:
- *   tests/web/box-dictation-caret.test.ts;
+ *   or reached through another call. useBoxDictation had that shape before the fix, so that
+ *   hook is run instead: tests/web/box-dictation-caret.test.ts;
  *   a caret moved by other means: focus(), a value written again, select();
  *   whether a caret placed at once is the right one: the tables and the browser scenarios
  *   (tests/e2e/browser/dictation-typing*.spec.ts) hold that.

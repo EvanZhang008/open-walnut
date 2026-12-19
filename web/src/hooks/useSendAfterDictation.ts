@@ -10,6 +10,12 @@
  * that ends on a transcription error sends nothing: the text stays and the
  * mic shows its error.
  *
+ * One wait is not cancelled by the second press: a plain box whose words are all
+ * in, and wait only for an input method to finish composing (BoxMic's handle).
+ * That press lands them and the send goes with them: a leaving waits only once
+ * (utils/dictation-landing.ts, R4), so an end of a composition that is never
+ * heard cannot hold a message for good.
+ *
  * Every composer with a mic routes its send through this hook; the guard test
  * `tests/web/send-waits-for-dictation-ratchet.test.ts` lists them.
  */
@@ -25,6 +31,12 @@ export interface DictationControl {
   busy: () => boolean;
   /** Stop recording (if it is) and resolve once the words are in the box. */
   finish: () => Promise<DictationOutcome>;
+  /**
+   * The send was pressed again while it waits on this mic. A mic whose words are all in and
+   * wait only for an input method lands them now and answers true: the send goes with them.
+   * Any other (a recording, a transcription, a mic that has no such words) answers false.
+   */
+  wordsGoNow?: () => boolean;
 }
 
 type ControlRef = RefObject<Partial<DictationControl> | null>;
@@ -44,7 +56,7 @@ const waitOwners = new Map<DictationControl, () => void>();
 export const DICTATION_WAIT_TITLE = 'Waiting for your words before sending. Press again or Esc to cancel';
 
 export interface SendAfterDictation {
-  /** Send now, or stop the dictation, wait for its words and send then. A press while waiting cancels. */
+  /** Send now, or stop the dictation, wait for its words and send then. A press while waiting cancels, or sends with words that waited only for an input method. */
   send: () => void;
   /** Stop waiting; the words still land in the box. */
   cancel: () => void;
@@ -121,7 +133,15 @@ export function useSendAfterDictation(mics: ReadonlyArray<ControlRef>, send: () 
   cancelRef.current = cancel;
 
   const run = useCallback(() => {
-    if (waitingRef.current) { cancel(); return; }
+    if (waitingRef.current) {
+      // Pressed again. Words that waited only for an input method are in now, and nothing else
+      // is on its way: the wait ends by itself and the send goes. Any other wait is cancelled.
+      const mics = claimed.current;
+      const went = mics.map((c) => c.wordsGoNow?.() ?? false);
+      if (went.some(Boolean) && mics.every((c) => !c.busy())) return;
+      cancel();
+      return;
+    }
     const busy = busyControls();
     if (busy.length === 0) { sendRef.current(); return; }
     const mine = ++seq.current;
@@ -200,6 +220,7 @@ export function useDictationGroup<T extends DictationControl = DictationControl>
   }, []);
   const group = useRef<DictationControl>({
     busy: () => [...refs.current.values()].some((r) => r.current?.busy() ?? false),
+    wordsGoNow: () => [...refs.current.values()].map((r) => r.current?.wordsGoNow?.() ?? false).some(Boolean),
     finish: async () => {
       const busy = [...refs.current.values()].map((r) => r.current).filter((c): c is T => !!c && c.busy());
       const outcomes = await Promise.all(busy.map((c) => c.finish()));

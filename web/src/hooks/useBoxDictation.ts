@@ -4,17 +4,25 @@
  * same pure functions say where the words go and what becomes of the caret; this hook is their
  * wiring for a box whose text its owner holds in React state:
  *
- *   R1      The owner writes the box, so the caret is placed in the commit that shows the text,
- *           and never in a box that changed since.
+ *   R1      The hook writes the box itself, as the composer does: the text, the selection and
+ *           the focus in the task the words land in, and only then is the text handed to its
+ *           owner. A key typed before React's commit is typed into the words. (Until
+ *           2026-12-19 the owner's commit was the first to show them: a key typed before it
+ *           went into the old text, the owner stored that, and the words were gone.)
  *   R2, R3  landWords and landRefined, by the box's text and selection when the words arrive.
+ *           "During a take" is the recorder's own answer (`takeRuns`), as in the composer: a
+ *           take begun by Retry is one, a press on the mic that never recorded is none.
  *   R4      The hook listens on the box itself for an input method. Final words and refined
- *           finals that arrive under one wait, and land in a task after its end. `wordsWait`
- *           and `landed` let the box's send wait for them (BoxMic's handle, the quick bar's take).
+ *           finals that arrive under one wait, and land in a task after its end; a box that
+ *           becomes another element has none composing in it. `wordsWait` and `landed` let
+ *           the box's send wait for them (BoxMic's handle, the quick bar's take), `landNow`
+ *           is the send asked a second time (it waits only once), and a hook that goes hands
+ *           the words that still wait to the owner's text.
  *
- * The box is read only while it shows the text the hook is given. One that shows another text
- * (the quick bar in a search mode shows the query, not the message) is not where the person
- * types these words: they go to the end of the text, and that box's caret is neither read nor
- * moved.
+ * The box is read and written only while it shows the text the hook is given. One that shows
+ * another text (the quick bar in a search mode shows the query, not the message) is not where
+ * the person types these words: they go to the end of the text, and that box's text, caret and
+ * focus are left alone.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { notifyDictationActivity } from '@/hooks/useSendAfterDictation';
@@ -24,96 +32,91 @@ import {
 } from '@/utils/dictation-landing';
 
 type Box = HTMLTextAreaElement | HTMLInputElement;
+type Caret = { from: number; to: number };
 
-/** What a write owes the box once it shows `text`: a selection, the focus, or both. */
-interface Owed { text: string; caret: { from: number; to: number } | null; focus: boolean }
-
-/** How many frames a box whose owner writes it outside the hook's commit is waited for. */
-const FRAMES_WAITED = 6;
-
-/**
- * The box as words find it. A box that shows the text gives its own selection. One that does not
- * show it yet because the write before this one is still on its way to it (two landings in one
- * task) gives the selection that write owes it. Any other box is not read: the end of the text,
- * and nobody in it.
- */
-function boxNow(el: Box | null, text: string, owed: Owed | null): BoxFocus {
-  const end = { from: text.length, to: text.length };
-  if (!el) return { text, ...end, focused: false };
-  const focused = document.activeElement === el;
-  if (el.value === text) return { text, from: el.selectionStart ?? text.length, to: el.selectionEnd ?? text.length, focused };
-  if (owed && owed.text === text) return { text, ...(owed.caret ?? end), focused: focused || owed.focus };
-  return { text, ...end, focused: false };
+/** The box as words find it. One that does not show the text is not read: the end of the text, and nobody in it. */
+function boxNow(el: Box | null, text: string): BoxFocus {
+  if (!el || el.value !== text) return { text, from: text.length, to: text.length, focused: false };
+  return { text, from: el.selectionStart ?? text.length, to: el.selectionEnd ?? text.length, focused: document.activeElement === el };
 }
 
-export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, setText: (t: string) => void) {
+/** THE one place a caret is put. A box that has no selection (an input of type email or number)
+ *  throws when one is set: its caret stays where the engine has it. */
+function placeCaret(el: Box, caret: Caret): void {
+  try { el.setSelectionRange(caret.from, caret.to); } catch { /* this kind of box has no selection */ }
+}
+
+/**
+ * `takeRuns`: the recorder's own answer to "a take records, or its words are on their way"
+ * (MicButton's control, useSpeechToText's isBusy).
+ */
+export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, setText: (t: string) => void, takeRuns: () => boolean) {
   // The recorder's callbacks and the box's listeners outlive renders: read through refs.
   const textRef = useRef(text);
   textRef.current = text;
   const setTextRef = useRef(setText);
   setTextRef.current = setText;
+  const takeRunsRef = useRef(takeRuns);
+  takeRunsRef.current = takeRuns;
   /** The text after its last change the dictation's places have followed (the composer's shownTextRef). */
   const shownRef = useRef(text);
   const dRef = useRef<ComposerDictation>(noDictation());
   /** The live draft's words as they were written: a span that no longer holds them is not written over. */
   const draftWords = useRef('');
-  // A recording started here and not yet answered with its final text; and one
-  // the box was reset under (a send, another question), whose late words go nowhere.
-  const inFlight = useRef(false);
+  // The mic was pressed for a recording that has not answered with its final text (its
+  // microphone may still be opening); and a take the box was reset under (a send, another
+  // question), whose late words go nowhere.
+  const pressed = useRef(false);
   const dropLate = useRef(false);
+  // The hook's owner is gone: the box is not its to read, write or listen on any more.
   const gone = useRef(false);
-
-  // What the last write owes the box. React writes the box's text in a commit after the write
-  // here, and a caret placed on the old text is lost when the new one lands (the engine puts it
-  // at the end). So it is placed in the commit that shows the text (the layout effect below):
-  // nothing typed can fall between the text and its caret. Before 2026-12-18 it was placed in a
-  // later frame, and a letter typed in that frame was left behind the caret.
-  const owedRef = useRef<Owed | null>(null);
-  const settle = useCallback((el: Box) => {
-    const due = owedRef.current;
-    owedRef.current = null;
-    if (!due) return;
-    // The card sits inside the timeline's scroll box: focus must not move it.
-    if (due.focus) el.focus({ preventScroll: true });
-    // A box that no longer holds what the dictation wrote was typed in since (or its owner
-    // changed the words): its caret is where that left it, and stays there.
-    if (due.caret && el.value === due.text) el.setSelectionRange(due.caret.from, due.caret.to);
-  }, []);
+  const boxOf = useCallback((): Box | null => (gone.current ? null : boxRef.current), [boxRef]);
 
   /** The text changed and no dictation wrote it (the person's edit, or the owner's for them): the dictation's places follow it. */
   const follow = useCallback((next: string) => {
     if (next === shownRef.current) return;
-    const el = boxRef.current;
+    const el = boxOf();
     const caret = el && el.value === next && document.activeElement === el ? el.selectionStart : null;
-    dRef.current = followEdit(dRef.current, shownRef.current, next, caret, inFlight.current);
+    dRef.current = followEdit(dRef.current, shownRef.current, next, caret, takeRunsRef.current());
     shownRef.current = next;
-  }, [boxRef]);
+  }, [boxOf]);
 
+  // The caret a write placed, until the commit that shows its text. With the words the hook put
+  // in the box itself that commit writes nothing, and the caret is where it was placed. Should
+  // the owner draw the text from before the words in between (for something else it holds), the
+  // box is written twice and the engine leaves the caret at its end: it goes back then (R1).
+  const placedRef = useRef<{ text: string; caret: Caret } | null>(null);
   useLayoutEffect(() => {
     follow(text);
+    const placed = placedRef.current;
+    placedRef.current = null;
     const el = boxRef.current;
-    if (owedRef.current && el && el.value === text) settle(el);
-  }, [text, boxRef, follow, settle]);
+    if (!placed || !el || text !== placed.text || el.value !== text) return;
+    const end = text.length;
+    const thrown = el.selectionStart === end && el.selectionEnd === end && (placed.caret.from !== end || placed.caret.to !== end);
+    if (thrown) placeCaret(el, placed.caret);
+  }, [text, boxRef, follow]);
 
-  /** The one place a dictation writes: the text to the owner, and what the box is owed once it shows it. */
+  /**
+   * The one place a dictation writes: the box (the text, then the selection, then the focus, in
+   * this task), then the text to the owner. `el` null: the words go to the owner's text alone.
+   */
   const put = useCallback((write: BoxWrite, el: Box | null) => {
-    const before = owedRef.current;
+    const box = el && el.value === textRef.current ? el : null;
     textRef.current = write.text;
     shownRef.current = write.text;
+    placedRef.current = null;
+    if (box) {
+      if (box.value !== write.text) box.value = write.text;
+      if (write.caret) {
+        placeCaret(box, write.caret);
+        placedRef.current = { text: write.text, caret: write.caret };
+      }
+      // The card sits inside the timeline's scroll box: focus must not move it.
+      if (write.focus) box.focus({ preventScroll: true });
+    }
     setTextRef.current(write.text);
-    // The focus a write still on its way owes is not lost to the one that follows it.
-    const owed: Owed = { text: write.text, caret: write.caret, focus: write.focus || !!before?.focus };
-    owedRef.current = el && (owed.caret || owed.focus) ? owed : null;
-    if (!el || owedRef.current !== owed) return;
-    // A box whose text is written outside the hook's commit does not show it in the layout
-    // effect: a few frames are waited for it, then what is owed is settled anyway.
-    const wait = (frames: number) => requestAnimationFrame(() => {
-      if (owedRef.current !== owed) return;
-      if (el.value !== owed.text && frames > 0) wait(frames - 1);
-      else settle(el);
-    });
-    wait(FRAMES_WAITED);
-  }, [settle]);
+  }, []);
 
   // Words that wait for an input method (R4), as the box's send sees them.
   const waiting = useRef(false);
@@ -127,12 +130,11 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
     notifyDictationActivity();
   }, []);
 
-  /** Words land now. Whether they are in the text after it (a refined final may find its words gone). */
-  const landArrival = useCallback((arrival: Arrival): boolean => {
+  /** Words land now, in `el` (null: in the owner's text alone). Whether they are in the text after it (a refined final may find its words gone). */
+  const landArrival = useCallback((arrival: Arrival, el: Box | null): boolean => {
     follow(textRef.current);
-    const el = boxRef.current;
     const value = textRef.current;
-    const box = boxNow(el, value, owedRef.current);
+    const box = boxNow(el, value);
     if (arrival.kind === 'refine') {
       const refined = landRefined(dRef.current, box, arrival.words, arrival.provisional);
       if (!refined) return false;
@@ -150,30 +152,34 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
     draftWords.current = isDraft ? arrival.words : '';
     put(landed.write, el);
     return true;
-  }, [boxRef, follow, put]);
+  }, [follow, put]);
+
+  /** No input method composes in the box any more, or what waited for one can wait no longer: the words that waited land, in the order they came. Whether any did. */
+  const landHeld = useCallback((el: Box | null): boolean => {
+    const ended = compositionEnded(dRef.current);
+    dRef.current = ended.d;
+    for (const arrival of ended.due) landArrival(arrival, el);
+    // The take those words were of is over by now: its typed record was kept for this landing.
+    if (ended.due.length > 0 && !takeRunsRef.current()) dRef.current = takeSettled(dRef.current);
+    waitingChanged();
+    return ended.due.length > 0;
+  }, [landArrival, waitingChanged]);
 
   // An input method composing in the box. Each composition has a number, so what waited for
   // one lands in a task after its end only if no new one began meanwhile.
   const composition = useRef(0);
   const landAfterComposition = useCallback(() => {
     const seq = composition.current;
-    setTimeout(() => {
-      if (composition.current !== seq || gone.current) return;
-      const ended = compositionEnded(dRef.current);
-      dRef.current = ended.d;
-      for (const arrival of ended.due) landArrival(arrival);
-      // The take those words were of is over by now: its typed record was kept for this landing.
-      if (ended.due.length > 0 && !inFlight.current) dRef.current = takeSettled(dRef.current);
-      waitingChanged();
-    }, 0);
-  }, [landArrival, waitingChanged]);
+    setTimeout(() => { if (composition.current === seq && !gone.current) landHeld(boxOf()); }, 0);
+  }, [boxOf, landHeld]);
 
   // The box's own events (the hook has no hand in its props). Kept on the last box seen: a
   // MicInput the person left hides its box from the writer, and is still the one composed in.
   const heard = useRef<{ el: Box; off: () => void } | null>(null);
   const listen = useCallback(() => {
-    const el = boxRef.current;
+    const el = boxOf();
     if (!el || heard.current?.el === el) return;
+    const replaced = !!heard.current;
     heard.current?.off();
     /** What a key or an input event says of the input method: a start or an end that was never heard is made up for here. */
     const said = (composing: boolean | undefined) => {
@@ -197,18 +203,26 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
     ];
     for (const [type, run] of on) el.addEventListener(type, run);
     heard.current = { el, off: () => { for (const [type, run] of on) el.removeEventListener(type, run); } };
-  }, [boxRef, landAfterComposition]);
-  // After every commit: the box may be mounted, or another element, since the last one.
-  useEffect(() => { listen(); });
+    // The box is another element now. None composes in it, and the old one can no longer say
+    // that its composition ended: what waited for that lands in the next task.
+    if (replaced && waitsForComposition(dRef.current)) landAfterComposition();
+  }, [boxOf, landAfterComposition]);
+  const landHeldRef = useRef(landHeld);
+  landHeldRef.current = landHeld;
   useEffect(() => {
     gone.current = false;
     return () => {
       gone.current = true;
       heard.current?.off();
       heard.current = null;
-      for (const landed of waiters.current.splice(0)) landed();
+      // Words that still wait have no composition left to wait for. They arrived for this text,
+      // and its owner may outlive the box: they go into it, by the text alone. Whoever waited
+      // for them hears.
+      landHeldRef.current(null);
     };
   }, []);
+  // After every commit: the box may be mounted, or another element, since the last one.
+  useEffect(() => { listen(); });
 
   /** Words arrived: they land now, or wait for the input method that is composing in the box. */
   const take = useCallback((arrival: Arrival): boolean => {
@@ -219,35 +233,36 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
         if (arrival.kind === 'final') dropLate.current = false;
         return false;
       }
-      if (arrival.kind === 'final') inFlight.current = false;
+      if (arrival.kind === 'final') pressed.current = false;
     }
     const taken = arrive(dRef.current, arrival, textRef.current);
     dRef.current = taken.d;
     waitingChanged();
-    return taken.now ? landArrival(arrival) : taken.taken;
-  }, [follow, landArrival, listen, waitingChanged]);
+    return taken.now ? landArrival(arrival, boxOf()) : taken.taken;
+  }, [boxOf, follow, landArrival, listen, waitingChanged]);
 
   /** The mic was pressed to start a recording (not the press that stops one). */
   const started = useCallback(() => {
-    inFlight.current = true;
+    pressed.current = true;
     dropLate.current = false;
     listen();
   }, [listen]);
 
   /** The box was sent or moved to another question: no dictation owns any of it, and neither a
-   *  recording still being transcribed nor words that wait for an input method land in it. */
+   *  take still on its way (pressed for, recording, or being transcribed, a Retry too) nor words
+   *  that wait for an input method land in it. */
   const reset = useCallback(() => {
     dRef.current = noDictation();
-    if (inFlight.current) dropLate.current = true;
-    inFlight.current = false;
+    if (pressed.current || takeRunsRef.current()) dropLate.current = true;
+    pressed.current = false;
     waitingChanged();
   }, [waitingChanged]);
 
-  /** The mic is idle again: a recording that ended without words (a failure) leaves nothing in
-   *  flight, nothing late is still owed to be dropped, and nothing typed from here on is typed
-   *  during the take. */
+  /** The mic is idle again: a recording that ended without words (a failure) leaves nothing
+   *  pressed for, nothing late is still owed to be dropped, and nothing typed from here on is
+   *  typed during the take. */
   const settled = useCallback(() => {
-    inFlight.current = false;
+    pressed.current = false;
     dropLate.current = false;
     dRef.current = takeSettled(dRef.current);
   }, []);
@@ -262,7 +277,13 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
     settled,
     /** Final words wait for an input method to finish composing in the box (R4). */
     wordsWait: useCallback((): boolean => dRef.current.held.length > 0, []),
-    /** Resolves once no words wait: at once when none do. */
+    /** Resolves once no words wait: at once when none do. A hook that is gone holds none. */
     landed: useCallback((): Promise<void> => (dRef.current.held.length === 0 ? Promise.resolve() : new Promise<void>((resolve) => { waiters.current.push(resolve); })), []),
+    /**
+     * The box's words were asked to leave a second time while some still wait (R4: a leaving
+     * waits only once). They land now, under the composition if one is really still open: its
+     * letters go as the person sees them. Whether any did.
+     */
+    landNow: useCallback((): boolean => (dRef.current.held.length === 0 ? false : landHeld(boxOf())), [boxOf, landHeld]),
   };
 }

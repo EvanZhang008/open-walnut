@@ -186,23 +186,36 @@ show inline after the open ones, other completed hits that show the query fold i
 - A plain box (`BoxMic`, `MicField`, `MicInput`, the quick bar) takes dictation through
   `useBoxDictation`, which holds the composer's state and calls the composer's functions
   (2026-12-19; before, a live draft threw the caret to the end of the box and words landed
-  under an input method). Its own lines: the box's owner writes the box, so the caret is placed
-  in the commit that shows the text (`settle`, the one place), never on a text the box does not
-  hold; `follow` is the ONE place its places follow the text; it listens on the box itself for
-  an input method (the same five ways a composition is over), and words that wait land in a
-  task after its end. A box's words leave through its send gate, so whoever sends them waits
-  for the words that wait: `BoxMic`'s handle is `busy` while they do and its `finish` resolves
-  once they are in (a take begun meanwhile is waited for too), and the quick bar's take awaits
-  `landed()` before it reads the box. A box that shows another text than the hook is given (the
-  quick bar in a search mode) is not read and not moved: the words go to the end of the text.
-  The hook needs `setText` to hold the words when it returns (React state, or a store that
-  tells its listeners in the call): one that stores them later shows them in a later commit and
-  loses the caret. `tests/web/box-dictation-guard.test.ts` reads that for every box, through
-  shared boxes (`AnswerBox`, `SearchField`) to every place that uses them
-  (`tests/web/box-setter-scan.ts`), with who writes dictated words without the rules and who
-  calls the hook. `tests/web/box-dictation-typing.test.ts` runs the rules in the hook,
+  under an input method). Its own lines:
+  - It writes the box itself, as the composer does (`put`, the one place): the text, the
+    selection and the focus in the task the words land in, and only then the text to the
+    owner. When the owner's commit was the first to show the words, a key typed before it went
+    into the old text, the owner stored that, and the words were gone. A box React wrote twice
+    (its owner drew the text from before the words in between) gets its caret back in the
+    commit that shows them; a box that has no selection (`type="email"`) is given none.
+  - `follow` is the ONE place its places follow the text. "During a take" is the recorder's own
+    answer, handed in as `takeRuns` (a take begun by Retry is one; a press that never recorded
+    is none), as the composer asks `micControlRef.current.busy()`.
+  - It listens on the box itself for an input method (the same five ways a composition is
+    over; a box that becomes another element is the fifth), and words that wait land in a
+    task after its end. A hook that goes hands the words that still wait to the owner's text.
+  - A box's words leave through its send gate, so whoever sends them waits for the words that
+    wait: `BoxMic`'s handle is `busy` while they do and its `finish` resolves once they are in
+    (a take begun meanwhile is waited for too), and the quick bar's take awaits `landed()`
+    before it reads the box. The gate pressed a second time lets them go (`wordsGoNow`): a
+    leaving waits only once, so a composition's end that is never heard cannot hold a message.
+    Pressed a second time while a take still records or is transcribed, it cancels, as ever.
+  - A box that shows another text than the hook is given (the quick bar in a search mode) is
+    not read, written, focused or given a caret: the words go to the end of the text.
+  - The hook needs `setText` to hold the words when it returns (React state, or a store that
+    tells its listeners in the call): one that stores them later lets React put the old text
+    back in the box. `tests/web/box-dictation-guard.test.ts` reads that for every box, through
+    shared boxes (`AnswerBox`, `SearchField`) to every place that uses them
+    (`tests/web/box-setter-scan.ts`), with who writes dictated words without the rules and who
+    calls the hook.
+  `tests/web/box-dictation-typing.test.ts` runs the rules and these lines in the hook,
   `tests/web/box-dictation-caret.test.ts` its caret, `tests/web/box-dictation-run.test.ts` the
-  seeded sequences over the real `BoxMic` and send gate, and
+  seeded sequences and the sends that wait over the real `BoxMic` and send gate, and
   `tests/web/mic-input-submit-waits.test.ts` the Enter and the blur that wait.
 - Optimistic bubble dedup is two-tier (`optimistic-dedup.ts`): non-committed messages only dedup
   against history since the turn watermark; committed against all. Id-first

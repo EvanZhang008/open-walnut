@@ -44,8 +44,9 @@
  * followEdit, arrive, landWords, landRefined, wordsLeave, takeSettled, boxReplaced,
  * compositionStarted, composingSaid and compositionEnded. Every other plain box goes through
  * useBoxDictation, which holds one too and calls the same functions (all but wordsLeave and
- * boxReplaced: a box's words leave through its send gate, which waits for the words that wait,
- * and its owner resets it). tests/web/dictation-landing.test.ts holds the tables;
+ * boxReplaced: a box's words leave through its send gate, which waits for the words that wait
+ * and lets them go when it is pressed a second time, and its owner resets it).
+ * tests/web/dictation-landing.test.ts holds the tables;
  * tests/web/helpers/dictation-run.ts runs these same functions over seeded sequences, for the
  * composer's lines and for the hook's; tests/web/composer-dictation.test.ts and
  * tests/web/box-dictation-typing.test.ts run each one's own lines around them.

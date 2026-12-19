@@ -777,7 +777,7 @@ describe('the source: no caret placed late, the dictation\'s state moved in one 
   /** Handed dictated words, with how each places its caret. */
   const WRITERS: Record<string, string> = {
     [COMPOSER]: 'the composer: putDictation writes the text, the selection and the focus in one task',
-    'web/src/components/common/BoxMic.tsx': 'a plain box: useBoxDictation, in the commit that shows the text',
+    'web/src/components/common/BoxMic.tsx': 'a plain box: useBoxDictation writes the text, the selection and the focus in one task, then hands the text to its owner',
     'web/src/components/common/EditorMic.tsx': 'the notes editor: useEditorDictation sets the selection in the transaction that writes the words',
     'web/src/components/quickbar/useQuickTake.ts': 'the quick bar: useBoxDictation',
     'web/src/components/sessions/SessionNotes.tsx': 'the session note: the words go to the end of the note and no caret is placed',
