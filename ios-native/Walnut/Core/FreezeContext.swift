@@ -45,9 +45,14 @@ final class FreezeContext: @unchecked Sendable {
     /// native Swift strings; `String.count` (grapheme clusters) is O(n) and
     /// this is written per keystroke.
     private var draftChars = 0
-    private var historyRows = 0
-    private var liveTextChars = 0
-    private var liveTextTruncated = false
+    /// What each page last said of itself, by the name its screen carries. The main
+    /// chat and a session's page both load when the app comes back to the foreground,
+    /// so one shared number named whichever wrote last: a heartbeat on a session's
+    /// screen carried the main chat's 11 rows, and was read as that session's page
+    /// having shrunk to 11 (2026-12-14 to 12-18).
+    private var gauges: [String: Gauge] = [:]
+    /// Counts the gauge writes, so the newest and the oldest can be told apart.
+    private var gaugeWrites = 0
     private var crumbs: [Crumb] = []
 
     // MARK: Main-thread work ledger (fed by MainWork.begin)
@@ -150,15 +155,59 @@ final class FreezeContext: @unchecked Sendable {
 
     /// Live-turn size. Called from the ~8Hz delta flush, so: counts only, no
     /// content, no formatting.
-    func setLiveText(chars: Int, truncated: Bool) {
+    func setLiveText(chars: Int, truncated: Bool, on surface: Surface) {
         lock.lock()
-        liveTextChars = chars
-        liveTextTruncated = truncated
+        writeGaugeLocked(surface) { $0.liveChars = chars; $0.liveTruncated = truncated }
         lock.unlock()
     }
 
-    func setHistoryRows(_ rows: Int) {
-        lock.lock(); historyRows = rows; lock.unlock()
+    /// Rows `surface` handed to SwiftUI for layout.
+    func setHistoryRows(_ rows: Int, on surface: Surface) {
+        lock.lock()
+        writeGaugeLocked(surface) { $0.rows = rows }
+        lock.unlock()
+    }
+
+    /// A page that keeps rows and a live turn: the main chat, or one session's page.
+    /// Named as its screen is (`freezeScreen`), so the snapshot finds the page on
+    /// screen. Every gauge write names its page: there is no write without one.
+    struct Surface: Hashable {
+        let name: String
+        static let chat = Surface(name: "chat")
+        static func session(_ id: String) -> Surface { Surface(name: "session:\(id.prefix(8))") }
+    }
+
+    private struct Gauge {
+        var rows = 0
+        var liveChars = 0
+        var liveTruncated = false
+        var written = 0
+    }
+
+    /// Pages remembered at once: the main chat and the sessions written last.
+    static let gaugeLimit = 8
+
+    private func writeGaugeLocked(_ surface: Surface, _ change: (inout Gauge) -> Void) {
+        gaugeWrites += 1
+        var gauge = gauges[surface.name] ?? Gauge()
+        change(&gauge)
+        gauge.written = gaugeWrites
+        gauges[surface.name] = gauge
+        // The main chat is written rarely (a load, a turn of its own) and is always one
+        // tab away: it is never the one to go.
+        if gauges.count > Self.gaugeLimit,
+           let oldest = gauges.filter({ $0.key != Surface.chat.name })
+               .min(by: { $0.value.written < $1.value.written })?.key {
+            gauges[oldest] = nil
+        }
+    }
+
+    /// The gauge a snapshot reports and the page it belongs to: the page on screen
+    /// when that page has said anything, otherwise the page that wrote last.
+    private func reportedGaugeLocked(screen: String) -> (owner: String, gauge: Gauge) {
+        if let gauge = gauges[screen] { return (screen, gauge) }
+        guard let newest = gauges.max(by: { $0.value.written < $1.value.written }) else { return ("-", Gauge()) }
+        return (newest.key, newest.value)
     }
 
     /// Breadcrumb of a notable action. `name` should be a literal;
@@ -324,9 +373,7 @@ final class FreezeContext: @unchecked Sendable {
         let screen = self.root ?? self.screen
         let keyboardVisible = self.keyboardVisible
         let draftChars = self.draftChars
-        let historyRows = self.historyRows
-        let liveTextChars = self.liveTextChars
-        let liveTextTruncated = self.liveTextTruncated
+        let (rowsOf, gauge) = reportedGaugeLocked(screen: screen)
         let crumbs = self.crumbs
         let kbEvents = self.keyboardEvents
         lock.unlock()
@@ -345,9 +392,12 @@ final class FreezeContext: @unchecked Sendable {
             "ctxKeyboard": keyboardVisible ? "shown" : "hidden",
             "ctxKbFlips10s": String(flips),
             "ctxDraftChars": String(draftChars),
-            "ctxHistoryRows": String(historyRows),
-            "ctxLiveChars": String(liveTextChars),
-            "ctxLiveTruncated": liveTextTruncated ? "1" : "0",
+            "ctxHistoryRows": String(gauge.rows),
+            "ctxLiveChars": String(gauge.liveChars),
+            "ctxLiveTruncated": gauge.liveTruncated ? "1" : "0",
+            // The page those three belong to. Not always the screen: a page that has
+            // said nothing yet reports the one that wrote last, and says so here.
+            "ctxRowsOf": rowsOf,
             "ctxMemoryMB": String(Self.residentMemoryMB()),
             "ctxTrail": trail.isEmpty ? "-" : trail,
             // Who was on the main thread: in-flight batch applies (the killer
@@ -384,9 +434,8 @@ final class FreezeContext: @unchecked Sendable {
         previousScreen = "?"
         keyboardEvents = []
         draftChars = 0
-        historyRows = 0
-        liveTextChars = 0
-        liveTextTruncated = false
+        gauges = [:]
+        gaugeWrites = 0
         crumbs = []
         workRing = []
         // An item still running ends without a match and is dropped (`endWork`).
@@ -404,9 +453,8 @@ final class FreezeContext: @unchecked Sendable {
         keyboardVisible = false
         keyboardEvents = []
         draftChars = 0
-        historyRows = 0
-        liveTextChars = 0
-        liveTextTruncated = false
+        gauges = [:]
+        gaugeWrites = 0
         crumbs = []
         workRing = []
         activeWork = []

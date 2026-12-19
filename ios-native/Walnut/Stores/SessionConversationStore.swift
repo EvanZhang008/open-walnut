@@ -64,6 +64,9 @@ final class SessionConversationStore {
     /// Where attached files go before their message (`SessionFileUploader`).
     private let uploads: SessionUploadTransport
     private let sessionId: String
+    /// The name this page's gauges go under in the freeze context (its screen's name),
+    /// made once: the live-text gauge is written on every delta flush.
+    @ObservationIgnored private let freezeSurface: FreezeContext.Surface
     private let clock: SessionStreamClock
     private let resumeIDs: SessionStreamResumeIDs
     /// Where this session's CLI runs — "Mac" or the remote host alias. The
@@ -456,6 +459,7 @@ final class SessionConversationStore {
         self.api = transport ?? WalnutAPI()
         self.uploads = uploads ?? WalnutAPI()
         self.sessionId = session.id
+        self.freezeSurface = .session(session.id)
         self.clock = clock
         self.resumeIDs = resumeIDs ?? .shared
         self.hostLabel = session.isLocal ? "Mac" : session.host
@@ -581,6 +585,9 @@ final class SessionConversationStore {
         // how long each leg took, instead of only "screen: session:xxxx".
         let openedAt = FreezeContext.uptimeNow()
         FreezeContext.shared.note("sc-open")
+        // The page's gauges say what it holds now, never what an earlier visit left.
+        FreezeContext.shared.setHistoryRows(historyMessages.count, on: freezeSurface)
+        FreezeContext.shared.setLiveText(chars: liveText.utf8.count, truncated: liveTextTruncated, on: freezeSurface)
         SessionOpenClock.shared.reached(.open, sessionId)
         adoptLaunchStash()
         connectStream()
@@ -1128,7 +1135,7 @@ final class SessionConversationStore {
         if !streaming && !endedTurnOwed { clearLiveThinking() }
         // Freeze-report context: row count of what SwiftUI is being asked to
         // lay out. Written per reconcile (transcript fetch / 5s poll), not per row.
-        FreezeContext.shared.setHistoryRows(next.count)
+        FreezeContext.shared.setHistoryRows(next.count, on: freezeSurface)
         // Polling-fallback path (no SSE turn events): the CLI's reply landing
         // in the transcript is the proof the first turn ran — retire the
         // Starting-session row here or it would shimmer forever.
@@ -1494,7 +1501,7 @@ final class SessionConversationStore {
             owed, in: Self.assignStableIDs(older + saved), places: owedPlaces,
             bubbles: Set(pendingUser.compactMap(\.clientMessageId)))
         if next != historyMessages { historyMessages = next }
-        FreezeContext.shared.setHistoryRows(next.count)
+        FreezeContext.shared.setHistoryRows(next.count, on: freezeSurface)
     }
 
     /// Derive a stable id per row from its content so re-fetches don't churn
@@ -1860,7 +1867,7 @@ final class SessionConversationStore {
         setLiveTools([])
         // The activity row keeps naming a call that is still running: it finishes
         // in its run, and its result clears the label (`process`).
-        FreezeContext.shared.setLiveText(chars: 0, truncated: false)
+        FreezeContext.shared.setLiveText(chars: 0, truncated: false, on: freezeSurface)
     }
 
     /// One delivery attempt for an existing bubble. `attempt` counts AUTOMATIC
@@ -2729,7 +2736,7 @@ final class SessionConversationStore {
         // The rewrite is a block of its own: after what stays, or at the top as after a send.
         liveTextBreaksBeforeNext = !liveText.isEmpty
         if liveText.isEmpty { trimLiveLead = true }
-        FreezeContext.shared.setLiveText(chars: liveText.utf8.count, truncated: liveTextTruncated)
+        FreezeContext.shared.setLiveText(chars: liveText.utf8.count, truncated: liveTextTruncated, on: freezeSurface)
     }
 
     private struct RunToolPayload: Decodable {
@@ -2915,7 +2922,7 @@ final class SessionConversationStore {
             ? SessionReplayTwin(snapshotText: seed.liveText, until: clock.now() + SessionReplayTwin.window)
             : nil
         setActivity(seed.activityName)
-        FreezeContext.shared.setLiveText(chars: liveText.utf8.count, truncated: liveTextTruncated)
+        FreezeContext.shared.setLiveText(chars: liveText.utf8.count, truncated: liveTextTruncated, on: freezeSurface)
         FreezeContext.shared.note("snapshot-seeded", liveText.utf8.count)
     }
 
@@ -3147,7 +3154,7 @@ final class SessionConversationStore {
         // Freeze-report context (counts only, O(1) utf8 length): the live turn's
         // size is the single most useful number for a layout/text-measurement
         // freeze. Runs at the coalesced ~8Hz flush rate, not per delta.
-        FreezeContext.shared.setLiveText(chars: liveText.utf8.count, truncated: liveTextTruncated)
+        FreezeContext.shared.setLiveText(chars: liveText.utf8.count, truncated: liveTextTruncated, on: freezeSurface)
         reassertPinnedFollow()
     }
 
@@ -3211,7 +3218,7 @@ final class SessionConversationStore {
                                                                     listHidden: ServerClientSettings.shared.listHidden)
         liveText = ""
         liveTextTruncated = false
-        FreezeContext.shared.setLiveText(chars: 0, truncated: false)
+        FreezeContext.shared.setLiveText(chars: 0, truncated: false, on: freezeSurface)
         FreezeContext.shared.note("turn-end")
         if !sentRuns.isEmpty {
             // A message sent during this turn split it: its last stretch is a run

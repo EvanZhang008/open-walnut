@@ -26,7 +26,7 @@ final class FreezeContextTests: XCTestCase {
         let meta = context.snapshotMeta()
         for key in [
             "ctxScreen", "ctxKeyboard", "ctxKbFlips10s", "ctxDraftChars",
-            "ctxHistoryRows", "ctxLiveChars", "ctxLiveTruncated",
+            "ctxHistoryRows", "ctxRowsOf", "ctxLiveChars", "ctxLiveTruncated",
             "ctxMemoryMB", "ctxTrail", "ctxMainWork",
         ] {
             XCTAssertNotNil(meta[key], "freeze meta must always carry \(key)")
@@ -36,17 +36,133 @@ final class FreezeContextTests: XCTestCase {
     func testPushedStateRoundTripsIntoSnapshot() {
         context.setScreen("session:1a2b3c4d")
         context.setDraftChars(148)
-        context.setHistoryRows(412)
-        context.setLiveText(chars: 96_000, truncated: true)
+        context.setHistoryRows(412, on: .session("1a2b3c4d-0000"))
+        context.setLiveText(chars: 96_000, truncated: true, on: .session("1a2b3c4d-0000"))
         context.noteKeyboard(visible: true)
 
         let meta = context.snapshotMeta()
         XCTAssertEqual(meta["ctxScreen"], "session:1a2b3c4d")
         XCTAssertEqual(meta["ctxDraftChars"], "148")
         XCTAssertEqual(meta["ctxHistoryRows"], "412")
+        XCTAssertEqual(meta["ctxRowsOf"], "session:1a2b3c4d")
         XCTAssertEqual(meta["ctxLiveChars"], "96000")
         XCTAssertEqual(meta["ctxLiveTruncated"], "1")
         XCTAssertEqual(meta["ctxKeyboard"], "shown")
+    }
+
+    // MARK: - Each page's rows are its own
+
+    /// The class: two pages that both load when the app comes back to the foreground
+    /// (the main chat, and the session on screen) wrote one number, and the heartbeat
+    /// carried whichever wrote last. A session's page of 146 rows read as 11 because
+    /// the main chat finished loading a quarter of a second after it (2026-12-18).
+    func testAPageLoadingBehindTheScreenDoesNotSpeakForIt() {
+        let session = FreezeContext.Surface.session("7ac4c0b4-made-up")
+        context.setScreen("tasks")
+        context.setScreen(session.name)
+        // Every order of the two pages' writes, rows and live text alike.
+        let writes: [(String, () -> Void)] = [
+            ("session rows", { self.context.setHistoryRows(146, on: session) }),
+            ("session live", { self.context.setLiveText(chars: 1_533, truncated: false, on: session) }),
+            ("chat rows", { self.context.setHistoryRows(11, on: .chat) }),
+            ("chat live", { self.context.setLiveText(chars: 40, truncated: true, on: .chat) }),
+        ]
+        for order in Self.orders(of: Array(writes.indices)) {
+            context.resetForTesting()
+            context.setScreen(session.name)
+            order.forEach { writes[$0].1() }
+            let meta = context.snapshotMeta()
+            let said = order.map { writes[$0].0 }.joined(separator: ", ")
+            XCTAssertEqual(meta["ctxHistoryRows"], "146", said)
+            XCTAssertEqual(meta["ctxLiveChars"], "1533", said)
+            XCTAssertEqual(meta["ctxLiveTruncated"], "0", said)
+            XCTAssertEqual(meta["ctxRowsOf"], session.name, said)
+        }
+        // And the other way round: the main chat on screen, a session loading behind it.
+        context.resetForTesting()
+        context.setScreen("chat")
+        context.setHistoryRows(11, on: .chat)
+        context.setHistoryRows(146, on: session)
+        XCTAssertEqual(context.snapshotMeta()["ctxHistoryRows"], "11")
+        XCTAssertEqual(context.snapshotMeta()["ctxRowsOf"], "chat")
+    }
+
+    /// A screen with no rows of its own (the inbox), or a page that has said nothing
+    /// yet, reports the page that wrote last and names it, so the number is never
+    /// read as the screen's.
+    func testANumberAlwaysNamesThePageItBelongsTo() {
+        XCTAssertEqual(context.snapshotMeta()["ctxRowsOf"], "-")
+        XCTAssertEqual(context.snapshotMeta()["ctxHistoryRows"], "0")
+
+        context.setScreen("session:deadbeef")
+        context.setHistoryRows(11, on: .chat)
+        var meta = context.snapshotMeta()
+        XCTAssertEqual(meta["ctxScreen"], "session:deadbeef")
+        XCTAssertEqual(meta["ctxHistoryRows"], "11")
+        XCTAssertEqual(meta["ctxRowsOf"], "chat")
+
+        context.setHistoryRows(122, on: .session("deadbeef-made-up"))
+        context.setScreen("inbox")
+        context.setHistoryRows(12, on: .chat)
+        meta = context.snapshotMeta()
+        XCTAssertEqual(meta["ctxScreen"], "inbox")
+        XCTAssertEqual(meta["ctxHistoryRows"], "12")
+        XCTAssertEqual(meta["ctxRowsOf"], "chat")
+
+        context.clearScreen("inbox")
+        meta = context.snapshotMeta()
+        XCTAssertEqual(meta["ctxHistoryRows"], "122")
+        XCTAssertEqual(meta["ctxRowsOf"], "session:deadbeef")
+    }
+
+    /// The pages remembered are bounded: the sessions written longest ago go first, the
+    /// main chat never (it is written rarely and is always one tab away).
+    func testOnlyTheLastPagesWrittenAreKept() {
+        context.setHistoryRows(11, on: .chat)
+        for i in 0..<(FreezeContext.gaugeLimit + 4) {
+            context.setHistoryRows(100 + i, on: .session(String(format: "%08d-made-up", i)))
+        }
+        context.setScreen("chat")
+        XCTAssertEqual(context.snapshotMeta()["ctxRowsOf"], "chat")
+        XCTAssertEqual(context.snapshotMeta()["ctxHistoryRows"], "11")
+        context.setScreen(FreezeContext.Surface.session("00000000-made-up").name)
+        XCTAssertNotEqual(context.snapshotMeta()["ctxRowsOf"], "session:00000000", "the session written first is gone")
+        let newest = FreezeContext.Surface.session(String(format: "%08d-made-up", FreezeContext.gaugeLimit + 3))
+        context.setScreen(newest.name)
+        XCTAssertEqual(context.snapshotMeta()["ctxHistoryRows"], String(100 + FreezeContext.gaugeLimit + 3))
+    }
+
+    /// Guard for the class: a gauge of one page's content kept on the shared context
+    /// names its page. A new `set...` on the context (whatever its access level, on one
+    /// line or several) is either on the list of what the whole app has one of (the
+    /// screen, the keyboard's draft), or takes a `Surface`; and the gauges are written
+    /// in one place.
+    func testEveryGaugeOfAPagesContentNamesItsPage() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Walnut/Core/FreezeContext.swift"), encoding: .utf8)
+        let appWide: Set<String> = ["setScreen", "setDraftChars", "setCrumbSink", "setRoot"]
+        let signature = try NSRegularExpression(pattern: #"\bfunc (set\w*)\s*\(([^{]*)\{"#)
+        var setters: [String] = []
+        for match in signature.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+            let name = String(source[Range(match.range(at: 1), in: source)!])
+            let parameters = String(source[Range(match.range(at: 2), in: source)!])
+            setters.append(name)
+            if appWide.contains(name) { continue }
+            XCTAssertTrue(parameters.contains("on surface: Surface"), "\(name) keeps a page's content without naming the page")
+        }
+        XCTAssertTrue(setters.contains("setHistoryRows") && setters.contains("setLiveText"), "the source was read: \(setters)")
+        let writes = try NSRegularExpression(pattern: #"gauges\[[^\]]*\]\s*=[^=]"#)
+            .numberOfMatches(in: source, range: NSRange(source.startIndex..., in: source))
+        XCTAssertEqual(writes, 2, "a gauge is written (and the oldest dropped) only in writeGaugeLocked")
+    }
+
+    private static func orders(of items: [Int]) -> [[Int]] {
+        guard items.count > 1 else { return [items] }
+        return items.indices.flatMap { i -> [[Int]] in
+            var rest = items
+            let head = rest.remove(at: i)
+            return orders(of: rest).map { [head] + $0 }
+        }
     }
 
     /// SwiftUI runs the INCOMING view's onAppear before the outgoing view's
@@ -147,7 +263,7 @@ final class FreezeContextTests: XCTestCase {
             PerfGate.ms {
                 for i in 0..<iterations {
                     context.setDraftChars(i)
-                    context.setLiveText(chars: i, truncated: false)
+                    context.setLiveText(chars: i, truncated: false, on: .chat)
                 }
             }
         }

@@ -100,7 +100,7 @@ const SEVERITIES: Record<IncidentClass, 'error' | 'warning'> = {
 const BODY_KEYS = [
   'm_stalledSeconds', 'm_hangSeconds', 'm_duration',
   'm_signal', 'm_exceptionType', 'm_terminationReason',
-  'm_ctxScreen', 'm_ctxKbFlips10s', 'm_ctxLiveChars', 'm_ctxHistoryRows',
+  'm_ctxScreen', 'm_ctxKbFlips10s', 'm_ctxLiveChars', 'm_ctxHistoryRows', 'm_ctxRowsOf',
   'm_ctxMemoryMB', 'm_build', 'm_ctxTrail',
 ] as const;
 

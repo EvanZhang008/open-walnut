@@ -470,6 +470,42 @@ final class SinceReadReachTests: XCTestCase {
         XCTAssertEqual(store.messages.map { key($0) }, rows.map { key($0) })
     }
 
+    // MARK: - What the heartbeat says of the page
+
+    /// The reading that sent this work the wrong way (2026-12-14 to 12-18): the main chat
+    /// loads a moment after the session's page when the app comes back, and the
+    /// heartbeat on the session's screen carried the main chat's 11 rows.
+    func testTheHeartbeatCarriesThisPagesRowsWhateverTheMainChatLoads() async {
+        let context = FreezeContext.shared
+        context.resetForTesting()
+        defer { context.resetForTesting() }
+        let script = Script(entries: [.user, .reply([.tool, .text]), .user, .reply([.thinking, .tool, .text])])
+        let rows = leaderRows(script)
+        let session = ScriptedSSE.session(id: "gauge000-made-up")
+        let transport = MockSessionSendTransport()
+        transport.transcript = SessionTranscript(sessionId: "s", exportedAt: "x", truncated: false, messages: rows)
+        let store = SessionConversationStore(session: session, transport: transport, clock: ManualStreamClock(),
+                                             resumeIDs: SessionStreamResumeIDs(defaults: nil))
+        context.setScreen(FreezeContext.Surface.session(session.id).name)
+        store.reconcile(SessionTranscript(sessionId: "s", exportedAt: "x", truncated: false, messages: rows))
+        XCTAssertGreaterThan(store.historyMessages.count, 0)
+        context.setHistoryRows(11, on: .chat)
+        context.setLiveText(chars: 40, truncated: false, on: .chat)
+        var meta = context.snapshotMeta()
+        XCTAssertEqual(meta["ctxHistoryRows"], String(store.historyMessages.count))
+        XCTAssertEqual(meta["ctxLiveChars"], "0")
+        XCTAssertEqual(meta["ctxRowsOf"], "session:gauge000")
+        // A page opened again says what it holds now, not what an earlier visit left.
+        context.setLiveText(chars: 96_000, truncated: true, on: .session(session.id))
+        _ = await store.open()
+        meta = context.snapshotMeta()
+        XCTAssertEqual(meta["ctxLiveChars"], "0")
+        XCTAssertEqual(meta["ctxLiveTruncated"], "0")
+        XCTAssertEqual(meta["ctxHistoryRows"], String(store.historyMessages.count))
+        XCTAssertEqual(meta["ctxRowsOf"], "session:gauge000")
+        store.close()
+    }
+
     // MARK: - One reply, once
 
     private func chat(_ m: Message) -> ChatMessage { SessionConversationStore.row(from: m) }

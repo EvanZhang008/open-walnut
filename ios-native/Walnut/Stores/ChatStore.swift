@@ -950,7 +950,7 @@ final class ChatStore {
                 if !keptFileSends.contains(rowID) { dropKeptWords(rowID, conversationID: id, agentID: activeAgentID) }
             }
             // Freeze-report context: rows handed to SwiftUI for layout.
-            FreezeContext.shared.setHistoryRows(messages.count)
+            FreezeContext.shared.setHistoryRows(messages.count, on: .chat)
             // The PAGE decides whether there is more history, so this stays the
             // full fetch: a truncated mid-turn install would claim there is no
             // earlier page on a conversation shorter than one page plus a turn.
@@ -3243,7 +3243,7 @@ final class ChatStore {
         streamText += pendingDelta
         pendingDelta = ""
         // Freeze-report context (counts only, O(1) utf8 length; ~8Hz flush rate).
-        FreezeContext.shared.setLiveText(chars: streamText.utf8.count, truncated: streamTextTruncated)
+        FreezeContext.shared.setLiveText(chars: streamText.utf8.count, truncated: streamTextTruncated, on: .chat)
         reassertPinnedFollow()
     }
 
@@ -3463,7 +3463,7 @@ final class ChatStore {
         streamTextTruncated = false
         activity = nil
         pendingQuestion = false
-        FreezeContext.shared.setLiveText(chars: 0, truncated: false)
+        FreezeContext.shared.setLiveText(chars: 0, truncated: false, on: .chat)
         FreezeContext.shared.note("turn-end")
         if !fullText.isEmpty {
             // Provisional bubble; replaced by canonical history right after.

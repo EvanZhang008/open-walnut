@@ -276,7 +276,7 @@ for line in open(mocklog, errors='replace'):
         print(f"  {l.get('ts')} {l.get('message')} stalled={l.get('m_stalledSeconds')} "
               f"hang={l.get('m_hangSeconds')} repins={l.get('m_repins')} "
               f"kbFlips10s={l.get('m_ctxKbFlips10s')} "
-              f"draftChars={l.get('m_ctxDraftChars')} rows={l.get('m_ctxHistoryRows')} "
+              f"draftChars={l.get('m_ctxDraftChars')} rows={l.get('m_ctxHistoryRows')} rowsOf={l.get('m_ctxRowsOf')} "
               f"kb={l.get('m_ctxKeyboard')} screen={l.get('m_ctxScreen')}")
 if not seen: print("  (no freeze telemetry lines)")
 PY

@@ -121,7 +121,7 @@ enum Breadcrumbs {
         // tick looks "changed" and the quiet path never engages.
         let fingerprint = [
             meta["ctxScreen"], meta["ctxKeyboard"], meta["ctxDraftChars"],
-            meta["ctxHistoryRows"], meta["ctxLiveChars"], meta["ctxTrail"],
+            meta["ctxHistoryRows"], meta["ctxRowsOf"], meta["ctxLiveChars"], meta["ctxTrail"],
         ].map { $0 ?? "-" }.joined(separator: "|")
 
         stateLock.lock()

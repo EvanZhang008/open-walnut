@@ -18,7 +18,7 @@ final class PostEraseLogTests: XCTestCase {
         context.setScreen("tasks")
         context.setScreen("session:s-crash1")
         context.note("send", 42)
-        context.setHistoryRows(549)
+        context.setHistoryRows(549, on: .session("s-crash1"))
         context.setDraftChars(17)
         let started = context.beginWork("tasks.loadSessions", count: 549)
         _ = context.endWork(startedAt: started)
@@ -38,6 +38,7 @@ final class PostEraseLogTests: XCTestCase {
         XCTAssertEqual(after["ctxTrail"], "-")
         XCTAssertEqual(after["ctxMainWork"], "-")
         XCTAssertEqual(after["ctxHistoryRows"], "0")
+        XCTAssertEqual(after["ctxRowsOf"], "-")
         XCTAssertEqual(after["ctxDraftChars"], "0")
         for value in after.values {
             XCTAssertFalse(value.contains("s-crash1") || value.contains("549") || value.contains("tasks."), value)
