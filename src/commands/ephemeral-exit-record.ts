@@ -21,6 +21,7 @@ export type EphemeralExitRule =
   | 'idle'            // no HTTP request for its idle time
   | 'idle-contended'  // idle past the shorter limit while another launcher waited for a slot
   | 'owner-gone'      // the process it worked for ended
+  | 'disk-low'        // the disk fell under the floor heavy temporary writers keep (ephemeral-disk.ts)
   | 'signal'          // SIGTERM / SIGINT from another process
   | 'forced'          // its shutdown did not finish in time
   | 'start-failed'    // it never served

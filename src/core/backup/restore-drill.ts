@@ -20,6 +20,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
+import { freeBytesAt, reserveDisk, type DiskReservation } from '../disk-reserve.js';
 import { pidAlive } from '../self-update/install-lock.js';
 import { backupWriterId, withBackupLock } from './local-state.js';
 import { atomicWriteSameDir } from '../bounded-memory-backup.js';
@@ -87,6 +88,8 @@ export interface DrillOptions {
   onSpawn?: (pid: number) => void | Promise<void>;
   /** Tests: the free bytes where the drill's folder goes; default: what the file system says. */
   freeBytes?: (dir: string) => Promise<number | null>;
+  /** Tests: the disk floor's ledger folder (src/core/disk-reserve.ts reserveDir). */
+  reserveDir?: string;
   /**
    * Called once the drill is about to fetch the backup: it holds the lock (runRestoreDrillLocked),
    * found a backup and has the room. The schedule writes its "cut short" record here.
@@ -94,19 +97,14 @@ export interface DrillOptions {
   onStart?: () => void | Promise<void>;
 }
 
-/** Kept free beside the restored copy: the drill must never be what fills the disk. */
-export const DRILL_FREE_RESERVE_BYTES = 10 * 1024 ** 3;
-
-/** Free bytes a non-root user can use where `dir` is; null when the file system does not say. */
-export async function freeBytesAt(dir: string): Promise<number | null> {
-  try {
-    const st = await fs.statfs(dir);
-    const free = Number(st.bavail) * Number(st.bsize);
-    return Number.isFinite(free) ? free : null;
-  } catch {
-    return null;
-  }
-}
+/**
+ * What the drill's trial boot may write beside the restored copy (its logs, the stores it opens,
+ * the indexes it starts), reserved on top of the backup's own size.
+ */
+export const DRILL_BOOT_BYTES = 1024 ** 3;
+/** How often a running drill reads the disk against the stop floor. */
+const DRILL_DISK_POLL_MS = 5_000;
+export { freeBytesAt };
 
 const gb = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 
@@ -233,17 +231,29 @@ export async function runRestoreDrill(opts: DrillOptions): Promise<DrillResult> 
 
   await fs.mkdir(tmpRoot, { recursive: true });
   // The restored copy is as large as the backup: refuse before a byte is fetched when it would
-  // not fit with room to spare. A file system that does not say how much is free is refused too.
-  const free = await (opts.freeBytes ?? freeBytesAt)(tmpRoot);
-  const needed = snapshot.totalBytes + DRILL_FREE_RESERVE_BYTES;
-  if (free === null || free < needed) {
-    result.error = free === null
-      ? `The free disk space at ${tmpRoot} could not be read, so the drill did not restore ${gb(snapshot.totalBytes)} there.`
-      : `Not enough free disk space for the drill: the backup is ${gb(snapshot.totalBytes)} and ${gb(DRILL_FREE_RESERVE_BYTES)} must stay free, but ${tmpRoot} has ${gb(free)}. Free some space, or run it with TMPDIR set to a folder on a larger disk.`;
+  // not fit above the disk floor every heavy temporary writer keeps (src/core/disk-reserve.ts),
+  // counting what the other running ones have yet to write. A file system that does not say how
+  // much is free is refused too.
+  const readFree = opts.freeBytes ?? freeBytesAt;
+  if (await readFree(tmpRoot) === null) {
+    result.error = `The free disk space at ${tmpRoot} could not be read, so the drill did not restore ${gb(snapshot.totalBytes)} there.`;
     return finish();
   }
+  const room = await reserveDisk({ path: tmpRoot, needBytes: snapshot.totalBytes + DRILL_BOOT_BYTES, label: `The restore drill (a ${gb(snapshot.totalBytes)} backup)`, freeBytes: readFree, ...(opts.reserveDir ? { dir: opts.reserveDir } : {}) });
+  if (!room.ok) {
+    result.error = `Not enough free disk space for the drill: ${room.reason}. Or run it with TMPDIR set to a folder on a larger disk.`;
+    return finish();
+  }
+  const reservation: DiskReservation = room.reservation;
   await opts.onStart?.();
-  const dir = await fs.mkdtemp(path.join(tmpRoot, DRILL_DIR_PREFIX));
+  let dir: string;
+  try { dir = await fs.mkdtemp(path.join(tmpRoot, DRILL_DIR_PREFIX)) } catch (err) { await reservation.release(); throw err }
+  // While it restores, the disk is read every few seconds: under the stop floor the restore ends
+  // at its next chunk, and the folder goes below.
+  let stopped: string | null = null;
+  const watch = setInterval(() => { void reservation.stopReason().then((why) => { stopped ??= why }) }, DRILL_DISK_POLL_MS);
+  watch.unref?.();
+  const stopIfLow = () => { if (stopped) throw new Error(stopped) };
   try {
     await fs.chmod(dir, 0o700);
     await fs.writeFile(path.join(dir, OWNER_FILE), JSON.stringify({ pid: process.pid, at: result.at }));
@@ -254,7 +264,9 @@ export async function runRestoreDrill(opts: DrillOptions): Promise<DrillResult> 
     try {
       const { index } = await loadLiveIndex(repo);
       tree = await repo.readTree(snapshot, index, new PackCache(store, 2));
-      const r = await restoreRepoSnapshot(store, raw, target, { snapshotId: snapshot.id });
+      stopped ??= await reservation.stopReason();
+      stopIfLow();
+      const r = await restoreRepoSnapshot(store, raw, target, { snapshotId: snapshot.id, onProgress: stopIfLow });
       result.checks.push({ id: 'restore', ok: true, detail: `${r.restoredFiles} files, ${r.restoredBytes} bytes restored into a temporary folder; every chunk checked as it was read` });
     } catch (err) {
       result.checks.push({ id: 'restore', ok: false, detail: 'The backup did not restore', problems: [message(err)] });
@@ -295,9 +307,11 @@ export async function runRestoreDrill(opts: DrillOptions): Promise<DrillResult> 
       }));
     return finish();
   } finally {
+    clearInterval(watch);
     await fs.rm(dir, { recursive: true, force: true }).catch((err) => {
       log.session.warn('backup: restore drill folder not removed (the next drill removes it)', { dir, error: message(err) });
     });
+    await reservation.release();
   }
 }
 

@@ -35,6 +35,7 @@ import { DATA_COPY_MARKER } from '../core/remote-sync-isolation.js'
 import { ownerGone, processStartOf, resolveEphemeralOwner, startOwnerWatch, type EphemeralOwner } from './ephemeral-owner.js'
 import { EPHEMERAL_SLOT_FILE, acquireEphemeralSlot, ephemeralMaxServers, ephemeralSlotDir, ephemeralWaitMs, giveUpLines, releaseSlot, slotWanted, updateSlot, type HeldSlot } from './ephemeral-slots.js'
 import { endServerThenRemove, ephemeralStartTimeoutMs, failedStartLines } from './ephemeral-start.js'
+import { reserveEphemeralDisk, watchEphemeralDisk } from './ephemeral-disk.js'
 import { copyDataSnapshot, dropSnapshotQueuedMessages, snapshotDirsToRemove, ephemeralChildEnv, pauseSnapshotCronJobs, stopSnapshotTriage, stopSnapshotTunnels, stripSnapshotPushTokens } from './ephemeral-snapshot.js'
 
 /** Auto-shutdown after this long with no HTTP request (WALNUT_EPHEMERAL_IDLE_MINUTES, default 10). */
@@ -84,6 +85,10 @@ export async function runEphemeralLauncher(): Promise<void> {
   // launcher gives it back unless the server took it over; a killed one leaves a dead pid.
   const slot = await takeLauncherSlot(WALNUT_HOME, owner)
   if (slot) process.on('exit', () => releaseSlot(slot.file, process.pid))
+
+  // Room for the copy and what its server writes, above the disk floor (ephemeral-disk.ts).
+  const room = await reserveEphemeralDisk(WALNUT_HOME, os.tmpdir())
+  if (!room.ok) { console.log(JSON.stringify({ error: true, reason: `The test server did not start: ${room.reason}` })); process.exit(1); return }
 
   // 3. Create unique tmpdir: /tmp/open-walnut-{PPID}-{random}
   const prefix = `open-walnut-${process.ppid}-`
@@ -196,6 +201,7 @@ export async function runEphemeralLauncher(): Promise<void> {
   child.unref()
 
   const childPid = child.pid
+  if (childPid != null) await room.reservation.handTo(childPid) // the server's reservation from here
   // The slot is the server's from here: it ends when the server does, not this launcher.
   // With its start time, so a pid reused after a crash during boot never holds the slot.
   if (slot && childPid != null && !updateSlot(slot.file, process.pid, { pid: childPid, start: await processStartOf(childPid), role: 'server' })) {
@@ -414,6 +420,8 @@ export async function runEphemeralChild(): Promise<void> {
 
   // Heartbeat and owner: touch the control file, and end once the owner is surely gone.
   const stopOwnerWatch = startOwnerWatch(controlFile, owner, (reason) => { void cleanup('owner-gone', reason) })
+  // A disk under the floor ends it too, its copy with it (ephemeral-disk.ts).
+  const stopDiskWatch = watchEphemeralDisk(tmpDir, (reason) => { void cleanup('disk-low', reason) })
 
   let cleaningUp = false
   async function cleanup(rule: EphemeralExitRule, reason: string): Promise<void> {
@@ -424,6 +432,7 @@ export async function runEphemeralChild(): Promise<void> {
     process.stderr.write(`ephemeral child: shutting down (${reason})\n`)
     clearInterval(idleChecker)
     stopOwnerWatch()
+    stopDiskWatch()
 
     // This server's own daemon dir (set by the launcher; see ephemeralRuntimeDir).
     const runtimeDir = process.env.WALNUT_DAEMON_DIR

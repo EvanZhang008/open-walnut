@@ -21,7 +21,7 @@ import { repoStore } from '../../../src/core/backup/repo-mode.js';
 import { parseRecoveryKey } from '../../../src/core/backup/repo/crypto.js';
 import { readRecoveryKey } from '../../../src/core/backup/recovery-key.js';
 import {
-  DRILL_DIR_PREFIX, DRILL_FREE_RESERVE_BYTES, freeBytesAt, readDrillRecord, readOnlyStore, removeLeftoverDrills, runRestoreDrill, writeDrillRecord,
+  DRILL_BOOT_BYTES, DRILL_DIR_PREFIX, freeBytesAt, readDrillRecord, readOnlyStore, removeLeftoverDrills, runRestoreDrill, writeDrillRecord,
   type DrillResult,
 } from '../../../src/core/backup/restore-drill.js';
 import type { BackupConfig } from '../../../src/core/backup/types.js';
@@ -32,6 +32,10 @@ import { restoreRepoSnapshot } from '../../../src/core/backup/repo/restore.js';
 import { Repository, PackCache } from '../../../src/core/backup/repo/repository.js';
 import { loadLiveIndex } from '../../../src/core/backup/repo/backup-run.js';
 import { runLockPath } from '../../../src/core/backup/local-state.js';
+import { reserveDisk, startFloorBytes } from '../../../src/core/disk-reserve.js';
+
+/** The room a drill needs on top of its backup: the shared start floor and its trial boot. */
+const DRILL_FREE_RESERVE_BYTES = startFloorBytes() + DRILL_BOOT_BYTES;
 
 let root: string;
 let home: string;
@@ -51,6 +55,8 @@ beforeEach(async () => {
   tmpRoot = path.join(root, 'drill-tmp');
   stateDir = path.join(root, 'state');
   await fsp.mkdir(tmpRoot);
+  // The disk floor's ledger of running writers: this test's own, never the machine's.
+  process.env.WALNUT_DISK_RESERVE_DIR = path.join(root, 'disk-reserve');
   await makeFullHome(home);
   // The password vault outside the data home, as on a real install.
   await write(stateDir, 'open-walnut/vault/vault.json', '{}');
@@ -58,6 +64,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  delete process.env.WALNUT_DISK_RESERVE_DIR;
   await chmodTree(root, true).catch(() => {});
   await fsp.rm(root, { recursive: true, force: true });
 });
@@ -343,6 +350,29 @@ describe('the drill is never what fills the disk', () => {
     // A file system that does not say how much is free is refused too.
     expect(await drill(plainCfg, { freeBytes: async () => null })).toMatchObject({ ok: false, error: expect.stringMatching(/could not be read/) });
     expect(await drillFolders()).toEqual([]);
+  }, 120_000);
+
+  it('counts what another running heavy writer has yet to write, and stops when the disk falls under the floor while it restores', async () => {
+    await runEncryptedBackup(plainCfg, { dataDir: home, store });
+    const ok = await drill(plainCfg);
+    const total = ok.snapshot!.totalBytes;
+    const GiB = 1024 ** 3;
+    // Room for this drill alone, but a test server still has 3 GiB to write: refused, and named.
+    const free = total + DRILL_FREE_RESERVE_BYTES + 2 * GiB;
+    const other = await reserveDisk({ path: tmpRoot, needBytes: 3 * GiB, label: 'a test server on a copy of the data', freeBytes: async () => free });
+    expect(other.ok).toBe(true);
+    const held = await drill(plainCfg, { freeBytes: async () => free });
+    expect(held).toMatchObject({ ok: false, error: expect.stringMatching(/Not enough free disk space for the drill: .*a test server on a copy of the data holds 3\.0 GiB/) });
+    expect(held.checks).toEqual([]);
+    if (other.ok) await other.reservation.release();
+    // The disk falls under the stop floor once the drill has its room: the restore stops, the folder goes.
+    let reads = 0;
+    const falling = async () => (++reads <= 2 ? free : 1 * GiB);
+    const cut = await drill(plainCfg, { freeBytes: falling });
+    expect(cut.ok).toBe(false);
+    expect(check(cut, 'restore')).toMatchObject({ ok: false, problems: [expect.stringMatching(/was stopped: the disk fell to 1\.0 GiB free while it ran/)] });
+    expect(await drillFolders()).toEqual([]);
+    expect((await fsp.readdir(path.join(root, 'disk-reserve'))).filter((n) => n.endsWith('.res'))).toEqual([]);
   }, 120_000);
 
   it('reads the real free space when nothing is injected', async () => {

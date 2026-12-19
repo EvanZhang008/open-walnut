@@ -28,7 +28,14 @@
 #   DISK_FLOOR_STOP_GB  (11) while the command runs: under it, the command is stopped. The Walnut
 #                       server warns of a full disk at 10 GiB and stops writing under 5 GiB.
 #   DISK_FLOOR_START_GB (13) to start, plus --need-gb (what this run itself may write).
-# The same floors as the maintainer's Mac run queue (a run starts with 13 GiB, stops under 11).
+# The same floors as the maintainer's Mac run queue (a run starts with 13 GiB, stops under 11), and
+# as src/core/disk-reserve.ts, which Walnut's own heavy temporary writers go through (a restore
+# drill, a test server on a copy of the data dir).
+# The ledger (shared with src/core/disk-reserve.ts): a run writes one line, its pid and its
+# --need-gb, into WALNUT_DISK_RESERVE_DIR (default ~/.local/state/walnut-disk-floor) while it runs,
+# and a start counts what the other running writers on the same volume reserved and have not
+# written yet (their need minus what the disk lost since they started) as taken. A line whose
+# process is gone is skipped and removed.
 # The free space is read where --path (default DISK_FLOOR_PATH, else TMPDIR) is: pass the run's
 # output directory when it may sit on another volume.
 # The stop: one SIGINT to the command's own process group (a recorder saves what it has; Playwright
@@ -109,6 +116,28 @@ group_mib() {
   fi
   echo "$r"
 }
+res_dir=${WALNUT_DISK_RESERVE_DIR:-${HOME:-/tmp}/.local/state/walnut-disk-floor}
+res_file=
+vol_id() { stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null || echo 0; }  # GNU first: its -f is the file system
+# What the other running writers on this volume have yet to write, into held (MiB; $1 = free MiB
+# now), and their labels into held_by.
+held=0 held_by=
+held_mib() {
+  local f p need start dev at label o lost n=0 me now; me=$(vol_id "$dir"); now=$(date +%s); held_by=
+  for f in "$res_dir"/*.res; do
+    [ -f "$f" ] || continue
+    p= need= start= dev= at= label=
+    IFS=$'\t' read -r p need start dev at label < "$f" 2>/dev/null || [ -n "$p" ] || continue
+    num "$p" && num "$need" && num "$start" && num "${at:-x}" || continue
+    if ! kill -0 "$p" 2>/dev/null || [ $(( now - at / 1000 )) -gt 86400 ]; then rm -f "$f"; continue; fi
+    [ "$me" = 0 ] || [ "${dev:-0}" = 0 ] || [ "$dev" = "$me" ] || continue
+    lost=$(( start / 1048576 - $1 )); [ "$lost" -gt 0 ] || lost=0
+    o=$(( need / 1048576 - lost ))
+    [ "$o" -gt 0 ] || continue
+    n=$((n + o)); held_by="${held_by:+$held_by, }$label"
+  done
+  held=$n
+}
 gib() { echo "$(( $1 / 1024 )).$(( ($1 % 1024) * 10 / 1024 ))"; }
 say() {
   echo "disk-floor: $*" >&2
@@ -128,11 +157,24 @@ fi
 if ! num "$f"; then
   # No reading (no df): nothing is refused on a guess, and the watch below keeps trying.
   echo "disk-floor: warning: cannot read the free space of $dir; $label runs with no disk floor until a reading comes" >&2; warned=1
-elif [ "$f" -lt $((start_gb * 1024)) ]; then
-  say "$label did not start: this disk has $(gib "$f") GiB free, under the $start_gb GiB it needs to start ($((start_gb - need)) GiB floor and $need GiB for this run); free space and run it again"
-  exit 75
+else
+  held_mib "$f"
+  if [ $((f - held)) -lt $((start_gb * 1024)) ]; then
+    if [ "$held" -gt 0 ]; then
+      say "$label did not start: this disk has $(gib "$f") GiB free, and the runs still writing ($held_by) hold $(gib "$held") GiB of it for what they have yet to write, which leaves $(gib $((f - held))) GiB, under the $start_gb GiB it needs to start ($((start_gb - need)) GiB floor and $need GiB for this run); run it again once they end, or free space"
+    else
+      say "$label did not start: this disk has $(gib "$f") GiB free, under the $start_gb GiB it needs to start ($((start_gb - need)) GiB floor and $need GiB for this run); free space and run it again"
+    fi
+    exit 75
+  fi
 fi
 [ -z "$check" ] || exit 0
+# This run's line in the ledger, for as long as this script runs (the EXIT trap and the end remove it).
+if [ "$need" -gt 0 ] && mkdir -p "$res_dir" 2>/dev/null; then
+  res_file="$res_dir/$$.$RANDOM$RANDOM.res"
+  num "${f:-}" && start0=$((f * 1048576)) || start0=0
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$$" $((need * 1073741824)) "$start0" "$(vol_id "$dir")" "$(date +%s)000" "$(printf '%s' "$label" | tr '\t\n' '  ')" > "$res_file" 2>/dev/null || res_file=
+fi
 
 pid= reaped= guard=
 # The group once it exists, else the pid itself (before perl's setpgrp has run there is no group
@@ -149,7 +191,7 @@ trap 'if [ "$got" = INT ]; then got=TERM; sig TERM; term_at=$SECONDS; else got=I
 trap 'got=TERM; sig TERM; term_at=$SECONDS' TERM
 trap 'got=HUP; sig TERM; term_at=$SECONDS' HUP
 # A run of this script that ends any other way takes the command's group with it.
-trap 'sig TERM' EXIT
+trap 'sig TERM; [ -z "$res_file" ] || rm -f "$res_file"' EXIT
 
 # The command in a process group of its own, so a stop reaches every process under it. Its stdin
 # stays the caller's (bash gives a background command /dev/null unless stdin is named), and SIGINT
@@ -224,6 +266,7 @@ if kill -0 -- "-$pid" 2>/dev/null; then
   sig KILL
 fi
 trap - EXIT
+[ -z "$res_file" ] || rm -f "$res_file"
 [ -z "$stopped" ] || exit 75
 # Ended by a signal it was sent: so does this script, so a caller's shell sees that signal.
 if [ -n "$got" ]; then trap - "$got"; kill "-$got" $$; fi

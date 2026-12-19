@@ -1,0 +1,173 @@
+/**
+ * The disk floor for heavy temporary writers (src/core/disk-reserve.ts), on a fake small disk:
+ * a writer starts only with the start floor plus its need on top of what the other running writers
+ * have yet to write; a writer's line goes with it, a dead writer's line is skipped; the server a
+ * launcher hands its line to keeps it; the shell wrapper (scripts/lib/disk-floor.sh) and the
+ * TypeScript side read one ledger; a running writer is told to stop under the stop floor.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { diskStopReason, outstandingBytes, readReservations, reserveDisk } from '../../src/core/disk-reserve.js'
+import { ephemeralNeedBytes, EPHEMERAL_RUN_BYTES } from '../../src/commands/ephemeral-disk.js'
+
+const GiB = 1024 ** 3
+const FLOOR_SH = path.resolve(import.meta.dirname, '../../scripts/lib/disk-floor.sh')
+
+let root: string
+let ledger: string
+let free: number
+const disk = async (): Promise<number> => free
+const saved = { start: process.env.DISK_FLOOR_START_GB, stop: process.env.DISK_FLOOR_STOP_GB, gha: process.env.GITHUB_ACTIONS }
+const kids: ChildProcess[] = []
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-disk-reserve-'))
+  ledger = path.join(root, 'ledger')
+  // A small fake floor: start with 4 GiB plus the need, stop under 2 GiB.
+  process.env.DISK_FLOOR_START_GB = '4'
+  process.env.DISK_FLOOR_STOP_GB = '2'
+  delete process.env.GITHUB_ACTIONS
+})
+afterEach(() => {
+  for (const k of kids.splice(0)) k.kill('SIGKILL')
+  for (const [k, v] of [['DISK_FLOOR_START_GB', saved.start], ['DISK_FLOOR_STOP_GB', saved.stop], ['GITHUB_ACTIONS', saved.gha]] as const) {
+    if (v === undefined) delete process.env[k]; else process.env[k] = v
+  }
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+/** A process that stays alive until the test ends: another writer's pid. */
+function otherWriter(): number {
+  const k = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  kids.push(k)
+  return k.pid!
+}
+
+const reserve = (needGb: number, label: string, extra: { pid?: number } = {}) =>
+  reserveDisk({ path: root, needBytes: needGb * GiB, label, freeBytes: disk, dir: ledger, ...extra })
+
+describe('a heavy temporary writer reserves its room under the disk floor', () => {
+  it('starts with the floor plus its need, and is refused one byte short, with the reason', async () => {
+    free = 7 * GiB
+    const ok = await reserve(3, 'writer A')
+    expect(ok.ok).toBe(true)
+    if (ok.ok) await ok.reservation.release()
+    free = 7 * GiB - 1
+    const no = await reserve(3, 'writer A')
+    expect(no).toMatchObject({ ok: false, reason: expect.stringMatching(/^writer A did not start: this disk has 7\.0 GiB free, and a run needs 4\.0 GiB plus the 3\.0 GiB it writes/) })
+    expect(fs.readdirSync(ledger).filter((n) => n.endsWith('.res'))).toEqual([])
+  })
+
+  it('counts what another running writer has yet to write, less what the disk already lost to it', async () => {
+    free = 12 * GiB
+    const a = await reserve(5, 'writer A', { pid: otherWriter() })
+    expect(a.ok).toBe(true)
+    // 12 free, A still holds 5: 7 left, under the 4 + 4 writer B needs.
+    expect(await reserve(4, 'writer B')).toMatchObject({ ok: false, reason: expect.stringMatching(/writer A holds 5\.0 GiB of it/) })
+    // A wrote 3 of its 5: the disk shows it, and A holds only the 2 it has left.
+    free = 9 * GiB
+    const [line] = await readReservations(ledger)
+    expect(outstandingBytes(line, free)).toBe(2 * GiB)
+    const b = await reserve(3, 'writer B')
+    expect(b.ok).toBe(true)
+  })
+
+  it('a writer that ended, or died without a word, holds nothing, and its line goes', async () => {
+    free = 8 * GiB
+    const a = await reserve(4, 'writer A')
+    expect(a.ok).toBe(true)
+    if (a.ok) await a.reservation.release()
+    expect(await readReservations(ledger)).toEqual([])
+    // A killed writer: its pid is gone, its line stays on disk until a reader sees that.
+    const k = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' })
+    await new Promise((r) => k.on('exit', r))
+    expect((await reserve(4, 'killed writer', { pid: k.pid! })).ok).toBe(true)
+    expect(fs.readdirSync(ledger).filter((n) => n.endsWith('.res'))).toHaveLength(1)
+    expect(await readReservations(ledger)).toEqual([])
+    expect(fs.readdirSync(ledger).filter((n) => n.endsWith('.res'))).toEqual([])
+    expect((await reserve(4, 'writer B')).ok).toBe(true)
+  })
+
+  it('a launcher hands its line to the server it started: it outlives the launcher, and goes with the server', async () => {
+    free = 10 * GiB
+    const a = await reserve(5, 'a test server')
+    expect(a.ok).toBe(true)
+    if (!a.ok) return
+    const server = otherWriter()
+    await a.reservation.handTo(server)
+    const lines = await readReservations(ledger)
+    expect(lines.map((l) => [l.pid, l.needBytes, l.label])).toEqual([[server, 5 * GiB, 'a test server']])
+    kids.splice(0).forEach((k) => k.kill('SIGKILL'))
+    await new Promise((r) => setTimeout(r, 200))
+    expect(await readReservations(ledger)).toEqual([])
+  })
+
+  it('tells a running writer to stop once the disk falls under the stop floor', async () => {
+    free = 3 * GiB
+    expect(await diskStopReason(root, 'writer A', disk)).toBeNull()
+    free = 2 * GiB - 1
+    expect(await diskStopReason(root, 'writer A', disk)).toMatch(/^writer A was stopped: the disk fell to 2\.0 GiB free while it ran, under the 2\.0 GiB floor/)
+    // A disk that cannot be read stops nothing.
+    expect(await diskStopReason(root, 'writer A', async () => null)).toBeNull()
+  })
+
+  it('a CI runner nobody works on has no floor', async () => {
+    process.env.GITHUB_ACTIONS = 'true'
+    free = 1
+    expect((await reserve(50, 'writer A')).ok).toBe(true)
+    expect(fs.existsSync(ledger)).toBe(false)
+  })
+})
+
+describe('the shell wrapper and Walnut read one ledger', () => {
+  const sh = (args: string[], env: Record<string, string>) =>
+    spawnSync('bash', [FLOOR_SH, ...args], { encoding: 'utf8', env: { ...process.env, WALNUT_DISK_RESERVE_DIR: ledger, DISK_FLOOR_START_GB: '4', DISK_FLOOR_STOP_GB: '2', DISK_FLOOR_MEM_GB: '0', ...env } })
+
+  it("a run under disk-floor.sh holds its need against Walnut's writers while it runs, and lets go when it ends", async () => {
+    const freeFile = path.join(root, 'free-mib')
+    fs.writeFileSync(freeFile, String(12 * 1024))
+    free = 12 * GiB
+    const run = spawn('bash', [FLOOR_SH, '--need-gb', '5', '--label', 'a recording', '--path', root, '--', 'sleep', '30'], {
+      stdio: 'ignore', env: { ...process.env, WALNUT_DISK_RESERVE_DIR: ledger, DISK_FLOOR_FREE_MIB_FILE: freeFile, DISK_FLOOR_START_GB: '4', DISK_FLOOR_STOP_GB: '2', DISK_FLOOR_MEM_GB: '0' },
+    })
+    kids.push(run)
+    const deadline = Date.now() + 10_000
+    while ((await readReservations(ledger)).length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+    const [line] = await readReservations(ledger)
+    expect(line).toMatchObject({ pid: run.pid, needBytes: 5 * GiB, startFreeBytes: 12 * GiB, label: 'a recording' })
+    expect(await reserve(4, 'the restore drill')).toMatchObject({ ok: false, reason: expect.stringMatching(/a recording holds 5\.0 GiB/) })
+    run.kill('SIGTERM')
+    await new Promise((r) => run.on('exit', r))
+    expect(fs.readdirSync(ledger).filter((n) => n.endsWith('.res'))).toEqual([])
+    expect((await reserve(4, 'the restore drill')).ok).toBe(true)
+  })
+
+  it("disk-floor.sh refuses a start that Walnut's running writer leaves no room for, and names it", async () => {
+    free = 12 * GiB
+    const a = await reserve(5, 'the restore drill')
+    expect(a.ok).toBe(true)
+    const freeFile = path.join(root, 'free-mib')
+    fs.writeFileSync(freeFile, String(12 * 1024))
+    const r = sh(['--check', '--need-gb', '4', '--label', 'a recording', '--path', root], { DISK_FLOOR_FREE_MIB_FILE: freeFile })
+    expect(r.status).toBe(75)
+    expect(r.stderr).toMatch(/a recording did not start: this disk has 12\.0 GiB free, and the runs still writing \(the restore drill\) hold 5\.0 GiB of it for what they have yet to write, which leaves 7\.0 GiB, under the 8 GiB/)
+    if (a.ok) await a.reservation.release()
+    expect(sh(['--check', '--need-gb', '4', '--label', 'a recording', '--path', root], { DISK_FLOOR_FREE_MIB_FILE: freeFile }).status).toBe(0)
+  })
+})
+
+describe("a test server's expected writes", () => {
+  it('are the indexes it builds again from the snapshot plus its run, and a real copy where the volume cannot clone', () => {
+    const home = path.join(root, 'home')
+    fs.mkdirSync(home)
+    fs.writeFileSync(path.join(home, 'search.sqlite'), Buffer.alloc(3 * 1024 * 1024))
+    fs.writeFileSync(path.join(home, 'search.sqlite-wal'), Buffer.alloc(1024 * 1024))
+    fs.writeFileSync(path.join(home, 'notes-index.sqlite'), Buffer.alloc(2 * 1024 * 1024))
+    fs.writeFileSync(path.join(home, 'tasks.sqlite'), Buffer.alloc(5 * 1024 * 1024))   // cloned, not rebuilt
+    expect(ephemeralNeedBytes(home, { clone: true })).toBe(6 * 1024 * 1024 + EPHEMERAL_RUN_BYTES)
+    expect(ephemeralNeedBytes(home, { clone: false })).toBe(6 * 1024 * 1024 + EPHEMERAL_RUN_BYTES + 2048 * 1024 * 1024)
+  })
+})
