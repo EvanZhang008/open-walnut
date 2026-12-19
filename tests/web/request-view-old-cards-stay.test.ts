@@ -315,7 +315,8 @@ describe('his Undo of a Snooze held here', () => {
     expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
     update.mockClear()
     await act(async () => { undo!(rows[1]!.id); await Promise.resolve() })
-    expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '' }, undefined, { undo: true })
+    // A card of a task below (popped): the Undo names its task, so it reaches that record (useAckStay.tsx rowOwner).
+    expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '' }, undefined, { undo: true, owner: 'tk-greenhouse01' })
     expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(false)
     expect(section()).toEqual(rows.map((t) => t.id))
   })

@@ -20,6 +20,7 @@ import { ApiError } from '@/api/api-error';
 import { errorBodyCode } from '@/api/coming-back-codes';
 import type { OrgThreadPatch } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
+import { readsOnly } from './thread-card-ack';
 
 /** The control a write came from: his words (LeaveHow) or one of the card's own. */
 export type WriteHow = LeaveHow | 'drop' | 'watch' | 'reopen' | 'move' | 'split' | 'undo' | 'other';
@@ -37,12 +38,28 @@ export const CLOSED_WORDS = 'Not saved: this thread was closed meanwhile.';
 export const TOO_LATE_WORDS = 'Too late to undo.';
 /** Any other refusal. English UI text. */
 export const NOT_SAVED_WORDS = 'Not saved. Try again.';
+/** His Acknowledge answered as another thread's: nothing of this card was read. English UI text. */
+export const ELSEWHERE_WORDS = 'Not saved: it reached another thread, not this card.';
+
+/**
+ * His read of card `id` of a task below (its Acknowledge, a box's own, every box at once; `owner`, the
+ * task the card names) that the server answered with another thread: what it wrote, it wrote there,
+ * and nothing of this card was read. 2026-12-19 walk: a list's card of a task below shared its id
+ * with a record a merge left on the lead, the server took the id for the lead's thread that merge
+ * went into, read and closed that one, and answered 200; the list drew this card read, and the next
+ * read brought it back unread with nothing said. Said as not saved, never drawn as read
+ * (useOrgThreads.ts update). Only a card that named its owner: the node's own card of a merged id is
+ * answered with the thread it went into, rightly. Pure.
+ */
+export const wroteElsewhere = (id: string, patch: OrgThreadPatch, saved: { id: string } | null | undefined, owner: string | undefined): boolean =>
+  !!owner && !!saved && saved.id !== id && (readsOnly(patch) || patch.close === 'acked');
 
 /** The server refused his Undo as too late: it holds no record of that press any more. Pure. */
 export const undoGone = (err: unknown): boolean => err instanceof ApiError && errorBodyCode(err.body) === 'undo_gone';
 
 /** What a failed write says to him, from what the server answered (or no answer at all). Pure. */
 export function failureWords(err: unknown): string {
+  if (err instanceof Error && err.message === ELSEWHERE_WORDS) return ELSEWHERE_WORDS;
   if (!(err instanceof ApiError)) return UNREACHED_WORDS;
   const code = errorBodyCode(err.body);
   if (code === 'thread_changed') return CHANGED_WORDS;

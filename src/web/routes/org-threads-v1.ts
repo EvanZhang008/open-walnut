@@ -68,7 +68,7 @@ import { log } from '../../logging/index.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
 import { explicitOpenOn, heldAsChat } from '../../core/org/thread-agent-files-switch.js'
-import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, threadIdNow, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
+import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, threadHolder, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
@@ -97,6 +97,7 @@ import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives } from '../../core/org/thread-popup.js'
+import { namedPlace, ownThreadOnly, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
 import { oneIdOn } from '../../core/org/thread-one-id.js'
 import { handedRows } from '../../core/org/thread-one-id-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
@@ -271,15 +272,22 @@ function threadIdOf(req: Request): string {
 /**
  * The thread the URL names on this node now: an id a merge put under another thread names that
  * thread (threads-model.ts threadIdNow), so a caller that kept the id it was given reaches the
- * subject where it lives. Every route with `:thread` reads its id here.
+ * subject where it lives; an id that is a live thread of a task below stays that thread's, the card
+ * drawn (thread-id-place.ts threadIdNowOrBelow). Every route with `:thread` reads its id here
+ * (tests/e2e/thread-id-below-routes-guard.test.ts).
  */
 async function threadNowOf(req: Request, taskId: string): Promise<string> {
-  return threadIdNow(await readThreads(taskId), threadIdOf(req))
+  return threadIdNowOrBelow(taskId, threadIdOf(req))
 }
 
 /** `merge_into` as it names a thread on this node now (one on another task of the tree stays as given). */
 async function mergeIntoNow(taskId: string, id: string | undefined): Promise<string | undefined> {
-  return id === undefined || !THREAD_ID_RE.test(id) ? id : threadIdNow(await readThreads(taskId), id)
+  return id === undefined || !THREAD_ID_RE.test(id) ? id : threadIdNowOrBelow(taskId, id)
+}
+
+/** `owner` as a request names it: the body's, else the query's (a PUT or a GET has no body). */
+function ownerOf(req: Request, b?: Record<string, unknown>): unknown {
+  return b?.owner !== undefined ? b.owner : typeof req.query.owner === 'string' ? req.query.owner : undefined
 }
 
 function str(b: Record<string, unknown>, k: string): string | undefined {
@@ -633,7 +641,8 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
     res.json({ task_id: task.id, thread: { ...line, shown: true } })
     return
   }
-  const id = await threadNowOf(req, task.id)
+  const named = askOnly ? undefined : await namedPlace(task.id, threadIdOf(req), ownerOf(req))
+  const id = named ? raw : await threadNowOf(req, task.id)
   await settledFirst([task.id])
   // A merged thread's id reads the thread it went into, with what happened to it (core/org/thread-merged-record.ts):
   // its record here, or the pointer a merge on another task of the tree left (thread-tree-merge.ts).
@@ -641,17 +650,19 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   const mergedFrom = record?.mergedInto ? { merged_from: { id: raw, into: record.mergedInto, words: mergedWords(record) } } : {}
   const view = await nodeThreadsView(task.id)
   const all = await withKnownAwaits(view.threads)
-  const thread = all.find((t) => t.id === id)
-  if (!thread || movedAway(thread)) {
+  const thread = named ? undefined : all.find((t) => t.id === id)
+  if (!thread || movedAway(thread) || mergedAway(thread)) {
     // A task's thread below, or one that moved on (threads_pop_up): the one record, read where it lives,
-    // with the thread of this node whose subject it carries, as the list reads it.
-    const there = await elsewhereThread(task.id, id)
+    // with the thread of this node whose subject it carries, as the list reads it. A merge's record here
+    // by the same id is not it (thread-popup.ts elsewhereThread).
+    const there = named ?? (named === null ? null : await elsewhereThread(task.id, id))
     if (there) {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
       const groupOne = await threadGroupFields(task, Date.now())
       const listedOne = () => listedForHim([one]).includes(one)
-      res.json({ task_id: task.id, ...mergedFrom, thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedOne()) : {}), ...(await enteredOne(task.id, one, listedOne, Date.now(), true)) } })
+      // merged_from only when the id was read as the thread it went into: a card below by that id is its own thread.
+      res.json({ task_id: task.id, ...(id !== raw ? mergedFrom : {}), thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedOne()) : {}), ...(await enteredOne(task.id, one, listedOne, Date.now(), true)) } })
       return
     }
     if (!thread) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)
@@ -688,7 +699,9 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
   const at = str(b, 'at')
   const atIso = at && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : new Date().toISOString()
   // His reply on a task's thread below: filed on that one record and sent to its owner (core/org/thread-reply.ts).
-  const there = thread && !askOnly ? await elsewhereThread(task.id, thread) : null
+  // `owner`: the task whose card he typed in (namedPlace); else the one record below, as before.
+  const named = thread && !askOnly ? await namedPlace(task.id, thread, b.owner) : undefined
+  const there = named !== undefined ? named : thread && !askOnly ? await elsewhereThread(task.id, thread) : null
   if (there) {
     const { replyOnThread } = await import('../../core/org/thread-reply.js')
     const by = await writerOf(req)
@@ -742,16 +755,18 @@ async function savedPicturePaths(b: Record<string, unknown>): Promise<string[]> 
 orgThreadsV1Router.put('/tasks/:id/threads/:thread/follow-ups/:messageId', route(async (req, res) => {
   if (isFollower()) throw primaryOnly('reach')
   const task = await nodeTask(req)
-  const id = await threadNowOf(req, task.id)
+  // `owner`: the task whose card he typed in (namedPlace); kept with the announce, so the capture files his words on that record.
+  const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req))
+  const id = named ? threadIdOf(req) : await threadNowOf(req, task.id)
   const messageId = param(req.params.messageId)
   if (!/^qm-[A-Za-z0-9-]{1,64}$/.test(messageId)) throw new RouteError(400, 'bad_request', `Not a message id: ${messageId}`)
   // A task's thread shown here (threads_pop_up) or one that moved on is answered here too: the
   // relayed words then go to that one record and its owner (thread-capture.ts). 2026-11-20: a
   // phone's Follow up on a task's popped card at its VP was refused here and filed by Walnut's pick.
-  const own = (await readThreads(task.id)).threads.find((t) => t.id === id)
+  const own = named || (await readThreads(task.id)).threads.find((t) => t.id === id)
   if (!own && !(await elsewhereThread(task.id, id))) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)
   const { noteFollowUpIntent } = await import('../../core/org/thread-follow-up-intent.js')
-  noteFollowUpIntent(task.id, id, messageId)
+  noteFollowUpIntent(task.id, id, messageId, Date.now(), named?.node)
   log.task.info('org thread follow-up announced', { taskId: task.id, threadId: id, messageId })
   res.json({ task_id: task.id, thread_id: id, message_id: messageId })
 }))
@@ -770,7 +785,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
   const branchTo = str(b, 'branch_of')
   if (branchTo) await checkBranchTarget(task.id, branchTo, by)
-  const under = branchTo ? { branchUnder: threadIdNow(await readThreads(task.id), branchTo) } : {}
+  const under = branchTo ? { branchUnder: await threadIdNowOrBelow(task.id, branchTo) } : {}
   const input: OpenThreadInput = {
     title: str(b, 'title') ?? '', text: str(b, 'text') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
     ...(str(b, 'ref') ? { ref: str(b, 'ref') } : {}),
@@ -870,7 +885,7 @@ async function checkBranchTarget(taskId: string, target: string, by: ThreadWrite
   const { branchFor, withLayerErrors, threadsLayersOn, THREADS_LAYERS_OFF } = await import('../../core/org/thread-layers.js')
   if (!await threadsLayersOn()) throw new RouteError(409, 'bad_input', THREADS_LAYERS_OFF)
   const file = await readThreads(taskId)
-  const id = THREAD_ID_RE.test(target) ? threadIdNow(file, target) : target
+  const id = THREAD_ID_RE.test(target) ? await threadIdNowOrBelow(taskId, target) : target
   // Checked as for a thread not on the node yet: any id of its own cannot be named.
   withLayerErrors(() => branchFor(file, 'th-000000', { id, via: by === 'human' ? 'moved' : 'said' }, by, new Date().toISOString()))
 }
@@ -896,15 +911,20 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const b = body(req)
   const { by, source } = await callerOf(req)
   // threads_explicit_open: a merged thread's own TL;DR or description is written on it, never on the thread it went into (thread-latest-write.ts labelOwnId).
-  const id = (await import('../../core/org/thread-latest-write.js')).labelOwnId(await readThreads(task.id), threadIdOf(req), b, by) ?? await threadNowOf(req, task.id)
+  // `owner`: whose record his card is (namedPlace); none named, the id is read as before.
+  const named = await namedPlace(task.id, threadIdOf(req), b.owner)
+  const id = named ? threadIdOf(req) : (await import('../../core/org/thread-latest-write.js')).labelOwnId(await readThreads(task.id), threadIdOf(req), b, by) ?? await threadNowOf(req, task.id)
   const mergeInto = await mergeIntoNow(task.id, str(b, 'merge_into'))
+  // Checked before anything of this request is written. A merge of a thread another node holds is
+  // merged there, or refused, by mergeElsewhere below (core/org/thread-elsewhere.ts).
+  if (mergeInto && !THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `Not a thread id: ${mergeInto}`)
   const patch: ThreadPatch = {}
   for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'close_why', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name', 'latest', 'description'] as const) {
     const v = str(b, k)
     if (v !== undefined) (patch as Record<string, unknown>)[k] = v
   }
   // A merged id names the thread it is under now (threadIdNow), as every other id here does.
-  if (patch.branch_of && THREAD_ID_RE.test(patch.branch_of)) patch.branch_of = threadIdNow(await readThreads(task.id), patch.branch_of)
+  if (patch.branch_of && THREAD_ID_RE.test(patch.branch_of)) patch.branch_of = await threadIdNowOrBelow(task.id, patch.branch_of)
   // An Undo of a move puts back who hung it there and how (web useThreadLayerMove.ts), never his move.
   const branchWas = branchWasOf(b.branch_was)
   if (branchWas && patch.branch_of !== undefined) patch.branch_was = branchWas
@@ -967,7 +987,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // A thread of another node: changed on its one record, where it lives. Any node may write any
   // thread, whoever holds it (2026-12-19, the user: "every task can change the thread status"); one
   // this node does not hold and no view of it shows is found by its id alone (thread-holder-find.ts).
-  const there = Object.keys(patch).length && !mergeInto ? await threadWhereItLives(task.id, id) : null
+  const there = named !== undefined && !mergeInto ? (Object.keys(patch).length ? named : null) : Object.keys(patch).length && !mergeInto ? await threadWhereItLives(task.id, id) : null
   // threads_card_full: the card as it stood, so a summary this call puts in his sight is read alone (core/org/card-full.ts).
   const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
   const cardRead = async (node: string, after: OrgThread) => (await import('../../core/org/card-full.js')).opCardRead({ taskId: node, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: was, after, door: 'thread_update' })
@@ -1000,7 +1020,6 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const merged = mergeInto || joined?.joined ? id : undefined
   let mergedOn: { task: string; title: string } | undefined
   if (mergeInto) {
-    if (!THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `Not a thread id: ${mergeInto}`)
     // Both names are one thread now, through an id an earlier merge put under it: that merge is done.
     if (mergeInto === id && (threadIdOf(req) !== id || str(b, 'merge_into') !== id)) {
       const was = threadIdOf(req) !== id ? threadIdOf(req) : str(b, 'merge_into')
@@ -1029,8 +1048,10 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {
   const task = await nodeTask(req)
-  const id = await threadNowOf(req, task.id)
   const b = body(req)
+  const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req, b))
+  const id = named ? threadIdOf(req) : await threadNowOf(req, task.id)
+  await ownThreadOnly(task.id, id, 'split', named)
   const message = str(b, 'message') ?? ''
   if (!THREAD_MESSAGE_ID_RE.test(message)) throw new RouteError(400, 'bad_request', 'message (a tm- id of this thread) is required')
   const mergeInto = await mergeIntoNow(task.id, str(b, 'merge_into'))
@@ -1055,8 +1076,10 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', route(async (req, res) => {
   const task = await nodeTask(req)
-  const id = await threadNowOf(req, task.id)
   const b = body(req)
+  const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req, b))
+  const id = named ? threadIdOf(req) : await threadNowOf(req, task.id)
+  await ownThreadOnly(task.id, id, 'move', named)
   const to = (str(b, 'to') ?? '').trim()
   if (!to) throw new RouteError(400, 'bad_request', 'to (the node, a task in its team, a project or a VP\'s name) is required')
   const by = await writerOf(req)

@@ -20,6 +20,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMinuteNow } from '@/utils/minute-clock';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
+import { onlyRowOwner } from '@/api/thread-owner';
 import type { HeardBox, LeaveSettle, OrgThreadsState, WriteOpts } from './useOrgThreads';
 import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -201,6 +202,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const clearCount = on && clearOn ? greyedCount(m) : 0;
   const clear = useMemo(() => clearOf(clearCount, clearNow), [clearCount, clearNow]);
 
+  // His Undo, Reopen or Snooze undo of a greyed card of a task below names its task, so it reaches that record, never the node's own by the id (api/thread-owner.ts onlyRowOwner).
+  const rowOwner = (threadId: string): Pick<WriteOpts, 'owner'> => { const owner = onlyRowOwner(drawStays(live, latest.current), threadId, ''); return owner ? { owner } : {}; };
   const update = useLeanCallback(async (threadId: string, patch: OrgThreadPatch, card?: string, opts?: WriteOpts): Promise<boolean> => {
     const rows = drawStays(live, latest.current) ?? [];
     const row = rows.find((t) => t.id === threadId);
@@ -416,14 +419,14 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
         // A time that came meanwhile is no snooze to put back.
         const snooze = back && Date.parse(back) > Date.now() ? back : '';
         // Drawn as the server answers (`undo`): the row his Snooze left may lack what the card is drawn by (a task's thread's owner).
-        answered(await given.update(threadId, { snooze }, undefined, { undo: true }));
+        answered(await given.update(threadId, { snooze }, undefined, { undo: true, ...rowOwner(threadId) }));
         return;
       }
       if (!press) return;
       // A press the server read nothing of: nothing to take back there, the box goes back as the card drew it before.
       if (press.local) { taken(); return; }
       let gone = false; const failed = (err: unknown) => { gone = undoGone(err); };
-      answered(await given.update(threadId, { unack: { at: press.at, ...(press.boxes.length ? { boxes: [...press.boxes] } : {}) } }, undefined, { ...(ackId !== undefined ? { box: ackId } : {}), failed }), gone);
+      answered(await given.update(threadId, { unack: { at: press.at, ...(press.boxes.length ? { boxes: [...press.boxes] } : {}) } }, undefined, { ...(ackId !== undefined ? { box: ackId } : {}), ...rowOwner(threadId), failed }), gone);
     } finally { undoing.current.delete(key); end(); }
   }, [given.update, every, liveUndo, onward]);
   const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
@@ -438,7 +441,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // Reopen on a card its node closed while it stays greyed: the card is live again once the server took it.
   const reopen = useLeanCallback((threadId: string) => {
     const end = beginOut(out.current, threadId);
-    void given.update(threadId, { reopen: true }).then((ok) => { if (ok) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); }).finally(end);
+    void given.update(threadId, { reopen: true }, undefined, rowOwner(threadId)).then((ok) => { if (ok) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); }).finally(end);
   }, [given.update]);
 
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(live, m), update, heard, boxPress, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, live, m, update, heard, boxPress, hold, leave, every, approved, approvalsLive]);

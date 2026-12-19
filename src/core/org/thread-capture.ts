@@ -39,6 +39,7 @@ import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
 import type { SeenRef } from './box-ref.js';
 import { boxInputOn } from './box-input-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
+import { mergedAway } from './thread-merged-record.js';
 
 // His own words in a message: thread-row-words.ts (pure, shared with the web's chat match).
 export { userWordsOf, type UserWords } from './thread-row-words.js';
@@ -185,6 +186,18 @@ function seenField(input: Pick<CaptureInput, 'threadId' | 'seen' | 'fileOnly'>):
   return input.threadId && input.seen?.length && !input.fileOnly ? { cardSeen: input.seen } : {};
 }
 
+/**
+ * The record his Follow up's announce named (thread-follow-up-intent.ts followUpOwnerFor), checked
+ * again now: undefined when none was named or it no longer holds (the capture reads the id as
+ * before), null for this node's own.
+ */
+async function ownedPlace(taskId: string, input: { threadId?: string; key?: string }) {
+  if (!input.threadId || !input.key) return undefined;
+  const owner = (await import('./thread-follow-up-intent.js')).followUpOwnerFor(taskId, input.key, input.threadId);
+  if (!owner) return undefined;
+  return (await import('./thread-id-place.js')).namedPlace(taskId, input.threadId, owner).catch(() => undefined);
+}
+
 export async function prepareThreadCapture(input: {
   task: (Pick<Task, 'id' | 'org_role'> & { threads_on?: boolean }) | null | undefined;
   message: string;
@@ -260,9 +273,11 @@ export async function prepareThreadCapture(input: {
     // The title the store will give a picture alone, in the letter language.
     lang: await walnutLetterLanguage(),
   };
+  // The card he typed in, as its announce named it (follow-ups PUT `owner`): that task's record, never read again by id.
+  const owned = await ownedPlace(task.id, input);
   // A Follow up on a thread that moved on: his message goes to the node holding it now, filed in
   // the thread there; this node is told it is not its own (thread-follow.ts).
-  const away = input.threadId ? cur.threads.find((t) => t.id === input.threadId && movedAway(t)) : undefined;
+  const away = input.threadId && !owned ? cur.threads.find((t) => t.id === input.threadId && movedAway(t)) : undefined;
   if (away?.movedTo) {
     const holder = await store.threadHolder(away.movedTo.task, away.id).catch(() => null);
     const movedTo = { task: holder?.node ?? away.movedTo.task, title: holder?.title ?? away.movedTo.title };
@@ -278,7 +293,8 @@ export async function prepareThreadCapture(input: {
   }
   // threads_pop_up: a Follow up on a task's thread below it (an older client sends it to this
   // node's chat): his words go to that one record and its owner; this node is told it is not its own.
-  const below = input.threadId && !cur.threads.some((t) => t.id === input.threadId)
+  // A merge's record here by that id is no thread of this node's (thread-popup.ts elsewhereThread): a live one below is the card he typed in.
+  const below = owned !== undefined ? owned : input.threadId && !cur.threads.some((t) => t.id === input.threadId && !mergedAway(t))
     ? await (await import('./thread-popup.js')).elsewhereThread(task.id, input.threadId).catch(() => null) : null;
   if (below) {
     const { title } = (await (await import('./thread-popup.js')).poppedOne(below)).owner;

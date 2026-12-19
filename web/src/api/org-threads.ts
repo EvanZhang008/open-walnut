@@ -1,4 +1,5 @@
 import { apiGet, apiPatch, apiPost } from './client';
+import { ownerField } from './thread-owner';
 import type { ImageRef } from './image-upload';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
 import type { ThreadCompact } from '../../../src/core/org/thread-compact';
@@ -243,6 +244,8 @@ export async function fetchOrgThread(taskId: string, threadId: string): Promise<
 }
 
 export interface OrgThreadPatch {
+  /** The task whose record the card is (thread-owner.ts ownerField): set only on the request, never kept with the card. */
+  owner?: string;
   title?: string;
   state?: OrgThreadState;
   close?: 'acked' | 'dropped';
@@ -277,6 +280,8 @@ export interface OrgThreadPatch {
 /** An entry his press named that the server did not read, and why (`thread_changed`: filed anew since he saw it). */
 export interface OrgThreadSkip { id: string; code: string }
 
+
+
 /** The thread as saved, and what his press named that was not read (absent: everything was). */
 export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch): Promise<{ thread: OrgThread; skipped?: OrgThreadSkip[] }> {
   const res = await apiPatch<{ thread: OrgThread; skipped?: OrgThreadSkip[] }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, patch);
@@ -285,11 +290,11 @@ export async function patchOrgThread(taskId: string, threadId: string, patch: Or
 
 /** His reply on a thread of a task below this node: filed on that task's thread and sent to it.
  *  Answers the thread and his message as filed (its id and its delivery so far). */
-export async function replyOnOrgThread(taskId: string, threadId: string, text: string, askId?: string, key?: string, pictures?: { imageRefs?: ImageRef[] }, seen?: ReadonlyArray<{ id: string; at: string }>): Promise<{ thread: OrgThread; message?: OrgThreadMessage }> {
+export async function replyOnOrgThread(taskId: string, threadId: string, text: string, askId?: string, key?: string, pictures?: { imageRefs?: ImageRef[] }, seen?: ReadonlyArray<{ id: string; at: string }>, owner?: string): Promise<{ thread: OrgThread; message?: OrgThreadMessage }> {
   // Pictures ride the same request (uploaded first): the task gets them with his words.
   // `seen`: his choice or reply on a card waiting on his decision names every entry the card drew at his
   // press (`card_seen`, as ack_answers names them): read with it (src/core/org/choice-reads-seen.ts).
-  const res = await apiPost<{ thread: OrgThread; message?: OrgThreadMessage }>(base(taskId), { text, thread: threadId, ...(askId ? { ask_id: askId } : {}), ...(key ? { key } : {}), ...pictures, ...(seen?.length ? { card_seen: seen } : {}) });
+  const res = await apiPost<{ thread: OrgThread; message?: OrgThreadMessage }>(base(taskId), { text, thread: threadId, ...(askId ? { ask_id: askId } : {}), ...(key ? { key } : {}), ...pictures, ...(seen?.length ? { card_seen: seen } : {}), ...ownerField(owner, taskId) });
   return { thread: res.thread, ...(res.message ? { message: res.message } : {}) };
 }
 

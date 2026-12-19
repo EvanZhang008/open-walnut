@@ -44,6 +44,7 @@ const KEEPS = ['latest', 'combined', 'apart'] as const
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
 import { elsewhereThread, viewerIdsOf } from '../../core/org/thread-popup.js'
+import { namedPlace } from '../../core/org/thread-id-place.js'
 
 export const orgThreadsCompactV1Router = Router()
 
@@ -60,11 +61,13 @@ async function nodeOf(req: Request, b: Record<string, unknown>) {
  * lists lives on that task (elsewhereThread, the same reading as a reply on its card), only one this
  * node handed on or one of a task below it, never another node's thread found elsewhere; else this
  * node's. Either is named as it is there now (a merged id names the thread it went into). 404 when
- * neither has it.
+ * neither has it. `owner` names whose record it is (thread-id-place.ts namedPlace, the same reading as
+ * the `:thread` routes); none named, as before. Guard: tests/e2e/thread-id-below-routes-guard.test.ts.
  */
-async function threadOf(taskId: string, raw: unknown): Promise<{ node: string; id: string }> {
+async function threadOf(taskId: string, raw: unknown, owner?: unknown): Promise<{ node: string; id: string }> {
   if (typeof raw !== 'string' || !THREAD_ID_RE.test(raw)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
-  const there = await elsewhereThread(taskId, raw)
+  const named = await namedPlace(taskId, raw, owner)
+  const there = named !== undefined ? named : await elsewhereThread(taskId, raw)
   if (there && (there.handed || (await viewerIdsOf(there.node)).includes(taskId))) {
     const held = await readThreads(there.node)
     return { node: there.node, id: threadIdNow(held, there.thread.id) }
@@ -85,7 +88,7 @@ orgThreadsCompactV1Router.post('/org/threads-compact/run', route(async (req, res
   const b = body(req)
   const task = await nodeOf(req, b)
   await ready()
-  const only = b.thread === undefined ? undefined : await threadOf(task.id, b.thread)
+  const only = b.thread === undefined ? undefined : await threadOf(task.id, b.thread, b.owner)
   const keep = b.keep === undefined ? undefined : KEEPS.find((k) => k === b.keep)
   if (b.keep !== undefined && !keep) throw new RouteError(400, 'bad_request', 'keep must be "latest", "combined" or "apart"')
   if (keep && !only) throw new RouteError(400, 'bad_request', 'keep needs thread (the th-... it is for)')
@@ -111,7 +114,7 @@ orgThreadsCompactV1Router.post('/org/threads-compact/undo', route(async (req, re
   const b = body(req)
   const task = await nodeOf(req, b)
   await ready()
-  const { node, id } = await threadOf(task.id, b.thread)
+  const { node, id } = await threadOf(task.id, b.thread, b.owner)
   if (b.at !== undefined && (typeof b.at !== 'string' || !Number.isFinite(Date.parse(b.at)))) throw new RouteError(400, 'bad_request', 'at must be the time of the combined reply to undo (its `at`), or left out')
   const { by } = await callerOf(req)
   const did = await undoCompact(node, id, by, typeof b.at === 'string' ? b.at : undefined)

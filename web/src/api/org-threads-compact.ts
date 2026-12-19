@@ -6,6 +6,7 @@
 import { apiPost } from './client';
 import { ApiError } from './api-error';
 import { errorBodyCode } from './coming-back-codes';
+import { ownerField } from './thread-owner';
 
 /**
  * What a run did: the threads it combined, and the ones it left with why (`few`, `changed`, `later`, ...).
@@ -19,18 +20,22 @@ export interface ThreadsCompactRun {
 
 const QUIET = { quietStatuses: [400, 404, 409, 501] };
 
-/** Combine the unread replies of one thread of `node` (left out: every thread of the node that has some). */
-export async function runThreadsCompact(node: string, thread?: string): Promise<ThreadsCompactRun> {
-  return apiPost<ThreadsCompactRun>('/api/v1/org/threads-compact/run', { node, ...(thread ? { thread } : {}) }, QUIET);
+/**
+ * Combine the unread replies of one thread of `node` (left out: every thread of the node that has some).
+ * `owner`: the task whose record the card drew (a card of a task below), so the server takes that
+ * record and never the node's own by the same id (thread-owner.ts ownerField).
+ */
+export async function runThreadsCompact(node: string, thread?: string, owner?: string): Promise<ThreadsCompactRun> {
+  return apiPost<ThreadsCompactRun>('/api/v1/org/threads-compact/run', { node, ...(thread ? { thread, ...ownerField(owner, node) } : {}) }, QUIET);
 }
 
 /**
  * Take a thread's compact off: its replies are separate again. `undone` false: it had none. `at`: the
- * time of the record the caller saw drawn; when the thread's record is another one by now, the server
+ * time of the record the caller saw drawn (`owner`: as runThreadsCompact's); when the thread's record is another one by now, the server
  * answers 409 `stale` and changes nothing.
  */
-export async function undoThreadsCompact(node: string, thread: string, at?: string): Promise<{ undone: boolean }> {
-  return apiPost<{ undone: boolean }>('/api/v1/org/threads-compact/undo', { node, thread, ...(at ? { at } : {}) }, QUIET);
+export async function undoThreadsCompact(node: string, thread: string, at?: string, owner?: string): Promise<{ undone: boolean }> {
+  return apiPost<{ undone: boolean }>('/api/v1/org/threads-compact/undo', { node, thread, ...(at ? { at } : {}), ...ownerField(owner, node) }, QUIET);
 }
 
 /** The server refused an Undo because the thread's record is another one by now (409 `stale`): nothing was undone. Pure. */

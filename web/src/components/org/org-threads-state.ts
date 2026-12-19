@@ -83,7 +83,8 @@ export interface OrgThreadsState {
  * press left (that row of a task's thread had lost its owner, so its card was drawn anew twice).
  */
 /** `failed`: the write was refused or never reached the server, with what it threw. */
-export interface WriteOpts { quiet?: boolean; box?: string; held?: boolean; undo?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void; saved?: (saved: OrgThread | undefined) => void; failed?: (err: unknown) => void }
+/** `owner`: the task whose record the card that sent it drew (its row's `owner`: a card of a task below); none for the node's own (api/thread-owner.ts ownerField). */
+export interface WriteOpts { owner?: string; quiet?: boolean; box?: string; held?: boolean; undo?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void; saved?: (saved: OrgThread | undefined) => void; failed?: (err: unknown) => void }
 
 /** His action on a card that failed: which control and why, said on that card (thread-write-failure.tsx). */
 export type LeftFailure = WriteFailure;

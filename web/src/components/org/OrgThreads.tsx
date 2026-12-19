@@ -598,7 +598,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {closed ? (<>
             <span className="org-thread-closed" data-testid="org-thread-closed">{closedWords(t, { name, node: owner?.id, tasks }, now)}</span>
             {everyAckKey}
-            <button type="button" className="btn btn-sm org-thread-reopen" data-testid="org-thread-reopen" {...STAY_LIVE} onClick={() => void state.update(t.id, { reopen: true })}>Reopen</button>
+            <button type="button" className="btn btn-sm org-thread-reopen" data-testid="org-thread-reopen" {...STAY_LIVE} onClick={() => void state.update(t.id, { reopen: true }, undefined, t.owner ? { owner: t.owner.task_id } : undefined)}>Reopen</button>
           </>) : (<>
             {/* Acknowledged already: the AI places it (core/org/thread-known.ts), no second button. */}
             {/* A done thread (thread-done-kind.ts) asks nothing of him: its Acknowledge is the quiet one. */}

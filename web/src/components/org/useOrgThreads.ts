@@ -5,6 +5,7 @@
 import './reads-nothing-switch';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { fetchOrgThreads, forgetHeldThreads, patchOrgThread, splitOrgThread, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
+import { onlyRowOwner, ownerField } from '@/api/thread-owner';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
@@ -26,7 +27,7 @@ import { leftByHimAt } from './leave-motion-parts';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
 import { threadsWorkBegin } from './threads-work';
-import { CHANGED_WORDS, failureOfPatch, failureWords } from './thread-write-failure';
+import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, wroteElsewhere } from './thread-write-failure';
 import type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
 import { marksOnly } from '../../../../src/lib/threads-change';
 
@@ -523,8 +524,16 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     const landed = threadsWorkBegin();
     try {
       // His box's own press: an entry filed anew since he saw it is named back (`skipped`), never refused.
-      const sent = opts?.box !== undefined && patch.ack_answers?.length === 1 ? { ...patch, ack_skip_stale: true } : patch;
-      const { thread: saved, skipped } = await patchOrgThread(taskId, threadId, sent);
+      const boxed = opts?.box !== undefined && patch.ack_answers?.length === 1 ? { ...patch, ack_skip_stale: true } : patch;
+      // A card of a task below names its owner (the card's own row, WriteOpts.owner), so the write lands on that record;
+      // a write whose caller named none (an Undo, a Reopen) names the one row drawn by that id (api/thread-owner.ts onlyRowOwner).
+      const owned = ownerField(opts?.owner ?? onlyRowOwner(node.drawn ?? node.read, threadId, taskId), taskId);
+      const { thread: saved, skipped } = await patchOrgThread(taskId, threadId, { ...boxed, ...owned });
+      // A card of a task below answered with another thread: nothing of this card was read, so it is said as not saved (the catch below), never drawn as read.
+      if (wroteElsewhere(threadId, patch, saved, owned.owner)) {
+        log.warn('org-threads', 'a read of a card was answered by another thread', { taskId, threadId, savedId: saved!.id });
+        throw new Error(ELSEWHERE_WORDS);
+      }
       // Saved: part of the list now, nothing draws back while the read is out. An Acknowledge the server kept
       // open (its work still runs: ack_means_known), or read nothing of (`skipped`), is drawn as it answered.
       const kept = (patch.close || patch.ack_answers) && saved && !saved.closed && saved.id === threadId ? saved : null;

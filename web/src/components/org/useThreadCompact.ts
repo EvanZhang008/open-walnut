@@ -40,7 +40,8 @@ import { ThreadCardId } from './useLeaveCard';
  * out, a call that failed. `at`: the record the card draws (its time), which its Undo names. `stale`:
  * the record his Undo named that the server holds no more (replaced by a newer one).
  */
-interface CardCompact { node?: string; thread: string; menu: CompactMenu; busy: boolean; failure: WriteFailure | null; at?: string; stale?: string }
+/** `owner`: the task whose record the card drew (a card of a task below): its Compact and Undo name it. */
+interface CardCompact { node?: string; owner?: string; thread: string; menu: CompactMenu; busy: boolean; failure: WriteFailure | null; at?: string; stale?: string }
 
 const cards = new Map<string, CardCompact>();
 const listeners = new Set<() => void>();
@@ -60,7 +61,7 @@ function put(card: string, next: Partial<CardCompact> | null): void {
   const was = cards.get(card);
   if (!next) { if (was) { cards.delete(card); tell(); } return; }
   const now: CardCompact = { thread: '', menu: NO_COMPACT_MENU, busy: false, failure: null, ...was, ...next };
-  if (was && was.node === now.node && was.thread === now.thread && was.menu.compact === now.menu.compact && was.menu.undo === now.menu.undo && was.busy === now.busy && was.failure === now.failure && was.at === now.at && was.stale === now.stale) return;
+  if (was && was.node === now.node && was.owner === now.owner && was.thread === now.thread && was.menu.compact === now.menu.compact && was.menu.undo === now.menu.undo && was.busy === now.busy && was.failure === now.failure && was.at === now.at && was.stale === now.stale) return;
   cards.set(card, now);
   tell();
 }
@@ -145,8 +146,8 @@ export function useThreadCompact(t: OrgThread, open: readonly Box[], x: { node?:
     const was = cards.get(card)?.menu;
     // Its rows changed: what a call asked for is drawn now (call), so they are no longer busy.
     const moved = !!was && (was.compact !== menu.compact || was.undo !== menu.undo);
-    put(card, { ...(node ? { node } : {}), thread: t.id, menu, at, ...(moved ? { busy: false } : {}) });
-  }, [card, on, node, t.id, menu.compact, menu.undo, at]); // eslint-disable-line react-hooks/exhaustive-deps -- the menu by its two rows
+    put(card, { ...(node ? { node } : {}), ...(t.owner ? { owner: t.owner.task_id } : {}), thread: t.id, menu, at, ...(moved ? { busy: false } : {}) });
+  }, [card, on, node, t.owner?.task_id, t.id, menu.compact, menu.undo, at]); // eslint-disable-line react-hooks/exhaustive-deps -- the menu by its two rows
   useLayoutEffect(() => () => { if (card) put(card, null); }, [card]);
   return fold;
 }
@@ -157,14 +158,14 @@ export interface CompactMenuState { menu: CompactMenu; busy: boolean; run: () =>
 async function call(card: string, how: 'run' | 'undo'): Promise<void> {
   const c = cards.get(card);
   if (!c?.node || c.busy) return;
-  const { node, thread, at } = c;
+  const { node, owner, thread, at } = c;
   put(card, { busy: true, failure: null, stale: undefined });
   let why: string | null = null;
   let stale: string | undefined;
   try {
-    if (how === 'run') why = compactRunWords(await runThreadsCompact(node, thread));
+    if (how === 'run') why = compactRunWords(await runThreadsCompact(node, thread, owner));
     // Undo names the record he sees drawn, so a newer one Walnut wrote since is never taken off unseen.
-    else if (!(await undoThreadsCompact(node, thread, at)).undone) why = UNDO_COMPACT_NOTHING_WORDS;
+    else if (!(await undoThreadsCompact(node, thread, at, owner)).undone) why = UNDO_COMPACT_NOTHING_WORDS;
   } catch (err) {
     log.warn('org-threads', how === 'run' ? 'compact not run' : 'compact not undone', { taskId: node, threadId: thread, error: err instanceof Error ? err.message : String(err) });
     // No answer at all: the server was not reached (thread-write-failure.tsx failureWords).

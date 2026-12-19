@@ -207,7 +207,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
   const seen = !earlier && !live ? b.seen : undefined;
   const mark = seen ? { key: `${t.id}\n${seen.id}\n${seen.at}`, value: seen } : null;
   useSeenOnScreen(ref, mark, readMsFor(seen?.text), (v) => {
-    void writeSeen(`${t.id}\n${v.id}\n${v.at}`, () => state.update(t.id, ackAnswersPatch([v]), undefined, { quiet: true }), { threadId: t.id, messageId: v.id });
+    void writeSeen(`${t.id}\n${v.id}\n${v.at}`, () => state.update(t.id, ackAnswersPatch([v]), undefined, { quiet: true, ...(t.owner ? { owner: t.owner.task_id } : {}) }), { threadId: t.id, messageId: v.id });
   });
   const show = (m: OrgThreadMessage | undefined) => {
     // The session that answered his messages here, else the card's own.

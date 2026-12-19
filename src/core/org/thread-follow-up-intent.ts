@@ -23,7 +23,8 @@ const KEEP_MS = 60 * 60_000;
 /** A bound, so a client that never sends what it announced cannot grow this without end. */
 const MAX_INTENTS = 2000;
 
-interface Intent { taskId: string; threadId: string; at: number }
+/** `owner`: the task whose card he typed in, when the announce named one (thread-id-place.ts namedPlace). */
+interface Intent { taskId: string; threadId: string; at: number; owner?: string }
 
 const intents = new Map<string, Intent>();
 
@@ -34,10 +35,13 @@ function sweep(now: number): void {
   }
 }
 
-/** The message `messageId` the person is about to send into `taskId`'s chat belongs to `threadId`. */
-export function noteFollowUpIntent(taskId: string, threadId: string, messageId: string, now = Date.now()): void {
+/**
+ * The message `messageId` the person is about to send into `taskId`'s chat belongs to `threadId`;
+ * `owner`, the task below whose record his card drew (checked by the announce's route).
+ */
+export function noteFollowUpIntent(taskId: string, threadId: string, messageId: string, now = Date.now(), owner?: string): void {
   intents.delete(messageId);
-  intents.set(messageId, { taskId, threadId, at: now });
+  intents.set(messageId, { taskId, threadId, at: now, ...(owner ? { owner } : {}) });
   sweep(now);
 }
 
@@ -50,6 +54,17 @@ export function followUpIntentFor(taskId: string | undefined, messageId: string,
   const it = intents.get(messageId);
   if (!it || now - it.at > KEEP_MS || it.taskId !== taskId) return undefined;
   return it.threadId;
+}
+
+/**
+ * The task whose record his card of `threadId` drew, as the announce of `messageId` named it: the
+ * capture files his words on that record and never reads the id again (thread-capture.ts). Undefined
+ * when none was named, or the announce is gone (a restart): the capture reads the id as before.
+ */
+export function followUpOwnerFor(taskId: string, messageId: string, threadId: string, now = Date.now()): string | undefined {
+  const it = intents.get(messageId);
+  if (!it || now - it.at > KEEP_MS || it.taskId !== taskId || it.threadId !== threadId) return undefined;
+  return it.owner;
 }
 
 /** Tests only. */

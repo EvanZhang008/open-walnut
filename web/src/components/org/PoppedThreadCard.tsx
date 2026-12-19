@@ -166,7 +166,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // else (a click after a failed typed send, a picture added before the retry) takes a new one, so
   // the server never answers it with the earlier message. A failed upload sends nothing and keeps both.
   // Every control here that takes the card out of his sight goes through this one path (useLeaveCard.ts).
-  const leave = useLeaveCard(state, t.id);
+  // Every write of this card names the task whose record it drew (WriteOpts.owner).
+  const leave = useLeaveCard(state, t.id, owner.task_id);
   // What his card showed at his press: read with his reply or choice on the server (stay-seen.ts).
   const seenNow = useSeenAtPress(t.id);
   const reply = (how: 'reply' | 'choice' | 'follow-up') => (text: string, images?: ImageAttachment[]): Promise<boolean> => { const seen = seenNow(); return leave.words(how, text, async () => {
@@ -175,7 +176,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       const what = `${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
       if (key.current?.text !== what) key.current = { text: what, key: `pr-${randomId().replace(/-/g, '').slice(0, 24)}` };
       const pictures = images?.length ? await buildImageRefsPayload(images) : undefined;
-      const back = await replyOnOrgThread(node, t.id, text, t.ask_id, key.current.key, pictures, seen);
+      const back = await replyOnOrgThread(node, t.id, text, t.ask_id, key.current.key, pictures, seen, owner.task_id);
       key.current = null;
       if (back.message) setSent(back.message);
       return { ok: true, saved: back.thread };

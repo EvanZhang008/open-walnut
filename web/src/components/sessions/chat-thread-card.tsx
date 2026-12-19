@@ -216,7 +216,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
     if (chat) void markCardSeenHere(chat, seenCard).catch(markLost);
     const heard: { why?: string } = {};
     const ok = await state.update(t.id, ackAnswersPatch([ack]), undefined, {
-      box: ack.id,
+      box: ack.id, ...(t.owner ? { owner: t.owner.task_id } : {}),
       // Refused as changed only when its own box was skipped (review r1 item 4).
       skipped: (s) => { if (s.some((x) => x.id === ack.id)) heard.why = CHANGED_WORDS; },
       failed: (err) => { heard.why = failureWords(err); },
@@ -242,7 +242,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
     log.info('chat-thread-card', 'acknowledge undone in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: box, boxes: u.boxes });
     if (p) chatPresses.set(key, { press: p });
     const heard: { why?: string; gone?: boolean } = {};
-    const ok = await state.update(t.id, { unack: { at: u.at, boxes: [...u.boxes] } }, undefined, { box, failed: (err) => { heard.why = failureWords(err); heard.gone = undoGone(err); } });
+    const ok = await state.update(t.id, { unack: { at: u.at, boxes: [...u.boxes] } }, undefined, { box, ...(t.owner ? { owner: t.owner.task_id } : {}), failed: (err) => { heard.why = failureWords(err); heard.gone = undoGone(err); } });
     if (ok) {
       chatPresses.set(key, undefined);
       // The mark his press wrote beside the box read goes with it.

@@ -8,6 +8,7 @@
  *  - a merge on another node, which goes where both threads live, or is refused (mergeElsewhere).
  */
 import { movedAway, quotesHim, threadIdNow, ThreadError, type OrgThread, type ThreadMessage, type ThreadWriter } from './threads-model.js';
+import { mergedAway } from './thread-merged-record.js';
 
 export interface ThreadThere { node: string; thread: OrgThread }
 
@@ -52,7 +53,8 @@ export const mergeApartWords = (id: string, node: string, into: string): string 
  */
 export async function mergeElsewhere(x: { writer: string; id: string; into: string; by: ThreadWriter; userWords?: string; sameDecision?: boolean }): Promise<{ node: string; title: string; thread: OrgThread } | null> {
   const store = await import('./threads-store.js');
-  if ((await store.readThreads(x.writer)).threads.some((t) => t.id === x.id && !t.movedTo)) return null;
+  // The record a merge left here by that id is no thread of the writer's: the card below by it is (thread-id-place.ts).
+  if ((await store.readThreads(x.writer)).threads.some((t) => t.id === x.id && !t.movedTo && !mergedAway(t))) return null;
   const there = (await holdersOf(x.writer, [x.id])).get(x.id);
   if (!there) return null;
   const file = await store.readThreads(there.node);

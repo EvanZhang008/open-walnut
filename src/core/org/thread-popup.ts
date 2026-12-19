@@ -26,6 +26,7 @@ import { keepsThreads } from './keeps-threads.js';
 import { orgNodesAbove, orgPlaces, type OrgPlaces } from './thread-follow.js';
 import { orgDisplayTitle } from './org-tree.js';
 import { movedAway, type OrgThread } from './threads-model.js';
+import { mergedAway } from './thread-merged-record.js';
 import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers, type AboveReasonName } from './thread-view.js';
 import { switchEpoch } from '../switch-epoch.js';
 import { freezeReadForTests } from './frozen-read.js';
@@ -354,11 +355,14 @@ export async function canAnswerNow(owner: Task): Promise<boolean> {
   return !!(await ownerSession(owner));
 }
 
+/** How far findThreadOwner looks: `below`, only the tasks it reads for `viewerId`'s list, never anywhere else, and only a live record (no merge's). */
+export interface OwnerReach { below?: true }
+
 /**
  * Where a thread `viewerId` names lives when it is not on its own Threads: a task below it that
  * owns it (any state: a card opened before it left needs still answers), else wherever it is now.
  */
-export async function findThreadOwner(viewerId: string, threadId: string): Promise<{ node: string; task?: Task; thread: OrgThread } | null> {
+export async function findThreadOwner(viewerId: string, threadId: string, reach: OwnerReach = {}): Promise<{ node: string; task?: Task; thread: OrgThread } | null> {
   const c = await context();
   const store = await import('./threads-store.js');
   const holders = new Set(await store.threadTaskIds());
@@ -369,7 +373,7 @@ export async function findThreadOwner(viewerId: string, threadId: string): Promi
     tried.add(owner.id);
     // A completed owner's file that fails to read is skipped, as the list skips it (ownerFile); an open one's fails as before.
     const file = await store.readThreads(owner.id).catch((err: unknown) => { if (openTask(owner)) throw err; return null; });
-    const t = file?.threads.find((x) => x.id === threadId && !movedAway(x));
+    const t = file?.threads.find((x) => x.id === threadId && !movedAway(x) && !(reach.below && mergedAway(x)));
     if (t) return { node: owner.id, task: owner, thread: t };
   }
   // A result it carries (thread-subject-pairs.ts) lives on a task its own open threads name, often a
@@ -377,9 +381,10 @@ export async function findThreadOwner(viewerId: string, threadId: string): Promi
   const named = new Set((await store.readThreads(viewerId)).threads.flatMap((x) => (x.closed ? [] : x.tasks ?? [])));
   for (const id of named) {
     if (tried.has(id) || id === viewerId || !holders.has(id)) continue;
-    const t = (await store.readThreads(id)).threads.find((x) => x.id === threadId && !movedAway(x));
+    const t = (await store.readThreads(id)).threads.find((x) => x.id === threadId && !movedAway(x) && !(reach.below && mergedAway(x)));
     if (t) return { node: id, task: c.byId.get(id), thread: t };
   }
+  if (reach.below) return null;
   const found = await locateThread(threadId, viewerId);
   return found ? { ...found, task: c.byId.get(found.node) } : null;
 }
@@ -407,7 +412,7 @@ export async function poppedOne(found: { node: string; task?: Task; thread: OrgT
  * threads_one_id, a thread this node handed to a task is that task's one record here too
  * (`handed`), whatever threads_pop_up says (thread-one-id-view.ts).
  */
-export async function elsewhereThread(viewerId: string, threadId: string): Promise<{ node: string; task?: Task; thread: OrgThread; handed?: true } | null> {
+export async function elsewhereThread(viewerId: string, threadId: string, reach: OwnerReach = {}): Promise<{ node: string; task?: Task; thread: OrgThread; handed?: true } | null> {
   const { threadsPopUpOn } = await import('./thread-popup-rules.js');
   const { oneIdOn } = await import('./thread-one-id.js');
   const popUp = await threadsPopUpOn();
@@ -417,13 +422,17 @@ export async function elsewhereThread(viewerId: string, threadId: string): Promi
   // Asked first: a copy left open here by a cut-off move still reads as the task's (thread-one-id-view.ts).
   const handed = await (await import('./thread-one-id-view.js')).handedHolder(viewerId, threadId, here);
   if (handed) return { ...handed, handed: true };
-  if (here && !movedAway(here)) return null;
+  if (here && !movedAway(here) && !mergedAway(here)) return null;
   if (!popUp) return null;
-  if (here) {
+  if (here && movedAway(here)) {
     const holder = await store.threadHolder(here.movedTo!.task, threadId).catch(() => null);
     if (holder && !movedAway(holder.thread)) return { node: holder.node, thread: holder.thread };
   }
-  return findThreadOwner(viewerId, threadId);
+  // The record a merge here left (it kept the id, thread-merged-record.ts) is no thread of this node's
+  // list: a live thread of a task below with that id is the card that id names (2026-12-19: his
+  // Acknowledge on such a card was written on the thread the record went into). Only below, only live.
+  // A moved record whose holder moved it on (N -> T -> U, U not under N) is still found anywhere.
+  return findThreadOwner(viewerId, threadId, (here && mergedAway(here)) || reach.below ? { below: true } : {});
 }
 
 /**
@@ -440,3 +449,4 @@ export async function threadWhereItLives(viewerId: string, threadId: string): Pr
   if (here && !movedAway(here)) return null;
   return (await import('./thread-holder-find.js')).findThreadHolder(threadId, viewerId);
 }
+
