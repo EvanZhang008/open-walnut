@@ -65,6 +65,43 @@ describe('stale-assets: reload rate limit', () => {
     session.setItem('open-walnut-stale-asset-reloads', '{not json');
     expect(recordStaleReload(deps())).toBe('reload');
   });
+
+  // A reload that cannot be counted went on without end: every new document found no count and
+  // reloaded again (the browser matrix, tests/e2e/browser/boot-fault-matrix.spec.ts, counts the documents).
+  describe('a tab whose storage does not keep the count', () => {
+    const refusing = (how: 'the write throws' | 'the write is dropped' | 'the read throws'): Storage => {
+      const held = new FakeStorage();
+      return {
+        getItem: (k: string) => { if (how === 'the read throws') throw new DOMException('denied', 'SecurityError'); return held.getItem(k); },
+        setItem: (k: string, v: string) => {
+          if (how === 'the write throws') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+          if (how === 'the write is dropped') return;
+          held.setItem(k, v);
+        },
+      } as unknown as Storage;
+    };
+    for (const how of ['the write throws', 'the write is dropped', 'the read throws'] as const) {
+      it(`${how}: no reload, the first time and every time after`, () => {
+        const session = refusing(how);
+        for (let i = 0; i < 5; i++) expect(recordStaleReload({ session, now: () => now + i })).toBe('uncounted');
+      });
+    }
+
+    it('the recovery does not reload on it, however often a file is reported gone', async () => {
+      const target = new FakeTarget();
+      let reloads = 0;
+      const stop = initStaleAssetRecovery({
+        session: refusing('the write throws'), now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false,
+        target, retry: () => () => {}, refresh: () => Promise.resolve(),
+      });
+      for (let i = 0; i < 4; i++) {
+        target.emit('walnut:file-gone', undefined);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      expect(reloads).toBe(0);
+      stop();
+    });
+  });
 });
 
 describe('stale-assets: initStaleAssetRecovery', () => {

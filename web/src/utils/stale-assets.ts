@@ -152,20 +152,33 @@ function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
 /**
  * Record a reload attempt and decide whether to actually do it. Rate-limited
  * through sessionStorage so a server that keeps failing can't spin the tab.
+ *
+ * `uncounted`: this tab's storage cannot be read, or did not keep the count (full, or turned off
+ * for the site). The next document would then start from zero and reload again, and the one
+ * after it, without end. A reload nobody can count is not done, the rule the start's guard has
+ * for its own (boot-guard-inline.ts keepReloadTimes): the page stays as it is, and the person
+ * still has the browser's reload and the failure screen's key.
  */
-export function recordStaleReload(deps?: Partial<Pick<StaleAssetDeps, 'session' | 'now'>>): 'reload' | 'give-up' {
+export function recordStaleReload(deps?: Partial<Pick<StaleAssetDeps, 'session' | 'now'>>): 'reload' | 'give-up' | 'uncounted' {
   const session = deps?.session ?? window.sessionStorage;
   const now = deps?.now ?? Date.now;
   let history: number[] = [];
+  let stored: string | null;
+  try { stored = session.getItem(RELOAD_LOG_KEY); } catch { return 'uncounted'; }
   try {
-    const parsed = JSON.parse(session.getItem(RELOAD_LOG_KEY) ?? '[]');
+    const parsed = JSON.parse(stored ?? '[]');
     if (Array.isArray(parsed)) history = parsed.filter((t): t is number => typeof t === 'number');
   } catch { /* corrupt — start fresh */ }
   const t = now();
   history = history.filter((prev) => t - prev < RELOAD_WINDOW_MS);
   if (history.length >= MAX_RELOADS) return 'give-up';
   history.push(t);
-  try { session.setItem(RELOAD_LOG_KEY, JSON.stringify(history)); } catch { /* quota */ }
+  // Kept only when it reads back: a write that throws, and one a browser drops without a word.
+  const kept = JSON.stringify(history);
+  try {
+    session.setItem(RELOAD_LOG_KEY, kept);
+    if (session.getItem(RELOAD_LOG_KEY) !== kept) return 'uncounted';
+  } catch { return 'uncounted'; }
   return 'reload';
 }
 
@@ -194,8 +207,13 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
     void refresh().catch(() => undefined).then(() => {
       refreshing = false;
       if (hasUnsaved()) { defer(); return; }
-      if (recordStaleReload({ session, now }) === 'give-up') {
+      const verdict = recordStaleReload({ session, now });
+      if (verdict === 'give-up') {
         log.error('assets', 'stale build assets keep failing — not reloading again', { maxReloads: MAX_RELOADS });
+        return;
+      }
+      if (verdict === 'uncounted') {
+        log.error('assets', 'this tab cannot keep the count of its reloads (its storage refuses the write) — not reloading');
         return;
       }
       log.warn('assets', 'reloading to pick up the current build');
@@ -431,8 +449,11 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
       log.info('assets', 'newer build on the server; tab is hidden but has unsaved text — not reloading', { running, served });
       return false;
     }
-    if (recordStaleReload({ session: d.session, now: d.now }) === 'give-up') {
-      log.error('assets', 'stale build keeps coming back after reload — not reloading again', { running, served });
+    const verdict = recordStaleReload({ session: d.session, now: d.now });
+    if (verdict !== 'reload') {
+      log.error('assets', verdict === 'give-up'
+        ? 'stale build keeps coming back after reload — not reloading again'
+        : 'this tab cannot keep the count of its reloads (its storage refuses the write) — not reloading', { running, served });
       return true; // stop trying either way
     }
     log.warn('assets', 'reloading hidden tab onto the current build', { running, served });
