@@ -18,9 +18,13 @@
  *   to the new file meanwhile lost the follow-up said in it.
  * - An attach persists the prompt its daemon vouches for (no race on its record; a withdrawal after
  *   it is cleared in queue order), and a send clears a stale error unless a new error came.
+ * - An init line writes the turn's status only after its record persist and model write: a stop
+ *   someone else wrote meanwhile (the stop coordinator's confirm) was written over with whatever the
+ *   runner held by then, 'idle' after a short turn or 'running' mid-turn, on a CLI that was gone.
  *
  * Each race test holds the tracker's write lock, queues the first write behind it, runs the second
- * until it has made its decision, and only then lets the lock go. Real: the tracker and its SQLite
+ * until it has made its decision, and only then lets the lock go. The init tests hold the init's
+ * model write instead (holdTrackerCall), and run the turn's end and the stop while it waits. Real: the tracker and its SQLite
  * store, the runner's own code paths, a mock daemon for the attach. Faked: the session port's
  * tracker is the real one, wrapped to see each call; the mount's control request and server list.
  */
@@ -85,13 +89,25 @@ function callAfter(from: number, match: (c: Call) => boolean): Promise<Call> {
   })
 }
 
+/** A tracker call held before it runs: the first call `match` takes waits until `release()`. */
+let held: { match: (name: string, args: unknown[]) => boolean; gate: Promise<void> } | null = null
+function holdTrackerCall(match: (name: string, args: unknown[]) => boolean): { release: () => void } {
+  let open!: () => void
+  held = { match, gate: new Promise<void>((r) => { open = r }) }
+  return { release: () => { held = null; open() } }
+}
+
 /** The real tracker, each call recorded as it is made. */
 const seenTracker = new Proxy(tracker, {
   get(target, key) {
     const value = (target as Record<string | symbol, unknown>)[key]
     if (typeof value !== 'function') return value
     return (...args: unknown[]) => {
-      const out = (value as (...a: unknown[]) => unknown)(...args)
+      const hold = held && held.match(String(key), args) ? held : null
+      if (hold) held = null
+      const out = hold
+        ? hold.gate.then(() => (value as (...a: unknown[]) => unknown)(...args))
+        : (value as (...a: unknown[]) => unknown)(...args)
       calls.push({ name: String(key), args, result: Promise.resolve(out) })
       for (const w of [...waiters]) w()
       return out
@@ -142,6 +158,7 @@ beforeEach(async () => {
   await endKeptWork()
   calls = []
   waiters = []
+  held = null
   events = []
   bus.clear()
   bus.subscribe('write-races-observer', (e) => { events.push({ name: e.name, data: e.data as Record<string, unknown> }) }, { global: true })
@@ -553,5 +570,98 @@ describe('a send clearing the stale error of the session it resumes', () => {
     const row = await tracker.getSessionByClaudeId(SID)
     expect(row?.errorMessage).toBeUndefined()
     expect(row).toMatchObject({ process_status: 'running', activity: 'Processing follow-up...' })
+  })
+})
+
+describe('an init whose status write lands after a stop someone else wrote', () => {
+  type StopRequest = NonNullable<SessionRecord['stopRequest']>
+  interface InitInternals {
+    _processStatus: string
+    _statusCommit: Promise<void>
+    _transport: unknown
+    _initEffortRead: boolean
+    _modelCatalog: unknown
+    handleStreamLine(line: string): void
+  }
+  let live: InitInternals
+  const feed = (obj: Record<string, unknown>) => live.handleStreamLine(JSON.stringify(obj))
+  const initLine = { type: 'system', subtype: 'init', session_id: SID, model: 'claude-opus-4-1' }
+
+  beforeEach(async () => {
+    await createRow()
+    live = session as unknown as InitInternals
+    // The turn a send started.
+    live._processStatus = 'running'
+    // The init's deferred settings and catalog reads: not part of this race.
+    live._initEffortRead = true
+    live._modelCatalog = { models: [], fetchedAt: Date.now() }
+  })
+
+  /** A person's stop, as the stop coordinator confirms it and terminateSession lets the runner go. */
+  async function personStops(): Promise<void> {
+    const request: StopRequest = { id: 'stop-init-race', requestedAt: new Date().toISOString(), state: 'pending' }
+    await tracker.updateSessionRecord(SID, { stopRequest: request })
+    const { sessionStops } = await import('../../src/core/sessions/session-stop.js')
+    const deps = (sessionStops as unknown as { deps: { confirm(sid: string, r: StopRequest): Promise<SessionRecord | null> } }).deps
+    expect((await deps.confirm(SID, { ...request, state: 'confirmed' }))?.process_status).toBe('stopped')
+    session.detach()
+  }
+
+  /** The init line, its model write held behind a gate until `whileHeld` is done. */
+  async function initWhile(whileHeld: () => Promise<void>): Promise<void> {
+    const model = holdTrackerCall((name, args) => name === 'updateSessionRecord' && args[0] === SID
+      && typeof args[1] === 'object' && args[1] !== null && 'model' in (args[1] as object))
+    try {
+      feed(initLine)
+      await callAfter(0, (c) => c.name === 'updateSessionRecord' && 'model' in (c.args[1] as object))
+      await whileHeld()
+    } finally {
+      model.release()
+    }
+    await session.sessionReady
+    await live._statusCommit
+  }
+
+  it('a turn that ended and was stopped before the init wrote its status stays stopped', async () => {
+    await initWhile(async () => {
+      // The CLI stays up after its turn: a pipe the daemon reports alive, which the result handler
+      // reads to say 'idle' (set after the init line, whose own handling renames a real transport).
+      live._transport = {
+        isRemote: true, hasPipe: true, processName: 'claude', pid: null, outputFile: null, host: null,
+        fileSize: 0, imageCache: new Map(), lastEventAt: 0, tailOffset: 0, detach() {}, stopTail() {},
+        processInbound: (text: string) => text,
+      }
+      feed({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: SID, num_turns: 1, duration_ms: 5 })
+      expect(live._processStatus).toBe('idle')
+      await live._statusCommit
+      expect((await tracker.getSessionByClaudeId(SID))?.process_status).toBe('idle')
+      await personStops()
+    })
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+  })
+
+  it('a turn stopped while it still ran, before the init wrote its status, stays stopped', async () => {
+    await initWhile(async () => {
+      await personStops()
+    })
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+  })
+
+  it('an init with no other writer in between still writes the turn running and says so as the runner', async () => {
+    await tracker.updateSessionRecord(SID, { process_status: 'idle' })
+    events = []
+    await initWhile(async () => {})
+    expect((await tracker.getSessionByClaudeId(SID))?.process_status).toBe('running')
+    const said = events.filter((e) => e.name === EventNames.SESSION_STATUS_CHANGED && e.data.sessionId === SID)
+    expect(said.at(-1)?.data).toMatchObject({ phase: 'IN_PROGRESS', process_status: 'running' })
+  })
+
+  it('the first init of a session whose row does not exist yet makes the row and writes it running', async () => {
+    await tracker.deleteSessionRecords(new Set([SID]), 'test')
+    events = []
+    await initWhile(async () => {})
+    expect((await tracker.getSessionByClaudeId(SID))?.process_status).toBe('running')
+    const said = events.filter((e) => e.name === EventNames.SESSION_STATUS_CHANGED && e.data.sessionId === SID)
+    expect(said.at(-1)?.data).toMatchObject({ phase: 'IN_PROGRESS', process_status: 'running' })
   })
 })
