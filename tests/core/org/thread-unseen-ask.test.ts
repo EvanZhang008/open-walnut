@@ -106,12 +106,14 @@ describe('when it is asked, and that Walnut never combines it by itself', () => 
 })
 
 describe('held only where the node was asked, or a pass will ask it', () => {
-  it('a batch the node was asked about is held on a node no pass will ask; one never asked about is Compact\'s there', () => {
+  it('a batch the node was told about is held on a node no pass will ask; one never told (or only pending) is Compact\'s there', () => {
     batch(3)
     const b = unseenBatchOf(thread(), NODE, shared, T0)!
     expect(askHolds(thread(), NODE, shared, T0, false)).toBe(false)
     expect(askHolds(thread({ unseenTold: unseenToldMark(b, iso(T0), false) }), NODE, shared, T0 + 7 * 24 * HOUR, false)).toBe(true)
-    expect(askHolds(thread({ unseenTold: unseenToldMark(b, iso(T0), true) }), NODE, shared, T0 + HOUR, false)).toBe(true)
+    // A pending mark (the send never confirmed) on a node no pass will ask: nothing retries it, so it is not held for good.
+    expect(askHolds(thread({ unseenTold: unseenToldMark(b, iso(T0), true) }), NODE, shared, T0 + HOUR, false)).toBe(false)
+    expect(askHolds(thread({ unseenTold: unseenToldMark(b, iso(T0), true) }), NODE, shared, T0 + HOUR, true)).toBe(true)
     // A mark of an older batch: the new one was never asked about.
     batch(4, T0 + 5 * 60_000)
     expect(askHolds(thread({ unseenTold: unseenToldMark(b, iso(T0), false) }), NODE, shared, T0 + HOUR, false)).toBe(false)

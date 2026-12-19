@@ -25,7 +25,7 @@ export const RETIRED_OPS: Readonly<Record<string, string>> = {
   router_item: 'the item came whole in the message that handed it to you; read its original with mail_read when that message names one',
   router_work: 'save findings with task_note_write, set your status with task_update (phase) or task_report_set (an ask), and close with task_complete',
   // Retired 2026-12-18 with the thread check.
-  thread_audit: 'the thread check was removed; read your cards with thread_list or thread_get, and merge two cards on one subject with thread_update (its merge field names the card to keep)',
+  thread_audit: 'the thread check was removed; read your cards with thread_list or thread_get, and merge two cards on one subject with thread_update on the moving card, with the card to keep in its merge-into field',
 };
 
 // The CLI's own refusal, from its start: the same words inside a grep's or a file's output are data.

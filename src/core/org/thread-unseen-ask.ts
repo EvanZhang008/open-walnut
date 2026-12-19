@@ -89,13 +89,16 @@ export function unseenAskDue(t: AskThread, node: string, shared: ReadonlySet<str
 
 /**
  * Walnut's own Compact leaves this thread's batch to its node, with no time limit: a batch the node
- * was asked about (its `unseenTold` names this batch, pending or sent) always, and one not asked
- * about yet only while a pass will ask (`willAsk`, thread-recheck.ts nodeWillBeAsked). Only the
- * node's answer or his own Compact combines a held batch. Pure.
+ * was told about (its `unseenTold` names this batch, the send confirmed) always, and one not told yet
+ * (no mark, or a pending one whose send was never confirmed) only while a pass will ask (`willAsk`,
+ * thread-recheck.ts nodeWillBeAsked): a pending ask no pass will retry is never held for good. Only
+ * the node's answer or his own Compact combines a held batch. Pure.
  */
 export function askHolds(t: AskThread, node: string, shared: ReadonlySet<string>, now: number, willAsk: boolean): boolean {
   const b = unseenBatchOf(t, node, shared, now);
-  return !!b && (willAsk || t.unseenTold?.batch === b.batch);
+  if (!b) return false;
+  const told = t.unseenTold;
+  return willAsk || (told?.batch === b.batch && !told.pending);
 }
 
 /** The mark of a batch asked about at `at` (ISO): pending before the send, confirmed after it. */
