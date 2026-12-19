@@ -122,8 +122,9 @@ describe('the join is made when the decision ends, by each way it ends', () => {
     // [way, the write that ends it, outcome with his card unanswered, outcome with his card answered]
     ['his answer from the card (a button or his Follow up)', (f) => answerFromCard(f), 'joined', 'waits'],
     ['the node settles it', (f) => nodeAnswers(f), 'joined', 'joined'],
-    // No word of his, and not set aside: the node took its question back and works on. His answered card waits for the node's answer.
-    ['the node takes its question back and works on (working, no word of his)', (f) => updateThread(f, DEC, { state: 'working' }, NODE, T2).file, 'joined', 'waits'],
+    // No word of his, and not set aside: the node took its question back and works on. His answered card joins it too: the
+    // merge carries its summary onto the working card (every merge but his own carries), so the card stays in his sight.
+    ['the node takes its question back and works on (working, no word of his)', (f) => updateThread(f, DEC, { state: 'working' }, NODE, T2).file, 'joined', 'joined'],
     ['superseded by a newer ask of its node (pending, with the line naming where it is asked now)', (f) => updateThread(f, DEC, { state: 'pending', reply: `Asked now in ${OTHER}.` }, NODE, T2).file, 'target_set_aside', 'target_set_aside'],
   ]
   for (const [name, end, plain, seen] of ended) {
