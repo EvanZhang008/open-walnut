@@ -77,15 +77,15 @@ const WRITES: Record<string, { role: Role; why: string; n?: number; within?: num
 
 /**
  * A mark names the box it scrolls (web/src/utils/programmatic-scroll.ts): only the keepers of that
- * box and of the boxes around it keep in their next commit. One that names none (null) counts as a
- * scroll of every box, and every keeper on the page then reads its scroll in its next commit, a
- * layout of the whole page inside it (2026-12-19: counted page-wide, the home list's own correction
- * had each pinned tier's keeper read in the next push's commit). So each is listed here, as written,
- * with why it cannot name one box. A new one fails until it names its box or is listed.
+ * box and of the boxes around it keep in their next commit. Counted page-wide, one keeper's own
+ * correction had every other keeper on the page read its scroll in its next commit, a layout of the
+ * whole page inside it (2026-12-19: the home list's, and each pinned tier's keeper in the next
+ * push's commit). The mark takes an element, never null: a call that may hand it none (a box looked
+ * up, not found) does not compile. A scroll that may move several boxes names the element they are
+ * all around (revealBelowHeadings: the card). Checked here as written too: the declaration, and a
+ * call with no argument or a null written out.
  */
-const NO_BOX: Record<string, string> = {
-  'web/src/components/tasks/TodoPanel.tsx: markProgrammaticScroll(null, SMOOTH_SCROLL_MS);': 'revealBelowHeadings: its mark opens the function, before the box is looked up, and its last branch is a scrollIntoView, which moves every box around the card',
-}
+const MARK_DECLARED = 'export function markProgrammaticScroll(box: Element, ms: number = INSTANT_MS): void {'
 const MARK_CALL = /markProgrammaticScroll\(\s*([^,)]*)/g
 
 /** Files that look up the box they scroll whose every write scrolls a box no such keeper holds. */
@@ -155,7 +155,8 @@ describe('a scroll of a box the scroll keeper holds is one it is told of', () =>
     expect(Object.keys(OTHER_BOXES).filter((f) => !files.has(f)), 'listed whole but no write of it is scanned: take it off the list').toEqual([])
   })
 
-  it('every mark in web/src names the box it scrolls, but those listed with why they cannot', () => {
+  it('every mark in web/src names an element, and the mark takes none that may be null', () => {
+    expect(fs.readFileSync(path.join(ROOT, 'web/src/utils/programmatic-scroll.ts'), 'utf8'), 'the mark\'s box is an Element, not one that may be null: tsc then refuses a call that may hand it none').toContain(MARK_DECLARED)
     const calls = sources('web/src').filter((f) => f !== 'web/src/utils/programmatic-scroll.ts').flatMap((file) =>
       fs.readFileSync(path.join(ROOT, file), 'utf8').split('\n').flatMap((line) => {
         const code = line.trim()
@@ -163,10 +164,9 @@ describe('a scroll of a box the scroll keeper holds is one it is told of', () =>
         return [...code.matchAll(MARK_CALL)].map((m) => ({ key: `${file}: ${code}`, box: m[1]!.trim() }))
       }))
     expect(calls.length, 'the marks the scan finds (the keeper\'s own, the fold\'s, the home list\'s)').toBeGreaterThanOrEqual(10)
-    // No argument, null, undefined, or one that may be null (`a ?? null`): no box named.
+    // No argument, or a null or undefined written out (`a ?? null`): no box named.
     const unnamed = calls.filter((c) => c.box === '' || /\b(null|undefined)\b/.test(c.box)).map((c) => c.key)
-    expect(unnamed.filter((k) => !NO_BOX[k]), 'a mark that names no box has every keeper on the page keep in its next commit: pass the box it scrolls, or list it with why it cannot').toEqual([])
-    expect(Object.keys(NO_BOX).filter((k) => !unnamed.includes(k)), 'listed, but it names its box now or is gone: take it off the list').toEqual([])
+    expect(unnamed, 'a mark with no element: pass the box it scrolls, or the element every box it may scroll is around').toEqual([])
   })
 
   it('each one listed as marked or told has its notice on its line or just before', () => {
