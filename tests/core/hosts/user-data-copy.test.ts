@@ -4,18 +4,19 @@
  * made up in a temp folder: an empty SQLite store with one Walnut table, a fake transcript line,
  * archives of made-up names. Nothing reads a real store.
  */
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import zlib from 'node:zlib'
 import Database from '../../../src/lib/sqlite.js'
-import { dataByName, dataOnThisMachine, refuseUserDataCopy, sessionRecordIn, walnutTableIn } from '../../../src/core/hosts/user-data-copy.js'
+import { dataByName, dataOnThisMachine, refuseUserDataCopy, resetUserDataVerdictsForTest, sessionRecordIn, walnutTableIn } from '../../../src/core/hosts/user-data-copy.js'
 import { archiveKind, scanArchiveNames } from '../../../src/core/hosts/archive-names.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-user-data-copy-')))
 afterAll(() => { if (root.includes('walnut-user-data-copy-')) fs.rmSync(root, { recursive: true, force: true }) })
+beforeEach(() => resetUserDataVerdictsForTest())
 
 let n = 0
 function dir(): string {
@@ -83,21 +84,35 @@ describe('by name, on any sending host', () => {
     ['/w/a/hint-registry-since.json', 'data file'],
     ['/w/home/tasks/tasks.json', 'tasks/tasks.json'],
     ['/w/home/memory/USER.md', 'memory/USER.md'],
-    ['/w/home/human-inbox/letters/l-1.json', 'human-inbox/'],
-    ['/w/home/user-asks/t-1.json', 'user-asks/'],
+    ['/w/x/.open-walnut-copy/human-inbox/letters/l-1.json', '.open-walnut-copy/'],
+    ['/tmp/open-walnut-eph-2/user-asks/t-1.json', 'user-asks'],
+    ['/tmp/open-walnut-eph-2/boards/b.json', 'open-walnut-eph-2/'],
+    ['/w/x/.open-walnut-host/data/boards/b.json', '.open-walnut-host/'],
     ['/w/home/org/threads/x.json', 'org/threads'],
     ['/w/t/datacopy/pristine/notes/a.md', 'datacopy/'],
-    ['/w/t/data-copy-dot/boards/b.json', 'data-copy-dot/'],
+    ['/w/t/data-copy/boards/b.json', 'data-copy/'],
     ['/tmp/open-walnut-eph-3/config.yaml', 'open-walnut-eph-3/'],
-    ['/w/t/claude-cfg/.claude/projects/-x/0b0b0b0b-1111-2222-3333-444444444444.jsonl', 'transcript'],
-    ['~/.claude-work/projects/-y/s.jsonl', 'transcript'],
-    ['/w/.codex/sessions/2026/12/rollout.jsonl', 'transcript'],
+    ['/w/t/claude-cfg/.claude/projects/-x/0b0b0b0b-1111-2222-3333-444444444444.jsonl', 'claude-transcripts'],
+    ['/w/t/c/.claude/projects/-x/0b0b0b0b/subagents/agent-a.jsonl', 'claude-transcripts'],
+    ['~/.claude-work/projects/-y/s.jsonl', 'claude-transcripts'],
+    ['/w/h/.claude/history.jsonl', 'claude-prompt-history'],
+    ['/w/.codex/sessions/2026/12/rollout.jsonl', 'codex-sessions'],
+    ['/w/h/.gemini/tmp/abc/chats/c.json', 'gemini-chats'],
+    ['/w/h/.local/share/goose/sessions/s.jsonl', 'goose-sessions'],
+    ['/tmp/open-walnut/streams/s.jsonl', 'walnut-streams'],
   ])('%s is the user\'s data (%s)', (p, word) => {
     expect(dataByName(p)).toContain(word)
   })
 
   it.each([
     '/w/repo/src/core/data-copy-compact.ts',
+    '/w/repo/src/core/human-inbox/letters.ts',
+    '/w/repo/src/core/org/threads-db.ts',
+    '/w/repo/web/src/components/user-asks/list.tsx',
+    '/w/t/data-copy-tool/a.json',
+    '/w/h/.claude/projects/-p/memory/MEMORY.md',
+    '/w/.open-walnut-worktrees/open-walnut/t1/src/core/a.ts',
+    '/w/repo/opencode/project/readme.md',
     '/w/repo/config.yaml',
     '/w/t/proof/walk.mp4',
     '/w/t/shots/inbox.png',
@@ -117,11 +132,22 @@ describe('on this machine, by place and content', () => {
     write(path.join(home, 'snap', 'config.yaml'), 'x: 1')
     const f = write(path.join(home, 'snap', 'notes', 'deep', 'a.md'), '# made up')
     expect(await dataOnThisMachine(f)).toContain('a Walnut data home')
-    // A folder with one home name and no store is no home.
+    // A folder with home names and no store file is no home: a source tree has human-inbox/ and tasks/ too.
     const other = dir()
     write(path.join(other, 'proj', 'config.yaml'))
+    write(path.join(other, 'proj', 'human-inbox', 'letters.ts'))
+    write(path.join(other, 'proj', 'tasks', 'index.ts'))
+    write(path.join(other, 'proj', 'org', 'tree.ts'))
     const g = write(path.join(other, 'proj', 'notes', 'b.md'))
     expect(await dataOnThisMachine(g)).toBeNull()
+    expect(await dataOnThisMachine(path.join(other, 'proj', 'human-inbox', 'letters.ts'))).toBeNull()
+    // A home trimmed of its stores: a folder and a file only Walnut writes.
+    const trimmed = dir()
+    write(path.join(trimmed, 'h', 'chat-history-x.txt'))
+    write(path.join(trimmed, 'h', 'hint-registry-since.json'), '{}')
+    write(path.join(trimmed, 'h', 'human-inbox', 'l.json'), '{}')
+    write(path.join(trimmed, 'h', 'config.yaml'))
+    expect(await dataOnThisMachine(write(path.join(trimmed, 'h', 'boards', 'b.json'), '{}'))).toContain('a Walnut data home')
   })
 
   it('a SQLite file with a Walnut store table under another name, and not one of another program', async () => {
@@ -139,6 +165,9 @@ describe('on this machine, by place and content', () => {
     expect(await dataOnThisMachine(write(path.join(d, 'c.jsonl'), `${JSON.stringify({ timestamp: 't', type: 'session_meta', payload: {} })}\n`))).toContain('transcript')
     expect(await dataOnThisMachine(write(path.join(d, 'r.jsonl'), `${JSON.stringify({ type: 'pass', test: 'a' })}\n`))).toBeNull()
     expect(sessionRecordIn(Buffer.from(CLAUDE_LINE.slice(0, 120)))).toBe(true)
+    // A transcript that opens with a summary or a file snapshot line, renamed.
+    const opener = `${JSON.stringify({ type: 'summary', summary: 'made up', leafUuid: 'u0' })}\n${JSON.stringify({ type: 'file-history-snapshot', messageId: 'm', snapshot: {} })}\n${CLAUDE_LINE}\n`
+    expect(await dataOnThisMachine(write(path.join(d, 'notes.log'), opener))).toContain('transcript')
   })
 
   it('a gzip of a store or a transcript', async () => {
@@ -166,7 +195,7 @@ describe('on this machine, by place and content', () => {
     expect(await dataOnThisMachine(tar(d, path.join(d, 'long.tar'), [], [long]))).toContain('sessions.sqlite')
     expect(await dataOnThisMachine(tar(d, path.join(d, 'pax.tar'), ['--format=pax'], [long]))).toContain('sessions.sqlite')
     expect(await dataOnThisMachine(tar(d, path.join(d, 'cfg.tgz'), ['-z'], ['src/cfg']))).toContain('transcript')
-    expect(await dataOnThisMachine(zip(path.join(d, 'z.zip'), { 'home/human-inbox/l.json': '{}', 'a.txt': 'x' }))).toContain('human-inbox/')
+    expect(await dataOnThisMachine(zip(path.join(d, 'z.zip'), { 'a.txt': 'x', 'snap/.open-walnut/human-inbox/l.json': '{}' }))).toContain('.open-walnut/')
     // Code and results stay copyable.
     expect(await dataOnThisMachine(tar(d, path.join(d, 'code.tgz'), ['-z'], ['src/code']))).toBeNull()
     expect(await dataOnThisMachine(zip(path.join(d, 'shots.zip'), { 'shots/a.png': 'png', 'log.txt': 'ok' }))).toBeNull()
@@ -196,6 +225,68 @@ describe('on this machine, by place and content', () => {
   it('a missing or unreadable file is judged by its name alone', async () => {
     expect(await dataOnThisMachine(path.join(root, 'nope', 'a.mp4'))).toBeNull()
     expect(await dataOnThisMachine(path.join(root, 'nope', 'sessions.sqlite'))).toContain('store')
+  })
+})
+
+describe('archives it cannot read, and the cost of reading', () => {
+  it('refuses another compression, a nested archive and a corrupt tar; a gzip of plain text passes', async () => {
+    const d = dir()
+    expect(await dataOnThisMachine(write(path.join(d, 'a.tar.xz'), Buffer.concat([Buffer.from([0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00]), Buffer.alloc(64)])))).toContain('(xz)')
+    expect(await dataOnThisMachine(write(path.join(d, 'a.zst'), Buffer.concat([Buffer.from([0x28, 0xb5, 0x2f, 0xfd]), Buffer.alloc(64)])))).toContain('(zstd)')
+    expect(await dataOnThisMachine(write(path.join(d, 'a.7z'), Buffer.concat([Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]), Buffer.alloc(64)])))).toContain('(7z)')
+    write(path.join(d, 'src', 'a.txt'), 'x')
+    const tgz = tar(d, path.join(d, 'in.tgz'), ['-z'], ['src'])
+    expect(await dataOnThisMachine(write(path.join(d, 'twice.gz'), zlib.gzipSync(fs.readFileSync(tgz))))).toContain('inside a gzip')
+    const z = zip(path.join(d, 'in.zip'), { 'a.txt': 'x' })
+    expect(await dataOnThisMachine(write(path.join(d, 'zip.gz'), zlib.gzipSync(fs.readFileSync(z))))).toContain('inside a gzip (zip)')
+    const good = fs.readFileSync(tar(d, path.join(d, 'ok.tar'), [], ['src']))
+    const bad = Buffer.from(good)
+    bad.write('garbage!', 1024 + 148, 'latin1') // the checksum of a later header
+    write(path.join(d, 'src', 'b.txt'), 'y')
+    const two = fs.readFileSync(tar(d, path.join(d, 'two.tar'), [], ['src/a.txt', 'src/b.txt']))
+    two.write('0000000\u0000', 512 + 512 + 148, 'latin1')
+    expect(await dataOnThisMachine(write(path.join(d, 'corrupt.tar'), two))).toContain('cannot all be read')
+    expect(await dataOnThisMachine(write(path.join(d, 'log.gz'), zlib.gzipSync(Buffer.from('plain words\n'.repeat(100)))))).toBeNull()
+  })
+
+  it('closes the file of every archive it reads, refused or not', async () => {
+    if (!fs.existsSync('/proc/self/fd')) return
+    const d = dir()
+    write(path.join(d, 'src', 'home', 'sessions.sqlite'), 'x')
+    for (let i = 0; i < 40; i++) write(path.join(d, 'src', 'home', `pad-${i}.txt`), 'p'.repeat(4000))
+    const a = tar(d, path.join(d, 'h.tgz'), ['-z'], ['src'])
+    const open = () => fs.readdirSync('/proc/self/fd').length
+    await dataOnThisMachine(a)
+    const before = open()
+    for (let i = 0; i < 20; i++) {
+      resetUserDataVerdictsForTest()
+      expect(await dataOnThisMachine(a)).toContain('an archive holding')
+    }
+    expect(open() - before).toBeLessThanOrEqual(2)
+  })
+
+  it('never opens what is not a regular file (a FIFO would hold the open)', async () => {
+    const d = dir()
+    const fifo = path.join(d, 'pipe')
+    if (spawnSync('mkfifo', [fifo]).status !== 0) return
+    const t0 = Date.now()
+    expect(await dataOnThisMachine(fifo)).toBeNull()
+    expect(Date.now() - t0).toBeLessThan(2_000)
+  })
+
+  it('a place macOS guards is judged by name alone, and nothing there is read', async () => {
+    const d = dir()
+    const db = sqlite(path.join(d, 'x.sqlite'), ['thread_nodes'])
+    await expect(refuseUserDataCopy('__local__', db, 'devbox', { nameOnly: true })).resolves.toBeUndefined()
+    await expect(refuseUserDataCopy('__local__', path.join(d, 'sessions.sqlite'), 'devbox', { nameOnly: true })).rejects.toMatchObject({ code: 'user_data_copy' })
+  })
+
+  it('a verdict is kept for the same file, and read again once the file changes', async () => {
+    const d = dir()
+    const f = write(path.join(d, 'a.bin'), 'nothing')
+    await expect(refuseUserDataCopy('__local__', f, 'devbox')).resolves.toBeUndefined()
+    fs.copyFileSync(sqlite(path.join(d, 'y', 'z.sqlite'), ['thread_nodes']), f)
+    await expect(refuseUserDataCopy('__local__', f, 'devbox')).rejects.toMatchObject({ code: 'user_data_copy' })
   })
 })
 

@@ -1,62 +1,56 @@
 /**
  * The entry names of an archive on this machine, read as a stream: a tar (plain or gzip) by its
- * 512-byte headers, a zip by its central directory. Only names are read; file contents are skipped
- * (a tar's are streamed past, a zip's never read). Used by host_copy's user-data gate
- * (user-data-copy.ts) to see whether an archive holds a Walnut data home or an engine transcript.
+ * 512-byte headers (the header fields of src/lib/tar.ts), a zip by its central directory. Only names
+ * are read; file contents are streamed past (tar) or never read (zip). Used by host_copy's user-data
+ * gate (user-data-copy.ts) to see whether an archive holds a Walnut data home or a transcript.
  *
  * All I/O is async and streamed (gunzip runs on the thread pool), so a 2 GB archive never holds
- * the event loop; `deadlineMs` bounds the whole read.
+ * the event loop; `deadlineMs` bounds the whole read, and every stream is closed on every exit.
  */
 import { createReadStream } from 'node:fs'
 import fsp from 'node:fs/promises'
 import zlib from 'node:zlib'
+import { checksumOk, field, octal } from '../../lib/tar.js'
 
-export type ArchiveKind = 'tar' | 'tar.gz' | 'zip' | 'gzip'
+export type ArchiveKind = 'tar' | 'gzip' | 'zip'
+/** Compressed or archive formats whose names this reader cannot list. */
+export type OpaqueKind = 'xz' | 'zstd' | 'bzip2' | '7z' | 'rar'
 
-/** What the first bytes of a file say it is, or null for anything else. */
-export function archiveKind(head: Buffer): ArchiveKind | null {
-  if (head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && (head[2] === 0x03 || head[2] === 0x05) && (head[3] === 0x04 || head[3] === 0x06)) return 'zip'
-  if (head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b) return 'gzip'
-  if (isTarHeader(head)) return 'tar'
+/** What the first bytes of a file say it is: an archive this reads, one it cannot, or null. */
+export function archiveKind(head: Buffer): ArchiveKind | OpaqueKind | null {
+  const b = head
+  if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && (b[2] === 0x03 || b[2] === 0x05) && (b[3] === 0x04 || b[3] === 0x06)) return 'zip'
+  if (b.length >= 2 && b[0] === 0x1f && b[1] === 0x8b) return 'gzip'
+  if (b.length >= 6 && b[0] === 0xfd && b.toString('latin1', 1, 6) === '7zXZ\u0000') return 'xz'
+  if (b.length >= 4 && b.readUInt32LE(0) === 0xfd2fb528) return 'zstd'
+  if (b.length >= 4 && b.toString('latin1', 0, 3) === 'BZh' && b[3]! >= 0x31 && b[3]! <= 0x39) return 'bzip2'
+  if (b.length >= 6 && b[0] === 0x37 && b[1] === 0x7a && b[2] === 0xbc && b[3] === 0xaf && b[4] === 0x27 && b[5] === 0x1c) return '7z'
+  if (b.length >= 4 && b.toString('latin1', 0, 4) === 'Rar!') return 'rar'
+  if (b.length >= 512 && checksumOk(b.subarray(0, 512))) return 'tar'
   return null
 }
 
-function isTarHeader(b: Buffer): boolean {
-  return b.length >= 262 && b.toString('latin1', 257, 262) === 'ustar'
-}
-
-function cString(b: Buffer, start: number, len: number): string {
-  const end = b.indexOf(0, start)
-  return b.toString('utf8', start, end === -1 || end > start + len ? start + len : end)
-}
-
-function octal(b: Buffer, start: number, len: number): number {
-  // GNU base-256 for sizes over 8 GB: never reached under host_copy's 2 GB cap, read as unreadable.
-  if (b[start]! & 0x80) return Number.NaN
-  const s = cString(b, start, len).trim()
-  return s === '' ? 0 : parseInt(s, 8)
+export function isOpaque(kind: string | null): kind is OpaqueKind {
+  return kind === 'xz' || kind === 'zstd' || kind === 'bzip2' || kind === '7z' || kind === 'rar'
 }
 
 export type ScanEnd = 'done' | 'stopped' | 'timeout' | 'unreadable'
 
 /**
  * Calls `onName` with each entry path until it returns true (stopped), the archive ends (done),
- * the deadline passes (timeout) or the bytes stop making sense (unreadable).
+ * the deadline passes (timeout) or the bytes stop making sense (unreadable). `gzip` is a tar.gz.
  */
 export async function scanArchiveNames(file: string, kind: ArchiveKind, onName: (name: string) => boolean, deadlineMs: number): Promise<ScanEnd> {
   if (kind === 'zip') return scanZip(file, onName)
   const raw = createReadStream(file, { highWaterMark: 1024 * 1024 })
   const stream = kind === 'tar' ? raw : raw.pipe(zlib.createGunzip())
-  raw.on('error', () => stream.destroy())
-  let ended: ScanEnd | null = null
-  const timer = setTimeout(() => { ended = 'timeout'; stream.destroy() }, deadlineMs)
-  // A tar walk: header blocks, each followed by its data rounded up to 512 bytes.
+  raw.on('error', (e) => stream.destroy(e))
+  let timedOut = false
+  const timer = setTimeout(() => { timedOut = true; stream.destroy() }, deadlineMs)
   let pending: Buffer = Buffer.alloc(0)
   let skip = 0
   let longName: string | null = null
-  let longNext: 'name' | 'pax' | null = null
-  let longSize = 0
-  let first = true
+  let meta: { type: 'L' | 'x'; size: number } | null = null
   try {
     for await (const chunk of stream as AsyncIterable<Buffer>) {
       const buf: Buffer = pending.length ? Buffer.concat([pending, chunk]) : chunk
@@ -68,48 +62,44 @@ export async function scanArchiveNames(file: string, kind: ArchiveKind, onName: 
           at += n; skip -= n
           continue
         }
-        if (longNext) {
+        if (meta) {
           // The data of a GNU long name or a pax header: the next entry's real name.
-          const padded = Math.ceil(longSize / 512) * 512
+          const padded = Math.ceil(meta.size / 512) * 512
           if (buf.length - at < padded) { pending = buf.subarray(at); break }
-          const body = buf.subarray(at, at + longSize)
-          longName = longNext === 'name' ? cString(body, 0, body.length) : paxPath(body.toString('utf8'))
-          at += padded; longNext = null
+          const body = buf.subarray(at, at + meta.size)
+          longName = meta.type === 'L' ? field(body, 0, body.length) : paxPath(body.toString('utf8'))
+          at += padded; meta = null
           continue
         }
         if (buf.length - at < 512) { pending = buf.subarray(at); break }
         const h = buf.subarray(at, at + 512)
         at += 512
         if (h.every((x) => x === 0)) continue
-        if (!isTarHeader(h)) {
-          // A gzip that is no tar (one compressed file): there are no entries to name.
-          ended = first ? 'done' : 'unreadable'
-          stream.destroy()
-          return ended
-        }
-        first = false
+        if (!checksumOk(h)) return 'unreadable'
         const size = octal(h, 124, 12)
-        if (!Number.isFinite(size) || size < 0) { ended = 'unreadable'; stream.destroy(); return ended }
+        if (!Number.isSafeInteger(size) || size < 0) return 'unreadable'
         const type = String.fromCharCode(h[156]!)
         if (type === 'L' || type === 'x') {
-          longNext = type === 'L' ? 'name' : 'pax'
-          longSize = size
-          if (size > 1024 * 1024) { ended = 'unreadable'; stream.destroy(); return ended }
+          if (size > 1024 * 1024) return 'unreadable'
+          meta = { type, size }
           continue
         }
-        const prefix = cString(h, 345, 155)
-        const short = cString(h, 0, 100)
+        const prefix = field(h, 345, 155)
+        const short = field(h, 0, 100)
         const name = longName ?? (prefix ? `${prefix}/${short}` : short)
         longName = null
-        if (onName(name)) { ended = 'stopped'; stream.destroy(); return ended }
+        if (onName(name)) return 'stopped'
         skip = Math.ceil(size / 512) * 512
       }
     }
-    return ended ?? 'done'
+    return timedOut ? 'timeout' : 'done'
   } catch {
-    return ended ?? 'unreadable'
+    return timedOut ? 'timeout' : 'unreadable'
   } finally {
     clearTimeout(timer)
+    // Both streams: destroying the gunzip alone left the file open (one descriptor per refused scan).
+    stream.destroy()
+    raw.destroy()
   }
 }
 
@@ -158,11 +148,11 @@ async function scanZip(file: string, onName: (name: string) => boolean): Promise
   }
 }
 
-/** The first `max` bytes of a gzip's content (a compressed single file), or null when it is no gzip. */
+/** The first `max` bytes of a gzip's content, or null when it is no gzip. */
 export async function gunzipHead(file: string, max: number): Promise<Buffer | null> {
   const raw = createReadStream(file, { highWaterMark: 256 * 1024 })
   const gz = raw.pipe(zlib.createGunzip())
-  raw.on('error', () => gz.destroy())
+  raw.on('error', (e) => gz.destroy(e))
   const parts: Buffer[] = []
   let got = 0
   try {

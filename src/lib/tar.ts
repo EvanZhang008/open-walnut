@@ -46,14 +46,15 @@ export interface ExtractResult {
   tarBytes: number;
 }
 
-function field(buf: Buffer, start: number, len: number): string {
+/** A NUL-terminated header field. */
+export function field(buf: Buffer, start: number, len: number): string {
   const raw = buf.subarray(start, start + len);
   const end = raw.indexOf(0);
   return raw.subarray(0, end === -1 ? raw.length : end).toString('utf8');
 }
 
 /** A numeric header field: octal digits only, padded with spaces or NULs. NaN when it is anything else. */
-function octal(buf: Buffer, start: number, len: number): number {
+export function octal(buf: Buffer, start: number, len: number): number {
   const raw = buf.subarray(start, start + len);
   // GNU base-256 (the high bit of the first byte): never written for what Walnut unpacks.
   if (raw[0] & 0x80) return Number.NaN;
@@ -71,7 +72,8 @@ function entrySize(header: Buffer): number {
   return size;
 }
 
-function checksumOk(header: Buffer): boolean {
+/** Whether a 512-byte block is a tar header, by its checksum. */
+export function checksumOk(header: Buffer): boolean {
   const stored = octal(header, 148, 8);
   if (Number.isNaN(stored)) return false;
   let sum = 0;

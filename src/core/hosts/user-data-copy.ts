@@ -9,21 +9,27 @@
  * sending host):
  *   - a Walnut store file (every SQLite store of the home manifest, the session and chat files),
  *     its -wal, -shm or backup twin, or a gzip of one;
- *   - a file inside a store folder (the inbox, the user's unanswered asks, voice) or a data-copy folder;
- *   - an engine transcript (Claude Code's projects, Codex sessions);
+ *   - a file under a Walnut home or a data-copy folder (`.open-walnut*`, `datacopy/`, an ephemeral copy);
+ *   - a conversation store's file (src/providers/conversation-stores.ts: Claude Code's projects and
+ *     history, Codex, Gemini, goose, opencode, pi, Walnut's streams and session folders);
  * and, when the source is this machine, also by what it is:
- *   - a file inside a folder that looks like a Walnut data home (a store and another home name);
+ *   - a file inside a folder that looks like a Walnut data home (a store file and another home name);
  *   - a SQLite database with a Walnut store's tables, whatever its name;
  *   - a session transcript or stream (JSON lines with a session id), whatever its name;
- *   - an archive (tar, tar.gz, zip) holding any of the above, by its entry names.
+ *   - an archive (tar, tar.gz, zip) holding any of the above, by its entry names, and an archive
+ *     whose names cannot be read (another compression, nested, corrupt, too slow).
  * The way to test or walk on the user's data is a test server on a copy that stays on their
  * machine; elsewhere, made-up data made where the test runs.
+ *
+ * Limits: a large SQLite store whose schema pages moved past the first megabyte is known only by its
+ * name; bytes an agent prints through host_exec are not a copy this sees.
  */
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { homeEntries, COPY_SUFFIX } from '../home-manifest/index.js'
-import { archiveKind, gunzipHead, scanArchiveNames } from './archive-names.js'
+import { CONVERSATION_STORES } from '../../providers/conversation-stores.js'
+import { archiveKind, gunzipHead, isOpaque, scanArchiveNames } from './archive-names.js'
 import { HostExecError } from './host-exec.js'
 
 /** The host alias of the machine the Walnut server runs on, where the user's data lives. */
@@ -31,8 +37,8 @@ const DATA_HOST = '__local__'
 
 /**
  * Top-level names of a data home that only Walnut writes (beside its SQLite stores, which all count):
- * a file of this name, or a file under a folder of this name, is the user's data. Each is a manifest
- * path (tests/core/hosts/user-data-copy-ratchet.test.ts judges every top-level entry).
+ * a file of this name, or a file under a folder of this name inside a home, is the user's data. Each
+ * is a manifest path (tests/core/hosts/user-data-copy-ratchet.test.ts judges every top-level entry).
  */
 export const DATA_HOME_FILES: readonly string[] = [
   'sessions.json', 'session-message-queue.json', 'session-saved-messages.json', 'session-requests.json',
@@ -47,10 +53,15 @@ export const DATA_HOME_DIRS: readonly string[] = [
 /** Two-part paths of a home whose first part alone is a common word (tasks/, org/, memory/). */
 export const DATA_HOME_TAILS: readonly string[] = ['tasks/tasks.json', 'memory/USER.md', 'org/threads']
 
-/** Folder names agents gave copies of the user's data (12-15 and 12-19 sweeps: datacopy/, data-copy-dot/, hostcopy/data). */
-const COPY_FOLDER = /^(datacopy|data-copy|data_copy|datacopy-|walnut-data|open-walnut-eph|open-walnut-snapshot)/i
-/** Engine transcripts: Claude Code's projects (any config dir) and Codex sessions. */
-const TRANSCRIPT_PATH = /(^|\/)\.claude[^/]*\/projects\/[^/]+\/[^/]+\.jsonl(\.gz)?$|(^|\/)\.codex\/(archived_)?sessions\//
+/**
+ * A folder that is a Walnut home or a copy of one, by its name: `.open-walnut` and its siblings
+ * (`.open-walnut-host`, a hand copy `.open-walnut-copy`; never `.open-walnut-worktrees`, code), an
+ * ephemeral or snapshot copy, and the names agents gave data copies (12-15 and 12-19 sweeps).
+ */
+const HOME_FOLDER = /^(\.open-walnut(?!-worktrees$)[^/]*|open-walnut-(eph|snapshot)[^/]*|datacopy|data-copy|data_copy)$/i
+
+/** The stores of conversation-stores.ts as JS patterns (their ERE uses no backslash, so it reads as is). */
+const STORE_PATTERNS = CONVERSATION_STORES.map((s) => ({ id: s.id, re: new RegExp(s.re), claudeProjects: s.claudeProjects === true, underHome: s.underHome === true }))
 
 /** Tables only Walnut's stores create (sessions, threads, tasks, search, notes, mail, places, health, usage). */
 export const WALNUT_STORE_TABLES: readonly string[] = [
@@ -79,22 +90,35 @@ function baseOf(name: string): string {
   return b
 }
 
+/** Which conversation store a path is in, or null (a Claude Code project's memory notes are not one). */
+function conversationStore(rel: string): string | null {
+  const p = `/${rel}`
+  for (const s of STORE_PATTERNS) {
+    const m = s.re.exec(p)
+    if (!m) continue
+    // An engine's own store sits under a home: some folder at or before it is a hidden one.
+    if (s.underHome && !/\/\.[^/]+\//.test(p.slice(0, m.index + m[0].length + 1))) continue
+    if (s.claudeProjects && !/\.jsonl(\.gz)?$/.test(p)) continue
+    return s.id
+  }
+  return null
+}
+
 /** Why this path, by its name alone, is the user's data, or null. */
 export function dataByName(p: string): string | null {
   const segs = p.split('/').filter(Boolean)
   if (!segs.length) return null
   const rel = segs.join('/')
-  if (TRANSCRIPT_PATH.test(rel)) return 'an engine session transcript'
+  const store = conversationStore(rel)
+  if (store) return `a conversation store's file (${store})`
   const base = baseOf(segs[segs.length - 1]!)
   if (storeFileNames().has(base)) return `a Walnut store (${base})`
   if (DATA_HOME_FILES.includes(base)) return `a Walnut data file (${base})`
   const dirs = segs.slice(0, -1)
-  const dir = dirs.find((s) => DATA_HOME_DIRS.includes(s))
-  if (dir) return `a file of a Walnut data folder (${dir}/)`
+  const home = dirs.findIndex((s) => HOME_FOLDER.test(s))
+  if (home >= 0) return `a file of a Walnut home or data copy (${dirs[home]}/)`
   const tail = DATA_HOME_TAILS.find((t) => rel === t || rel.endsWith(`/${t}`) || rel.includes(`/${t}/`) || rel.startsWith(`${t}/`))
   if (tail) return `a Walnut data file (${tail})`
-  const copy = dirs.find((s) => COPY_FOLDER.test(s))
-  if (copy) return `a file of a data copy folder (${copy}/)`
   return null
 }
 
@@ -104,20 +128,25 @@ function topNames(): Set<string> {
   return topSet
 }
 
-/** The marker names a folder of a data home holds: one store, and one more home name. */
+/**
+ * A folder of a data home holds a store file (or a folder and a file only Walnut writes) and one more
+ * home name; a source tree has folders of those names (src/core/human-inbox) but none of those files.
+ */
 async function looksLikeHome(dir: string): Promise<boolean> {
-  let names: string[]
-  try { names = await fsp.readdir(dir) } catch { return false }
-  const set = new Set(names)
-  const store = [...storeFileNames()].some((n) => set.has(n)) || DATA_HOME_DIRS.some((n) => set.has(n))
+  let ents
+  try { ents = await fsp.readdir(dir, { withFileTypes: true }) } catch { return false }
+  const stores = storeFileNames()
+  const store = ents.some((e) => e.isFile() && stores.has(e.name))
+    // A home trimmed of its stores still has a folder and a file only Walnut writes.
+    || (ents.some((e) => e.isDirectory() && DATA_HOME_DIRS.includes(e.name)) && ents.some((e) => e.isFile() && DATA_HOME_FILES.includes(e.name)))
   if (!store) return false
-  return names.filter((n) => topNames().has(n)).length >= 2
+  return ents.filter((e) => topNames().has(e.name)).length >= 2
 }
 
 const SQLITE_MAGIC = Buffer.from('SQLite format 3\u0000', 'latin1')
 /** The schema of a small store sits in its first pages; 1 MB covers a store with every table Walnut makes. */
 const SCHEMA_BYTES = 1024 * 1024
-const SNIFF_BYTES = 16 * 1024
+const SNIFF_LINES = 20
 const ARCHIVE_DEADLINE_MS = 40_000
 
 /** A Walnut store table named in a SQLite file's first bytes, or null. */
@@ -131,15 +160,21 @@ export function walnutTableIn(head: Buffer): string | null {
   return null
 }
 
-/** Whether a text's first line is a session record: JSON with a session id and a record type. */
+/**
+ * Whether a text's first lines hold a session record: a JSON line with a record type and a session id
+ * (Claude Code's transcripts and stream-json, which may open with a summary or a file snapshot line;
+ * Codex's session_meta).
+ */
 export function sessionRecordIn(head: Buffer): boolean {
-  const text = head.toString('utf8').replace(/^﻿/, '')
-  const line = text.split('\n', 1)[0]!.trim()
-  if (!line.startsWith('{')) return false
-  // The first line may be cut at the sniff size: look at its keys, not a parse.
-  const hasType = /"type"\s*:\s*"/.test(line)
-  const sid = /"(sessionId|session_id)"\s*:\s*"/.test(line) || /"type"\s*:\s*"session_meta"/.test(line)
-  return hasType && sid
+  const text = head.subarray(0, 64 * 1024).toString('utf8').replace(/^﻿/, '')
+  for (const raw of text.split('\n', SNIFF_LINES)) {
+    const line = raw.trim()
+    if (!line.startsWith('{')) continue
+    // A line may be cut at the sniff size: look at its keys, not a parse.
+    if (!/"type"\s*:\s*"/.test(line)) continue
+    if (/"(sessionId|session_id)"\s*:\s*"/.test(line) || /"type"\s*:\s*"session_meta"/.test(line)) return true
+  }
+  return false
 }
 
 async function readHead(file: string, n: number): Promise<Buffer> {
@@ -165,50 +200,94 @@ function expandHome(p: string): string {
   return p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p
 }
 
+const a = (why: string) => why.replace(/^an? /, 'a ')
+
+/** What an archive on this machine holds, or why it cannot be told. */
+async function archiveVerdict(file: string, head: Buffer): Promise<string | null> {
+  let kind = archiveKind(head)
+  if (!kind) return null
+  if (isOpaque(kind)) return `an archive (${kind}) whose names cannot be read here: unpack it and copy only the files you need`
+  if (kind === 'gzip') {
+    // A tar.gz, or one compressed file: the inner file's first bytes tell which.
+    const inner = await gunzipHead(file, SCHEMA_BYTES)
+    if (!inner) return 'a gzip that cannot be read'
+    const innerWhy = dataByContent(inner)
+    if (innerWhy) return `a gzip of ${a(innerWhy)}`
+    const innerKind = archiveKind(inner)
+    if (!innerKind) return null
+    if (innerKind !== 'tar') return `an archive inside a gzip (${innerKind}) whose names cannot be read here: unpack it and copy only the files you need`
+    kind = 'gzip'
+  }
+  let hit: string | null = null
+  const end = await scanArchiveNames(file, kind, (name) => {
+    const why = dataByName(name.replace(/^\.\//, ''))
+    if (why) hit = `an archive holding ${a(why)}: ${name}`
+    return hit !== null
+  }, ARCHIVE_DEADLINE_MS)
+  if (hit) return hit
+  if (end === 'timeout') return `an archive whose names could not all be read in ${ARCHIVE_DEADLINE_MS / 1000} s`
+  if (end === 'unreadable') return 'an archive whose names cannot all be read (corrupt, zip64 or a tar extension)'
+  return null
+}
+
 /** Why this file on this machine is the user's data (by name, place or content), or null. */
-export async function dataOnThisMachine(p: string): Promise<string | null> {
+export async function dataOnThisMachine(p: string, opts: { nameOnly?: boolean } = {}): Promise<string | null> {
   const abs = expandHome(p)
-  const real = await fsp.realpath(abs).catch(() => abs)
+  const real = opts.nameOnly ? abs : await fsp.realpath(abs).catch(() => abs)
   for (const q of real === abs ? [abs] : [abs, real]) {
     const why = dataByName(q)
     if (why) return why
   }
+  if (opts.nameOnly) return null
+  // Only a regular file is read: a FIFO would hold the open (host_copy refuses anything else after).
+  const st = await fsp.stat(real).catch(() => null)
+  if (!st?.isFile()) return null
   // A file of a data home: any of its folders up the path holds the home's names.
   for (let dir = path.dirname(real), i = 0; i < 8 && dir !== path.dirname(dir); dir = path.dirname(dir), i++) {
     if (await looksLikeHome(dir)) return `a file of a Walnut data home (${dir})`
   }
   let head: Buffer
-  try { head = await readHead(real, Math.max(SCHEMA_BYTES, SNIFF_BYTES)) } catch { return null }
-  const direct = dataByContent(head)
-  if (direct) return direct
-  const kind = archiveKind(head)
-  if (!kind) return null
-  if (kind === 'gzip') {
-    // A tar.gz, or one compressed file: the inner file's first bytes tell which.
-    const inner = await gunzipHead(real, Math.max(SCHEMA_BYTES, 512))
-    if (!inner) return null
-    const innerWhy = dataByContent(inner)
-    if (innerWhy) return `a gzip of ${innerWhy.replace(/^an? /, 'a ')}`
-    if (!archiveKind(inner)) return null
-  }
-  let hit: string | null = null
-  const end = await scanArchiveNames(real, kind === 'gzip' ? 'tar.gz' : kind, (name) => {
-    const why = dataByName(name.replace(/^\.\//, ''))
-    if (why) hit = `an archive holding ${why.replace(/^an? /, 'a ')}: ${name}`
-    return hit !== null
-  }, ARCHIVE_DEADLINE_MS)
-  if (hit) return hit
-  if (end === 'timeout') return `an archive whose names could not all be read in ${ARCHIVE_DEADLINE_MS / 1000} s`
-  return null
+  try { head = await readHead(real, SCHEMA_BYTES) } catch { return null }
+  return dataByContent(head) ?? await archiveVerdict(real, head)
+}
+
+/**
+ * Verdicts on files of this machine, kept 10 minutes by path, size and change time: a refused copy
+ * asked again (its caller's call gave up while a large archive was read) gets the answer at once,
+ * and two calls at once share one read.
+ */
+const verdicts = new Map<string, { at: number; verdict: Promise<string | null> }>()
+const VERDICT_MS = 10 * 60_000
+
+async function localVerdict(p: string, nameOnly: boolean): Promise<string | null> {
+  if (nameOnly) return dataOnThisMachine(p, { nameOnly })
+  const st = await fsp.stat(expandHome(p)).catch(() => null)
+  const key = `${p}\u0000${st?.size ?? -1}\u0000${st?.ctimeMs ?? -1}`
+  const now = Date.now()
+  for (const [k, v] of verdicts) if (now - v.at > VERDICT_MS) verdicts.delete(k)
+  const kept = verdicts.get(key)
+  if (kept) return kept.verdict
+  const verdict = dataOnThisMachine(p)
+  verdicts.set(key, { at: now, verdict })
+  if (verdicts.size > 500) verdicts.delete(verdicts.keys().next().value!)
+  verdict.catch(() => verdicts.delete(key))
+  return verdict
+}
+
+/** For tests: forget the kept verdicts. */
+export function resetUserDataVerdictsForTest(): void {
+  verdicts.clear()
 }
 
 /**
  * Refuses a copy of the user's data to a host other than the one it lives on (403 user_data_copy).
  * `fromHost` and `toHost` are resolved aliases; `from` is the source path as the copy reads it.
+ * `nameOnly`: judge a source on this machine by its name alone (a place macOS guards, which may
+ * only be opened with the person's OK).
  */
-export async function refuseUserDataCopy(fromHost: string, from: string, toHost: string): Promise<void> {
+export async function refuseUserDataCopy(fromHost: string, from: string, toHost: string, opts: { nameOnly?: boolean } = {}): Promise<void> {
   if (toHost === DATA_HOST) return
-  const why = fromHost === DATA_HOST ? await dataOnThisMachine(from) : dataByName(from)
+  const why = fromHost === DATA_HOST ? await localVerdict(from, opts.nameOnly === true) : dataByName(from)
   if (!why) return
   throw new HostExecError(
     `host_copy never takes the user's Walnut data or a copy of it to another machine: ${fromHost}:${from} is ${why}. Nothing was copied. `

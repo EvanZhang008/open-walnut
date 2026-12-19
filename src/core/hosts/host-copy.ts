@@ -496,14 +496,15 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
   // Before the grant: a copy it would refuse asks nothing of the user.
   refuseProtected(fromHost, from, caller.taskId)
   refuseProtected(toHost, to, caller.taskId)
-  // The user's data never leaves their machine through a copy (user-data-copy.ts).
-  await (await import('./user-data-copy.js')).refuseUserDataCopy(fromHost, from, toHost)
   const allowPrompts = params.allow_prompts === true
   const macs = { from: await macSide(fromHost), to: await macSide(toHost) }
   if (!allowPrompts) {
     await refuseMacPlace(fromHost, from, macs.from, 'read')
     await refuseMacPlace(toHost, to, macs.to, 'write')
   }
+  // The user's data never leaves their machine through a copy (user-data-copy.ts). After the
+  // may_prompt refusal, and by name alone in a place macOS guards: reading there shows a dialog.
+  await (await import('./user-data-copy.js')).refuseUserDataCopy(fromHost, from, toHost, { nameOnly: Boolean(macs.from && macPlace(from, macs.from)) })
   const preview = `host_copy ${where(fromHost, from)} -> ${where(toHost, to)}`
   const grantIds = await grantsFor(caller, own, [fromHost, toHost], preview)
   sweep()
