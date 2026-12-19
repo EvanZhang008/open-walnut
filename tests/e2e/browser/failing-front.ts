@@ -10,7 +10,9 @@
  *   '500'    the disk will not open it (EMFILE as the file is opened, after its headers were written)
  *   'abort'  the connection is cut before a byte of the answer
  *   'html'   the page's HTML in the file's place, as something between the browser and the server
- *            would send it; the stack never saw a failure, so it writes no line
+ *            would send it; the stack never saw a failure, so it writes no line ('html no-store':
+ *            the same, forbidding a cache to keep it; 'html kept': the same, with a year of
+ *            `immutable`)
  *   'kept'   an error that tells a cache to keep it (a 500 with a year of `immutable`), as this
  *            server answered a file it could not read before static-root.ts, and as something
  *            between may still; not the stack's answer either, so no line
@@ -29,7 +31,7 @@ import express from 'express'
 import { staticFailureLog, type StaticFailure } from '../../../src/web/static-failure-log.js'
 import { neverCached, staticRoot } from '../../../src/web/static-root.js'
 
-export type Kind = 'abort' | '404' | '500' | 'html' | 'html no-store' | 'kept'
+export type Kind = 'abort' | '404' | '500' | 'html' | 'html no-store' | 'html kept' | 'kept'
 
 export interface Hit {
   /** The file's name, and its address as asked (a query included). */
@@ -148,6 +150,8 @@ export async function startFront(upstream: string, staticDir: string): Promise<F
     // 'html no-store': the same page forbidding it, as a sign-in or block page of a proxy mostly does.
     if (fault === 'html') { res.status(200).type('html').send(PAGE); return }
     if (fault === 'html no-store') { res.status(200).set('Cache-Control', 'no-store').type('html').send(PAGE); return }
+    // 'html kept': the same page with a year of `immutable`, as a cache in between would be told to keep it.
+    if (fault === 'html kept') { res.status(200).set('Cache-Control', 'public, max-age=31536000, immutable').type('html').send(PAGE); return }
     if (fault === 'kept') { res.status(500).set('Cache-Control', 'public, max-age=31536000, immutable').type('txt').send('not the file'); return }
     if (fault) faultOf.set(req, fault)
     next()

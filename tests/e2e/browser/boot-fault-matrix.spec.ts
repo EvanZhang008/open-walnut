@@ -19,7 +19,10 @@
  *   - never a reload over unsaved text;
  *   - never loading again without end, also where sessionStorage refuses every write: 7
  *     documents at most (the first, the guard's three, the stale-build recovery's three);
- *   - never left blank or on the launch logo: the console, or a screen with a key that works;
+ *   - never left blank or on the launch logo: the console, or a screen with a key that works. A
+ *     file that never comes is no render crash: where it reaches the root boundary, the screen
+ *     says a part of the app did not download and offers Reload, never the reset of the saved
+ *     layout;
  *   - nothing a person stored is cleared, and a file that did not load is never counted as a crash
  *     of the page (the root boundary's self-heal clears the session, the layout and, on the third,
  *     the stored preferences on the server: utils/crash-recovery.ts).
@@ -35,6 +38,8 @@
  *
  * Both engines: `PW_WEBKIT=1 bun x playwright test boot-fault-matrix --project chromium --project webkit`.
  * BOOT_MATRIX_OUT=<file> appends every case's reading to it (the engine's words, the requests).
+ * BOOT_MATRIX_SHOTS=<directory> keeps a picture of the root boundary's screen for a lost file.
+ * On the dev server (PW_DEV_SPA=1) there is no hashed file to fail: every case is skipped.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -48,7 +53,7 @@ test.use({ viewport: { width: 1440, height: 900 } })
 test.setTimeout(240_000)
 
 type Times = 0 | 1 | 2 | 'always'
-type State = 'console' | 'recovery' | 'failed screen' | 'popout'
+type State = 'console' | 'recovery' | 'lost file screen' | 'failed screen' | 'popout'
 
 const KINDS: readonly Kind[] = ['abort', '404', '500', 'html']
 const KEPT: Kind = 'kept'
@@ -56,12 +61,33 @@ const KEPT: Kind = 'kept'
 const SHELL = onShownPage('.app-shell .sidebar-link')
 const CRASH = 'Something went wrong rendering the page.'
 const FAILED_SCREEN = onShownPage('[data-testid="boot-failed"]')
+/** The root boundary's screen for a file of the app that did not load (components/common/AppErrorBoundary.tsx). */
+const LOST_FILE_SCREEN = onShownPage('[data-testid="app-file-lost"]')
+/**
+ * A wait of the start's guard, in ms, read from its source: the guard is written into the page as
+ * text and exports nothing (web/src/boot-guard-inline.ts). A name that is gone fails the file.
+ */
+const GUARD_SOURCE = fs.readFileSync(path.resolve(process.cwd(), 'web/src/boot-guard-inline.ts'), 'utf8')
+function guardMs(name: string): number[] {
+  const written = new RegExp(`const ${name} = ([^;]+);`).exec(GUARD_SOURCE)?.[1]
+  const values = [...(written ?? '').matchAll(/\d[\d_]*/g)].map((n) => Number(n[0].replace(/_/g, '')))
+  if (!values.length) throw new Error(`boot-guard-inline.ts no longer has a constant ${name}`)
+  return values
+}
+const GUARD_RELOAD_WAITS_MS = guardMs('RELOAD_WAITS_MS')
 /** The start's guard reloads three times at most (1 s, 3 s, 8 s apart), the stale-build recovery three more. */
-const GUARD_RELOADS = 3
+const GUARD_RELOADS = GUARD_RELOAD_WAITS_MS.length
 const STALE_RELOADS = 3
-/** Nothing changed for this long: past the guard's longest wait before a reload (8 s) and the 3 s it gives links still loading. */
-const QUIET_MS = 13_000
+/**
+ * Nothing changed for this long, so nothing more will: the longest a page stays as it is and
+ * still loads again. That is the guard's longest wait before a reload (8 s, with a screen of the
+ * root boundary already drawn), then the 3 s it gives links still loading, then its limit on
+ * asking for every code file (8 s: a pass that ran out of time is gone on with before a later
+ * reload, and the stale-build recovery's reload waits for the same two), and 2 s over.
+ */
+const QUIET_MS = Math.max(...GUARD_RELOAD_WAITS_MS) + guardMs('LINKS_SETTLE_MS')[0]! + guardMs('ASK_ALL_MS')[0]! + 2_000
 const OUT = process.env.BOOT_MATRIX_OUT ? path.resolve(process.cwd(), process.env.BOOT_MATRIX_OUT) : null
+const SHOTS = process.env.BOOT_MATRIX_SHOTS ? path.resolve(process.cwd(), process.env.BOOT_MATRIX_SHOTS) : null
 const STORED = [{ name: 'walnut-todo-panel-design', value: 'project' }, ...RETURNING_VISITOR_FOLDS]
 
 const FILES = {
@@ -85,7 +111,7 @@ interface Watch {
   /** Times an import of the page failed on a file (Vite's `vite:preloadError`). */
   importFailures: () => number
   /** Which screens were ever drawn, in any document. */
-  ever: Set<'crash screen' | 'failed screen'>
+  ever: Set<'crash screen' | 'lost file screen' | 'failed screen'>
   lines: string[]
   /** Every `unhandledrejection` and uncaught `error` at the window, in any document, as browser-logger.ts hears them. */
   pageErrors: string[]
@@ -115,8 +141,8 @@ async function watch(page: Page): Promise<Watch> {
   await page.exposeBinding('__pwDocument', (source) => { if (source.frame === page.mainFrame()) documents++ })
   await page.exposeBinding('__pwLinkError', (_source, file: string) => { errors.push(file) })
   await page.exposeBinding('__pwImportFailed', () => { imports++ })
-  await page.exposeBinding('__pwEver', (_source, what: 'crash screen' | 'failed screen') => { ever.add(what) })
-  await page.addInitScript(({ crash, failed }) => {
+  await page.exposeBinding('__pwEver', (_source, what: 'crash screen' | 'lost file screen' | 'failed screen') => { ever.add(what) })
+  await page.addInitScript(({ crash, lost, failed }) => {
     const pw = window as unknown as { __pwLinkError: (f: string) => Promise<void>; __pwDocument: () => Promise<void>; __pwImportFailed: () => Promise<void>; __pwEver: (w: string) => Promise<void>; __pwPageError: (t: string) => Promise<void>; __pwPreloadError: (t: string) => Promise<void> }
     void pw.__pwDocument()
     const tell = (address: string): void => { void pw.__pwLinkError(new URL(address).pathname) }
@@ -151,17 +177,21 @@ async function watch(page: Page): Promise<Watch> {
       void pw.__pwPageError(`[unhandledrejection] ${String(reason?.message ?? reason)}`)
     })
     let crashSeen = false
+    let lostSeen = false
     let failedSeen = false
     new MutationObserver(() => {
       if (!crashSeen && (document.getElementById('root')?.textContent ?? '').includes(crash)) { crashSeen = true; void pw.__pwEver('crash screen') }
+      if (!lostSeen && document.querySelector(lost)) { lostSeen = true; void pw.__pwEver('lost file screen') }
       if (!failedSeen && document.querySelector(failed)) { failedSeen = true; void pw.__pwEver('failed screen') }
     }).observe(document, { childList: true, subtree: true, characterData: true })
-  }, { crash: CRASH, failed: FAILED_SCREEN })
+  }, { crash: CRASH, lost: LOST_FILE_SCREEN, failed: FAILED_SCREEN })
   return { loads: () => documents, linkErrors: (re) => errors.filter((f) => re.test(f)).length, importFailures: () => imports, ever, lines, pageErrors, playwrightErrors, preloadErrors }
 }
 
 const fronts: Front[] = []
 test.afterEach(async () => { for (const front of fronts.splice(0)) await front.close() })
+// The dev server (PW_DEV_SPA=1) serves modules, not a build: there is no hashed file to fail.
+test.beforeEach(() => { test.skip(!servedBuildDir(), 'needs the built front end (tests/e2e/browser/test-spa.ts): the dev server has no hashed files to fail') })
 
 async function stage(page: Page, baseURL: string): Promise<{ front: Front; w: Watch }> {
   const build = servedBuildDir()
@@ -197,17 +227,18 @@ function failing(front: Front, w: Watch, re: RegExp, use: 'element' | 'import', 
   })
 }
 
-/** What the page shows: the "could not finish loading" screen (it covers everything), the console, a pop-out's view, the crash recovery, or nothing yet. */
+/** What the page shows: the "could not finish loading" screen (it covers everything), the console, a pop-out's view, the root boundary's screen for a lost file or for a render crash, or nothing yet. */
 function shown(page: Page): Promise<State | null> {
-  return page.evaluate(({ shell, crash, failed }) => {
+  return page.evaluate(({ shell, crash, lost, failed }) => {
     if (document.querySelector(failed)) return 'failed screen'
     const root = document.getElementById('root')
     if (!root) return null
     if (document.querySelector(shell)) return 'console'
     if (document.querySelector('[data-testid="popout-app"]')) return 'popout'
+    if (document.querySelector(lost)) return 'lost file screen'
     if ((root.textContent ?? '').includes(crash)) return 'recovery'
     return null
-  }, { shell: SHELL, crash: CRASH, failed: FAILED_SCREEN }).catch(() => null)
+  }, { shell: SHELL, crash: CRASH, lost: LOST_FILE_SCREEN, failed: FAILED_SCREEN }).catch(() => null)
 }
 
 interface Settled { state: State | null; firstShownMs: number | null; settledMs: number }
@@ -356,7 +387,9 @@ const ONCE: Array<{ file: FileName; use: 'element' | 'import' }> = [
 
 /** A page in the file's place that forbids caching: only where the engines differ, for code. */
 const NO_STORE: Kind = 'html no-store'
-const kindsOf = (file: FileName): Kind[] => [...KINDS, KEPT, ...(file === 'main code' || file === 'App code' ? [NO_STORE] : [])]
+/** A page in a stylesheet's place that a cache is told to keep for a year. */
+const HTML_KEPT: Kind = 'html kept'
+const kindsOf = (file: FileName): Kind[] => [...KINDS, KEPT, ...(file === 'main code' || file === 'App code' ? [NO_STORE] : []), ...(file === 'global stylesheet' ? [HTML_KEPT] : [])]
 
 /**
  * Besides the file that failed, the files the guard may note as failed for it: the imports an
@@ -372,7 +405,7 @@ const namedForIt = (file: FileName, engine: string): RegExp[] =>
 
 for (const member of ONCE) {
   for (const kind of kindsOf(member.file)) {
-    test(`${member.file} fails once (${kind === KEPT ? 'an error a cache is told to keep' : kind}): the console comes up with every stylesheet, and no failure screen is drawn`, async ({ page, browserName, baseURL }) => {
+    test(`${member.file} fails once (${kind === KEPT ? 'an error a cache is told to keep' : kind === HTML_KEPT ? 'a page a cache is told to keep' : kind}): the console comes up with every stylesheet, and no failure screen is drawn`, async ({ page, browserName, baseURL }) => {
       const { front, w } = await stage(page, baseURL!)
       const re = FILES[member.file].re ?? await entryOf(page)
       failing(front, w, re, member.use, kind, 1)
@@ -419,10 +452,16 @@ for (const member of ONCE) {
         expect(pastCacheFiles.length, 'files asked for past the caches for one file that failed').toBeLessThanOrEqual(roles.length)
       } else {
         // Only for code whose failure names no file and was reported at no link (WebKit, a page
-        // in a script's place) does it ask for every code file, once in one failure.
+        // in a script's place) does it ask for every code file, once in one failure: never for a
+        // file that got no answer or an error (its link says so), a stylesheet, or the entry
+        // (its own script element says so).
         expect(browserName, 'the engine that asked for every code file again').toBe('webkit')
+        expect(['html', NO_STORE], `every code file was asked for again for a file that failed with "${kind}"`).toContain(kind)
+        expect(FILES[member.file].css || member.file === 'entry script', `every code file was asked for again for ${member.file}`).toBe(false)
         expect(allCode, 'times every code file was asked for again in one failure').toHaveLength(1)
       }
+      // The line that says so is gone once the asking is over.
+      await expect(page.getByTestId('boot-retrying'), 'the "Loading the app again" line over the console').toHaveCount(0)
       // A stylesheet comes back in place; code with one load again (what an engine does with an
       // error it was told to keep is its own: counted above only).
       if (FILES[member.file].css) expect(w.loads(), 'a reload for a stylesheet').toBe(1)
@@ -474,7 +513,7 @@ for (const member of [
     // The file is back: the screen's own key gets the console.
     back = true
     const key = end.state === 'failed screen' ? page.getByRole('button', { name: 'Try again', exact: true }) : page.getByRole('button', { name: 'Reload', exact: true })
-    if (end.state === 'failed screen' || end.state === 'recovery') {
+    if (end.state === 'failed screen' || end.state === 'recovery' || end.state === 'lost file screen') {
       await expect(key).toBeEnabled()
       await key.click()
       const after = await settled(page, w)
@@ -490,22 +529,30 @@ for (const member of [
 
 test.describe('sessionStorage refuses every write', () => {
   for (const member of [
-    { file: 'main code' as FileName, ends: 'failed screen' as State, why: 'the start cannot run: the screen, with no load again nobody could count' },
-    { file: 'plugin loader code' as FileName, ends: 'console' as State, why: 'the console comes up without it, and stays' },
+    { file: 'main code' as FileName, kind: '404' as Kind, ends: 'failed screen' as State, why: 'the start cannot run: the screen, with no load again nobody could count' },
+    { file: 'plugin loader code' as FileName, kind: '404' as Kind, ends: 'console' as State, why: 'the console comes up without it, and stays' },
+    // WebKit asks for every code file again for this one, with a line that says the app is
+    // loading again. No load again follows here (it cannot be counted): the line must not stay.
+    { file: 'plugin loader code' as FileName, kind: 'html' as Kind, ends: 'console' as State, why: 'answered with a page: the console stays, with no line left over it about loading again' },
   ]) {
     test(`${member.file} fails every time (${member.why})`, async ({ page, browserName, baseURL }) => {
       const { front, w } = await stage(page, baseURL!)
       await refuseSessionWrites(page)
       const re = FILES[member.file].re!
-      front.fail(re, '404', () => true)
+      front.fail(re, member.kind, () => true)
       await page.goto(`${front.origin}/`)
       // Until nothing changes any more, or one document past what both recoveries allow.
       const end = await settled(page, w)
-      record({ test: 'uncounted', engine: browserName, file: member.file, ...end, loads: w.loads(), ever: [...w.ever], asks: asksFor(front, re).told.slice(0, 40), pageErrors: w.pageErrors, playwrightErrors: w.playwrightErrors, preloadErrors: w.preloadErrors, lines: w.lines.slice(0, 60) })
+      const allCode = w.lines.filter((line) => line.includes('every code file of the page'))
+      const lineLeft = await page.getByTestId('boot-retrying').count()
+      record({ test: 'uncounted', engine: browserName, file: member.file, kind: member.kind, ...end, loads: w.loads(), ever: [...w.ever], allCode, lineLeft, asks: asksFor(front, re).told.slice(0, 40), pageErrors: w.pageErrors, playwrightErrors: w.playwrightErrors, preloadErrors: w.preloadErrors, lines: w.lines.slice(0, 60) })
       expect(w.loads(), 'documents made with nothing able to count a load again').toBeLessThanOrEqual(1 + GUARD_RELOADS + STALE_RELOADS)
       // No count, no load again: the one document, on a screen a person can act on.
       expect(w.loads()).toBe(1)
       expect(end.state).toBe(member.ends)
+      // The asking happened where this says the line is gone after it: WebKit, a page in a script's place.
+      expect(allCode.length, 'times every code file was asked for again').toBe(browserName === 'webkit' && member.kind === 'html' ? 1 : 0)
+      expect(lineLeft, 'the "Loading the app again" line left on a page that did not load again').toBe(0)
     })
   }
 })
@@ -584,8 +631,20 @@ test("a pop-out's lazy screen whose code never comes: loading again stops, and t
   // All of that after the screen failed three times and more within a minute, each time caught
   // by the root boundary.
   expect(caught, 'times the root boundary caught the lost screen').toBeGreaterThanOrEqual(3)
-  // It ends on a screen with a key that works, not blank.
-  expect(end.state, 'what the page ended on').toBe('recovery')
+  // It ends on a screen with a key that works, not blank: the root boundary's own for a file that
+  // did not load. It says so, and offers Reload alone. The render crash screen's "Reset UI state
+  // & reload" would clear, at one press, all that was found kept above, and bring no file back.
+  if (SHOTS && end.state === 'lost file screen') {
+    fs.mkdirSync(SHOTS, { recursive: true })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.screenshot({ path: path.join(SHOTS, `lost-file-screen-${browserName}.png`) })
+  }
+  expect(end.state, 'what the page ended on').toBe('lost file screen')
+  expect([...w.ever], 'the render crash screen was drawn for a file that did not load').not.toContain('crash screen')
+  const screen = page.getByTestId('app-file-lost')
+  await expect(screen).toContainText('Part of the app did not download.')
+  await expect(screen.getByRole('button')).toHaveText(['Reload'])
+  await expect(page.getByText('Reset UI state')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeEnabled()
 })
 
@@ -641,7 +700,9 @@ const SEEDS = (process.env.BOOT_MATRIX_SEEDS ?? '2,5,8,12,19,36,41,47,49,50,61,7
 
 for (const seed of SEEDS) {
   const c = caseOf(seed)
-  test(`seed ${seed}: ${c.file} fails ${c.times === 'always' ? 'every time' : `${c.times}x`} (${c.kind})${c.unsaved ? ', with unsaved text' : ''}${c.storedAnswer ? ', stored sign-in answer' : ''}`, async ({ page, browserName, baseURL }) => {
+  // Text is typed only where a reload could come over a console in use: the one file the console does not wait for, lost for good.
+  const typed = c.unsaved && c.file === 'plugin loader code' && c.times === 'always'
+  test(`seed ${seed}: ${c.file} fails ${c.times === 'always' ? 'every time' : `${c.times}x`} (${c.kind})${typed ? ', with unsaved text' : ''}${c.storedAnswer ? ', stored sign-in answer' : ''}`, async ({ page, browserName, baseURL }) => {
     const { front, w } = await stage(page, baseURL!)
     if (c.storedAnswer) await page.addInitScript(() => { try { localStorage.setItem('walnut.signInAnswer', 'app') } catch { /* storage off */ } })
     // Something a person stored: no recovery may clear it. Stored once (the mark is outside what a
@@ -655,7 +716,6 @@ for (const seed of SEEDS) {
     })
     const file = FILES[c.file]
     const re = file.re ?? await entryOf(page)
-    const typed = c.unsaved && c.file === 'plugin loader code' && c.times === 'always'
     let release!: () => void
     if (typed) front.hold(re, new Promise<void>((resolve) => { release = resolve }))
     failing(front, w, re, file.css || c.file === 'entry script' ? 'element' : 'import', c.kind, c.times)
@@ -678,19 +738,21 @@ for (const seed of SEEDS) {
     const look = end.state === 'console' ? await styles(page) : null
     const kept = await page.evaluate(() => localStorage.getItem('open-walnut-pw-kept')).catch(() => 'the page could not be read')
     const asks = asksFor(front, re)
-    record({ test: 'seed', engine: browserName, ...c, ...end, loads: w.loads(), ever: [...w.ever], look, kept, asks: asks.told.slice(0, 40), failureLines: front.lines.slice(0, 20), pageErrors: w.pageErrors, playwrightErrors: w.playwrightErrors, preloadErrors: w.preloadErrors, lines: w.lines.slice(0, 60) })
+    record({ test: 'seed', engine: browserName, ...c, typed, ...end, loads: w.loads(), ever: [...w.ever], look, kept, asks: asks.told.slice(0, 40), failureLines: front.lines.slice(0, 20), pageErrors: w.pageErrors, playwrightErrors: w.playwrightErrors, preloadErrors: w.preloadErrors, lines: w.lines.slice(0, 60) })
 
     expect(end.state, 'the page was left blank or on the launch logo, or never stopped changing').not.toBeNull()
     expect(w.loads(), 'more documents than both recoveries allow').toBeLessThanOrEqual(1 + GUARD_RELOADS + STALE_RELOADS)
     expect(kept, 'something a person stored was cleared').toBe('mine')
     if (end.state === 'console') {
       expect(look!.missing, 'the console is up without a stylesheet').toEqual([])
-    } else if (end.state === 'recovery') {
+    } else if (end.state === 'recovery' || end.state === 'lost file screen') {
       await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeEnabled()
     } else if (end.state === 'failed screen') {
       await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeEnabled()
     }
+    // A file the page never asked for, or one the build no longer has, proves nothing: say so, do not pass.
     if (c.times === 0) expect(asks.faulted).toEqual([])
+    else expect(asks.faulted.length, 'the fault was injected').toBeGreaterThanOrEqual(1)
     if (c.times !== 'always') {
       // A file that fails once or twice and then comes: the console, with no failure screen on the way.
       expect(end.state, 'what the page ended on').toBe('console')
