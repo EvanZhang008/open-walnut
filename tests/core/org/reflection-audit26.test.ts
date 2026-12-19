@@ -21,7 +21,7 @@ import type { Task } from '../../../src/core/types.js'
 import { guidanceFileOf, readGuidance, reflectionDayJsonOf, renderGuidance, type GuidanceLine } from '../../../src/core/org/reflection/records.js'
 import { GUIDANCE_LINES_MAX } from '../../../src/core/org/reflection/guidance-budget.js'
 import { backfillDropped, type MergeDeps } from '../../../src/core/org/reflection/guidance-merge.js'
-import { compactGuidance, COMPACT_SYSTEM } from '../../../src/core/org/reflection/guidance-compact.js'
+import { compactGuidance, COMPACT_ROOM_MIN, COMPACT_SYSTEM } from '../../../src/core/org/reflection/guidance-compact.js'
 import { localDate, noteTeamWrote, readReflectionState, teamKeptLines, updateReflectionState, PUT_BACK_UNHELD_MS, TEAM_LINE_KEPT_FULL_MS } from '../../../src/core/org/reflection/state.js'
 import { guidanceRoomLeft } from '../../../src/core/org/reflection/team-guidance-hint.js'
 import { normalizeForQuote } from '../../../src/core/org/reflection/judge.js'
@@ -72,7 +72,7 @@ async function waiting(lessons: readonly string[], at = NOW - DAY_MS): Promise<v
  * A model that says two lines on one subject as one shorter rule (the compaction), and a lesson with the line of its
  * subject in no more characters than that line (a merge into a full hint).
  */
-function model(): MergeDeps {
+function model(brief = false): MergeDeps {
   return {
     callModel: async (system, user) => {
       if (system === EDIT_CHECK_SYSTEM) return '{"lost":[]}'
@@ -84,7 +84,7 @@ function model(): MergeDeps {
           const [a, b] = [free[i]!, free[i + 1]!]
           const sa = /^For ([^,]+),/.exec(a.text)?.[1] ?? 'these'
           const sb = /^For ([^,]+),/.exec(b.text)?.[1] ?? 'those'
-          edits.push({ lines: [a.n, b.n], text: `For ${sa} and ${sb}, say first what he decides and what you recommend, then give each link in full and the proof.` })
+          edits.push({ lines: [a.n, b.n], text: brief ? `For ${sa} and ${sb}, say first what he decides.` : `For ${sa} and ${sb}, say first what he decides and what you recommend, then give each link in full and the proof.` })
         }
         return JSON.stringify({ edits })
       }
@@ -200,6 +200,28 @@ describe('a full guidance the node tidied, with lessons waiting', () => {
     const key = normalizeForQuote(next)
     const isIn = (st2.mergedLessons ?? []).some((m) => m.lesson === key) || after.some((l) => l.includes(key))
     expect(isIn || (st2.backfillGaveUp ?? []).includes(key)).toBe(true)
+  })
+
+  it('brings the list inside what the sessions read when lessons wait and the headroom they need is out of reach', async () => {
+    // 2026-12-19, a lead's live file: three lines quoting him filled most of the room, lessons waited, and no call
+    // was made because the 200 characters of headroom were out of reach, so the list stayed 453 over.
+    const said = (i: number) => `For ${SUBJECTS[i]}, keep his words as he wrote them: "${'tell me on the card itself and never on a separate page, '.repeat(6).trim()} Always."`
+    const lines = [0, 1, 2].map((i) => ({ text: said(i), from: 'reflection of 2026-12-08', date: '2026-12-08' }))
+      .concat(Array.from({ length: 6 }, (_, k) => ({ text: lineOf(k + 3), from: 'reflection of 2026-12-08', date: '2026-12-08' })))
+    await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
+    await fs.writeFile(guidanceFileOf(vp.id), renderGuidance(NAME, lines))
+    const at = new Date(NOW - 2 * DAY_MS).toISOString()
+    await updateReflectionState(vp.id, (st) => { st.teamWrote = lines.map((l) => ({ key: normalizeForQuote(l.text), at })); st.guidanceSeen = { at, lines: lines.map((l) => l.text) } }, NOW)
+    const kept = guidanceRoomLeft(NAME, lines.slice(0, 3).map((l) => l.text))
+    expect(kept).toBeGreaterThanOrEqual(0)
+    expect(kept).toBeLessThan(COMPACT_ROOM_MIN)
+    expect(guidanceRoomLeft(NAME, lines.map((l) => l.text))).toBeLessThan(0)
+    await waiting(LESSONS)
+    await compactGuidance(vp, NAME, LESSONS.length, model(true), NOW)
+    const after = (await readGuidance(vp.id)).map((l) => l.text)
+    expect(guidanceRoomLeft(NAME, after)).toBeGreaterThanOrEqual(0)
+    // His words stay as they are.
+    for (const l of lines.slice(0, 3)) expect(after).toContain(l.text)
   })
 
   it('leaves a line the node wrote within two hours as it is, over the hint and with no lesson waiting', async () => {

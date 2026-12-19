@@ -206,7 +206,13 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     // Out of reach even with the reflection's lines said as one: the user's own lines alone fill the room or
     // the line cap. No call is spent on it.
     const own = lines.filter((_, i) => !targets.has(i + 1)).map((l) => l.text);
-    if (guidanceRoomLeft(nodeName, own) < roomGoal || (fewer && own.length + 1 >= GUIDANCE_LINES_MAX)) {
+    const ownRoom = guidanceRoomLeft(nodeName, own);
+    const outOfReach = ownRoom < roomGoal || (fewer && own.length + 1 >= GUIDANCE_LINES_MAX);
+    // The headroom or the free line a waiting lesson needs is out of reach, but the list can still come inside what
+    // the sessions read: that much is made (2026-12-19, a lead's live file: 453 characters over with lessons waiting,
+    // its last lines read by no session, and no call made because the 200 of headroom were out of reach).
+    const fitOnly = outOfReach && room < 0 && ownRoom >= 0;
+    if (outOfReach && !fitOnly) {
       // Said where the audit reads it (review of the 12-09 fix): the lines kept as they are leave no room to make.
       log.task.info('reflection: no guidance room to make: the lines kept as they are fill it', { nodeId: node.id, lines: lines.length, kept: own.length });
       break;
@@ -220,9 +226,10 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     if (!took) break;
     const told = state.compacts?.date === date ? state.compacts.refused : undefined;
     const refusedBefore = Array.isArray(told) ? told.filter((x): x is string => typeof x === 'string') : [];
+    const goal = fitOnly ? 0 : roomGoal;
     const needed = [
-      ...(room < roomGoal ? [`at least ${roomGoal - room} characters fewer in all`] : []),
-      ...(fewer ? [`at least ${fewer} line${fewer === 1 ? '' : 's'} fewer`] : []),
+      ...(room < goal ? [`at least ${goal - room} characters fewer in all`] : []),
+      ...(fewer && !fitOnly ? [`at least ${fewer} line${fewer === 1 ? '' : 's'} fewer`] : []),
     ];
     const prompt = [
       `NEEDED: ${needed.join(', and ')} (at most ${GUIDANCE_LINE_MAX} characters a line).`, '',
