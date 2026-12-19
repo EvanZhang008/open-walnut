@@ -33,6 +33,8 @@ export interface BatchLogContext {
   /** Docs embedded so far in this pass, this batch included. */
   passEmbedded: number;
   fullPass: boolean;
+  /** Why a full pass walks the whole table (wiring.ts FullPassReason). */
+  fullWhy?: string | null;
 }
 
 /**
@@ -54,9 +56,12 @@ export function backfillBatchLogFields(
     embedded: result.embedded,
     passages: result.passages,
     ...(result.spares ? { spares: result.spares } : {}),
+    // Which kinds the passages belong to: without it the log could not say what the worker embeds.
+    ...(result.passagesByKind ? { kinds: result.passagesByKind } : {}),
     ms: Math.round(elapsedMs),
     yielded: result.yielded ?? null,
     passEmbedded: ctx.passEmbedded,
     fullPass: ctx.fullPass,
+    ...(ctx.fullPass && ctx.fullWhy ? { fullWhy: ctx.fullWhy } : {}),
   };
 }

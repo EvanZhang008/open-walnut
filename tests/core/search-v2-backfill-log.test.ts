@@ -44,6 +44,17 @@ describe('backfillBatchLogFields', () => {
       { embedded: 2, drained: false, cursor: null, scanned: 128, docs: 5, passages: 41, yielded: 'budget' }, 15_012.4, ctx,
     )).toEqual({ phase: 'all', docs: 5, embedded: 2, passages: 41, ms: 15_012, yielded: 'budget', passEmbedded: 7, fullPass: true });
   });
+
+  it('says which kinds the passages were for, and why a full pass walks everything (2026-12-19)', () => {
+    // In production every batch of a day was a full pass and the line could say neither what the
+    // worker embedded nor why no floor held.
+    const result = { embedded: 1, drained: false, cursor: null, scanned: 9, docs: 3, passages: 12, passagesByKind: { session: 10, task: 2 } };
+    expect(backfillBatchLogFields(result, 900, { phase: 'all', passEmbedded: 1, fullPass: true, fullWhy: 'hourly' }))
+      .toMatchObject({ kinds: { session: 10, task: 2 }, fullPass: true, fullWhy: 'hourly' });
+    // A pass with a floor has no reason to give.
+    expect(backfillBatchLogFields(result, 900, { phase: 'all', passEmbedded: 1, fullPass: false, fullWhy: null }))
+      .not.toHaveProperty('fullWhy');
+  });
 });
 
 describe('the wiring logs each batch', () => {
@@ -91,7 +102,7 @@ describe('the wiring logs each batch', () => {
       { embedded: 1, drained: false, cursor: null, scanned: 5, docs: 2, passages: 3, yielded: 'budget' },
       { embedded: 2, drained: false, cursor: { updatedAt: 1, id: 1 }, scanned: 5, docs: 2, passages: 2 },
       { embedded: 0, drained: true, cursor: null, scanned: 3 },
-      { embedded: 3, drained: true, cursor: null, scanned: 4, docs: 3, passages: 9 },
+      { embedded: 3, drained: true, cursor: null, scanned: 4, docs: 3, passages: 9, passagesByKind: { session: 7, note: 2 } },
     ]);
     wiring = startSearchV2Wiring(new EventBus());
     await pumpUntil(() => lines('search-v2 vector backfill drained').length > 0);
@@ -107,6 +118,10 @@ describe('the wiring logs each batch', () => {
     for (const b of batches) expect(typeof b.ms).toBe('number');
     expect(lines('search-v2 vector backfill progress')).toEqual([]);
     expect(lines('search-v2 vector backfill drained')[0]).toMatchObject({ embedded: 6, docsScanned: 17, fullPass: true });
+    // The test home's index started empty: the first pass is full because the build required it.
+    expect(batches.map((b) => b.fullWhy)).toEqual(['required', 'required', 'required']);
+    expect(lines('search-v2 vector backfill drained')[0]).toMatchObject({ fullWhy: 'required' });
+    expect(batches[2]).toMatchObject({ kinds: { session: 7, note: 2 } });
   }, 60_000);
 
   it('a failed pass does not carry its count into the next one', async () => {
