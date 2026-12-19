@@ -337,17 +337,16 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // Begun first, so its model read runs beside the writes below; it may outlast this check (done-read.ts).
   // With threads_reply_is_card on the card is the reply, which the shape does not hold: the turn's end reads it. A line held for its split is read there, on its new card.
   const doneRead = startDoneRead(taskId, sid, file.threads, replyIsCard ? [] : now.filter((c) => !apartDue.has(c)), turn);
-  // threads_explicit_open: a line for a thread of a task below, one its list shows, is written there at the turn's end (card-line-below.ts).
+  // A line for a thread another node holds, any node, is written there at the turn's end (card-line-below.ts).
   const belowMod = now.some((c) => notOpenReason(file, c.thread)) ? await import('./card-line-below.js') : undefined;
-  const below = belowMod ? await belowMod.belowThreads(taskId) : new Map<string, OrgThread>();
   for (const c of now) {
     named.add(c.thread);
     const gone = notOpenReason(file, c.thread);
-    const under = gone && belowMod?.belowPatch(c) ? below.get(c.thread) : undefined;
-    const no = under && belowMod!.belowRefusal(under, c);
-    if (under && !no) { good.push(c); continue; }
-    if (no?.kind === 'tldr') { things.push({ key: `tldr:${c.thread}`, kind: 'tldr', thread: c.thread, line: CARD_STOP_LINES.tldr(no.why) }); continue; }
-    if (no) { things.push({ key: `waits:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(no.why) }); continue; }
+    const there = gone && !file.threads.some((t) => t.id === c.thread && !t.movedTo) ? await belowMod!.holderOf(taskId, c.thread) : null;
+    const no = there && belowMod!.belowRefusal(there.thread, c, there.node);
+    if (there && !no) { good.push(c); continue; }
+    if (no && no.kind === 'tldr') { things.push({ key: `tldr:${c.thread}`, kind: 'tldr', thread: c.thread, line: CARD_STOP_LINES.tldr(no.why) }); continue; }
+    if (no) { things.push({ key: `${no.kind === 'waits' ? 'waits' : 'gone'}:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(no.why) }); continue; }
     if (gone) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(gone) }); continue; }
     // Held for its split: tried where the turn's end writes it (the new card, or this one when the split is refused), never written here.
     const apartHeld = apartDue.has(c);

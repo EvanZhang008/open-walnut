@@ -101,7 +101,7 @@ export function completeCloseVerdict(t: OrgThread, file: ThreadsFile, task: Comp
   if (!Number.isFinite(newest) || opts.now - newest < COMPLETE_CLOSE_QUIET_MS) return stay('recent');
   if (t.completeClosed && t.completeClosed === task.completed_at) return stay('reopened');
   if (holdsHisWords(t)) return stay('his_words');
-  const refused = finishedCloseRefusal(file, t, `task:${file.taskId}`);
+  const refused = finishedCloseRefusal(t);
   if (refused) return stay(refused.code === 'no_answer' ? 'owed' : 'decision');
   const waits = waitsOnHim(t, file, opts);
   // This close rests on nothing he saw: the card goes to Done unread and is kept until he read it.

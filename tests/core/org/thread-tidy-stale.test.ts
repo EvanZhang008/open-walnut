@@ -57,7 +57,7 @@ describe('the stale pile of answered threads', () => {
     const base = thread(5)
     const owed = { ...base, messages: [...base.messages, { id: 'tm-000000000005b', at: iso(TIDY_STALE_MS + 5 * HOUR - 30_000), text: 'And how deep should the straw go?', via: 'chat' }] } as OrgThread
     const f = fileOf(thread(1), thread(2), thread(3), decision, owed)
-    for (const t of [decision, owed]) expect(finishedCloseRefusal(f, t, `task:${NODE}`), t.id).not.toBeNull()
+    for (const t of [decision, owed]) expect(finishedCloseRefusal(t), t.id).not.toBeNull()
     expect(stalePileOf(f, NOW)!.ids).toEqual(ids([thread(3), thread(2), thread(1)]))
     // They do not make a pile either: two closable ones beside them are under the count.
     expect(stalePileOf(fileOf(thread(1), thread(2), decision, owed), NOW)).toBeNull()

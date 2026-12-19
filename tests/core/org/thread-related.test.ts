@@ -281,7 +281,7 @@ describe('what the agent reads', () => {
     const text = threadHintText({ ...base, related })
     expect(text.startsWith(threadHintText(base))).toBe(true)
     expect(text.slice(threadHintText(base).length)).toBe(
-      ` Related threads (its subject is one of yours: thread_update {"id":"${NEW}","merge_into":"<id>"}; another task's: that task keeps it, task_send it): `
+      ` Related threads (its subject is one of yours: thread_update {"id":"${NEW}","merge_into":"<id>"}; another task's: write it by its id, as any task may): `
       + 'th-own1 (yours); th-low1 "Deer under the orchard fence" (needs, on "Orchard upkeep" task-2).'
       + ' Related, closed this week (no merge: a new ask about it stays its own thread; read it, and say on the new card that it continues it): th-week "Fence posts" (yours).',
     )

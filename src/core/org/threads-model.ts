@@ -2528,14 +2528,14 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
   }
   // The node closes its own finished thread with its reason, no reaction of his (thread-node-close.ts):
-  // none of the reaction checks below, only its own refusals (his decision, his question, another node).
+  // none of the reaction checks below, only its own refusals (his decision, his question), whoever holds the thread.
   // `nodeCloses`: the switch as the store read it for this write (threads-store.ts patchThread, which skipped the seen check on it).
   // On a thread closed already this is the close it replaces (the top of this function): any other was read as no close.
   const finished = !!patch.close && finishedAsked;
   if (finished) {
     const why = closeWhyOf(patch.close_why);
     if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
-    const refused = finishedCloseRefusal(file, cur, by);
+    const refused = finishedCloseRefusal(cur);
     if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
     next.closed = { how: patch.close!, at, by, why };
     delete next.snoozed;

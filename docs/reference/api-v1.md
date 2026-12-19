@@ -2132,9 +2132,10 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   node only; a card line `state="done"` is no such close). `closed.how` stays `acked` or `dropped`
   and nothing of his is marked read. Its group is `finished` (Done) while the Done group is drawn
   (`threads_close_settled` and `threads_done_group`), else `done` (Closed), until it is archived. Refused
-  with `409 not_reacted` while it waits on his decision or for another node's thread, `409 no_answer`
+  with `409 not_reacted` while it waits on his decision, `409 no_answer`
   while a question of his has no answer, `400 bad_input` for an empty `close_why`. An older client
-  ignores `why` and reads an ordinary close by the node.
+  ignores `why` and reads an ordinary close by the node. Any node may close any node's thread this way:
+  a call naming a thread this node does not hold writes it where it lives.
   Additive, 2026-12-02 (experiment `threads_reply_is_card`): a thread may carry `latest`, one line
   under its title saying what is newest on it (at most 60 width units: a CJK character counts 2),
   with `latest_at`, when it was written, and `replyIs: "reply"` when `reply` is the node's chat

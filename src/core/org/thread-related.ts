@@ -265,7 +265,7 @@ export function relatedThreadsText(related: readonly RelatedThread[], newThreadI
   const text = (rs: readonly RelatedThread[]): string => {
     const open = rs.filter((r) => !r.closed).map(item);
     const closed = rs.filter((r) => r.closed).map(item);
-    return (open.length ? ` Related threads (its subject is one of yours: ${join}; another task's: that task keeps it, task_send it): ${open.join('; ')}.` : '')
+    return (open.length ? ` Related threads (its subject is one of yours: ${join}; another task's: write it by its id, as any task may): ${open.join('; ')}.` : '')
       + (closed.length ? ` Related, closed this week (no merge: a new ask about it stays its own thread; read it, and say on the new card that it continues it): ${closed.join('; ')}.` : '');
   };
   for (let n = related.length; n > 0; n--) {

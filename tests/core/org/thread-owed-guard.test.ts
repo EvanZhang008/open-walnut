@@ -52,7 +52,7 @@ const DECISION_WORDS_ELSEWHERE: Record<string, string> = {
   'src/core/org/thread-layers-auto-rules.ts': 'a model prompt\'s words about a thread in needs, no refusal',
   'src/core/org/reply-card-told.ts': 'a card line refused for a thread in needs (reply-card.ts), no close',
   'src/core/org/reply-card-stop.ts': 'a state line refused for a thread in needs, no close',
-  'src/core/org/card-line-below.ts': 'a lead\'s line for a thread below refused while that card waits on his decision (openNotWaiting), no close',
+  'src/core/org/card-line-below.ts': 'a line for a thread another node holds refused while that card waits on his decision (openNotWaiting), before any close it carries',
 }
 
 describe('one rule for "his question has no answer" and "waits on his decision"', () => {

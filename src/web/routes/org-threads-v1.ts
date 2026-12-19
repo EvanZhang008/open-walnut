@@ -96,7 +96,7 @@ import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
-import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn } from '../../core/org/thread-popup.js'
+import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives } from '../../core/org/thread-popup.js'
 import { oneIdOn } from '../../core/org/thread-one-id.js'
 import { handedRows } from '../../core/org/thread-one-id-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
@@ -964,8 +964,10 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // What his Acknowledge named that was not read, and why: said in the answer (threads-store.ts patchThread).
   const heard: { skipped?: AckSkipped } = {}
   const told = (s: AckSkipped) => { heard.skipped = s }
-  // A task's thread below: changed on its one record, where it lives.
-  const there = Object.keys(patch).length && !mergeInto ? await elsewhereThread(task.id, id) : null
+  // A thread of another node: changed on its one record, where it lives. Any node may write any
+  // thread, whoever holds it (2026-12-19, the user: "every task can change the thread status"); one
+  // this node does not hold and no view of it shows is found by its id alone (thread-holder-find.ts).
+  const there = Object.keys(patch).length && !mergeInto ? await threadWhereItLives(task.id, id) : null
   // threads_card_full: the card as it stood, so a summary this call puts in his sight is read alone (core/org/card-full.ts).
   const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
   const cardRead = async (node: string, after: OrgThread) => (await import('../../core/org/card-full.js')).opCardRead({ taskId: node, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: was, after, door: 'thread_update' })

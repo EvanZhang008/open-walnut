@@ -151,13 +151,11 @@ export function namedRefusal(id: string, why: 'unknown' | 'letter' | 'no_ask' | 
   }
   if (why === 'letter') return `${head}is no decision letter of your task. Name only letters your task sent, or leave it out.`;
   if (why === 'unknown') {
-    return `${head}is no open thread within your reach (your task's, the open tasks above or below it, your team's): nothing would leave the user's `
+    return `${head}is no open thread of any task: nothing would leave the user's `
       + 'Needs you. Check the id (thread_list, with task for another node), or leave it out.';
   }
   const place = `waits on the user on "${at?.nodeTitle ?? at?.node}" (${at?.node})${at?.title ? ` as "${at.title.slice(0, 80)}"` : ''}`;
   const ask = `Ask that node (task_send ${at?.node})`;
-  if (why === 'not_yours') return `${head}${place} and does not name your task: only that node takes it off. ${ask} to step it aside for yours, or leave it out of supersedes.`;
-  if (why === 'shared') return `${head}${place} and names other tasks beside yours: taking it off would hide their part. ${ask} to split or step it aside, or leave it out of supersedes.`;
   return `${head}${place}, and ${HELD_WORDS[why]}: taking it off now would hide that from him. ${ask} to settle that first, or leave it out of supersedes.`;
 }
 
@@ -166,9 +164,9 @@ const NAMED_TREE_MAX = 80;
 
 /**
  * The asks `supersedes` names beyond the writer's own (`own`: otherOpenAsks), found on the Threads
- * around the writer: the file it writes, its own, the open tasks above it, below it and beside it.
- * Returns the threads to take off; throws 409 for an id that names nothing there, a thread that is
- * not the writer's to take off (namedVerdict), or a letter that is not the writer's. `except`: the
+ * around the writer first (the file it writes, its own, the open tasks above it, below it and beside
+ * it), then on whichever node holds the id. Returns the threads to take off; throws 409 for an id no
+ * node holds, a thread something of his holds (namedVerdict), or a letter that is not the writer's. `except`: the
  * thread being written. The user's own writes name none.
  */
 export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, supersedes: unknown, own: readonly OpenAsk[], except?: string): Promise<ElsewhereAsk[]> {
@@ -195,24 +193,33 @@ export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, super
   ]);
   const everything = await listTasks();
   const byId = new Map(everything.map((t) => [t.id, t] as const));
-  const self = byId.get(writer);
   const rank = { ancestor: 0, descendant: 1, team: 2 } as Record<string, number>;
   const around = treeAround(writer, everything)
     .filter((a) => a.task.phase !== 'COMPLETE' && (keepsThreads(a.task) || (!!a.task.org_role && !leaderThreadsOff(a.task))))
     .sort((a, b) => (rank[a.relation] ?? 3) - (rank[b.relation] ?? 3));
-  const below = new Map(around.map((a) => [a.task.id, a.relation === 'descendant' || (a.relation === 'team' && !!self?.org_role)] as const));
   const places = [...new Set([nodeTaskId, writer, ...around.map((a) => a.task.id)])].slice(0, NAMED_TREE_MAX);
   const now = Date.now();
   const out: ElsewhereAsk[] = [];
+  const judge = (t: OrgThread, node: string): void => {
+    const v = namedVerdict(t, writer, now);
+    if (v.verdict === 'refuse') refuse(t.id, v.why, { node, nodeTitle: byId.get(node)?.title, title: t.title });
+    if (v.verdict === 'replace') out.push({ id: t.id, node, title: t.title });
+  };
   for (const node of places) {
     if (!left.size) break;
     const threads = (await readThreads(node).catch(() => null))?.threads ?? [];
     for (const t of threads) {
       if (!left.has(t.id) || movedAway(t)) continue;
       left.delete(t.id);
-      const v = namedVerdict(t, writer, { own: node === writer, below: below.get(node) ?? false, node }, now);
-      if (v.verdict === 'refuse') refuse(t.id, v.why, { node, nodeTitle: byId.get(node)?.title, title: t.title });
-      if (v.verdict === 'replace') out.push({ id: t.id, node, title: t.title });
+      judge(t, node);
+    }
+  }
+  // Any task may write any thread (2026-12-19): one beyond the tree around the writer is found by its id alone.
+  if (left.size) {
+    const { findThreadHolder } = await import('./thread-holder-find.js');
+    for (const id of [...left]) {
+      const hit = await findThreadHolder(id).catch(() => null);
+      if (hit) { left.delete(id); judge(hit.thread, hit.node); }
     }
   }
   for (const id of left) refuse(id, 'unknown');

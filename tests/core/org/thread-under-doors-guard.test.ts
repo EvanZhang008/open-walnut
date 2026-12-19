@@ -31,6 +31,7 @@ const LAYER_READ = /under=|branch_of|underNow\(|threadsLayersNow\(|oneLayer\(|br
 const PERFORMERS: Record<string, string> = {
   'src/core/org/reply-card-merged.ts writeMerges mergeAcrossTree': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
   'src/core/org/reply-card-merged.ts writeMerges mergeThread': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
+  'src/core/org/card-line-below.ts linesForBelow mergeThread': 'a reply\'s merge line on a thread another node holds, as the session gave it (both on one holder); a line\'s under= is not read for another node\'s thread',
   'src/core/org/thread-join-due.ts joinsDue mergeThreads': KNOWS,
   'src/core/org/organize/merge.action.ts applyMerge mergeThread': 'the pair he applied on the page (Organize): mergeRefusal, asked inside the same locked write, refuses two threads of one layer (oneLayer) before the store merges',
   'src/core/org/organize/merge.action.ts applyMerge mergeThreads': 'a dry run of that same merge on a copy for the three Organize rules (guardWrite): nothing is written; a one-layer pair was refused just above it (mergeRefusal, oneLayer)',

@@ -70,6 +70,7 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
 const MERGE_THREAD: Record<string, Array<[Way, string]>> = {
   'src/web/routes/org-threads-v1.ts': [['write', 'thread_update merge_into: the caller\'s merge (a node\'s is kept; his is never refused)']],
   'src/core/org/reply-card-merged.ts': [['write', 'the reply\'s merge line at the turn end (writeMerges)']],
+  'src/core/org/card-line-below.ts': [['write', 'a reply\'s merge line on a thread another node holds, at the turn end (linesForBelow)']],
   'src/core/org/thread-tree-merge.ts': [['write', 'the merge after the move, on the node holding the target']],
   'src/core/org/organize/merge.action.ts': [['write', 'his Apply of a merge the Organize key proposed: the store\'s merge, uncaught here; a pair with a card waiting on his decision is refused before it (mergeRefusal in the write\'s `when`), whoever asks, and nothing is kept for later']],
   // threads_chat_first: its when refuses a target waiting on his decision inside the lock (ThreadChangedError, never a join refusal), so nothing is kept; the message stays chat.

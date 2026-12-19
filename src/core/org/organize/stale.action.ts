@@ -80,7 +80,7 @@ export const STALE_PROMPT_DEFAULT = [
 export function staleCardsOf(file: Pick<ThreadsFile, 'taskId' | 'threads'>, now: number): OrgThread[] {
   const old = file.threads.filter((t) => staleAnswered(t, now));
   if (!old.length) return [];
-  return old.filter((t) => !outdatedOf(t) && !finishedCloseRefusal(file, t, `task:${file.taskId}`)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  return old.filter((t) => !outdatedOf(t) && !finishedCloseRefusal(t)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
 }
 
 /** One row per task that owns stale cards, in the order given (the node first). Pure. */

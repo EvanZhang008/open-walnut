@@ -144,15 +144,14 @@ describe('a card named as replaced that is no ask of the writer\'s own', () => {
   const WRITER = `task:${TASK}` as const
   /** The lead's card for the subject it handed to the task. */
   const leads = (over: Partial<OrgThread> = {}): OrgThread => his({ id: 'th-lead0001', tasks: [TASK], ...over })
-  const at = (own: boolean, below: boolean) => ({ own, below, node: LEAD })
+  // Any task may write any thread (2026-12-19): whoever holds the card, it is the writer's to take off.
   const PLACES = [
-    { name: 'the writer\'s own Threads', where: at(true, false), over: { tasks: [] }, mine: true },
-    { name: 'a node below the writer', where: at(false, true), over: { tasks: [] }, mine: true },
-    { name: 'a card that names the writer and no other task', where: at(false, false), over: { tasks: [TASK, LEAD] }, mine: true },
-    { name: 'a card pointed at the writer', where: at(false, false), over: { tasks: [], askOwner: { task: TASK, at: ago(9), by: BY } }, mine: true },
-    { name: 'a card the writer opened there', where: at(false, false), over: { tasks: [], opener: { by: WRITER, from: 'task', at: ago(9), text: 'x' } }, mine: true },
-    { name: 'a card that names another task too', where: at(false, false), over: { tasks: [TASK, 't-other'] }, mine: false, why: 'shared' },
-    { name: 'another task\'s card', where: at(false, false), over: { tasks: ['t-other'] }, mine: false, why: 'not_yours' },
+    { name: 'a card with no task named', over: { tasks: [] } },
+    { name: 'a card that names the writer and no other task', over: { tasks: [TASK, LEAD] } },
+    { name: 'a card pointed at the writer', over: { tasks: [], askOwner: { task: TASK, at: ago(9), by: BY } } },
+    { name: 'a card the writer opened there', over: { tasks: [], opener: { by: WRITER, from: 'task', at: ago(9), text: 'x' } } },
+    { name: 'a card that names another task too', over: { tasks: [TASK, 't-other'] } },
+    { name: 'another task\'s card', over: { tasks: ['t-other'] } },
   ] as const
   /** Everything that can still be his on a card (thread-ended.ts heldWhy), one fixture per reason. */
   const WATCHED = { watched: { at: ago(5), by: 'human' } } as never as Partial<OrgThread>
@@ -164,21 +163,20 @@ describe('a card named as replaced that is no ask of the writer\'s own', () => {
     word: { messages: [{ id: 'tm-word0001', at: ago(2), text: 'wait, which wood did the neighbours use?', via: 'chat' }] } as never,
   }
 
-  it('every state in every place has one of three outcomes, and only a card that waits on him is touched', () => {
+  it('every state in every place has one of two outcomes, and only a card that waits on him is touched', () => {
     const seen = new Set<string>()
     for (const p of PLACES) {
       for (const state of THREAD_STATES) {
-        const v = namedVerdict(leads({ state, ...(p.over as Partial<OrgThread>) }), TASK, p.where, NOW)
+        const v = namedVerdict(leads({ state, ...(p.over as Partial<OrgThread>) }), TASK, NOW)
         seen.add(v.verdict)
         if (state !== 'needs') expect(v, `${p.name}, ${state}`).toEqual({ verdict: 'nothing' })
-        else if (p.mine) expect(v, `${p.name}, ${state}`).toEqual({ verdict: 'replace' })
-        else expect(v, `${p.name}, ${state}`).toEqual({ verdict: 'refuse', why: p.why })
+        else expect(v, `${p.name}, ${state}`).toEqual({ verdict: 'replace' })
       }
       // Closed or moved, whatever its state: it asks him nothing.
-      expect(namedVerdict(leads({ closed: { how: 'acked', at: ago(5), by: 'human' }, ...(p.over as Partial<OrgThread>) }), TASK, p.where, NOW).verdict).toBe('nothing')
-      expect(namedVerdict(leads({ movedTo: { taskId: 't-x', threadId: 'th-x', at: ago(5) }, ...(p.over as Partial<OrgThread>) } as never), TASK, p.where, NOW).verdict).toBe('nothing')
+      expect(namedVerdict(leads({ closed: { how: 'acked', at: ago(5), by: 'human' }, ...(p.over as Partial<OrgThread>) }), TASK, NOW).verdict).toBe('nothing')
+      expect(namedVerdict(leads({ movedTo: { taskId: 't-x', threadId: 'th-x', at: ago(5) }, ...(p.over as Partial<OrgThread>) } as never), TASK, NOW).verdict).toBe('nothing')
     }
-    expect([...seen].sort()).toEqual(['nothing', 'refuse', 'replace'])
+    expect([...seen].sort()).toEqual(['nothing', 'replace'])
   })
 
   it('a card with something of his on it is never taken off, whoever names it: every reason heldWhy knows is refused by its name', () => {
@@ -190,9 +188,9 @@ describe('a card named as replaced that is no ask of the writer\'s own', () => {
     // His watch is the other: a watched card steps aside open and stays in his Watching (next test).
     expect(Object.keys(HELD).sort()).toEqual(['delivery', 'word', ...Object.keys(HOLDS)].sort())
     for (const why of Object.keys(HELD)) {
-      for (const p of PLACES.filter((x) => x.mine)) {
+      for (const p of PLACES) {
         const t = leads({ ...(p.over as Partial<OrgThread>), ...HELD[why as keyof typeof HELD] })
-        expect(namedVerdict(t, TASK, p.where, NOW), `${why}, ${p.name}`).toEqual({ verdict: 'refuse', why })
+        expect(namedVerdict(t, TASK, NOW), `${why}, ${p.name}`).toEqual({ verdict: 'refuse', why })
         expect(setAsideNamed(file(t), t.id, 'x', WRITER, ago(0)), `${why}, ${p.name}`).toMatchObject({ out: 'held', why })
       }
     }
@@ -200,20 +198,20 @@ describe('a card named as replaced that is no ask of the writer\'s own', () => {
 
   it('a card he watches steps aside open and keeps his watch, unless something else of his is on it too', () => {
     expect(heldWhy(leads(WATCHED), NOW)).toBe('watch')
-    expect(namedVerdict(leads(WATCHED), TASK, at(false, false), NOW)).toEqual({ verdict: 'replace' })
+    expect(namedVerdict(leads(WATCHED), TASK, NOW)).toEqual({ verdict: 'replace' })
     const r = setAsideNamed(file(leads(WATCHED)), 'th-lead0001', 'x', WRITER, ago(0))
     expect(r.out).toBe('aside')
     expect(r.file.threads[0]).toMatchObject({ state: 'pending', reply: 'x', ...WATCHED })
     expect(r.file.threads[0]!.closed).toBeUndefined()
     expect(r.file.threads[0]!.options).toBeUndefined()
     const both = leads({ ...WATCHED, ...HELD.word })
-    expect(namedVerdict(both, TASK, at(false, false), NOW)).toEqual({ verdict: 'refuse', why: 'word' })
+    expect(namedVerdict(both, TASK, NOW)).toEqual({ verdict: 'refuse', why: 'word' })
     expect(setAsideNamed(file(both), 'th-lead0001', 'x', WRITER, ago(0))).toMatchObject({ out: 'held', why: 'word' })
   })
 
   it('a card that shows a task\'s own question waits on him whatever state it stores', () => {
     for (const state of ['working', 'pending'] as const) {
-      expect(namedVerdict(leads({ state, reportAsk: { id: 'ask-1', at: ago(5) } } as never), TASK, at(false, true), NOW)).toEqual({ verdict: 'refuse', why: 'ask' })
+      expect(namedVerdict(leads({ state, reportAsk: { id: 'ask-1', at: ago(5) } } as never), TASK, NOW)).toEqual({ verdict: 'refuse', why: 'ask' })
     }
   })
 
@@ -251,10 +249,8 @@ describe('a card named as replaced that is no ask of the writer\'s own', () => {
 
   it('a refusal names the id, the reason and the way on', () => {
     const where = { node: LEAD, nodeTitle: 'Orchard lead', title: 'Fence posts' }
-    expect(namedRefusal('th-lead0001', 'not_yours', where)).toMatch(/supersedes names th-lead0001.*waits on the user on "Orchard lead" \(lead-1\) as "Fence posts".*does not name your task.*task_send lead-1/)
-    expect(namedRefusal('th-lead0001', 'shared', where)).toMatch(/names other tasks beside yours.*task_send lead-1/)
-    expect(namedRefusal('th-lead0001', 'word', where)).toMatch(/a word of his on it has no answer yet.*task_send lead-1/)
-    expect(namedRefusal('th-none0001', 'unknown')).toMatch(/supersedes names th-none0001.*no open thread within your reach/)
+    expect(namedRefusal('th-lead0001', 'word', where)).toMatch(/supersedes names th-lead0001.*waits on the user on "Orchard lead" \(lead-1\) as "Fence posts".*a word of his on it has no answer yet.*task_send lead-1/)
+    expect(namedRefusal('th-none0001', 'unknown')).toMatch(/supersedes names th-none0001.*no open thread of any task/)
     expect(namedRefusal('lt-none0001', 'letter')).toMatch(/supersedes names lt-none0001.*no decision letter of your task/)
     expect(namedRefusal('th-lead0001', 'no_ask')).toMatch(/goes only with a thread that waits on the user/)
   })

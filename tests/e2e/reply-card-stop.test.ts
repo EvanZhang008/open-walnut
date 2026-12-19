@@ -209,7 +209,7 @@ describe('the card lines at a turn\'s end', () => {
     const held = await stop(`x\n${cardTagLine(SHED, 'done')}\n${cardTagLine('th-0000000000ff')}`)
     expect(held.decision).toBe('block')
     expect(held.reason).toContain(`- ${SHED} is closed: a new ask about it is a new thread, which Walnut files and names to you. That line is not written; give no line for it.`)
-    expect(held.reason).toContain('- th-0000000000ff is no thread of this task: a card line names one of your own open threads (a task below may hold it: his words for it go to that task by task_send with its thread, never on another thread\'s line). That line is not written; give no line for it.')
+    expect(held.reason).toContain('- th-0000000000ff is no thread Walnut holds: a card line names a thread by the id you were given, never another thread\'s id for its words. That line is not written; give no line for it.')
     expect(held.reason).toContain(`- your reply holds no card line for thread ${FENCE} `)
     expect(held.reason?.endsWith(`\n${cardStopEnd(3)}`)).toBe(true)
     expect(cardStopEnd(3)).toBe('Write only these lines now, each on a line of its own, and no other words about them: anything else you add is shown to him as chat.')

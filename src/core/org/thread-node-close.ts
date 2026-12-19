@@ -16,13 +16,13 @@
  * close with close_why (threads-model.ts updateThread). A reply's card line state="done" is not such a
  * close: it is read as before the switch (sessions/status-thread-line.ts). Refused: a thread that waits on his
  * decision (needs or its options, as the read's Needs you group reads it), one that holds a question of
- * his without its answer (holding words only, or none), both by the read's own rule (thread-owed.ts), and a thread
- * of another node. Such a close marks nothing as
- * read or known by him: it claims no reaction of his.
+ * his without its answer (holding words only, or none), both by the read's own rule (thread-owed.ts). Any
+ * node may close any thread this way, whoever holds it (2026-12-19, the user: "every task can change the
+ * thread status"). Such a close marks nothing as read or known by him: it claims no reaction of his.
  */
 import { experimentCache } from '../experimental-cache.js';
 import { owedRefusal } from './thread-owed.js';
-import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
+import type { OrgThread } from './threads-model.js';
 
 const flag = experimentCache('threads_node_closes_finished');
 /** The switch as last read (the status sync and the prompt inputs set it). */
@@ -43,7 +43,6 @@ export interface NodeCloseRefusal { code: 'bad_input' | 'not_reacted' | 'no_answ
 export const CLOSE_WHY_FIELD = 'close_why';
 
 /** Words of the refusals below that the op's corrected call reads (ops/thread-corrected-call.ts CORRECTIONS). */
-export const OTHER_NODE_WORDS = 'only that node closes it as finished';
 export { HIS_DECISION_WORDS } from './thread-owed.js';
 
 /** The words the not_reacted refusal adds while the switch is on (threads-model.ts notReacted). */
@@ -57,16 +56,12 @@ export function closeWhyOf(raw: unknown): string | NodeCloseRefusal {
 }
 
 /**
- * Why the node `by` may not close thread `t` of `file` as finished, or null when it may. Only the
- * node whose Threads hold it (a lead never closes a task's thread below this way); never while it
- * waits on his decision nor while a question of his has no answer: both by the rule its read uses
- * (thread-owed.ts owedRefusal), so a thread thread_get reads as answered with none unanswered closes.
- * Pure.
+ * Why thread `t` may not be closed as finished, or null when it may: never while it waits on his
+ * decision nor while a question of his has no answer, both by the rule its read uses (thread-owed.ts
+ * owedRefusal), so a thread thread_get reads as answered with none unanswered closes. Any node's close
+ * meets the same rule, whoever holds the thread. Pure.
  */
-export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId'>, t: OrgThread, by: ThreadWriter): NodeCloseRefusal | null {
-  if (by !== `task:${file.taskId}`) {
-    return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} is on the Threads of ${file.taskId}; ${OTHER_NODE_WORDS} (${CLOSE_WHY_FIELD}). Tell it instead.` };
-  }
+export function finishedCloseRefusal(t: OrgThread): NodeCloseRefusal | null {
   return owedRefusal(t, 'closed');
 }
 

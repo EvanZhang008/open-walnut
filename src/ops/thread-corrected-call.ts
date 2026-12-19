@@ -14,7 +14,7 @@
  * tests/ops/corrected-call-guard.test.ts walks every row with a call that already carries what the
  * row adds; a new row is refused there until it is walked too.
  */
-import { CLOSE_WHY_FIELD, FINISHED_DOOR, HIS_DECISION_WORDS, OTHER_NODE_WORDS } from '../core/org/thread-node-close.js'
+import { CLOSE_WHY_FIELD, FINISHED_DOOR, HIS_DECISION_WORDS } from '../core/org/thread-node-close.js'
 import { USER_KINDS } from '../core/org/user-kind.js'
 import { reworded } from './own-refusal.js'
 
@@ -103,9 +103,7 @@ export const CORRECTIONS: readonly Correction[] = [
     ],
     said: finishedDoorSaid,
   },
-  // A finished close refused for another node's thread offers no retry (that node closes it); one refused while it waits
-  // on his decision offers his words without close_why, which would take the same refused path again.
-  { name: 'other_node', when: (r) => r.code === 'not_reacted' && r.given[CLOSE_WHY_FIELD] !== undefined && r.msg.includes(OTHER_NODE_WORDS), offers: [] },
+  // A finished close refused while it waits on his decision offers his words without close_why, which would take the same refused path again.
   {
     name: 'his_decision',
     when: (r) => r.code === 'not_reacted' && !!r.given.close && r.given[CLOSE_WHY_FIELD] !== undefined && r.msg.includes(HIS_DECISION_WORDS),

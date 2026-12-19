@@ -425,3 +425,18 @@ export async function elsewhereThread(viewerId: string, threadId: string): Promi
   }
   return findThreadOwner(viewerId, threadId);
 }
+
+/**
+ * Where thread `threadId`, named by `viewerId`, is written when it is not one of the viewer's own:
+ * where the viewer's views show it (elsewhereThread), else on whichever node holds it now, found by
+ * its id alone (thread-holder-find.ts). Any node may write any thread, whoever holds it (2026-12-19,
+ * the user: "every task can change the thread status"). Null for the viewer's own thread, or an id
+ * no node holds.
+ */
+export async function threadWhereItLives(viewerId: string, threadId: string): Promise<{ node: string; task?: Task; thread: OrgThread; handed?: true } | null> {
+  const there = await elsewhereThread(viewerId, threadId);
+  if (there) return there;
+  const here = (await (await import('./threads-store.js')).readThreads(viewerId)).threads.find((t) => t.id === threadId);
+  if (here && !movedAway(here)) return null;
+  return (await import('./thread-holder-find.js')).findThreadHolder(threadId, viewerId);
+}

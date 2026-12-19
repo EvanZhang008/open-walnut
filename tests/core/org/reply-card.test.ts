@@ -171,7 +171,7 @@ describe('what a line may not write', () => {
     f = { ...f, threads: f.threads.map((t) => (t.id === seeds.id ? { ...t, movedTo: { task: 't-9', title: 'Seed team' } } as OrgThread : t)) }
     expect(notOpenReason(f, fence.id)).toMatch(/is closed: a new ask about it is a new thread/)
     expect(notOpenReason(f, seeds.id)).toMatch(/moved to Seed team \(t-9\) with its work/)
-    expect(notOpenReason(f, 'th-0000000000ff')).toMatch(/is no thread of this task/)
+    expect(notOpenReason(f, 'th-0000000000ff')).toMatch(/is no thread Walnut holds/)
     const tagged = viaReply(f, [`<walnut-card thread="${fence.id}" state="done"/>`, `<walnut-card thread="${seeds.id}" state="working"/>`, '<walnut-card thread="th-0000000000ff" state="working"/>'])
     expect(tagged.fields).toEqual({})
     expect(tagged.refused.map((r) => r.thread)).toEqual([fence.id, seeds.id, 'th-0000000000ff'])

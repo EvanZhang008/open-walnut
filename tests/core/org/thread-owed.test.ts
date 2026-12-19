@@ -28,7 +28,7 @@ const his = (id: string, sec: number, text: string, answer?: Partial<model.Threa
   ({ id, at: at(sec), text, via: 'chat', ...(answer ? { answer: { at: at(sec + 20), text: RESULT, ...answer } } : {}) } as model.ThreadMessage);
 
 /** What the read says (thread_list's row) and what the finished close says, side by side. */
-const both = (t: model.OrgThread) => ({ read: { state: threadRow(t).state, unanswered: threadRow(t).unanswered }, refused: finishedCloseRefusal(file(t), t, by)?.code ?? null });
+const both = (t: model.OrgThread) => ({ read: { state: threadRow(t).state, unanswered: threadRow(t).unanswered }, refused: finishedCloseRefusal(t)?.code ?? null });
 
 afterEach(() => { forgetNodeCloses(); setJoinLater(false); });
 
@@ -66,7 +66,7 @@ describe('the one rule still refuses what is really owed or his', () => {
   it('holding words with nothing of the node after them: owed, read and refused alike, the refusal naming the message', () => {
     const t = thread([his('tm-0c0c0c000006', 0, 'Is the compost ready to spread?', { interim: true, text: 'Looking at the heap now.', at: at(10) })], { replyAt: at(-60) });
     expect(both(t)).toEqual({ read: { state: 'answered', unanswered: 1 }, refused: 'no_answer' });
-    expect(finishedCloseRefusal(file(t), t, by)!.message).toMatch(/tm-0c0c0c000006 .*only your holding words/);
+    expect(finishedCloseRefusal(t)!.message).toMatch(/tm-0c0c0c000006 .*only your holding words/);
   });
 
   it('a question with nothing after it: owed; a plain thanks asks nothing', () => {
@@ -80,7 +80,7 @@ describe('the one rule still refuses what is really owed or his', () => {
   it('in needs it waits on his decision, read as needs too', () => {
     const t = thread([his('tm-0c0c0c00000a', 0, 'Pot or bed for the mint?', {})], { state: 'needs', options: [{ id: 'o1', label: 'Pot' }, { id: 'o2', label: 'Bed' }] } as Partial<model.OrgThread>);
     expect(both(t)).toEqual({ read: { state: 'needs', unanswered: 0 }, refused: 'not_reacted' });
-    expect(finishedCloseRefusal(file(t), t, by)!.message).toContain('waits on his decision');
+    expect(finishedCloseRefusal(t)!.message).toContain('waits on his decision');
   });
 
   it('through updateThread: the close of each answered shape goes through, and the owed one stays open until answered', () => {
@@ -114,7 +114,7 @@ describe('a decision letter or Board choice: his decision only while it holds hi
   it('a live letter in needs is refused, naming the letter, and offers no state write over it', () => {
     setJoinLater(false);
     const t = settled({ state: 'needs', letter: {} } as Partial<model.OrgThread>);
-    const r = finishedCloseRefusal(file(t), t, by)!;
+    const r = finishedCloseRefusal(t)!;
     expect(r.code).toBe('not_reacted');
     expect(r.message).toContain('waits on his decision (its decision letter)');
     expect(r.message).not.toContain('"state":"answered"');

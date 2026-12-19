@@ -1313,7 +1313,7 @@ When his message is filed as a NEW thread on a node that keeps Threads, Walnut r
 finished in the last 7 days included for its closed threads (`treeOpenThreads` with `closedWithinMs`),
 never a moved-away pointer or the new thread, and puts up to 5 on that message's `threads` hint. The
 open ones come under how to join one: `Related threads (its subject is one of yours: thread_update
-{"id":"<new>","merge_into":"<id>"}; another task's: that task keeps it, task_send it): th-a "..."
+{"id":"<new>","merge_into":"<id>"}; another task's: write it by its id, as any task may): th-a "..."
 (answered, yours); th-b "..." (needs, on "<task>" <task id>)`. The closed ones come apart, since a
 merge into a closed thread is refused: `Related, closed this week (no merge: a new ask about it stays
 its own thread; read it, and say on the new card that it continues it): th-c "..." (yours)`. A thread

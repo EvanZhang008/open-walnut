@@ -32,7 +32,7 @@ const heldQ = (id: string, sec: number, text: string, after = 10): model.ThreadM
   ({ id, at: at(sec), text, via: 'chat', answer: { at: at(sec + after), text: `Checking bed ${id.slice(-2)} now.`, part: true, interim: true } } as model.ThreadMessage)
 const plainQ = (id: string, sec: number, text: string): model.ThreadMessage => ({ id, at: at(sec), text, via: 'chat' } as model.ThreadMessage)
 
-const read = (t: model.OrgThread) => ({ unanswered: threadRow(t).unanswered, refused: finishedCloseRefusal(file(t), t, by)?.code ?? null })
+const read = (t: model.OrgThread) => ({ unanswered: threadRow(t).unanswered, refused: finishedCloseRefusal(t)?.code ?? null })
 const close = (t: model.OrgThread) => model.updateThread(file(t), t.id, { close: 'acked', close_why: 'Sown and netted.' }, by, at(9_000))
 
 afterEach(() => forgetNodeCloses())

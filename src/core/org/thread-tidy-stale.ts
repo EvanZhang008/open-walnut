@@ -41,7 +41,7 @@ export function staleAnswered(t: OrgThread, nowMs: number): boolean {
 export function stalePileOf(file: Pick<ThreadsFile, 'taskId' | 'threads'>, nowMs: number): StalePile | null {
   const old = file.threads.filter((t) => staleAnswered(t, nowMs));
   if (old.length < TIDY_STALE_MIN) return null;
-  const stale = old.filter((t) => !finishedCloseRefusal(file, t, `task:${file.taskId}`)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  const stale = old.filter((t) => !finishedCloseRefusal(t)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
   if (stale.length < TIDY_STALE_MIN) return null;
   return { ids: stale.slice(0, TIDY_STALE_NAMED).map((t) => t.id), more: Math.max(0, stale.length - TIDY_STALE_NAMED) };
 }

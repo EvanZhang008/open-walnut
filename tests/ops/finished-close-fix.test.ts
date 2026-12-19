@@ -2,7 +2,7 @@
  * After a node's finished close is refused (threads_node_closes_finished, src/core/org/thread-node-close.ts),
  * the call the refusal offers (src/ops/thread-corrected-call.ts withCorrectedCall) is never one refused the same way
  * again (2026-12-10 review): for "waits on his decision" it drops close_why, which would take the same
- * refused path; for another node's thread it offers no retry, as that node closes it. Every row of that
+ * refused path. Another node's close meets the same rules (any task writes any thread). Every row of that
  * table is walked in tests/ops/corrected-call-guard.test.ts; here the refusals are the model's own.
  */
 import { afterEach, describe, expect, it } from 'vitest'
@@ -92,10 +92,8 @@ describe('the call a finished-close refusal offers is not refused the same way a
     expect(refusalOf(file(), { close: 'acked' }, by).offered).toHaveProperty('user_words')
   })
 
-  it('another node\'s thread: no retry is offered', () => {
+  it('another node\'s thread: its finished close goes through as the holder\'s would', () => {
     setNodeCloses(true)
-    const other = refusalOf(file(), { close: 'acked', close_why: 'Over.' }, 'task:other')
-    expect(other.message).toContain('only that node closes it')
-    expect(other.offered).toBeNull()
+    expect(model.updateThread(file(), 'th-aaaaaa', { close: 'acked', close_why: 'Over.' }, 'task:other', at(20)).thread.closed?.why).toBe('Over.')
   })
 })

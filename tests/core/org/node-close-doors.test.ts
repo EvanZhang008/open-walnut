@@ -2,7 +2,7 @@
  * Guard: every door a thread closes through is named here, read from the source, and each door by
  * which a node closes a thread on its own word takes the one finished-close rule
  * (src/core/org/thread-node-close.ts, threads_node_closes_finished): its reason, never while his
- * decision or question waits, never another node's thread, no reaction of his claimed. A new place
+ * decision or question waits, for any node alike, no reaction of his claimed. A new place
  * that writes a close (a `closed: {...}` stored directly, or a patch with `close`) fails here until it
  * is listed with what it is: a node's close (and then it must apply the rule), or a close that rests
  * on his own act or is Walnut's own rule, never a node's close without his reaction.
@@ -70,6 +70,7 @@ const PATCH_DOORS: Record<string, { n: number; what: string; rule?: RegExp }> = 
   'src/core/sessions/status-thread-line.ts': { n: 3, what: 'a reply\'s card line done, not a finished close, as on main: his Acknowledge covering it, a thread the node opened, his reaction to the answer (each held to his reaction by the seen check)' },
   'src/core/org/threads-store.ts': { n: 2, what: 'his Acknowledge of the last entry, and a place: closed after his Acknowledge (both rest on his act)' },
   'src/core/org/reply-card-decision.ts': { n: 1, what: 'his own decision on the card, quoted as user_words' },
+  'src/core/org/card-line-below.ts': { n: 1, what: 'a card line on a thread another node holds closing it on his own words, quoted as user_words (any task writes any thread)' },
 };
 
 /**
@@ -145,7 +146,7 @@ describe('every close door is named, and a node\'s own close takes the finished-
 
   it('updateThread, where every node close and the thread_update route land, applies the rule before any reaction check', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/core/org/threads-model.ts'), 'utf8');
-    const rule = src.indexOf('finishedCloseRefusal(file, cur, by)');
+    const rule = src.indexOf('finishedCloseRefusal(cur)');
     const reaction = src.indexOf('checkClose(file, cur, by, patch.user_words');
     expect(rule).toBeGreaterThan(0);
     expect(reaction).toBeGreaterThan(rule);

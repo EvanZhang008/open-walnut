@@ -2,7 +2,7 @@
  * A node closes its own finished thread with its reason and no reaction of his (experiment
  * threads_node_closes_finished, src/core/org/thread-node-close.ts), through its one door, thread_update's
  * close with close_why; a reply's card line state="done" is read as before the switch. Refused while it
- * waits on his decision, while a question of his has no answer, and for another node's thread. His
+ * waits on his decision and while a question of his has no answer, for every node alike (any node closes any thread). His
  * unread state stays as it was. With the switch off every close is held to his reaction, as before.
  */
 import { readFileSync } from 'node:fs';
@@ -85,10 +85,15 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     expect(() => model.updateThread(held, 'th-aaaaaa', { close: 'acked', close_why: 'The canes are in.' }, by, at(70))).toThrow(/no answer yet/);
   });
 
-  it('on: refused for another node\'s thread (a lead on its task below), and his own close is untouched', () => {
+  it('on: another node closes the thread as finished by the same rule (any task writes any thread), and his own close is untouched', () => {
     setNodeCloses(true);
-    expect(() => model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: 'Over.' }, 'task:other', at(70))).toThrow(/only that node closes it/);
-    expect(() => model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: 'Over.' }, 'agent', at(70))).toThrow(/only that node closes it/);
+    for (const other of ['task:other', 'agent'] as const) {
+      const r = model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: 'Over.' }, other, at(70));
+      expect(r.thread.closed).toMatchObject({ how: 'acked', by: other, why: 'Over.' });
+    }
+    const asked = answered();
+    asked.threads[0] = { ...asked.threads[0]!, state: 'needs', ask: 'Which stakes?' };
+    expect(() => model.updateThread(asked, 'th-aaaaaa', { close: 'acked', close_why: 'Over.' }, 'task:other', at(70))).toThrow(/waits on his decision/);
     const his = model.updateThread(answered(), 'th-aaaaaa', { close: 'acked' }, 'human', at(70));
     expect(his.thread.closed?.why).toBeUndefined();
   });

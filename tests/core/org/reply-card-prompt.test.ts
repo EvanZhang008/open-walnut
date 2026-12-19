@@ -190,12 +190,12 @@ describe('on: the rule says the line for a thread is the card line that ends the
       ]
       const text = threadHintText({ ...fresh, open, related })
       expect(text).toBe('filed as new thread th-aaaaaa02. Open: th-aaaaaa01 "Orchard fence"; th-aaaaaa03 "Shed colour". '
-        + 'Related threads (its subject is one of yours: its line with merge="<id>" alone; another task\'s: that task keeps it, task_send it): th-aaaaaa01 (yours); th-bbbbbb07 "Fence paint" (working, on "Paint order" t-9). '
+        + 'Related threads (its subject is one of yours: its line with merge="<id>" alone; another task\'s: write it by its id, as any task may): th-aaaaaa01 (yours); th-bbbbbb07 "Fence paint" (working, on "Paint order" t-9). '
         + 'End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (state: working, waiting, answered, done; title: a short one of your own). '
         + 'Same subject as an open one: <walnut-card thread="th-aaaaaa02" merge="th-..."/> alone instead.')
       expect(text).not.toMatch(/thread_update|merge_into/)
       const today = threadHintText({ ...fresh, open, related, card: false })
-      expect(today).toContain('Related threads (its subject is one of yours: thread_update {"id":"th-aaaaaa02","merge_into":"<id>"}; another task\'s: that task keeps it, task_send it): ')
+      expect(today).toContain('Related threads (its subject is one of yours: thread_update {"id":"th-aaaaaa02","merge_into":"<id>"}; another task\'s: write it by its id, as any task may): ')
       // The line's way is the shorter one.
       expect(Buffer.byteLength(text) - Buffer.byteLength(today)).toBeLessThanOrEqual(195)
     })

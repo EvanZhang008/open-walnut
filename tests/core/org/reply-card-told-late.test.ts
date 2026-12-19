@@ -82,7 +82,7 @@ describe('a decision refused late', () => {
     const { CardLineLacks } = await import('../../../src/core/org/reply-card-decision.js')
     const returned = refusal.needs(needsLine(SHED), new CardLineLacks(SHED, ['since']))
     expect(returned.kind).toBe('returned')
-    const gone = refusal.gone({ thread: BED, state: 'working' } as CardTag, `${BED} is no thread of this task`, false)
+    const gone = refusal.gone({ thread: BED, state: 'working' } as CardTag, `${BED} is no thread Walnut holds`, false)
     const waits = refusal.waits(BED)
     await tellRefusals({ taskId, sessionId: sid, refusals: [gone, waits], turnEnd: at(0), late: () => true, now: NOW })
     expect(sent.notes).toHaveLength(0)

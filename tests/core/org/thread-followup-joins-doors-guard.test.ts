@@ -120,6 +120,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   const EVERY_MERGE: Record<string, { calls: number; word: string; before?: RegExp }> = {
     'src/web/routes/org-threads-v1.ts': { calls: 2, word: 'thread_update merge_into: the caller\'s own writer (a session\'s op, or his press)' },
     'src/core/org/reply-card-merged.ts': { calls: 2, word: 'the session\'s own card line merge="..."' },
+    'src/core/org/card-line-below.ts': { calls: 1, word: 'the session\'s own card line merge="..." on a thread another node holds' },
     'src/core/org/reply-card-stop.ts': { calls: 1, word: 'a trial, on a copy, of the session\'s merge line at its Stop check' },
     'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },
     'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only; with threads_agent_files only one with its reply turn or `asked` mark, checked below)' },

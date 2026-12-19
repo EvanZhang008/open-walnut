@@ -14,7 +14,6 @@
  * with the store's own rule (thread-return.ts returnLacks), and named all at once (CardLineLacks), so
  * the one send-back says everything the line needs.
  */
-import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
@@ -108,17 +107,22 @@ export function turnLinesNow(file: ThreadsFile, reads: readonly Pick<CardRead, '
   return reads.map((r) => ({ cards: cardsNow(file, r.cards) }));
 }
 
-/** Why a line names no thread a line can write here, or null. Pure but for the clock (`now`). */
+/** What a line for a closed thread is told. Pure. */
+export const closedWhy = (t: Pick<OrgThread, 'id' | 'closed'>): string => `${t.id} is closed${closedByHim(t) ? ' (he closed it himself)' : ''}: a new ask about it is a new thread, which Walnut files and names to you`;
+
+/**
+ * Why a line names no thread a line can write here, or null. A thread another node holds is written
+ * where it lives before this is asked (card-line-below.ts linesForBelow; the Stop check alike): any
+ * task may write any thread (2026-12-19, the user: "every task can change the thread status"), so
+ * what reaches here as missing is an id no node holds. Pure but for the clock (`now`).
+ */
 export function notOpenReason(file: ThreadsFile, id: string, now: number = Date.now()): string | null {
   const t = file.threads.find((x) => x.id === id);
-  // 2026-12-18 (a lead's line for a thread of a task below was refused, and its words went on another thread
-  // the hint had named, which then took his next messages): say where such words go, and where they never do.
-  if (!t) return explicitOpenNow()
-    ? `${id} is no thread of this task: a card line names one of your own open threads, or one of a task below that your list shows (its decision, merge or close is that task's: task_send with its thread), never on another thread's line`
-    : `${id} is no thread of this task: a card line names one of your own open threads (a task below may hold it: his words for it go to that task by task_send with its thread, never on another thread's line)`;
-  if (t.movedTo) return `${id} moved to ${t.movedTo.title} (${t.movedTo.task}) with its work: it is not yours to write`;
+  // 2026-12-18 (a line's words went on another thread the hint had named, which then took his next messages): say where they never go.
+  if (!t) return `${id} is no thread Walnut holds: a card line names a thread by the id you were given, never another thread's id for its words`;
+  if (t.movedTo) return `${id} moved to ${t.movedTo.title} (${t.movedTo.task}) with its work, and no node holds it now: your line was not written`;
   // One Walnut closed by itself within the day takes a line with news: it opens again (thread-closed-by.ts opensForLine).
-  if (t.closed && !opensForLine(t, now)) return `${id} is closed${closedByHim(t) ? ' (he closed it himself)' : ''}: a new ask about it is a new thread, which Walnut files and names to you`;
+  if (t.closed && !opensForLine(t, now)) return closedWhy(t);
   return null;
 }
 

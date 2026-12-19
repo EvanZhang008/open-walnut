@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { CORRECTIONS, withCorrectedCall, type Correction } from '../../src/ops/thread-corrected-call.js'
-import { FINISHED_DOOR, HIS_DECISION_WORDS, OTHER_NODE_WORDS } from '../../src/core/org/thread-node-close.js'
+import { FINISHED_DOOR, HIS_DECISION_WORDS } from '../../src/core/org/thread-node-close.js'
 import { USER_KINDS } from '../../src/core/org/user-kind.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -35,7 +35,6 @@ const REFUSALS: Record<string, Refusal> = {
   summary: { op: 'thread_update', code: 'user_kind', status: 409, message: 'Not handed to the user: the card has no summary, so it hides all below its first line.', args: { id: ID, state: 'needs' } },
   readable: { op: 'thread_update', code: 'nothing_to_read', status: 409, message: `Thread ${ID} would stand answered with nothing for him to read.`, args: { id: ID, state: 'answered' } },
   finished_door: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: the user has not written to you since your last word in it (2026-12-10T09:00:05.000Z). ${FINISHED_DOOR}`, args: { id: ID, close: 'acked' } },
-  other_node: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: thread ${ID} is on the Threads of orchard-lead; ${OTHER_NODE_WORDS} (close_why). Tell it instead.`, args: { id: ID, close: 'acked', close_why: 'The canes are tied in.' } },
   his_decision: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: thread ${ID} ${HIS_DECISION_WORDS} (state needs). His answer, or his words asking to close it (user_words), settles it.`, args: { id: ID, close: 'dropped', close_why: 'The peas are sown.' } },
   his_words: { op: 'thread_update', code: 'not_reacted', status: 409, message: 'Not closed: the user has not written to you since your last word in it (2026-12-10T09:00:05.000Z).', args: { id: ID, close: 'acked' } },
   same_ask: { op: 'thread_update', code: 'same_ask', status: 409, message: 'Not handed to the user: the task "Pea rows" already asks him this.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },

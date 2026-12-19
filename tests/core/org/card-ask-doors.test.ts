@@ -21,7 +21,8 @@ const NEEDS = 'a decision line (state needs): his Needs you already, never told'
 const DOORS: Array<[string, string]> = [
   ['core/human-inbox/letter-to-thread.ts: openNodeThread({ title: subject, text: str(input.markdown) || str(input.tex)', ASKED],
   ['core/human-inbox/letter-to-thread.ts: patchThread({ reply, ...(hit.state === \'needs\' ? { decision: \'same\' as c)', ASKED],
-  ['core/org/card-line-below.ts: patchThread(patch)', 'threads_explicit_open: a lead\'s line on a thread of a task below, never while it waits on him and never a decision line (card-line-below.ts belowPatch drops needs); no ask read, which goes with threads_card_full like its card-full read (card-full-doors.test.ts)'],
+  ['core/org/card-line-below.ts: patchThread(patch)', 'a line on a thread another node holds, never while it waits on him and never a decision line (card-line-below.ts belowPatch drops needs); no ask read, which goes with threads_card_full like its card-full read (card-full-doors.test.ts)'],
+  ['core/org/card-line-below.ts: patchThread({ close: \'acked\', user_words: c.words, ...(c.summary?.trim())', 'closes the card on his own words: out of his sight'],
   ['core/org/reply-card-decision.ts: openNodeThread(input)', NEEDS],
   ['core/org/reply-card-decision.ts: openNodeThreadChecks(input)', NEEDS],
   ['core/org/reply-card-decision.ts: patchThread(patch)', NEEDS],
