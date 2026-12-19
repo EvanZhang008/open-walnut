@@ -78,7 +78,9 @@ is not in needs but asks him in its body.
   language they go out in, with the full link of the thread, ticket or mail they go into (a mail names its address);
   else it is sent back. Code, a code review, a ticket or a release are not words. It judges only what a press of the
   card does: a press that sends nothing and only picks what comes before the words (which days, which way), with the
-  words shown to him at a later step, carries none, and they are checked at that step (2026-12-18, a leave card).
+  words shown to him at a later step, carries none, and they are checked at that step (2026-12-18, a leave card); a
+  press that approves the send or lets it go out needs them now, whatever it promises. Nothing on the server yet holds
+  a task to that later step: it rests on the rule that an outward step waits for his yes.
 - Every refusal says the step still needs his yes when it is his after all (`NOT_HIS_YES`): a misread never tells an
   agent to send, spend or delete on its own.
 - The kind, words and gap reads share the card's one refusal row (`LET_THROUGH_AFTER`, 2 in all, then it goes as
@@ -88,8 +90,8 @@ is not in needs but asks him in its body.
 Measured on the fast model (2026-12-18, rules sha `MEASURED_RULES_SHA`, tightened the same day), 3 runs a card: the
 invented set `tests/helpers/card-kind-cases.ts` (40 cards) and a private replay of the real cards of 2026-12-16 and 12-17
 (10 cards, faces rebuilt from their writers' card lines): kind read right 150 of 150 runs, every card that is his kept;
-words read 148 of 150. With the later-step rule (2026-12-19): the invented set (43 cards) kind 129 of 129, words 126 of
-129 (every miss on a card the kind read sends back); a private replay of the 58 cards then waiting on him, and of the
+words read 148 of 150. With the later-step rule (2026-12-19): the invented set (44 cards) kind 131 of 132, words 127 of
+132 (one wrong refusal of a card that is his, a rewrite; the rest on cards the kind read sends back); a private replay of the 58 cards then waiting on him, and of the
 leave card as it was refused: that card no words 3 of 3, and no card of the 58 asked for a design review. A private replay of 100 real cards (48 nodes): of the 69 still in needs, two titles are sent back
 two runs in three or more (a meeting action item a task can take; a review request read as bundled with the agent's
 own choice, a rewrite); the rest sent back are cards answered or closed that only show a result. The 53 cards waiting

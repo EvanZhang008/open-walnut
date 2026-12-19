@@ -19,6 +19,14 @@ const SHOT = '/home/user/.local/state/walnut/tasks/t7/shots/browser-2026-12-18T1
 const NO_REVIEW = /no review on record/
 
 describe('a screenshot shown as proof is no design', () => {
+  // Review 2026-12-19: words that name any choice ("plan", "proposed") in the question no longer refuse the proof.
+  it.each([
+    ['Which proposed week off?'],
+    ['\u9009\u54ea\u4e2a\u65b9\u6848\u505c\u5de5\uff1f'],
+  ])('the question "%s" with the proof screenshot is not refused for a review', (q) => {
+    expect(picturesAreEvidence(q, REPLY, LABELS)).toBe(true)
+  })
+
   it('the leave card with its evidence screenshot is not refused for a review', () => {
     expect(picturesAreEvidence(TITLE, REPLY, LABELS)).toBe(true)
     expect(askClarityRefusal(TITLE, REPLY, LABELS, '') ?? '').not.toMatch(NO_REVIEW)
@@ -29,11 +37,12 @@ describe('a screenshot shown as proof is no design', () => {
     if (!v.ok) expect(v.message).not.toMatch(NO_REVIEW)
   })
 
-  // Every picture kind a card can show: a still image or a video shown as proof is evidence; a page is a design.
-  it.each(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'mp4', 'mov', 'webm'])('a .%s shown as proof is evidence', (ext) => {
+  // Every picture kind a card can show: only a still image can be proof of how something is now; a page, a
+  // drawing or a video is made to show something, and stays a design (review 2026-12-19).
+  it.each(['png', 'jpg', 'jpeg', 'gif', 'webp'])('a .%s shown as proof is evidence', (ext) => {
     expect(picturesAreEvidence(TITLE, REPLY.replace(SHOT, SHOT.replace(/\.jpg$/, `.${ext}`)), LABELS)).toBe(true)
   })
-  it.each(['html', 'htm'])('a .%s page is a design', (ext) => {
+  it.each(['html', 'htm', 'svg', 'mp4', 'mov', 'webm'])('a .%s is a design', (ext) => {
     const page = REPLY.replace(SHOT, SHOT.replace(/\.jpg$/, `.${ext}`))
     expect(picturesAreEvidence(TITLE, page, LABELS)).toBe(false)
     expect(askClarityRefusal(TITLE, page, LABELS, '')).toMatch(NO_REVIEW)
@@ -50,6 +59,19 @@ describe('a design still needs its scored review', () => {
     const detail = `${REPLY}\n${word}: /home/user/.local/state/walnut/tasks/t7/picker.png`
     expect(picturesAreEvidence(TITLE, detail, LABELS)).toBe(false)
     expect(askClarityRefusal(TITLE, detail, LABELS, '')).toMatch(NO_REVIEW)
+  })
+
+  // Review 2026-12-19: designs shown in neutral words around them, each passed as proof before.
+  it.each([
+    ['its file name calls it one', 'Ship this one?', 'Here it is: /tmp/x/new-design-v2.png'],
+    ['its alt text calls it one', 'Ship this one?', 'Here it is: ![mockup of the picker](/tmp/x/p.png)'],
+    ['a heading over a list of pictures calls them mockups', 'Which one should we ship?', 'Two mockups:\n- A: /tmp/x/a.png\n- B: /tmp/x/b.png'],
+    ['the words before it show a change', 'Ship the send fix?', 'I moved the send key to the left of the box: /tmp/x/after.png'],
+    ['the words after it show a change (escaped Chinese: "changed to two columns")', 'Ship it?', 'Here: /tmp/x/after.png \u6539\u6210\u4e24\u680f'],
+    ['options of pictures', 'Which one?', 'Option A /tmp/x/a.png and option B /tmp/x/b.png'],
+  ])('%s: a design', (_name, q, d) => {
+    expect(picturesAreEvidence(q, d, ['Ship it', 'Not yet'])).toBe(false)
+    expect(askClarityRefusal(q, d, ['Ship it', 'Not yet'], '')).toMatch(NO_REVIEW)
   })
 
   it('a question about a screen, with only a screenshot, is a design question', () => {

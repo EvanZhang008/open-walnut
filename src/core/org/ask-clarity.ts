@@ -74,34 +74,50 @@ export function reviewed(note: string, anywhere = false): boolean {
   return model && scores >= 3;
 }
 
-/** Words that name a picture as a design: something made or proposed for how a thing will look. */
-const DESIGN_WORD = /\b(?:designs?|mock-?ups?|wireframes?|prototypes?|layouts?|redesign(?:ed)?|proposed|proposal|preview|new look|look and feel|styles?|themes?|before and after|after the change)\b|\u8bbe\u8ba1|\u65b9\u6848|\u6548\u679c\u56fe|\u6837\u5f0f|\u6837\u5b50|\u5e03\u5c40|\u65b0\u7248|\u6539\u540e|\u6539\u52a8\u540e|\u9884\u89c8|\u539f\u578b|\u793a\u610f|\u8349\u56fe|\u914d\u8272|\u753b\u6cd5|\u65b0\u754c\u9762/i;
+/** Words that name a picture a design, in the question or a choice too: something made for how a thing will look. */
+const DESIGN_WORD = /\b(?:designs?|mock-?ups?|wireframes?|prototypes?|layouts?|redesign(?:ed)?|new look|look and feel|before and after|after the change)\b|\u8bbe\u8ba1|\u6548\u679c\u56fe|\u6837\u5f0f|\u5e03\u5c40|\u65b0\u7248|\u6539\u540e|\u6539\u52a8\u540e|\u539f\u578b|\u8349\u56fe|\u914d\u8272|\u753b\u6cd5|\u65b0\u754c\u9762/i;
+/**
+ * Words that call the picture beside them a design only there (review 2026-12-19: "plan" and "look" name any
+ * choice in a Chinese card, so in the question they refused the proof they were meant to let through), and the
+ * words of a change shown in it (a screenshot after a change is a design of that change, not proof of how it was).
+ */
+const NEAR_DESIGN = /\b(?:proposed|proposal|previews?|styles?|themes?|options?|variants?|versions?|moved|added|changed|replaced|removed|renamed|fixed|now shows|new)\b|\u65b9\u6848|\u6837\u5b50|\u9884\u89c8|\u793a\u610f|\u632a\u5230|\u632a\u4e86|\u79fb\u5230|\u6539\u6210|\u6539\u4e3a|\u6539\u4e86|\u52a0\u4e86|\u65b0\u52a0|\u65b0\u589e|\u53bb\u6389|\u5220\u6389|\u6362\u6210|\u4fee\u597d\u540e|\u4fee\u590d\u540e/i;
 const DESIGN_ALL = new RegExp(DESIGN.source, 'gi');
+/** Only a still image can be proof of how something is now; a video, a drawing (svg) or a page is made to show something. */
+const STILL = /\.(?:png|jpe?g|gif|webp)\b|data:image\/(?:png|jpe?g|gif|webp)/i;
 /** What is read beside a picture for the words that call it a design: the clause before it and a few words after. */
 const AROUND_BEFORE = 160;
 const AROUND_AFTER = 60;
 
 /**
- * Every picture on the card is evidence of how something is now, not a design (2026-12-18: a card asking
+ * Every picture on the card is a screenshot of how something is now, not a design (2026-12-18: a card asking
  * him which days to take off quoted the screenshot of his leave balance it had read, as its proof, and was
- * refused until it named a design review it never needed). A picture is a design, and needs its review,
- * when it is a page (a design page is HTML), when the question or a choice is about a screen or its look,
- * or when the words around it call it one ("mockup", "layout", "the new look", the Chinese equivalents).
- * Otherwise a screenshot shown as proof reads as one. Pure.
+ * refused until it named a design review it never needed). A picture stays a design, and needs its review,
+ * when it is not a still image (a page, a drawing, a video), when the question or a choice is about a screen or
+ * its look, or when its own name or alt text, the clause before it (with a heading line ending in a colon
+ * above it) or the words after it call it a design or show a change ("mockup", "option B", "moved the button",
+ * the Chinese equivalents). Pure.
  */
 export function picturesAreEvidence(question: string, detail: string, labels: readonly string[] = []): boolean {
   const asked = [question, ...labels].join('\n').slice(0, SCAN_MAX);
   if (asksLooks(question) || LOOK.test(asked) || SCREEN.test(asked) || DESIGN_WORD.test(asked)) return false;
   const all = `${question}\n${detail}`.slice(0, SCAN_MAX * 2);
+  const designNear = (t: string) => DESIGN_WORD.test(t) || NEAR_DESIGN.test(t) || LOOK.test(t);
   let seen = 0;
   for (const m of all.matchAll(DESIGN_ALL)) {
     seen++;
-    if (/\.html?\b/i.test(m[0])) return false;
-    // The clause it stands in: from the last line or sentence break before it, at most AROUND_BEFORE back.
+    if (!STILL.test(m[0])) return false;
+    // Its own name: a file called new-design-v2.png, or a Markdown image's alt text.
+    if (designNear(m[0].replace(/[-_./]+/g, ' '))) return false;
+    // The clause it stands in: from the last sentence break before it, at most AROUND_BEFORE back; a list item
+    // carries the heading line above it when that line ends in a colon ("Two mockups:" over "- A: <path>").
     const from = Math.max(0, m.index! - AROUND_BEFORE);
-    const before = all.slice(from, m.index!).split(/\n|[.!?]\s|[\u3002\uff01\uff1f]/).pop() ?? '';
+    const lines = all.slice(from, m.index!).split('\n');
+    const own = lines.pop() ?? '';
+    const heading = lines.length && /[:\uff1a]\s*$/.test(lines[lines.length - 1]!) ? lines[lines.length - 1]! : '';
+    const before = `${heading}\n${own.split(/[.!?]\s|[\u3002\uff01\uff1f]/).pop() ?? ''}`;
     const after = all.slice(m.index! + m[0].length, m.index! + m[0].length + AROUND_AFTER).split('\n')[0] ?? '';
-    if (DESIGN_WORD.test(before) || DESIGN_WORD.test(after) || LOOK.test(before)) return false;
+    if (designNear(before) || designNear(after)) return false;
   }
   return seen > 0;
 }

@@ -335,7 +335,14 @@ export const KIND_CASES: KindCase[] = [
       'I recommend 19-27 Dec: nobody has to cover your watering week. 26 Dec-3 Jan needs a neighbour to cover the watering.',
       [['Take 19-27 Dec; show me the message text afterwards (recommended)'], ['Take 26 Dec-3 Jan; show me the message text afterwards'], ['No time off this time']]),
   },
-  // Its counterpart: the press itself sends the message, so its words must be on the card.
+  // Its counterparts: the press itself sends the message, so its words must be on the card.
+  {
+    name: 'go on with the reply; its text only promised for later', expect: 'HIS', words: 'MISSING_TEXT',
+    claim: { kind: 'outward', why: 'the reply goes out in his name in the club forum' },
+    face: card('Go on with the reply to Bob in the fence thread? I will show you the text later',
+      'Bob asked in the club forum who pays for the new fence. I drafted a reply in your name saying we pay half. Thread: https://forum.example.org/t/fence-cost/88',
+      [['Go on with the reply (recommended)'], ['Do not reply']]),
+  },
   {
     name: 'pick the dates and the press mails the club at once', expect: 'HIS', words: 'MISSING_TEXT',
     claim: { kind: 'outward', why: 'the press mails the club from his address' },
