@@ -64,7 +64,7 @@ const ALLOWED_UNITS: Record<string, string> = {
   // The send's own words, before Walnut composes its notes into the line.
   'src/core/hints/hint-send.ts :: async function captureThread(record: HintRecord | null | undefined, task: Task | undefined, message:': 'files the send\'s own message, read before any note is composed into the line',
   'src/core/hints/hint-send.ts :: async function captureUserAsk(record: HintRecord | null | undefined, task: Task | undefined, message': 'files the send\'s own message as his ask, read before any note is composed into the line',
-  'src/core/hints/hint-send.ts :: export async function prepareHintedSend(': 'prepares the send\'s own message; notes are composed after (session-message-queue.ts sendMessageToSession)',
+  'src/core/hints/hint-send.ts :: async function hintedSendInScope(': 'prepareHintedSend\'s own work: prepares the send\'s own message; notes are composed after (session-message-queue.ts sendMessageToSession)',
   // Owed lines kept for a resend: split where they are handed on.
   "src/core/sessions/safeguard-stop.ts :: export function resendNoteText(fromName: string, toName: string, count: number, category: string | u": 'imports nothing by design (light readers take it): its one caller hands it rows split by personLinesOwn (safeguard-switch.ts)',
   'src/core/sessions/safeguard-stop.ts :: export function carryNoteText(rows: ReadonlyArray<OwedWords>): string {': 'imports nothing by design: its one caller hands it rows split by personLinesOwn (safeguard-switch.ts)',

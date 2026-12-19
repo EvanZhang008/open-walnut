@@ -22,6 +22,7 @@
  * outside either, and the passes over every node: the thread follow pass (thread-follow.ts), the
  * choice and letter thread syncs (boards/choice-threads.ts, human-inbox/letter-threads.ts), the
  * reply sweep (thread-reply.ts) and each group of the thread index sync (search/thread-index.ts).
+ * Also the hints a send composes (hints/hint-send.ts prepareHintedSend), until they are ready.
  * A scope inside a live one is the outer one.
  *
  * A scope can last a whole pass (a follow pass: about 0.1 s quiet, seconds under load). For that

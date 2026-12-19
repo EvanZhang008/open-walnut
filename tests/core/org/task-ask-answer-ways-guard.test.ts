@@ -110,7 +110,7 @@ describe('every way he answers a task\'s question is listed with its settle case
 
   it('the door they share hands the task\'s standing question to the settle', () => {
     // A person's send files his words on the task's Threads.
-    const send = bodyOf(read('src/core/hints/hint-send.ts'), 'export async function prepareHintedSend(')
+    const send = bodyOf(read('src/core/hints/hint-send.ts'), 'async function hintedSendInScope(')
     expect(send).toMatch(/const thread = usersWords \? await captureThread\(/)
     // The filing reads the question before its write and hands it to the settle.
     const filing = bodyOf(read('src/core/org/threads-store.ts'), 'export async function fileThreadMessage(')

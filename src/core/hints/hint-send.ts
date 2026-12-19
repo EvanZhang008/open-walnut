@@ -37,6 +37,7 @@ import type { ThreadsHeldState } from '../org/threads-held.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
 import { hearsAway, keepsThreads } from '../org/keeps-threads.js';
 import { reserveFiling } from '../org/thread-filings.js';
+import { withReadScope } from '../read-scope.js';
 
 type HintRecord = Pick<SessionRecord, 'output_mode' | 'output_mode_injected' | 'hintState' | 'lastCompactUuid' | 'lastCompactAt'>
   & Partial<Pick<SessionRecord, 'claudeSessionId' | 'taskId' | 'threadMeta' | 'asksSent' | 'profile'>>;
@@ -463,12 +464,29 @@ function escapedOnly(message: string): PreparedHintedSend {
  * What this send must carry, ready to hand to `sendMessageToSession`. `message` is
  * the text the CLI would receive without hints (image preamble and reference cards
  * included). Never throws over a hint: a failure sends the message as it is.
+ *
+ * The prepare is one read (core/read-scope.ts): config.yaml is opened once for it, and each threads
+ * file stat'd once, however many of its readers ask (getConfig, every experiment switch's on(), the
+ * letter language, each readThreads). Outside a scope each of them opened config.yaml again, one
+ * after another, on every send; on a host where every open waits, the person's send waited for all
+ * of them. The scope ends when the prepare answers: `commit()` runs in its caller's context, and the
+ * next send reads the files afresh.
  */
-export async function prepareHintedSend(
+export function prepareHintedSend(
   sessionId: string,
   record: HintRecord | null | undefined,
   message: string,
   opts: HintSendOptions = {},
+): Promise<PreparedHintedSend> {
+  return withReadScope(() => hintedSendInScope(sessionId, record, message, opts));
+}
+
+/** prepareHintedSend's own work, inside its read scope. */
+async function hintedSendInScope(
+  sessionId: string,
+  record: HintRecord | null | undefined,
+  message: string,
+  opts: HintSendOptions,
 ): Promise<PreparedHintedSend> {
   const now = opts.now ?? Date.now;
   // A browser under automation is never the person, whatever route it came through (automated-client.ts).
