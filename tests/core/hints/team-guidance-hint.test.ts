@@ -55,7 +55,8 @@ describe('the team-guidance hint', () => {
   // once for every line the reflection added or reworded.
   it('a change tells only the lines that changed, and the start of each that left', () => {
     const rec: Rec = { claudeSessionId: 's-change', output_mode: 'markdown' }
-    const base = Array.from({ length: 12 }, (_, i) => `Rule ${i}: ${'a careful sentence about the work '.repeat(6)}`)
+    // Lines that all fit: a change names only lines the hint shows (one it leaves out reaches no new session either).
+    const base = Array.from({ length: 12 }, (_, i) => `Rule ${i}: ${'a careful sentence about the work '.repeat(3)}`)
     const whole = send(rec, guidance(base))[0]
     const next = [...base.slice(0, 5), 'Rule 5, reworded: check the live state first.', ...base.slice(6), 'A new lesson about deploys.']
     const told = send(rec, guidance(next))[0]
@@ -136,6 +137,25 @@ describe('the team-guidance hint', () => {
       for (const l of lines) expect(text).toContain(`- ${l}`)
       expect(text).not.toContain('more in')
     }
+  })
+
+  it('a running session told the lead\'s list cut short hears the whole list once, and a list with no quote nothing new', () => {
+    const lines = [quoting(313, 1), quoting(478, 2), own(392, 3), own(202, 4), quoting(100, 5), ...[6, 7, 8, 9, 10, 11].map((i) => own(50, i))]
+    // What a session holds from before: the identity was every line of the file, though it was shown three.
+    const before = lines.join('\n')
+    const g = guidance(lines)
+    expect(teamGuidanceIdentity(g)).not.toBe(before)
+    const told = teamGuidanceChangeText(g, before)
+    expect(told).toContain(`- ${lines[10]}`)
+    expect(told).not.toContain('No longer in force')
+    // Told once: the next message with the same list says nothing.
+    expect(teamGuidanceChangeText(g, teamGuidanceIdentity(g))).toBe(teamGuidanceText(g))
+    const rec: Rec = { claudeSessionId: 's-quoted', output_mode: 'markdown' }
+    expect(send(rec, g)).toHaveLength(1)
+    expect(send(rec, g)).toEqual([])
+    // A list with no quoted line that fits keeps the identity it had.
+    const plain = [6, 7, 8].map((i) => own(50, i))
+    expect(teamGuidanceIdentity(guidance(plain))).toBe(plain.join('\n'))
   })
 
   it('cuts a quoted line past its room only with the pointer, names it, and never runs past either room', () => {

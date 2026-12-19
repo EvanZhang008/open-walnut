@@ -65,10 +65,22 @@ export async function teamGuidanceFor(task: Task | undefined | null): Promise<Te
   };
 }
 
-/** What changes the hint's text: told again when it changes. */
+/**
+ * What changes the hint's text: told again when it changes. The lines the hint shows, not every line of the file, so
+ * a session told a list cut short hears the lines it missed once they fit (2026-12-19: a lead's last eight lines came
+ * within reach when its quoted lines got their own room, and its running sessions held three).
+ */
 export function teamGuidanceIdentity(s: TeamGuidanceState): string {
-  return [...s.lines, ...(s.skills ?? []).map(skillRow)].join('\n');
+  return [...shownLines(s), ...(s.skills ?? []).map(skillRow), ...quotedMark(s)].join('\n');
 }
+
+/**
+ * A list with a line quoting someone was told cut short before such lines had their own room, while its identity
+ * (every line of the file) said nothing was missing: this mark changes its identity once, so each session that holds
+ * it is told the whole list again. A list with none keeps its identity and is told nothing new.
+ */
+const QUOTED_MARK = '(lines quoting someone have their own room)';
+const quotedMark = (s: TeamGuidanceState): string[] => (s.lines.some(quotesSomeone) ? [QUOTED_MARK] : []);
 
 /** The rows that fit in `room` (each with its line break); when not all do, the pointer to the rest fits too. */
 function fit(rows: string[], room: number, more: (left: number) => string): string[] {
@@ -147,16 +159,27 @@ function fitGuidance(lines: readonly string[], room: number, more: (left: number
   return { rows, mainUsed: used };
 }
 
+/** The guidance part of the hint: its head and the rows that fit, with what they spend of the main room. */
+function guidancePart(s: TeamGuidanceState): { head: string; rows: string[]; mainUsed: number; shown: string[] } | null {
+  if (!s.lines.length) return null;
+  const head = guidanceHead(s.node);
+  const room = TEXT_ROOM - (s.skills?.length ? SKILLS_ROOM_MIN : 0) - head.length;
+  const fitted = fitGuidance(s.lines, room, (n) => `- ... ${n} more in ${s.file}`);
+  const shownRows = new Set(fitted.rows);
+  return { head, rows: fitted.rows, mainUsed: fitted.mainUsed, shown: s.lines.filter((l) => shownRows.has(`- ${l}`)) };
+}
+
+/** The guidance lines the hint shows, in file order. */
+const shownLines = (s: TeamGuidanceState): string[] => guidancePart(s)?.shown ?? [];
+
 export function teamGuidanceText(s: TeamGuidanceState): string {
   const out: string[] = [];
   // Characters of the main room spent: the lines quoting someone are in their own room.
   let used = 0;
-  if (s.lines.length) {
-    const head = guidanceHead(s.node);
-    const room = TEXT_ROOM - (s.skills?.length ? SKILLS_ROOM_MIN : 0) - head.length;
-    const fitted = fitGuidance(s.lines, room, (n) => `- ... ${n} more in ${s.file}`);
-    out.push(head, ...fitted.rows);
-    used = head.length + fitted.mainUsed;
+  const part = guidancePart(s);
+  if (part) {
+    out.push(part.head, ...part.rows);
+    used = part.head.length + part.mainUsed;
   }
   if (s.skills?.length) {
     const head = 'Org skills: ways of working the org wrote down. Before work one covers, read it through: agent_skill_read name:"<name>".';
@@ -180,9 +203,10 @@ const GONE_SHOWN = 60;
 export function teamGuidanceChangeText(s: TeamGuidanceState, told: string): string {
   const whole = teamGuidanceText(s);
   const had = new Set(told.split('\n'));
-  const lines = s.lines.filter((l) => !had.has(l));
+  // Only lines the hint shows: one it leaves out reaches a running session no more than a new one.
+  const lines = shownLines(s).filter((l) => !had.has(l));
   const skills = (s.skills ?? []).filter((k) => !had.has(skillRow(k)));
-  const now = new Set([...s.lines, ...(s.skills ?? []).map(skillRow)]);
+  const now = new Set([...s.lines, ...(s.skills ?? []).map(skillRow), ...quotedMark(s)]);
   const gone = [...had].filter((row) => row && !now.has(row));
   if (!lines.length && !skills.length && !gone.length) return whole;
   const start = (row: string) => (row.length > GONE_SHOWN ? `${row.slice(0, GONE_SHOWN)}...` : row);
