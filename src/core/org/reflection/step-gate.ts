@@ -16,6 +16,7 @@ import type { CallModel, Finding } from './judge.js';
 import { normalizeForQuote, quoteHolds } from './judge.js';
 import { readReflectionState, updateReflectionState } from './state.js';
 import { stepsByWords } from './step-words.js';
+import { currentUserName } from '../../sessions/reply-language-context.js';
 import { kept } from './words.js';
 import { ASK_SETTLEABLE, ASKED_SYSTEM, askedBlock, askedBoth, askedKey, askedOf, type Asked } from './step-asked.js';
 import { log } from '../../../logging/index.js';
@@ -218,9 +219,9 @@ export const GATE_SYSTEM = [
 
 const ALL = new Set<string>(GATED_STEPS);
 
-/** The fixed-words layer alone. Pure. */
-export function gatedByWords(text: string): GateResult | null {
-  const steps = stepsByWords(text);
+/** The fixed-words layer alone; `userName` the user's own name (by default as last read from his config). */
+export function gatedByWords(text: string, userName: string | null = currentUserName()): GateResult | null {
+  const steps = stepsByWords(text, userName);
   return steps.length ? { steps, why: 'it names the user\'s own browser or a sign-in step', by: 'words' } : null;
 }
 

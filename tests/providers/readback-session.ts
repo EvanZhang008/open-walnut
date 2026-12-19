@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
-import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
+import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, HELD_NOTE, QUIET_NOTE, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat, sentBackForReadback, sentBackReply } from '../../src/lib/hidden-from-chat.js'
 
 export const SHELLS = HOOK_SHELLS
@@ -38,8 +38,16 @@ function countRun(): void {
 }
 
 let n = 0
-/** One session's hook, in a state folder of its own. */
-export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
+type Hooked = { hooks: Array<{ command: string }> }
+/** The commands of each event as readbackGuardHooks gives them for a user of this name (it sets his name's words first). */
+function namedCommands(name: string): Record<string, string> {
+  const h = readbackGuardHooks({}, name) as Record<string, Hooked[]>
+  const of = (ev: string) => h[ev]![0]!.hooks[0]!.command
+  return { PostToolUse: of('PostToolUse'), Warm: of('PostToolUse'), Stop: of('Stop'), UserPromptSubmit: of('UserPromptSubmit'), PreToolUse: of('PreToolUse'), PostToolUseFailure: of('PostToolUseFailure') }
+}
+/** One session's hook, in a state folder of its own; `name`: the user's own name, as his config sets it. */
+export function session(shell = SHELLS[0], opts: { warm?: boolean; name?: string } = {}) {
+  const named = opts.name === undefined ? null : namedCommands(opts.name)
   const tmp = fs.mkdtempSync(path.join(ROOT, 's-'))
   const sid = `sess-${++n}`
   // The hook's clock, when a test sets one (WRB_NOW, seconds): what a day keeps is read by it.
@@ -52,7 +60,7 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
     // The PostToolUse command carries the program and writes it; the other two run the file it wrote.
     const ev = event.hook_event_name
     countRun()
-    const command = ev === 'PostToolUse' || ev === 'Warm' ? READBACK_GUARD_COMMAND : ev === 'Stop' ? READBACK_CHECK_COMMAND : ev === 'UserPromptSubmit' ? READBACK_PROMPT_COMMAND : READBACK_PRE_COMMAND
+    const command = named ? named[ev as string]! : ev === 'PostToolUse' || ev === 'Warm' ? READBACK_GUARD_COMMAND : ev === 'Stop' ? READBACK_CHECK_COMMAND : ev === 'UserPromptSubmit' ? READBACK_PROMPT_COMMAND : READBACK_PRE_COMMAND
     const r = spawnSync(asSh(shell), ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp, ...(now === undefined ? {} : { WRB_NOW: String(now) }) } })
     expect(r.status).toBe(0)
     expect(r.stderr).toBe('')

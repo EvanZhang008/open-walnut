@@ -241,11 +241,12 @@ describe('a scroll the page made that can move a row a keeper holds still has it
     expect(p.of('beside', made), 'the box beside read nothing').toEqual([])
   })
 
-  it('of no one named box (a scrollIntoView): every keeper', async () => {
+  it('of every box around a row (a scrollIntoView of it), marked with the row: the list it is in and the box around that', async () => {
     const p = await page()
-    markProgrammaticScroll(null)
+    markProgrammaticScroll(p.row('i1'))
     const made = await p.commit()
-    for (const name of ['around', 'inside', 'beside']) expect(p.of(name, made), `${name} kept`).toContain(`scrollTop ${name}`)
+    for (const name of ['around', 'inside']) expect(p.of(name, made), `${name} kept`).toContain(`scrollTop ${name}`)
+    expect(p.of('beside', made), 'the box beside read nothing').toEqual([])
   })
 })
 

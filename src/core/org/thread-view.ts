@@ -30,6 +30,7 @@ import { freezeKept, isReadOnlyThread, keptSwitchesKey, markReadOnly } from './t
 import { switchEpoch } from '../switch-epoch.js';
 export { setAnswerReplacedRead } from './thread-answer-replaced.js';
 import { NO_ANSWER_YET } from './thread-card-words.js';
+import { oneReplyOf } from './one-reply.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 import { newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
@@ -483,18 +484,30 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
   while (i < t.messages.length) {
     const first = t.messages[i];
     let j = i + 1;
-    // The same answer (one reply to two messages sent in a row), or the unanswered tail.
-    while (j < t.messages.length && sameAnswer(first.answer, t.messages[j].answer)) j++;
+    let answer = first.answer as NonNullable<M['answer']> | undefined;
+    // The same answer (one reply to two messages sent in a row), or the unanswered tail; or one reply
+    // filed whole under one and in part under the other (one-reply.ts oneReplyOf): one exchange, its
+    // answer the words that hold the other's, never the same words in two (2026-12-19, "only one").
+    const joins = (m: M | undefined): boolean => {
+      if (!m) return false;
+      if (sameAnswer(answer, m.answer)) return true;
+      const one = oneReplyOf(answer, m.answer as NonNullable<M['answer']> | undefined, m.at);
+      if (one) answer = one;
+      return !!one;
+    };
+    while (j < t.messages.length && joins(t.messages[j])) j++;
     // A message of his whose reply Walnut did not find, sent before that same reply covered a later
     // one, was covered by it too: one exchange, never the reply twice around it.
-    if (first.answer) {
-      for (let k = j; k < t.messages.length && !t.messages[k].answer && t.messages[k].at < first.answer.at; k++) {
-        if (sameAnswer(first.answer, t.messages[k + 1]?.answer)) j = k + 2;
+    if (answer) {
+      for (let k = j; k < t.messages.length && !t.messages[k].answer && t.messages[k].at < answer.at; k++) {
+        if (joins(t.messages[k + 1])) j = k + 2;
       }
-      while (j < t.messages.length && sameAnswer(first.answer, t.messages[j].answer)) j++;
+      while (j < t.messages.length && joins(t.messages[j])) j++;
     }
     const messages = t.messages.slice(i, j);
-    const answer = first.answer as NonNullable<M['answer']> | undefined;
+    // The message whose answer the exchange shows: one reply's words joined from a later message's
+    // answer (oneReplyOf may pick it) are read by that message's record, never the first's.
+    const owner = answer && answer !== first.answer ? messages.find((m) => sameAnswer(m.answer, answer)) ?? first : first;
     const later = !!answer && !!reactsFrom[j] && readAfter(answer, reactsFrom[j]);
     const read = messages.some((m) => !!answer && !!m.readAt && m.readAt >= seenFrom(answer));
     const marked = !t.reactedAt && !anyRead && knownThrough >= i
@@ -507,10 +520,10 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     // slot was filed as, which the node corrected since (a later reply's `replaces`, read only with
     // threads_reply_said in force: thread-answer-replaced.ts): history, nothing for him to read or acknowledge.
     // The record's reading, never the told one: this marks words read, and the fact must change nothing unread.
-    const replaced = !!answer && replyCardRead() && (holdReplaced(t, first) || answerReplacedInRequests(t, first));
+    const replaced = !!answer && replyCardRead() && (holdReplaced(t, owner) || answerReplacedInRequests(t, owner));
     // Holding words (threads_holding_ack) filed before the switch came on: read (heldBeforeSwitch).
     // Every later one is read by exactly the rules above, as an answer is.
-    const passed = !!answer && isInterim(first) && holdingAckRead() && heldBeforeSwitch(answer);
+    const passed = !!answer && isInterim(owner) && holdingAckRead() && heldBeforeSwitch(answer);
     // Holding words with real words (heldForHisAct): read only by his own act on their box, its read
     // mark (written only for such an act), his Acknowledge or close of the card; never by a later message
     // of his elsewhere (`later`) nor the node's known mark (`marked`).

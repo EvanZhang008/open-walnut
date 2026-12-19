@@ -139,6 +139,24 @@ const lastId = (x: ThreadExchange): string | undefined => x.messages[x.messages.
 /** A box with words of the node he has read, whose result is not in: holding words, no Acknowledge left. */
 export const readHold = <M extends ViewMessage>(b: CardBox<M>): boolean => b.kind === 'holding' && !b.ack && hasNodeWords(b.text);
 
+/** What opensThread reads of a box. */
+export interface OpenerShape { kind?: string; entry?: { kind?: string } }
+/** The box of the thread's own first post: its opener, or the decision box its first post asks (cardBoxesOf `pick`). Pure. */
+export const opensThread = (b: OpenerShape): boolean => b.kind === 'opener' || (b.kind === 'decision' && b.entry?.kind === 'opener');
+
+/**
+ * The thread's own first post first, whatever its time: a thread the node opened can take in by a merge
+ * his messages from before it (2026-12-19: a thread opened at 19:51 took in his messages of 18:45 to
+ * 19:22, and its opening post with the decision it asks drew below them, read as another card). The
+ * rest keep their order. Only where the card is drawn (boxesInTimeOrder, timeLineOf, the Earlier list):
+ * the model's own lists stay in time order, as every reader of "the newest box" takes their last one
+ * (review r1 B1: the compact box, the card's one field and the chat card's Reply). Pure.
+ */
+export function openerFirst<B extends OpenerShape>(xs: B[]): B[] {
+  const i = xs.findIndex(opensThread);
+  return i <= 0 ? xs : [xs[i]!, ...xs.slice(0, i), ...xs.slice(i + 1)];
+}
+
 const byTime = <T extends { at: string }>(xs: T[]): T[] =>
   xs.map((b, i) => ({ b, i })).sort((a, b) => (a.b.at && b.b.at && a.b.at !== b.b.at ? a.b.at.localeCompare(b.b.at) : a.i - b.i)).map(({ b }) => b);
 

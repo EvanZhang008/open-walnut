@@ -14,8 +14,9 @@ import { memo, useCallback, useMemo, useRef, useState, type CSSProperties, type 
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useRevealOnMount } from '@/utils/reveal';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DraggableAttributes, type DraggableSyntheticListeners } from '@dnd-kit/core';
-import { SortableContext, useSortable, verticalListSortingStrategy, type AnimateLayoutChanges, defaultAnimateLayoutChanges } from '@dnd-kit/sortable';
+import { useSortable, verticalListSortingStrategy, type AnimateLayoutChanges, defaultAnimateLayoutChanges } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { SameOrderSortableContext } from '@/components/common/SameOrderSortableContext';
 import type { Task } from '@open-walnut/core';
 import type { FocusTier } from '@/api/focus';
 import { isBuiltinTier } from '@/api/focus';
@@ -588,9 +589,9 @@ function WatchingRows({ rows, all, handlers, twoLine, onReorder }: { rows: reado
   }, [ids, all, onReorder]);
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+      <SameOrderSortableContext items={ids} strategy={verticalListSortingStrategy}>
         {rows.map((task) => <SortableWatchCard key={task.id} task={task} handlers={handlers} twoLine={twoLine} />)}
-      </SortableContext>
+      </SameOrderSortableContext>
     </DndContext>
   );
 }

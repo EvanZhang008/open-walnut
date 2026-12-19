@@ -34,3 +34,23 @@ export function useSameByKey<T>(next: T, key: string): T {
   if (kept.current.key !== key) kept.current = { key, value: next };
   return kept.current.value;
 }
+
+/** True when both lists hold the same items in the same order. */
+export function sameOrder<T>(a: readonly T[], b: readonly T[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * The list a render computed, or the one the last render returned when it holds the same items
+ * in the same order: for a list of ids derived from the tasks, a new array each time the tasks
+ * change and often on every draw. An item added, one removed or a new order hands on the new
+ * array (components/common/SameOrderSortableContext.tsx).
+ */
+export function useSameOrder<L extends readonly unknown[]>(next: L): L {
+  const kept = useRef(next);
+  if (kept.current !== next && !sameOrder(kept.current, next)) kept.current = next;
+  return kept.current;
+}

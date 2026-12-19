@@ -28,6 +28,7 @@
  * survive every heal.
  */
 
+import { bootGuard } from './boot-guard';
 import { LAYOUT_PREFIX, healedLayoutValue } from './layout-record';
 
 const CRASH_LOG_KEY = 'open-walnut-crash-log';
@@ -137,6 +138,24 @@ export function maybeSelfHeal(): boolean {
   // replace('/') both strips poisoned ?task=/?s1= params and reloads.
   window.location.replace('/');
   return true;
+}
+
+/**
+ * What the root boundary does with the error it caught (AppErrorBoundary.componentDidCatch): a
+ * render crash goes to `maybeSelfHeal`; a file of the app that did not load (a lazy view's chunk
+ * lost after the console is up, a start's file whose words the guard knows) is not counted and
+ * clears nothing. Clearing persisted UI state cannot bring a file back, and what it clears is the
+ * person's: the second such failure in a minute emptied sessionStorage (the reload counts of the
+ * start's guard and of the stale-build recovery with it) and trimmed the layout, the third removed
+ * the layout keys here and, through the prefs sync, on the server. A lost file reaching the
+ * boundary was seen in real use (2026-12-18). Loading the page again for it is the start's guard's
+ * and the stale-build recovery's (boot-guard-inline.ts, stale-assets.ts), each with its own count;
+ * what says "a file did not load" is the guard's one list. Returns true when a heal reload was
+ * started.
+ */
+export function healCaughtError(error: unknown): boolean {
+  if (bootGuard().isLoadError(error)) return false;
+  return maybeSelfHeal();
 }
 
 /** Manual "factory reset" for the recover UI's last-resort button. */

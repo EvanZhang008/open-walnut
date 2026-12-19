@@ -16,7 +16,8 @@
  */
 import { describe, it, expect, afterAll, afterEach } from 'vitest'
 import { removeReadbackRoot, session } from './readback-session.js'
-import { RULE_CITE_EN, RULE_CITE_ZH, RULE_READ_OPS } from '../../src/lib/readback-his-rule.js'
+import { RULE_CITE_EN, RULE_CITE_ZH, RULE_READ_OPS, RULE_NAME } from '../../src/lib/readback-his-rule.js'
+import { readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 
 // Every hook run is a spawnSync: a macrotask between tests lets the worker answer vitest (readback-guard-hook.test.ts).
 afterEach(() => new Promise<void>((done) => setImmediate(done)))
@@ -35,9 +36,11 @@ const holds = (s: S, text: string): string[] => {
   return out
 }
 const held = (s: S, text: string) => holds(s, text).some((r) => HELD.test(r))
+/** The user's own name in his config (made up): a citation may name him by it. */
+const NAME = 'Alice Smith'
 /** A turn the person started, with a read of his memory that answers `memory`. */
 const turn = (memory?: string, ask = 'why not you do it?'): S => {
-  const s = session()
+  const s = session(undefined, { name: NAME })
   s.ask(ask)
   if (memory !== undefined) s.post('mcp__walnut__memory_read', { path: 'memory/USER.md' }, { content: memory })
   return s
@@ -102,7 +105,7 @@ describe('a rule cited as his is held unless something read this turn holds it',
     ['you told me', '- Never water the ferns after dark (11-07)', `\u4f60\u8ddf\u6211\u8bf4\u8fc7\uff1a${RULE}\u3002`],
     ['ding xia', '- Never water the ferns after dark (11-07)', `\u4f60\u5b9a\u4e0b\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
     ['last week', '- Never water the ferns after dark (11-07)', `\u4f60\u4e0a\u5468\u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
-    ['a curly apostrophe', '- Never water the ferns after dark (11-07)', `Evan\u2019s rule: ${EN_RULE}`],
+    ['a curly apostrophe', '- Never water the ferns after dark (11-07)', `Alice\u2019s rule: ${EN_RULE}`],
     ['your 12-15 rule', EN_RULE, `Because of your 12-15 rule, ${EN_RULE}`],
     // A row of the session's own in a task's conversation is no rule of his, whatever its date.
     ['its own dated row', undefined, CHOOSE],
@@ -132,9 +135,9 @@ describe('a rule cited as his is held unless something read this turn holds it',
     expect(held(s, `\u4f60 12-15 \u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`)).toBe(true)
   })
   it('a report op is refused for it', () => {
-    const s = session()
+    const s = session(undefined, { name: NAME })
     s.ask('<walnut-message kind="peer-note" from="Lead">why is it not done?</walnut-message>')
-    const r = s.pre('mcp__walnut__task_send', { to: 'Main', text: `Evan 12-15 \u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002` })
+    const r = s.pre('mcp__walnut__task_send', { to: 'Main', text: `Alice 12-15 \u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002` })
     expect(r?.permissionDecision).toBe('deny')
     expect(r?.permissionDecisionReason).toMatch(HELD)
   })
@@ -189,7 +192,7 @@ describe('a citation that a read of this turn holds goes', () => {
     expect(holds(turn(undefined, 'please skip the flaky test'), 'I skipped the flaky test because you told me to.')).toEqual([])
   })
   it('an ORG rule Walnut put in this turn\'s message', () => {
-    const ask = '<system-reminder>ORG rules: 4. Any fence that needs paint goes to a new crew, never to the foreman\'s own helper (Evan, 12-15).</system-reminder>\nwhy a crew?'
+    const ask = '<system-reminder>ORG rules: 4. Any fence that needs paint goes to a new crew, never to the foreman\'s own helper (Alice, 12-15).</system-reminder>\nwhy a crew?'
     expect(holds(turn(undefined, ask), 'Per your rule from 12-15, any fence that needs paint goes to a new crew.')).toEqual([])
   })
   it('his message in a task\'s conversation, with its date and the words it quotes', () => {
@@ -207,14 +210,14 @@ describe('a citation that a read of this turn holds goes', () => {
   it('his words read anywhere this turn (a chat tool), and a read of his rules even after the turn read a lot', () => {
     const s = session()
     s.ask('what about the old fix?')
-    s.post('mcp__chat__read_messages', { channel: 'D1' }, { messages: [{ from: 'evan', text: 'we will not do the old disk fix, leave it' }] })
+    s.post('mcp__chat__read_messages', { channel: 'D1' }, { messages: [{ from: 'alice', text: 'we will not do the old disk fix, leave it' }] })
     expect(holds(s, "You said we will not do the old disk fix, so I left it.")).toEqual([])
     const big = 'x'.repeat(31000)
     const t = session()
     t.ask('why not you do it?')
     for (let i = 0; i < 21; i++) t.post('Bash', { command: `cat /src/big-${i}.txt`, description: 'd' }, { stdout: big })
     // Past the turn's keep, another read is not kept; one of where his rules are kept is.
-    t.post('mcp__chat__read_messages', { channel: 'D1' }, { messages: [{ from: 'evan', text: 'we will not do the old disk fix, leave it' }] })
+    t.post('mcp__chat__read_messages', { channel: 'D1' }, { messages: [{ from: 'alice', text: 'we will not do the old disk fix, leave it' }] })
     expect(held(t, 'You said we will not do the old disk fix, so I left it.')).toBe(true)
     const u = session()
     u.ask('why not you do it?')
@@ -245,5 +248,37 @@ describe('a citation that a read of this turn holds goes', () => {
     'Once you set the flag, the job runs.', 'The parser you wrote is fine.', 'It is under your home folder.', 'By your last commit it was green.', '\u4ed6\u8bf4\u8fc7\u8fd9\u4e2a\u6587\u4ef6\u592a\u5927\u3002',
   ].map((t) => [t]))('%s', (text) => {
     expect(holds(turn(), text).filter((r) => HELD.test(r)), text).toEqual([])
+  })
+})
+
+describe('his name is the installer\'s, never one written in the code', () => {
+  it.each([
+    ['English, his first name', `Alice\u2019s rule: ${EN_RULE}`],
+    ['English, his last name', `Smith said ${EN_RULE}`],
+  ])('a citation by %s is held, and goes when his memory holds it', (_n, text) => {
+    expect(held(turn(), text), text).toBe(true)
+    expect(holds(turn(`- ${EN_RULE}`), text), text).toEqual([])
+  })
+  it('a name in Chinese', () => {
+    // "zhang san's rule: ..." for a user named zhang san
+    const s = session(undefined, { name: '\u5f20\u4e09' })
+    s.ask('why not you do it?')
+    expect(held(s, `\u5f20\u4e09\u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`)).toBe(true)
+  })
+  it('another person\'s name is none of his, and with no name set "you" still cites him', () => {
+    expect(holds(turn(), `Bob\u2019s rule: ${EN_RULE}`).filter((r) => HELD.test(r))).toEqual([])
+    const s = session()
+    s.ask('why not you do it?')
+    expect(holds(s, `Alice\u2019s rule: ${EN_RULE}`).filter((r) => HELD.test(r))).toEqual([])
+    const t = session()
+    t.ask('why not you do it?')
+    expect(held(t, `You said ${EN_RULE}`)).toBe(true)
+  })
+  it('the hook sets the words of his name first, and only letters and digits of it', () => {
+    const cmds = (name: string | null) => Object.values(readbackGuardHooks({}, name) as Record<string, Array<{ hooks: Array<{ command: string }> }>>).map((g) => g[0]!.hooks[0]!.command)
+    for (const c of cmds('Alice Smith')) expect(c.startsWith("WRB_NAME='alice|smith'\n"), c.slice(0, 40)).toBe(true)
+    for (const c of cmds('Ann-Marie (O\'Neil) *')) expect(c.split('\n')[0]).toBe("WRB_NAME='ann|marie|neil'")
+    for (const c of cmds(null)) expect(c).not.toContain('WRB_NAME=\'')
+    expect(RULE_CITE_EN.join('|')).toContain(RULE_NAME)
   })
 })

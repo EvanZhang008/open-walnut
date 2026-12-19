@@ -16,7 +16,7 @@
  * passage worker) with the shared index's model. Until then it ranks by keyword alone (README), and
  * a thread search says by-meaning is not ready (threadsByMeaningReady).
  */
-import { MISSING_VEC_SCAN_LIMIT, type Doc, type MissingVecCursor, type SearchIndex } from '../../lib/hybrid-search/index.js';
+import { MISSING_VEC_SCAN_LIMIT, type BackfillVectorsResult, type Doc, type MissingVecCursor, type SearchIndex } from '../../lib/hybrid-search/index.js';
 import { prefetchThreadReads, readThreads, threadTaskIds } from '../org/threads-store.js';
 import { withReadScope } from '../read-scope.js';
 import { taskStoreSnapshot } from '../task-manager.js';
@@ -201,15 +201,31 @@ const THREAD_VEC_BATCH_BUDGET_MS = 15_000;
 export interface ThreadBackfill { embedded: number; drained: boolean }
 
 /**
- * Embed the thread index's documents that have no vectors yet, batch by batch until drained, with
- * the shared index's model (a borrowed embedder: no second model). The pause between two batches is
- * the shared walk's own (`pauseMs`, wiring.ts vecBatchPauseMs: memory, free memory and CPU). A held
- * walk (memory pressure, no model library) or a stalled worker stops; the next pass starts it again.
+ * The caller's pacing of the thread batches, in ms to wait before the next one: after `last`, the
+ * batch before (the shared walk's own pause, wiring.ts vecBatchPauseMs: memory, free memory and
+ * CPU), and with `last` null, before the first batch and again after each wait (only what the walk
+ * still owes, the person at work: backfill-pacing.ts). The walk goes on when it answers 0.
  */
-export async function backfillThreadVectors(index: SearchIndex, stopped: () => boolean, pauseMs: () => number): Promise<ThreadBackfill> {
+export type ThreadBackfillPace = (last: BackfillVectorsResult | null) => number;
+
+/** A wait the stop can cut short (thread indexing's stop wakes it). */
+export type StoppableSleep = (ms: number) => Promise<void>;
+
+const plainSleep: StoppableSleep = (ms) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref?.(); });
+
+/**
+ * Embed the thread index's documents that have no vectors yet, batch by batch until drained, with
+ * the shared index's model (a borrowed embedder: no second model), paced by `pace`. A held walk
+ * (memory pressure, no model library) or a stalled worker stops; the next pass starts it again.
+ */
+export async function backfillThreadVectors(
+  index: SearchIndex, stopped: () => boolean, pace: ThreadBackfillPace, sleep: StoppableSleep = plainSleep,
+): Promise<ThreadBackfill> {
   let cursor: MissingVecCursor | null = null;
   let embedded = 0;
+  let last: BackfillVectorsResult | null = null;
   for (;;) {
+    for (let wait = pace(last); wait > 0 && !stopped(); wait = pace(null)) await sleep(wait);
     if (stopped()) return { embedded, drained: false };
     const r = await index.backfillVectors({ batchDocs: 16, cursor, scanLimit: MISSING_VEC_SCAN_LIMIT, budgetMs: THREAD_VEC_BATCH_BUDGET_MS });
     embedded += r.embedded;
@@ -218,8 +234,7 @@ export async function backfillThreadVectors(index: SearchIndex, stopped: () => b
     if (r.drained) return { embedded, drained: r.scanned !== undefined };
     if (r.stalled || (r.scanned === undefined && r.embedded === 0)) return { embedded, drained: false };
     cursor = r.cursor;
-    const pause = pauseMs();
-    await new Promise<void>((resolve) => setTimeout(resolve, pause).unref?.());
+    last = r;
   }
 }
 
@@ -241,7 +256,7 @@ export interface ThreadIndexing {
    * the end of its pass (wiring.ts), before it releases the passage worker, and paced by its pause:
    * threads follow the same pacing and model release as every other document, never a write.
    */
-  backfill(pauseMs: () => number): Promise<ThreadBackfill>;
+  backfill(pace: ThreadBackfillPace): Promise<ThreadBackfill>;
   /** Run the queued node syncs now (tests). */
   flushNow(): Promise<void>;
   stop(): Promise<void>;
@@ -295,17 +310,26 @@ export function startThreadIndexing(bus: EventBus): ThreadIndexing {
     })();
     try { return await sweeping; } finally { sweeping = null; }
   };
-  const backfill = async (pauseMs: () => number): Promise<ThreadBackfill> => {
+  const backfill = async (pace: ThreadBackfillPace): Promise<ThreadBackfill> => {
     if (embedding) return embedding;
     if (stopped || !threadSearchIndexOpen() || !(await threadsSearchOn())) return { embedded: 0, drained: false };
     const before = changes;
-    const run = backfillThreadVectors(getThreadSearchIndex(), () => stopped, pauseMs).then((r) => {
+    const run = backfillThreadVectors(getThreadSearchIndex(), () => stopped, pace, sleep).then((r) => {
       if (r.drained && changes === before) threadVectorsCurrent = true;
       return r;
     });
     embedding = run;
     try { return await run; } finally { embedding = null; }
   };
+  /** The thread backfill's waits, woken by the stop: a stop does not sit out a pause (up to two
+   *  minutes while the person works) before the server's budget for it runs out. */
+  const sleeping = new Set<() => void>();
+  const sleep: StoppableSleep = (ms) => new Promise<void>((resolve) => {
+    const wake = (): void => { clearTimeout(timer); sleeping.delete(wake); resolve(); };
+    const timer = setTimeout(wake, ms);
+    timer.unref?.();
+    sleeping.add(wake);
+  });
   let lastOn: boolean | null = null;
   bus.subscribe('search-v2-thread-switch', () => {
     void threadsSearchOn().then((on) => {
@@ -325,6 +349,7 @@ export function startThreadIndexing(bus: EventBus): ThreadIndexing {
     flushNow: () => queue.flushNow(),
     async stop() {
       stopped = true;
+      for (const wake of [...sleeping]) wake();
       off();
       offEmptied();
       bus.unsubscribe('search-v2-thread-switch');

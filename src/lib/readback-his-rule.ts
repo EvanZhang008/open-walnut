@@ -16,6 +16,12 @@
  */
 const alt = (xs: readonly string[]): string => `(${xs.join('|')})`
 
+/**
+ * The user's own name in a pattern: the hook puts the words of the installer's name there (lib/user-name-words.ts,
+ * the hook's WRB_NAME); with none set it stays this word, which no lowercased text holds, so only "you" cites him.
+ */
+export const RULE_NAME = 'WRBNAME'
+
 /** A date as the text gives it: 12-15, 12/15, 2026-12-15, 12\u670815\u65e5 (12 yue 15 ri / hao). */
 export const RULE_DATE = alt([
   '(^|[^0-9])(20[0-9][0-9][-/.])?(1[0-2]|0?[1-9])[-/.](3[01]|[12][0-9]|0?[1-9])([^0-9]|$)',
@@ -23,14 +29,14 @@ export const RULE_DATE = alt([
 ])
 /**
  * A date the text gives with a slash or a dot is a date only with its year or a word before it that dates it (on, from,
- * since, of, your, evan; ni, nin, ta, zai); one before a count word is a count (3-4 times, 3-4 tian, ci, ge). Not a
+ * since, of, your, his name; ni, nin, ta, zai); one before a count word is a count (3-4 times, 3-4 tian, ci, ge). Not a
  * version or a fraction: 1.12, 3/4.
  */
-export const RULE_DATE_CUE = '(^|[^a-z])(on|from|since|of|dated|your|evan|evan.s) ?$|(\u4f60|\u60a8|\u4ed6|\u5728) ?$'
+export const RULE_DATE_CUE = `(^|[^a-z])(on|from|since|of|dated|your|${RULE_NAME}|${RULE_NAME}.s) ?$|(\u4f60|\u60a8|\u4ed6|\u5728) ?$`
 export const RULE_DATE_COUNT = `^ ?(times|tries|runs|days|hours|minutes|mins|weeks|tests|files|${['\u6b21', '\u5929', '\u4e2a', '\u5c0f\u65f6', '\u5206\u949f', '\u5468', '\u904d'].join('|')})`
 
 /**
- * Citing his rule. Chinese (the reader is "ni", or "ta" / evan when it is told to another): ni / evan, a date or a when
+ * Citing his rule. Chinese (the reader is "ni", or "ta" / his name when it is told to another): ni / his name, a date or a when
  * (zhi qian, yi qian, shang ci, zao xian, zuo tian, shang zhou, shang ge yue, qian ji tian, gang cai) maybe, maybe gen /
  * dui / gei / he wo (to me), then ding, ding xia, li, li xia, gei, shuo, jiang, xie, ti, yao qiu, gui ding, jiao dai +
  * (guo / le) + de + gui ju, gui ze, yao qiu, yuan ze, zuo fa, hua, biao zhun; an (zhao) ni de / ni ding de / ni shuo de;
@@ -39,7 +45,7 @@ export const RULE_DATE_COUNT = `^ ?(times|tries|runs|days|hours|minutes|mins|wee
  * gui ju, an ta de gui ju, ta de gui ju; never "ta shuo guo" alone, which is anyone. Never "ni shuo de dui" (you are
  * right) or "ni de yao qiu" (your request).
  */
-const ZH_YOU = ['\u4f60', '\u60a8', 'evan']
+const ZH_YOU = ['\u4f60', '\u60a8', RULE_NAME]
 const ZH_WHO = [...ZH_YOU, '\u4ed6']
 const ZH_WHEN = ['\u4e4b\u524d', '\u4ee5\u524d', '\u4e0a\u6b21', '\u65e9\u5148', '\u6628\u5929', '\u524d\u5929', '\u90a3\u5929', '\u5f53\u65f6', '\u4e0a\u5468', '\u4e0a\u4e2a\u6708', '\u524d\u51e0\u5929', '\u521a\u624d', '\u65e9\u5c31']
 const ZH_TOME = '((\u8ddf|\u5bf9|\u7ed9|\u548c)(\u6211|\u6211\u4eec) ?)?'
@@ -56,21 +62,21 @@ export const RULE_CITE_ZH = [
   `${alt(ZH_WHO)}\u7684(\u8001)?(\u89c4\u77e9|\u89c4\u5219|\u539f\u5219)`,
 ]
 /**
- * English: your (evan's) own / standing / earlier rule, rules, instruction, instructions, policy, preference, standard,
- * a date before it maybe (your 12-15 rule); you (evan) said, told me, told us, insisted, ruled, required, stated; per
- * (by, under, following, according to) your (evan's) rule, words, call, decision, instructions; the rule you (evan) set,
- * gave, made, wrote, laid down; you (evan) set (gave, made, wrote, added) this (that, the, a) rule; as you (evan) said, asked, decided, wanted, put it, ruled. Never "you set the flag", "the
+ * English: your (his name's) own / standing / earlier rule, rules, instruction, instructions, policy, preference, standard,
+ * a date before it maybe (your 12-15 rule); you (his name) said, told me, told us, insisted, ruled, required, stated; per
+ * (by, under, following, according to) your (his name's) rule, words, call, decision, instructions; the rule you (his name) set,
+ * gave, made, wrote, laid down; you (his name) set (gave, made, wrote, added) this (that, the, a) rule; as you (his name) said, asked, decided, wanted, put it, ruled. Never "you set the flag", "the
  * parser you wrote" or "under your home folder": a word of his, not a rule of his.
  */
-const EN_HIS = "(your|evan.s|evan\u2019s)"
+const EN_HIS = `(your|${RULE_NAME}.s|${RULE_NAME}\u2019s)`
 const EN_RULE = '(rule|rules|instruction|instructions|policy|preference|standard)'
 export const RULE_CITE_EN = [
   `(^|[^a-z])${EN_HIS} (own |standing |earlier |old |[0-9][0-9/.-]*[0-9] )?${EN_RULE}([^a-z]|$)`,
-  '(^|[^a-z])(you|evan) (said|told me|told us|insisted|ruled|required|stated)([^a-z]|$)',
+  `(^|[^a-z])(you|${RULE_NAME}) (said|told me|told us|insisted|ruled|required|stated)([^a-z]|$)`,
   `(^|[^a-z])(per|by|under|following|according to) ${EN_HIS} (own |standing |earlier |old )?(${EN_RULE.slice(1, -1)}|words|call|decision)([^a-z]|$)`,
-  '(^|[^a-z])the rule (you|evan) (set|gave|made|wrote|laid down)([^a-z]|$)',
-  `(^|[^a-z])(you|evan) (set|gave|made|wrote|laid down|added) (this|that|the|a|an|one) (own |standing )?${EN_RULE}([^a-z]|$)`,
-  '(^|[^a-z])as (you|evan) (said|asked|decided|wanted|put it|ruled)([^a-z]|$)',
+  `(^|[^a-z])the rule (you|${RULE_NAME}) (set|gave|made|wrote|laid down)([^a-z]|$)`,
+  `(^|[^a-z])(you|${RULE_NAME}) (set|gave|made|wrote|laid down|added) (this|that|the|a|an|one) (own |standing )?${EN_RULE}([^a-z]|$)`,
+  `(^|[^a-z])as (you|${RULE_NAME}) (said|asked|decided|wanted|put it|ruled)([^a-z]|$)`,
 ]
 export const RULE_CITE = alt([...RULE_CITE_EN, ...RULE_CITE_ZH])
 
@@ -79,7 +85,7 @@ export const RULE_CITE = alt([...RULE_CITE_EN, ...RULE_CITE_ZH])
  * ru guo, yao shi, shi bu shi, you mei you, shi fou + ni / ta).
  */
 export const RULE_CITE_NOT = alt([
-  `(^|[^a-z])(if|whether|unless|did|do|does|once) (you|evan|${EN_HIS.slice(1, -1)})([^a-z]|$)`,
+  `(^|[^a-z])(if|whether|unless|did|do|does|once) (you|${RULE_NAME}|${EN_HIS.slice(1, -1)})([^a-z]|$)`,
   `${alt(['\u5982\u679c', '\u8981\u662f', '\u662f\u4e0d\u662f', '\u6709\u6ca1\u6709', '\u662f\u5426'])}(${alt(ZH_WHO)})`,
 ])
 
@@ -101,7 +107,7 @@ export const RULE_TURN_KEEP_BYTES = 600000
  * stop word), by its stem (skipped, skipping and skips are skip), and each window of its Chinese (bytes, 3 characters),
  * by a step.
  */
-export const RULE_STOP_WORDS = ['that', 'this', 'with', 'have', 'from', 'your', 'rule', 'rules', 'said', 'told', 'what', 'when', 'then', 'them', 'they', 'will', 'would', 'there', 'here', 'into', 'also', 'just', 'like', 'been', 'were', 'does', 'done', 'make', 'made', 'only', 'some', 'than', 'very', 'more', 'most', 'must', 'should', 'could', 'because', 'which', 'asked', 'wanted', 'evan'] as const
+export const RULE_STOP_WORDS = ['that', 'this', 'with', 'have', 'from', 'your', 'rule', 'rules', 'said', 'told', 'what', 'when', 'then', 'them', 'they', 'will', 'would', 'there', 'here', 'into', 'also', 'just', 'like', 'been', 'were', 'does', 'done', 'make', 'made', 'only', 'some', 'than', 'very', 'more', 'most', 'must', 'should', 'could', 'because', 'which', 'asked', 'wanted'] as const
 export const RULE_WINDOW_BYTES = 9
 export const RULE_WINDOW_STEP = 3
 export const RULE_WINDOW_SHARE = 3

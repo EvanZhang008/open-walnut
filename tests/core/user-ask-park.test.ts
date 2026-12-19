@@ -197,7 +197,11 @@ describe('every phase write goes through the rule', () => {
     const tm = read('src/core/task-manager.ts')
     expect(fnBody(tm, 'export async function updateTask(')).toMatch(/parkOnUserAsk\(task, updates\.phase, \{/)
     expect(fnBody(tm, 'function prepareRawUpdate(')).toMatch(/opts\?\.park \? parkOnUserAsk\(/)
-    expect(fnBody(tm, 'export async function updateTaskRaw(')).toMatch(/prepareRawUpdate\(task, patch, \{[\s\S]{0,400}park: \{ person: opts\?\.byPerson === true/)
+    // updateTaskRaw and updateTasksRaw (a status pass's chunks) judge their writes by the one rule.
+    expect(fnBody(tm, 'function rawPrepareOptions(')).toMatch(/park: \{ person: opts\?\.byPerson === true && !opts\.actorSid/)
+    expect(fnBody(tm, 'function judgeRawRow(')).toMatch(/prepareRawUpdate\(task, patch, rawPrepareOptions\(opts\)\)/)
+    expect(fnBody(tm, 'export async function updateTaskRaw(')).toMatch(/judgeRawRow\(task, updates, opts\)/)
+    expect(fnBody(tm, 'export async function updateTasksRaw(')).toMatch(/judgeRawRow\(task, row\.patch, /)
     // The other callers: sync pulls and the follower's projection (copies of rows already judged),
     // and board item edits (pins and tiers, never a phase).
     const calls = [...code(tm).matchAll(/prepareRawUpdate\(task, patch(?:, opts)?\)/g)]
@@ -213,7 +217,7 @@ describe('every phase write goes through the rule', () => {
   })
 
   it('every row write in task-manager.ts is a known one', () => {
-    // items (board edits), the follower's replica copy, updateTaskRaw, updateTasksBulk.
+    // items (board edits), the follower's replica copy, judgeRawRow (updateTaskRaw's and updateTasksRaw's), updateTasksBulk.
     expect([...code(read('src/core/task-manager.ts')).matchAll(/UPDATE tasks SET \$\{/g)]).toHaveLength(4)
   })
 

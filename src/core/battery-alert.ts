@@ -1,6 +1,7 @@
 /**
  * Tell the user before this Mac stops on a flat battery: ONE letter and a phone notification when
- * it runs low on battery, a second notification near empty, the letter archived once it is on power.
+ * it runs low on battery, another near empty and then every 3 minutes until it is plugged in, the
+ * letter archived once it is on power.
  *
  * 2026-12-17: the Mac ran on battery from 02:08Z, went into Low Power Sleep at 1% at 05:47Z, and
  * stayed off until it was plugged in at 07:00Z; Walnut's server was back at 07:02Z. For 75 minutes
@@ -13,7 +14,9 @@
  * An estimate alone needs two readings: it jumps for a minute after the load changes.
  *
  * An episode opens at the first low or critical reading on battery: its letter goes out with the
- * notification of that level; reaching critical sends one more notification. Each notification goes
+ * notification of that level; reaching critical sends one more notification, and then one every
+ * REPEAT_EVERY_MS while it stays on battery (REPEATS_MAX at most; a repeat that failed is tried
+ * at the next check, REPEAT_TRIES_MAX tries in all). Each notification goes
  * out through quiet (push/quiet-hold.ts THROUGH_QUIET 'mac-battery'): held for after quiet, it would
  * come once the Mac had stopped. It is time-sensitive, so the phone's own Focus decides whether it
  * rings. A send that fails is tried at the next checks, PUSH_TRIES at most a level.
@@ -60,6 +63,15 @@ export const REARM_GAIN_PCT = 2
 export const AC_CLOSE_MS = 3 * 60_000
 /** Sends of one level's notification at most (one a check), then it is given up with a warning. */
 export const PUSH_TRIES = 5
+/**
+ * Near empty, the notification comes again this often until the Mac is on power, REPEATS_MAX times
+ * at most. 2026-12-19: told at 22% and at 9%, nobody plugged it in, and it reached 2% about four
+ * minutes from sleep; one notification a level was not enough for a Mac about to stop.
+ */
+export const REPEAT_EVERY_MS = 3 * 60_000
+export const REPEATS_MAX = 8
+/** Tries of the repeats in all, failed ones included (a server that may not send for half an hour). */
+export const REPEAT_TRIES_MAX = 3 * REPEATS_MAX
 
 /** The level of a reading, given the one before it (an estimate needs two in a row); null = fine. Pure. */
 export function batteryLevelOf(now: BatteryReading, prev: BatteryReading | null): BatteryLevel | null {
@@ -77,11 +89,17 @@ export interface BatteryEpisode {
   letterId?: string
   /** When each level's notification was done with (sent, held by the doors, or given up). */
   pushed: Partial<Record<BatteryLevel, number>>
-  /** The charge when each level was told: a charge back on battery REARM_GAIN_PCT above it tells it again. */
+  /** The charge when each level was last told (a repeat too): back on battery REARM_GAIN_PCT above it, it is told again. */
   pushedPct: Partial<Record<BatteryLevel, number>>
   tries: Partial<Record<BatteryLevel, number>>
   /** The first reading on power since the last on battery. */
   acSince?: number
+  /** Near-empty notifications done after the critical one (sent or settled), when the latest went, and every try. */
+  repeats?: number
+  lastRepeatAt?: number
+  repeatTries?: number
+  /** A critical notification reached a phone: the repeats say "still not plugged in", not the first warning. */
+  criticalSent?: boolean
 }
 
 interface StateFile { version: 1; episode: BatteryEpisode }
@@ -101,8 +119,8 @@ export interface BatteryAlertDeps {
   enabled: () => Promise<boolean>
   /** Send the letter, idempotent by `opKey`; resolves with its id. */
   send: (letter: { subject: string; markdown: string; opKey: string }) => Promise<string>
-  /** The phone notification. */
-  push: (n: { title: string; body: string; opKey: string; level: BatteryLevel; letterId?: string }) => Promise<BatteryPushOutcome>
+  /** The phone notification. `seq`: 0 for a level's own, 1 and on for its repeats near empty (each its own banner). */
+  push: (n: { title: string; body: string; opKey: string; level: BatteryLevel; letterId?: string; seq?: number }) => Promise<BatteryPushOutcome>
   /** Archive the episode's letter (found by its op key). */
   archive: (ref: { opKey: string }) => Promise<void>
   language?: () => Promise<LetterLang>
@@ -156,6 +174,10 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
       pushedPct: levels(ep.pushedPct),
       tries: levels(ep.tries),
       ...(Number(ep.acSince) ? { acSince: Number(ep.acSince) } : {}),
+      ...(Number(ep.repeats) ? { repeats: Number(ep.repeats) } : {}),
+      ...(Number(ep.lastRepeatAt) ? { lastRepeatAt: Number(ep.lastRepeatAt) } : {}),
+      ...(Number(ep.repeatTries) ? { repeatTries: Number(ep.repeatTries) } : {}),
+      ...(ep.criticalSent === true ? { criticalSent: true } : {}),
     }
   })()
 
@@ -183,14 +205,26 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
     log.web.info('battery episode closed', { opKey: ep.opKey, letterId: ep.letterId, why })
   }
 
-  async function pushLevel(ep: BatteryEpisode, level: BatteryLevel, r: BatteryReading, lang: LetterLang): Promise<void> {
-    const words = batteryPushWords(lang, level, { pct: r.pct, ...(r.remainingMin ? { remainingMin: r.remainingMin } : {}) })
+  /** One phone notification, logged; a throw is a failed try. */
+  async function notify(ep: BatteryEpisode, level: BatteryLevel, r: BatteryReading, lang: LetterLang, seq: number): Promise<BatteryPushOutcome> {
+    const repeat = seq > 0 && ep.criticalSent === true
+    const words = batteryPushWords(lang, level, { pct: r.pct, ...(r.remainingMin ? { remainingMin: r.remainingMin } : {}) }, { repeat })
     let out: BatteryPushOutcome
     try {
-      out = await deps.push({ ...words, opKey: ep.opKey, level, ...(ep.letterId ? { letterId: ep.letterId } : {}) })
+      out = await deps.push({ ...words, opKey: ep.opKey, level, ...(seq ? { seq } : {}), ...(ep.letterId ? { letterId: ep.letterId } : {}) })
     } catch (err) {
       out = { sent: 0, failed: err instanceof Error ? err.message : String(err) }
     }
+    if (out.sent > 0 && level === 'critical') ep.criticalSent = true
+    const fields = { opKey: ep.opKey, level, seq, pct: r.pct, remainingMin: r.remainingMin, sent: out.sent, ...(out.settled ? { settled: out.settled } : {}), ...(out.failed ? { failed: out.failed } : {}) }
+    if (out.sent > 0) log.web.info(seq ? 'battery notification repeated' : 'battery notification sent', fields)
+    else log.web.warn(out.failed ? 'battery notification not sent; trying at the next check' : 'battery notification not sent', fields)
+    return out
+  }
+
+  /** A level's own notification; a failed one is tried at each next check, PUSH_TRIES at most. */
+  async function pushLevel(ep: BatteryEpisode, level: BatteryLevel, r: BatteryReading, lang: LetterLang): Promise<void> {
+    const out = await notify(ep, level, r, lang, 0)
     const tries = (ep.tries[level] ?? 0) + 1
     ep.tries[level] = tries
     if (out.sent > 0 || out.settled || tries >= PUSH_TRIES) {
@@ -200,9 +234,24 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
       if (level === 'critical' && !ep.pushed.low) { ep.pushed.low = ep.pushed.critical; ep.pushedPct.low = r.pct }
     }
     await save()
-    const fields = { opKey: ep.opKey, level, pct: r.pct, remainingMin: r.remainingMin, sent: out.sent, tries, ...(out.settled ? { settled: out.settled } : {}), ...(out.failed ? { failed: out.failed } : {}) }
-    if (out.sent > 0) log.web.info('battery notification sent', fields)
-    else log.web.warn(ep.pushed[level] ? 'battery notification not sent' : 'battery notification not sent; trying at the next check', fields)
+  }
+
+  /**
+   * Near empty and still on battery: the notification again every REPEAT_EVERY_MS, REPEATS_MAX at
+   * most. A failed one is tried at the next check without counting (REPEAT_TRIES_MAX tries in all).
+   */
+  async function repeatNearEmpty(ep: BatteryEpisode, r: BatteryReading, lang: LetterLang): Promise<void> {
+    const repeats = ep.repeats ?? 0
+    if (repeats >= REPEATS_MAX || (ep.repeatTries ?? 0) >= REPEAT_TRIES_MAX) return
+    if (now() - (ep.lastRepeatAt ?? ep.pushed.critical!) < REPEAT_EVERY_MS) return
+    const out = await notify(ep, 'critical', r, lang, repeats + 1)
+    ep.repeatTries = (ep.repeatTries ?? 0) + 1
+    if (out.sent > 0 || out.settled) {
+      ep.repeats = repeats + 1
+      ep.lastRepeatAt = now()
+      ep.pushedPct.critical = r.pct
+    }
+    await save()
   }
 
   async function onLow(level: BatteryLevel, r: BatteryReading): Promise<void> {
@@ -225,6 +274,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
       }
     }
     if (!ep.pushed[level]) await pushLevel(ep, level, r, lang)
+    else if (level === 'critical') await repeatNearEmpty(ep, r, lang)
   }
 
   async function step(): Promise<BatteryLevel | 'ok' | 'ac' | 'off' | null> {
@@ -258,6 +308,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
       for (const l of ['low', 'critical'] as const) {
         if (episode.pushed[l] && r.pct >= (episode.pushedPct[l] ?? 0) + REARM_GAIN_PCT) {
           delete episode.pushed[l]; delete episode.pushedPct[l]; delete episode.tries[l]
+          if (l === 'critical') { delete episode.repeats; delete episode.lastRepeatAt; delete episode.repeatTries; delete episode.criticalSent }
         }
       }
       await save()
@@ -365,8 +416,8 @@ async function defaultBatteryAlertDeps(): Promise<BatteryAlertDeps> {
   }
 }
 
-/** The phone notification: through quiet, time-sensitive, one banner per episode (a later level replaces it). */
-export async function pushBatteryNotice(n: { title: string; body: string; opKey: string; level: BatteryLevel; letterId?: string }): Promise<BatteryPushOutcome> {
+/** The phone notification: through quiet, time-sensitive, its own banner each time. */
+export async function pushBatteryNotice(n: { title: string; body: string; opKey: string; level: BatteryLevel; letterId?: string; seq?: number }): Promise<BatteryPushOutcome> {
   const [{ holdPushForQuiet }, { sendableRows }, { deliverPush }, { LETTER_PUSH_TYPE, deviceState }, { ACTIVE_LEASE_MS, selectDevices }] = await Promise.all([
     import('./push/quiet-hold.js'), import('./push/send-rows.js'), import('./push/deliver.js'), import('./push/letter-push.js'),
     import('./push/letter-push-policy.js'),
@@ -387,7 +438,8 @@ export async function pushBatteryNotice(n: { title: string; body: string; opKey:
     // A tap opens the letter (the app's letter deep link), when there is one.
     ...(n.letterId ? { data: { type: LETTER_PUSH_TYPE, letterId: n.letterId, letterType: 'review', kind: 'new' } } : {}),
     priority: 10,
-    collapseId: `mac-battery:${n.opKey}`,
+    // Each notification its own banner (a repeat that replaced the one before might not alert again).
+    collapseId: `mac-battery:${n.opKey}:${n.level}${n.seq ? `:${n.seq}` : ''}`,
     interruptionLevel: 'time-sensitive',
   })
   if (out.sent > 0) return { sent: out.sent }
