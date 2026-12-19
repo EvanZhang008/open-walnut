@@ -17,6 +17,13 @@ import UIKit.UIGestureRecognizerSubclass
 /// - `rows`: the page's rows on screen (the timeline applied the last of them, and that
 ///   run-loop turn ended);
 /// - `fresh`: the server's fresh page was in.
+///
+/// Only opens he can watch count: a page that appears while the app runs in the background (a
+/// push woke it and it put back the last screen) starts no open, and an open the app leaves for
+/// the background ends unreported. 2026-12-19, build 303: twice a push woke the app, it put back
+/// a session page nobody saw, and the open was reported minutes later, when the app ran again,
+/// with no step reached. A page put back that way and then watched, once he brings the app up,
+/// goes untimed: it appeared while nobody saw it.
 @MainActor
 final class SessionOpenClock {
     static let shared = SessionOpenClock()
@@ -42,6 +49,17 @@ final class SessionOpenClock {
     private var opens: [String: Open] = [:]
     /// Each report's fields as they go to the log (tests read them here).
     var onReport: (([String: String]) -> Void)?
+    /// Whether the app runs in the background now (tests set it).
+    var inBackground: () -> Bool = { UIApplication.shared.applicationState == .background }
+
+    /// `notices`: where the app's lifecycle notices come from (a test posts on its own).
+    init(notices: NotificationCenter = .default) {
+        notices.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appEnteredBackground() }
+        }
+    }
 
     /// Uptime: the clock `UIEvent` and `UITouch` timestamps use.
     nonisolated static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -52,7 +70,7 @@ final class SessionOpenClock {
     /// The page appeared: an open starts, at the tap that opened it when there was one.
     func pageAppeared(_ session: String, at now: TimeInterval = SessionOpenClock.now()) {
         // SwiftUI can run a page's onAppear again while it stays up: that is the same open.
-        guard opens[session] == nil else { return }
+        guard opens[session] == nil, !inBackground() else { return }
         let lift = lastLift.flatMap { now >= $0 && now - $0 <= Self.tapWindow ? $0 : nil }
         // One tap opens one page: a page that appears later, on its own, starts its own clock.
         lastLift = nil
@@ -68,6 +86,13 @@ final class SessionOpenClock {
     /// The page went away: an open it had not finished ends with it, unreported (a page that
     /// comes back starts a new open).
     func pageLeft(_ session: String) { opens[session] = nil }
+
+    /// The app went to the background: every open still running ends unreported, and a tap
+    /// before it opens nothing after it.
+    func appEnteredBackground() {
+        opens.removeAll()
+        lastLift = nil
+    }
 
     /// The open of `session` passed `step` now (only its first time counts).
     func reached(_ step: Step, _ session: String, rows: Int = 0, at now: TimeInterval = SessionOpenClock.now()) {

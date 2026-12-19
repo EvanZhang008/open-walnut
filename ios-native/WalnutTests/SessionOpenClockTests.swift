@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import Walnut
 
 /// The open clock times a session page from the tap that opened it, each step once, and the
@@ -8,6 +9,7 @@ import XCTest
 final class SessionOpenClockTests: XCTestCase {
     private func clock() -> (SessionOpenClock, () -> [[String: String]]) {
         let clock = SessionOpenClock()
+        clock.inBackground = { false }
         var reports: [[String: String]] = []
         clock.onReport = { reports.append($0) }
         return (clock, { reports })
@@ -69,6 +71,48 @@ final class SessionOpenClockTests: XCTestCase {
         clock.reached(.rows, "s1", rows: 4, at: 11)
         clock.reached(.fresh, "s1", at: 12)
         XCTAssertTrue(reports().isEmpty)
+    }
+
+    func testAPageThatAppearsWhileTheAppRunsInTheBackgroundStartsNoOpen() {
+        let (clock, reports) = clock()
+        var background = true
+        clock.inBackground = { background }
+        // A push woke the app and it put back the last session page.
+        clock.pageAppeared("s1", at: 10)
+        clock.reached(.rows, "s1", rows: 4, at: 11)
+        clock.reached(.fresh, "s1", at: 12)
+        XCTAssertTrue(reports().isEmpty)
+        // In the foreground, the next appearance is an open.
+        background = false
+        clock.pageLeft("s1")
+        clock.pageAppeared("s1", at: 20)
+        clock.reached(.rows, "s1", rows: 4, at: 20.1)
+        clock.reached(.fresh, "s1", at: 20.2)
+        XCTAssertEqual(reports().count, 1)
+    }
+
+    func testAnOpenTheAppLeavesForTheBackgroundReportsNothing() {
+        let notices = NotificationCenter()
+        let clock = SessionOpenClock(notices: notices)
+        clock.inBackground = { false }
+        var lines: [[String: String]] = []
+        clock.onReport = { lines.append($0) }
+        let reports = { lines }
+        clock.fingerLifted(at: 100.0)
+        clock.pageAppeared("s1", at: 100.1)
+        clock.reached(.open, "s1", at: 100.2)
+        // The system's notice that the app went to the background ends it.
+        notices.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        clock.reached(.rows, "s1", rows: 4, at: 300)
+        clock.reached(.fresh, "s1", at: 301)
+        XCTAssertTrue(reports().isEmpty)
+        // The tap before it does not time a page that appears after it.
+        clock.fingerLifted(at: 400.0)
+        clock.appEnteredBackground()
+        clock.pageAppeared("s2", at: 400.5)
+        clock.reached(.rows, "s2", rows: 1, at: 400.6)
+        clock.reached(.fresh, "s2", at: 400.7)
+        XCTAssertEqual(reports().first?["from"], "page")
     }
 
     func testThePageCopyKeepsTheNewestRowsAndSaysOlderOnesExist() {
