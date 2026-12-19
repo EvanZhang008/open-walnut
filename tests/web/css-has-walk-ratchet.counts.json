@@ -1,0 +1,23 @@
+{
+  "components/actions/ask-card.css": [4, 0],
+  "components/chat/camera/camera-dock.css": [2, 0],
+  "components/common/option-label.css": [2, 0],
+  "styles/chat-reading.css": [1, 0],
+  "styles/file-doc-bar.css": [4, 0],
+  "styles/filter-bar.css": [3, 0],
+  "styles/first-use.css": [0, 1],
+  "styles/globals.css": [6, 2],
+  "styles/home-navigation.css": [2, 0],
+  "styles/org-threads.css": [1, 0],
+  "styles/page-head.css": [0, 1],
+  "styles/phone-fixes-r2.css": [2, 0],
+  "styles/phone-pages.css": [1, 0],
+  "styles/phone-session.css": [1, 0],
+  "styles/session-scroll-glass.css": [1, 0],
+  "styles/status-sections.css": [1, 0],
+  "styles/tasks-page.css": [2, 0],
+  "styles/thread-ack-stay.css": [2, 1],
+  "styles/thread-stay-field.css": [2, 0],
+  "styles/undo-toast.css": [1, 0],
+  "styles/walnut-agent.css": [2, 0]
+}

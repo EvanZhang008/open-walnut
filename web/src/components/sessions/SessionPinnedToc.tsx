@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { lineStart, pointInTime } from '@/utils/time';
 import { ICON_CHEVRON_LEFT, ICON_CROSS, ICON_QUOTE } from '@/components/common/Icons';
+import { useRowPresence, type RowPresence } from '@/hooks/useRowPresence';
 
 /**
  * The transcript outline: one tick per pinned message, parked in the timeline's
@@ -47,6 +48,15 @@ interface SessionPinnedTocProps {
    *  drawer on Pinned. */
   moreCount?: number;
   onMore?: () => void;
+  /** The timeline's rows that wear a question's bar. While one is in the page the rail,
+   *  which floats over those bars, takes a backing (`is-over-bars`, thread-stack-page.css). */
+  barRows?: RowPresence;
+  /** The timeline draws such a row in this very render (hooks/useRowPresence.ts drawsRow): the
+   *  backing is there in the commit that brings the row, so the rail never fades into it. */
+  barRowDrawn?: boolean;
+  /** As this outline mounts, such a row comes with it, inside a fold that is open too: read
+   *  once, for the same reason (a fold opens and shuts later without the timeline knowing). */
+  barRowComing?: boolean;
 }
 
 /** Close-out delay: a diagonal mouse path from the rail to a row would otherwise
@@ -57,9 +67,11 @@ const COLLAPSE_DELAY_MS = 140;
 const timeLabel = (ts: string | undefined): string => lineStart(pointInTime(ts));
 
 export const SessionPinnedToc = memo(function SessionPinnedToc({
-  entries, onJump, onUnpin, canGoBack, onBack, moreCount = 0, onMore,
+  entries, onJump, onUnpin, canGoBack, onBack, moreCount = 0, onMore, barRows, barRowDrawn = false, barRowComing = false,
 }: SessionPinnedTocProps) {
   const [open, setOpen] = useState(false);
+  const barRowInPage = useRowPresence(barRows, barRowComing);
+  const overBars = barRowDrawn || barRowInPage;
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(closeTimer.current), []);
@@ -86,7 +98,7 @@ export const SessionPinnedToc = memo(function SessionPinnedToc({
 
   return (
     <div
-      className={`session-toc${open ? ' is-open' : ''}`}
+      className={`session-toc${overBars ? ' is-over-bars' : ''}${open ? ' is-open' : ''}`}
       onMouseEnter={show}
       onMouseLeave={hide}
       onFocus={show}

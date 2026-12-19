@@ -34,10 +34,11 @@ vi.mock('@/hooks/useEntityLabels', () => ({
 }))
 
 const { workedForLead, WORKING_LEAD, workDuration, secondsBetween } = await import('@/components/sessions/fold-steps')
-const { needsPerson, callLine, FoldedWordsRow, LiftedStep } = await import('@/components/sessions/StepRows')
+const { needsPerson, callLine, FoldedWordsRow, LiftedStep, drawnWordsBody } = await import('@/components/sessions/StepRows')
 const { toolStepIcon, toolDisplayName } = await import('@/components/sessions/StepIcon')
 const { toolTarget } = await import('@/components/sessions/step-target')
-const { ProcessFoldRow } = await import('@/components/sessions/TurnFolds')
+const { ProcessFoldRow, ReaderOpenedFolds, drawnFoldBody, openTurnFold, processFoldKey, turnFoldKey, wordsFoldKey, _clearTurnFolds } = await import('@/components/sessions/TurnFolds')
+const { createRowPresence, drawsRow } = await import('@/hooks/useRowPresence')
 const { GenericToolCall, SessionThinking } = await import('@/components/sessions/SessionMessage')
 const { InStepList } = await import('@/components/sessions/fold-body-context')
 const { SessionOutboundCards } = await import('@/components/sessions/SessionOutboundCard')
@@ -170,6 +171,70 @@ describe('every kind of step is one row with its own line icon', () => {
     const words = html(createElement(FoldedWordsRow, { text: 'It is the same deliverable, so reopen it.', foldKey: 'words:w1' }, 'full'))
     expect(firstIcon(words)).toBe('message')
     expect(words).toContain('It is the same deliverable, so reopen it.')
+  })
+})
+
+// The timeline asks, in its own render, whether the commit brings a row with a question's bar
+// (the outline's backing, tests/web/outline-over-bars.test.ts). The two rows that draw their
+// children only while open answer for themselves, and the answer is what the page shows.
+describe('a fold and a words row say what they draw of their children right now', () => {
+  const INSIDE = 'the-row-inside'
+  const KINDS = [
+    { name: 'a fold under the key it is given', key: turnFoldKey('f1'), drawn: drawnFoldBody,
+      row: () => createElement(ProcessFoldRow, { foldId: 'f1', foldKey: turnFoldKey('f1'), phrase: 'Ran 1 tool', findMembers: undefined }, INSIDE) },
+    { name: 'a fold under its own key', key: processFoldKey('f2'), drawn: drawnFoldBody,
+      row: () => createElement(ProcessFoldRow, { foldId: 'f2', phrase: 'Ran 1 tool', findMembers: undefined }, INSIDE) },
+    { name: 'a words row', key: wordsFoldKey('w9'), drawn: drawnWordsBody,
+      row: () => createElement(FoldedWordsRow, { text: 'On the way.', foldKey: wordsFoldKey('w9') }, INSIDE) },
+  ]
+  for (const kind of KINDS) {
+    it(`${kind.name}: nothing while shut, its children while open for the page or for one reader`, () => {
+      _clearTurnFolds()
+      expect(html(kind.row())).not.toContain(INSIDE)
+      expect(kind.drawn(kind.row() as never, null)).toBeNull()
+      // Open in one panel only: what the row draws under that panel's set.
+      const reader = new Set([kind.key])
+      expect(html(createElement(ReaderOpenedFolds.Provider, { value: reader }, kind.row()))).toContain(INSIDE)
+      expect(kind.drawn(kind.row() as never, reader)).toBe(INSIDE)
+      expect(kind.drawn(kind.row() as never, new Set(['another'])), 'another fold open for the reader').toBeNull()
+      openTurnFold(kind.key)
+      expect(html(kind.row())).toContain(INSIDE)
+      expect(kind.drawn(kind.row() as never, null)).toBe(INSIDE)
+      _clearTurnFolds()
+    })
+  }
+
+  it('neither answers for a row that is not its own', () => {
+    openTurnFold(turnFoldKey('f1'))
+    openTurnFold(wordsFoldKey('w9'))
+    expect(drawnWordsBody(KINDS[0]!.row() as never, null)).toBeNull()
+    expect(drawnFoldBody(KINDS[2]!.row() as never, null)).toBeNull()
+    expect(drawnFoldBody(createElement('div', { foldKey: turnFoldKey('f1') }, INSIDE) as never, null)).toBeNull()
+    _clearTurnFolds()
+  })
+
+  it('a row with the bar inside a words row inside a fold counts once both are open, as the page shows it', () => {
+    _clearTurnFolds()
+    const rows = createRowPresence()
+    const tree = createElement('div', { className: 'session-msg-bare' },
+      createElement(ProcessFoldRow, { foldId: 'f1', foldKey: turnFoldKey('f1'), phrase: 'Ran 1 tool', findMembers: undefined }, [
+        createElement(FoldedWordsRow, { key: 'w', text: 'On the way.', foldKey: wordsFoldKey('w9') },
+          createElement('div', { className: 'session-msg--threaded', ref: rows.ref })),
+      ]))
+    const into = (el: Parameters<typeof drawnFoldBody>[0]) => drawnFoldBody(el, null) ?? drawnWordsBody(el, null)
+    const agree = (drawn: boolean, why: string) => {
+      expect(drawsRow(tree, rows, into), why).toBe(drawn)
+      expect(html(tree).includes('session-msg--threaded'), `${why}: the page`).toBe(drawn)
+    }
+    agree(false, 'both shut')
+    openTurnFold(wordsFoldKey('w9'))
+    agree(false, 'the words row open inside a shut fold')
+    openTurnFold(turnFoldKey('f1'))
+    agree(true, 'both open')
+    _clearTurnFolds()
+    openTurnFold(turnFoldKey('f1'))
+    agree(false, 'the fold open, the words row inside it shut')
+    _clearTurnFolds()
   })
 })
 

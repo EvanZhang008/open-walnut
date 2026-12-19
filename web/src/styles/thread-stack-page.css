@@ -280,10 +280,16 @@
 /* Conversation Mode (N22): the outline rail floats over the left gutter where
    each question's 3px bar runs, and a bar used to run straight through the
    ticks. In that view the rail gets an opaque backing and dims its ticks rather
-   than itself, so a bar passes UNDER the rail. */
-.session-history:has(.session-msg--threaded) .session-toc-rail {
+   than itself, so a bar passes UNDER the rail.
+   `is-over-bars` is the outline's own word for "a row with a bar is in this
+   timeline" (SessionPinnedToc.tsx, hooks/useRowPresence.ts). It was
+   `.session-history:has(.session-msg--threaded)`, which made WebKit walk the
+   whole document for every such row entering or leaving any chat
+   (tests/web/css-has-invalidation-ratchet.test.ts, shape 4). Each selector
+   weighs what the one it replaced weighed. */
+.session-toc.is-over-bars .session-toc-rail {
   opacity: 1; background: var(--bg); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
-.session-history:has(.session-msg--threaded) .session-toc-rail .session-toc-tick { opacity: 0.55; }
-.session-history:has(.session-msg--threaded) .session-toc:hover .session-toc-rail,
-.session-history:has(.session-msg--threaded) .session-toc.is-open .session-toc-rail { opacity: 0; }
+.session-toc.is-over-bars .session-toc-rail .session-toc-tick { opacity: 0.55; }
+.session-history .session-toc.is-over-bars:hover .session-toc-rail,
+.session-history .session-toc.is-over-bars.is-open .session-toc-rail { opacity: 0; }

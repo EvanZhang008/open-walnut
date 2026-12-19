@@ -75,5 +75,15 @@
   width: auto !important;
 }
 /* Narrow and empty, the bar keeps only its name and Turn off: its sub line would be cut there
-   (2026-11-22 review), and the empty line says what the pane is for on hover. */
-.session-threads-pane:has(.org-threads-empty-row):not(:has(.org-thread)) .session-threads-bar-sub { display: none; }
+   (2026-11-22 review), and the empty line says what the pane is for on hover.
+   The pane asks itself two plain questions and hands the answer down as a custom property: the
+   empty line hides the sub line, a card anywhere in the pane (one still fading out as it closes
+   too) shows it again. It was one rule on the sub line,
+   `.session-threads-pane:has(.org-threads-empty-row):not(:has(.org-thread)) .session-threads-bar-sub`:
+   a `:has(` away from the element it styles, which WebKit answers, for every thread card entering
+   or leaving ANY list, by styling the whole document again. Not one `:not(:has(...))` on the pane
+   either: a negated `:has(` makes WebKit style again every ancestor of the card that does NOT
+   match (tests/web/css-has-invalidation-ratchet.test.ts, shape 4). */
+.session-threads-pane:has(.org-threads-empty-row) { --session-threads-sub: none; }
+.session-threads-pane:has(.org-thread) { --session-threads-sub: inline; }
+.session-threads-bar-sub { display: var(--session-threads-sub, inline); }

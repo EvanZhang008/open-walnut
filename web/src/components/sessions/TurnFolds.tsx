@@ -8,7 +8,7 @@
  * reader opened stays open when its rows remount: when the turn ends, when
  * history is fetched again, after a reconnect.
  */
-import { createContext, useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { InFoldBody, InStepList } from './fold-body-context';
 import { DisclosureChevron } from '@/components/controls';
 import '@/styles/turn-folds.css';
@@ -60,9 +60,12 @@ export const turnFoldKey = (foldId: string) => `turn:${foldId}`;
 /** A row of the session's words inside a fold (StepRows.tsx FoldedWordsRow), by its row id. */
 export const wordsFoldKey = (rowId: string) => `words:${rowId}`;
 
+/** Whether the fold of this key is open now: for the page, or for this panel's reader. */
+export const foldIsOpen = (key: string, forReader: Set<string> | null): boolean => opened.has(key) || !!forReader?.has(key);
+
 export function useTurnFold(key: string): [boolean, () => void] {
   const forReader = useContext(ReaderOpenedFolds);
-  const snapshot = () => opened.has(key) || !!forReader?.has(key);
+  const snapshot = () => foldIsOpen(key, forReader);
   const open = useSyncExternalStore(subscribe, snapshot, snapshot);
   const toggle = useCallback(() => {
     if (opened.has(key) || forReader?.has(key)) { opened.delete(key); forReader?.delete(key); } else opened.add(key);
@@ -106,6 +109,19 @@ export function ProcessFoldRow({ foldId, phrase, lead, children, foldKey, failed
       {open && <div className="process-fold-body"><InFoldBody.Provider value><InStepList.Provider value>{children}</InStepList.Provider></InFoldBody.Provider></div>}
     </FoldRow>
   );
+}
+
+/**
+ * What a fold row draws of its children if it mounts now: all of them when it is open (for the
+ * page, or for this panel's reader), nothing when shut or when `element` is no fold row. For the
+ * timeline, which must know in its own render what the commit brings (hooks/useRowPresence.ts
+ * drawsRow); true of the moment only, a fold opens and shuts without telling the timeline.
+ * The words row inside a fold answers the same for itself (StepRows.tsx drawnWordsBody).
+ */
+export function drawnFoldBody(element: ReactElement, forReader: Set<string> | null): ReactNode {
+  if (element.type !== ProcessFoldRow) return null;
+  const { foldId, foldKey, children } = element.props as { foldId: string; foldKey?: string; children?: ReactNode };
+  return foldIsOpen(foldKey ?? processFoldKey(foldId), forReader) ? children : null;
 }
 
 /**

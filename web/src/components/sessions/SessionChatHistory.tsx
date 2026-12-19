@@ -39,6 +39,7 @@ import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, noCard
 import { watchOpenedRows } from './opened-row-reveal';
 import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, type TimelineContent } from './phone-turn-start';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
+import { createRowPresence, drawsRow } from '@/hooks/useRowPresence';
 import { TimelineBottomPills, useFlagStore } from './PhoneTimelinePills';
 import { SessionMessage, SessionThinking, StableMarkdownBody, ToolRunShell, StreamRunMembers, streamRunSummary, streamRunHasCallingTool, runRowKey, isToolOnlyMessage, isThinkingOnlyMessage, isTextPlusMergeableTools, isTextPlusStepTools, mergeThinkingOnly, trailingThinkingOnlyStart, MergedHistoryToolRun, SystemGroupRun, systemGroupMemberFromHistory, type SystemGroupMember, type StreamRunMember } from './SessionMessage';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
@@ -109,13 +110,13 @@ import { useRowLinesAsk, useTurnWroteRefresh } from './useTurnWroteRefresh';
 import { ThreadTurnLabel } from './ThreadTurnLabel';
 import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-fold';
 import { WORKING_LEAD, envelopeSteps, foldStepsPhrase, secondsBetween, walnutCompactLine, workedForLead, type FoldStep } from './fold-steps';
-import { FoldedWordsRow, LiftedStep, needsPerson } from './StepRows';
+import { FoldedWordsRow, LiftedStep, drawnWordsBody, needsPerson } from './StepRows';
 import { lookupTaskByRef } from '@/stores/entity-label-store';
 import { countFoldFailures, isNarration, joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole } from './fold-rows';
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
 import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
-import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
+import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, drawnFoldBody, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds, rowsOpened } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { noteSessionRowsSettled } from '@/utils/session-open-latency';
@@ -2647,6 +2648,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     jumpToThreadOrigin(threadKey, rowId);
   }, [jumpToThreadOrigin, threadTree]);
 
+  /** The rows wearing a question's bar that are in the page: each carries its ref, and the
+   *  outline's rail reads it instead of asking the page with `:has(` (hooks/useRowPresence.ts). */
+  const [barRows] = useState(createRowPresence);
+
   /**
    * Row wrapper props. Conversation Mode: a question's rows wear the grey
    * gutter bar (continuous across every wrapper kind), which is also the way
@@ -2666,11 +2671,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!info || info.depth < 1) return base;
     return {
       className: `${baseClass ? `${baseClass} ` : ''}session-msg--threaded`,
+      // The class and the ref go together: a row with the bar that the outline does not know of
+      // would run through its rail (tests/web/outline-over-bars.test.ts).
+      ref: barRows.ref,
       'data-thread-row-depth': info.depth,
       'data-thread-current': info.key === targetKey ? 'true' : undefined,
       onClick: (e: React.MouseEvent<HTMLDivElement>) => onThreadBarClick(e, info.key, rowId),
     };
-  }, [rowThreadInfo, stackMode, currentKey, targetKey, onThreadBarClick]);
+  }, [rowThreadInfo, stackMode, currentKey, targetKey, onThreadBarClick, barRows]);
 
   // Scroll handler: track whether user is near bottom.
   // Ignores scroll events caused by container resizes (which corrupt isAtBottom).
@@ -7153,6 +7161,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     streamRows.push(<div key={`live:${key}`} className={LIVE_ROW_CLASS}>{node}</div>);
   });
   const bodyRows = [...pageRows, boundaryEl, ...streamRows];
+  // A row wearing the bar among them: the outline knows in this render, not after the rows' refs.
+  // One inside a fold (and inside a words row there) counts only for an outline that mounts now:
+  // the fold shuts on its own later.
+  const barRowDrawn = drawsRow(bodyRows, barRows);
+  const barRowComing = barRowDrawn || drawsRow(bodyRows, barRows, (el) => drawnFoldBody(el, readerOpened) ?? drawnWordsBody(el, readerOpened));
 
   return (
     <RowDisclosureScope.Provider value={sessionId}>
@@ -7286,6 +7299,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             onUnpin={pinsApi.unpin}
             canGoBack={canGoBack}
             onBack={jumpBack}
+            barRows={barRows}
+            barRowDrawn={barRowDrawn}
+            barRowComing={barRowComing}
             {...(pagePins.other > 0 ? { moreCount: pagePins.other, onMore: () => threadsApi.openDrawer('pinned') } : {})}
           />
         )}

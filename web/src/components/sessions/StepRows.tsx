@@ -4,9 +4,9 @@
  * to its answer, one line until opened; and a step that needs the person, lifted out
  * above the fold in red.
  */
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { bashCommandSummary, toolDescription } from '@open-walnut/tool-header-text';
-import { useTurnFold } from './TurnFolds';
+import { foldIsOpen, useTurnFold } from './TurnFolds';
 import { StepIcon, toolDisplayName } from './StepIcon';
 import { DisclosureChevron } from '@/components/controls';
 import { toolTarget } from './step-target';
@@ -32,6 +32,14 @@ export function FoldedWordsRow({ text, foldKey, children }: { text: string; fold
       {open && <div className="tool-run-body">{children}</div>}
     </div>
   );
+}
+
+/** What a words row draws of its children if it mounts now: all of them when it is open, nothing
+ *  when shut or when `element` is no words row (TurnFolds.tsx drawnFoldBody, for this row). */
+export function drawnWordsBody(element: ReactElement, forReader: Set<string> | null): ReactNode {
+  if (element.type !== FoldedWordsRow) return null;
+  const { foldKey, children } = element.props as { foldKey: string; children?: ReactNode };
+  return foldIsOpen(foldKey, forReader) ? children : null;
 }
 
 /** Whether a failed call stopped on the person: they or a permission rule refused it. */

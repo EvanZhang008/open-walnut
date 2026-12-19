@@ -1,5 +1,5 @@
 /**
- * No selector makes one inserted element restyle a whole subtree. Two shapes did:
+ * No selector makes one inserted element restyle a whole subtree. Four shapes did:
  *
  * 1. `:has()` before a last compound that names no element.
  *    `.a:has(> .b) > .c > :not(.d)` and `.p:has(> .q) .body > :first-child:not(.x)`:
@@ -38,6 +38,31 @@
  *    heavy page in Playwright WebKit; the Mac app's sample showed the walk under each text change).
  *    Chrome has no such set. Put the combinator at the `:has()` argument's own level, each side in its
  *    own `:where()` to keep the weight: `:has(:where(.body) > :where(:not(p)))`.
+ *
+ * 4. A `:has()` that WebKit answers by walking the whole document. WebKit files a `:has()` rule under
+ *    every element its argument names, and when one of those enters or leaves the page it looks for
+ *    the elements the rule styles. How far it looks depends on where the `:has()` stands
+ *    (Source/WebCore/style/RuleFeature.cpp, the `:has()` case of computeSubSelectorMatchElement;
+ *    StyleInvalidator.cpp, invalidateStyleWithMatchElement):
+ *      - on the styled element itself: that element's ancestors or siblings, a short way;
+ *      - on its parent (`.box:has(...) > .styled`), the argument reaching children or descendants:
+ *        the children of the changed element's ancestors;
+ *      - on any ancestor, the argument one compound right under it (`.box:has(> .x) .styled`): that
+ *        ancestor's subtree;
+ *      - anywhere else (`.box:has(.row) .styled`, `.box:has(.row) > .bar > .styled`, a sibling of the
+ *        styled element): EVERY element of the document, for each such row, in whatever list it is.
+ *    The outline's three rules keyed on a question's rows (the last kind) cost 35 rows put at the end
+ *    of a chat 53 to 58 ms and taken out 258 to 336 ms in the DOM writes alone (3 and 6 ms without
+ *    them). With a `:not(:has(.row))` in such a rule the walk marks every element that does NOT match,
+ *    so the page is styled again: one thread card entering or leaving any list cost a pass over the
+ *    page, 550 to 1300 ms (0 to 1 ms without the rule; 2026-12-19, the heavy fixture page in
+ *    Playwright WebKit on a busy host). Negated on the styled element (`.box:not(:has(.row))`) it
+ *    styles every ancestor of the row again (9 to 14 ms a card; plain there, nothing measurable).
+ *    When the rows are React's, let React say it with a class (web/src/hooks/useRowPresence.ts);
+ *    else keep plain `:has()` rules on one element and hand the answer down a custom property
+ *    (session-threads.css, `--session-threads-sub`). The ones the app still has are counted per file
+ *    in css-has-walk-ratchet.counts.json: [selectors that walk the document, selectors with a
+ *    negated `:has()` reaching descendants on the styled element]. The counts only fall.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -275,5 +300,128 @@ describe('no combinator inside :is(), :where() or :not() inside :has() (WebKit w
       if (scopeBreakingHas(selector)) found.push(`${path.relative(STYLES_ROOT, file)}:${line}  ${selector}`);
     }
     expect(found, 'put the combinator at the :has() argument\'s own level, each side in a :where() (see this file\'s header, shape 3)').toEqual([]);
+  });
+});
+
+/** Where a compound stands for the element its selector styles, as WebKit sorts it (RuleFeature.cpp). */
+type HasPlace = 'styled' | 'parent' | 'ancestor' | 'sibling';
+/** What one complex selector of a `:has()` argument reaches: one compound right under the anchor, deeper, or past a sibling. */
+type HasReach = 'child' | 'descendant' | 'sibling';
+interface HasUse { place: HasPlace; reach: HasReach; negated: boolean }
+
+/** Is the text at `at` inside a `:not(...)` of this compound? */
+function insideNot(compound: string, at: number): boolean {
+  for (let open = compound.indexOf(':not('); open >= 0 && open < at; open = compound.indexOf(':not(', open + 5)) {
+    if (open + 5 + argAt(compound, open + 4).length >= at) return true;
+  }
+  return false;
+}
+
+/** What one complex selector of a `:has()` argument reaches (its leading combinator counts: `> .x` is a child). */
+function reachOf(complex: string): HasReach {
+  const lead = /^\s*([>+~])/.exec(complex)?.[1] ?? ' ';
+  const parts = compoundsWithCombinators(complex.replace(/^\s*[>+~]/, ''));
+  if (lead === '+' || lead === '~' || parts.some((p) => p.before === '+' || p.before === '~')) return 'sibling';
+  return lead === '>' && parts.length === 1 ? 'child' : 'descendant';
+}
+
+/** Every `:has()` of a selector: where it stands, what each selector of its argument reaches, and whether a `:not()` holds it. */
+function hasUses(selector: string): HasUse[] {
+  const parts = compoundsWithCombinators(selector);
+  const uses: HasUse[] = [];
+  parts.forEach(({ compound }, i) => {
+    const after = parts.slice(i + 1).map((p) => p.before);
+    const place: HasPlace = i === parts.length - 1 ? 'styled'
+      : after.some((c) => c === '+' || c === '~') ? 'sibling'
+        : after.length === 1 && after[0] === '>' ? 'parent' : 'ancestor';
+    for (let at = compound.indexOf(':has('); at >= 0; at = compound.indexOf(':has(', at + 5)) {
+      const negated = insideNot(compound, at);
+      for (const complex of splitTop(argAt(compound, at + 4), (ch) => ch === ',')) {
+        if (complex.trim()) uses.push({ place, reach: reachOf(complex), negated });
+      }
+    }
+    // A `:has()` inside `:is(.box:has(.row) *)` stands where that inner selector puts it.
+    for (const m of compound.matchAll(/:(?:is|where|not|matches|any|-webkit-any)\(/g)) {
+      for (const inner of splitTop(argAt(compound, m.index! + m[0].length - 1), (ch) => ch === ',')) {
+        if (inner.includes(':has(') && compounds(inner.trim()).length > 1) uses.push(...hasUses(inner.trim()).filter((u) => u.place !== 'styled'));
+      }
+    }
+  });
+  return uses;
+}
+
+/** A `:has()` WebKit files as HasNonSubject: each element its argument names walks the document as it comes or goes. */
+function walksDocument(selector: string): boolean {
+  return hasUses(selector).some((u) => u.place === 'sibling' || (u.place === 'ancestor' && u.reach !== 'child') || (u.place === 'parent' && u.reach === 'sibling'));
+}
+
+/** A negated `:has()` on the styled element that reaches descendants: every ancestor of the changed element that does not match is styled again. */
+function negatedOnStyled(selector: string): boolean {
+  return hasUses(selector).some((u) => u.place === 'styled' && u.negated && u.reach === 'descendant');
+}
+
+const WALK_PINS = JSON.parse(fs.readFileSync(path.join(__dirname, 'css-has-walk-ratchet.counts.json'), 'utf8')) as Record<string, [number, number]>;
+
+describe('no new :has() that WebKit answers by walking the document, or by styling a row\'s ancestors again', () => {
+  it('sorts a :has() by where it stands, as WebKit does', () => {
+    // The outline's rail over a question's rows, as it was, and as it is.
+    expect(walksDocument('.session-history:has(.session-msg--threaded) .session-toc-rail')).toBe(true);
+    expect(walksDocument('.session-history:has(.session-msg--threaded) .session-toc.is-open .session-toc-rail')).toBe(true);
+    expect(walksDocument('.session-history .session-toc.is-over-bars.is-open .session-toc-rail')).toBe(false);
+    // The empty Threads pane's sub line, as it was; one level up with a `>` chain down; on the pane itself.
+    expect(walksDocument('.session-threads-pane:has(.org-threads-empty-row):not(:has(.org-thread)) .session-threads-bar-sub')).toBe(true);
+    expect(walksDocument('.session-threads-pane:has(.org-thread) > .session-threads-bar > .session-threads-bar-sub')).toBe(true);
+    expect(walksDocument('.session-threads-pane:has(.org-thread)')).toBe(false);
+    expect(negatedOnStyled('.session-threads-pane:has(.org-threads-empty-row):not(:has(.org-thread))')).toBe(true);
+    expect(negatedOnStyled('.session-threads-pane:has(.org-threads-empty-row)')).toBe(false);
+    // On the parent: children and descendants are looked for a short way, a sibling is not.
+    expect(walksDocument('.split:has(> .col > .pane .org-thread):not(:has(> .col > .pane .x)) > .col:has(> .pane)')).toBe(false);
+    expect(walksDocument('.box:has(.row) > .styled')).toBe(false);
+    expect(walksDocument('.box:has(+ .row) > .styled')).toBe(true);
+    // On an ancestor: only one compound right under it.
+    expect(walksDocument('.box:has(> .banner) .body .styled')).toBe(false);
+    expect(walksDocument('.box:has(> .banner, > .panel) .styled')).toBe(false);
+    expect(walksDocument('.box:has(> .banner .row) .styled')).toBe(true);
+    expect(walksDocument('.box:has(> .banner, .row) .styled')).toBe(true);
+    // Beside the styled element.
+    expect(walksDocument('.label:has(> input) + .hint')).toBe(true);
+    // On the styled element: never a walk, whatever comes after is part of it.
+    expect(walksDocument('.mail-row:has(+ .mail-row:is(:hover, .selected))::after')).toBe(false);
+    expect(walksDocument(':is(.org-rail-body, .session-threads-body):has(.org-thread.is-popped .org-thread-ack-all)')).toBe(false);
+    expect(negatedOnStyled('.mail-row:not(:has(+ .mail-row))::after')).toBe(false);
+    expect(negatedOnStyled('.card:not(:has(> .mark))')).toBe(false);
+    expect(negatedOnStyled('.card:not(.x, :has(.mark))')).toBe(true);
+    // Hidden in a logical pseudo-class: it stands where the inner selector puts it.
+    expect(walksDocument('.session-toc-rail:is(.session-history:has(.session-msg--threaded) *)')).toBe(true);
+    expect(walksDocument(':where(.session-history:has(.session-msg--threaded) .session-toc-rail)')).toBe(true);
+    expect(walksDocument('.styled:is(.a .box:has(.row))')).toBe(false);
+    // Written with a newline for the descendant combinator.
+    expect(walksDocument('.box:has(.row)\n.styled')).toBe(true);
+  });
+
+  it('the app CSS has no more of them in any file than the counts pinned', () => {
+    const now: Record<string, [number, number]> = {};
+    const where: Record<string, string[]> = {};
+    for (const { file, selector, line } of appSelectors()) {
+      if (!selector.includes(':has(')) continue;
+      const walk = walksDocument(selector);
+      const negated = negatedOnStyled(selector);
+      if (!walk && !negated) continue;
+      const name = path.relative(STYLES_ROOT, file);
+      const row = (now[name] ??= [0, 0]);
+      if (walk) row[0]++;
+      if (negated) row[1]++;
+      (where[name] ??= []).push(`    ${name}:${line}  ${selector}`);
+    }
+    const more: string[] = [];
+    const fewer: string[] = [];
+    for (const file of new Set([...Object.keys(now), ...Object.keys(WALK_PINS)])) {
+      const [walk, negated] = now[file] ?? [0, 0];
+      const [pinWalk, pinNegated] = WALK_PINS[file] ?? [0, 0];
+      if (walk > pinWalk || negated > pinNegated) more.push(`${file}: [${walk}, ${negated}], pinned [${pinWalk}, ${pinNegated}]\n${(where[file] ?? []).join('\n')}`);
+      else if (walk < pinWalk || negated < pinNegated) fewer.push(`"${file}": [${walk}, ${negated}]`);
+    }
+    expect(more, 'a :has() WebKit walks the document for (or a negated one on the styled element): put a plain :has() on the styled element and hand the answer down a custom property, or let React say it with a class (see this file\'s header, shape 4)').toEqual([]);
+    expect(fewer, 'a file has fewer than its pin: lower it in tests/web/css-has-walk-ratchet.counts.json (drop a row that reached [0, 0])').toEqual([]);
   });
 });
