@@ -203,13 +203,32 @@ describe('the thread vector backfill', () => {
       answer({ embedded: 3, scanned: 3, drained: true }),
     ]
     const fake = { backfillVectors: vi.fn(async () => replies.shift()!) } as unknown as SearchIndex
-    const pauseMs = vi.fn(() => 1)
-    expect(await backfillThreadVectors(fake, () => false, pauseMs)).toEqual({ embedded: 35, drained: true })
-    expect(pauseMs).toHaveBeenCalledTimes(2)
+    // After a batch: the walk's pause (1 ms); before the first and after each wait: nothing owed.
+    const pace = vi.fn((last: BackfillVectorsResult | null) => (last ? 1 : 0))
+    expect(await backfillThreadVectors(fake, () => false, pace)).toEqual({ embedded: 35, drained: true })
+    expect(pace.mock.calls.filter(([last]) => last !== null)).toHaveLength(2)
+  })
+
+  it('waits before its first batch, and after each pause, while the walk still owes a wait (the person at work)', async () => {
+    const fake = { backfillVectors: vi.fn(async () => answer({ embedded: 1, scanned: 1, drained: true })) } as unknown as SearchIndex
+    const owed = [120_000, 30_000, 0]
+    const slept: number[] = []
+    const pace = (last: BackfillVectorsResult | null) => (last ? 1 : owed.shift()!)
+    expect(await backfillThreadVectors(fake, () => false, pace, async (ms) => { slept.push(ms) })).toEqual({ embedded: 1, drained: true })
+    expect(slept).toEqual([120_000, 30_000])
+    expect(fake.backfillVectors).toHaveBeenCalledTimes(1)
+  })
+
+  it('a stop during a wait ends the backfill without another batch', async () => {
+    let stopped = false
+    const fake = { backfillVectors: vi.fn(async () => answer({ embedded: 1, scanned: 1, cursor: { updatedAt: 1, id: 1 } })) } as unknown as SearchIndex
+    const r = await backfillThreadVectors(fake, () => stopped, (last) => (last ? 120_000 : 0), async () => { stopped = true })
+    expect(r).toEqual({ embedded: 1, drained: false })
+    expect(fake.backfillVectors).toHaveBeenCalledTimes(1)
   })
 
   it('is not drained when the index has no embedder (nothing was scanned)', async () => {
     const fake = { backfillVectors: vi.fn(async () => answer({ drained: true })) } as unknown as SearchIndex
-    expect(await backfillThreadVectors(fake, () => false, () => 1)).toEqual({ embedded: 0, drained: false })
+    expect(await backfillThreadVectors(fake, () => false, () => 0)).toEqual({ embedded: 0, drained: false })
   })
 })

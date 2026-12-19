@@ -94,10 +94,10 @@ describe('every threads write reaches the search index', () => {
     expect(live.match(/backfillThreadVectors\(/g)?.length).toBe(1)
     expect(live.slice(live.indexOf('dispatch:'), live.indexOf('onError:'))).not.toMatch(/backfill/i)
     expect(live.slice(live.indexOf('const sweep = '), live.indexOf('const backfill = '))).not.toMatch(/backfill/i)
-    // The walk's drained branch hands its own pause to the thread backfill, then releases the passage worker.
+    // The walk's drained branch hands its own pacing to the thread backfill, then releases the passage worker.
     const wiring = read('src/core/search/wiring.ts')
     const drained = wiring.slice(wiring.indexOf('vectorPass.passDrained();'))
-    const call = drained.indexOf('await threads.backfill(vecBatchPauseMs)')
+    const call = drained.indexOf('await threads.backfill(threadPace)')
     expect(call).toBeGreaterThan(0)
     expect(drained.indexOf('index.releasePassageWorker()')).toBeGreaterThan(call)
     // Nothing paces the thread batches with a fixed number of its own.

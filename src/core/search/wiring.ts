@@ -24,6 +24,7 @@ import {
   docStampsOfKind,
   MISSING_VEC_SCAN_LIMIT,
   PASSAGE_MAX_CHARS,
+  type BackfillVectorsResult,
   type Doc,
   type DocChangeListener,
   type EmbedderConfig,
@@ -44,6 +45,8 @@ import { clearTaskSearchRequeue, requeueTaskSearch, setTaskSearchRequeue } from 
 import { listPersonWordsTasks } from '../sessions/user-asks.js';
 import { EventNames, type EventBus } from '../event-bus.js';
 import { memoryPressureShedding, onMemoryPressureChange } from '../memory-pressure.js';
+import { lastUserActivity } from '../self-update/idle-gate.js';
+import { personActiveWaitMs } from './backfill-pacing.js';
 import { registerSampleNote } from '../observability/memory-ledger.js';
 import { taskStoreSnapshot } from '../task-manager.js';
 import { listSessionsForTasks, sessionStoreView } from '../session-tracker.js';
@@ -1336,6 +1339,24 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     lastCpuSample = now;
     return total > 0 ? busy / total : 0;
   };
+  /** When the last backfill call that ran inference ended, the thread batches' included. */
+  let lastInferenceAt: number | null = null;
+  /** How long the next call still waits for the person at work (backfill-pacing.ts). Memory
+   *  pressure keeps its own minute: the call goes on, holds, and its pause is that minute. */
+  const personWaitMs = (): number => {
+    if (memoryPressureShedding()) return 0;
+    const now = Date.now();
+    // A clock that went back: the gap counts from now, never from a batch "in the future".
+    if (lastInferenceAt !== null && lastInferenceAt > now) lastInferenceAt = now;
+    return personActiveWaitMs(now, lastUserActivity(), lastInferenceAt);
+  };
+  /** The thread batches' pacing (thread-index.ts ThreadBackfillPace): the walk's own pause, and the
+   *  person's gap counts their inference as the walk's. */
+  const threadPace = (last: BackfillVectorsResult | null): number => {
+    if (last === null) return personWaitMs();
+    if (last.passages) lastInferenceAt = Date.now();
+    return vecBatchPauseMs();
+  };
   const vecBatchPauseMs = (): number => {
     // Memory pressure: the model is released (below) and the walk holds its
     // place; look again in a minute instead of spinning on a suspended worker.
@@ -1398,6 +1419,12 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     vecTimer = setTimeout(() => {
       void (async () => {
         try {
+          // The person is at work: no call within the gap after the last one that ran inference.
+          const forPerson = personWaitMs();
+          if (forPerson > 0) {
+            scheduleVectorBackfill(forPerson);
+            return;
+          }
           if (!vecPassOpen) {
             vecFloor = vectorPass.beginPass();
             vecScanned = 0;
@@ -1412,6 +1439,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             budgetMs: VEC_BATCH_BUDGET_MS,
           });
           const { embedded, drained, cursor, scanned } = result;
+          if (result.passages) lastInferenceAt = Date.now();
           const totalBefore = vecTotal;
           vecCursor = cursor;
           // Where a stop now would hand the walk on from (the light phase drained: the whole phase).
@@ -1456,7 +1484,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
             // Threads (an index of their own, borrowing this model) take the end of the pass, at
             // this walk's pacing, so the passage worker is released once for both.
             try {
-              const t = await threads.backfill(vecBatchPauseMs);
+              const t = await threads.backfill(threadPace);
               if (t.embedded) log.memory.info('search-v2 thread vector backfill', { ...t });
             } catch (err) {
               log.memory.warn('search-v2 thread vector backfill failed', { error: err instanceof Error ? err.message : String(err) });
