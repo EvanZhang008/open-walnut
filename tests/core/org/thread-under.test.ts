@@ -5,12 +5,10 @@
  * each fails without its change, and each checks the switch off reads as before.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
+import { readCardTags } from '../../../src/lib/card-tag.js'
 import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { branchesAfterMerge, THREADS_LAYERS_OFF } from '../../../src/core/org/thread-layers.js'
 import { branchCandidates, oneLayer, underAlready, underRefusal } from '../../../src/core/org/thread-under.js'
-import { forNowAtStop } from '../../../src/core/org/thread-for-now.js'
-import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { judgeInput, readJudgement, repeatCandidates, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
 import { joinRefusal, setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -33,7 +31,6 @@ function thread(title: string, extra: Partial<OrgThread> = {}): OrgThread {
 }
 const under = (p: OrgThread) => ({ id: p.id, name: p.title, by: BY, at: at(1), via: 'said' as const })
 const file = (threads: OrgThread[]): ThreadsFile => normalizeThreads({ version: 1, taskId: NODE, threads }, NODE)
-const card = (thread: string, more: Partial<CardTag> = {}): CardTag => ({ thread, state: 'answered', ...more })
 const layersOn = () => threadsLayersFlag.set(true)
 
 afterEach(() => { threadsLayersFlag.forget(); setOneMatter(false); setReplyTag(false); setJoinLater(false) })
@@ -117,35 +114,12 @@ describe('one layer: a parent and its branch, or two branches of one parent', ()
   })
 })
 
-describe('the Stop hold offers three outcomes', () => {
+describe('a thread of his beside his decision', () => {
   const two = () => {
     const hull = thread('Hull paint for the dinghy', { state: 'needs', ask: 'Which paint?', updatedAt: at(5) })
     const coats = { ...thread('How many coats on the keel?', { state: 'new', createdAt: at(30), updatedAt: at(30) }), forNow: at(30), messages: [{ id: 'tm-cccccccccccc', at: at(30), text: 'How many coats on the keel?', via: 'chat' as const, sid: SID }] }
     return { f: file([hull, coats]), hull, coats }
   }
-
-  it('off: the two words and the candidates as before; the decision thread is no candidate', () => {
-    setOneMatter(true); setReplyTag(true)
-    const { f } = two()
-    expect(forNowAtStop(f, [], SID, at(20))).toEqual([])
-  })
-
-  it('on: a thread waiting on his decision may be the parent; under places it; the hold names merge, under and apart', () => {
-    setOneMatter(true); setReplyTag(true); layersOn()
-    const { f, hull, coats } = two()
-    const held = forNowAtStop(f, [card(coats.id)], SID, at(20))
-    expect(held.map((h) => h.candidates.map((c) => c.id))).toEqual([[hull.id]])
-    const words = CARD_STOP_LINES.forNow(held[0]!)
-    expect(words).toContain(`${hull.id} "Hull paint for the dinghy" (waits on his decision: under only)`)
-    expect(words).toMatch(/Serves its work \(how a part works[^)]*\): .*merge="th-\.\.\."/)
-    expect(words).toMatch(/A separate question of it \(a second decision or piece of work\): .*under="th-\.\.\."/)
-    expect(words).toMatch(/Another matter \(another thing, a person, a story\): .*apart="<why>"/)
-    expect(words).not.toMatch(/thread_update/)
-    // Its line's under places it.
-    expect(forNowAtStop(f, [card(coats.id, { under: hull.id })], SID, at(20))).toEqual([])
-    // Off, the words are exactly today's.
-    expect(CARD_STOP_LINES.forNow({ thread: coats, candidates: [hull] })).toBe(`thread ${coats.id} "How many coats on the keel?" is the thread Walnut opened for his message, and your reply did not place it yet. If he is still on the work of an open thread (${hull.id} "Hull paint for the dinghy"), join it: <walnut-card thread="${coats.id}" merge="th-..."/>. If it is another subject, its own line says which: <walnut-card thread="${coats.id}" state="answered" title="..." apart="<why>"/>.`)
-  })
 
   it('a refused merge into his decision names the branch with the switch on', () => {
     setOneMatter(true)
@@ -240,7 +214,7 @@ describe('a join that waited ends once the thread is a branch of its target', ()
   it('given up as branched, never merged', () => {
     setOneMatter(true); setJoinLater(true); layersOn()
     const hull = thread('Hull paint', { state: 'answered' })
-    const coats = { ...thread('Coats on the keel', { branchOf: under(hull) }), joinAfter: { into: hull.id, at: at(3), by: BY } }
+    const coats = { ...thread('Coats on the keel', { branchOf: under(hull) }), joinAfter: { into: hull.id, at: at(3), by: BY, asked: true as const } }
     const due = joinsDue(file([hull, coats]), at(9))!
     expect(due.made).toEqual([])
     expect(due.dropped.map((d) => d.reason)).toEqual(['branched'])

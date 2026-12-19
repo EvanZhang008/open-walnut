@@ -28,11 +28,10 @@ import { log } from '../../src/logging/index.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
 import type { HandOffResult } from '../../src/core/org/thread-handoff-line.js'
-import { cliTakes, errorTurnEnds, filedUnder, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliStarts, cliTakes, errorTurnEnds, filedUnderNow, flow, noticeTurnEnds, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ea2d7'
 const HELPER_SID = '5e55104a-0000-4000-8000-0000000ea2d8'
@@ -56,9 +55,9 @@ let helper = ''
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard week planner', project: 'Orchard' })
   setAnsweredJudgeOverride(judge, confirm)
-  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true })
   // Production's switches: one reply is the card (it needs one matter), so holding words read as such.
-  await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   // A helper of the planner's own team that keeps Threads; its session takes no row (the flow's runner takes none).
   helper = (await addTask({ title: 'Mend the orchard fence', project: 'Orchard', parent_task_id: flow.taskId })).task.id
   await createSessionRecord(HELPER_SID, helper, 'Orchard', WALNUT_HOME)
@@ -92,7 +91,7 @@ describe('the sender answers in plain words, with no card line for the thread', 
   it('a plain answer: the answered check files it, and the thread stays on the sender, answered, the helper listed', async () => {
     await say('Why does the north fence lean? Have the helper fix it.')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0])
+    const id = await filedUnderNow(rows[0]!)
     const handed = await handOn('Your part: fix the fence. He wrote: "Why does the north fence lean? Have the helper fix it."')
     expect(handed?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
     flow.statusAnswer = STATUS
@@ -105,7 +104,7 @@ describe('the sender answers in plain words, with no card line for the thread', 
   it('plain holding words: the answered check finds no answer, and the thread stays on the sender, its holding words never his answer', async () => {
     await say('Could you check the gate posts by the orchard well?')
     const rows = await cliTakes()
-    const id = filedUnder(rows[0])
+    const id = await filedUnderNow(rows[0]!)
     const handed = await handOn('He wrote: "Could you check the gate posts by the orchard well?" Yours.')
     expect(handed?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
     flow.statusAnswer = STATUS
@@ -129,7 +128,7 @@ describe('a short answer (review 2026-12-04, S1)', () => {
     const Q = '\u5317\u95e8\u7684\u7bf1\u7b06\u4fee\u597d\u4e86\u5417\uff1f\u8bf7\u5e2e\u624b\u4e5f\u770b\u4e00\u4e0b\u3002'
     await say(Q)
     const rows = await cliTakes()
-    const id = filedUnder(rows[0])
+    const id = await filedUnderNow(rows[0]!)
     expect((await handOn(`He wrote: "${Q}" Look too.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
     flow.statusAnswer = STATUS
     await questionAfter(await turnEnds(rows, SHORT_ZH))
@@ -161,7 +160,7 @@ describe('no verdict, no move: the check judged nothing for that thread (review 
     try {
       await say(question)
       const rows = await cliTakes()
-      const id = filedUnder(rows[0])
+      const id = await filedUnderNow(rows[0]!)
       expect((await handOn(`He wrote: "${question}" Yours.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
       flow.statusAnswer = STATUS
       await questionAfter(await turnEnds(rows, HOLDING))
@@ -208,7 +207,7 @@ describe('his quoted words are judged themselves', () => {
     const REQ = 'Please stack the empty crates behind the barn.'
     await say(REQ)
     const rows = await cliTakes()
-    const id = filedUnder(rows[0])
+    const id = await filedUnderNow(rows[0]!)
     expect((await handOn(`He wrote: "${REQ}" Yours.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
     flow.statusAnswer = STATUS
     await questionAfter(await turnEnds(rows, HOLDING))
@@ -220,7 +219,7 @@ describe('his quoted words are judged themselves', () => {
     const REQ = 'Please stack the empty crates behind the barn wall today.'
     await say(REQ)
     const rows = await cliTakes()
-    const id = filedUnder(rows[0])
+    const id = await filedUnderNow(rows[0]!)
     expect((await handOn(`Check my count later. He wrote: "${REQ}"`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
     flow.statusAnswer = STATUS
     await questionAfter(await turnEnds(rows, DID))
@@ -234,8 +233,12 @@ describe('his quoted words are judged themselves', () => {
     const LATER = 'Also please oil the cellar door lock while you are there.'
     await say(FIRST)
     const rows = await cliTakes()
-    const id = filedUnder(rows[0])
+    const id = await filedUnderNow(rows[0]!)
     flow.statusAnswer = STATUS
+    // The session opens a thread for it (his chat is chat until a thread takes it: thread-chat-first.ts), so his later words can follow on it.
+    // Only once the CLI took his line does the open take his held chat (reply-queued.ts waitingRowIds).
+    cliStarts(rows)
+    expect(await opensHisChat('Cellar door hinges', { tldr: 'Hinges being looked at, not done yet.' })).toBe(id)
     await questionAfter(await turnEnds(rows, 'Looking at the cellar door hinges now; I report what I find there.'))
     await say(LATER, id)
     const later = await cliTakes()
@@ -249,7 +252,7 @@ describe('his quoted words are judged themselves', () => {
     const REQ = 'Please paint the cider shed door green before the fair.'
     await say(REQ)
     const rows = await cliTakes()
-    const id = filedUnder(rows[0])
+    const id = await filedUnderNow(rows[0]!)
     flow.statusAnswer = STATUS
     // That turn ended on the engine's error line: nothing answered him, and his words still wait.
     await questionAfter(await errorTurnEnds(rows, 'API Error: 529 Overloaded', { isError: false }))

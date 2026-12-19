@@ -209,6 +209,9 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await sends.release()
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(1)
   const [thread] = await threadsOf(taskId)
+  // His message is chat until the agent tracks it (src/core/org/thread-chat-first.ts): a write of the
+  // session's makes it a card, else the turn end, with no line naming it, removes it as chat.
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { description: 'He wants a rental car with a child seat for the trip.' }, { 'x-walnut-caller-sid': sessionId })
   const cardOf = (id: string) => view.locator(`.org-thread[data-thread-id="${id}"]:not([data-copy])`)
   // The Threads view itself, one column: no list of rows beside an open card.
   await expect(view.getByTestId('org-threads')).toBeVisible()
@@ -239,15 +242,12 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // A second message the agent joins to the first: its record stays in Pending triage a minute,
   // saying where it went, and In progress stays folded (2026-12-01, the user: "show it in the triagte
   // place and show it for like 1 min, and show it has been merged to xxx without open the in progress").
-  // His words this soon after the first would join that thread (threads-model.ts recentConversation):
-  // with it closed a moment, they open a thread of their own, as another subject does.
-  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { close: 'dropped' })
+  // His words open a thread of their own however soon they follow the first: only the agent joins them.
   await composer.fill('snapshot-long-turn:3000:Also a booster seat for the little one')
   await composer.press('Enter')
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(2)
   const second = (await threadsOf(taskId)).find((t) => t.id !== thread.id)!
   await expect(triage.locator(`.org-thread[data-thread-id="${second.id}"]`)).toBeVisible({ timeout: 15_000 })
-  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { reopen: true })
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${second.id}`, { merge_into: thread.id }, { 'x-walnut-caller-sid': sessionId })
   const merged = triage.locator(`.org-thread[data-thread-id="${second.id}"]`)
   await expect(merged.getByTestId('org-thread-merged-into')).toHaveText(thread.title, { timeout: 15_000 })

@@ -16,7 +16,6 @@
  * reads the turn's lines whole). Pure.
  */
 import { apartOf } from './thread-for-now.js';
-import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import type { CardTag } from '../../lib/card-tag.js';
 
@@ -42,8 +41,8 @@ export function namedLinesNow(cards: readonly CardTag[], refuse?: (...rs: LineRe
     // A merge line moves its thread and writes nothing of it here (writeMerges ran on it before).
     if (!c.named || c.merge) { out.push(c); continue; }
     if (apartOf(c)) { refuse?.(refusal.unread(namedApartWhy(c), c.thread)); continue; }
-    // threads_explicit_open: the target's TL;DR is its own too; the merged thread's is written on it (thread_update tldr).
-    const latest = explicitOpenNow() && !!c.latest;
+    // The target's TL;DR is its own too; the merged thread's is written on it (thread_update tldr).
+    const latest = !!c.latest;
     if (!c.title && !latest) { out.push(c); continue; }
     const next = { ...c };
     if (c.title) { delete next.title; refuse?.(refusal.unread(namedTitleWhy(c), c.thread)); }

@@ -118,7 +118,6 @@ const PAIRING: Record<string, Record<string, string>> = {
     'src/core/org/reply-card-apart.ts > apartRunOf': 'his tangent a line marks apart leaves only with the messages the fenced turn read: one still queued first, and none leaves',
     'src/core/org/reply-card-apart.ts > apartOutOf': 'an untitled kept-apart record names its card only for the fenced turn that read the message that left (review r27 M3)',
     'src/core/org/thread-question.ts > mergedState x2': 'a merge of a thread whose question this reply answers, and of one all of whose asks it answers: never one the fenced turn names as queued',
-    'src/core/org/thread-question.ts > questionAnswered': 'his question answered by the reply that is ending (ownQuestionRefusal): never one still queued',
     'src/core/org/threads-model.ts > arrived': 'a merged message this reply answered keeps its time: never one still queued',
   },
   replyTurnOf: {

@@ -225,7 +225,6 @@ describe('every hidden question and fast-model call says what its answer becomes
     'src/core/org/done-has-result.ts': { kind: 'own', writes: 'a verdict: a Done card holds something for him' },
     'src/core/org/thread-readable-write.ts': { kind: 'own', writes: 'a title and summary stored beside his words, which stay as typed' },
     'src/core/org/thread-answered-check.ts': { kind: 'own', writes: 'a verdict: a reply answered his question' },
-    'src/core/org/thread-join-check.ts': { kind: 'own', writes: 'a verdict: a message is the thread\'s subject' },
   }
 
   const ASKS = /\b(?:fastCallText|callFastModel|requestTurnCompleteSelfReport|askSideQuestion)\(/

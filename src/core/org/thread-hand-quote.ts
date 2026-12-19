@@ -26,20 +26,19 @@ import { experimentCache } from '../experimental-cache.js';
 import { widthUnits } from '../../lib/thread-latest.js';
 import { hisOwnMessage, isInterim } from './thread-answer-facts.js';
 import { awaitingMessages } from './thread-handoff.js';
-import { eachQuestionOn } from './thread-question.js';
-import { matterHomeOn } from './thread-matter-home-switch.js';
 import type { HandQuoteMark, OrgThread, ThreadMessage } from './threads-model.js';
 import { QUOTE_MIN_WIDTH, quoteTokens, type QuoteToken } from './thread-quote-tokens.js';
 
 const flag = experimentCache('threads_hand_quoted');
 /**
- * The experiment, read from the config now (the hand-off runs in a route): in effect only with
- * threads_each_question or threads_matter_home on too (its unit is his waiting message, whichever
- * thread holds it). Its answered check (thread-answered-check.ts) is what keeps a thread
- * whose sender answered him in plain words with no card line; without it such a thread would move.
+ * The experiment, read from the config now (the hand-off runs in a route); its unit is his waiting
+ * message, whichever thread holds it. Its answered check (thread-answered-check.ts) is what keeps a
+ * thread whose sender answered him in plain words with no card line; without it such a thread would
+ * move. (Once in effect only with threads_each_question or threads_matter_home on too; both were
+ * removed 2026-12-19, and the answered check runs for every node.)
  */
 export async function handQuotedOn(): Promise<boolean> {
-  return (await flag.on()) && ((await eachQuestionOn()) || (await matterHomeOn()));
+  return flag.on();
 }
 
 export { QUOTE_MIN_WIDTH, quoteTokens, type QuoteToken } from './thread-quote-tokens.js';

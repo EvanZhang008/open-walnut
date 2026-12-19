@@ -27,6 +27,7 @@ function asked(over: { answer?: Record<string, unknown>; thread?: Partial<OrgThr
   const one = fileMessage(emptyThreads(TASK), { text: 'How long does compost take to be ready?', via: 'chat', sid: SID, at: at(0), newThreadId: 'th-aaaa01' })
   const answered: OrgThread = {
     ...one.thread, state: 'answered', reply: 'Compost is ready in about three months.', replyAt: at(1.2), lineReplyAt: at(1.2), reply_by: `task:${TASK}`,
+    latest: 'Compost: ready in about three months.',
     messages: [{ ...one.thread.messages[0], ...(over.message ?? {}), answer: { text: 'About three months in warm weather.', at: at(1), sid: SID, ...(over.answer ?? {}) } }],
     ...(over.thread ?? {}),
   }
@@ -264,15 +265,19 @@ describe('a settled thread takes his words again', () => {
   }
   const his = (f: ThreadsFile, id: string): ThreadsFile => ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, closed: { how: 'acked' as const, at: at(20), by: 'human' } } : t)) })
 
-  it('his message in it (a Follow up) opens it again, the node\'s turn; one he closed himself long ago does not', () => {
+  it('his message in it (a Follow up) opens it again, the node\'s turn; one he closed himself long ago opens again too', () => {
     const { file, id } = settledFile()
     const r = fileMessage(file, { text: 'And when should it be turned?', via: 'follow-up', sid: SID, at: at(200), threadId: id })
     expect(r.created).toBe(false)
     expect(r.thread.id).toBe(id)
     expect(r.thread.closed).toBeUndefined()
     expect(r.thread.state).toBe('working')
+    // His reply on a closed card reopens it whoever closed it and however long ago (threads-model.ts fileMessage `reopened`).
     const mine = fileMessage(his(file, id), { text: 'And when should it be turned?', via: 'follow-up', sid: SID, at: at(200), threadId: id })
-    expect(mine.created).toBe(true)
+    expect(mine.created).toBe(false)
+    expect(mine.joined).toBe('reopened')
+    expect(mine.thread.id).toBe(id)
+    expect(mine.thread.closed).toBeUndefined()
   })
 
   it('a join of its subject opens it again; a thread he closed still refuses it', () => {

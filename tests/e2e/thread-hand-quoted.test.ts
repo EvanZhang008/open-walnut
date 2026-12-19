@@ -13,10 +13,11 @@
  * A thread handed as if named to a task of the lead's own team stays on the lead and lists the task;
  * one handed to a task of another lead's team goes to that lead.
  *
- *   1. off: today's guess, and the turn end changes nothing; on with "each question" off: the same;
+ *   1. off: today's guess, and the turn end changes nothing;
  *   2. the production order: his burst opens two threads, the lead quotes both to one task of its team,
  *      its reply gives holding lines: both stay on the lead, listed, their marks settled; a second
- *      turn end moves nothing; 2b. the same order when its reply merges one of the two into the other:
+ *      turn end moves nothing; 2b. the same order when the lead joins one of the two into the other (its
+ *      thread_update call in the turn):
  *      the merged-away record points at the kept one, which holds his words;
  *   3. the lead answers him itself and quotes him to a helper: its answer stands on its card, the helper
  *      is listed; the same words to two tasks: both listed, the card stays; a needs line in the same
@@ -53,8 +54,6 @@ import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.
 import { fileThreadMessage, readThreads, setThreadAnswers, threadTaskIds } from '../../src/core/org/threads-store.js'
 import { runThreadFollowPass } from '../../src/core/org/thread-follow.js'
 import { handOffLine, type HandOffResult } from '../../src/core/org/thread-handoff-line.js'
-import { eachQuestionNow } from '../../src/core/org/thread-question.js'
-import { handQuotedOn } from '../../src/core/org/thread-hand-quote.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { QUOTE_MARK_MAX_MS, QUOTE_SETTLE_AFTER_MS } from '../../src/core/org/thread-hand-quote-settle.js'
@@ -103,10 +102,10 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
 
-/** `each`: threads_each_question, which the experiment needs (its answered check keeps a plain-words answer). */
-async function flags(quoted: boolean, each = true): Promise<void> {
-  expect((await api('PUT', '/api/config', { experimental: { threads_hand_quoted: quoted, threads_each_question: each, threads_reply_tag: true, threads_kept_by_walnut: true } })).status).toBe(200)
-  await vi.waitFor(() => { expect(replyTagNow()).toBe(true); expect(threadsKeptNow()).toBe(true); expect(eachQuestionNow()).toBe(each) }, { timeout: 30_000, interval: 100 })
+
+async function flags(quoted: boolean): Promise<void> {
+  expect((await api('PUT', '/api/config', { experimental: { threads_hand_quoted: quoted, threads_reply_tag: true, threads_kept_by_walnut: true } })).status).toBe(200)
+  await vi.waitFor(() => { expect(replyTagNow()).toBe(true); expect(threadsKeptNow()).toBe(true) }, { timeout: 30_000, interval: 100 })
 }
 
 /** His message in a lead's chat, filed on its Threads as Walnut files what he types. */
@@ -204,21 +203,6 @@ describe('switch off', () => {
     expect(await copiesOf(filed.id)).toEqual({ open: [vp.taskId], closed: [] })
     await answerAll()
   }, 60_000)
-
-  it('on, with "each question" off: exactly as the switch off (no answered check could keep a plain answer)', async () => {
-    await flags(true, false)
-    expect(await handQuotedOn()).toBe(false)
-    const filed = await hisWords('Please wax the cider barrels before the frost.', walnut)
-    const sent = await send(bottles.taskId, 'He asked: "Please wax the cider barrels before the frost." It is yours.', walnut)
-    expect(sent.status).toBe(202)
-    expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [{ id: filed.id, title: filed.title, guessed: { was: [] } }] })
-    expect((await on(filed.id, walnut)).handQuoted).toBeUndefined()
-    expect((queued.get(bottles.sid) ?? []).find((m) => m.includes('wax the cider barrels'))).not.toContain('This work is')
-    turnEnds(walnut, `Passed to the bottles task.\n\n${working(filed.id)}`)
-    await vi.waitFor(async () => { expect((await on(filed.id, walnut)).state).toBe('working') }, { timeout: 30_000, interval: 200 })
-    expect(await copiesOf(filed.id)).toEqual({ open: [walnut.taskId], closed: [] })
-    await answerAll(walnut)
-  }, 60_000)
 })
 
 describe('the production order: a burst of two threads quoted to one task', () => {
@@ -251,15 +235,18 @@ describe('the production order: a burst of two threads quoted to one task', () =
   }, 90_000)
 })
 
-describe('the production order with its merge: the reply folds the burst into one thread', () => {
-  it('both quoted to one task, the reply merges one into the other with a holding line: the kept thread holds his words and stays on the lead', async () => {
+describe('the production order with its merge: the lead folds the burst into one thread', () => {
+  it('both quoted to one task, the lead merges one into the other and ends on a holding line: the kept thread holds his words and stays on the lead', async () => {
     const older = await hisWords('Count the windfall apples under the old tree today.')
     const newer = await hisWords('And sort the windfall apples by size for the press.')
     expect(older.id).not.toBe(newer.id)
     const sent = await send(fence.taskId, 'He wrote: "Count the windfall apples under the old tree today." and "And sort the windfall apples by size for the press." Yours.')
     expect(sent.json.thread_handoff?.linked.map((l) => l.id).sort()).toEqual([older.id, newer.id].sort())
     await runThreadFollowPass()
-    turnEnds(vp, `Both are one job; the fence task counts and sorts them.\n\n<walnut-card thread="${newer.id}" merge="${older.id}"/>\n${working(older.id)}`)
+    // The lead joins them by its call mid-turn (a card line's merge= merges nothing: thread-agent-files-switch.ts mergeLineRefused).
+    const merged = await api('PATCH', `/tasks/${vp.taskId}/threads/${newer.id}`, { merge_into: older.id }, vp.sid)
+    expect(merged.status, JSON.stringify(merged.json)).toBe(200)
+    turnEnds(vp, `Both are one job; the fence task counts and sorts them.\n\n${working(older.id)}`)
     // The merged-away thread is a closed record on the lead pointing at the kept one.
     await vi.waitFor(async () => { expect((await on(newer.id)).mergedInto?.id).toBe(older.id) }, { timeout: 30_000, interval: 200 })
     expect((await on(newer.id)).closed).toBeDefined()
@@ -276,7 +263,9 @@ describe('the production order with its merge: the reply folds the burst into on
     const newer = await hisWords('And label the cider bottles by pressing date.', walnut)
     const sent = await send(bottles.taskId, 'He wrote: "And label the cider bottles by pressing date." Yours.', walnut)
     expect(sent.json.thread_handoff?.linked.map((l) => l.id)).toEqual([newer.id])
-    turnEnds(walnut, `Both are one job; the bottles task counts and labels them.\n\n<walnut-card thread="${newer.id}" merge="${older.id}"/>\n${working(older.id)}`)
+    const merged = await api('PATCH', `/tasks/${walnut.taskId}/threads/${newer.id}`, { merge_into: older.id }, walnut.sid)
+    expect(merged.status, JSON.stringify(merged.json)).toBe(200)
+    turnEnds(walnut, `Both are one job; the bottles task counts and labels them.\n\n${working(older.id)}`)
     await vi.waitFor(async () => { expect((await on(newer.id, walnut)).mergedInto?.id).toBe(older.id) }, { timeout: 30_000, interval: 200 })
     await settled(older.id, walnut)
     expect(await copiesOf(older.id)).toEqual({ open: [walnut.taskId], closed: [] })

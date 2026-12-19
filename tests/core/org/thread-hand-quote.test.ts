@@ -182,15 +182,15 @@ describe('at the caller\'s turn end: does a thread listed by quote go on? (quote
     const two = fileMessage(one.file, { text: 'Is the orchard ladder back from the neighbour?', via: 'chat', at: at(3), newThreadId: 'th-00000000ab12' })
     const [a, b] = [one.thread.id, two.thread.id]
     const marked = patched(patched(two.file, a, { handQuoted: [mark(one.thread)] }), b, { handQuoted: [mark(two.thread)] })
-    const r = mergeThreads(marked, b, a, `task:${NODE}`, at(1), { questionMoves: false })
+    const r = mergeThreads(marked, b, a, `task:${NODE}`, at(1))
     expect(r.thread.handQuoted?.map((m) => m.messages[0])).toEqual([one.thread.messages[0].id, two.thread.messages[0].id])
     expect(r.file.threads.find((t) => t.id === b)?.handQuoted).toBeUndefined()
     expect(quoteSettleDecision(r.thread, r.thread.handQuoted!)).toEqual({ move: true, task: TARGET })
     // A mark on the merged-in thread alone goes with it too; one to another task makes two.
     const other = patched(two.file, b, { handQuoted: [mark(two.thread, 'orchard-other-task')] })
-    const both = mergeThreads(patched(other, a, { handQuoted: [mark(one.thread)] }), b, a, `task:${NODE}`, at(1), { questionMoves: false }).thread
+    const both = mergeThreads(patched(other, a, { handQuoted: [mark(one.thread)] }), b, a, `task:${NODE}`, at(1)).thread
     expect(quoteSettleDecision(both, both.handQuoted!)).toEqual({ move: false, stay: 'several' })
-    expect(mergeThreads(patched(two.file, b, { handQuoted: [mark(two.thread)] }), b, a, `task:${NODE}`, at(1), { questionMoves: false }).thread.handQuoted?.map((m) => m.task)).toEqual([TARGET])
+    expect(mergeThreads(patched(two.file, b, { handQuoted: [mark(two.thread)] }), b, a, `task:${NODE}`, at(1)).thread.handQuoted?.map((m) => m.task)).toEqual([TARGET])
   })
 
   it('two tasks quoted to: it stays (the caller combines their answers); closed or moved: it stays', () => {

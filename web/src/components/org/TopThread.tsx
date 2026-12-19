@@ -11,7 +11,7 @@
  * below included while his reply is still on its way there (2026-11-21, the user: "i send it, but
  * the thread don't go away ... I have to manually click next"); the Threads view keeps it in Working
  * with his words. Its × hides it to one line that counts them, with Show; that choice is kept
- * (usePageView), for every chat alike. With threads_each_question on, the bar and the line also say
+ * (usePageView), for every chat alike. The bar and the line also say
  * how many of the chat's threads are being worked on ("· 2 working"), and with none for him the line
  * shows alone and opens the Threads view (2026-11-25: his question in Working read as no thread).
  *
@@ -37,7 +37,6 @@ import { useWorkingTasks } from './at-work-hooks';
 import { TOP_HIDDEN_VIEW, decisionsElsewhere, hiddenAsk, hiddenParts, topForm, topIndex, topThreads, workingLabel, workingThreads } from './top-thread-model';
 import { useChatCardsOn } from '@/components/sessions/chat-cards-mode';
 import { TopThreadRow } from './TopThreadRow';
-import { useExperimental } from '@/hooks/useExperimental';
 import { useOpenThread } from './open-thread';
 import type { ActionItem } from '@open-walnut/user-status';
 import type { OrgThread } from '@/api/org-threads';
@@ -88,21 +87,20 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
 
 /**
  * The list the top steps through and the clock it was read at, ticking while the chat is open, and
- * the chat's threads being worked on (workingThreads), counted after them with threads_each_question
- * on (none while it is off: the top as before).
+ * the chat's threads being worked on (workingThreads), counted after them (once with the experiment
+ * threads_each_question, for every chat since 2026-12-19).
  */
 export function useTopThreads(threads: OrgThreadsState, node?: string): { at: number; list: OrgThread[]; working: OrgThread[] } {
   const [now, setNow] = useState(() => Date.now());
   // "3 min ago" stays true, and a thread that comes back by time alone (a snooze's end, an overdue one) shows.
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
   const all = threads.threads;
-  const eachQuestion = useExperimental('threads_each_question');
   const atWork = useWorkingTasks();
   // A re-read at a snooze's end must not wait for the clock's next tick (as OrgThreads).
   return useMemo(() => {
     const at = Math.max(now, Date.now());
-    return { at, list: topThreads(all, at), working: eachQuestion ? workingThreads(all, at, atWork, node) : [] };
-  }, [all, now, eachQuestion, atWork, node]);
+    return { at, list: topThreads(all, at), working: workingThreads(all, at, atWork, node) };
+  }, [all, now, atWork, node]);
 }
 
 /** Where the top stands in `list`: the thread on show, and how to move to another. */

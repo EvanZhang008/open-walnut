@@ -63,12 +63,6 @@ export const PICTURE_TITLE_WORDS: ByLang<() => string> = {
   zh: () => '一张图片',
 };
 
-/** The stand-in title of a thread whose first message is only a quote of words no thread holds (threads_matter_home: never the quoted words; org/thread-matter-home.ts). */
-export const QUOTE_TITLE_WORDS: ByLang<() => string> = {
-  en: () => 'A quoted passage',
-  zh: () => '\u4e00\u6bb5\u5f15\u7528',
-};
-
 /** The stand-in title of a thread whose first message holds nothing but a code or a password (core/credential-text.ts). */
 export const CREDENTIAL_TITLE_WORDS: ByLang<() => string> = {
   en: () => 'A code or password (hidden)',

@@ -142,7 +142,7 @@ describe('a watched thread', () => {
     // He watches the node's watch again: it becomes his, in the same place.
     expect(byId(watch(own, b, true, 'human', at(11)), b).watched).toEqual({ at: at(10), by: 'human' })
     const his = watch(f, a, true)
-    for (const patch of [{ watch: false }, { close: 'acked' as const }]) {
+    for (const patch of [{ watch: false }, { close: 'acked' as const, latest: 'Routing: option 2.' }]) {
       try {
         updateThread(his, a, patch, NODE, at(12))
         throw new Error('not refused')

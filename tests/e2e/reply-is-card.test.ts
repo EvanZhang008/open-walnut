@@ -2,7 +2,8 @@
  * The reply is the card, on a real server with only the CLI faked (experiment threads_reply_is_card;
  * src/core/org/reply-part.ts, reply-card.ts, reply-card-stop.ts, thread-latest-write.ts).
  *
- *   1. he types in a lead's chat: Walnut files his message under a thread;
+ *   1. he types in a lead's chat: his message is chat until the session opens a thread for it
+ *      (thread_create from chat);
  *   2. the Stop check holds no turn for an over-long latest line (fix pass 1, F1): it is written cut
  *      and told once after the turn, riding the session's next message;
  *   3. the reply (a table and prose, about 10,000 characters) ends with the thread's card line: when
@@ -43,9 +44,9 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
-import { parseHinted } from '../../src/core/hints/hint-format.js'
+import { filedUnderNow, opensHisChat } from '../helpers/reply-card-flow.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
@@ -120,11 +121,10 @@ async function threads(): Promise<OrgThread[]> {
   expect(res.status).toBe(200)
   return ((await res.json()) as { threads: OrgThread[] }).threads
 }
-const filedUnder = (asRead: string): string => {
-  const m = /th-[0-9a-f]{6,32}/.exec(parseHinted(asRead).hints.find((h) => h.kind === 'threads')?.text ?? '')
-  if (!m) throw new Error(`no thread named in:\n${asRead}`)
-  return m[0]
-}
+/** The thread his message went to: the hint's id, else the open thread whose messages hold his words (his chat held while the turn runs names no id; tests/helpers/reply-card-flow.ts filedUnderNow). */
+const filedUnder = (asRead: string): Promise<string> => filedUnderNow({ message: asRead } as QueuedMessage, leadId)
+/** The lead's session opens a thread for his chat of this turn with thread_create from chat: the one door that makes his held chat a thread (a line naming it writes nothing). */
+const opens = (title: string, tldr: string): Promise<string> => opensHisChat(title, { tldr }, { base, taskId: leadId, sid: LEAD_SID })
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
@@ -150,7 +150,8 @@ describe('the reply is the card', () => {
   it('his message, a reply with a table and its line: the thread list shows that reply as the description and the latest line', async () => {
     await setSwitches()
     const asRead = await typeIntoChat('How tall should the orchard fence be?')
-    const fence = filedUnder(asRead)
+    const fence = await filedUnder(asRead)
+    expect(await opens('Orchard fence', 'Two metres for deer, not built yet.')).toBe(fence)
     const line = `<walnut-card thread="${fence}" state="answered" title="Orchard fence" latest="${LATEST}"/>`
 
     // The Stop check holds no turn for a latest line over its cap.
@@ -216,8 +217,9 @@ describe('the reply is the card', () => {
     const fence = (await threads()).find((x) => x.title === 'Orchard fence')!.id
     await new Promise((r) => setTimeout(r, 300))
     const asRead = await typeIntoChat('Separately: which seed potatoes should I order for spring?')
-    const seeds = filedUnder(asRead)
+    const seeds = await filedUnder(asRead)
     expect(seeds).not.toBe(fence)
+    expect(await opens('Seed potatoes', 'Which kinds for spring, not ordered yet.')).toBe(seeds)
     const RESULT2 = 'The gate is hung and swings east; the latch is on the inside.'
     const fenceLine = `<walnut-card thread="${fence}" state="answered"/>`
     // The Stop check sees the fence line only: a line is owed for the seeds message, so it holds.
@@ -237,8 +239,9 @@ describe('the reply is the card', () => {
     const fence = (await threads()).find((x) => x.title === 'Orchard fence')!.id
     await new Promise((r) => setTimeout(r, 300))
     const asRead = await typeIntoChat('And which onions for the north bed?')
-    const onions = filedUnder(asRead)
+    const onions = await filedUnder(asRead)
     expect(onions).not.toBe(fence)
+    expect(await opens('North bed onions', 'Which onions for the north bed, not picked yet.')).toBe(onions)
     const RESULT3 = 'The gate latch is fitted and the hinge oiled.'
     const fenceLine = `<walnut-card thread="${fence}" state="answered"/>`
     await stop(`x\n\n${fenceLine}`)

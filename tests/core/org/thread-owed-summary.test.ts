@@ -21,10 +21,10 @@ const ID = 'th-0d0d0d0d0d01'
 const RESULT = 'Sow the peas in March, two rows 40 cm apart; the netting is up.'
 const HOLDS = 'On it, will report back.'
 
-/** One thread of node `lead`, state answered, its summary written by a status line at 300 s unless `extra` says otherwise. */
+/** One thread of node `lead`, state answered, its summary written by a status line at 300 s unless `extra` says otherwise; its own TL;DR. */
 const thread = (messages: model.ThreadMessage[], extra: Partial<model.OrgThread> = {}): model.OrgThread => ({
   id: ID, title: 'Pea rows', state: 'answered', createdAt: at(0), updatedAt: at(300), by,
-  messages, reply: RESULT, replyAt: at(300), reply_by: by, lineReplyAt: at(300), ...extra,
+  messages, reply: RESULT, replyAt: at(300), reply_by: by, lineReplyAt: at(300), latest: 'Pea rows: sown in March, netted.', ...extra,
 } as model.OrgThread)
 const file = (t: model.OrgThread): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [t] })
 /** His question with holding words a turn's line filed under it `after` seconds later. */

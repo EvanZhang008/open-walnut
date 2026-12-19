@@ -14,16 +14,12 @@
  *                  lines and no such line writes the held title
  * A merged thread's line and marks speak for the thread it went into when that one has none. A word
  * of his in it since the question keeps it as it is, and the next question asks again.
- * With threads_each_question on (org/thread-question.ts), a thread his question opened is never
- * offered for a merge: a held title of it is asked again as a title of its own, and a merge of it
- * the threads refuse (own_question) keeps its title held.
  * A thread holding his words is never merged by the answer, whatever it says (hasHisMessage): the side
  * question is no word of the chat's, so its merge is a proposal the chat answers (2026-12-16).
  */
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile, type ThreadWriter } from '../org/threads-model.js';
 import { candidatesIn, sameSubjectCandidates, strongMatch, subjectIndex, type SubjectIndex } from '../org/thread-same-subject.js';
 import { markerRe } from './status-marker.js';
-import { isQuestionThread, OWN_QUESTION_DO } from '../org/thread-question.js';
 import { walnutMayMerge } from '../org/thread-one-reply.js';
 import { hasHisMessage } from '../org/thread-agent-files.js';
 
@@ -32,7 +28,7 @@ export const MERGES_ASKED_MAX = 3;
 const TITLE_SHOWN_MAX = 60;
 
 /** A listed thread holding a title, and the open thread it reads like; `own`: his question opened it (no merge is offered). */
-export interface HeldTitle { title: string; like: string; likeTitle: string; own?: boolean }
+export interface HeldTitle { title: string; like: string; likeTitle: string }
 /** A merge the answer may make: its thread and the one it goes into, with each one's newest message when asked. */
 export interface MergeMark { id: string; into: string; upTo?: string; intoUpTo?: string }
 /**
@@ -58,7 +54,7 @@ export function repeatedBy(file: ThreadsFile, id: string, title: string, now: nu
 export function heldTitleOf(file: ThreadsFile, t: OrgThread): HeldTitle | undefined {
   if (!t.titleHeld || t.titled) return undefined;
   const like = file.threads.find((x) => x.id === t.titleHeld!.like && !x.closed);
-  return like ? { title: t.titleHeld.title, like: like.id, likeTitle: like.title, ...(isQuestionThread(t) ? { own: true } : {}) } : undefined;
+  return like ? { title: t.titleHeld.title, like: like.id, likeTitle: like.title } : undefined;
 }
 
 /**
@@ -98,7 +94,7 @@ const NEAR_WORDS = 2;
 export function nearThreads(file: ThreadsFile, t: OrgThread, now: number, index?: SubjectIndex): string[] {
   const first = t.messages[0];
   // One kept apart (by anyone) is no merge of the answer's: nothing is listed beside it.
-  if (t.titled || t.closed || t.movedTo || t.opener || t.apart || !first || isQuestionThread(t)) return [];
+  if (t.titled || t.closed || t.movedTo || t.opener || t.apart || !first) return [];
   const inPool = (x: OrgThread) => x.id !== t.id && !x.closed && !x.movedTo && x.createdAt <= first.at;
   const pool = file.threads.filter(inPool);
   const lastBefore = (x: OrgThread) => x.messages.reduce((a, m) => (m.at < first.at && m.at > a ? m.at : a), '');
@@ -135,13 +131,10 @@ export const MERGE_UNTITLED_LINE = 'One that is the subject of another listed th
 /** The question's part for the held threads it asks about (each with the listed ref it reads like), '' for none. Pure. */
 export function mergeQuestionPart(asked: ReadonlyArray<{ ref: string; held: HeldTitle; likeRef: string }>): string {
   const item = ({ ref, held, likeRef }: (typeof asked)[number]) => `${ref}, which you titled "${clean(held.title)}", reads like ${likeRef} "${clean(held.likeTitle)}"`;
-  const merge = asked.filter((a) => !a.held.own);
-  const own = asked.filter((a) => a.held.own);
+  const merge = asked;
   return [
     merge.length ? `Threads whose title repeats another listed one: ${merge.map(item).join('; ')}. The same subject: FOR_USER_THREAD_MERGE: <ref> | <that ref> (Walnut puts it under that one before your lines, so that one's line speaks for both; one holding his messages is only proposed to your chat);`
       + ' another subject: leave the line out, and the title you gave is written.' : '',
-    // threads_each_question: his own question stays its own thread, so only its title is asked again.
-    own.length ? `His own questions whose title repeats another listed thread: ${own.map(item).join('; ')}. Each stays its own thread: ${OWN_QUESTION_DO} (FOR_USER_THREAD_TITLE: <ref> | <title>).` : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -235,8 +228,6 @@ export function settleHeldTitles(file: ThreadsFile, checked: readonly MergeMark[
     const t = still(m);
     if (!t) continue;
     const into = file.threads.find((x) => x.id === m.into);
-    // His own question (threads_each_question) was offered no merge: its title stays held and is asked again.
-    if (isQuestionThread(t)) continue;
     // His words: the chat agent's own line joins them, never this answer; one kept apart is not even proposed (status-threads.ts).
     if (hasHisMessage(t)) {
       if (into && walnutMayMerge(t, into)) proposed.push({ from: m.id, into: m.into });

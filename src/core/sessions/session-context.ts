@@ -102,9 +102,8 @@ import { CLI_VALUE_RE } from '../../providers/host-start-core.js'
 import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
 import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, AGENT_FILES_TAG_RULE, AGENT_OPENS_TAG_RULE, ONE_TAG_HEAD_NOTE, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, AGENT_OPENS_TAG_RULE, ONE_TAG_HEAD_NOTE, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
 import { cardFullNow } from '../org/card-full-switch.js'
-import { chatFirstNow, explicitOpenNow } from '../org/thread-agent-files-switch.js'
 import { followUpJoinsNow, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
@@ -113,7 +112,6 @@ import { replyIsCardNow } from '../org/reply-is-card-switch.js'
 import { replySaidNow } from '../org/reply-said-switch.js'
 import { threadsRequestsNow } from '../org/thread-requests-switch.js'
 import { cardStreamNow } from '../org/card-stream-switch.js'
-import { eachQuestionNow } from '../org/thread-question.js'
 import { oneMatterNow } from '../org/thread-one-matter.js'
 import { settleNow } from '../org/thread-settle.js'
 import { withDoneKinds } from '../org/thread-done-kind.js'
@@ -276,21 +274,16 @@ export const MAIN_DECISION_LINE =
 export const LEAD_DECISION_LINE =
   ' A report to the main agent that needs a decision from the user carries every one of these parts.\n\n'
 
-/** How his asks make threads, without and with threads_each_question (org/thread-question.ts). */
+/** How his asks make threads: several asks about one thing are one thread. */
 const SAME_THING = 'Several asks about the same thing are one thread: put a new one under the open thread it belongs to (merge_into). '
 const SAME_THING_KEPT = 'Several asks about the same thing are one thread; '
-const EACH_QUESTION = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered, with a thread on the same matter (or when he asks to combine: merge_into with user_words), so no two cards say the same; a remark that asks nothing goes under its thread (merge_into). '
-const EACH_QUESTION_KEPT = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered, with a thread on the same matter (or when he asks to combine: merge_into with user_words), so no two cards say the same; a remark that asks nothing goes with its thread; '
-/** The same where a card line keeps the threads: its merge line carries his words (thread-rules.ts THREADS_TAG_RULE), so no op is named. */
-const EACH_QUESTION_TAG = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered (or in the reply that answers it), with a thread on the same matter (or when he asks to combine), so no two cards say the same; a remark that asks nothing goes with its thread; '
 
 /**
- * How his asks make threads: one thread per subject (`same`), each question its own (`each`,
- * threads_each_question), or the reply that answers his message judges its thread (`one`,
- * threads_one_matter, org/thread-one-matter.ts: it wins over `each`, and its block may not grow).
+ * How his asks make threads: one thread per subject (`same`), or the reply that answers his message
+ * judges its thread (`one`, threads_one_matter, org/thread-one-matter.ts: its block may not grow).
  */
-type AsksMode = 'same' | 'each' | 'one'
-const modeNow = (): AsksMode => (oneMatterNow() ? 'one' : eachQuestionNow() ? 'each' : 'same')
+type AsksMode = 'same' | 'one'
+const modeNow = (): AsksMode => (oneMatterNow() ? 'one' : 'same')
 
 /** The Threads rules (core/org/threads-model.ts): the user's own requests, one thread per subject; `where` he reads them. */
 const threadsLine = (where: string, last: string, mode: AsksMode = 'same'): string =>
@@ -298,7 +291,7 @@ const threadsLine = (where: string, last: string, mode: AsksMode = 'same'): stri
   + 'subject: Walnut files every message he sends you and says in it which thread it went to. ') + 'Keep them current with '
   + 'thread_update: a short title, what he wants, its state (working: you are on it, needs: waiting on him, answered, pending: nothing new for him), the summary (reply) '
   + 'and the tasks you handed it to. ' + (mode === 'one' ? `${ONE_MATTER_OP_RULE}. `
-    : (mode === 'each' ? EACH_QUESTION : SAME_THING) + 'Walnut puts your chat reply under each of his messages by itself. A new ask about a closed subject is a new thread. ')
+    : SAME_THING + 'Walnut puts your chat reply under each of his messages by itself. A new ask about a closed subject is a new thread. ')
   + THREADS_SUMMARY_RULE + ' ' + PROOF_IN_PLACE_RULE + ' ' + THREADS_PENDING_RULE + ' ' + THREADS_KNOWN_RULE + ' ' + THREADS_OPEN_RULE + ' ' + last + '\n\n'
 
 /**
@@ -312,7 +305,7 @@ const keptLineText = (where: string, last: string, tag: boolean, mode: AsksMode,
   // threads_one_matter: a closed thread takes no join (mergeThreads refuses it, in words), so the line about it goes.
   : (mode === 'one' ? `${oneMatterHead(where)}${ONE_MATTER_OP_RULE}. `
     : `Your Threads (${where}) are the user's own requests to you, one thread per subject: Walnut files every message he sends `
-    + 'you, says in it which thread it went to, and puts your chat reply under it. ' + (mode === 'each' ? (tag ? EACH_QUESTION_TAG : EACH_QUESTION_KEPT) : SAME_THING_KEPT)
+    + 'you, says in it which thread it went to, and puts your chat reply under it. ' + SAME_THING_KEPT
     + 'a new ask about a closed subject is a new thread. ')
   + (mode === 'one' ? THREADS_KEPT_RULE_ONE : tag ? THREADS_TAG_RULE : THREADS_KEPT_RULE) + ' ' + PROOF_IN_PLACE_RULE + ' ' + THREADS_OPEN_RULE + ' ' + last + '\n\n'
 
@@ -327,15 +320,15 @@ function orgThreadLines(mode: AsksMode, kinds = false, reply: ReplyRule = false)
     tagOn: threadsKeptLine(ORG_WHERE, orgTagLast(mode), true, mode, kinds, reply), tagOff: threadsKeptLine(ORG_OFF_WHERE, orgTagLast(mode), true, mode, kinds, reply),
   }
 }
-const ORG_LINES = { same: orgThreadLines('same'), each: orgThreadLines('each'), one: orgThreadLines('one') } as const
+const ORG_LINES = { same: orgThreadLines('same'), one: orgThreadLines('one') } as const
 /** The same with threads_close_settled on: answered and done said as two kinds. */
-const ORG_LINES_KINDS = { same: orgThreadLines('same', true), each: orgThreadLines('each', true), one: orgThreadLines('one', true) } as const
+const ORG_LINES_KINDS = { same: orgThreadLines('same', true), one: orgThreadLines('one', true) } as const
 /** The same two with threads_reply_is_card on (org/reply-is-card-switch.ts: the reply itself is the card). */
-const ORG_LINES_REPLY = { same: orgThreadLines('same', false, true), each: orgThreadLines('each', false, true), one: orgThreadLines('one', false, true) } as const
-const ORG_LINES_KINDS_REPLY = { same: orgThreadLines('same', true, true), each: orgThreadLines('each', true, true), one: orgThreadLines('one', true, true) } as const
+const ORG_LINES_REPLY = { same: orgThreadLines('same', false, true), one: orgThreadLines('one', false, true) } as const
+const ORG_LINES_KINDS_REPLY = { same: orgThreadLines('same', true, true), one: orgThreadLines('one', true, true) } as const
 /** The same two with threads_card_stream on too (org/card-stream-switch.ts: each thread's words open with the opening line). */
-const ORG_LINES_STREAM = { same: orgThreadLines('same', false, 'stream'), each: orgThreadLines('each', false, 'stream'), one: orgThreadLines('one', false, 'stream') } as const
-const ORG_LINES_KINDS_STREAM = { same: orgThreadLines('same', true, 'stream'), each: orgThreadLines('each', true, 'stream'), one: orgThreadLines('one', true, 'stream') } as const
+const ORG_LINES_STREAM = { same: orgThreadLines('same', false, 'stream'), one: orgThreadLines('one', false, 'stream') } as const
+const ORG_LINES_KINDS_STREAM = { same: orgThreadLines('same', true, 'stream'), one: orgThreadLines('one', true, 'stream') } as const
 export const THREADS_LINE = ORG_LINES.same.on
 export const THREADS_OFF_LINE = ORG_LINES.same.off
 export const THREADS_KEPT_LINE = ORG_LINES.same.keptOn
@@ -385,7 +378,7 @@ function taskThreadsBlock(rules: string, only = false, reply: ReplyRule = false)
   const version = `v${createHash('sha1').update(text).digest('hex').slice(0, 8)}`
   return versionedBlock(`Threads, the user's setting for your task (${version}): he ${only ? 'set Threads only' : 'turned Threads on'} for it, so you keep them.`, version, text)
 }
-/** A task's Threads block; with threads_kept_by_walnut on another version (`kept`), and with threads_reply_tag on too one more (`tag`), so a running session hears each change. `each`: threads_each_question. */
+/** A task's Threads block; with threads_kept_by_walnut on another version (`kept`), and with threads_reply_tag on too one more (`tag`), so a running session hears each change. */
 function taskThreadLines(mode: AsksMode, kinds = false, only = false, reply: ReplyRule = false) {
   const one = mode === 'one'
   // `reply` (threads_reply_is_card) reaches only the card-line block: it is about the card line and the Threads-only words.
@@ -396,7 +389,7 @@ function taskThreadLines(mode: AsksMode, kinds = false, only = false, reply: Rep
       : threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), true, mode, kinds)).trim(), only, reply),
   }
 }
-const taskLinesOf = (kinds: boolean, only: boolean, reply: ReplyRule = false) => ({ same: taskThreadLines('same', kinds, only, reply), each: taskThreadLines('each', kinds, only, reply), one: taskThreadLines('one', kinds, only, reply) }) as const
+const taskLinesOf = (kinds: boolean, only: boolean, reply: ReplyRule = false) => ({ same: taskThreadLines('same', kinds, only, reply), one: taskThreadLines('one', kinds, only, reply) }) as const
 const TASK_LINES = taskLinesOf(false, false)
 const TASK_LINES_KINDS = taskLinesOf(true, false)
 /** The same rules for a task set to Threads only (threadsOnlyFor). */
@@ -683,17 +676,16 @@ export const withLayers = (text: string, tag: boolean): string => {
 }
 
 /**
- * His chat messages stay chat until the node tracks one (experiment threads_chat_first, org/thread-chat-first.ts):
- * whichever form of the one-matter card rule the text holds (after withLayers) gives way to
- * AGENT_FILES_TAG_RULE, and the head's clause about a note naming each message's thread goes. Only
- * where card lines are written (the rule is there only then); byte for byte the text when off.
+ * His chat messages stay chat until the node tracks one (org/thread-chat-first.ts; once the experiments
+ * threads_chat_first and threads_explicit_open): whichever form of the one-matter card rule the text
+ * holds (after withLayers) gives way to AGENT_OPENS_TAG_RULE (a new matter is opened by one call, and no
+ * id is offered beside his message: org/thread-explicit-open.ts), and the head's clause about a note
+ * naming each message's thread goes. Only where card lines are written (the rule is there only then).
  */
 export const withAgentFiles = (text: string): string => {
-  if (!chatFirstNow()) return text
   // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
   const rule = [ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_TAG_RULE].find((r) => text.includes(r))
-  // threads_explicit_open: a new matter is opened by one call, and no id is offered beside his message (org/thread-explicit-open.ts).
-  return rule ? text.split(rule).join(explicitOpenNow() ? AGENT_OPENS_TAG_RULE : AGENT_FILES_TAG_RULE).split(ONE_TAG_HEAD_NOTE).join('') : text
+  return rule ? text.split(rule).join(AGENT_OPENS_TAG_RULE).split(ONE_TAG_HEAD_NOTE).join('') : text
 }
 
 /**

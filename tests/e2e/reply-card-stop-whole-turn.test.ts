@@ -5,13 +5,14 @@
  *
  * The lead's case (2026-12-11): the reply opens its card at the start of a message, ends that
  * message with the placement line, calls a tool, then closes with one sentence. The Stop hook's shape
- * holds only that last sentence, and the check held the turn: "your reply did not place it yet".
+ * holds only that last sentence (a hold of the turn for an unplaced thread of his was removed on
+ * 2026-12-19: the agent alone files his messages).
  *
- * On a real server and the real card-line path (tests/helpers/reply-card-flow.ts): his message opens
- * a thread beside an open one (threads_one_matter); the turn's first message places it with an apart
- * line, a tool call follows, then a closing sentence (threads_reply_is_card, as the lead runs: the turn's
- * end writes every message's lines): the Stop check holds nothing, and the turn's end stores the
- * placement. A message of his on an open thread whose line
+ * On a real server and the real card-line path (tests/helpers/reply-card-flow.ts): his message is
+ * held as chat beside an open thread (threads_one_matter, src/core/org/thread-chat-first.ts); the
+ * turn's first message opens it with an apart line, a tool call follows, then a closing sentence
+ * (threads_reply_is_card, as the lead runs: the turn's end writes every message's lines): the Stop
+ * check holds nothing, and the turn's end stores the placement. A message of his on an open thread whose line
  * is in the turn's first message: no `missing` line is asked. And the Stop check's time on a long turn
  * (12 messages near the per-message cap) stays within LONG_TURN_TIMES the time of the same check when
  * the turn held one short message, timed on the same machine: a loose cost guard, as the hook runs on
@@ -47,16 +48,15 @@ import { timeBase } from '../helpers/wall-clock-cures.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { lastTurnEnd, SAME_END_MS } from '../../src/core/sessions/turn-ends.js'
 import type { QueuedMessage } from '../../src/core/session-message-queue.js'
-import { cliTakesAndAnswers, filedUnder, flow, say, setTag, startFlow, stopFlow, stopHook, streamMessage, toolCall, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnder, filedUnderNow, flow, say, setTag, startFlow, stopFlow, stopHook, streamMessage, toolCall, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f0c3'
-const HOLD = 'is the thread Walnut opened for his message, and your reply did not place it yet'
 const MISSING = 'your reply holds no card line for thread'
 /** How many times the Stop check's time on a long turn may be its time on a one-message turn (about 1.5 when it was built). */
 const LONG_TURN_TIMES = 5
 
 async function switches(replyIsCard: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_reply_is_card: replyIsCard, reply_turn_threads: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: replyIsCard, reply_turn_threads: true })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(replyIsCardNow()).toBe(replyIsCard) }, { timeout: 5000 })
 }
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
@@ -70,7 +70,7 @@ beforeAll(async () => {
   await switches(false)
   await say('When should the beech hedge be trimmed?')
   const rows = await cliTakesAndAnswers()
-  hedge = filedUnder(rows[0]!)
+  hedge = await filedUnderNow(rows[0]!)
   const reply = `Late summer, once the birds have finished nesting.\n\n<walnut-card thread="${hedge}" state="answered" title="Beech hedge trim"/>`
   expect((await stopHook(reply)).decision).toBeUndefined()
   await turnEnds(rows, reply)
@@ -85,7 +85,7 @@ describe('the Stop check reads the lines of every message of the turn', () => {
     await say('Which compost suits the tomato beds?')
     const rows = await cliTakesAndAnswers()
     written(rows)
-    const id = filedUnder(rows[0]!)
+    const id = await filedUnderNow(rows[0]!)
     expect((await thread(id)).forNow).toBeTruthy()
     const why = 'the soil of the tomato beds, not the hedge'
     await streamMessage(`${cardOpenLine(id)}\nWell-rotted manure, dug in a month before planting.\n\n<walnut-card thread="${id}" state="answered" title="Tomato compost" apart="${why}"/>`)
@@ -94,7 +94,6 @@ describe('the Stop check reads the lines of every message of the turn', () => {
     await streamMessage(closing)
     const stop = await stopHook(closing)
     expect(stop.decision, stop.reason).toBeUndefined()
-    expect(stop.reason ?? '').not.toContain(HOLD)
     await turnEnds(rows, closing)
     await vi.waitFor(async () => expect((await thread(id)).forNow).toBeUndefined(), { timeout: 20_000, interval: 200 })
     expect((await thread(id)).apart?.reason).toBe(why)

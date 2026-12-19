@@ -261,7 +261,7 @@ describe('a reaction is durable news provenance, not a state', () => {
       // withHisWordsFrom files a copy of his message, at the time he wrote it, under the thread his words close or combine (another node's write): as carryHisWords.
       'addMovedMessages', 'carryHisWords', 'closeQuoteOf', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
       'markEndedTold', 'markRechecked', 'markUnseenTold', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread',
-      'reactedSince', 'recentConversation', 'relocateThreadOut', 'sentToSession', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
+      'reactedSince', 'relocateThreadOut', 'sentToSession', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread', 'withHisWordsFrom',
     ].sort());
   });

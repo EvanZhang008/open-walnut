@@ -8,8 +8,9 @@
  * by hand: he types through the phone's send route, the CLI takes the lines, the turn ends with the
  * runner's event, and the status question is the one the turn-complete hook arms.
  *
- *   1. one turn ends with three refused lines (a merge into a closed thread, a decision line with
- *      no kind, a result for a closed thread): the question that follows names the merge and the
+ *   1. one turn ends with three refused lines (a merge line, which merges nothing as merges are calls,
+ *      here into a closed thread; a decision line with no kind; a result for a closed thread): the
+ *      question that follows names the merge and the
  *      decision on their threads' rows with the store's reason; the closed thread's line, which
  *      the question never lists, rides his next message and says its result is on no card. The
  *      question is a side question, whose words never enter the session's conversation, so the
@@ -27,7 +28,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-t
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { lostResultText } from '../../src/core/org/reply-card-told.js'
 import { REFUSED_RULE } from '../../src/core/sessions/status-thread-asked.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
@@ -44,8 +44,7 @@ let fence = ''
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Garden plan helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true })
-  await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true) }, { timeout: 5000 })
+  await setTag(true, { threads_kept_by_walnut: true })
 }, 40_000)
 
 afterAll(stopFlow)
@@ -86,7 +85,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
       'Larch: it lasts longer in wet ground.',
       '',
       `<walnut-card thread="${fence}" state="answered" title="Fence posts" summary="Larch posts: they last longer in wet ground."/>`,
-      // (a) a merge into the thread he closed: the store refuses it.
+      // (a) a merge line into the thread he closed: a merge line with no words of his merges nothing (reply-card-merged.ts mergesAsked).
       `<walnut-card thread="${gate}" merge="${shed}"/>`,
       // (b) a decision line with no kind and why.
       BARE_SEEDS(seeds),
@@ -98,10 +97,10 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     expect(now.find((t) => t.id === gate)?.mergedInto).toBeUndefined()
     expect(now.find((t) => t.id === seeds)?.state).toBe('working')
     expect(now.find((t) => t.id === shed)?.reply).toBe('Painted green.')
-    // (a) and (b): on their rows, with the store's own reason.
+    // (a) and (b): on their rows, each with its reason.
     const gateRow = rowOf(q.prompt, 'Gate swing')
     expect(gateRow).toContain(`your card line was not written: ${gate} was not merged:`)
-    expect(gateRow).toContain(`Thread ${shed} is closed`)
+    expect(gateRow).toContain("a card line's merge= merges nothing")
     const seedsRow = rowOf(q.prompt, 'Seed order')
     expect(seedsRow).toContain(`your card line was not written: the decision on ${seeds} was not put to him.`)
     expect(seedsRow).toContain('user_kind')

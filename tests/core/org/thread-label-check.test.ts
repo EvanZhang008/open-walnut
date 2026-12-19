@@ -1,12 +1,12 @@
 /**
- * threads_explicit_open: every thread's label is whole, a description of what he asked and why and a
+ * Every thread's label is whole, a description of what he asked and why and a
  * TL;DR that fits his card (src/core/org/thread-label-check.ts). Nothing is refused for it (the user,
  * 2026-12-21): a write that leaves a gap is written and its answer says what to fix; the open-thread list
  * marks at most LABEL_MARKS_MAX rows with one mark and asks for each in one line, within
  * LABEL_ASK_MAX_BYTES whatever the count, and says nothing once each is whole; a card line on a thread
  * with no description is written and told so once. Made-up garden data; CJK only as escapes.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { describeCall, descriptionMiss, labelGaps, labelMark, labelNote, shortTldrCall, tldrCut, undescribedOf } from '../../../src/core/org/thread-label-check.js'
 import { LABEL_ASK_MAX_BYTES, LABEL_MARKS_MAX, NO_DESCRIPTION, heldStateOf, labelAsk, threadsHeldText, type HeldRow } from '../../../src/core/org/threads-held.js'
@@ -14,7 +14,6 @@ import { chatOpenRefusal, openForChat } from '../../../src/core/org/thread-expli
 import { applyLatest } from '../../../src/core/org/thread-latest-write.js'
 import { NOTHING_NEXT, withOutcome } from '../../../src/ops/outcome.js'
 import { refusal } from '../../../src/core/org/reply-card-told.js'
-import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
 import { cutToWidth } from '../../../src/lib/thread-latest.js'
 
 const NODE = 'node-garden'
@@ -27,8 +26,6 @@ const thread = (n: number, over: Partial<OrgThread> = {}): OrgThread => ({
   id: `th-${hex(n)}`, title: `Bean row ${n}`, state: 'working', messages: [], createdAt: ago(9e6), updatedAt: ago(60_000 + n), latest: `Bean row ${n}: staked, waits on rain`, ...over,
 }) as OrgThread
 const bytes = (s: string | null) => Buffer.byteLength(s ?? '', 'utf8')
-function on(x: boolean) { setAgentFiles(true); setChatFirst(true); setExplicitOpen(x) }
-afterEach(() => { setAgentFiles(false); setChatFirst(false); setExplicitOpen(false) })
 
 describe('a label\'s gaps: no description, one that only repeats, a TL;DR that was cut', () => {
   it('reads words: none or no word is missing, only title and tldr words repeats, a new word is one', () => {
@@ -89,7 +86,6 @@ describe('a label\'s gaps: no description, one that only repeats, a TL;DR that w
 
 describe('review r1 of 12-21: what Walnut did decides, never a guess from the words', () => {
   it('a TL;DR is cut when Walnut cut it at write; one a writer ended with three dots is no cut', () => {
-    on(true)
     const cur = thread(1)
     const cutNow = { ...cur }
     applyLatest(cutNow, cur, 'Bean row staked with hazel poles from the hedge, twine at every joint, waits on rain', ago(1))
@@ -102,10 +98,6 @@ describe('review r1 of 12-21: what Walnut did decides, never a guess from the wo
     // A line written before the record: only the ellipsis Walnut's cut adds counts.
     expect(tldrCut('Waiting on his review...')).toBe(false)
     expect(tldrCut(CUT)).toBe(true)
-    on(false)
-    const off = { ...cur }
-    applyLatest(off, cur, 'Waiting on his review...', ago(1))
-    expect(off.latestCut).toBeUndefined()
   })
 
   it('a result with to_fix is never told nothing is needed: its next names the call (one place: withOutcome)', () => {
@@ -115,7 +107,6 @@ describe('review r1 of 12-21: what Walnut did decides, never a guess from the wo
   })
 
   it('a chat open with no description keeps the one the thread it takes already has', () => {
-    on(true)
     const held = thread(7, { description: WHY, messages: [{ id: 'tm-000001', text: 'which beans first?', at: ago(5) }] } as Partial<OrgThread>)
     const out = openForChat({ taskId: NODE, threads: [held] } as never, { title: 'Bean order', tldr: 'Runners first, then the dwarf ones.' }, held.id, 'task:node-garden', ago(1), () => thread(8))
     expect(out.out.thread.description).toBe(WHY)
@@ -133,7 +124,6 @@ describe('the open-thread list asks for each gap, with one mark, within a cap', 
   const marks = (text: string) => text.split('\n').filter((l) => l.startsWith('- ') && l.includes('[fix: '))
 
   it(`marks at most ${LABEL_MARKS_MAX} rows, one mark each, and counts each gap on the ask's own line`, () => {
-    on(true)
     const rows = [...many(20), thread(21, { description: WHY, latest: CUT, updatedAt: ago(2) }), thread(22, { latest: CUT, updatedAt: ago(1) })]
     const text = threadsHeldText(heldStateOf(NODE, rows, [], NOW))!
     expect(marks(text)).toHaveLength(LABEL_MARKS_MAX)
@@ -143,7 +133,6 @@ describe('the open-thread list asks for each gap, with one mark, within a cap', 
   })
 
   it('what the marks and the ask add to a list stays within the cap, for 1, 22 or 300 threads', () => {
-    on(true)
     for (const n of [1, 22, 300]) {
       const st = heldStateOf(NODE, many(n, { latest: CUT }), [], NOW)
       // The same rows with the gaps taken off: only the marks and the ask differ.
@@ -157,17 +146,12 @@ describe('the open-thread list asks for each gap, with one mark, within a cap', 
     expect(bytes(labelAsk(worst, LABEL_MARKS_MAX)) + 1 + LABEL_MARKS_MAX * bytes(` ${labelMark(['description', 'tldr'])}`)).toBeLessThanOrEqual(LABEL_ASK_MAX_BYTES)
   })
 
-  it('stops once each label is whole, and says nothing with the switch off', () => {
-    on(true)
+  it('stops once each label is whole', () => {
     const rows = many(3, { latest: CUT })
     expect(threadsHeldText(heldStateOf(NODE, rows, [], NOW))).toContain('3 of yours to fix now')
     const written = rows.map((t) => ({ ...t, description: `Which beans of ${t.title} to stake first.`, latest: 'Staked, waits on rain' }))
     const after = threadsHeldText(heldStateOf(NODE, written, [], NOW))!
     expect(after).not.toContain('[fix: ')
     expect(after).not.toContain('to fix now')
-    on(false)
-    const off = threadsHeldText(heldStateOf(NODE, rows, [], NOW))!
-    expect(off).not.toContain('[fix: ')
-    expect(off).not.toContain('to fix now')
   })
 })

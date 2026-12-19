@@ -42,7 +42,6 @@ const BY_HAND: Array<{ what: string; re: RegExp }> = [
 const OWN_ANSWER = [/\.(?:some|filter|find)\(\(?(\w+)\)?\s*=>\s*!\1\.answer\b/, /\.every\(\(?(\w+)\)?\s*=>\s*!!\1\.answer\b/]
 const OWN_ANSWER_READERS: Record<string, string> = {
   'src/core/org/thread-view.ts': 'cardView `waiting`: through the rule (his words after replyStanding\'s repliedAt; with the reply option after its summaryRepliedAt, a filed answer read by his messages\' order); holding words wait with the reply option while the thread owes them (heldOpen)',
-  'src/core/org/thread-one-reply.ts': 'one reply as one card: every message carries the same filed answer, none read yet; a summary is no filed answer, nor holding words the node still owes (heldOpen)',
   'src/core/org/thread-answers.ts': 'which messages still wait for their answer to be read from the node\'s chat (filing, not the verdict); holding words are a part, which the chat\'s whole reply never replaces',
   'src/core/org/turn-queued.ts': 'whether a thread may hold a message still in a session\'s queue (a filed answer, holding words included, means the CLI took it), so the queues are read at all; not the verdict',
 }
@@ -62,10 +61,9 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-ended.ts': 'hisWordOpen: his word is open, so the settle rule (waitsOnHim) and the close keep the card',
   'src/core/org/ask-threads.ts': 'endedAskThread: an ask thread with a word of his still owed is not over',
   'src/core/org/threads-model.ts': 'ackReaction: a split source with a word still owed is not finished',
-  'src/core/org/thread-one-reply.ts': 'one reply as one card: a message still owed is not answered',
   'src/core/org/organize/merge.action.ts': 'applyMerge: the kept card gets its state back (keepState) only when every moved message has its answer; a word still owed is no finished one',
   'src/core/org/thread-audit-merge.ts': 'losesNothing and keepState: a card with a word still owed is no finished one',
-  'src/core/org/thread-question.ts': 'ownQuestionRefusal and mergedState: his question with only holding words still waits',
+  'src/core/org/thread-question.ts': 'mergedState: his question with only holding words still waits',
   'src/core/org/thread-answered-check.ts': 'answerOne: holding words the reply may fill are still waiting',
   'src/ops/org-answer-shapes.ts': 'thread_get says `interim` while the answer is still owed (whatever the state)',
   'src/core/org/still-waits.ts': 'stillWaits and toldWaits: what he is told still waits starts from what the record still owes',

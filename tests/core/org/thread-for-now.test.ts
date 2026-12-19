@@ -3,14 +3,12 @@
  * src/core/org/thread-for-now.ts; 2026-11-30: the rule in the prompt alone did not hold, a live
  * session gave each follow-up's thread its own line and never joined). Invented garden data.
  *
- *   - filing marks the new thread forNow, only with the switches on and only for his chat words
- *     that name no thread; a message he files into it by name clears it; a new thread of his
- *     message is made in one builder, and nowhere else (source guard);
+ *   - filing marks the new thread forNow (and chat only), only with the switches on, card lines
+ *     asked, and only for his chat words that name no thread; a message he files into it by name
+ *     clears it; a new thread of his message is made in one builder, and nowhere else (source guard);
  *   - the candidate list is one function: open, not itself, not waiting on his decision, newest first;
- *   - the Stop check names every unplaced thread of this turn (a mark of an earlier turn is not);
- *     a merge line or a line with a reason (apart, 10+ characters, never the form's placeholder or
- *     only filler) places it; no candidate, nothing asked; switch off, nothing (the hold once:
- *     tests/e2e/thread-for-now.test.ts);
+ *   - a line's reason to keep it apart is 10+ characters, never the form's placeholder or only filler
+ *     (the Stop check's hold and the turn end's judge are gone since 2026-12-19);
  *   - a pair kept apart is never a repeat candidate;
  *   - a card line reads apart;
  *   - back and forth with the last release: it reads and keeps both new fields, the new reader
@@ -22,9 +20,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { APART_MIN, apartOf, forNowAtStop, forNowOfTurn, joinCandidates, keptApartPair, readSignature } from '../../../src/core/org/thread-for-now.js'
+import { APART_MIN, apartOf, joinCandidates, keptApartPair } from '../../../src/core/org/thread-for-now.js'
 import { repeatCandidates } from '../../../src/core/org/thread-audit-rules.js'
-import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
+import { readCardTags } from '../../../src/lib/card-tag.js'
 import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
 
 const TASK = 'orchard-for-now'
@@ -40,24 +38,27 @@ afterEach(() => { setOneMatter(false); setReplyTag(false) })
 function two(): { f: ThreadsFile; pear: string; why: string } {
   const one = fileMessage(emptyThreads(TASK), { text: 'How far back should the pear tree be cut?', via: 'chat', sid: SID, at: at(0) })
   const f1 = { ...one.file, threads: one.file.threads.map((t) => ({ ...t, state: 'answered' as const, forNow: undefined })) }
-  const second = fileMessage(f1, { text: 'Why above the bud and not below it?', via: 'chat', sid: SID, at: at(40) })
+  const second = fileMessage(f1, { text: 'Why above the bud and not below it?', via: 'chat', sid: SID, at: at(40), asksLines: true })
   return { f: second.file, pear: one.thread.id, why: second.thread.id }
 }
-const card = (thread: string, more: Partial<CardTag> = {}): CardTag => ({ thread, state: 'answered', ...more })
 
 describe('filing marks his new thread for now', () => {
-  it('his chat words that name no thread, with both switches on; never off, never a named thread, never a node post', () => {
-    expect(fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0) }).thread.forNow).toBeUndefined()
+  it('his chat words that name no thread, with both switches on and card lines asked; never off, never a named thread, never a node post', () => {
+    expect(fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0), asksLines: true }).thread.forNow).toBeUndefined()
     setOneMatter(true)
     // Without card lines nothing would place it.
-    expect(fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0) }).thread.forNow).toBeUndefined()
+    expect(fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0), asksLines: true }).thread.forNow).toBeUndefined()
     setReplyTag(true)
-    const first = fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0) })
+    // A session asked no card lines: no mark, his message is a card of its own.
+    expect(fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0) }).thread.forNow).toBeUndefined()
+    const first = fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', at: at(0), asksLines: true })
     expect(first.thread.forNow).toBe(at(0))
+    expect(first.thread.chatOnly).toBe(at(0))
     // He files his next words into it by name: he chose it, that places it (review 2026-11-30).
     const named = fileMessage(first.file, { text: 'And the clay?', via: 'chat', threadId: first.thread.id, at: at(5) })
     expect(named.created).toBe(false)
     expect(named.thread.forNow).toBeUndefined()
+    expect(named.thread.chatOnly).toBeUndefined()
   })
 
   it('source guard: a new thread of his message is made only by hisMessageThread, which its two creators call', () => {
@@ -135,74 +136,15 @@ describe('the candidates', () => {
   })
 })
 
-describe('the Stop check', () => {
-  it('names a plain line\'s thread and its candidates; a mark of an earlier turn is not of this one', () => {
-    on()
-    const { f, pear, why } = two()
-    const held = forNowAtStop(f, [card(why)], SID, at(30))
-    expect(held.map((h) => h.thread.id)).toEqual([why])
-    expect(held[0].candidates.map((c) => c.id)).toEqual([pear])
-    // Its mark set before this turn began (a turn cut off before it ended), though a message of his
-    // reached it in this turn (joined by time): no hold, no judge.
-    const later = { ...f, threads: f.threads.map((t) => (t.id === why ? { ...t, messages: [...t.messages, { ...t.messages[0], id: 'tm-0000000000c1', at: at(50), text: 'and the plum?' }] } : t)) }
-    expect(forNowAtStop(later, [card(why)], SID, at(45))).toEqual([])
-    expect(forNowOfTurn(later.threads, SID, at(45))).toEqual([])
-    expect(forNowOfTurn(f.threads, SID, at(30)).map((t) => t.id)).toEqual([why])
-  })
-  it('a merge line or a line saying why it is apart places it; a short reason does not', () => {
-    on()
-    const { f, pear, why } = two()
-    expect(forNowAtStop(f, [{ thread: why, merge: pear } as CardTag], SID, at(30))).toEqual([])
-    expect(forNowAtStop(f, [card(why, { apart: 'the grafting history, not the cut' })], SID, at(30))).toEqual([])
+describe('a reason to keep it apart', () => {
+  it('10+ characters that say which subject; never a short one, the form\'s placeholder or only filler', () => {
     expect('too short'.length).toBeLessThan(APART_MIN)
     expect(apartOf({ apart: 'too short' })).toBeNull()
-    expect(forNowAtStop(f, [card(why, { apart: 'too short' })], SID, at(30)).map((h) => h.thread.id)).toEqual([why])
-    // The form's placeholder, or words that only say it is another subject, are no reason.
     for (const filler of ['<why>', '<why it is another subject>', 'why it is another subject', 'a different subject', 'Not the same topic', 'unrelated question']) {
       expect(apartOf({ apart: filler }), filler).toBeNull()
-      expect(forNowAtStop(f, [card(why, { apart: filler })], SID, at(30)).map((h) => h.thread.id), filler).toEqual([why])
     }
+    expect(apartOf({ apart: 'the grafting history, not the cut' })).toBe('the grafting history, not the cut')
     expect(apartOf({ apart: 'another subject: who invented grafting' })).toBe('another subject: who invented grafting')
-  })
-  it('any line of the turn that places it is enough: a plain line for it elsewhere in the turn does not undo it (the Stop check hands every message\'s lines)', () => {
-    on()
-    const { f, pear, why } = two()
-    // An earlier message placed it, a later one only named it: placed.
-    expect(forNowAtStop(f, [card(why, { apart: 'the grafting history, not the cut' }), card(why)], SID, at(30))).toEqual([])
-    expect(forNowAtStop(f, [card(why), { thread: why, merge: pear } as CardTag], SID, at(30))).toEqual([])
-    // Only plain lines: still asked.
-    expect(forNowAtStop(f, [card(why), card(why)], SID, at(30)).map((h) => h.thread.id)).toEqual([why])
-  })
-  it('every unplaced thread of the turn in one hold; one of an earlier turn or another session is not asked', () => {
-    on()
-    const { f, pear, why } = two()
-    const third = fileMessage(f, { text: 'Who invented grafting?', via: 'chat', sid: SID, at: at(42) })
-    const other = fileMessage(third.file, { text: 'Is the hose long enough?', via: 'chat', sid: 'sess-other', at: at(43) })
-    const held = forNowAtStop(other.file, [], SID, at(30)).map((h) => h.thread.id)
-    expect(held.sort()).toEqual([why, third.thread.id].sort())
-    expect(held).not.toContain(pear)
-    expect(held).not.toContain(other.thread.id)
-  })
-  it('no other open thread: nothing is asked; switch off: nothing', () => {
-    on()
-    const alone = fileMessage(emptyThreads(TASK), { text: 'Is the soil too wet?', via: 'chat', sid: SID, at: at(40) })
-    expect(forNowAtStop(alone.file, [], SID, at(30))).toEqual([])
-    const { f, why } = two()
-    setOneMatter(false)
-    expect(forNowAtStop(f, [card(why)], SID, at(30))).toEqual([])
-  })
-})
-
-describe('what the judge read', () => {
-  it('a signature that moves with his new message, a line written since, or a new state', () => {
-    on()
-    const { f, why } = two()
-    const t = f.threads.find((x) => x.id === why)!
-    const sig = readSignature(t)
-    expect(readSignature({ ...t })).toBe(sig)
-    expect(readSignature({ ...t, messages: [...t.messages, { ...t.messages[0], id: 'tm-0000000000f1' }] })).not.toBe(sig)
-    expect(readSignature({ ...t, updatedAt: at(50) })).not.toBe(sig)
-    expect(readSignature({ ...t, state: 'answered' })).not.toBe(sig)
   })
 })
 

@@ -46,7 +46,6 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   replyTagNow: { setter: 'setReplyTag', id: 'threads_reply_tag' },
   replyIsCardNow: { setter: 'setReplyIsCard', id: 'threads_reply_is_card' },
   cardStreamNow: { setter: 'setCardStream', id: 'threads_card_stream' },
-  eachQuestionNow: { setter: 'setEachQuestion', id: 'threads_each_question' },
   oneMatterNow: { setter: 'setOneMatter', id: 'threads_one_matter' },
   settleNow: { setter: 'setSettle', id: 'threads_close_settled' },
   briefOffNow: { setter: 'setBriefOff', id: 'brief_off' },
@@ -57,10 +56,6 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   threadsRequestsNow: { setter: 'setThreadsRequests', id: 'threads_requests' },
   // The card read: while on, the card rules leave out the sentences it catches (thread-rules.ts withCardRead).
   cardFullNow: { setter: 'setCardFull', id: 'threads_card_full' },
-  // threads_chat_first (org/thread-chat-first.ts); in force only with threads_agent_files, set beside it (setAgentFiles).
-  chatFirstNow: { setter: 'setChatFirst', id: 'threads_chat_first' },
-  // threads_explicit_open (org/thread-explicit-open.ts); in force only with threads_chat_first in force.
-  explicitOpenNow: { setter: 'setExplicitOpen', id: 'threads_explicit_open' },
 };
 
 /** The `...Now` names session-context.ts imports from the org modules, with the module of each. */

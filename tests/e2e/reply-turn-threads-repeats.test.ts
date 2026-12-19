@@ -13,10 +13,10 @@
  *      (its line repeating what is stored): both;
  *   4. a line Walnut refused and told the session about (a thread that does not exist) is listed on no row;
  *   5. a line for an existing thread that waits on his decision (refused `waits`): listed on no row;
- *   6. a merge line: listed as the thread it went into;
- *   7. a write that throws part way (the reply's part answers could not be filed): its written lines are
+ *   6. a write that throws part way (the reply's part answers could not be filed): its written lines are
  *      listed all the same, and a line whose words the store refused is not.
  *
+ * A card line's merge= merges nothing since 2026-12-19 (merges are calls), so no case lists one.
  * Each time no other row of the turn lists them, nor the next turn's reply. The rows are read
  * through the history route the page reads. Only the Claude CLI is mocked (no CLI runs), and the
  * local daemon's file reader is served from the test's own Claude home.
@@ -29,7 +29,7 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-turn-threads-repeats'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
-// Case 7: the part answers' filing throws while `fail` is set, and runs as it is otherwise.
+// Case 6: the part answers' filing throws while `fail` is set, and runs as it is otherwise.
 const partAnswers = vi.hoisted(() => ({ fail: false }))
 vi.mock('../../src/core/org/reply-part-answers.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/core/org/reply-part-answers.js')>()
@@ -38,7 +38,7 @@ vi.mock('../../src/core/org/reply-part-answers.js', async (importOriginal) => {
     return real.filePartAnswers(...args)
   }) as typeof real.filePartAnswers }
 })
-// Case 7: the store refuses the write of the line for `thread` while it is set (as threads-store.ts
+// Case 6: the store refuses the write of the line for `thread` while it is set (as threads-store.ts
 // writeOwnThreads refuses a line's write: status-thread-line.ts withStoreRefusals), the other lines written.
 const storeRefuses = vi.hoisted(() => ({ thread: '' }))
 vi.mock('../../src/core/sessions/status-threads.js', async (importOriginal) => {
@@ -66,6 +66,7 @@ import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
+import { opensHisChat } from '../helpers/reply-card-flow.js'
 
 const SID = '77777777-6666-4777-8888-aaaaaaaaaaaa'
 chat.sid = SID
@@ -79,12 +80,18 @@ async function setFlags(): Promise<void> {
 /** A thread's words with its opening line and its own line, as a session writes them with the reply as the card. */
 const part = (thread: string, words: string, latest: string) => `<walnut-card open="${thread}"/>\n${words}\n<walnut-card thread="${thread}" state="answered" latest="${latest}"/>`
 
-/** His words typed in the chat (Walnut files them as a thread), taken by the CLI; answers that thread. */
+/**
+ * His words typed in the chat (Walnut holds them on a thread of their own while the turn runs), taken by
+ * the CLI; the session opens a thread for them (thread_create from chat takes that thread). Answers it.
+ */
 async function hisMessage(text: string): Promise<string> {
   await writeChat([{ type: 'user', text: await typeIntoChat(text) }])
   // The CLI took his line and answers it: it leaves the queue before the turn's Stop hook runs.
   await removeProcessed(SID, (await markProcessing(SID, undefined, { tracked: true })).map((r) => r.id))
-  return (await threads()).find((t) => t.messages.some((m) => m.text.includes(text)))!.id
+  const held = (await threads()).find((t) => t.messages.some((m) => m.text.includes(text)))!.id
+  const id = await opensHisChat(text.replace(/[,?].*$/, ''), {}, { base: chat.base, taskId: chat.leadId, sid: SID })
+  expect(id, 'the open takes the thread his chat was held on').toBe(held)
+  return held
 }
 
 /**
@@ -227,20 +234,6 @@ describe('every card line a turn wrote is listed on its shown reply', () => {
     expect((await threads()).find((t) => t.id === gate)?.state).toBe('needs')
     const next = await nextTurn('waits')
     await listedOnce('gate hinges', ids, [shed], next, [gate])
-  }, 60_000)
-
-  it('a merge line is listed as the thread it went into', async () => {
-    const mulch = await hisMessage('is the bark mulch enough for the roses?')
-    await replies([part(mulch, 'Two bags cover the rose bed.', 'Two bags')])
-    const roses = await hisMessage('do the roses need mulch before winter?')
-    await replies([part(roses, 'Yes, a deep layer before the frost.', 'Mulch before frost')])
-    await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === roses)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
-    await nextTurn('mulch')
-    await writeChat([{ type: 'user', text: peerNote('Tidy the rose notes.') }])
-    const ids = await replies([`One subject.\n<walnut-card thread="${mulch}" merge="${roses}"/>\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
-    await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === mulch)?.mergedInto?.id).toBe(roses) }, { timeout: 15_000, interval: 100 })
-    const next = await nextTurn('merged')
-    await listedOnce('rose notes', ids, [roses, shed], next, [mulch])
   }, 60_000)
 
   it('a write that throws part way still lists its written lines, and not one whose words the store refused', async () => {

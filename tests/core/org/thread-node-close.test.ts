@@ -18,9 +18,9 @@ const T0 = Date.UTC(2026, 11, 10, 9, 0, 0);
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
 const by = 'task:lead' as const;
 
-/** One answered thread of the node `lead`: his question, the node's answer, nothing of his since. */
+/** One answered thread of the node `lead`: his question, the node's answer, its TL;DR, nothing of his since. */
 const answered = (extra: Partial<model.OrgThread> = {}): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [{
-  id: 'th-aaaaaa', title: 'Tomato stakes', state: 'answered', createdAt: at(0), updatedAt: at(60), by,
+  id: 'th-aaaaaa', title: 'Tomato stakes', state: 'answered', createdAt: at(0), updatedAt: at(60), by, latest: 'Tomato stakes: bamboo canes ordered.',
   messages: [{ id: 'tm-aaaaaa', at: at(0), text: 'Which stakes hold the tall tomatoes?', via: 'chat', answer: { text: 'Bamboo canes, tied every 30 cm; ordered six bundles.', at: at(60) } }],
   ...extra,
 }] });

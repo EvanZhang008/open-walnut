@@ -9,7 +9,6 @@
  */
 import crypto from 'node:crypto';
 import { askQuestionStands, checkMovable, mergeThreads, moveThreadIn, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { isQuestionThread } from './thread-question.js';
 import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
 import { isOpen, notItsWords } from './thread-work-ended.js';
@@ -47,8 +46,6 @@ const cardOf = (t: Pick<OrgThread, 'id' | 'title' | 'state'>, taskId: string, ta
 
 // repeat candidates
 
-/** His own question's card (threads_each_question) beside his other question, a decision, or the node's own post: each stays his own card while it waits for its answer, whatever the merge would take. */
-const stuck = (q: RepeatSide, other: RepeatSide): boolean => isQuestionThread(q.thread) && (isQuestionThread(other.thread) || other.thread.state === 'needs' || !!other.thread.opener);
 
 /**
  * Whether the merge itself would take `from` into `into`: mergeThreads, run dry on the two cards
@@ -135,8 +132,6 @@ export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], n
   /** Pairs the merge refuses both ways, read once each. */
   const noWay = new Map<string, boolean>();
   const add = (a: RepeatSide, b: RepeatSide, why: RepeatCandidate['why'], score: number) => {
-    // threads_each_question: his own question waiting for its answer stays his own card.
-    if (stuck(a, b) || stuck(b, a)) return;
     // ask_threads: the thread of the task's own question, while it asks, is no repeat of anything.
     if (askQuestionStands(a.thread) || askQuestionStands(b.thread)) return;
     // A card folded under a new decision joins only that card, by itself: no pair to tell, pass after pass.
@@ -317,9 +312,7 @@ export function repeatFinding(c: RepeatCandidate, reason: string, now = Date.now
     const [ma, mb] = [c.a.thread.messages.length, c.b.thread.messages.length];
     aStays = ma !== mb ? ma > mb : Date.parse(c.a.thread.createdAt) <= Date.parse(c.b.thread.createdAt);
   }
-  // His own question's card stays (threads_each_question): the other goes into it (`add` never pairs two such cards).
-  const stays = isQuestionThread(c.a.thread) ? true : isQuestionThread(c.b.thread) ? false : aStays;
-  let [from, into] = stays ? [c.b, c.a] : [c.a, c.b];
+  let [from, into] = aStays ? [c.b, c.a] : [c.a, c.b];
   // The call it names must be one the merge takes: the other way when only that one goes, none when neither does.
   const at = new Date(now).toISOString();
   if (!mergeTakes(from, into, at)) {

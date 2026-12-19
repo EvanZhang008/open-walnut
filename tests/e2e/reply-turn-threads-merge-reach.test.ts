@@ -4,8 +4,9 @@
  * Rule: what a chat shows is the same before and after a reload, and a line under a reply never
  * points at a thread that is gone. Found 2026-12-10 on a real session:
  *
- *   a. one turn: his message is filed in X, the reply ends with a line for X, and a second message
- *      of the same turn (after the Stop check's sent-back note) holds only a merge line, X into Y:
+ *   a. one turn: his message is filed in X, the reply ends with a line for X, and after the Stop
+ *      check's sent-back note the session merges X into Y by its call (a card line's merge= merges
+ *      nothing since 2026-12-19) and writes a second message:
  *      his row and the reply name Y, open, in a full read and in a delta read;
  *   b. replies of earlier turns listed A and B; A is merged into B, then B into C, with the client
  *      holding every row: the wide delta read (`lines=wide`, the read such a change asks) gives the
@@ -87,7 +88,7 @@ describe('a merge reaches every line that pointed at the merged thread', () => {
   it.each([
     { name: 'the last message read', isCard: false, ask: 'the rhubarb crown has gone soft, lift it?', word: 'rhubarb', bin: 'the leaf bin is full, start another?', binWord: 'leaf bin' },
     { name: 'every message read (threads_reply_is_card)', isCard: true, ask: 'the leeks are bolting, pull them now?', word: 'leeks', bin: 'the worm bin smells sour, add cardboard?', binWord: 'worm bin' },
-  ])('a. one turn answers his message on X with a line for X, then merges X into Y in a second message ($name): his row and the reply name Y', async ({ isCard, ask, word, bin, binWord }) => {
+  ])('a. one turn answers his message on X with a line for X, then the session merges X into Y before a second message ($name): his row and the reply name Y', async ({ isCard, ask, word, bin, binWord }) => {
     await setChatFlags({ threads_reply_is_card: isCard })
     const into = await hisThread(bin, binWord)
     const x = await hisThread(ask, word)
@@ -98,9 +99,11 @@ describe('a merge reaches every line that pointed at the merged thread', () => {
     await removeProcessed(SID, (await markProcessing(SID, undefined, { tracked: true })).map((r) => r.id))
     const first = `After the rain: the soil lifts cleanly then (${word}).\n${answeredLine(x, 'After the rain.')}`
     const [firstId] = await writeChat([{ type: 'assistant', text: first }])
-    // The Stop check's sent-back note (a line the CLI injected), then the turn's second message: only a merge line.
+    // The Stop check's sent-back note (a line the CLI injected), the session's merge call (a card line's merge= merges
+    // nothing: merges are calls), then the turn's second message, words with no line.
     await writeChat([{ type: 'user', text: `${x} is the same matter as ${into}: merge it.`, meta: true }])
-    const second = `<walnut-card thread="${x}" merge="${into}"/>`
+    await mergeThread(x, into, SID)
+    const second = `Merged it into the ${binWord} thread.`
     const [secondId] = await writeChat([{ type: 'assistant', text: second }])
     const out = await applyReplyCards({ task: (await getTask(chat.leadId)) as Task, sessionId: SID, reply: second, replies: [first, second], replyIds: [firstId!, secondId!], endedAt: new Date().toISOString() })
     expect(out.refused, JSON.stringify(out)).toEqual([])

@@ -1,5 +1,5 @@
 /**
- * threads_explicit_open: a thread's TL;DR (stored as `latest`) says what the thread is and where it
+ * A thread's TL;DR (stored as `latest`) says what the thread is and where it
  * stands (2026-12-18, the user, on two cards: "is this a TL;DR?": one said its title again, one said
  * only "waiting for your screenshot"). The one check every door that writes a node's TL;DR asks:
  * thread_create (thread-explicit-open.ts openForChat), thread_update and a card line's latest=
@@ -12,9 +12,8 @@
  *  - `subject`: it opens on a step or a wait ("waiting for ...") and none of its words is the title's or the
  *    description's: it names a step, not the thread.
  * A TL;DR in other words than both passes; so does one that repeats the title and adds where it stands.
- * Pure but for the switch.
+ * Pure.
  */
-import { explicitOpenNow } from './thread-agent-files-switch.js';
 
 const STOP = new Set(('the a an and or of to in on at by for with from is are was were be been it its this that these those '
   + 'as but not no yes so too very just now then than into onto over under up out about after before again still '
@@ -58,9 +57,9 @@ const standsIn = (text: string): Set<string> => new Set((text.toLowerCase().matc
 
 export type TldrMiss = 'title' | 'subject';
 
-/** Which shape `tldr` has that is no TL;DR of thread `t`, or null. Off with the switch, and for an empty line (it clears). */
+/** Which shape `tldr` has that is no TL;DR of thread `t`, or null; null for an empty line (it clears). */
 export function tldrMissOf(t: { title?: string; description?: string }, tldr: string | undefined): TldrMiss | null {
-  if (!explicitOpenNow() || !tldr?.trim()) return null;
+  if (!tldr?.trim()) return null;
   const said = tldrTerms(tldr);
   if (!said.size) return null;
   const title = tldrTerms(t.title ?? '');
@@ -99,7 +98,6 @@ export function tldrRefusalOn(file: { threads: ReadonlyArray<{ id: string; title
  * (review r4: no Stop check, a timeout or a second stop let it go unsaid). Pure but for `refuse`.
  */
 export function tldrLinesNow<C extends { thread: string; latest?: string; merge?: string }>(file: { threads: ReadonlyArray<{ id: string; title?: string; description?: string }> }, cards: C[], refuse: (...rs: Array<{ kind: 'unread'; key: string; reason: string; thread?: string }>) => void): C[] {
-  if (!explicitOpenNow()) return cards;
   return cards.map((c) => {
     const why = !c.merge && c.latest ? tldrRefusalOn(file, c.thread, c.latest) : null;
     if (!why) return c;

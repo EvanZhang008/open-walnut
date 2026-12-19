@@ -10,10 +10,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileAnswer, fileMessage, mergeThreads, moveThreadIn, moveThreadOut, normalizeThreads, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { handedByWrite, handedOnFor, handOffHold, holdsHandOff, noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
-import { markAnswered, markAnsweredGroup } from '../../../src/core/org/thread-answered-check.js'
+import { markAnswered } from '../../../src/core/org/thread-answered-check.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
 import { carrierOf, withCarriers } from '../../../src/core/org/reply-card-merged.js'
-import { isQuestionThread, setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { cardView, overdueLine, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { handedWorkOf } from '../../../src/core/org/thread-at-work.js'
@@ -28,7 +27,7 @@ const BY = `task:${NODE}` as const
 const WORKER = 'task-fence-1'
 const at = (min: number, s = 0) => new Date(Date.UTC(2026, 11, 3, 9, min, s)).toISOString()
 const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => { inForce(false); setEachQuestion(false); resetHandedOn() })
+afterEach(() => { inForce(false); resetHandedOn() })
 
 const HANDOFF = 'I gave this to the fence task; it will report back.'
 const RESULT = 'The fence is two metres of welded mesh; the posts go in on Monday.'
@@ -154,17 +153,18 @@ describe('door 1: the chat read files the whole reply (thread-answers.ts, setAns
 })
 
 describe('S1: pending alone is no hand-off', () => {
-  // R1: the node set it waiting on a supplier; his follow-up joins; the node answers it in full.
+  // R1: his follow-up on the thread; the node set it waiting on a supplier; the node answers it in full.
   it('a real answer to a follow-up on a pending thread is his answer', () => {
     inForce(true)
     let f = fileMessage(emptyThreads(NODE), { text: 'is the fence order in?', via: 'chat', sid: 'S1', at: at(1) }).file
     const id = f.threads[0].id
     f = setAnswers(f, new Map([[f.threads[0].messages[0].id, whole('Ordered; waiting on the supplier.', 2)]])).file
-    f = updateThread(f, id, { state: 'pending' }, BY, at(2, 30)).file
-    const r = fileMessage(f, { text: 'and what height did we pick', via: 'chat', sid: 'S1', at: at(3), joinRecent: 10 * 60_000 })
-    expect(r.joined).toBe('recent')
-    expect(thread(r.file, id).state).toBe('pending')
-    const a = msg(setAnswers(r.file, new Map([[r.message.id, whole(RESULT, 4)]]), { upTo: at(4, 5) }).file, r.message.id).answer!
+    // Only the agent files his chat messages: a follow-up joins no thread by its timing, so it names this one.
+    const r = fileMessage(f, { text: 'and what height did we pick', via: 'chat', sid: 'S1', at: at(2, 30), threadId: id })
+    expect(r.created).toBe(false)
+    f = updateThread(r.file, id, { state: 'pending' }, BY, at(3)).file
+    expect(thread(f, id).state).toBe('pending')
+    const a = msg(setAnswers(f, new Map([[r.message.id, whole(RESULT, 4)]]), { upTo: at(4, 5) }).file, r.message.id).answer!
     expect(a).toEqual(whole(RESULT, 4))
   })
 
@@ -307,19 +307,6 @@ describe('S6: the hold goes with his message, whatever moves it (M1)', () => {
     expect(msg(fileWhole(s.file, r.message.id, whole(HANDOFF, 5)), r.message.id).answer).toMatchObject({ interim: true, handedTo: [WORKER] })
   })
 
-  it('the answered check\'s own group merge: the question handed on stays held, the other is answered', () => {
-    setEachQuestion(true)
-    const { f, id, q } = asked('working')
-    const r = fileMessage(f, { text: 'Separately: the hen house door?', via: 'chat', sid: 'S1', at: at(2) })
-    const other = r.thread.id
-    expect(other).not.toBe(id)
-    handOff(r.file, other, 3)
-    const g = markAnsweredGroup(r.file, [id, other], whole(RESULT, 4), at(5), at(0))
-    expect(g.out.marked).toBe(id)
-    expect(msg(g.file, q).answer).toMatchObject({ text: RESULT, judged: true })
-    expect(msg(g.file, r.message.id).answer).toMatchObject({ interim: true, handedTo: [WORKER] })
-  })
-
   it('a move to another lead: the reply filed there is holding words', () => {
     const { f, id, q } = asked('working')
     handOff(f, id, 2)
@@ -380,38 +367,32 @@ describe('N4: a stored handedTo is read back only as a list of ids', () => {
 })
 
 describe('the incident\'s shape: a new ask on a lead, a hand-off reply', () => {
-  it('his question still waits, the card names who has it, and Walnut\'s merge refuses it as his_question', () => {
-    setEachQuestion(true)
+  it('his question still waits, and the card names who has it', () => {
     const { f, id, q } = asked('working')
     handOff(f, id, 2)
     let file = fileWhole(f, q, whole(HANDOFF, 3))
     let t = thread(file, id)
     expect(waitsForAnswer(t, t.messages[0])).toBe(true)
-    expect(isQuestionThread(t)).toBe(true)
-    expect(cardRefusal(t, Date.parse(at(5)))).toBe('his_question')
     // What production did next: the status line of that turn wrote answered, with the task's progress.
     file = updateThread(file, id, { state: 'answered', reply: 'The fence task is changing three things.' }, BY, at(5), undefined, { line: true }).file
     t = thread(file, id)
     expect(t.state).toBe('answered')
     expect(heldOpen(t, t.messages[0])).toBe(true)
-    expect(isQuestionThread(t)).toBe(true)
-    expect(cardRefusal(t, Date.parse(at(6)))).toBe('his_question')
     const view = cardView(t, undefined, { reply: true })
     expect(view.waiting.flatMap((x) => x.messages.map((m) => m.id))).toEqual([q])
     expect(view.waiting[0].answer?.handedTo).toEqual([WORKER])
   })
 
   it('a plain answer: no longer his question waiting, as before', () => {
-    setEachQuestion(true)
     const { f, id, q } = asked('working')
     const file = updateThread(fileWhole(f, q, whole(RESULT, 3)), id, { state: 'answered' }, BY, at(4)).file
-    expect(isQuestionThread(thread(file, id))).toBe(false)
+    expect(heldOpen(thread(file, id), thread(file, id).messages[0])).toBe(false)
     expect(cardRefusal(thread(file, id), Date.parse(at(5)))).toBeNull()
   })
 
   // R5, accepted (N1): an answered card whose opener kept ordinary "on it" words is still his question.
   it('R5 pinned: holding words of any kind keep his question open, whatever the state', () => {
-    inForce(true); setEachQuestion(true)
+    inForce(true)
     let f = fileMessage(emptyThreads(NODE), { text: 'why did the pump stop?', via: 'chat', sid: 'S1', at: at(1) }).file
     const id = f.threads[0].id
     f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Looking at it.', at: at(2), part: true, interim: true }]])).file
@@ -419,7 +400,7 @@ describe('the incident\'s shape: a new ask on a lead, a hand-off reply', () => {
     // the card as one written before that rule stands, answered with its holding words only.
     expect(() => updateThread(f, id, { state: 'answered' }, BY, at(3))).toThrow(/nothing for him to read/)
     f = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state: 'answered' as const } : t)) }
-    expect(isQuestionThread(thread(f, id))).toBe(true)
+    expect(heldOpen(thread(f, id), thread(f, id).messages[0])).toBe(true)
   })
 })
 

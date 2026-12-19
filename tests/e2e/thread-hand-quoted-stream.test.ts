@@ -26,7 +26,7 @@ import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag.js'
 import type { HandOffResult } from '../../src/core/org/thread-handoff-line.js'
-import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnderNow, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ea3d7'
 const HELPER_SID = '5e55104a-0000-4000-8000-0000000ea3d8'
@@ -43,7 +43,7 @@ let helper = ''
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard week planner', project: 'Orchard' })
   setAnsweredJudgeOverride(judge, confirm)
-  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true, threads_card_stream: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true, threads_card_stream: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(cardStreamNow()).toBe(true) }, { timeout: 5000 })
   helper = (await addTask({ title: 'Mend the orchard fence', project: 'Orchard', parent_task_id: flow.taskId })).task.id
   await createSessionRecord(HELPER_SID, helper, 'Orchard', WALNUT_HOME)
@@ -66,11 +66,11 @@ describe('a quoted thread answered outside the pairs of a turn that opened anoth
   it('the text outside every pair is its judged answer, the thread answered on the sender; the other thread keeps its own words', async () => {
     await say(FENCE)
     const first = await cliTakes()
-    const fence = filedUnder(first[0])
+    const fence = await filedUnderNow(first[0]!)
     expect((await handOn(`Your part: fix the fence. He wrote: "${FENCE}"`))?.linked).toEqual([expect.objectContaining({ id: fence, quoted: true })])
     await say('Separately: how deep is the pond?')
     const second = await cliTakes()
-    const pond = filedUnder(second[0])
+    const pond = await filedUnderNow(second[0]!)
     expect(pond).not.toBe(fence)
     flow.statusAnswer = STATUS
     const reply = [cardOpenLine(pond), POND, cardTagLine(pond, 'answered'), '', ANSWER].join('\n')
@@ -94,11 +94,11 @@ describe('a quoted thread answered outside the pairs of a turn that opened anoth
     const WELL = 'The well is six metres deep, with a metre of water after rain.'
     await say(GATE)
     const first = await cliTakes()
-    const gate = filedUnder(first[0])
+    const gate = await filedUnderNow(first[0]!)
     expect((await handOn(`Your part: fix the gate. He wrote: "${GATE}"`))?.linked).toEqual([expect.objectContaining({ id: gate, quoted: true })])
     await say('Separately: how deep is the well?')
     const second = await cliTakes()
-    const well = filedUnder(second[0])
+    const well = await filedUnderNow(second[0]!)
     expect(well).not.toBe(gate)
     flow.statusAnswer = STATUS
     const reply = [`${cardOpenLine(well)} ${WELL}`, cardTagLine(well, 'answered'), '', GATE_ANSWER].join('\n')

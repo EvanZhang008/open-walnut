@@ -1,10 +1,10 @@
 /**
- * His chat message is chat until a line of the node's takes it (experiment threads_chat_first, part 2
- * of threads_agent_files; 2026-12-16, a lead counted 6 placement asks for 7 of his messages). Filing
+ * His chat message is chat until a line of the node's takes it (once the experiment threads_chat_first,
+ * everyone's since 2026-12-19; 2026-12-16, a lead counted 6 placement asks for 7 of his messages). Filing
  * still opens a provisional thread for it (thread-one-matter.ts forNowMark, `chatOnly` beside `forNow`),
  * so it has its id, its number and its place in Pending triage while its turn runs. The node is asked
- * nothing about it (thread-capture.ts hint, thread-rules.ts AGENT_FILES_TAG_RULE), the Stop check holds
- * nothing for it (thread-for-now.ts forNowAtStop) and no judge reads it. At the turn end that read it
+ * nothing about it (thread-capture.ts hint, thread-rules.ts AGENT_OPENS_TAG_RULE), no Stop check holds
+ * the turn for it and no judge reads it. At the turn end that read it
  * (thread-for-now.ts settleForNow hands each such thread here), by the turn's lines alone
  * (placeTurn, below):
  *  - a line names it: opened, its marks go and it is a card;
@@ -34,7 +34,7 @@ import { waitsOnHisDecisionFor } from './thread-one-matter.js';
 import { cutEnd } from '../text-cut.js';
 import type { ForNowTurn } from './thread-for-now.js';
 
-/** Where a turn end puts one chat-only thread of his (threads_chat_first, thread-chat-first.ts). */
+/** Where a turn end puts one chat-only thread of his. */
 export type TurnPlace = { how: 'opened' } | { how: 'join'; into: string } | { how: 'chat' };
 
 /** The thread a line writes: the one it merges into, else its own. */

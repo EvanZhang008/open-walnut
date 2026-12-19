@@ -33,7 +33,6 @@ import { hisLastAt, summaryBehindHim } from './thread-reply-standing.js';
 import { boxAskWaits } from './reads-nothing.js';
 import type { OrgThread } from './threads-model.js';
 import { keepsThreads } from './keeps-threads.js';
-import { isQuestionThread } from './thread-question.js';
 import { checkedFor, markChecked } from './thread-checks.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 
@@ -89,8 +88,7 @@ export function answeredBeforeHimReason(threads: readonly OrgThread[], his: { at
   return `Walnut: the user wrote to you after these answers (his message ${his.at}, filed in ${his.thread.id} ${JSON.stringify(his.thread.title)}), and their cards still show them as unread:\n`
     + `${lines.join('\n')}\n`
     + 'Check each against what he said since. '
-    // threads_each_question: a thread his question opened is never merged (thread-question.ts).
-    + (isQuestionThread(his.thread) ? 'Same subject: his question stays its own thread, answered there. ' : 'Same subject: merge his message into it (thread_update merge_into). ')
+    + 'Same subject: merge his message into it (thread_update merge_into). '
     // threads_layers: another question of its matter hangs under it (thread-under.ts).
     // threads_followup_joins: a bare branch_of joins it, so the separate piece of work is named (thread-followup-joins.ts).
     + (followUpJoinsNow() ? 'A separate piece of work of an open thread: branch_of with separate_reason on his message\'s thread. ' : threadsLayersNow() ? 'A separate question of an open thread: branch_of on his message\'s thread. ' : '')

@@ -17,7 +17,6 @@ const state: { file: ThreadsFile; rows: AnswerRow[]; rowReads: number; tag: bool
 
 vi.mock('../../../src/core/org/reply-card-switch.js', async (orig) => ({ ...(await orig<object>()), replyTagOn: async () => state.tag, replyTagNow: () => state.tag }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...(await orig<object>()), isFollower: () => false }))
-vi.mock('../../../src/core/org/thread-question.js', async (orig) => ({ ...(await orig<object>()), eachQuestionOn: async () => true }))
 vi.mock('../../../src/core/task-manager.js', async (orig) => ({ ...(await orig<object>()), getTask: async () => ({ id: NODE, org_role: 'lead' }) }))
 vi.mock('../../../src/core/org/threads-store.js', async (orig) => ({
   ...(await orig<object>()),

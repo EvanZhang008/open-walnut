@@ -46,11 +46,10 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/index.js'
 import { compactParts } from '../../src/core/org/thread-compact.js'
 import { sharedAnswers } from '../../src/core/org/thread-view.js'
-import { setJoinJudgeOverride } from '../../src/core/org/thread-join-check.js'
 import { compactNode, compactOn } from '../../src/core/org/thread-compact-run.js'
 import { compactSoonWaiting, resetCompactAutoForTests } from '../../src/core/org/thread-compact-auto.js'
 import { completeTask } from '../../src/core/task-manager.js'
@@ -72,7 +71,6 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
 }
 
 const reply = (words: string, latest: string) => ['Here is the answer.', '', '<walnut-card open="{thread}"/>', words, `<walnut-card thread="{thread}" state="answered" latest="${latest}"/>`].join('\n')
-const joining = (words: string, into: string) => ['Here is the answer.', '', '<walnut-card open="{thread}"/>', words, `<walnut-card thread="{thread}" merge="${into}"/>`].join('\n')
 const asking = (said: string) => `stream-partial-say:${Buffer.from(said).toString('base64url')}`
 
 /** The Threads switches of a user with Compact on (as tests/e2e/thread-compact-auto-turn-end.test.ts sets them). */
@@ -83,7 +81,9 @@ const SWITCHES: Record<string, boolean> = {
   threads_decision_one_card: true, threads_done_group: true, threads_done_has_result: true,
   threads_feed_stable: true, threads_fold_by_state: true, threads_hand_quoted: true,
   threads_holding_ack: true, threads_layers: true, threads_layers_auto: true,
-  threads_line_words_current: true, threads_matter_home: true, threads_modes: true,
+  threads_line_words_current: true, threads_modes: true,
+  // Compact needs it (thread-compact-run.ts COMPACT_NEEDS); his chat message is then chat until a thread
+  // takes it, so his questions go on a card his opening words opened (threeReplies).
   threads_one_card: true, threads_one_matter: true, threads_pop_up: true, threads_reply_is_card: true,
   threads_reply_said: true, threads_reply_tag: true, threads_settle_seen_own: true, threads_card_stream: true,
   // Each question of his files apart, so the three replies are three boxes (see STEPS).
@@ -95,22 +95,17 @@ const flag = async (on: boolean) => {
 }
 
 beforeAll(async () => {
-  // His questions are minutes apart in real use (each its own box): none joins the last by timing here.
-  process.env.WALNUT_THREAD_JOIN_SECS = '0'
   _resetOrgEnabledForTesting(true)
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   daemon = await createMockDaemon()
   sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
   daemon.setCliCommand(MOCK_CLI)
-  setJoinJudgeOverride(async () => 'SAME')
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
   root = `http://127.0.0.1:${port}`
 }, 120_000)
 
 afterAll(async () => {
-  delete process.env.WALNUT_THREAD_JOIN_SECS
-  setJoinJudgeOverride(null)
   _resetOrgEnabledForTesting()
   sessionRunner.setTestDaemonUrl(undefined)
   await stopServer()
@@ -122,8 +117,9 @@ interface Node { taskId: string; sid: string; thread: string; boxes: number }
 
 /**
  * Three replies, each to a question of his of its own: a box each on the card, as the page draws
- * them (counted below). His questions come apart (follow-ups do not join by themselves here) and the
- * session's merge line joins each into the first one's card, as a real session does.
+ * them (counted below). His opening words opened the card; his three questions are his Follow ups on it
+ * (a chat message of his is chat until a thread takes it, and its note names no thread for the
+ * stand-in CLI's line), each answered by its own line there.
  */
 const STEPS = [
   { words: 'The heater is ordered: a 2 kW fan heater, here on Monday.', latest: 'ordered' },
@@ -138,15 +134,19 @@ async function threeReplies(title: string, opts: { parent?: string } = {}): Prom
   await updateTaskRaw(taskId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Garden', preassignedSessionId: randomUUID() })).claudeSessionId
   await untilSessionSettled(sid, { timeout: 30_000 })
-  let thread = ''
+  // His opening words on a card of their own, as Walnut filed a chat message of his before chat-first (no session's turn holds it).
+  const opened = await fileThreadMessage(taskId, { text: 'The greenhouse needs a heater before the frost.', via: 'chat', at: new Date().toISOString() })
+  const thread = opened.thread.id
+  // Each question typed in the box of those opening words (threads_box_input): it reads that box alone,
+  // which holds no answer, so no question of his is a receipt for an answer before it (reads-nothing.ts).
+  const box = { threadRe: opened.message.id, threadReAt: opened.message.at }
   for (let k = 0; k < STEPS.length; k++) {
     const q = STEPS[k]!
-    const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking(thread ? joining(q.words, thread) : reply(q.words, q.latest)) })
+    const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking(reply(q.words, q.latest)), threadId: thread, ...box })
     expect(sent.status, JSON.stringify(sent.json)).toBe(202)
     await vi.waitFor(async () => {
-      const t = (await readThreads(taskId)).threads.find((x) => (thread ? x.id === thread : x.messages.some((m) => m.text.startsWith('stream-partial-say:'))))
+      const t = (await readThreads(taskId)).threads.find((x) => x.id === thread)
       expect(t, 'his message filed in a thread').toBeTruthy()
-      thread = t!.id
       const all = (await readThreads(taskId)).threads
       expect(t!.messages.filter((m) => m.answer).map((m) => m.answer!.text), `turn ${k + 1}: ${JSON.stringify(all.map((x) => ({ id: x.id, state: x.state, reply: (x as { reply?: string }).reply?.slice(0, 40), closed: !!x.closed, movedTo: x.movedTo, msgs: x.messages.map((m) => [m.text.slice(0, 30), m.answer?.text.slice(0, 30)]) })))}`).toContain(q.words)
     }, { timeout: 40_000, interval: 250 })

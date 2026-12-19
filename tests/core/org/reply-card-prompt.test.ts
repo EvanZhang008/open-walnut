@@ -168,14 +168,15 @@ describe('on: the rule says the line for a thread is the card line that ends the
       expect(Buffer.byteLength(text) - Buffer.byteLength(today)).toBeLessThanOrEqual(kept ? 170 : 130)
     })
 
-    it.each([[false], [true]])('a new thread beside open ones, threads kept by Walnut %s: the merge is the line too', (kept) => {
+    // The merge is a call (a card line's merge= merges nothing): said once, after the line.
+    it.each([[false], [true]])('a new thread beside open ones, threads kept by Walnut %s: the title in the line, the merge its call', (kept) => {
       setThreadsKept(kept)
       const text = threadHintText({ ...fresh, open })
       expect(text).toBe('filed as new thread th-aaaaaa02. Open: th-aaaaaa01 "Orchard fence"; th-aaaaaa03 "Shed colour". '
         + 'End your reply with: <walnut-card thread="th-aaaaaa02" state="answered" title="..."/> (state: working, waiting, answered, done; title: a short one of your own). '
-        + 'Same subject as an open one: <walnut-card thread="th-aaaaaa02" merge="th-..."/> alone instead.')
-      expect(text).not.toMatch(/thread_update|give it a short title/i)
-      expect(readCardTags('It is the fence.\n<walnut-card thread="th-aaaaaa02" merge="th-aaaaaa01"/>')).toMatchObject({ errors: [], cards: [{ thread: 'th-aaaaaa02', merge: 'th-aaaaaa01' }] })
+        + 'Same subject as an open one: thread_update {"id":"th-aaaaaa02","merge_into":"th-..."} instead.')
+      expect(text).not.toMatch(/give it a short title/i)
+      expect(text.match(/thread_update/g)).toHaveLength(1)
       const today = threadHintText({ ...fresh, open, card: false })
       expect(Buffer.byteLength(text) - Buffer.byteLength(today)).toBeLessThanOrEqual(kept ? 220 : 195)
     })

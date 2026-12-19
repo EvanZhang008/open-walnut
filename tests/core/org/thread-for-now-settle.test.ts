@@ -6,9 +6,10 @@
  * after the one it held; its placement must be read from every message of the turn, the newest
  * reason winning over a plain line, and never lost to a later plain one. And a thread whose message
  * of his the ending turn never read (still in the session's queue, or filed after the end) keeps its
- * mark for the turn that reads it: an end that never saw it does not judge or clear it.
+ * mark for the turn that reads it: an end that never saw it does not clear it. (No judge reads any
+ * since 2026-12-19: the session's own lines alone place it.)
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -22,7 +23,6 @@ import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-stor
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { apartIn, settleForNow, unreadByTurn } from '../../../src/core/org/thread-for-now.js'
-import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 import { log } from '../../../src/logging/index.js'
 
@@ -31,15 +31,22 @@ const T0 = Date.parse('2026-12-09T09:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 let n = 0
 
-/** A node with his answered question on the hedge, and his new message that opened a thread this turn (at minute 40). */
+/**
+ * A node with his answered question on the hedge, and his new message that opened a thread this turn (at
+ * minute 40), which a write of the node's then made a card (thread-chat-only-write.ts takes its chat-only
+ * mark off): only its `forNow` mark is left for the turn end. A chat-only one is thread-chat-first.ts's
+ * (tests/core/org/thread-for-now-agent-files.test.ts).
+ */
 async function node(): Promise<{ taskId: string; hedge: string; fresh: string }> {
   n += 1
   const taskId = `garden-settle-${n}`
   const one = fileMessage(emptyThreads(taskId), { text: 'When should the beech hedge be trimmed?', via: 'chat', sid: SID, at: at(0) })
   const f1: ThreadsFile = { ...one.file, threads: one.file.threads.map((t) => ({ ...t, state: 'answered' as const, forNow: undefined })) }
-  const two = fileMessage(f1, { text: 'Which compost suits the tomato beds?', via: 'chat', sid: SID, at: at(40) })
+  const two = fileMessage(f1, { text: 'Which compost suits the tomato beds?', via: 'chat', sid: SID, at: at(40), asksLines: true })
   expect(two.thread.forNow).toBe(at(40))
-  await writeThreadsFor(taskId, () => ({ file: two.file, out: undefined }))
+  expect(two.thread.chatOnly).toBe(at(40))
+  const file: ThreadsFile = { ...two.file, threads: two.file.threads.map((t) => { if (t.id !== two.thread.id) return t; const { chatOnly: _c, ...rest } = t; return rest }) }
+  await writeThreadsFor(taskId, () => ({ file, out: undefined }))
   return { taskId, hedge: one.thread.id, fresh: two.thread.id }
 }
 const threadOf = async (taskId: string, id: string): Promise<OrgThread> => (await readThreads(taskId)).threads.find((t) => t.id === id)!
@@ -86,7 +93,17 @@ describe('the placement is read from every message of the turn', () => {
     await settleForNow({ taskId, sessionId: SID, reply: merge, replies: [apartLine(fresh), merge], stopRan: true, after: at(30), turn, judge: false })
     const t = await threadOf(taskId, fresh)
     expect(t.apart).toBeUndefined()
-    expect(rows(taskId).map((r) => r.how)).toEqual(['interrupted'])
+    expect(t.forNow).toBeUndefined()
+    expect(rows(taskId).map((r) => r.how)).toEqual(['card'])
+  })
+
+  it('a plain line: a card, its mark gone, no judge', async () => {
+    const { taskId, fresh } = await node()
+    await settleForNow({ taskId, sessionId: SID, reply: plain(fresh), stopRan: false, after: at(30), turn, judge: true })
+    const t = await threadOf(taskId, fresh)
+    expect(t.forNow).toBeUndefined()
+    expect(t.apart).toBeUndefined()
+    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: fresh, by: 'none', how: 'card', kept: fresh })])
   })
 
   it('the walk back stops at the newest line that joins or puts it under another', () => {
@@ -100,61 +117,8 @@ describe('the placement is read from every message of the turn', () => {
   })
 })
 
-describe('a thread whose judge an earlier end started is that end\'s until the verdict is written or dropped', () => {
-  let release!: () => void
-  let calls = 0
-  beforeEach(() => {
-    calls = 0
-    const gate = new Promise<void>((r) => { release = r })
-    process.env.WALNUT_FOR_NOW_JUDGE_MS = '60000'
-    // The judge stays out until the test lets it answer; it answers nothing (no_answer: the thread stays its own).
-    setAuditReadOverride('join', async () => { calls += 1; await gate; return '' })
-  })
-  afterEach(() => { release(); setAuditReadOverride('join', null); delete process.env.WALNUT_FOR_NOW_JUDGE_MS })
-
-  it('a second end, whether its mark reads as this turn\'s or an earlier one\'s: no second judge, no clear, one row', async () => {
-    const { taskId, fresh } = await node()
-    await settleForNow({ taskId, sessionId: SID, reply: plain(fresh), stopRan: false, after: at(30), turn, judge: true })
-    await vi.waitFor(() => expect(calls).toBe(1))
-    // Called before the first end's write ran (the same `after`), then after it (the mark reads stale).
-    await settleForNow({ taskId, sessionId: SID, reply: 'The helper finished its notes.', stopRan: false, after: at(30), turn, judge: true })
-    await settleForNow({ taskId, sessionId: SID, reply: 'The helper finished its notes.', stopRan: false, after: at(40), turn: { sid: SID, after: at(40), upTo: at(55) }, judge: true })
-    expect(calls).toBe(1)
-    expect((await threadOf(taskId, fresh)).forNow).toBe(at(40))
-    expect(rows(taskId)).toEqual([])
-    release()
-    await vi.waitFor(async () => expect((await threadOf(taskId, fresh)).forNow).toBeUndefined())
-    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: fresh, by: 'walnut', verdict: 'no_answer', how: 'own' })])
-    expect(calls).toBe(1)
-  })
-
-  it('a second end gives the apart line meanwhile: the session\'s reason is written in the verdict\'s place, one row', async () => {
-    const { taskId, hedge, fresh } = await node()
-    await settleForNow({ taskId, sessionId: SID, reply: plain(fresh), stopRan: false, after: at(30), turn, judge: true })
-    await settleForNow({ taskId, sessionId: SID, reply: apartLine(fresh), stopRan: true, after: at(40), turn: { sid: SID, after: at(40), upTo: at(55) }, judge: true })
-    expect((await threadOf(taskId, fresh)).forNow).toBe(at(40))
-    release()
-    await vi.waitFor(async () => expect((await threadOf(taskId, fresh)).forNow).toBeUndefined())
-    expect((await threadOf(taskId, fresh)).apart).toMatchObject({ reason: 'the soil of the tomato beds, not the hedge', from: [hedge] })
-    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: fresh, by: 'session', how: 'apart' })])
-    expect(calls).toBe(1)
-  })
-
-  it('once the verdict is written, the next end settles it again as usual', async () => {
-    const { taskId, fresh } = await node()
-    await settleForNow({ taskId, sessionId: SID, reply: plain(fresh), stopRan: false, after: at(30), turn, judge: true })
-    release()
-    await vi.waitFor(() => expect(rows(taskId)).toHaveLength(1))
-    // A mark set again on it (a newer message of his there) is the next end's to settle.
-    await writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === fresh ? { ...t, forNow: at(40) } : t)) }, out: undefined }))
-    await settleForNow({ taskId, sessionId: SID, reply: 'The helper finished its notes.', stopRan: false, after: at(45), turn: { sid: SID, after: at(45), upTo: at(55) }, judge: true })
-    expect((await threadOf(taskId, fresh)).forNow).toBeUndefined()
-    expect(rows(taskId).map((r) => r.how)).toEqual(['own', 'stale'])
-  })
-})
-
 describe('a thread whose message the ending turn never read keeps its mark for the turn that reads it', () => {
-  it('his message still in the session\'s queue: no judge, no clear, one row', async () => {
+  it('his message still in the session\'s queue: no clear, one row', async () => {
     const { taskId, fresh } = await node()
     const msg = (await threadOf(taskId, fresh)).messages[0]!
     await settleForNow({ taskId, sessionId: SID, reply: 'The helper finished its notes.', stopRan: false, after: at(30), turn: { ...turn, queued: [msg.id] }, judge: false })

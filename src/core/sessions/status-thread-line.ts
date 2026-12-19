@@ -33,7 +33,6 @@ import { heldResult, lineWordsCurrentNow, ownResult } from '../org/thread-words-
 import { cardHolds, keepsCardWords, withoutRestated } from './status-thread-card.js';
 import { opWroteThisTurn, saysWhatStands, type TurnBound } from '../org/reply-card-op.js';
 import { descriptionNow, replyIsCardNow } from '../org/reply-is-card-switch.js';
-import { explicitOpenNow } from '../org/thread-agent-files-switch.js';
 import { endsMatter, statusLineWords } from '../org/reply-part.js';
 import { asksAnswer, waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
@@ -545,9 +544,9 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   }
   const seen = new Set((marks.seen ?? []).filter((m) => !!open(m) && !wroteSinceQuestion(file, m.hisAt)).map((m) => m.id));
   for (const id of seen) writes.push({ id, patch: { known: 'all' } });
-  // threads_explicit_open: the status answer's words are written nowhere, neither the one line nor the
-  // card's words: it moves a thread's state alone (stateOnlyLine). The reply's own lines (side false) write theirs.
-  const stateOnly = side && explicitOpenNow();
+  // The status answer's words are written nowhere, neither the one line nor the card's words: it moves
+  // a thread's state alone (stateOnlyLine). The reply's own lines (side false) write theirs.
+  const stateOnly = side;
   for (const said of lines) {
     const given = stateOnly ? stateOnlyLine(said) : said;
     const found = file.threads.find((x) => x.id === given.id);

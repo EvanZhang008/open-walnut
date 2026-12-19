@@ -129,21 +129,11 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  * (tests/core/org/thread-one-tag-size.test.ts).
  */
 /**
- * The fixed words that open AGENT_FILES_TAG_RULE: a prompt without them predates threads_chat_first
- * (migration-notes.ts). They stay when the rest of the rule is reworded, so a session already on the
- * rule is never told the migration note again (review 2026-12-17 N4; tests/core/sessions/migration-notes-guard.test.ts).
- */
-export const AGENT_FILES_MARK = 'His messages are chat;';
-export const AGENT_FILES_TAG_RULE = AGENT_FILES_MARK + ' a note gives each its number and the id a thread for it would take. '
-  + 'Decide once per reply whether his messages are worth tracking: when your lines write one thread (any line), it takes his messages of this turn; '
-  + 'a new matter: a line on the offered id with title=; with lines for several threads, put a message on one by '
-  + 'merge= on its offered id; no line: it stays chat. Never a thread per message; time decides nothing; never his words on a '
-  + 'thread waiting on his decision';
-/**
- * threads_explicit_open (thread-explicit-open.ts): a new matter is opened by one call that answers its
+ * His chat is chat until a thread takes it (thread-chat-first.ts; once threads_chat_first and
+ * threads_explicit_open, thread-explicit-open.ts): a new matter is opened by one call that answers its
  * id, never by a line on an id offered beside his message (none is offered); filing what he says next
  * on an open thread stays the reply's lines (2026-12-18, the user: "the one use of the hidden tag while
- * chatting is good, the rest a call is clearer"). Stands in for AGENT_FILES_TAG_RULE (session-context.ts
+ * chatting is good, the rest a call is clearer"). Stands in for the one-matter card rule (session-context.ts
  * withAgentFiles). It opens with AGENT_OPENS_MARK, the fixed words a prompt from before it lacks
  * (migration-notes.ts).
  */
@@ -152,7 +142,7 @@ export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its n
   + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr: the thread in one short line, what it is and where it stands, no cause the replies did not give; the latest= of each of your lines rewrites it, so write it so), which answers its id and takes his messages of this turn; '
   + 'more of an open thread: your lines for it, which take his messages of this turn when they write one thread; neither: they stay chat. '
   + 'Keep tldr and description current (thread_update). Never a thread per message; time decides nothing; never his words on a thread waiting on his decision';
-/** The head's clause that AGENT_FILES_TAG_RULE says otherwise: it leaves with it. */
+/** The head's clause that AGENT_OPENS_TAG_RULE says otherwise: it leaves with it. */
 export const ONE_TAG_HEAD_NOTE = 'a note on each of his messages names its thread. ';
 
 /**
@@ -241,7 +231,7 @@ const ONE_TAG_CARD_STREAM = cardReply(true);
  * request, no place named 10 and 10. tests/core/org/thread-one-tag-size.test.ts caps the bytes both
  * add (204 together).
  */
-/** The fixed words that open SAID_RULE, the same way as AGENT_FILES_MARK (migration-notes.ts). */
+/** The fixed words that open SAID_RULE, the same way as AGENT_OPENS_MARK (migration-notes.ts). */
 export const SAID_MARK = 'A reply or late result for an earlier request than his newest:';
 export const SAID_RULE = SAID_MARK + ' continues="#57"; '
   + 'fixing a wrong answer there: replaces="#57" (numbers: notes on his messages). ';

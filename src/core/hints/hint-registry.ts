@@ -34,8 +34,7 @@ import { getHintContext, hintContextText } from './hint-context.js';
 import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js';
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
-import { heldIdentity, threadsHeldDelta, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
-import { explicitOpenNow } from '../org/thread-agent-files-switch.js';
+import { heldIdentity, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
 import { WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
 import { orgHandOnHint } from '../org/core-instructions.js';
@@ -275,13 +274,11 @@ const BUILT_IN: readonly HintSpec[] = [
     // 2026-11-29, the user, paraphrased: the node must know which threads it holds, after a compaction and every so many turns, like a todo list.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns', 'on_change'], every_turns: 10, placement: 'after' },
     identity: (i) => heldIdentity(i.threadsHeld, i.toldHash, i.sinceTold, i.toldAt),
-    // A change alone sends only what changed; any other reason the whole list.
-    render: (i, reasons) => {
+    // Every reason sends the whole list, with each one line, as every send counts the next 10 messages
+    // from it (hint-schedule.ts): a change note alone put the whole list off (QA 2026-12-18 N1).
+    render: (i) => {
       if (!i.threadsHeld) return null;
-      // threads_explicit_open: a change sends the whole list too, with each one line, as every send counts
-      // the next 10 messages from it (hint-schedule.ts): a change note alone put the whole list off (QA 2026-12-18 N1).
-      const delta = reasons?.size === 1 && reasons.has('on_change') && !explicitOpenNow() ? threadsHeldDelta(i.threadsHeld, i.toldHash, i.toldAt) : null;
-      const text = delta ?? threadsHeldText(i.threadsHeld);
+      const text = threadsHeldText(i.threadsHeld);
       return text ? { text } : null;
     },
   },

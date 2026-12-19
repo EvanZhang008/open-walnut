@@ -91,7 +91,6 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-requests-replies.ts descriptionOf': [3, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them) and a decision\'s words as its ask reply, capped like an answer'],
   'src/core/org/thread-reply-view.ts descriptionOf': [3, 'replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole; summaryIsMessage: whether it is a message filed again, compared whole, for the head line only'],
   'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
-  'src/core/org/thread-matter-home.ts descriptionOf': [1, 'threads_matter_home: the node\'s words he may quote, compared word for word to say which thread his message is about; never handed on'],
   'src/core/org/reply-earlier-of.ts descriptionOf': [1, 'the earlier part itself, one level only, as the note it keeps (bounded to EARLIER_MAX)'],
   'src/core/org/thread-card-boxes.ts descriptionOf': [2, 'a boxed card\'s read update and its decision\'s question, and whether the summary already says the earlier note (historyOf): the description\'s head (splitEarlier), as the card view reads it'],
   'src/core/org/threads-model.ts descriptionOf': [1, 'a part compares with the whole it would replace, and any write with the summary\'s own words less its note (updateThread)'],

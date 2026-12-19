@@ -15,13 +15,15 @@
  *            message): its texts name no thread write at all;
  *   off      about threads, and never run for a session that writes card lines;
  *   lines    about threads: every text is in one table, names the line to write and no
- *            thread_update, and the reason ends by asking for the lines and no other words.
+ *            thread_update but the join call (joinWords) a Done line may need, and the reason
+ *            ends by asking for the lines and no other words.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import { ALIKE_NUDGES, CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_MAYBE, CARD_STOP_NO_HOLD, SAID_NUDGES, asksNoLine, cardStopEnd, cardStopReason, saidNudgeKey } from '../../../src/core/org/reply-card-stop.js'
 import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { joinWords } from '../../../src/core/org/thread-agent-files-switch.js'
 
 const ROUTE = 'src/web/routes/api-v1.ts'
 
@@ -160,7 +162,11 @@ describe('the card line check sends back only lines to write', () => {
       said: CARD_STOP_LINES.said({ thread: t.id, what: 'continues', attr: 'continues="#9"', why: `#9 is no request of ${t.id}; its requests: #1, #2` }),
       alike: CARD_STOP_LINES.alike(t.id, { id: 'ask-0000000a1', ask: 'Larch or oak for the orchard fence posts?', on: 'th-0000000000b2' }),
     }
-    for (const [kind, text] of Object.entries(texts)) expect(text, kind).not.toMatch(THREAD_WRITE)
+    // A join is the session's own thread_update call (joinWords; 2026-12-19, the agent alone files his
+    // messages, no card line merges): the one thread write the table names, where a Done line may be
+    // the same matter as another open thread.
+    expect(texts.nothing).toContain(joinWords(t.id))
+    for (const [kind, text] of Object.entries(texts)) expect(text.replace(joinWords(t.id), '<join>'), kind).not.toMatch(THREAD_WRITE)
     // The store's fields in a decision's refusal are given as the line's own attributes.
     expect(texts.needs).toContain('In a card line user_kind is kind="..." and user_kind_why is why="...".')
     expect(texts.missing).toContain(`<walnut-card thread="${t.id}" state="answered"/>`)

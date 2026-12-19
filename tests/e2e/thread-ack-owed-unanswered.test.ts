@@ -43,9 +43,9 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
-import { parseHinted } from '../../src/core/hints/hint-format.js'
+import { filedUnderNow, opensHisChat } from '../helpers/reply-card-flow.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -117,11 +117,10 @@ async function typeQueued(text: string, threadId: string): Promise<string> {
   expect(q).toHaveLength(1)
   return q[0]!.message
 }
-const filedUnder = (asRead: string): string => {
-  const m = /th-[0-9a-f]{6,32}/.exec(parseHinted(asRead).hints.find((h) => h.kind === 'threads')?.text ?? '')
-  if (!m) throw new Error(`no thread named in:\n${asRead}`)
-  return m[0]
-}
+/** The thread his message went to: the hint's id, else the open thread whose messages hold his words (his chat held while the turn runs names no id; tests/helpers/reply-card-flow.ts filedUnderNow). */
+const filedUnder = (asRead: string): Promise<string> => filedUnderNow({ message: asRead } as QueuedMessage, leadId)
+/** The lead's session opens a thread for his chat of this turn with thread_create from chat: the one door that makes his held chat a thread (a line naming it writes nothing). */
+const opens = (title: string, tldr: string): Promise<string> => opensHisChat(title, { tldr }, { base, taskId: leadId, sid: LEAD_SID })
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
@@ -152,7 +151,8 @@ describe('his Acknowledge never closes a card that still owes him an answer', ()
   it('the first answer, under an answered line: his to read', async () => {
     await switches()
     const asRead = await typeIntoChat('Which wood should the fence posts be?')
-    posts = filedUnder(asRead)
+    posts = await filedUnder(asRead)
+    expect(await opens('Fence post wood', 'Cedar posts, answered.')).toBe(posts)
     await turn([{ type: 'user', text: asRead }, { type: 'assistant', text: `${CEDAR}\n\n<walnut-card thread="${posts}" state="answered" summary="Cedar posts."/>` }])
     await vi.waitFor(async () => {
       const t = await listed(posts)
@@ -166,7 +166,7 @@ describe('his Acknowledge never closes a card that still owes him an answer', ()
 
   it('his second question on the card, the node sets it answered before its reply is filed: the card owes it', async () => {
     asked = await typeIntoChat('And how far apart should they stand?', posts)
-    expect(filedUnder(asked)).toBe(posts)
+    expect(await filedUnder(asked)).toBe(posts)
     expect((await listed(posts)).state).toBe('working')
     // The turn that answers it: the node's thread_update first, its chat reply read only at the turn's end.
     const r = await executeOp('thread_update', { id: posts, state: 'answered' }, { apiBase: `${base}/api/v1`, callerSid: LEAD_SID, origin: LOCAL_ORIGIN })
@@ -223,7 +223,7 @@ describe('his question sent while the turn answering the first one runs', () => 
 
   it('the turn files the first answer after his queued question: the card still owes it', async () => {
     const asRead = await typeIntoChat('Which paint for the shed door?')
-    shed = filedUnder(asRead)
+    shed = await filedUnder(asRead)
     // While that turn runs he asks the next question on the card: it waits in the queue.
     queued = await typeQueued('And how many coats does it need?', shed)
     // The node, in that same turn, sets the card answered before the turn ends: the card has nothing for him to

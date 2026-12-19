@@ -2,18 +2,19 @@
  * One matter, one card, his own messages (experiment threads_one_matter, src/core/org/thread-one-matter.ts;
  * 2026-11-30, the user, the third time that day: his follow-ups on one subject each opened a card).
  * The session he talks to judges, in the reply that answers his message, whether he is still on an
- * open thread's subject, and joins it there with its merge line. On a real server, the real
+ * open thread's subject: his chat message is chat until a thread takes it, and a reply whose lines
+ * write one thread takes it there (src/core/org/thread-chat-first.ts). On a real server, the real
  * card-line path (tests/helpers/reply-card-flow.ts): he types, the CLI takes the line, the turn ends.
  *
- *   - his follow-up question opens a thread for now, its note offers the join, the reply that
- *     answers it joins it: one card, his two messages and both answers under it, answered, the
- *     provisional id still naming it;
+ *   - his first question is opened by the session (thread_create from chat); his follow-up question is
+ *     chat, the reply that answers it writes the open thread's line: one
+ *     card, his two messages and both answers under it, answered, the provisional id still naming it;
  *   - an objection to the answer just given (no question mark) joins the same way, and the kept
  *     card stays answered, never working with nothing owed;
  *   - the op's join mid-turn carries the turn as the line's does;
  *   - a join onto a thread waiting on his decision, or a node's filing of his free words onto it,
  *     is refused in words that say to leave it apart, and the decision stays as he sees it;
- *   - switch off: today's note (his question its own thread, no join offered).
+ *   - switch off: today's note (his question its own thread, the join offered as a call).
  *
  * What's real: server, routes, task and threads stores, the send path, the turn end, the card lines,
  * the answers read from the transcript. Mocked: constants, the daemon file reader, the CLI.
@@ -28,8 +29,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { threadIdNow, type OrgThread } from '../../src/core/org/threads-model.js'
 import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
-import { eachQuestionNow } from '../../src/core/org/thread-question.js'
-import { cliTakesAndAnswers, filedUnder, flow, hintOf, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnder, filedUnderNow, flow, hintOf, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import '../../src/ops/index.js'
@@ -43,8 +43,8 @@ const OBJ = 'No, I meant the old branches, not the new shoots'
 const A3 = 'The old branches: take out one in four at the base, the crossing ones first.'
 
 async function switches(one: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: one })
-  await vi.waitFor(() => { expect(oneMatterNow()).toBe(one); expect(eachQuestionNow()).toBe(true) }, { timeout: 5000 })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: one })
+  await vi.waitFor(() => { expect(oneMatterNow()).toBe(one) }, { timeout: 5000 })
 }
 const threads = async () => (await readThreads(flow.taskId)).threads
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
@@ -66,24 +66,25 @@ afterAll(stopFlow)
 describe('the reply that answers his message joins it to the thread of its subject', () => {
   let pear = ''
 
-  it('a follow-up question: a thread for now, the note offers the join, the answering reply joins it, one card answered', async () => {
+  it('a follow-up question: chat until a thread takes it, the answering reply\'s one line joins it, one card answered', async () => {
     await switches(true)
     await say(Q1)
     let rows = await cliTakesAndAnswers()
-    pear = filedUnder(rows[0])
-    await turnEnds(rows, `${A1}\n\n<walnut-card thread="${pear}" state="answered" title="Pear tree winter cut"/>`)
+    // The session opens a thread for it with thread_create from chat (the one door: a line naming his held chat writes nothing).
+    pear = await opensHisChat('Pear tree winter cut', { tldr: 'Cut a third, not yet done.' })
+    expect(pear).toBe(await filedUnderNow(rows[0]!))
+    await turnEnds(rows, `${A1}\n\n<walnut-card thread="${pear}" state="answered"/>`)
     await vi.waitFor(async () => expect((await thread(pear)).state).toBe('answered'), { timeout: 20_000, interval: 200 })
 
     await say(Q2)
     rows = await cliTakesAndAnswers()
-    const why = filedUnder(rows[0])
+    const why = await filedUnderNow(rows[0]!)
     expect(why).not.toBe(pear)
     const note = hintOf(rows[0])
-    expect(note).toContain(`filed as new thread ${why} for now.`)
-    expect(note).toContain(`same subject as one: <walnut-card thread="${why}" merge="th-..."/>`)
-    expect(note).not.toContain('His own question: its own thread')
+    expect(note).toContain('is chat until a thread takes it.')
+    expect(note).not.toContain('End your reply with')
 
-    const reply = `${A2}\n\n<walnut-card thread="${why}" merge="${pear}"/>`
+    const reply = `${A2}\n\n<walnut-card thread="${pear}" state="answered"/>`
     const stop = await stopHook(reply)
     expect(stop.decision, stop.reason).toBeUndefined()
     await turnEnds(rows, reply)
@@ -101,9 +102,9 @@ describe('the reply that answers his message joins it to the thread of its subje
   it('an objection to the answer just given joins the same way, and the kept card stays answered with nothing owed', async () => {
     await say(OBJ)
     const rows = await cliTakesAndAnswers()
-    const objection = filedUnder(rows[0])
+    const objection = await filedUnderNow(rows[0]!)
     expect(objection).not.toBe(pear)
-    await turnEnds(rows, `${A3}\n\n<walnut-card thread="${objection}" merge="${pear}"/>`)
+    await turnEnds(rows, `${A3}\n\n<walnut-card thread="${pear}" state="answered"/>`)
     await vi.waitFor(async () => expect((await thread(pear)).messages.map((m) => m.text)).toEqual([Q1, Q2, OBJ]), { timeout: 20_000, interval: 200 })
     // Before this change his words of the merging turn turned it working, and it stayed so once answered.
     expect((await thread(pear)).state).toBe('answered')
@@ -119,7 +120,7 @@ describe('the reply that answers his message joins it to the thread of its subje
     const Q4 = 'Does the same cut work for the apple tree next to it?'
     await say(Q4)
     const rows = await cliTakesAndAnswers()
-    const apple = filedUnder(rows[0])
+    const apple = await filedUnderNow(rows[0]!)
     // The session joins by op while the turn is under way (the rule's op variant), before its reply ends.
     const joined = await asSession('thread_update', { id: apple, merge_into: pear })
     expect(joined.ok, JSON.stringify(joined)).toBe(true)
@@ -142,13 +143,15 @@ describe('the reply that answers his message joins it to the thread of its subje
       opener: { text: 'Buy a ladder or borrow one for the pruning?', at, from: 'task', by: `task:${flow.taskId}` },
     } as OrgThread
     await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads, decision] }, out: undefined }))
-    await say('Is a three metre ladder tall enough for the pear?')
+    const TALL = 'Is a three metre ladder tall enough for the pear?'
+    await say(TALL)
     const rows = await cliTakesAndAnswers()
-    const tall = filedUnder(rows[0])
-    const stop = await stopHook(`Yes, three metres reaches the top branches.\n\n<walnut-card thread="${tall}" merge="${decision.id}"/>`)
-    expect(stop.decision).toBe('block')
-    expect(stop.reason).toContain(`Thread ${decision.id} waits on his decision, so his words in ${tall} do not join it: leave them apart`)
-    await turnEnds(rows, `Yes, three metres reaches the top branches.\n\n<walnut-card thread="${tall}" merge="${decision.id}"/>`)
+    const tall = await filedUnderNow(rows[0]!)
+    // A join is a call (a card line's merge= merges nothing): the session's thread_update is refused.
+    const join = await asSession('thread_update', { id: tall, merge_into: decision.id })
+    expect(join.ok).toBe(false)
+    expect((join as { message: string }).message).toContain(`Thread ${decision.id} waits on his decision, so his words in ${tall} do not join it: leave them apart`)
+    await turnEnds(rows, `Yes, three metres reaches the top branches.\n\n<walnut-card thread="${tall}" state="answered" title="Ladder height"/>`)
     await new Promise((r) => setTimeout(r, 1500))
     expect((await thread(tall)).closed).toBeUndefined()
     expect(await thread(decision.id)).toMatchObject({ state: 'needs', messages: [] })

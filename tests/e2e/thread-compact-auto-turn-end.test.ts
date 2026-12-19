@@ -5,7 +5,7 @@
  *
  * Real server, the real runner and the stand-in CLI (tests/providers/mock-claude.mjs, its
  * `stream-partial-say:` turn) behind a mock daemon; only the CLI is stood in. Three turns, each
- * answering one question of the same thread. Each event kind the listener runs on is covered: with
+ * answering one question of the same thread: the first opens it, the later two are his Follow ups on it. Each event kind the listener runs on is covered: with
  * threads_card_stream on a turn end tells `cards-read` as well as `answered`; with it off only the
  * turn end's own write tells it. The test fails when any link of that chain breaks: the listener not
  * started, the kind a turn end tells skipped, a condition of the run saying no, or the run judging
@@ -26,14 +26,13 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { readThreads, setThreadAnswers, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, readThreads, setThreadAnswers, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { noteTurnCardsRead } from '../../src/core/org/turn-cards-read.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { log } from '../../src/logging/index.js'
 import { compactParts } from '../../src/core/org/thread-compact.js'
 import { sharedAnswers } from '../../src/core/org/thread-view.js'
-import { setJoinJudgeOverride } from '../../src/core/org/thread-join-check.js'
 import { compactOn } from '../../src/core/org/thread-compact-run.js'
 import { compactAutoRuns, compactSoonWaiting, resetCompactAutoForTests, setCompactAutoWaitsForTests } from '../../src/core/org/thread-compact-auto.js'
 
@@ -55,15 +54,14 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
 
 /** A reply as the session writes it: its words on the thread Walnut filed his message in, answered. */
 const reply = (words: string, latest: string) => ['Here is the answer.', '', '<walnut-card open="{thread}"/>', words, `<walnut-card thread="{thread}" state="answered" latest="${latest}"/>`].join('\n')
-/** The same subject as an open card: its words, then the merge line that joins his message's thread into that card. */
-const joining = (words: string, into: string) => ['Here is the answer.', '', '<walnut-card open="{thread}"/>', words, `<walnut-card thread="{thread}" merge="${into}"/>`].join('\n')
 const asking = (said: string) => `stream-partial-say:${Buffer.from(said).toString('base64url')}`
 
 /**
  * The switches of a user with Compact on: "Every experiment on", and each Threads one named as
- * Settings sets it; threads_card_stream is set per case. Every experiment on is load-bearing: without
- * it his later messages are filed on the card already and the session's merge line has nothing to
- * join, so the turns never reach three replies.
+ * Settings sets it; threads_card_stream is set per case. threads_one_matter is on (Compact needs it,
+ * thread-compact-run.ts COMPACT_NEEDS): his chat message is chat until a thread takes it, its note
+ * names no thread, and the stand-in CLI has no id to write its line on, so his questions go on a card
+ * his opening words opened (filed by the store, not held as chat).
  */
 const SWITCHES: Record<string, boolean> = {
   every_experiment: true,
@@ -73,7 +71,7 @@ const SWITCHES: Record<string, boolean> = {
   threads_decision_one_card: true, threads_done_group: true, threads_done_has_result: true,
   threads_feed_stable: true, threads_fold_by_state: true, threads_followup_joins: true, threads_hand_quoted: true,
   threads_holding_ack: true, threads_join_later: true, threads_layers: true, threads_layers_auto: true,
-  threads_line_words_current: true, threads_matter_home: true, threads_modes: true,
+  threads_line_words_current: true, threads_modes: true,
   threads_one_card: true, threads_one_matter: true, threads_pop_up: true, threads_reply_is_card: true,
   threads_reply_said: true, threads_reply_tag: true, threads_settle_seen_own: true,
 }
@@ -87,9 +85,6 @@ beforeAll(async () => {
   // the run waits for him first: asked again every half second, for two seconds at most (the real
   // hold is every five minutes, for thirty).
   setCompactAutoWaitsForTests({ soon: 500, floor: 0, quiet: 500, quietMax: 2_000 })
-  // His later messages join the card for coming right after the first; the quick model's subject
-  // judge then reads them as the same subject (as it does in real use), so they show on the card.
-  setJoinJudgeOverride(async () => 'SAME')
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
   const info = log.task.info.bind(log.task)
@@ -107,7 +102,6 @@ beforeAll(async () => {
 afterAll(async () => {
   bus.unsubscribe('test-compact-auto-heard')
   vi.restoreAllMocks()
-  setJoinJudgeOverride(null)
   setCompactAutoWaitsForTests(null)
   resetCompactAutoForTests()
   sessionRunner.setTestDaemonUrl(undefined)
@@ -139,18 +133,20 @@ describe('compact by itself after real turn ends', () => {
     await vi.waitFor(async () => { expect(await compactOn()).toBe(true) }, { timeout: 30_000, interval: 100 })
     const runsBefore = compactAutoRuns()
     const { taskId, sid } = await idleSession(`Build the raised bed (stream ${stream})`)
-    let threadId = ''
+    // His opening words opened the card (filed by the store, no turn holds them); his questions are his Follow ups on it, each answered there by the session's line.
+    const opened = await fileThreadMessage(taskId, { text: 'The raised bed gets built this spring.', via: 'chat', at: new Date().toISOString() })
+    const threadId = opened.thread.id
+    // Each question typed in the box of those opening words (threads_box_input): it reads that box alone,
+    // which holds no answer, so no question of his is a receipt for an answer before it (reads-nothing.ts).
+    const box = { threadRe: opened.message.id, threadReAt: opened.message.at }
     for (let k = 0; k < QUESTIONS.length; k++) {
       const q = QUESTIONS[k]!
-      // Each in the chat box, as he types it: Walnut files each in a thread of its own, and the session's
-      // merge line joins the later ones into the first one's card (as a real session does).
-      const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking(threadId ? joining(q.words, threadId) : reply(q.words, q.latest)) })
+      const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: asking(reply(q.words, q.latest)), threadId, ...box })
       expect(sent.status, JSON.stringify(sent.json)).toBe(202)
       await vi.waitFor(async () => {
         const all = (await readThreads(taskId)).threads
-        const t = all.find((x) => (threadId ? x.id === threadId : x.messages.some((m) => m.text.startsWith('stream-partial-say:'))))
+        const t = all.find((x) => x.id === threadId)
         expect(t, 'his message filed in a thread').toBeTruthy()
-        threadId = t!.id
         expect(t!.messages.filter((m) => m.answer).map((m) => m.answer!.text), `turn ${k + 1}: the card's replies (${JSON.stringify(all.map((x) => [x.id, x.messages.length]))})`).toContain(q.words)
       }, { timeout: 40_000, interval: 250 })
       await untilSessionSettled(sid, { timeout: 30_000, interval: 100, queueEmpty: true })
@@ -160,7 +156,7 @@ describe('compact by itself after real turn ends', () => {
       const t = (await readThreads(taskId)).threads.find((x) => x.id === threadId)!
       // On a failure: what the run could combine, and what each reply's read mark says.
       const unread = compactParts(t as never, sharedAnswers((await readThreads(taskId)).threads), Date.now()).length
-      expect(t.compact, `the record by itself (unread replies it could combine: ${unread}; read and join marks: ${t.messages.map((m) => `${(m as { readAt?: string }).readAt ?? '-'}/${(m as { joined?: string }).joined ?? '-'}/${(m as { home?: string }).home ?? '-'}`).join(', ')}; kinds heard: ${(heard.get(taskId) ?? []).join(', ')}; the run said: ${(said.get(taskId) ?? []).slice(-3).join(' | ')})`).toMatchObject({ auto: true, by: 'agent' })
+      expect(t.compact, `the record by itself (unread replies it could combine: ${unread}; read and join marks: ${t.messages.map((m) => `${(m as { readAt?: string }).readAt ?? '-'}/${(m as { joined?: string }).joined ?? '-'}`).join(', ')}; kinds heard: ${(heard.get(taskId) ?? []).join(', ')}; the run said: ${(said.get(taskId) ?? []).slice(-3).join(' | ')})`).toMatchObject({ auto: true, by: 'agent' })
       expect(t.compact!.parts).toHaveLength(3)
     }, { timeout: 30_000, interval: 250 })
     expect(heard.get(taskId)).toContain(kind)

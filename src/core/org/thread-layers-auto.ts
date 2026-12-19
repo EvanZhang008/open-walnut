@@ -105,11 +105,8 @@ async function unanimous<A>(read: 'file' | 'group', input: (marker: string) => s
 /** Reads may run here now: the leader, not an ephemeral server, no switch stop begun, both switches and the org on. */
 async function readsMayRun(): Promise<boolean> {
   if (homeWritesStopped()) return false;
-  const [{ IS_EPHEMERAL }, { isFollower }, { isOrgEnabled }, { agentFilesOn }] = await Promise.all([import('../../constants.js'), import('../server-role.js'), import('./org-enabled.js'), import('./thread-agent-files.js')]);
-  if (IS_EPHEMERAL || isFollower() || !(await layersAutoOn()) || !(await isOrgEnabled())) return false;
-  // threads_agent_files as it is now, only for a read that runs: mayAutoPlace leaves a thread of his words to the agent.
-  await agentFilesOn();
-  return true;
+  const [{ IS_EPHEMERAL }, { isFollower }, { isOrgEnabled }] = await Promise.all([import('../../constants.js'), import('../server-role.js'), import('./org-enabled.js')]);
+  return !IS_EPHEMERAL && !isFollower() && (await layersAutoOn()) && (await isOrgEnabled());
 }
 
 /** The watch log's rows (real use is watched by these strings): one a parent Walnut placed threads under, one a read that placed nothing. */

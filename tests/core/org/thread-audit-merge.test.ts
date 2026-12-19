@@ -3,9 +3,8 @@
  * predicate with every named refusal, and a card he sees never going under one out of his sight.
  * Invented orchard data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { cardRefusal, pairRefusal, sightRefusal } from '../../../src/core/org/thread-audit-merge.js'
-import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { DUP_REASONS } from '../../../src/core/org/thread-dup-words.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -16,8 +15,6 @@ const thread = (id: string, extra: Partial<OrgThread> = {}): OrgThread => ({
   id, title: `Card ${id}`, state: 'answered', createdAt: at(10 * H), updatedAt: at(H), reply: 'The pump runs again since the new relay went in.',
   messages: [{ id: `tm-${id.slice(3)}`, at: at(10 * H), text: 'The pump stopped at noon.', via: 'chat', answer: { text: 'Fixed.', at: at(9 * H) } }], ...extra,
 } as OrgThread)
-
-afterEach(() => setEachQuestion(false))
 
 describe('the mergeable predicate', () => {
   it('an open answered card of the node\'s own words may merge', () => {
@@ -36,13 +33,6 @@ describe('the mergeable predicate', () => {
       [thread('th-b9', { askOwner: { task: 't3' } as unknown as OrgThread['askOwner'] }), 'not_its_words'],
     ]
     for (const [t, why] of cases) expect(cardRefusal(t, NOW), t.id).toBe(why)
-    // His own question still waiting for its answer (threads_each_question).
-    setEachQuestion(true)
-    const q = thread('th-b5', { state: 'working', messages: [{ id: 'tm-b5', at: at(10 * H), text: 'why does the pump stop at noon?', via: 'chat' }] as OrgThread['messages'] })
-    q.createdAt = q.messages[0].at
-    expect(cardRefusal(q, NOW)).toBe('his_question')
-    // Answered, it may merge.
-    expect(cardRefusal({ ...q, state: 'answered' }, NOW)).toBeNull()
     // Every reason the predicate names is in the one table.
     for (const [, why] of cases) expect(DUP_REASONS).toContain(why)
   })

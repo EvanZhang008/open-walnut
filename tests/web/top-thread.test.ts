@@ -313,13 +313,13 @@ describe('Hide is kept', () => {
   })
 })
 
-// 2026-11-25 (threads_each_question): a question of his still being worked on sat in the folded
+// 2026-11-25 (once threads_each_question, for every chat since 2026-12-19): a question of his still being worked on sat in the folded
 // Working group, the line read "1 thread (1 needs you)", and he concluded it had no thread. The
 // line says how many are worked on after its own words; no count for him changes.
 describe('the top also says how many threads are being worked on', () => {
   it('the words: none, one and many working, with and without threads for him', () => {
     const list = topThreads(realNode(), NOW)
-    // None working (and the switch off, which passes none): today's words, exactly.
+    // None working: today's words, exactly.
     expect(hiddenLine(list, 0)).toBe(hiddenLine(list))
     expect(hiddenLine(list)).toBe('18 threads (3 need you)')
     expect(hiddenLine(list, 1)).toBe('18 threads (3 need you) · 1 more working')
@@ -356,10 +356,10 @@ describe('the top also says how many threads are being worked on', () => {
     expect(workingThreads(realNode(), NOW).map((t) => t.state)).toEqual(['working'])
   })
 
-  it('only with threads_each_question on, and the words are built in one place', () => {
+  it('for every chat, and the words are built in one place', () => {
     const top = fs.readFileSync('web/src/components/org/TopThread.tsx', 'utf8')
-    expect(top).toContain("useExperimental('threads_each_question')")
-    expect(top).toContain('eachQuestion ? workingThreads(all, at, atWork, node) : []')
+    expect(top).not.toContain("useExperimental('threads_each_question')")
+    expect(top).toContain('working: workingThreads(all, at, atWork, node)')
     for (const f of ['web/src/components/org/TopThread.tsx', 'web/src/components/actions/SessionActionStrip.tsx']) {
       expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/\} (?:more )?working`/)
     }

@@ -46,7 +46,8 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { getQueue, markNextProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
+import { getQueue, markNextProcessing, removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
+import { filedUnderNow } from '../helpers/reply-card-flow.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
@@ -137,7 +138,8 @@ async function readOne(id: string): Promise<Listed> {
   expect(r.status).toBe(200)
   return r.json.thread
 }
-const filedUnder = (asRead: string): string => /th-[0-9a-f]{6,32}/.exec(parseHinted(asRead).hints.find((h) => h.kind === 'threads')?.text ?? '')![0]
+/** The thread his message went to: the one its hint names, else the open thread holding his words (his chat held while the turn runs names none). */
+const filedUnder = (asRead: string): Promise<string> => filedUnderNow({ message: asRead } as QueuedMessage, taskId)
 /** The boxes the web draws for the row (OrgThreads.tsx: a held card draws the thread as stored). */
 function drawnBoxes(t: Listed) {
   const stored = storedOfHeld(t as never) as Listed
@@ -180,7 +182,7 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
 
   it('the task asks after both were answered: the thread holds the ask, its summary the first answer', async () => {
     const asked1 = await send(frame('Which beds first?'))
-    id = filedUnder(asked1)
+    id = await filedUnder(asked1)
     await turn(asked1, `${TOMATO}\n\n<walnut-card thread="${id}" state="answered" latest="Tomato beds first."/>`)
     await vi.waitFor(async () => { expect((await listed(id)).messages[0]?.answer?.text).toBe(TOMATO) }, { timeout: 20_000, interval: 300 })
     q1 = (await listed(id)).messages[0]!.id
@@ -259,7 +261,7 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
     const MORE = 'Felt - tin - shingles; felt is cheapest - tin lasts longest - shingles need a frame.'
     const REPLY = '**The shed roof leaks at the ridge.** Why it matters: the tools rust by spring.\n\n- Felt: one day, cheapest\n- Tin: two days, lasts twenty years\n\nMy pick is tin; the quotes are in notes/shed.md.'
     const asked = await send('The shed roof leaks again.')
-    const shed = filedUnder(asked)
+    const shed = await filedUnder(asked)
     const report = await api('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: SHED, ask_more: MORE, ask_kind: 'single', ask_options: [{ id: 'tin', label: 'Tin', recommended: true }, { id: 'felt', label: 'Felt' }] })
     expect(report.status, JSON.stringify(report.json)).toBe(200)
     await turn(asked, `${REPLY}\n\n<walnut-card thread="${shed}" state="needs" ask="${SHED}" options="Tin; Felt" kind="spending" why="It buys roofing with real money" latest="Tin or felt for the shed roof?"/>`)
@@ -278,7 +280,7 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
 
   it('a thread\'s own decision with a follow-up typed in its description box: every box with its field', async () => {
     const asked = await send('Which seed trays should we order?')
-    const trays = filedUnder(asked)
+    const trays = await filedUnder(asked)
     await turn(asked, `Deep or flat trays; I will ask you.\n\n<walnut-card thread="${trays}" state="answered" latest="Deep or flat trays."/>`)
     await vi.waitFor(async () => { expect((await listed(trays)).messages[0]?.answer).toBeTruthy() }, { timeout: 20_000, interval: 300 })
     // Left unread: his Acknowledge of its only answer would close the thread (nothing else on it then).

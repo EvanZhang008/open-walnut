@@ -16,7 +16,6 @@
  *    LABEL_MARKS_MAX of them, and asks for each in one line (threads-held.ts), until it is whole.
  * It reads words, not meaning, as the TL;DR check does (thread-tldr-check.ts tldrTerms).
  */
-import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { freshTerms, tldrTerms } from './thread-tldr-check.js';
 import { LATEST_MAX } from '../../lib/thread-latest.js';
 import type { OrgThread } from './threads-model.js';
@@ -86,9 +85,9 @@ export function undescribedOf(threads: readonly Pick<OrgThread, 'id' | 'title' |
   return [...new Set(ids)].filter((id) => { const t = by.get(id); return !!t && !t.closed && !t.movedTo && labelGaps(t).includes('description'); });
 }
 
-/** The turn end's read: of the threads its lines wrote on `taskId`, those with no description, with threads_explicit_open on ([] off, or on any error). Never throws. */
+/** The turn end's read: of the threads its lines wrote on `taskId`, those with no description ([] on any error). Never throws. */
 export async function undescribedNow(taskId: string, ids: readonly string[]): Promise<string[]> {
-  if (!ids.length || !explicitOpenNow()) return [];
+  if (!ids.length) return [];
   try {
     const { readThreads } = await import('./threads-store.js');
     return undescribedOf((await readThreads(taskId)).threads, ids);

@@ -40,9 +40,9 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
-import { parseHinted } from '../../src/core/hints/hint-format.js'
+import { filedUnderNow, opensHisChat } from '../helpers/reply-card-flow.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
@@ -98,11 +98,10 @@ async function listed(id: string): Promise<Listed> {
   expect(res.status).toBe(200)
   return ((await res.json()) as { threads: Listed[] }).threads.find((t) => t.id === id)!
 }
-const filedUnder = (asRead: string): string => {
-  const m = /th-[0-9a-f]{6,32}/.exec(parseHinted(asRead).hints.find((h) => h.kind === 'threads')?.text ?? '')
-  if (!m) throw new Error(`no thread named in:\n${asRead}`)
-  return m[0]
-}
+/** The thread his message went to: the hint's id, else the open thread whose messages hold his words (his chat held while the turn runs names no id; tests/helpers/reply-card-flow.ts filedUnderNow). */
+const filedUnder = (asRead: string): Promise<string> => filedUnderNow({ message: asRead } as QueuedMessage, leadId)
+/** The lead's session opens a thread for his chat of this turn with thread_create from chat: the one door that makes his held chat a thread (a line naming it writes nothing). */
+const opens = (title: string, tldr: string): Promise<string> => opensHisChat(title, { tldr }, { base, taskId: leadId, sid: LEAD_SID })
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
@@ -131,7 +130,8 @@ describe('a reply he has not read keeps its card in front of him', () => {
   it('a substantive reply under a waiting line: pending, and his to read', async () => {
     await switches(true)
     const asRead = await typeIntoChat('Order the parts for the gate')
-    gate = filedUnder(asRead)
+    gate = await filedUnder(asRead)
+    expect(await opens('Gate parts', 'Which gate first, not ordered yet.')).toBe(gate)
     await turn([{ type: 'user', text: asRead }, { type: 'assistant', text: `${SUBSTANCE}\n\n<walnut-card thread="${gate}" state="waiting" summary="Asked which gate: north (hinges) or south (latch)."/>` }])
     await vi.waitFor(async () => {
       const t = await listed(gate)
@@ -166,7 +166,7 @@ describe('a reply he has not read keeps its card in front of him', () => {
 
   it('a Follow up typed on the card, answered under a working line: in his sight, still Working', async () => {
     const asRead = await typeIntoChat('and the latch for the south gate?', gate)
-    expect(filedUnder(asRead)).toBe(gate)
+    expect(await filedUnder(asRead)).toBe(gate)
     await turn([{ type: 'user', text: asRead }, { type: 'assistant', text: `${FOLLOW}\n\n<walnut-card thread="${gate}" state="working" summary="South gate latch put aside; ordering after your pick."/>` }])
     await vi.waitFor(async () => {
       const t = await listed(gate)
@@ -178,8 +178,9 @@ describe('a reply he has not read keeps its card in front of him', () => {
 
   it('bare holding words under a working line stay the node\'s move, out of his sight', async () => {
     const asRead = await typeIntoChat('Paint the shed door green')
-    const shed = filedUnder(asRead)
+    const shed = await filedUnder(asRead)
     expect(shed).not.toBe(gate)
+    expect(await opens('Shed door paint', 'Green shade, not painted yet.')).toBe(shed)
     await turn([{ type: 'user', text: asRead }, { type: 'assistant', text: `${BARE}\n\n<walnut-card thread="${shed}" state="working" summary="Checking the paint shade."/>` }])
     await vi.waitFor(async () => { expect((await listed(shed)).messages[0].answer).toMatchObject({ interim: true }) }, { timeout: 20_000, interval: 300 })
     expect(await listed(shed)).toMatchObject({ state: 'working', shown: false, counted: false, group: 'working' })

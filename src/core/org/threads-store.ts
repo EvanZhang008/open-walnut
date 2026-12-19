@@ -12,7 +12,6 @@
 import { markThreadsReadOnly, setKeptFreeze } from './thread-kept.js';
 import type { AnswerSkip, TurnOwn } from './thread-answer-write.js';
 import { readBefore } from './reply-turn-read.js';
-import { latestFollowsState } from './thread-latest-write.js';
 import { stampEntered, type EntryInputs } from './thread-entered.js';
 import { entryInputsFor } from './thread-group-fields.js';
 import { feedStableNow } from './thread-feed-switch.js';
@@ -25,7 +24,6 @@ import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js';
 import type { OrgThreadsChangedEvent } from '../event-types.js';
-import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 // Only the leader keeps Threads: every replica (the companion and a host replica alike) holds none.
 import { isFollower } from '../server-role.js';
 import { threadsOnNow } from './keeps-threads.js';
@@ -39,7 +37,6 @@ import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-b
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
 import { replyBox } from './thread-requests.js';
-import { judgedJoin } from './thread-matter-home.js';
 import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
@@ -62,8 +59,7 @@ import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
-import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
-import { chatFirstOn } from './thread-agent-files-switch.js';
+import type { ReplyTurn } from './thread-question.js';
 import { chatOnlyAfterWrite } from './thread-chat-only-write.js';
 import { readReplyIsCardOwn, replyIsCardNow } from './reply-is-card-switch.js';
 import { choiceReadsOn } from './choice-reads-switch.js';
@@ -297,10 +293,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // switch, and the rules that bring a card back into his sight still run.
   const folds: { ended: FoldEnd[] } = { ended: [] };
   mutate = withFoldsKept(mutate, folds, decisionOneCardKnown() ? decisionOneCardNow() : null);
-  // A move of a thread's state that gives no latest line takes the old one off, whatever door moved
-  // it (thread-latest-write.ts latestFollowsState): run on what every mutation made, the wrappers' too.
-  const made = mutate;
-  mutate = (cur) => { const r = made(cur); return { ...r, file: latestFollowsState(cur, r.file) }; };
   // threads_chat_first: a chat-only thread this write changed is a card from now on, unless the write is
   // his message's filing or Walnut's bookkeeping (thread-chat-only-write.ts), so no turn end removes it.
   if (!opts.keepsChatOnly) {
@@ -626,19 +618,15 @@ export async function threadHolder(taskId: string, threadId: string): Promise<{ 
 
 export async function fileThreadMessage(taskId: string, input: FileMessageInput, hops = 0): Promise<FileMessageResult & { node: string }> {
   const lang = input.lang ?? await letterLang();
-  // threads_each_question and threads_reply_is_card as they are set now: the filing rules below read
-  // them (thread-question.ts; threads-model.ts readsNothingNow, which needs threads_reply_tag and
-  // threads_one_matter too, as the status sync last set them).
+  // threads_reply_is_card as it is set now: the filing rules below read it (threads-model.ts
+  // readsNothingNow, which needs threads_reply_tag and threads_one_matter too, as the status sync last set them).
   // threads_choice_reads_box too: his choice on a decision reads its box alone (threads-model.ts fileMessage `chose`).
-  // threads_agent_files too: no timing join, and a reaction joins only the one answer he has not reacted to (thread-agent-files.ts);
-  // with threads_chat_first, a new thread of his chat words is chat only (thread-one-matter.ts forNowMark).
-  await Promise.all([eachQuestionOn(), readReplyIsCardOwn(), choiceReadsOn(), chatFirstOn()]);
+  await Promise.all([readReplyIsCardOwn(), choiceReadsOn()]);
   // A Follow up on a thread that moved on (a card opened before the move): his words go to the
   // thread where it lives now, never a new thread here (thread-follow.ts). Judged under the lock,
   // on the file as it is then, so a move that lands while this write waits is seen.
   let movedTo: string | undefined;
   let mergedThere: string | undefined;
-  let answeredAsk = false;
   // The task's own question as it stands before his message: his message answers it, and the needs
   // cards that certainly ask it settle in the same write (one-decision-answered.ts). Only a filing that can be his.
   const standing = !input.writer || input.writer === 'human' ? await standingAskOf(taskId) : null;
@@ -653,8 +641,6 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
     }
     const r = fileMessage(cur, { ...input, ...(threadId ? { threadId } : {}), lang });
     const was = cur.threads.find((t) => t.id === r.thread.id);
-    // Joined to a thread that waited on him: his answer to it, whatever its words (review 2026-11-24).
-    answeredAsk = was?.state === 'needs';
     // His own answer to a decision settles every other card that certainly asks it; no one else's (one-decision-answered.ts).
     return { file: fileAfterHisMessage(input, r, was, standing), out: r };
     // His message's own filing: a chat-only thread it opens or adds to keeps its mark (thread-chat-only-write.ts).
@@ -667,9 +653,6 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   // that stayed between the two.
   const asksBranch = !res.duplicate && !res.created && !!input.threadId && asksBranchOut(input.reReplies);
   if (!res.duplicate && !asksBranch) emit({ taskId, kind: 'filed', threadId: res.thread.id, ...(res.created ? { opened: 1 } : {}) });
-  // Joined only for its timing: its subject is checked now, and it leaves for a thread of its own unless it is that one (thread-join-check.ts).
-  // A home his quote placed is never judged (thread-matter-home.ts judgedJoin).
-  if (!res.duplicate && res.joined === 'recent' && judgedJoin(res.home) && !answeredAsk) void import('./thread-join-check.js').then((m) => m.checkJoinedMessage(taskId, res.thread.id, res.message.id));
   const branched = asksBranch ? await branchOutFiled(taskId, res.thread.id, res.message.id, input) : null;
   if (asksBranch) emit({ taskId, kind: 'filed', threadId: res.thread.id });
   return { ...res, ...(branched ? { thread: branched } : {}), node: taskId };
@@ -1676,7 +1659,6 @@ export async function noteThreadsUnseenTold(taskId: string, marks: ReadonlyMap<s
 export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn; since?: string; continued?: ReadonlySet<string>; said?: readonly SaidLine[]; saidOut?: SaidRefusal[] } = {}): Promise<number> {
   if (!answers.size || isFollower()) return 0;
   const { said, saidOut, ...answerOpts } = opts;
-  let joined: OneReplyMerge[] = [];
   let skipped: AnswerSkip[] = [];
   const before = await readThreads(taskId);
   const links = opts.since && opts.upTo ? await (await import('./thread-handed-result.js')).handOffLinks(before, new Set(answers.keys())).catch(() => undefined) : undefined;
@@ -1688,23 +1670,13 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
     const now = new Date().toISOString();
     const r = setAnswers(settle.withSettles(cur, settles), answers, { ...answerOpts, filedAt: now, ...(links ? { links } : {}) });
     skipped = r.skipped.filter((k) => k.why !== 'kept_own');
-    // Cards that now say one reply are one thread (thread-one-reply.ts).
-    const one = mergeOneReply(r.file, now, cur);
-    joined = one.merged;
-    return { file: one.file, out: r.changed };
+    return { file: r.file, out: r.changed };
   }, { keepsChatOnly: true, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) });
-  saidOneReply(taskId, joined, 'answers');
   // An answer that went under none of the messages it was given for, and why (ids only): the next such case is seen.
   if (skipped.length) log.task.info('org threads: answers not filed', { taskId, skipped: skipped.slice(0, 40) });
   // One change for the whole read: a client reads the node's threads once, not once per thread.
   if (changed.length) emit({ taskId, kind: 'answered', ...(changed.length === 1 ? { threadId: changed[0] } : {}) });
   return changed.length;
-}
-
-/** Cards made one because they said one reply (thread-one-reply.ts): the log row, with the write that brought them together. The write tells the merge (thread-identity-change.ts). */
-function saidOneReply(taskId: string, merged: readonly OneReplyMerge[], on: 'answers' | 'lines'): void {
-  if (!merged.length) return;
-  log.task.info('org threads: one reply, one card', { taskId, on, merged });
 }
 
 /** A task's own write on one of its threads; `fallback` when the thread refuses `patch` (a close he has not reacted to). */
@@ -1750,19 +1722,15 @@ export async function writeOwnThreads(
   // node's thread_update does (threads-model.ts updateThread), read as the thread is under the lock.
   // Any other reopen, and any needs, is still never made here.
   const reopensSettled = (file: ThreadsFile, id: string, p: ThreadPatch) => lineWordsCurrentNow() && !!p.reopen && p.state !== 'needs' && file.threads.some((t) => t.id === id && opensForLine(t, Date.parse(at)));
-  let joined: OneReplyMerge[] = [];
   let opened = 0;
   const changed = await mutateThreads(taskId, (cur) => {
     opened = 0;
     const first = pre ? pre(cur) : { file: cur, out: [] };
     const own = writeOwn(first.file);
-    // Cards these lines left saying one reply are one thread (thread-one-reply.ts).
-    const one = mergeOneReply(own.file, at, first.file);
-    joined = one.merged;
-    const r = { file: one.file, out: [...new Set([...first.out, ...own.out])] };
+    const r = { file: own.file, out: [...new Set([...first.out, ...own.out])] };
     if (!ask) return r;
     // The report's ask goes on its thread in the same write, after the lines (thread-report-ask.ts).
-    // The thread it names as it is now: the merge above may have put it under another.
+    // The thread it names as it is now: a line above may have merged it under another.
     const placed = askThreadsPlaced(taskId, r.file, ask.ask, at, ask.named ? threadIdNow(r.file, ask.named) : undefined, ask.scope);
     if (placed === r.file) return r;
     return { file: placed, out: [...new Set([...r.out, ...threadsMoved(r.file, placed)])] };
@@ -1813,7 +1781,6 @@ export async function writeOwnThreads(
     }
     return { file: done.length ? file : cur, out: done };
   }
-  saidOneReply(taskId, joined, 'lines');
   if (changed.length) emit({ taskId, kind: 'updated', ...(changed.length === 1 ? { threadId: changed[0] } : {}), ...(opened ? { opened } : {}) });
   return changed;
 }

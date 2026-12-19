@@ -11,8 +11,9 @@
  *   a result      a working or waiting line on a result he has not read writes no progress over it
  *   still lines   his new word, a first answer, a state that moves, a done: written as before
  *   every block   that lists a carded thread carries the rule (kept by Walnut or not, node or task)
- *   an answer     that puts new words on more than CARDS_RESTATED_MAX cards that hold says its list
- *                 again: none of those words is written (2026-11-26, the thread monitor: 6 of 6)
+ *   an answer     a status answer's lines move state only and write no words on a card; the brake
+ *                 itself (withoutRestated): writes that put new words on more than CARDS_RESTATED_MAX
+ *                 cards that hold say the list again, none of those words is written (2026-11-26)
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'node:fs'
@@ -59,13 +60,10 @@ describe('the card the question quotes', () => {
     expect(cardWords(opened.threads[0])).toBeUndefined()
   })
 
-  it('none while a word of his waits, a message joined only by timing included (review L1)', () => {
+  it('none while a word of his waits (review L1)', () => {
     const { f, t } = summed()
     const later = fileMessage(f, { text: 'and the north side too?', via: 'follow-up', at: at(10), threadId: t.id }).file
     expect(cardWords(later.threads.find((x) => x.id === t.id)!)).toBeUndefined()
-    const joined = fileMessage(f, { text: 'also, what about the apples', via: 'chat', at: at(3), joinRecent: SAME_CONVERSATION_MS })
-    expect(joined.thread.id).toBe(t.id)
-    expect(cardWords(joined.file.threads.find((x) => x.id === t.id)!)).toBeUndefined()
   })
 
   it('quoted on one line, cut to CARD_SHOWN_MAX characters; nothing for no card', () => {
@@ -189,20 +187,13 @@ describe('an answer that says its cards again', () => {
   const again = (t: OrgThread, state: StatusThreadLine['state'] = 'answered') => line(t, state, `${t.title} is all done now.`)
   const wrote = (f: ThreadsFile, lines: StatusThreadLine[], side: boolean) => planThreadWrites(f, lines, [], {}, side)
 
-  it('new words on more held cards than CARDS_RESTATED_MAX in one answer: none is written, and the cards keep their proof', () => {
-    const f = cards(CARDS_RESTATED_MAX + 1)
-    // A done line on his own request stays answered with the line's words: the same rewrite.
-    const lines = f.threads.map((t, i) => again(t, i === 0 ? 'done' : 'answered'))
-    const plan = wrote(f, lines, true)
-    expect(plan.writes).toEqual([])
-    expect(plan.restated.sort()).toEqual(f.threads.map((t) => t.id).sort())
-  })
-
-  it('up to CARDS_RESTATED_MAX at once are results that moved on: written (2,049 real answers: one, two or three in 268, more in 1)', () => {
-    const f = cards(CARDS_RESTATED_MAX)
-    const plan = wrote(f, f.threads.map((t) => again(t)), true)
-    expect(plan.writes.map((w) => w.patch.reply)).toEqual(f.threads.map((t) => `${t.title} is all done now.`))
-    expect(plan.restated).toEqual([])
+  it('a status answer writes no words on the cards it lists (its lines move state only), so none is said again', () => {
+    for (const n of [CARDS_RESTATED_MAX, CARDS_RESTATED_MAX + 1]) {
+      const f = cards(n)
+      const plan = wrote(f, f.threads.map((t, i) => again(t, i === 0 ? 'done' : 'answered')), true)
+      expect(plan.writes.filter((w) => w.patch.reply !== undefined || w.fallback?.reply !== undefined), `${n} cards`).toEqual([])
+      expect(plan.restated, `${n} cards`).toEqual([])
+    }
   })
 
   it('his reply\'s own card lines speak for what the reply says: never held back', () => {
@@ -222,27 +213,26 @@ describe('an answer that says its cards again', () => {
     f = updateThread(work.file, work.thread.id, { title: 'Spring seeds', state: 'working' }, NODE, new Date(Date.UTC(2026, 10, 24, 12, 1)).toISOString()).file
     const now = (id: string) => f.threads.find((t) => t.id === id)!
     expect(restatesCard(now(first.id), { state: 'answered', reply: 'x' })).toBe(false)
-    const lines = [again(now(first.id)), ...rest.map((t) => again(t)), line(now(work.thread.id), 'answered', 'The seeds are ordered.')]
-    // Three held cards rewritten beside the two others: within the limit, all five written.
-    const plan = wrote(f, lines, true)
-    expect(plan.writes).toHaveLength(5)
-    expect(plan.restated).toEqual([])
-    // One more held card in the same answer: the held ones are left, the two others still written.
+    const says = (id: string, words: string) => ({ id, patch: { state: 'answered' as const, reply: words } })
+    // Three held cards rewritten beside the two others: within the limit, all five kept.
+    const within = [says(first.id, 'The gate is hung.'), ...rest.slice(0, CARDS_RESTATED_MAX).map((t) => says(t.id, `${t.title} is all done now.`)), says(work.thread.id, 'The seeds are ordered.')]
+    expect(withoutRestated(f.threads, within)).toEqual({ writes: within, restated: [] })
+    // One more held card in the same answer: the held ones are left, the others still kept.
     const more = cards(CARDS_RESTATED_MAX + 2)
     const extra = fileMessage(more, { text: 'order the seeds for spring', via: 'chat', at: new Date(Date.UTC(2026, 10, 24, 12)).toISOString() })
     const g = updateThread(extra.file, extra.thread.id, { title: 'Spring seeds', state: 'working' }, NODE, new Date(Date.UTC(2026, 10, 24, 12, 1)).toISOString()).file
     const held = g.threads.filter((t) => t.state === 'answered')
-    const out = wrote(g, [...held.map((t) => again(t)), line(g.threads.find((t) => t.id === extra.thread.id)!, 'answered', 'The seeds are ordered.')], true)
+    const out = withoutRestated(g.threads, [...held.map((t) => says(t.id, `${t.title} is all done now.`)), says(extra.thread.id, 'The seeds are ordered.')])
     expect(out.writes.map((w) => w.id)).toEqual([extra.thread.id])
     expect(out.restated.sort()).toEqual(held.map((t) => t.id).sort())
   })
 
-  it('counted by thread: two lines for one card are one card said again', () => {
+  it('counted by thread: two writes for one card are one card said again', () => {
     const f = cards(CARDS_RESTATED_MAX)
-    const twice = f.threads.flatMap((t) => [again(t), line(t, 'answered', `${t.title}: nothing left.`)])
-    const plan = wrote(f, twice, true)
-    expect(plan.writes).toHaveLength(2 * CARDS_RESTATED_MAX)
-    expect(plan.restated).toEqual([])
+    const twice = f.threads.flatMap((t) => [{ id: t.id, patch: { reply: `${t.title} is all done now.` } }, { id: t.id, patch: { reply: `${t.title}: nothing left.` } }])
+    const out = withoutRestated(f.threads, twice)
+    expect(out.writes).toHaveLength(2 * CARDS_RESTATED_MAX)
+    expect(out.restated).toEqual([])
   })
 
   it('a close\'s fallback is the same rewrite when the close is refused: counted, and left off while the close stays', () => {

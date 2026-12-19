@@ -1,19 +1,21 @@
 /**
  * A line aimed at a closed thread, by who closed it (src/core/org/thread-closed-by.ts), on a real
  * server and the real turn-end path (tests/helpers/reply-card-flow.ts): he types, the CLI takes it,
- * the Stop hook reads the reply, the turn ends, and the node's own ops reach the routes.
+ * the Stop hook reads the reply, the turn ends, and the node's own ops reach the routes. His follow-up
+ * is chat until the session opens a thread for it (thread_create from chat), so its lines can name it.
  *
  * Every card line kind (src/lib/card-tag.ts: each state and each attribute that is a kind; the
  * opening line alone and paired; the thread_update door with news, short progress and a state alone, and
  * the thread_create door) x {closed by Walnut's
  * settle, closed by him, closed by a session, gone into another thread} x threads_followup_joins on
  * and off, one test each, with the production switches:
- *   - closed by Walnut (today): a line with something for him to read opens it again (a join of his
- *     follow-up, a state line's words, a decision with its question and options); a bare progress
+ *   - closed by Walnut (today): a line with something for him to read opens it again (a state line's
+ *     words, a decision with its question and options); a merge
+ *     line merges nothing (merges are calls) and is told; a bare progress
  *     line keeps it closed with its words as the latest line and the answer he read; a thread put
  *     under it leaves it closed (its own card, with its Parent: link), and with
  *     threads_branch_keeps_parent on opens it again, the sub-card under it (2026-12-12, thread-layers.ts
- *     openedForBranch); older than the window, a line is told, his follow-up joined to it still opens it;
+ *     openedForBranch); older than the window, a line is told;
  *   - closed by him: it stays closed and unchanged, a line and a thread_update alike refused, told
  *     once per thread (not every turn); closed by a session: stays closed, told as before;
  *   - nothing is stored nowhere: every line is written, or told.
@@ -41,13 +43,12 @@ import { closedBy, REOPEN_WINDOW_MS, type ClosedBy } from '../../src/core/org/th
 import { threadGroupOf } from '../../src/core/org/thread-groups.js'
 import { hasThreadNews } from '../../src/core/org/thread-view.js'
 import { branchKeepsParentNow, followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { log } from '../../src/logging/index.js'
 import type { OrgThread, ThreadClosed } from '../../src/core/org/threads-model.js'
-import { cliTakesAndAnswers, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import '../../src/ops/index.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000c105'
@@ -58,7 +59,7 @@ const PROD = ['task_threads', 'threads_sqlite', 'threads_pop_up', 'letters_as_th
   'threads_ack_stays', 'threads_box_input', 'threads_feed_stable', 'threads_holding_ack', 'threads_reply_said']
 
 async function switches(joins: boolean, keeps = false): Promise<void> {
-  await setTag(true, { ...Object.fromEntries(PROD.map((k) => [k, true])), threads_kept_by_walnut: true, threads_each_question: true, threads_followup_joins: joins, threads_branch_keeps_parent: keeps })
+  await setTag(true, { ...Object.fromEntries(PROD.map((k) => [k, true])), threads_kept_by_walnut: true, threads_followup_joins: joins, threads_branch_keeps_parent: keeps })
   await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins); expect(branchKeepsParentNow()).toBe(keeps) }, { timeout: 5000 })
 }
 
@@ -127,7 +128,8 @@ interface Case {
 }
 const CASES: Record<string, Case> = {
   // Bare progress words (under bareHold's cut): never open the card, never replace the answer he read.
-  working: { reply: (p, f) => `${own(f)}\nI am sowing a test row of ${p} seed to see what comes up.\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'latest', words: /test row/ }) },
+  // Words the TL;DR check takes as a latest line (thread-tldr-check.ts: a status-shaped "I am ..." naming nothing of the card is refused).
+  working: { reply: (p, f) => `${own(f)}\nSowing a test row of seed to see what comes up.\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'latest', words: /test row/ }) },
   waiting: { reply: (p, f) => `${own(f)}\nStill on it.\n<walnut-card thread="${p}" state="waiting"/>`, walnut: () => ({ opens: 'latest', words: /Still on it/ }) },
   // Progress with something for him to read: opens it, out of his sight while the work goes on.
   working_news: { reply: (p, f) => `${own(f)}\n${NEWS}\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'open', view: { state: 'working', group: 'working' }, words: /bucket of lime/ }) },
@@ -138,11 +140,13 @@ const CASES: Record<string, Case> = {
     walnut: () => ({ opens: 'open', view: { state: 'needs', group: 'needs' } }),
   },
   [SAID_STATE]: { reply: (p, f) => `${own(f)}\nThe first shoots are up in the test row.\n<walnut-card thread="${p}" state="update"/>`, walnut: () => ({ opens: 'open', view: { closed: false }, words: /first shoots/ }) },
-  // His follow-up joined into it: opened again, his message on it.
-  merge: { follow: true, reply: (p, f) => `A bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${f}" merge="${p}"/>`, walnut: () => ({ opens: 'open', view: { closed: false } }) },
-  // Joins on: his follow-up joins it (opened). Off: a branch under it, which leaves it closed (its own card with its Parent: link),
-  // or with threads_branch_keeps_parent on opens it again with the sub-card under it.
-  under: { follow: true, reply: (p, f) => `A bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${f}" state="answered" under="${p}"/>`, walnut: (joins, keeps) => (joins ? { opens: 'open', view: { closed: false } } : subCard(keeps)) },
+  // A merge line with no words of his merges nothing (merges are calls: reply-card-merged.ts mergesAsked): it is told,
+  // his follow-up stays its own card (the line names it, thread-chat-first.ts placeTurn), and the closed thread stays as it was.
+  merge: { reply: (p, f) => `A bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${f}" merge="${p}"/>`, walnut: () => ({ opens: 'shut' }) },
+  // A branch under it, which leaves it closed (its own card with its Parent: link), or with threads_branch_keeps_parent on
+  // opens it again with the sub-card under it. Joins on or off alike: his follow-up is a thread the session opened
+  // (thread_create from chat), no thread Walnut holds for his chat, so threads_followup_joins never joins it (sessionBranchJoins).
+  under: { follow: true, reply: (p, f) => `A bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${f}" state="answered" under="${p}"/>`, walnut: (_joins, keeps) => subCard(keeps) },
   // With the joins switch off a line is under= or apart=, never both (card-tag.ts): apart then names no thread, so it aims at none.
   apart: {
     follow: true, aims: (joins) => joins,
@@ -169,20 +173,26 @@ const RIDES_ON_A_KIND = ['thread', 'state', 'title', 'summary', 'seen', 'ask', '
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true)
   vi.spyOn(log.task, 'info')
-  setAuditReadOverride('join', async (input) => [...input.matchAll(/^(\d+)\. A:/gm)].map(([, i]) => `${i} UNSURE: not read`).join('\n'))
   await startFlow({ sid: SID, title: 'Kitchen garden helper', project: 'Allotment' })
 }, 60_000)
 afterAll(async () => {
-  setAuditReadOverride('join', null)
   _resetOrgEnabledForTesting()
   await stopFlow()
 })
 
-/** One turn: he asks, the CLI answers with `reply` (after `door`, the op the session calls), the turn ends and its lines are written. */
+let questions = 0
+/**
+ * One turn: he asks, the session opens a thread for his chat (thread_create from chat takes the thread Walnut
+ * holds it on: a line never names his held chat, whose id no session is told), the CLI answers with `reply`
+ * (after `door`, the op the session calls), the turn ends and its lines are written.
+ */
 async function turn(p: string, reply: (f: string) => string, door?: () => ReturnType<typeof asSession>) {
-  await say(`And what about bed ${p}?`)
+  const words = `And what about bed ${p}?`
+  await say(words)
   const taken = await cliTakesAndAnswers()
-  const f = filedUnder(taken[0])
+  const held = await filedUnderNow(taken[0]!)
+  const f = await opensHisChat(`Bed question ${++questions}`)
+  expect(f, 'the open takes the thread his chat was held on').toBe(held)
   const his = (await thread(f)).messages[0]!.id
   const done = rows('reply card lines applied').length
   const told = rows('reply card lines: refused').length
@@ -282,7 +292,7 @@ describe('a line aimed at a closed thread', () => {
     expect(P.reply ?? '').toBe(before.reply ?? '')
   }, 120_000)
 
-  it('closed by Walnut longer ago than the window: a state line is told, his follow-up joined to it still opens it', async () => {
+  it('closed by Walnut longer ago than the window: a state line is told and writes nothing', async () => {
     const old = Math.ceil(REOPEN_WINDOW_MS / 60_000) + 60
     await switches(false)
     const a = (await closedThread('walnut', 'Bed of beans', old)).id
@@ -290,13 +300,6 @@ describe('a line aimed at a closed thread', () => {
     expect((await thread(a)).closed, 'stays closed').toBeDefined()
     expect((await thread(a)).reply).toBeUndefined()
     expect(toldOf(one.told, a).length).toBeGreaterThan(0)
-    await switches(true)
-    const b = (await closedThread('walnut', 'Bed of peas', old)).id
-    const two = await turn(b, (f) => `A bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${f}" state="answered" under="${b}"/>`)
-    const B = await thread(b)
-    expect(B.closed, 'his follow-up opens it').toBeUndefined()
-    expect(B.messages.map((m) => m.id)).toContain(two.his)
-    expect(seen(B).closed).toBe(false)
   }, 120_000)
 
   // Every kind with threads_branch_keeps_parent off (as on main), then the kinds that hang a sub-card with it on, closed by Walnut.
@@ -354,7 +357,6 @@ describe('a line aimed at a closed thread', () => {
           if (F.mergedInto) expect(F.mergedInto.id).toBe(p)
           else expect(F.branchOf?.id).toBe(p)
           if (kind === 'needs_under' || kind === 'apart') expect(F.branchOf?.id).toBe(p)
-          if (kind === 'under' && joins) expect(F.mergedInto?.id).toBe(p)
           // Opened for the sub-card under it (review r27 m4): that sub-card hangs under it.
           if (keeps && want.opens === 'open' && !F.mergedInto) expect(F.branchOf?.id).toBe(p)
         }

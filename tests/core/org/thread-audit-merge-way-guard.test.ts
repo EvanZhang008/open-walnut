@@ -19,7 +19,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mergeTakes, repeatCandidates, repeatFinding, type RepeatSide } from '../../../src/core/org/thread-audit-rules.js'
 import { mergeThreads, ThreadError, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 
 const NODE = 'vineyard-lead'
 const NOW = Date.parse('2026-11-30T12:00:00.000Z')
@@ -49,17 +48,16 @@ function mergeGoes(from: OrgThread, into: OrgThread): boolean {
   catch (err) { if (err instanceof ThreadError) return false; throw err }
 }
 
-afterEach(() => { setOneMatter(false); setEachQuestion(false) })
+afterEach(() => { setOneMatter(false) })
 
 describe('the check asks for a merge only where the merge goes', () => {
   const names = Object.keys(SHAPES)
-  for (const [oneMatter, eachQuestion] of [[true, true], [true, false], [false, true], [false, false]] as const) {
-    it(`every pair of card shapes (his-words-stay-apart ${oneMatter ? 'on' : 'off'}, each-question ${eachQuestion ? 'on' : 'off'})`, () => {
+  for (const oneMatter of [true, false]) {
+    it(`every pair of card shapes (his-words-stay-apart ${oneMatter ? 'on' : 'off'})`, () => {
       let refusedBothWays = 0
       let told = 0
       for (const x of names) for (const y of names) {
         setOneMatter(oneMatter)
-        setEachQuestion(eachQuestion)
         // One card names the other: the strongest reason the check has to pair them.
         const a = { ...SHAPES[x]!('th-a0000001'), reply: 'The trellis wire is the same matter as th-b0000002.', replyAt: at(H) } as OrgThread
         const b = { ...SHAPES[y]!('th-b0000002'), reply: 'The north rows are wired and the posts are set.', replyAt: at(H) } as OrgThread
@@ -70,7 +68,7 @@ describe('the check asks for a merge only where the merge goes', () => {
           expect(pairs, `${x} + ${y}: the merge refuses both ways, so the check must not pair them`).toEqual([])
           continue
         }
-        // The check may keep a pair apart that the merge would take (his own question, still unanswered).
+        // The check may keep a pair apart that the merge would take.
         if (!pairs.length) continue
         expect(pairs, `${x} + ${y}`).toHaveLength(1)
         const f = repeatFinding(pairs[0]!, 'one wire order', NOW)
@@ -81,7 +79,7 @@ describe('the check asks for a merge only where the merge goes', () => {
       }
       // The matrix holds both kinds, or it proves nothing.
       expect(told).toBeGreaterThan(5)
-      if (oneMatter || eachQuestion) expect(refusedBothWays).toBeGreaterThan(0)
+      if (oneMatter) expect(refusedBothWays).toBeGreaterThan(0)
     })
   }
 

@@ -9,6 +9,7 @@
  *   4. off: nothing is read and nothing is written, byte for byte;
  *   5. off, the list draws Walnut's placements as their own threads (no `parent`), the stored ones
  *      untouched; on again, they are under their parent again; a session's placement either way.
+ * The threads are the node's (its session's thread_create): Walnut never places a thread holding his words.
  * Only the Claude CLI is mocked; the model is stubbed at the thread check's one read seam.
  * Invented garden and kitchen data.
  */
@@ -24,10 +25,12 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { groupAllNodes } from '../../src/core/org/thread-layers-auto.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
+const SID = '77777777-6666-4777-8888-0000000a7a05'
 let base = ''
 let leadId = ''
 const calls: Array<{ read: string; input: string }> = []
@@ -42,10 +45,15 @@ async function api(method: string, p: string, body?: unknown): Promise<{ status:
 const threadsPath = () => `/api/v1/tasks/${leadId}/threads`
 const list = async (): Promise<OrgThread[]> => (await api('GET', threadsPath())).json.threads
 const byTitle = async (title: string) => (await list()).find((t) => t.title === title)
-async function ask(text: string): Promise<OrgThread> {
-  const r = await api('POST', threadsPath(), { text })
-  expect(r.status).toBe(201)
-  return r.json.thread
+/**
+ * A thread the node's session opens (thread_create): only the node's words on it. Walnut's reads never
+ * place a thread holding his words (thread-agent-files.ts holdsHisWords), so the threads here are the node's.
+ */
+async function ask(title: string): Promise<OrgThread> {
+  const res = await fetch(`${base}${threadsPath()}/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ title, text: `${title}: a job on the list.`, state: 'answered', reply: `${title} is on the job list; nothing is needed from you yet.` }) })
+  const json = await res.json() as { thread: OrgThread }
+  expect(res.status, JSON.stringify(json)).toBe(201)
+  return json.thread
 }
 const setFlags = async (flags: Record<string, boolean>) => expect((await api('PUT', '/api/config', { experimental: flags })).status).toBe(200)
 const stored = () => fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`), 'utf8')
@@ -66,13 +74,14 @@ const newTitle = (input: string) => /NEW \(opened[^\n]*\n {2}Title: (.*)/.exec(i
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   process.env.WALNUT_LAYERS_AUTO_SETTLE_MS = '10'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   leadId = (await ensureProjectLead('Garden')).id
+  await createSessionRecord(SID, leadId, 'Garden', WALNUT_HOME)
+  await updateSessionRecord(SID, { process_status: 'stopped' })
   // The model's stand-in: a thread about the raised beds came out of the beds plan; a kitchen tile one out of the tiles.
   setAuditReadOverride('file', async (input) => {
     calls.push({ read: 'file', input })
@@ -88,7 +97,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  for (const k of ['WALNUT_THREAD_JOIN_SECS', 'WALNUT_THREAD_REOPEN_SECS', 'WALNUT_LAYERS_AUTO_SETTLE_MS']) delete process.env[k]
+  for (const k of ['WALNUT_THREAD_JOIN_SECS', 'WALNUT_LAYERS_AUTO_SETTLE_MS']) delete process.env[k]
   setAuditReadOverride('file', null)
   setAuditReadOverride('group', null)
   await stopServer()

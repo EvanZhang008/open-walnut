@@ -1,40 +1,25 @@
 /**
- * Only the chat agent files his messages; Walnut only proposes (experiment `threads_agent_files`,
- * 2026-12-16: the user saw the agent file a message of his on the right thread and a Walnut step of
- * its own put it on another). Which thread a chat message of his belongs to is the agent's word: its
- * reply's card lines, thread_update, thread_split. Walnut may tell the agent what it reads (the turn
- * end's SAME proposal, thread-for-now-propose.ts), never act on it. Time decides nothing, and a message
- * the agent says nothing about stays its own card.
+ * Only the chat agent files his messages; Walnut only proposes (2026-12-16: the user saw the agent file
+ * a message of his on the right thread and a Walnut step of its own put it on another; once the
+ * experiment threads_agent_files, everyone's since 2026-12-19). Which thread a chat message of his
+ * belongs to is the agent's word: its reply's card lines, thread_create, thread_update, thread_split.
+ * Time decides nothing, and his chat message stays chat until the agent opens or joins a thread for it
+ * (thread-chat-first.ts).
  *
- * With the switch on, every place where Walnut itself would put his words somewhere asks here:
- *  - threads-model.ts fileMessage: no join for coming within minutes of his last message
- *    (`timingJoinsNow`); a bare "ok" goes to the node's newest answer only when that is the one answer
- *    in his sight he has not reacted to yet (`reactionHomeClear`).
- *  - thread-join-check.ts moveRemark: no remark of his moved into another thread (`timingJoinsNow`).
- *  - thread-join-due.ts joinsDue: a remembered join the node did not ask (no reply turn and no `asked`
- *    on its mark: marks from before this release) is dropped (`no_turn`).
+ * Every place where Walnut itself would put his words somewhere asks here:
+ *  - threads-model.ts fileMessage: a bare "ok" goes to the node's newest answer only when that is the
+ *    one answer in his sight he has not reacted to yet (`reactionHomeClear`).
  *  - thread-layers-auto-rules.ts mayAutoPlace: a thread holding his words is never put under a parent
  *    by Walnut's own read (`holdsHisWords`); threads with only the node's words still are.
- *  - Walnut's own merges never move a thread holding his words (`holdsHisWords`): the thread check's
- *    auto-merge (thread-audit-merge.ts, told to the node as `his_words`), the answered check
+ *  - Walnut's own merges never move a thread holding his words (`holdsHisWords`): the answered check
  *    (thread-answered-check.ts markAnsweredGroup: the oldest question's thread takes the answer, the
  *    others are left) and one reply's cards (thread-one-reply.ts mergeOneReply).
- * Guard: tests/core/org/thread-followup-joins-doors-guard.test.ts (its threads_agent_files block).
- *
- * Part 2, its own switch (threads_chat_first, in force only with this one on: `chatFirstNow`): his chat
- * message is chat until a line of the node's takes it (thread-chat-first.ts, which holds its pure
- * placement rule and reminder). Here: its switch and the Stop check's exemption (`owesNoLine`).
- *
- * The switch as last read (`agentFilesNow`, sync for the pure rules; kept in thread-agent-files-switch.ts), set at boot and on every config
- * change (server.ts followAgentFiles) and read again by the filing of each of his messages
- * (threads-store.ts fileThreadMessage). No store import here: the model imports this.
+ *  - The Stop check's exemption of his held chat (`owesNoLine`).
+ * Guard: tests/core/org/thread-followup-joins-doors-guard.test.ts. No store import here: the model imports this.
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { summaryReadText, threadReactionAt } from './thread-view.js';
 import { reactedSince } from './thread-reacted.js';
-
-export { agentFilesNow, agentFilesOn, chatFirstNow, chatFirstOn, explicitOpenNow, explicitOpenOn, followAgentFiles, setAgentFiles, setChatFirst, setExplicitOpen } from './thread-agent-files-switch.js';
-import { agentFilesNow, chatFirstNow } from './thread-agent-files-switch.js';
 
 /**
  * A thread holding a message of his, or one his message opened. Any message counts: a thread's
@@ -44,11 +29,8 @@ import { agentFilesNow, chatFirstNow } from './thread-agent-files-switch.js';
  */
 export const hasHisMessage = (t: Pick<OrgThread, 'messages' | 'opened'>): boolean => t.messages.length > 0 || t.opened?.by === 'him';
 
-/** With the switch on, a thread of his words Walnut never places on its own read (mayAutoPlace). Pure but for the switch. */
-export const holdsHisWords = (t: Pick<OrgThread, 'messages' | 'opened'>): boolean => agentFilesNow() && hasHisMessage(t);
-
-/** Walnut joins his chat message to the thread of his last one for its timing alone: only with the switch off. */
-export const timingJoinsNow = (): boolean => !agentFilesNow();
+/** A thread of his words Walnut never places on its own read (mayAutoPlace). Pure. */
+export const holdsHisWords = (t: Pick<OrgThread, 'messages' | 'opened'>): boolean => hasHisMessage(t);
 
 /** A thread his view can show for what it holds: open, not snoozed, waiting on him or answered. Pure. */
 export function inHisSight(t: OrgThread, now: number): boolean {
@@ -76,16 +58,15 @@ function newestNodeWord(t: OrgThread, at: number, within: number): { ms: number;
 
 /**
  * May Walnut join his bare reaction to `newest`, the open thread holding the node's newest word
- * (threads-model.ts latestAnswered)? Off: always, as before. On: only when no other card in his sight
+ * (threads-model.ts latestAnswered)? Only when no other card in his sight
  * (inHisSight: open, not snoozed, answered or waiting on him; a working card's status line rewrites
  * its summary every turn and is no answer for him) holds a word of the node's, within `within`, that he
  * has not reacted to since: not on that card (thread-view.ts threadReactionAt) and not anywhere on the
  * node (thread-reacted.ts reactedSince, the node-wide receipt: a request he typed after it, late enough
  * to have read it, read what came before). With two such, his "ok" may be about either, and the agent places
- * it. Pure but for the switch.
+ * it. Pure.
  */
 export function reactionHomeClear(file: ThreadsFile, at: string, newest: OrgThread, within: number): boolean {
-  if (!agentFilesNow()) return true;
   const now = Date.parse(at);
   const unreacted = (t: OrgThread): boolean => {
     if (!inHisSight(t, now)) return false;
@@ -99,8 +80,7 @@ export function reactionHomeClear(file: ThreadsFile, at: string, newest: OrgThre
 }
 
 /**
- * A chat-only thread owes no card line (threads_chat_first): the Stop check's "your reply holds no card
- * line for thread ..." hold skips it, as a reply that leaves his message as chat is a whole answer.
- * Pure but for the switches.
+ * A chat-only thread owes no card line: the Stop check's "your reply holds no card line for thread ..."
+ * hold skips it, as a reply that leaves his message as chat is a whole answer. Pure.
  */
-export const owesNoLine = (t: Pick<OrgThread, 'forNow' | 'chatOnly'>): boolean => chatFirstNow() && !!t.forNow && !!t.chatOnly;
+export const owesNoLine = (t: Pick<OrgThread, 'forNow' | 'chatOnly'>): boolean => !!t.forNow && !!t.chatOnly;

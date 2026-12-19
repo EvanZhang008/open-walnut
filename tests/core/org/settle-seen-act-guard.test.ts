@@ -200,8 +200,7 @@ describe('his act is read by its mark, decided once when filed', () => {
   })
 
   // QA r33, the chat's own composer: the older join rule (thread-question.ts isPlainReaction) takes two words at most, so
-  // QA's three phrases past the join window (SAME_CONVERSATION_MS) opened a card of their own, a new request; within
-  // it they joined as words left for the node to place (`recent`), no act either.
+  // QA's three phrases opened a card of their own, a new request, no act (no message joins by timing any more).
   it('by behaviour: QA\'s words in the composer join the newest answer as his act, within the join window and past it', () => {
     const T0 = Date.parse('2026-12-13T08:00:00.000Z')
     const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
@@ -218,9 +217,12 @@ describe('his act is read by its mark, decided once when filed', () => {
       expect(r.thread.state, `${min} min`).toBe('answered')
     }
     setSettleSeenOwn(false)
-    expect(ack(2).joined).toBe('recent')
-    expect(ack(2).message.act).toBeUndefined()
-    expect(ack(10).created).toBe(true)
+    for (const min of [2, 10]) {
+      const r = ack(min)
+      expect(r.joined, `${min} min`).toBeUndefined()
+      expect(r.message.act, `${min} min`).toBeUndefined()
+      expect(r.thread.id, `${min} min`).not.toBe('th-0101a0b1')
+    }
   })
 
   it('by behaviour: a thanks his newest word on an answered card carries the act mark through every via and door', () => {
@@ -293,7 +295,7 @@ describe('his act is read by its mark, decided once when filed', () => {
 
   // Review r33 r1, M2: the chat's join right after his last word took a card waiting on his decision (needs,
   // options) as his reaction: the decision stayed on Needs you. Only an answered card takes his act so.
-  it('by behaviour: a word in the composer on a card waiting on his decision keeps the older path', () => {
+  it('by behaviour: a word in the composer on a card waiting on his decision is no act, the switch on or off', () => {
     const T0 = Date.parse('2026-12-13T08:00:00.000Z')
     const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
     const one = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
@@ -317,11 +319,13 @@ describe('his act is read by its mark, decided once when filed', () => {
           .toEqual({ joined: off.joined, state: off.thread.state, options: off.thread.options, created: off.created })
       }
     }
-    // The decision answered by his words right after his own, as before (2026-11-20).
+    // His bare "ok" in the composer is his reaction to the node's newest answer, never an answer to the
+    // decision: the card stays waiting on him (no join by timing answers it any more), and it is no act.
     setSettleSeenOwn(true)
     const r = fileMessage(forState('needs'), { text: '\u597d\u7684', via: 'chat', sid: 's1', at: at(2), joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' })
-    expect(r.joined).toBe('recent')
-    expect(r.thread.state).toBe('working')
+    expect(r.joined).toBe('reaction')
+    expect(r.thread.state).toBe('needs')
+    expect(r.message.act).toBeUndefined()
   })
 
   // Review r33 r1, M3: a thanks in the last unread box of a card that still owes him a question kept it answered,

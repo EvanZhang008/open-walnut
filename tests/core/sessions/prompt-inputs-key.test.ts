@@ -115,7 +115,7 @@ const SAMPLE: InstructionTask[] = [
 
 describe('one key never stands for two different default instructions', () => {
   const EXPERIMENTS = [
-    'task_threads', 'threads_modes', 'threads_kept_by_walnut', 'threads_reply_tag', 'threads_reply_is_card', 'threads_each_question',
+    'task_threads', 'threads_modes', 'threads_kept_by_walnut', 'threads_reply_tag', 'threads_reply_is_card',
     'threads_one_matter', 'ask_threads', 'threads_close_settled', 'brief_off', 'threads_layers', 'real_use_watch', 'pure_leader',
   ];
   const states: Array<{ name: string; set: () => Promise<void> }> = [

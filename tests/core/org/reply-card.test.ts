@@ -167,7 +167,7 @@ describe('what a line may not write', () => {
   it('a thread that is closed, moved or not the task\'s is refused with one reason', () => {
     let f = twoThreads()
     const [fence, seeds] = f.threads
-    f = updateThread(f, fence.id, { close: 'acked' }, 'user', at(6)).file
+    f = updateThread(f, fence.id, { close: 'acked', latest: 'Orchard fence: two metres, done.' }, 'user', at(6)).file
     f = { ...f, threads: f.threads.map((t) => (t.id === seeds.id ? { ...t, movedTo: { task: 't-9', title: 'Seed team' } } as OrgThread : t)) }
     expect(notOpenReason(f, fence.id)).toMatch(/is closed: a new ask about it is a new thread/)
     expect(notOpenReason(f, seeds.id)).toMatch(/moved to Seed team \(t-9\) with its work/)
@@ -466,7 +466,7 @@ describe('a close he asked for is a line too', () => {
     expect(closeKey(c)).not.toBe(closeKey({ ...c, words: 'close it' }))
     // The store closes it on those words as thread_update does: they are in a message of his written after all said.
     let f = fileMessage(file, { text: 'the fence is done, close it', via: 'chat', at: at(9), threadId: fence }).file
-    f = updateThread(f, fence, { close: 'acked', user_words: c.words, reply: c.summary }, 'task:lead-1', at(10)).file
+    f = updateThread(f, fence, { close: 'acked', user_words: c.words, reply: c.summary, latest: 'Orchard fence: two metres, posts in.' }, 'task:lead-1', at(10)).file
     expect(f.threads.find((t) => t.id === fence)).toMatchObject({ closed: { how: 'acked' }, reply: 'Two metres; posts are in.' })
     // Words he never wrote close nothing (a thread he has not reacted on): the store's refusal is what goes back.
     let g = fileMessage(emptyThreads('lead-1'), { text: 'which hinge for the latch?', via: 'chat', at: at(0) }).file

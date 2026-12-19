@@ -34,6 +34,8 @@ const Q_TREE = 'What is the difference between a larch and an oak?'
 const A_TREE = 'A larch drops its needles in autumn; an oak keeps its leaves until spring.'
 const Q_FERN = 'How often do I water the fern?'
 const CLOSE = 'that tree one is done, close it'
+/** A node's close names the thread's TL;DR (thread-latest-write.ts closeNeedsTldr). */
+const TLDR = 'Larch and oak: the larch drops its needles, the oak keeps its leaves.'
 
 beforeEach(async () => {
   closeThreadsDb()
@@ -57,7 +59,7 @@ describe('his words that close a thread go with it', () => {
     const tree = await answeredTree()
     const own = await store.fileThreadMessage(NODE, { text: CLOSE, via: 'chat', at: at(60) })
     expect(own.thread.id).not.toBe(tree)
-    const closed = await store.patchThread(NODE, tree, { close: 'acked', user_words: CLOSE }, BY)
+    const closed = await store.patchThread(NODE, tree, { close: 'acked', user_words: CLOSE, latest: TLDR }, BY)
     expect(closed.closed?.how).toBe('acked')
     expect(closed.messages.map((m) => m.text)).toEqual([Q_TREE, CLOSE])
     expect(await open()).toEqual([])
@@ -68,7 +70,7 @@ describe('his words that close a thread go with it', () => {
     const fern = await store.fileThreadMessage(NODE, { text: Q_FERN, via: 'chat', at: at(30) })
     const joined = await store.fileThreadMessage(NODE, { text: CLOSE, via: 'chat', threadId: fern.thread.id, at: at(60) })
     expect(joined.thread.id).toBe(fern.thread.id)
-    const closed = await store.patchThread(NODE, tree, { close: 'acked', user_words: 'tree one is done, close it' }, BY)
+    const closed = await store.patchThread(NODE, tree, { close: 'acked', user_words: 'tree one is done, close it', latest: TLDR }, BY)
     expect(closed.messages.map((m) => m.text)).toEqual([Q_TREE, CLOSE])
     const left = await open()
     expect(left.map((t) => t.id)).toEqual([fern.thread.id])
@@ -80,7 +82,7 @@ describe('his words that close a thread go with it', () => {
     const fern = await store.fileThreadMessage(NODE, { text: Q_FERN, via: 'chat', at: at(30) })
     await store.setThreadAnswers(NODE, new Map([[fern.message.id, { text: 'Once a week, less in winter.', at: at(40) }]]))
     await store.fileThreadMessage(NODE, { text: CLOSE, via: 'chat', threadId: fern.thread.id, at: at(60) })
-    await store.patchThread(NODE, tree, { close: 'acked', user_words: 'tree one is done, close it' }, BY)
+    await store.patchThread(NODE, tree, { close: 'acked', user_words: 'tree one is done, close it', latest: TLDR }, BY)
     const left = await open()
     expect(left.map((t) => t.id)).toEqual([fern.thread.id])
     expect(left[0].messages.map((m) => m.text)).toEqual([Q_FERN])
@@ -90,7 +92,7 @@ describe('his words that close a thread go with it', () => {
     const tree = await answeredTree()
     const both = `${CLOSE}. and how often do I water the fern?`
     const own = await store.fileThreadMessage(NODE, { text: both, via: 'chat', at: at(60) })
-    await store.patchThread(NODE, tree, { close: 'acked', user_words: CLOSE }, BY).catch(() => undefined)
+    await store.patchThread(NODE, tree, { close: 'acked', user_words: CLOSE, latest: TLDR }, BY).catch(() => undefined)
     const left = await open()
     expect(left.map((t) => t.id)).toContain(own.thread.id)
     expect(left.find((t) => t.id === own.thread.id)!.messages.map((m) => m.text)).toEqual([both])

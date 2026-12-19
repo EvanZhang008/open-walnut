@@ -11,9 +11,9 @@
  * is listed with why the mark does not outlive it.
  *
  * And inside settleForNow every branch of a marked thread takes the mark off with its
- * `one matter: placed` row, hands the thread to the judge (whose every verdict writes one, and whose
- * failure clears the mark), or keeps the mark through keepMark, each way it keeps one listed with why
- * and with what takes it off later. Review 2026-12-09: a skip inside the settle closure, an early
+ * `one matter: placed` row, hands the thread to a settle that runs in the same end (a chat-only
+ * thread: thread-chat-first.ts settleChatFirst), or keeps the mark through a keep function that
+ * writes its row, each such function listed with why and with what takes the mark off later. Review 2026-12-09: a skip inside the settle closure, an early
  * return inside settleForNow and a branch that wrote a row but kept the mark each slipped past; the
  * checks are functions of the source, and each is shown failing on a source that does so.
  */
@@ -52,8 +52,8 @@ const RETURNS: Record<string, string> = {
 const NO_HOOK: Record<string, string> = {
   'quiet turn': 'a turn the runner ran for Walnut itself (a side question): no message of his was read by it, the next end of his turn settles',
   'background work active': 'an intermediate result while helpers run: the runner says that end itself as a withheld end, which settles (the case of 2026-12-09)',
-  'turn interrupted by user': 'he stopped the turn: no reply answered his message, and the next end, whose reply does, places it or judges it (its mark still reads as that turn\'s: no read mark moved)',
-  onTurnError: 'an error result: no reply answered his message, and the next end places it or judges it, as for an interrupted turn',
+  'turn interrupted by user': 'he stopped the turn: no reply answered his message, and the next end, whose reply does, places it (its mark still reads as that turn\'s: no read mark moved)',
+  onTurnError: 'an error result: no reply answered his message, and the next end places it, as for an interrupted turn',
 }
 
 /** Each return of settleForNow, and why the marks it leaves do not outlive the end. */
@@ -61,10 +61,9 @@ const SETTLE_RETURNS: Record<string, string> = {
   'return;': 'the switch is off: every mark left from when it was on went in the write just before',
   'if (!marked.length) return;': 'no thread of this session carries a mark: nothing to settle',
 }
-/** Each way an end keeps a mark (keepMark), why, and what takes it off later. */
+/** Each function an end keeps a mark by (`keep<Why>(input, t.id)`, which writes its row), why, and what takes it off later. */
 const KEPT: Record<string, { why: string; offBy: string }> = {
-  unread: { why: 'no message of his there was read by the ending turn (still queued, or filed after the end): it never answered him', offBy: 'the end of the turn that reads it places or judges it; a later one clears it as stale' },
-  judging: { why: 'an earlier end\'s judge still reads it: that end owns it, and a second end would clear it as stale or judge it twice', offBy: 'that judge\'s write (verdict, or the reason this end handed it), or its catch; its claim lapses after the judge\'s deadline and a margin' },
+  keepUnread: { why: 'no message of his there was read by the ending turn (still queued, or filed after the end): it never answered him', offBy: 'the end of the turn that reads it places it; a later one clears it as stale' },
 }
 
 /**
@@ -72,7 +71,7 @@ const KEPT: Record<string, { why: string; offBy: string }> = {
  * Its settle's own branches are checked by tests/core/org/thread-for-now-agent-files.test.ts.
  */
 const HANDED: Record<string, string> = {
-  chatTurn: 'threads_chat_first: a chat-only thread goes to thread-chat-first.ts settleChatFirst in the same end, which opens it (marks off), joins it, removes it as chat, keeps it as a card (marks off), or keeps its mark as unread or for the next end with reply words, one row each',
+  chatTurn: 'a chat-only thread goes to thread-chat-first.ts settleChatFirst in the same end, which opens it (marks off), joins it, removes it as chat, keeps it as a card (marks off), or keeps its mark as unread or for the next end with reply words, one row each',
 }
 
 describe('every way a turn end reaches or skips the settle of the threads his messages opened', () => {
@@ -133,21 +132,18 @@ describe('every way a turn end reaches or skips the settle of the threads his me
     expect(settleReturns(FOR_NOW)).toEqual([])
   })
 
-  it('in settleForNow each branch for a marked thread takes the mark off with its row, hands it to the judge, or keeps it for a listed reason', () => {
+  it('in settleForNow each branch for a marked thread takes the mark off with its row, hands it to a listed settle, or keeps it for a listed reason', () => {
     expect(branchFaults(FOR_NOW)).toEqual([])
     // Each list a branch hands to is settled in the same end, in the try after the marks are written.
     for (const list of Object.keys(HANDED)) expect(fnBody(FOR_NOW, 'settleForNow')).toMatch(new RegExp(`if \\(${list}\\.length\\) await \\(await import\\('\\./thread-chat-first\\.js'\\)\\)\\.settleChatFirst\\(input, file\\.threads, reads, ${list}, `))
-    // The ways a mark is kept are the source's own (type KeptHow), each listed with its reason.
-    const how = /type KeptHow = ([^;]+);/.exec(FOR_NOW)?.[1]
-    expect(how, 'no type KeptHow').toBeDefined()
-    expect([...how!.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort()).toEqual(Object.keys(KEPT).sort())
+    // Each keep function is the source's own, writes its row, and takes no mark off.
+    for (const name of Object.keys(KEPT)) {
+      const keep = fnBody(FOR_NOW, name)
+      expect(keep, name).toMatch(/log\.task\.info\('one matter: placed', \{[^\n]*how: '\w+'/)
+      expect(keep, name).not.toMatch(/writeMarks\(/)
+    }
     // The apart branch writes its row on its own line.
     expect(FOR_NOW).toMatch(/row\(t\.id, \{ by: 'session', how: 'apart'/)
-    // A judge that fails takes the mark off too, and every judge's thread is let go once its verdict is written or dropped.
-    const each = fnBody(FOR_NOW, 'judgeEach')
-    expect(each.slice(each.lastIndexOf('} catch (err) {'))).toMatch(/writeMarks\(input\.taskId, \[t\.id\], new Map\(\)\)/)
-    expect(each.slice(each.lastIndexOf('} finally {'))).toMatch(/judging\.delete\(key\)/)
-    expect(fnBody(FOR_NOW, 'joinJudged')).toMatch(/finally \{ for \(const \{ t \} of judged\) judging\.delete\(/)
   })
 })
 
@@ -168,10 +164,11 @@ describe('the guard\'s checks catch what they are for', () => {
   })
 
   it('a branch that writes a row but keeps the mark, and a mark kept for a reason not listed', () => {
-    const rowOnly = FOR_NOW.replace("keepMark(input, t.id, 'unread');", "row(t.id, { by: 'none', how: 'unread', kept: t.id });")
+    const rowOnly = FOR_NOW.replace('keepUnread(input, t.id);', "row(t.id, { by: 'none', how: 'unread', kept: t.id });")
     expect(rowOnly).not.toBe(FOR_NOW)
     expect(branchFaults(rowOnly)).toHaveLength(1)
-    const unlisted = FOR_NOW.replace("keepMark(input, t.id, 'unread');", "keepMark(input, t.id, 'later');")
+    const unlisted = FOR_NOW.replace('keepUnread(input, t.id);', 'keepLater(input, t.id);')
+    expect(unlisted).not.toBe(FOR_NOW)
     expect(branchFaults(unlisted)).toHaveLength(1)
   })
 })
@@ -186,7 +183,7 @@ function closureSkips(entry: string): string[] {
 /** The returns of settleForNow not listed in SETTLE_RETURNS, and every continue or break in its loop over the marked threads. */
 function settleReturns(src: string): string[] {
   const body = fnBody(src, 'settleForNow')
-  const loop = body.slice(body.indexOf('for (const t of marked) {'), body.indexOf('    try {\n      if (clear.length)'))
+  const loop = body.slice(body.indexOf('for (const t of marked) {'), body.indexOf('    if (clear.length) await writeMarks('))
   const returns = [...body.matchAll(/^.*\breturn\b.*$/gm)].map((m) => m[0].trim()).filter((l) => !Object.keys(SETTLE_RETURNS).includes(l))
   const skips = [...loop.matchAll(/^.*\b(?:continue|break)\b.*$/gm)].map((m) => m[0].trim())
   return [...returns, ...skips]
@@ -194,20 +191,19 @@ function settleReturns(src: string): string[] {
 
 /**
  * The branches of the loop that neither take the mark off with a row (`clear.push(t.id)` and
- * `row(...)`), nor hand the thread to the judge (`judged.push(owned(`), nor keep it for a reason
- * listed in KEPT (`keepMark(input, t.id, '<how>'`).
+ * `row(...)`), nor hand the thread to a list settled in the same end (HANDED: `<list>.push(t);`),
+ * nor keep it by a function listed in KEPT (`keep<Why>(input, t.id);`).
  */
 function branchFaults(src: string): string[] {
   const body = fnBody(src, 'settleForNow')
-  const loop = body.slice(body.indexOf('for (const t of marked) {'), body.indexOf('    try {\n      if (clear.length)'))
+  const loop = body.slice(body.indexOf('for (const t of marked) {'), body.indexOf('    if (clear.length) await writeMarks('))
   const branches = [...loop.matchAll(/^\s*\}?\s*(?:if|else if|else)\b.*$/gm)].map((m) => m[0].trim())
-  expect(branches.length).toBeGreaterThanOrEqual(8)
+  expect(branches.length).toBeGreaterThanOrEqual(6)
   return branches.filter((b) => {
     if (/\bclear\.push\(t\.id\)/.test(b)) return !/\brow\(t\.id, \{ by: '\w+', how: '\w+'/.test(b)
-    if (/\bjudged\.push\(owned\(/.test(b)) return false
     const handed = /\b(\w+)\.push\(t\);/.exec(b)?.[1]
     if (handed && handed in HANDED) return false
-    const kept = /\bkeepMark\(input, t\.id, '(\w+)'/.exec(b)?.[1]
+    const kept = /\b(keep\w+)\(input, t\.id\);/.exec(b)?.[1]
     return !kept || !(kept in KEPT)
   })
 }

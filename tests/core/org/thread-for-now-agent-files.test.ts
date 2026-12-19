@@ -1,12 +1,12 @@
 /**
- * The turn end with threads_chat_first on (src/core/org/thread-chat-first.ts, called by
+ * The turn end for his chat-only threads (src/core/org/thread-chat-first.ts, called by
  * thread-for-now.ts settleForNow), on a real threads store: his chat-only thread is opened by a line
  * naming it, joins the one thread the turn writes, or is removed as chat with one reminder; a join
  * onto a thread waiting on his decision leaves it as chat and no remembered join; a message the turn
  * never read keeps its mark, and so does every message of an end with no reply words; a write of the
  * node's on a chat-only thread (thread_update) makes it a card the end keeps; a merge line the store
- * already made still names the turn's one thread; with the switch off, the marks left go and the
- * threads stay as cards.
+ * already made still names the turn's one thread; with threads_one_matter off, the marks left go and
+ * the threads stay as cards.
  * Made-up garden data (compost, tomato, acme).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -24,10 +24,7 @@ import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { replyIsCardNow, setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
-import { forNowAtStop, settleForNow } from '../../../src/core/org/thread-for-now.js'
-import { setAgentFiles, setChatFirst } from '../../../src/core/org/thread-agent-files.js'
-import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
-import { setEachQuestion } from '../../../src/core/org/thread-question.js'
+import { settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
 import { log } from '../../../src/logging/index.js'
 
@@ -63,17 +60,14 @@ const end = (taskId: string, reply: string | undefined, more: Partial<Parameters
 /** What rides the session's next message, taken as that message would (status-riding.ts). */
 const riding = (): string => { const p = pendingRiding(SID); p?.markTold(); return p?.text ?? '' }
 
-let judged = 0
 beforeAll(async () => {
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  setOneMatter(true); setReplyTag(true); setAgentFiles(true); setChatFirst(true); setJoinLater(true)
-  // No judge runs with the switch on: any call is counted, and answers nothing.
-  setAuditReadOverride('join', async () => { judged += 1; return '' })
+  setOneMatter(true); setReplyTag(true); setJoinLater(true)
   vi.spyOn(log.task, 'info')
 })
-afterEach(() => { vi.mocked(log.task.info).mockClear(); setChatFirst(true); setAgentFiles(true); riding() })
+afterEach(() => { vi.mocked(log.task.info).mockClear(); riding() })
 afterAll(async () => {
-  setOneMatter(false); setReplyTag(false); setAgentFiles(false); setChatFirst(false); setJoinLater(false); setAuditReadOverride('join', null); clearRiding()
+  setOneMatter(false); setReplyTag(false); setJoinLater(false); clearRiding()
   vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
@@ -90,7 +84,6 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     // The same end read again (a second settle of that turn) rides nothing new: nothing is left to remove.
     await end(taskId, 'Sunny all week.')
     expect(riding()).toBe('')
-    expect(judged).toBe(0)
   })
 
   it('one line for the compost thread: both messages of the turn join it, the line state stays, named once in the reminder', async () => {
@@ -109,25 +102,21 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     expect(riding(), 'once').toBe('')
     // The normal case owes no line for them: the reply that ended read them, and its line on compost came after (reply-card-stop.ts owedMessage).
     expect(owedMessage(c, SID, Date.parse(at(52)), turn.upTo)).toBeNull()
-    expect(forNowAtStop(file, [], SID, turn.upTo)).toEqual([])
   })
 
-  it('his follow-up question in a later turn, the one line on his answered card: it joins, never chat (2026-12-17 QA, threads_each_question)', async () => {
-    setEachQuestion(true)
-    try {
-      // Turn 1 (minute 0 to 20 here): his question, opened by the node's titled line on the offered id.
-      const { taskId, compost } = await node([])
-      // Turn 2: his follow-up question, chat only, and the reply's one line on compost.
-      const r = fileMessage((await readThreads(taskId)), { text: 'What if my heap is only one metre wide?', via: 'chat', sid: SID, at: at(40), asksLines: true })
-      expect(r.thread.chatOnly).toBe(at(40))
-      await writeThreadsFor(taskId, () => ({ file: r.file, out: undefined }))
-      await end(taskId, `Still every week or two.\n\n<walnut-card thread="${compost}" state="answered" summary="A one metre heap: turn every week or two."/>`)
-      const file = await readThreads(taskId)
-      expect(threadIdNow(file, r.thread.id), 'joined, not removed as chat').toBe(compost)
-      expect(file.threads.find((t) => t.id === compost)!.state).toBe('answered')
-      expect(rows(taskId)).toContainEqual(expect.objectContaining({ provisional: r.thread.id, chatFirst: true, how: 'turn', kept: compost }))
-      expect(riding()).toContain(`- Put on ${compost}: "What if my heap is only one metre wide?".`)
-    } finally { setEachQuestion(false) }
+  it('his follow-up question in a later turn, the one line on his answered card: it joins, never chat (2026-12-17 QA)', async () => {
+    // Turn 1 (minute 0 to 20 here): his question, opened by the node's titled line on the offered id.
+    const { taskId, compost } = await node([])
+    // Turn 2: his follow-up question, chat only, and the reply's one line on compost.
+    const r = fileMessage((await readThreads(taskId)), { text: 'What if my heap is only one metre wide?', via: 'chat', sid: SID, at: at(40), asksLines: true })
+    expect(r.thread.chatOnly).toBe(at(40))
+    await writeThreadsFor(taskId, () => ({ file: r.file, out: undefined }))
+    await end(taskId, `Still every week or two.\n\n<walnut-card thread="${compost}" state="answered" summary="A one metre heap: turn every week or two."/>`)
+    const file = await readThreads(taskId)
+    expect(threadIdNow(file, r.thread.id), 'joined, not removed as chat').toBe(compost)
+    expect(file.threads.find((t) => t.id === compost)!.state).toBe('answered')
+    expect(rows(taskId)).toContainEqual(expect.objectContaining({ provisional: r.thread.id, chatFirst: true, how: 'turn', kept: compost }))
+    expect(riding()).toContain(`- Put on ${compost}: "What if my heap is only one metre wide?".`)
   })
 
   it('the turn\'s one line with words after it (threads_reply_is_card), or held by the Stop check alone: it joins, never chat (2026-12-17 QA, a real session)', async () => {
@@ -145,25 +134,6 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
       expect(threadIdNow(await readThreads(second.taskId), second.fresh[0]!), 'a held line places it').toBe(second.compost)
       expect(rows(second.taskId)).toContainEqual(expect.objectContaining({ provisional: second.fresh[0], chatFirst: true, how: 'turn', kept: second.compost }))
     } finally { setReplyIsCard(false) }
-  })
-
-  it('a join the store refuses keeps his message as a card, never chat: his question kept over a cut-off end', async () => {
-    setEachQuestion(true)
-    try {
-      const { taskId, compost } = await node([])
-      const r = fileMessage((await readThreads(taskId)), { text: 'Is the heap too wet?', via: 'chat', sid: SID, at: at(40), asksLines: true })
-      await writeThreadsFor(taskId, () => ({ file: r.file, out: undefined }))
-      // The turn that read it was cut off; the next one starts after it, so its reply turn does not count it as its own question's.
-      await end(taskId, undefined, { judge: false })
-      const next = { turn: { sid: SID, after: at(50), upTo: at(60) }, after: at(50) }
-      await end(taskId, `Add dry leaves.\n\n<walnut-card thread="${compost}" state="answered"/>`, next)
-      const t = await threadOf(taskId, r.thread.id)
-      expect(t, 'never removed as chat').toBeDefined()
-      expect(t!.mergedInto).toBeUndefined()
-      expect(t!.chatOnly).toBeUndefined()
-      expect(t!.forNow).toBeUndefined()
-      expect(rows(taskId)).toContainEqual(expect.objectContaining({ provisional: r.thread.id, how: 'join_refused', kept: r.thread.id }))
-    } finally { setEachQuestion(false) }
   })
 
   it('a merge line the store already made: the turn\'s one thread still takes his other message (review F2)', async () => {
@@ -238,7 +208,6 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     expect(t!.tasks).toContain('task-acme-helper')
     expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'card' })])
     expect(riding()).toBe('')
-    expect(judged).toBe(0)
   })
 
   it('a thread that gained the node\'s own summary meanwhile is kept as a card, its marks gone', async () => {
@@ -262,7 +231,7 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     expect(rows(t2)).toEqual([expect.objectContaining({ provisional: q, how: 'own' })])
   })
 
-  it('a message filed with no session id (an engine switch) is never removed or joined: an end before it keeps its mark, the end after it makes it a card (review N2)', async () => {
+  it('a message filed with no session id (an engine switch) is never joined nor made a card: an end before it keeps its mark, the end after it leaves it as chat (review N2; 2026-12-19)', async () => {
     let p = ''
     const { taskId, compost } = await node([], (f) => {
       const r = fileMessage(f, { text: 'and the compost lid', via: 'chat', at: at(40), asksLines: true })
@@ -273,34 +242,16 @@ describe('the turn end places his chat-only messages by the turn\'s lines alone'
     // An end of a turn that ended before his message came (the old engine's session): the mark stays.
     await end(taskId, 'Sunny all week.', { turn: { ...turn, upTo: at(35) } })
     expect((await threadOf(taskId, p))?.chatOnly).toBe(at(40))
-    // An end after it whose one line writes compost: no join and no removal, it is a card.
+    // An end after it whose one line writes compost: no join, and Walnut makes no card of it: it stays chat.
     await end(taskId, `Done.\n\n<walnut-card thread="${compost}" state="answered" summary="Lid fixed."/>`)
-    const t = await threadOf(taskId, p)
-    expect(t, 'never removed').toBeDefined()
-    expect(t!.mergedInto).toBeUndefined()
-    expect(t!.forNow).toBeUndefined()
-    expect(t!.chatOnly).toBeUndefined()
-    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'unread' }), expect.objectContaining({ provisional: p, how: 'card' })])
-    expect(riding()).toBe('')
-  })
-
-  it('the Stop check holds nothing for a chat-only thread', async () => {
-    const { taskId } = await node([['also the compost bin lid', 40]])
-    expect(forNowAtStop(await readThreads(taskId), [], SID, at(30))).toEqual([])
+    expect(await threadOf(taskId, p), 'removed as chat').toBeUndefined()
+    expect((await threadOf(taskId, compost))!.messages.map((m) => m.text)).not.toContain('and the compost lid')
+    expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: p, how: 'unread' }), expect.objectContaining({ provisional: p, by: 'none', how: 'chat' })])
+    expect(riding()).toContain('On no thread, kept as chat: "and the compost lid"')
   })
 })
 
 describe('switched off with chat-only marks left', () => {
-  it('threads_chat_first off: the marks go at the end and the thread stays a card', async () => {
-    const { taskId, fresh: [p] } = await node([['when is the acme delivery?', 40]])
-    setChatFirst(false)
-    await end(taskId, 'Thursday.', { judge: false })
-    const t = await threadOf(taskId, p!)
-    expect(t).toBeDefined()
-    expect(t!.forNow).toBeUndefined()
-    expect(t!.chatOnly).toBeUndefined()
-  })
-
   it('threads_one_matter off: the off branch clears both marks, nothing removed', async () => {
     const { taskId, fresh: [p] } = await node([['the tomato seeds arrived', 40]])
     setOneMatter(false)

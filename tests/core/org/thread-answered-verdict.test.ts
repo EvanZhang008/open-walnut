@@ -32,7 +32,6 @@ const state: { file: ThreadsFile; rows: AnswerRow[]; quotedOn: boolean } = { fil
 vi.mock('../../../src/core/org/reply-card-switch.js', async (orig) => ({ ...(await orig<object>()), replyTagOn: async () => true, replyTagNow: () => true }))
 vi.mock('../../../src/core/org/thread-hand-quote.js', async (orig) => ({ ...(await orig<object>()), handQuotedOn: async () => state.quotedOn }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...(await orig<object>()), isFollower: () => false }))
-vi.mock('../../../src/core/org/thread-question.js', async (orig) => ({ ...(await orig<object>()), eachQuestionOn: async () => true }))
 vi.mock('../../../src/core/task-manager.js', async (orig) => ({ ...(await orig<object>()), getTask: async () => ({ id: NODE, org_role: 'lead' }) }))
 vi.mock('../../../src/core/org/threads-store.js', async (orig) => ({
   ...(await orig<object>()),
@@ -312,7 +311,7 @@ describe('his words a quoted hand-off of this turn named are judged, whatever th
       // Round 3, S1: the question nobody answered still waits, so the thread keeps its state and stays his
       // question's thread; before, it was written answered and lost that protection.
       const after = state.file.threads.find((x) => x.id === t.thread)!
-      // What isQuestionThread reads with its switch on: his own question, in a state that still waits.
+      // His own question, in a state that still waits.
       expect(after.state).toBe('working')
       expect(ownQuestionOf(after)?.id).toBe(t.question)
       expect(answerOf(t.thread, t.question)).toBeUndefined()
@@ -479,7 +478,6 @@ describe('every return of the check is classed (from the source)', () => {
   /** Each `return` line of checkOnce, and whether the check reached a verdict there. */
   const RETURNS: Record<string, 'verdict' | 'no verdict' | 'inner'> = {
     'if (isFollower()) return 0;': 'no verdict',
-    'if (!(await eachQuestionOn())) return 0;': 'no verdict',
     'if (ambientTestRun() || backgroundAiDisabled()) return 0;': 'no verdict',
     'if (!keepsThreads(await getTask(taskId).catch(() => null))) return 0;': 'no verdict',
     'if (tagged && !turn) return 0;': 'no verdict',

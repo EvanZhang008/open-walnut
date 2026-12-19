@@ -33,7 +33,8 @@ const heldAns = (at: string, extra: Partial<NonNullable<Msg['answer']>> = {}) =>
 function thread(state: OrgThread['state'], messages: Msg[], replyAt: string, extra: Partial<OrgThread> = {}): OrgThread {
   return {
     id: 'th-garden', title: 'Planting plan', state, createdAt: messages[0]?.at ?? replyAt, updatedAt: replyAt, by: NODE,
-    reply: SUMMARY, replyAt, reply_by: NODE, messages, ...extra,
+    // Its own TL;DR: a node's close of a thread with none is refused for it first (thread-latest-write.ts closeNeedsTldr).
+    reply: SUMMARY, replyAt, reply_by: NODE, latest: 'Planting plan: roses by the fence, beans in bed two.', messages, ...extra,
   } as OrgThread
 }
 

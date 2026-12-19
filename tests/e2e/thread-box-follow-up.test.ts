@@ -40,8 +40,9 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { getQueue, markNextProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
+import { getQueue, markNextProcessing, removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
+import { filedUnderNow } from '../helpers/reply-card-flow.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { fileMessage, type OrgThread } from '../../src/core/org/threads-model.js'
@@ -135,13 +136,14 @@ async function listedOn(node: string, id: string): Promise<Listed> {
 }
 const listed = (id: string) => listedOn(leadId, id)
 const hintOf = (asRead: string): string => parseHinted(asRead).hints.find((h) => h.kind === 'threads')?.text ?? ''
-const filedUnder = (asRead: string): string => /th-[0-9a-f]{6,32}/.exec(hintOf(asRead))![0]
+/** The thread his message went to: the hint's id, else the open thread whose messages hold his words (his chat held while the turn runs names no id; tests/helpers/reply-card-flow.ts filedUnderNow). */
+const filedUnder = (asRead: string): Promise<string> => filedUnderNow({ message: asRead } as QueuedMessage, leadId)
 const entries = (t: OrgThread) => cardView(t, new Set(), { reply: true }).entries!.map((e) => e.ackId)
 
 /** Two questions on one card, each answered in a turn of its own, the second sent before the first answer: two unread boxes. */
 async function twoBoxes(q1Text: string, q2Text: string): Promise<{ id: string; q1: string; q2: string }> {
   const asked1 = await send(q1Text)
-  const id = filedUnder(asked1)
+  const id = await filedUnder(asked1)
   // The second waits in the queue while the turn answering the first runs (core/org/turn-queued.ts).
   const r = await rpc('session:send', { sessionId: LEAD_SID, message: q2Text, threadId: id })
   expect(r.ok, r.error).toBe(true)
@@ -243,7 +245,7 @@ describe('a Follow up from one box of a card', () => {
   })
 
   it('a merge keeps the box his message names; a move to another node keeps it too', async () => {
-    const other = filedUnder(await send('When should I feed the starter?'))
+    const other = await filedUnder(await send('When should I feed the starter?'))
     const merged = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${bread.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ merge_into: other }) })
     expect(merged.status, await merged.clone().text()).toBe(200)
     const into = await listed(other)

@@ -175,7 +175,7 @@ describe('class guard: every way a thread is put before him runs both checks', (
 
   it('only the store (and his own Acknowledge) calls the model\'s open or update; the store runs the one-matter check on both', () => {
     const direct = all.filter(({ f, s }) => f !== 'core/org/threads-model.ts' && /\b(?:openThread|updateThread)\(/.test(s)).map((a) => a.f).sort()
-    // The answered check (threads_each_question) moves his question's thread from working to answered,
+    // The answered check moves his question's thread from working to answered,
     // never before him in needs, so neither check has anything to judge there.
     // Organize's Reopen (threads_organize) takes back a close an Organize run made, in one write with
     // its check: `reopen` alone, no state. Organize never closes a card in needs, so none comes back before him in needs.

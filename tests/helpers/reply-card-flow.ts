@@ -55,7 +55,6 @@ let seq = 0
 /** `task`: the chat's task made on the started server (its base URL), as the walk needs it (a project's lead, a task below it); a plain task of the project by default. */
 export async function startFlow(opts: { sid: string; title: string; project: string; task?: (base: string) => Promise<string> }): Promise<void> {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
@@ -104,7 +103,6 @@ export function hostSaysLate(reply: string, end: { gen: number; at: number }): v
 
 export async function stopFlow(): Promise<void> {
   delete process.env.WALNUT_THREAD_JOIN_SECS
-  delete process.env.WALNUT_THREAD_REOPEN_SECS
   await settleStatusQuestion(flow.sid, 10_000)
   ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.delete(flow.sid)
   await stopServer()
@@ -181,11 +179,63 @@ export async function turnEndsBeforeRowsLeave(rows: QueuedMessage[], reply: stri
 
 /** The words of the `threads` hint on a line the CLI read. */
 export const hintOf = (row: QueuedMessage): string => parseHinted(row.message).hints.find((h) => h.kind === 'threads')?.text ?? ''
-/** The thread his message went to: the one its hint names first. */
+/**
+ * The thread a hint files his message under: the first id it names, before any "Closed since:" list. A
+ * message held as chat is filed under none, whatever other ids its hint names (a decision that waits on
+ * him, a thread closed since: thread-capture.ts).
+ */
+const homeNamed = (hint: string): string | undefined => {
+  if (/ is chat until a thread takes it\./.test(hint)) return undefined
+  return /th-[0-9a-f]{6,32}/.exec(hint.replace(/ Closed since: [^.]*\./, ''))?.[0]
+}
+
+/**
+ * The thread his message went to: the one its hint files it under. A message held as chat names none
+ * (thread-capture.ts: no id is offered beside his chat); its thread is read from the store by
+ * `filedUnderNow`.
+ */
 export const filedUnder = (row: QueuedMessage): string => {
-  const m = /th-[0-9a-f]{6,32}/.exec(hintOf(row))
-  if (!m) throw new Error(`no thread named in:\n${row.message}`)
-  return m[0]
+  const m = homeNamed(hintOf(row))
+  if (!m) throw new Error(`no thread named in (a message held as chat: use filedUnderNow):\n${row.message}`)
+  return m
+}
+
+/**
+ * The thread his message went to, for any message: the one its hint names, else the open thread of the
+ * flow's node (or `taskId`) whose messages hold his words (his chat held while the turn runs names no id).
+ */
+export async function filedUnderNow(row: QueuedMessage, taskId: string = flow.taskId): Promise<string> {
+  const named = homeNamed(hintOf(row))
+  if (named) return named
+  const words = parseHinted(row.message).text.trim()
+  if (!words) throw new Error(`no words of his in:\n${row.message}`)
+  const threads = (await readThreads(taskId)).threads.filter((t) => !t.closed)
+  const held = [...threads].reverse().find((t) => t.messages.some((m) => m.text.trim() === words))
+    ?? [...threads].reverse().find((t) => t.messages.some((m) => words.includes(m.text.trim()) || m.text.includes(words)))
+  if (!held) throw new Error(`no thread holds his words:\n${row.message}`)
+  return held.id
+}
+
+/**
+ * The flow's session opens a thread for his chat of this turn, as a session does: thread_create
+ * {from: "chat"} (src/core/org/thread-explicit-open.ts), with a separate reason so it opens even beside
+ * open threads. His held chat names no id a line could write (a line naming it is dropped:
+ * src/core/sessions/status-threads.ts notOnHeldChat). Call it once the CLI took his line (cliStarts or
+ * cliTakesAndAnswers): a line still waiting is not his message of this turn, and the open makes a thread of
+ * its own beside it. `on`: another server, task and session than the
+ * flow's (`base`: the server root). Answers the opened thread's id.
+ */
+export async function opensHisChat(title: string, more: { tldr?: string; description?: string; separate_reason?: string } = {}, on: { base: string; taskId: string; sid: string } = flow): Promise<string> {
+  const res = await fetch(`${on.base}/api/v1/tasks/${on.taskId}/threads/open`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': on.sid },
+    body: JSON.stringify({
+      from: 'chat', title, tldr: more.tldr ?? `${title}: not answered yet.`, description: more.description ?? `His question about ${title.toLowerCase()}.`,
+      separate_reason: more.separate_reason ?? 'A matter of its own, none of the open ones.',
+    }),
+  })
+  const body = await res.text()
+  expect(res.status, body).toBe(201)
+  return (JSON.parse(body) as { thread: { id: string } }).thread.id
 }
 
 /** The chat as its CLI writes it: his lines as they reached the model, then the answer (`error`: Claude Code's own error reply, as its transcript marks it). */

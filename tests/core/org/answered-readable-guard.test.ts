@@ -8,7 +8,9 @@
  *
  * (a) every door x {his request, none} x {words, no words}, through the code each door runs (the
  *     status answer's line plan, a reply's card line plan, thread_update): no thread is ever answered
- *     with nothing readable. The real server paths are tests/e2e/thread-answered-readable.test.ts.
+ *     with nothing readable. A status answer's line moves state only (status-thread-line.ts
+ *     stateOnlyLine): its words are written nowhere, so at that door words are as no words.
+ *     The real server paths are tests/e2e/thread-answered-readable.test.ts.
  * (b) every writer of state answered under src/ is listed with how it meets the rule: a new door fails
  *     until it is (scanned as tests/core/org/reply-writers-guard.test.ts scans the reply writers).
  * Invented garden data.
@@ -84,6 +86,7 @@ const DOORS: Record<string, Door> = {
   },
 }
 const POINTER = 'See my reply above.'
+const STATUS = 'the status answer\'s line'
 
 describe('(a) no door leaves a thread answered with nothing to read', () => {
   for (const [door, run] of Object.entries(DOORS)) {
@@ -98,7 +101,9 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
             const { file, why } = run(f, id, state, words)
             const t = file.threads.find((x) => x.id === id)!
             expect(answeredEmpty(t), `${door} left it answered and empty (${why})`).toBe(false)
-            if (!words || words === POINTER) {
+            // The status answer's words are written nowhere: its line is a state alone.
+            if (door === STATUS && say === 'words') expect(descriptionOf(t) ?? '').not.toBe(WORDS)
+            if (!words || words === POINTER || door === STATUS) {
               // No words of its own: it keeps its state, and the writer hears why (a done line on the
               // node's own subject closes it, with nothing to read on a closed card's week in Done).
               if (t.closed) expect([state, kind]).toEqual(['done', 'no request of his'])
@@ -143,8 +148,10 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
     expect(planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered' }], [], {}, true).outcomes[0]?.why).not.toBe('nothing_to_read')
     // ...words that only point elsewhere do not fill it...
     expect(descriptionOf(apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: POINTER }], [], {}, true)).threads[0])).toBeUndefined()
-    // ...and an answered line with words gives it its description.
-    const after = apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: WORDS }], [], {}, true))
+    // ...nor does the status answer's line with words (it writes a state alone)...
+    expect(descriptionOf(apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: WORDS }], [], {}, true)).threads[0])).toBeUndefined()
+    // ...and a reply's answered card line with words gives it its description.
+    const after = apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: WORDS }], [], {}, false))
     expect(descriptionOf(after.threads[0])).toBe(WORDS)
   })
 
@@ -160,21 +167,22 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
     expect(off.messages[0].answer?.text ?? '').toBe('')
   })
 
-  it('words that ask him never fill an empty card: the status answer\'s words and a card line\'s latest= alone go the asks_him way', () => {
+  it('words that ask him never fill an empty card: a card line\'s latest= alone goes the asks_him way, the status answer\'s words are written nowhere', () => {
     const ASK = 'Should I order the 300 l bins now?'
     for (const sw of [true, false]) {
       on(sw)
       setLineWordsCurrent(sw)
-      for (const [door, line, side] of [
-        ['the status answer\'s line', { progress: ASK }, true],
-        ['a reply\'s card line with latest= only', { latest: ASK }, false],
+      for (const [door, line, side, why] of [
+        // Its line is a state alone: answered with nothing to read on the node's own subject.
+        [STATUS, { progress: ASK }, true, 'nothing_to_read'],
+        ['a reply\'s card line with latest= only', { latest: ASK }, false, 'asks_him'],
       ] as const) {
         const f = ownSubject()
         const id = f.threads[0].id
         const plan = planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', ...line }], [], {}, side)
         const t = apply(f, plan).threads[0]
-        expect(plan.outcomes[0]?.why, `${door}, switch ${sw}`).toBe('asks_him')
-        expect(plan.asked, `${door}, switch ${sw}`).toEqual([id])
+        expect(plan.outcomes[0]?.why, `${door}, switch ${sw}`).toBe(why)
+        expect(plan.asked, `${door}, switch ${sw}`).toEqual(why === 'asks_him' ? [id] : [])
         expect(t.state, `${door}, switch ${sw}`).toBe('working')
         expect(descriptionOf(t) ?? '', `${door}, switch ${sw}`).not.toBe(ASK)
       }
@@ -256,8 +264,13 @@ describe('(a2) words that only hold the work are nothing to read, in English and
           const id = f.threads[0].id
           const { file, why } = run(f, id, 'answered', result)
           const t = file.threads.find((x) => x.id === id)!
-          // A status line's words under his waiting request belong in the reply (answer_in_reply), as for any words.
-          if (why === 'answer_in_reply') return expect([door, kind]).toEqual(['the status answer\'s line', 'his request'])
+          // The status answer's words are written nowhere: its answered line is nothing to read, or under his
+          // waiting request belongs in the reply (answer_in_reply).
+          if (door === STATUS) {
+            expect(t.state, `${door} (${why})`).toBe('working')
+            expect(descriptionOf(t) ?? '').not.toBe(result)
+            return expect(['nothing_to_read', 'answer_in_reply']).toContain(why)
+          }
           expect(t.state, `${door} (${why})`).toBe('answered')
           expect(descriptionOf(t)).toBe(result)
         })
@@ -274,7 +287,8 @@ describe('(a2) words that only hold the work are nothing to read, in English and
       const f = updateThread(f0, id, { state: 'working', reply: held }, BY, at(2)).file
       expect(readableOn(f.threads[0])).toBe(false)
       expect(planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered' }], [], {}, true).outcomes[0]?.why).toBe('nothing_to_read')
-      const after = apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: RESULT_ZH }], [], {}, true))
+      // Real words come in a reply's card line (a status answer's line writes none).
+      const after = apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: RESULT_ZH }], [], {}, false))
       expect(descriptionOf(after.threads[0])).toBe(RESULT_ZH)
       expect(after.threads[0].state).toBe('answered')
     }
@@ -373,11 +387,9 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-capture.ts': [5, 'a capture of the threads for a report, never stored'],
   'src/core/org/thread-closed-by.ts': [2, 'a reopen\'s state from the state it had (its words kept), and a patch with its state left out'],
   'src/core/org/thread-decision-fold.ts': [2, 'a folded card back in his sight: it holds the words it had when it was folded'],
-  'src/core/org/thread-join-check.ts': [1, 'a joined message takes the state of the thread it joins, which holds its own words'],
   'src/core/org/thread-merged-record.ts': [2, 'a merged thread\'s record, with no messages, never shown as a card'],
   'src/core/org/thread-one-matter-check.ts': [3, 'the same-matter read\'s input and verdict, never stored'],
   'src/core/org/thread-one-object-join.ts': [1, 'a join patch: always its words (reply), through updateThread'],
-  'src/core/org/thread-one-reply.ts': [1, 'the thread it joins keeps the state it had, with its own words'],
   'src/core/org/thread-question.ts': [2, 'a merge\'s state: only with an answer the merging reply gives his message'],
   'src/core/org/thread-recheck.ts': [1, 'prose in a string, no write'],
   'src/core/org/thread-reply-rows.ts': [1, 'a reply row\'s view, never stored'],
@@ -387,7 +399,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/act-reply-read.ts': [1, 'the line shape the Done check reads a whole reply under his act as (threads_settle_seen_own), never a write of a card'],
   'src/core/sessions/status-thread-line.ts': [7, 'a line\'s patch (TARGET, the done path, linePatch\'s shorthand `{ state }`), checked by readablePlan, where it fills or refuses; readablePlan\'s own read of the state the patch leaves; and a done line\'s close of a card his reaction is on (threads_settle_seen_own, reactedOnItsCard), answered with its answers read, through updateThread'],
   'src/core/sessions/status-thread-split.ts': [2, 'a status answer line as parsed, written through the line plan'],
-  'src/core/sessions/status-threads.ts': [5, 'the status question\'s rows and words, never stored; the status answer\'s parsed lines and new subjects, written through the line plan; and a task\'s report state'],
+  'src/core/sessions/status-threads.ts': [4, 'the status question\'s rows and words, never stored; the status answer\'s parsed lines, written through the line plan (their state alone); and a task\'s report state'],
   'src/core/user-status-sync.ts': [2, 'a task\'s user state and a sign-in state, not a thread'],
   'src/ops/org-answer-shapes.ts': [1, 'an op answer\'s row, never stored'],
   'src/ops/org-threads.ts': [1, 'prose in an op description, no write'],

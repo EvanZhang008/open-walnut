@@ -71,13 +71,17 @@ describe('every place a node reads it carries it', () => {
     // A thread that has its title: today's words, then the line.
     const follow = { ...hint, created: false, followUp: true }
     expect(threadHintText({ ...follow, card: true })).toBe(`${threadHintText(follow)} End your reply with: ${cardTagLine(follow.threadId)} (state: working, waiting, answered, done).`)
-    // A new thread: its title and a merge are the line's, so no thread_update is named beside it
+    // A new thread: its title is the line's, so the title is never asked by thread_update beside it
     // (2026-11-25: the hint asked for the title by thread_update and for the line, in one breath).
+    // A merge into an open one is the one thread_update call (thread-agent-files-switch.ts joinWords), never a merge line.
     for (const s of [hint, { ...hint, open: [] }]) {
       const asked = threadHintText({ ...s, card: true })
       expect(asked).toContain(`End your reply with: ${cardTagLine(s.threadId).replace('/>', ' title="..."/>')} (state: working, waiting, answered, done; title: a short one of your own).`)
-      expect(asked).not.toMatch(/thread_update|give it a short title/i)
-      expect(asked.includes(`<walnut-card thread="${s.threadId}" merge="th-..."/> alone instead.`)).toBe(s.open.length > 0)
+      expect(asked).not.toMatch(/give it a short title/i)
+      expect(asked).not.toContain('merge="th-...')
+      const mergeOffer = ` Same subject as an open one: thread_update {"id":"${s.threadId}","merge_into":"th-..."} instead.`
+      expect(asked.includes(mergeOffer)).toBe(s.open.length > 0)
+      expect(asked.replace(mergeOffer, '')).not.toContain('thread_update')
     }
   })
 
@@ -163,22 +167,24 @@ describe('his view shows only what has something for him', () => {
 })
 
 describe('Walnut enforces it', () => {
+  // A node's close names the thread's TL;DR (thread-latest-write.ts closeNeedsTldr), so each close below meets the rule it is about.
+  const TLDR = 'Answered; nothing left to do.'
   it('the node answers, he says nothing, the node tries to close or fold it: refused, the thread stays open', () => {
     let f = fileMessage(emptyThreads('lead-1'), { text: 'what is the small model?', via: 'chat', at: at(0) }).file
     const t = f.threads[0]
     f = setAnswers(f, new Map([[t.messages[0].id, { text: 'The fast one.', at: at(1) }]])).file
-    for (const patch of [{ close: 'acked' as const }, { close: 'dropped' as const }, { known: 'all' }, { known: t.messages[0].id }]) {
+    for (const patch of [{ close: 'acked' as const, latest: TLDR }, { close: 'dropped' as const, latest: TLDR }, { known: 'all' }, { known: t.messages[0].id }]) {
       expect(() => updateThread(f, t.id, patch, 'task:lead-1', at(2)), JSON.stringify(patch)).toThrow(/has not written to you since/)
     }
     // Closed in the same turn as the answer, before Walnut read it: nothing he could have reacted to.
     const unread = fileMessage(emptyThreads('lead-1'), { text: 'and the big model?', via: 'chat', at: at(0) }).file
-    expect(() => updateThread(unread, unread.threads[0].id, { close: 'acked' }, 'task:lead-1', at(1))).toThrow(/no answer of yours/)
+    expect(() => updateThread(unread, unread.threads[0].id, { close: 'acked', latest: TLDR }, 'task:lead-1', at(1))).toThrow(/no answer of yours/)
     // After he reacts, the same close goes through, the node's reply to his thanks included.
     f = fileMessage(f, { text: 'got it, thanks', via: 'follow-up', threadId: t.id, at: at(3) }).file
-    expect(updateThread(f, t.id, { close: 'acked' }, 'task:lead-1', at(4)).thread.closed?.how).toBe('acked')
+    expect(updateThread(f, t.id, { close: 'acked', latest: TLDR }, 'task:lead-1', at(4)).thread.closed?.how).toBe('acked')
     const thanks = f.threads[0].messages[1]
     const replied = setAnswers(f, new Map([[thanks.id, { text: 'Glad it helped.', at: at(4) }]])).file
-    expect(updateThread(replied, t.id, { close: 'acked' }, 'task:lead-1', at(5)).thread.closed?.how).toBe('acked')
+    expect(updateThread(replied, t.id, { close: 'acked', latest: TLDR }, 'task:lead-1', at(5)).thread.closed?.how).toBe('acked')
     // But the reply to his thanks is not known until he writes again: the mark stops before it.
     expect(updateThread(replied, t.id, { known: 'all' }, 'task:lead-1', at(5)).thread.known?.through).toBe(t.messages[0].id)
   })
@@ -188,10 +194,10 @@ describe('Walnut enforces it', () => {
     const t = f.threads[0]
     f = setAnswers(f, new Map([[t.messages[0].id, { text: 'The fast one.', at: at(1) }]])).file
     f = fileMessage(f, { text: 'why that one and not the big model?', via: 'follow-up', threadId: t.id, at: at(2) }).file
-    expect(() => updateThread(f, t.id, { close: 'acked' }, 'task:lead-1', at(3))).toThrow(ThreadError)
+    expect(() => updateThread(f, t.id, { close: 'acked', latest: TLDR }, 'task:lead-1', at(3))).toThrow(ThreadError)
     const q = f.threads[0].messages[1]
     f = setAnswers(f, new Map([[q.id, { text: 'It is faster for titles.', at: at(3) }]])).file
-    expect(() => updateThread(f, t.id, { close: 'acked' }, 'task:lead-1', at(4))).toThrow(/has not written to you since/)
+    expect(() => updateThread(f, t.id, { close: 'acked', latest: TLDR }, 'task:lead-1', at(4))).toThrow(/has not written to you since/)
     // Folding: the first answer, which his question reacted to, may fold; the second may not.
     expect(updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(4)).thread.known?.through).toBe(t.messages[0].id)
   })
@@ -204,14 +210,14 @@ describe('Walnut enforces it', () => {
   it('he asks in the chat to close it: the node closes it quoting him, before and after its reply is read', () => {
     const o = opened()
     const f = fileMessage(o.file, { text: CLOSE_ASK, via: 'chat', threadId: o.thread.id, at: at(10) }).file
-    expect(() => updateThread(f, o.thread.id, { close: 'dropped' }, 'task:lead-1', at(11))).toThrow(/close it with user_words quoting them/)
-    expect(updateThread(f, o.thread.id, { close: 'dropped', user_words: 'close this thread' }, 'task:lead-1', at(11)).thread.closed)
+    expect(() => updateThread(f, o.thread.id, { close: 'dropped', latest: TLDR }, 'task:lead-1', at(11))).toThrow(/close it with user_words quoting them/)
+    expect(updateThread(f, o.thread.id, { close: 'dropped', user_words: 'close this thread', latest: TLDR }, 'task:lead-1', at(11)).thread.closed)
       .toMatchObject({ how: 'dropped', by: 'task:lead-1' })
     // The node's reply to it ("ok, closing it") was read before the close: still his ask, still closes.
     const msg = f.threads[0].messages[0]
     const replied = setAnswers(f, new Map([[msg.id, { text: 'Ok, I will not ask again.', at: at(12) }]])).file
-    expect(() => updateThread(replied, o.thread.id, { close: 'acked' }, 'task:lead-1', at(13))).toThrow(ThreadError)
-    expect(updateThread(replied, o.thread.id, { close: 'acked', user_words: 'Close  This Thread' }, 'task:lead-1', at(13)).thread.closed?.how).toBe('acked')
+    expect(() => updateThread(replied, o.thread.id, { close: 'acked', latest: TLDR }, 'task:lead-1', at(13))).toThrow(ThreadError)
+    expect(updateThread(replied, o.thread.id, { close: 'acked', user_words: 'Close  This Thread', latest: TLDR }, 'task:lead-1', at(13)).thread.closed?.how).toBe('acked')
     // His words close it; they never mark the node's reply to them known.
     expect(() => updateThread(replied, o.thread.id, { known: 'all', user_words: 'close this thread' }, 'task:lead-1', at(13))).toThrow(ThreadError)
   })
@@ -223,27 +229,27 @@ describe('Walnut enforces it', () => {
     q = fileMessage(q, { text: 'stop asking me about the career budget, drop it', via: 'chat', at: at(10) }).file
     const words = 'stop asking me about the career budget'
     // His words about one subject never close another thread...
-    expect(() => updateThread(q, asked.id, { close: 'dropped', user_words: words }, 'task:lead-1', at(11))).toThrow(/merge it into this thread first/)
+    expect(() => updateThread(q, asked.id, { close: 'dropped', user_words: words, latest: TLDR }, 'task:lead-1', at(11))).toThrow(/merge it into this thread first/)
     // ...until the node puts them under the thread they are about.
     const other = q.threads.find((x) => x.id !== asked.id)!
     const merged = mergeThreads(q, other.id, asked.id, 'task:lead-1', at(11)).file
-    expect(updateThread(merged, asked.id, { close: 'dropped', user_words: words }, 'task:lead-1', at(12)).thread.closed?.how).toBe('dropped')
-    expect(() => updateThread(merged, asked.id, { close: 'dropped', user_words: 'please close it' }, 'task:lead-1', at(12))).toThrow(/not in a message of his/)
-    expect(() => updateThread(merged, asked.id, { close: 'dropped', user_words: 'drop' }, 'task:lead-1', at(12))).toThrow(ThreadError)
+    expect(updateThread(merged, asked.id, { close: 'dropped', user_words: words, latest: TLDR }, 'task:lead-1', at(12)).thread.closed?.how).toBe('dropped')
+    expect(() => updateThread(merged, asked.id, { close: 'dropped', user_words: 'please close it', latest: TLDR }, 'task:lead-1', at(12))).toThrow(/not in a message of his/)
+    expect(() => updateThread(merged, asked.id, { close: 'dropped', user_words: 'drop', latest: TLDR }, 'task:lead-1', at(12))).toThrow(ThreadError)
     // Words from before the node's post are no answer to it.
     const early = fileMessage(emptyThreads('lead-1'), { text: 'stop asking me about the career budget', via: 'chat', at: at(0) }).file
     const late = openThread(early, { title: 'Career budget', text: 'The career budget pays up to $2,000 a year for courses. Use it?', from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call' }, 'task:lead-1', at(5))
     const lateMerged = mergeThreads(late.file, early.threads[0].id, late.thread.id, 'task:lead-1', at(6)).file
-    expect(() => updateThread(lateMerged, late.thread.id, { close: 'acked', user_words: 'stop asking me about the career budget' }, 'task:lead-1', at(6))).toThrow(ThreadError)
+    expect(() => updateThread(lateMerged, late.thread.id, { close: 'acked', user_words: 'stop asking me about the career budget', latest: TLDR }, 'task:lead-1', at(6))).toThrow(ThreadError)
     // He asked a question, then said "close this thread", then the node answered the question: that answer is unseen.
     let f = fileMessage(emptyThreads('lead-1'), { text: 'what does the budget cover?', via: 'chat', at: at(0) }).file
     const t = f.threads[0]
     f = fileMessage(f, { text: CLOSE_ASK, via: 'follow-up', threadId: t.id, at: at(2) }).file
     f = setAnswers(f, new Map([[t.messages[0].id, { text: 'Undergraduate courses only.', at: at(3) }]])).file
-    expect(() => updateThread(f, t.id, { close: 'acked', user_words: 'close this thread' }, 'task:lead-1', at(4))).toThrow(/not in a message of his/)
+    expect(() => updateThread(f, t.id, { close: 'acked', user_words: 'close this thread', latest: TLDR }, 'task:lead-1', at(4))).toThrow(/not in a message of his/)
     // A whole short message is a quote: "close it" as he wrote it.
     const short = fileMessage(opened().file, { text: 'close it', via: 'chat', threadId: opened().thread.id, at: at(10) }).file
-    expect(updateThread(short, short.threads[0].id, { close: 'acked', user_words: 'close it' }, 'task:lead-1', at(11)).thread.closed?.how).toBe('acked')
+    expect(updateThread(short, short.threads[0].id, { close: 'acked', user_words: 'close it', latest: TLDR }, 'task:lead-1', at(11)).thread.closed?.how).toBe('acked')
   })
 
   it('every refusal of a close weighs the words the node quoted', async () => {

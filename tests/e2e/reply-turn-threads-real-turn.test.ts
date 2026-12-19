@@ -43,7 +43,7 @@ import type { ReplyThread } from '../../src/core/org/reply-thread.js'
 import { MARK_SLACK_MS, OP_ROW_SLACK_MS } from '../../src/core/org/turn-wrote.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
-const ENV_KEYS = ['WALNUT_HOME_OVERRIDE', 'MOCK_CLAUDE_PERSIST_DIR', 'MOCK_CLAUDE_PERSIST_ALL', 'WALNUT_THREAD_JOIN_SECS', 'WALNUT_THREAD_REOPEN_SECS'] as const
+const ENV_KEYS = ['WALNUT_HOME_OVERRIDE', 'MOCK_CLAUDE_PERSIST_DIR', 'MOCK_CLAUDE_PERSIST_ALL', 'WALNUT_THREAD_JOIN_SECS'] as const
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {}
 const PEER_SID = '55555555-4444-4555-8666-777777777777'
 
@@ -165,7 +165,6 @@ beforeAll(async () => {
   process.env.MOCK_CLAUDE_PERSIST_DIR = path.join(CLAUDE_HOME, 'projects')
   process.env.MOCK_CLAUDE_PERSIST_ALL = '1'
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   holdDir = path.join(WALNUT_HOME, 'op-holds')
   await fs.mkdir(holdDir, { recursive: true })
   daemon = await createMockDaemon()

@@ -11,7 +11,7 @@
  * The class: every writer of the frame is read by one reader (parseCardAnswer), whatever the ask or
  * his words say; the guard at the end fails when a new writer of the frame appears.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -23,7 +23,7 @@ import {
   type OrgThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
 import { askAnswerText, cardAnswerReadings, parseCardAnswer } from '../../../src/core/user-status.js'
-import { asksQuestion, isQuestionThread, setEachQuestion } from '../../../src/core/org/thread-question.js'
+import { asksQuestion } from '../../../src/core/org/thread-question.js'
 import { cardAnswerFit, cardAnswerThread } from '../../../src/core/org/card-answer-thread.js'
 
 const TASK = 'bike-card-answer'
@@ -46,9 +46,6 @@ function letterThread(f: ThreadsFile, sec = 0): { f: ThreadsFile; id: string } {
   next = { ...next, threads: next.threads.map((t) => (t.id === id ? { ...t, letter: { id: 'lt-bike-cable', task: TASK, options: [{ id: 'fitted', label: FITTED }, { id: 'not_yet', label: NOT_YET }] } } : t)) }
   return { f: next, id }
 }
-
-beforeEach(() => { setEachQuestion(true) })
-afterEach(() => { setEachQuestion(false) })
 
 /**
  * The frame escapes nothing, so an ask (or his words) may hold the frame's own marks. Each row is one
@@ -180,16 +177,14 @@ describe('a card answer is never a question of his', () => {
     expect(asksQuestion(ASK)).toBe(true)
   })
 
-  it('filed with no thread asking it, it is an ordinary thread: no question thread, so it merges', () => {
+  it('filed with no thread asking it, it is an ordinary thread, so it merges', () => {
     const one = chat(emptyThreads(TASK), 'keep an eye on the red bike repair', 0)
     const first = one.thread.id
     let f = updateThread(one.file, first, { title: 'Red bike repair', reply: 'The cable went on on Monday.' }, NODE, at(10)).file
-    // An hour later, so the timing join does not take it.
     const filed = fileMessage(f, { text: TAPPED, via: 'chat', at: at(3600), joinRecent: SAME_CONVERSATION_MS })
     expect(filed.created).toBe(true)
     f = filed.file
     const made = f.threads.find((t) => t.id === filed.thread.id)!
-    expect(isQuestionThread(made)).toBe(false)
     const merged = mergeThreads(f, made.id, first, NODE, at(3700))
     expect(merged.file.threads.filter((t) => !t.mergedInto).map((t) => t.id)).toEqual([first])
   })

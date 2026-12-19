@@ -4,14 +4,15 @@
  * refused, the decision ended six minutes later, and two cards on one matter stood for six hours).
  * On a real server, the real card-line path (tests/helpers/reply-card-flow.ts):
  *
- *   - a card of the node's waits on his decision; he types a remark on its matter, filed on a thread
- *     of its own for now;
- *   - the reply's merge line is refused at the Stop check and at the turn's end, in words that say
- *     Walnut makes the join itself once the decision is made; the decision stays as he sees it;
+ *   - a card of the node's waits on his decision; he types a remark on its matter, chat until a thread
+ *     takes it (thread-chat-first.ts);
+ *   - the node's thread_update merge_into of it is refused, in words that say Walnut makes the join
+ *     itself once the decision is made (a card line's merge= merges nothing: merges are calls); the
+ *     reply gives the remark its own line, and the decision stays as he sees it;
  *   - his answer from the card: in that same write the two are ONE thread holding his remark and his
  *     answer, and the remark's thread id reads as the kept thread.
  *
- * What's real: server, routes, task and threads stores, the send path, the Stop check, the turn end,
+ * What's real: server, routes, task and threads stores, the send path, the PATCH route, the turn end,
  * the card lines. Mocked: constants, the daemon file reader, the CLI.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -25,7 +26,7 @@ import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.j
 import { threadIdNow, type OrgThread } from '../../src/core/org/threads-model.js'
 import { joinLaterNow, oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { joinLaterWords } from '../../src/core/org/thread-join-later.js'
-import { cliTakes, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, flow, setTag, say, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000e2b7'
 const ASK = 'Buy a proving basket or borrow one?'
@@ -36,7 +37,7 @@ const openIds = async () => (await threads()).filter((t) => !t.closed && !t.merg
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bakery helper', project: 'Bakery' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_join_later: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_join_later: true })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(joinLaterNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)
 afterAll(stopFlow)
@@ -54,18 +55,18 @@ describe('a join refused because its card waited on his decision', () => {
 
     await say(REMARK)
     const rows = await cliTakes()
-    const remark = filedUnder(rows[0])
+    // A chat-only note names no thread (thread-capture.ts): the store says which one holds his remark.
+    const remark = (await threads()).find((t) => t.messages.some((m) => m.text === REMARK))!.id
     expect(remark).not.toBe(decision.id)
-    const reply = `Good: a lined bowl works as well as a basket.\n\n<walnut-card thread="${remark}" merge="${decision.id}"/>`
 
-    // The Stop check's trial is refused in words that promise the join, and keeps it.
-    const stop = await stopHook(reply)
-    expect(stop.decision).toBe('block')
-    expect(stop.reason).toContain(joinLaterWords(remark, decision.id))
+    // The node's join is refused in words that promise it, and kept.
+    const res0 = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${remark}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ merge_into: decision.id }) })
+    expect(res0.status).toBeGreaterThanOrEqual(400)
+    expect(await res0.text()).toContain(joinLaterWords(remark, decision.id))
     expect((await thread(remark)).joinAfter).toMatchObject({ into: decision.id, by: `task:${flow.taskId}` })
 
-    // The turn ends with the line: refused again, the threads apart, the decision as he sees it.
-    await turnEnds(rows, reply)
+    // The turn ends with the remark's own line: the threads apart, the decision as he sees it.
+    await turnEnds(rows, `Good: a lined bowl works as well as a basket.\n\n<walnut-card thread="${remark}" state="answered" title="Lined bowl for the dough"/>`)
     await vi.waitFor(async () => expect((await thread(remark)).forNow).toBeUndefined(), { timeout: 20_000, interval: 200 })
     expect(await openIds()).toEqual(expect.arrayContaining([remark, decision.id]))
     expect(await thread(decision.id)).toMatchObject({ state: 'needs', messages: [] })

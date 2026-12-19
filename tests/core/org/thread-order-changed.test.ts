@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { changedForHimAt, orderedForHim } from '../../../src/core/org/thread-view.js'
 import { groupThreads } from '../../../src/core/org/thread-groups.js'
-import { emptyThreads, fileMessage, SAME_CONVERSATION_MS, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const T0 = Date.parse('2026-11-24T12:00:00Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -37,11 +37,10 @@ describe('what moves a card in his list', () => {
     const writes: Array<[string, ThreadsFile]> = [
       ['a task link', updateThread(f, id, { add_tasks: ['t-seed'] } as never, 'task:lead-1', at(20)).file],
       ['a state with the same words', updateThread(f, id, { state: 'pending' }, 'task:lead-1', at(21)).file],
-      ['his message joined by timing, not checked', fileMessage(f, { text: 'also the shed roof leaks', via: 'chat', at: at(11), joinRecent: SAME_CONVERSATION_MS }).file],
     ]
     for (const [what, w] of writes) {
       const t = w.threads.find((x) => x.id === id)!
-      if (what !== 'his message joined by timing, not checked') expect(t.updatedAt, what).not.toBe(seeds(f).updatedAt)
+      expect(t.updatedAt, what).not.toBe(seeds(f).updatedAt)
       expect(order(w), what).toEqual(['Orchard fence', 'Spring seeds'])
     }
   })

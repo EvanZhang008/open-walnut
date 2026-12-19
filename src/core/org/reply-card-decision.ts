@@ -23,7 +23,6 @@ import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdN
 import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { replyPartText } from './reply-part.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
@@ -313,7 +312,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
     ...(card.options?.length ? { options: card.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(patch.user_kind ? { user_kind: patch.user_kind } : {}), ...(patch.user_kind_why ? { user_kind_why: patch.user_kind_why } : {}),
     // threads_explicit_open: the new decision is the same request asked again, so it keeps what he asked and why (thread-label-check.ts).
-    ...(explicitOpenNow() && before.description?.trim() ? { description: before.description } : {}),
+    ...(before.description?.trim() ? { description: before.description } : {}),
     supersedes: [before.id],
   };
   // Every refusal of the new thread first: a refused decision leaves his message unanswered here,

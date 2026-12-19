@@ -2057,8 +2057,6 @@ async function experimentSwitched(): Promise<boolean> {
   if (choiceReadsMoved) threadsChanged();
   // Each thread's words open with a line naming it, so its card shows them as written (org/card-stream-switch.ts): read by the prompt.
   (await import('./org/card-stream-switch.js')).setCardStream(experimentalEnabled(flags, 'threads_card_stream'));
-  // Each question is its own thread (org/thread-question.ts): read by the filing, every merge, the prompt and the status question.
-  (await import('./org/thread-question.js')).setEachQuestion(experimentalEnabled(flags, 'threads_each_question'));
   // One matter, one card (org/thread-one-matter.ts): read by the prompt, the note on his message and every merge.
   const oneMatter = await import('./org/thread-one-matter.js');
   oneMatter.setOneMatter(experimentalEnabled(flags, 'threads_one_matter'));
@@ -2109,8 +2107,6 @@ async function experimentSwitched(): Promise<boolean> {
   layers.setThreadsLayers(experimentalEnabled(flags, 'threads_layers'));
   // His follow-ups join the card they are about (org/thread-followup-joins.ts): the prompt's under= clause and the Stop hold.
   layers.setFollowUpJoins(experimentalEnabled(flags, 'threads_followup_joins'));
-  // His chat message goes to the matter he is on (org/thread-matter-home.ts): read by the filing and every merge.
-  (await import('./org/thread-matter-home-switch.js')).setMatterHome(experimentalEnabled(flags, 'threads_matter_home'));
   // A tangent a line marks apart leaves for its own card (org/reply-card-apart.ts): the way back out of the matter's thread.
   // Never from a fallback config (its card-line paths read the config themselves; review step 2a r2, R6).
   if (!isFallbackConfig(config)) (await import('./org/reply-card-apart-switch.js')).setApartOwnCard(experimentalEnabled(flags, 'threads_apart_own_card'));

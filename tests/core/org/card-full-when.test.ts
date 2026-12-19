@@ -177,7 +177,7 @@ describe('which threads a write\'s lines changed are read (linesToRead)', () => 
     // Review 2026-12-04: the fallback carries the line's own words, which reach him.
     const t = await refusingCard()
     const words = 'The two reviewers approved; the change is merged and ships in Saturday\'s window with the 4 fixes from this morning.'
-    await applyThreadLines(TASK, { threads: [{ id: t.id, title: t.title, state: 'done', progress: words }] }, undefined, undefined, 'garden-when-session')
+    await applyThreadLines(TASK, { threads: [{ id: t.id, title: t.title, state: 'done', progress: words }] }, undefined, 'reply card lines', 'garden-when-session')
     await cardFullSettled()
     const now = (await readThreads(TASK)).threads.find((x) => x.id === t.id)!
     expect(now.closed).toBeUndefined()

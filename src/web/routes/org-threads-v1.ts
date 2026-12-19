@@ -67,7 +67,7 @@ import type { Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
-import { explicitOpenOn, heldAsChat } from '../../core/org/thread-agent-files-switch.js'
+import { heldAsChat } from '../../core/org/thread-agent-files-switch.js'
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
@@ -420,10 +420,10 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const open = flag(req.query.open)
   const closedOnly = !open && flag(req.query.closed)
   let threads = all.filter((t) => (open ? !t.closed : closedOnly ? !!t.closed : true))
-  // threads_explicit_open: his chat Walnut holds while a turn runs (`chatOnly`) is no thread a session
-  // may list and take over (QA 2026-12-18: a session found one by thread_list and titled it): it opens
-  // one with thread_create. His own client still reads them all.
-  if (callerSidOrOutside(req) !== undefined && await explicitOpenOn()) threads = threads.filter((t) => !heldAsChat(t))
+  // His chat Walnut holds while a turn runs (`chatOnly`) is no thread a session may list and take over
+  // (QA 2026-12-18: a session found one by thread_list and titled it): it opens one with thread_create.
+  // His own client still reads them all.
+  if (callerSidOrOutside(req) !== undefined) threads = threads.filter((t) => !heldAsChat(t))
   const limit = positive(req.query.limit)
   if (limit !== undefined) threads = threads.slice(0, limit)
   // A merge's record and a move's pointer keep no words: `went`, the words of the thread each went into, for its head line
@@ -769,14 +769,14 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   const b = body(req)
   if (askOnly) { await openAskOnly(req, res, task, b); return }
   const { by, source } = await callerOf(req)
-  // threads_explicit_open: a thread for his chat, opened by one call with its title, latest line and description (core/org/thread-explicit-open.ts).
+  // A thread for his chat, opened by one call with its title, latest line and description (core/org/thread-explicit-open.ts).
   if (b.from === 'chat') {
-    if (by === 'human' || !await explicitOpenOn()) throw new RouteError(400, 'bad_request', 'from "chat" opens a thread for his chat only for a session with "Agents open a thread with one call" on (threads_explicit_open): name where it came from (mail, task, letter, trigger, node).')
+    if (by === 'human') throw new RouteError(400, 'bad_request', 'from "chat" opens a thread for his chat only for a session: name where it came from (mail, task, letter, trigger, node).')
     await openForHisChat(res, task.id, b, by, source, req.headers['x-walnut-op-id'])
     return
   }
-  // threads_explicit_open: a node's new thread keeps the description it gives; one missing is said in the answer, never refused (thread-label-check.ts).
-  const described = by !== 'human' && await explicitOpenOn()
+  // A node's new thread keeps the description it gives; one missing is said in the answer, never refused (thread-label-check.ts).
+  const described = by !== 'human'
   // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
   const branchTo = str(b, 'branch_of')
   if (branchTo) await checkBranchTarget(task.id, branchTo, by)
@@ -825,7 +825,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...told, ...(toFix ? { to_fix: toFix } : {}) })
 }))
 
-/** thread_create for his chat (threads_explicit_open): `tldr` is stored as the thread's `latest` line. */
+/** thread_create for his chat: `tldr` is stored as the thread's `latest` line. */
 async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown): Promise<void> {
   const [{ chatOpenRefusal, chatOpenedWords, openChatThread }, { isHeldReplay }, { createdAnswerFor }, { labelNote }] = await Promise.all([
     import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/threads-held.js'), import('../../core/org/thread-label-check.js'),
@@ -841,7 +841,7 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   const opened = await writtenByTurn(opTurn(source, 'thread_create', opId), () => openChatThread(taskId, input, by, sid, replay))
   log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), replay })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
-  const held = await createdAnswerFor(taskId, opened.thread, [], true)
+  const held = await createdAnswerFor(taskId, opened.thread, [])
   const toFix = labelNote(opened.thread.id, { title: opened.thread.title, tldr: input.tldr, description: opened.thread.description, latest: opened.thread.latest, latestCut: opened.thread.latestCut })
   res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: chatOpenedWords(opened, input.tldr), ...(held ?? {}), ...(toFix ? { to_fix: toFix } : {}) })
 }
@@ -900,9 +900,9 @@ async function titleKeptFor(taskId: string, id: string, title: string, by: Threa
   return t && titleKept(t, by, title) ? TITLE_KEPT : undefined
 }
 
-/** threads_explicit_open: a node's TL;DR this write gave that was cut to fit his card: `to_fix` says so and asks for one that fits (core/org/thread-label-check.ts). */
+/** A node's TL;DR this write gave that was cut to fit his card: `to_fix` says so and asks for one that fits (core/org/thread-label-check.ts). */
 async function tldrToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: OrgThread): Promise<{ to_fix?: string }> {
-  if (by === 'human' || patch.latest === undefined || !await explicitOpenOn()) return {}
+  if (by === 'human' || patch.latest === undefined) return {}
   const note = (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { latest: thread.latest, latestCut: thread.latestCut }, false)
   return note ? { to_fix: note } : {}
 }

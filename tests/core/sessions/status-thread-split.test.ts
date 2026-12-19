@@ -2,9 +2,11 @@
  * A message filed into a thread only for coming right after his last one is checked once by the
  * node, in its status answer (src/core/sessions/status-thread-split.ts; 2026-11-23, Walnut VP, of
  * messages each joined to the thread of the message before it though their subject was another).
+ * Since 2026-12-19 no message joins for its timing (only the agent files his chat messages): the
+ * marks are an older release's, kept on its data, and the question still asks about each.
  *
  * The class: every rule of fileMessage that files his message into a thread he did not name. A rule
- * that can join another subject marks the message, the question asks about it, and a split line
+ * that can join another subject would mark the message, the question asks about it, and a split line
  * takes it (with the joined ones right after it) into a thread of its own; no answer, or an answer
  * without the line, only takes the mark off. The last test fails when fileMessage gains a filing
  * rule nobody classified.
@@ -18,7 +20,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-thread-split'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { threadHintText } from '../../../src/core/org/thread-capture.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { applyThreadLines, listForQuestion, readThreadLines, threadQuestionBlock, type LineCut } from '../../../src/core/sessions/status-threads.js'
@@ -28,16 +30,29 @@ const TASK = 'orchard-split-task'
 const T0 = Date.now() - 30 * 60_000
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 
-/** His burst: the gate, then (a minute later) compost, then (a minute later) more on compost. */
+/** His message as an older release filed it: joined to `threadId` for coming right after his last one, marked (ThreadMessage.joined). */
+function joinedByTiming(f: ThreadsFile, threadId: string, text: string, when: string): { file: ThreadsFile; message: ThreadMessage } {
+  const message = { ...fileMessage(emptyThreads(TASK), { text, via: 'chat', at: when }).message, joined: 'recent' as const }
+  return { file: { ...f, threads: f.threads.map((t) => (t.id === threadId ? { ...t, messages: [...t.messages, message], updatedAt: when, by: 'human' as const } : t)) }, message }
+}
+
+/** His burst: the gate, then (a minute later) compost, then (a minute later) more on compost, joined by an older release. */
 function burst(): { f: ThreadsFile; id: string; ids: string[] } {
-  let r = fileMessage(emptyThreads(TASK), { text: 'the garden gate sticks when it rains', via: 'chat', at: at(0), joinRecent: SAME_CONVERSATION_MS })
-  const id = r.thread.id
-  const ids = [r.message.id]
+  const first = fileMessage(emptyThreads(TASK), { text: 'the garden gate sticks when it rains', via: 'chat', at: at(0), joinRecent: SAME_CONVERSATION_MS })
+  const id = first.thread.id
+  const ids = [first.message.id]
+  let f = first.file
   for (const [i, text] of ['also order compost for the raised beds', 'three bags is enough'].entries()) {
-    r = fileMessage(r.file, { text, via: 'chat', at: at(i + 1), joinRecent: SAME_CONVERSATION_MS })
+    const r = joinedByTiming(f, id, text, at(i + 1))
+    f = r.file
     ids.push(r.message.id)
   }
-  return { f: r.file, id, ids }
+  return { f, id, ids }
+}
+/** A thread of his message, then a message joined to it a minute later by an older release. */
+function pairAt(f: ThreadsFile, min: number, first: string, second: string): ThreadsFile {
+  const a = fileMessage(f, { text: first, via: 'chat', at: at(min), joinRecent: SAME_CONVERSATION_MS })
+  return joinedByTiming(a.file, a.thread.id, second, at(min + 1)).file
 }
 
 async function seed(f: ThreadsFile): Promise<void> {
@@ -54,10 +69,16 @@ function ask(f: ThreadsFile) {
 
 beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
-describe('filing marks a join the node has not checked', () => {
-  it('a message right after his last one joins that thread, marked; the first message is not', () => {
+describe('a join the node has not checked keeps its mark', () => {
+  it('a message right after his last one is filed on its own, unmarked: only the agent files his chat messages', () => {
+    const a = fileMessage(emptyThreads(TASK), { text: 'the garden gate sticks when it rains', via: 'chat', at: at(0), joinRecent: SAME_CONVERSATION_MS })
+    const b = fileMessage(a.file, { text: 'also order compost for the raised beds', via: 'chat', at: at(1), joinRecent: SAME_CONVERSATION_MS })
+    expect(b.created).toBe(true)
+    expect(b.thread.id).not.toBe(a.thread.id)
+    expect(b.joined).toBeUndefined()
+    expect(b.message.joined).toBeUndefined()
+    // An older release's join keeps its mark, the first message none.
     const { f, id, ids } = burst()
-    expect(f.threads).toHaveLength(1)
     const t = f.threads.find((x) => x.id === id)!
     expect(t.messages.map((m) => m.id)).toEqual(ids)
     expect(t.messages.map((m) => m.joined)).toEqual([undefined, 'recent', 'recent'])
@@ -107,8 +128,7 @@ describe('the status question asks about each join once', () => {
     let f = emptyThreads(TASK)
     for (let i = 0; i < JOINS_ASKED_MAX + 2; i++) {
       // Each pair far apart from the others: a thread of its own, then a join into it.
-      f = fileMessage(f, { text: `bed ${i} needs water`, via: 'chat', at: at(i * 10), joinRecent: SAME_CONVERSATION_MS }).file
-      f = fileMessage(f, { text: `and prune hedge ${i}`, via: 'chat', at: at(i * 10 + 1), joinRecent: SAME_CONVERSATION_MS }).file
+      f = pairAt(f, i * 10, `bed ${i} needs water`, `and prune hedge ${i}`)
     }
     const { refs } = ask(f)
     expect([...refs.values()].filter((r) => r.joined)).toHaveLength(JOINS_ASKED_MAX)
@@ -162,10 +182,7 @@ describe('reading the answer', () => {
 
   it('two split lines cut at the same length are each named, so each is told (threads_card_full, 2026-12-02 review)', async () => {
     let f = emptyThreads(TASK)
-    for (let i = 0; i < 2; i++) {
-      f = fileMessage(f, { text: `bed ${i} needs water`, via: 'chat', at: at(i * 10), joinRecent: SAME_CONVERSATION_MS }).file
-      f = fileMessage(f, { text: `and prune hedge ${i}`, via: 'chat', at: at(i * 10 + 1), joinRecent: SAME_CONVERSATION_MS }).file
-    }
+    for (let i = 0; i < 2; i++) f = pairAt(f, i * 10, `bed ${i} needs water`, `and prune hedge ${i}`)
     const { refs } = ask(f)
     const words = 'Pruned it back to the second bud on every branch, as the guide says.'
     const cuts: LineCut[] = []
@@ -205,11 +222,13 @@ describe('writing the answer', () => {
     expect(changed).toContain(compost.id)
     expect(gate.closed).toBeUndefined()
     expect(gate.messages.map((m) => m.id)).toEqual([ids[0]])
-    expect(gate.reply).toBe('Oiling the gate hinge.')
+    // A status answer moves a thread's state alone: its words are written nowhere (status-thread-line.ts stateOnlyLine).
+    expect(gate.reply).toBeUndefined()
     expect(compost.messages.map((m) => m.id)).toEqual([ids[1], ids[2]])
     // The asked one is answered; the one right after it is asked next, in its new thread (review round 1).
     expect(compost.messages.map((m) => m.joined)).toEqual([undefined, 'recent'])
-    expect(compost).toMatchObject({ title: 'Compost order', titled: true, state: 'answered', reply: 'Ordered three bags of compost; they come Friday.' })
+    expect(compost).toMatchObject({ title: 'Compost order', titled: true })
+    expect(compost.reply).toBeUndefined()
     const again = ask(await readThreads(TASK))
     const asked = [...again.refs.values()].filter((r) => r.joined)
     expect(asked).toEqual([expect.objectContaining({ id: compost.id, joined: ids[2] })])
@@ -230,12 +249,12 @@ describe('writing the answer', () => {
   })
 
   it('a word of his on the source after the question still holds its line when the split ran (review round 2)', async () => {
-    let r = fileMessage(emptyThreads(TASK), { text: 'the garden gate sticks when it rains', via: 'chat', at: at(0), joinRecent: SAME_CONVERSATION_MS })
-    const id = r.thread.id
-    r = fileMessage(r.file, { text: 'also order compost for the raised beds', via: 'chat', at: at(1), joinRecent: SAME_CONVERSATION_MS })
-    const { refs } = ask(r.file)
+    const first = fileMessage(emptyThreads(TASK), { text: 'the garden gate sticks when it rains', via: 'chat', at: at(0), joinRecent: SAME_CONVERSATION_MS })
+    const id = first.thread.id
+    const joined = joinedByTiming(first.file, id, 'also order compost for the raised beds', at(1)).file
+    const { refs } = ask(joined)
     // While the node answers he writes about the gate again (not joined: he named the thread).
-    r = fileMessage(r.file, { text: 'wait, the gate is fine now, it was the latch', via: 'follow-up', threadId: id, at: at(2) })
+    const r = fileMessage(joined, { text: 'wait, the gate is fine now, it was the latch', via: 'follow-up', threadId: id, at: at(2) })
     await seed(r.file)
     await applyThreadLines(TASK, readThreadLines('FOR_USER_THREAD: t1 | answered | Oiled the gate hinge.\nFOR_USER_THREAD_SPLIT: t1 | Compost order | working | Asking the shop.', refs))
     const gate = (await get()).find((t) => t.id === id)!
@@ -251,9 +270,8 @@ describe('writing the answer', () => {
       reply: 'A draft reply to the landlord is ready.', replyAt: at(0), opener: { text: 'The landlord asks about the lease.', at: at(0), from: 'node', by: `task:${TASK}` } }
     let f: ThreadsFile = { ...base, threads: [src] }
     f = fileMessage(f, { text: 'send the draft as is', via: 'follow-up', threadId: src.id, at: at(1) }).file
-    const r = fileMessage(f, { text: 'also book the piano tuner for friday', via: 'chat', at: at(2), joinRecent: SAME_CONVERSATION_MS })
-    expect(r.thread.id).toBe(src.id)
-    expect(r.message.joined).toBe('recent')
+    const r = joinedByTiming(f, src.id, 'also book the piano tuner for friday', at(2))
+    expect(r.file.threads.find((t) => t.id === src.id)!.messages.at(-1)!.joined).toBe('recent')
     await seed(r.file)
     const { refs } = ask(r.file)
     await applyThreadLines(TASK, readThreadLines('FOR_USER_THREAD: t1 | done | Sent the draft to the landlord.\nFOR_USER_THREAD_SPLIT: t1 | Piano tuner | working | Booking the tuner for Friday.', refs))
@@ -282,8 +300,9 @@ describe('writing the answer', () => {
     expect(again.refs.get('t1')!.joined).toBe(ids[2])
   })
 
-  it('a working line opens it out of his sight, a done line as the result of his request', async () => {
-    for (const [state, want] of [['working', 'working'], ['done', 'answered']] as const) {
+  it('a working line opens it out of his sight', async () => {
+    // A done line once opened it answered with its words as the result; a status answer writes no words now (stateOnlyLine).
+    for (const [state, want] of [['working', 'working']] as const) {
       await fs.rm(WALNUT_HOME, { recursive: true, force: true })
       const { f, id } = burst()
       await seed(f)
@@ -321,9 +340,9 @@ describe('writing the answer', () => {
 })
 
 describe('the class: every rule that files his message into a thread he did not name', () => {
-  // How each rule is checked. A rule that may join another subject marks the message (the node is asked).
+  // How each rule is checked. A rule that may join another subject would mark the message (the node is asked);
+  // the join right after his last message was such a rule until 2026-12-19, and none is today.
   const CLASSIFIED: Record<string, 'marked' | 'unmarked'> = {
-    recent: 'marked', // right after his last message: the status question asks the node
     reopened: 'unmarked', // he named the thread (a follow-up on one he closed minutes ago)
     reaction: 'unmarked', // a bare reaction (ok, thanks): no subject of its own
   }
@@ -335,13 +354,12 @@ describe('the class: every rule that files his message into a thread he did not 
     const kinds = decl![1].split('|').map((k) => k.trim().replace(/'/g, ''))
     expect(kinds.filter((k) => !CLASSIFIED[k]), 'a new kind: classify it here, and mark its messages if it can join another subject').toEqual([])
     const pick = /const target = ([^;]+);/.exec(src.slice(src.indexOf('export function fileMessage(')))
-    // quoted (threads_matter_home, thread-matter-home.ts): his quote of the node's words; reported and marked as recent.
-    expect(pick![1].split('??').map((x) => x.trim()), 'fileMessage picks its thread by these rules only').toEqual(['named', 'recent', 'reaction', 'quoted'])
+    expect(pick![1].split('??').map((x) => x.trim()), 'fileMessage picks its thread by these rules only').toEqual(['named', 'reaction'])
   })
 
-  it('each kind files as classified: only a recent join carries the mark', () => {
+  it('each kind files as classified: none carries the mark', () => {
     const { f, id, ids } = burst()
-    const seen: Record<string, boolean> = { recent: f.threads[0].messages[1].joined === 'recent' }
+    const seen: Record<string, boolean> = {}
     const answered = setAnswers(f, new Map([[ids[2], { text: 'Three bags it is.', at: at(4) }]])).file
     const reaction = fileMessage(answered, { text: 'ok, thanks', via: 'chat', at: at(20), joinRecent: SAME_CONVERSATION_MS })
     seen[reaction.joined!] = reaction.message.joined === 'recent'

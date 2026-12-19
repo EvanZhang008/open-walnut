@@ -1,11 +1,11 @@
 /**
- * threads_explicit_open: the store keeps a new thread's description on every door that opens one
+ * The store keeps a new thread's description on every door that opens one
  * (src/core/org/thread-label-check.ts): thread_create's own (threads-store.ts openNodeThread, as
  * the route calls it) stores what it was given, and a card line's decision="new" carries the old
  * thread's description onto the new decision (reply-card-decision.ts openNewDecision), since a line
- * holds none. Off: a decision line opens with none, as before. Invented garden data.
+ * holds none (threads_explicit_open graduated 2026-12-19: always so). Invented garden data.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -17,8 +17,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
-import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
-import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 
 const KIND = { user_kind: 'spending' as const, user_kind_why: 'the dearer choice costs twice the budget he set' }
@@ -29,11 +27,6 @@ let NODE = ''
 const BY = () => `task:${NODE}` as const
 const one = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const clockPast = (iso: string) => vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Date.parse(iso)), { interval: 1 })
-/** The three switches of explicit open, set and as the config reads them: the decision path reads the config again (thread-agent-files-switch.ts explicitOpenOn). */
-function on(x: boolean) {
-  setExperimentConfigReader(async () => ({ experimental: { threads_agent_files: x, threads_chat_first: x, threads_explicit_open: x } }))
-  setAgentFiles(x); setChatFirst(x); setExplicitOpen(x)
-}
 
 /** The node's card asked him the pot decision, with a description; he wrote in it since. */
 async function asked(): Promise<string> {
@@ -54,7 +47,6 @@ beforeEach(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   NODE = (await addTask({ title: `Balcony basil helper ${++n}`, project: 'Garden' })).task.id
 })
-afterEach(() => on(false))
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -63,25 +55,15 @@ afterAll(async () => {
 
 describe('a new thread keeps its description', () => {
   it('thread_create\'s door stores the description it was given', async () => {
-    on(true)
     const t = await store.openNodeThread(NODE, { title: 'Bean poles', text: 'Bamboo or hazel poles for the beans?', from: 'node', state: 'answered', reply: 'Hazel: it is free from the hedge.', description: 'He asked which poles to use for the runner beans.' }, BY())
     expect((await one(t.id)).description).toBe('He asked which poles to use for the runner beans.')
   })
 
-  it('a decision="new" line carries the old thread\'s description onto the new decision; off, it opens with none', async () => {
-    on(true)
+  it('a decision="new" line carries the old thread\'s description onto the new decision', async () => {
     const old = await asked()
     const opened = (await applyNeedsCard(NODE, 'sess-garden-desc', spotCard(old))).opened!
     expect(opened).toBeTruthy()
     expect(opened).not.toBe(old)
     expect((await one(opened)).description).toBe(WHY)
-
-    on(false)
-    // A node of its own: the first node still asks its open decision, and one matter is asked in one place.
-    NODE = (await addTask({ title: `Balcony basil helper ${++n}`, project: 'Garden' })).task.id
-    const old2 = await asked()
-    const opened2 = (await applyNeedsCard(NODE, 'sess-garden-desc', spotCard(old2))).opened!
-    expect(opened2).toBeTruthy()
-    expect((await one(opened2)).description).toBeUndefined()
   })
 })

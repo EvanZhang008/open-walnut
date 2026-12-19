@@ -15,7 +15,6 @@
 import { cutToWidth, LATEST_MAX, oneLineOf } from '../../lib/thread-latest.js';
 import { cutEnd, headOutOfMarkup } from '../text-cut.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { THREAD_DESCRIPTION_MAX } from './threads-model-facts.js';
 import { clipTo } from './thread-answer-max.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
@@ -35,8 +34,8 @@ export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | un
     return;
   }
   if (line) { next.latest = line; next.latest_at = at; } else { delete next.latest; delete next.latest_at; }
-  // threads_explicit_open: whether this write cut it, kept beside it (thread-label-check.ts tldrCut).
-  if (line && explicitOpenNow()) next.latestCut = line !== oneLineOf(latest); else delete next.latestCut;
+  // Whether this write cut it, kept beside it (thread-label-check.ts tldrCut).
+  if (line) next.latestCut = line !== oneLineOf(latest); else delete next.latestCut;
 }
 
 /** A write's description (OrgThread.description, threads_explicit_open), cut to its cap; '' clears it; undefined leaves it. Mutates `next`. Pure. */
@@ -50,10 +49,10 @@ export function applyDescription(next: OrgThread, description: string | undefine
  * `description`, nothing else) goes on whoever closed it, as the thread's own label: it reopens
  * nothing, moves no state, says nothing new to him (2026-12-18: of 56 closed threads of one task,
  * 1 held its own line, and every rule of a closed card refused the node's write of one). A thread
- * merged or moved away lives on elsewhere and is written there. Pure but for the switch.
+ * merged or moved away lives on elsewhere and is written there. Pure.
  */
 export function closedLabelOnly(cur: OrgThread, patch: { latest?: unknown; description?: unknown } & Record<string, unknown>, by: ThreadWriter): boolean {
-  if (!explicitOpenNow() || by === 'human' || !cur.closed || cur.movedTo) return false;
+  if (by === 'human' || !cur.closed || cur.movedTo) return false;
   return labelKeysOnly(patch);
 }
 const labelKeysOnly = (patch: Record<string, unknown>): boolean => {
@@ -68,7 +67,7 @@ const labelKeysOnly = (patch: Record<string, unknown>): boolean => {
  * writes for merged threads overwrote 8 open parents' TL;DRs. Pure.
  */
 export function labelOwnId(file: Pick<ThreadsFile, 'threads'>, id: string, body: Record<string, unknown>, by: ThreadWriter): string | undefined {
-  if (!explicitOpenNow() || by === 'human' || !labelKeysOnly(body)) return undefined;
+  if (by === 'human' || !labelKeysOnly(body)) return undefined;
   const t = file.threads.find((x) => x.id === id);
   return t?.closed && t.mergedInto && !t.movedTo ? id : undefined;
 }
@@ -82,12 +81,14 @@ export function writeClosedLabel(cur: OrgThread, patch: { latest?: string; descr
 }
 
 /**
- * threads_explicit_open: a node's close by a call (not a card line, which carries its latest= anyway)
- * of a thread with no TL;DR names one, so every closed thread keeps a line of its own: the refusal
- * says how, or null. Walnut's own closes and his are never held. Pure but for the switch.
+ * A node's close by a call (not a card line, which carries its latest= anyway) of a thread with no
+ * TL;DR names one, so every closed thread keeps a line of its own: the refusal says how, or null.
+ * Walnut's own closes and his are never held, nor a close on his own words (user_words: his ask to
+ * close it, as a card line's words= carries it, which may carry no latest=). Pure.
  */
-export function closeNeedsTldr(cur: OrgThread, patch: { close?: unknown; latest?: unknown }, by: ThreadWriter, opts: { line?: boolean; author?: boolean }): string | null {
-  if (!explicitOpenNow() || !patch.close || by === 'human' || opts.line || (by === 'agent' && !opts.author) || cur.closed) return null;
+export function closeNeedsTldr(cur: OrgThread, patch: { close?: unknown; latest?: unknown; user_words?: unknown }, by: ThreadWriter, opts: { line?: boolean; author?: boolean }): string | null {
+  if (!patch.close || by === 'human' || opts.line || (by === 'agent' && !opts.author) || cur.closed) return null;
+  if (typeof patch.user_words === 'string' && patch.user_words.trim()) return null;
   if (cur.latest?.trim() || (typeof patch.latest === 'string' && patch.latest.trim())) return null;
   return `Thread ${cur.id} has no TL;DR yet: close it with its tldr in the same call (one line: what it was and how it ended).`;
 }
@@ -144,27 +145,3 @@ export function onlyLatestMoved(cur: OrgThread, next: OrgThread): boolean {
   return [...keys].every((k) => a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 
-/**
- * The latest line says what is newest under the state it was written with: a write that moves a
- * thread's state and gives no line of its own takes the old one off, so a working or Done card never
- * keeps a decision's "Needs you" line (review round 1, S3 and 1b). One rule for every door (a
- * patch, his message filed in a thread, a moved copy meeting what was written meanwhile, a merge, a
- * split), run on every write of the store (threads-store.ts mutateThreads); a write that gives a
- * line with the move stamps it (updateThread), so a line whose time did not move with the state is
- * the old one. A thread new to the file keeps what it came with. Off: no thread holds a latest line,
- * so nothing changes. Pure.
- */
-export function latestFollowsState(before: ThreadsFile, after: ThreadsFile): ThreadsFile {
-  // threads_explicit_open: `latest` is the thread's TL;DR, kept current by the node, never taken off by a state move.
-  if (explicitOpenNow()) return after;
-  const was = new Map(before.threads.map((t) => [t.id, t] as const));
-  let moved = false;
-  const threads = after.threads.map((t) => {
-    const b = was.get(t.id);
-    if (!t.latest || !b || b.state === t.state || t.latest_at !== b.latest_at) return t;
-    moved = true;
-    const { latest: _l, latest_at: _a, ...rest } = t;
-    return rest as OrgThread;
-  });
-  return moved ? { ...after, threads } : after;
-}

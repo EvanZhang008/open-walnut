@@ -15,7 +15,6 @@ import { belowPatch, belowRefusal, holderOf, linesForBelow } from '../../../src/
 import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { emptyThreads, fileMessage, updateThread } from '../../../src/core/org/threads-model.js'
 import { _forgetThreadHoldersForTesting } from '../../../src/core/org/thread-holder-find.js'
-import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
 import type { CardTag } from '../../../src/lib/card-tag-types.js'
 import { holderToldWords } from '../../../src/core/org/thread-holder-told.js'
 import { closedWhy } from '../../../src/core/org/reply-card-decision.js'
@@ -39,7 +38,7 @@ const childThread = (more: Record<string, unknown> = {}) => threadOn(CHILD, more
 const threadOf = async (node: string, id: string) => (await readThreads(node)).threads.find((x) => x.id === id)!
 
 describe('a line for a thread another node holds', () => {
-  afterEach(() => { _forgetThreadHoldersForTesting(); setAgentFiles(false); setChatFirst(false); setExplicitOpen(false) })
+  afterEach(() => { _forgetThreadHoldersForTesting() })
 
   it('the patch a state line makes: its state, words and TL;DR; none for a decision, merge or close', () => {
     expect(belowPatch({ thread: 'th-0a1d00000001', state: 'answered', summary: 'Pump runs; filter cleaned.', latest: 'Pond pump runs since the filter clean' } as CardTag))
@@ -110,8 +109,7 @@ describe('a line for a thread another node holds', () => {
   })
 
   it('the rules every writer meets hold there: a card waiting on his decision or closed is not written, an unread answer keeps its state, a TL;DR that says the title is left off', async () => {
-    // The TL;DR check is threads_explicit_open's (thread-tldr-check.ts).
-    setAgentFiles(true); setChatFirst(true); setExplicitOpen(true)
+    // The TL;DR check (thread-tldr-check.ts).
     const asked = await childThread({ state: 'needs', ask: 'Which pump should be ordered?', reply: 'Two pumps fit; pick one.', user_kind: 'user_own', user_kind_why: 'He asked to pick the pump himself.' })
     const done = await childThread({ state: 'answered', reply: 'The pump runs again.' })
     const told: Array<{ key: string }> = []

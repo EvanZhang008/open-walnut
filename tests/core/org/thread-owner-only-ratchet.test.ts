@@ -104,7 +104,7 @@ describe('the pure rules', () => {
     setThreadsPopUp(true)
     const { file, id } = needsFile()
     const filed = fileMessage(file, { text: '72-cell', via: 'follow-up', threadId: id, at: AT, delivery: { state: 'pending', at: AT, via: 'lead-1' } }).file
-    for (const patch of [{ close: 'dropped' as const, user_words: 'done' }, { state: 'answered' as const }]) {
+    for (const patch of [{ close: 'dropped' as const, user_words: 'done', latest: 'Seed trays: 72-cell.' }, { state: 'answered' as const }]) {
       expect(() => updateThread(filed, id, patch, 'task:owner-1', AT)).toThrow(/reply_pending|not reached/)
     }
     expect(() => updateThread(filed, id, { close: 'acked' }, 'human', AT)).not.toThrow()

@@ -1,14 +1,16 @@
 /**
- * His chat message is chat until the agent tracks it (experiment threads_chat_first, part 2 of
- * threads_agent_files: src/core/org/thread-chat-first.ts). The walk, on a project's lead:
+ * His chat message is chat until the agent tracks it (src/core/org/thread-chat-first.ts; once the
+ * experiments threads_agent_files and threads_chat_first, everyone's since 2026-12-19). The walk, on a
+ * project's lead:
  *
- *   (a) his compost question; the reply opens it with a line on the id the note offered: one thread "Compost".
+ *   (a) his compost question; its note offers no id, and the reply's line naming the thread Walnut holds
+ *       it on opens it: one thread "Compost".
  *   (b) "also fix the tomato label" and "and the acme order" in one turn; the reply writes one Compost
  *       line: both go on Compost in that reply's turn (the card keeps the state its line gave it), still
  *       one card in GET /api/v1/tasks/:id/threads, and the next message names them once.
  *   (b2) his follow-up question in a turn of its own, the reply's one line on the open, answered Compost
- *       card: it joins Compost, never left as chat (2026-12-17 QA: with threads_each_question the join
- *       with no reply turn was refused as his own question, so it fell to chat).
+ *       card: it joins Compost, never left as chat (2026-12-17 QA: a join with no reply turn was once
+ *       refused as his own question, so it fell to chat).
  *   (c) "thanks, how is the weather"; the reply writes no line: no new thread in the list, the session's
  *       next message carries the reminder once, and the lead's unanswered-message record holds it.
  *
@@ -24,10 +26,9 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { threadIdNow } from '../../src/core/org/threads-model.js'
-import { chatFirstNow } from '../../src/core/org/thread-agent-files.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
+import { chatFirstInForce } from '../../src/core/org/thread-one-matter.js'
 import { readUserAsks } from '../../src/core/sessions/user-asks.js'
-import { cliTakesAndAnswers, filedUnder, flow, hintOf, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnderNow, flow, hintOf, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000cf21'
 const PROJECT = 'Garden'
@@ -35,10 +36,9 @@ const threads = async () => (await readThreads(flow.taskId)).threads
 /** The thread his message's provisional id names now: the card it joined (its id is in that card's `was`), else itself. */
 const joinedTo = async (id: string) => threadIdNow(await readThreads(flow.taskId), id)
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)
-async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: filedUnder(rows[0]) } }
+async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: await filedUnderNow(rows[0]!) } }
 /** His open cards as the phone reads them (the frozen /api/v1): a merged record comes back closed, pointing at its card, as after any merge. */
 const listed = async () => ((await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)).json()) as { threads: Array<{ id: string; title: string; state: string; closed?: unknown; mergedInto?: { id: string } }> }).threads.filter((t) => !t.closed && !t.mergedInto)
-let judged = 0
 
 beforeAll(async () => {
   await startFlow({
@@ -49,25 +49,22 @@ beforeAll(async () => {
       return (await api('POST', '/api/v1/org/contact', { to: PROJECT })).task.id
     },
   })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_agent_files: true, threads_chat_first: true, threads_each_question: true })
-  await vi.waitFor(() => expect(chatFirstNow()).toBe(true), { timeout: 5000 })
-  // No judge runs with the switch on: a call is counted.
-  setAuditReadOverride('join', async () => { judged += 1; return '' })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true })
+  await vi.waitFor(() => expect(chatFirstInForce()).toBe(true), { timeout: 5000 })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
 }, 60_000)
-afterAll(async () => {
-  setAuditReadOverride('join', null)
-  await stopFlow()
-})
+afterAll(stopFlow)
 
 describe('his chat message is chat until the agent tracks it', () => {
   let compost = ''
 
-  it('(a) the reply opens his question with a line on the offered id: one thread', async () => {
+  it('(a) the reply opens his question with a line on the thread Walnut holds it on: one thread', async () => {
     const q = await asks('How often should I turn the compost heap?')
     compost = q.id
     const hint = hintOf(q.rows[0])
-    expect(hint).toContain(`is chat until a thread takes it; ${compost} if you open one for it.`)
+    // No id is offered beside his message: thread_create opens one for it (thread-capture.ts).
+    expect(hint).toContain('is chat until a thread takes it.')
+    expect(hint).not.toContain(compost)
     expect(hint).not.toContain('End with')
     await questionAfter(await turnEnds(q.rows, `Every week or two.\n\n<walnut-card thread="${compost}" state="answered" title="Compost"/>`))
     await vi.waitFor(async () => expect((await thread(compost))?.chatOnly).toBeUndefined(), { timeout: 20_000, interval: 100 })
@@ -82,7 +79,7 @@ describe('his chat message is chat until the agent tracks it', () => {
     await say('and the acme order')
     const rows = await cliTakesAndAnswers()
     expect(rows.length).toBe(2)
-    const fresh = rows.map((r) => filedUnder(r))
+    const fresh = await Promise.all(rows.map((r) => filedUnderNow(r)))
     for (const id of fresh) expect(id).not.toBe(compost)
     await questionAfter(await turnEnds(rows, `Both done.\n\n<walnut-card thread="${compost}" state="answered" summary="Tomato label fixed; acme order placed."/>`))
     await vi.waitFor(async () => expect((await joinedTo(fresh[1]!))).toBe(compost), { timeout: 20_000, interval: 100 })
@@ -124,7 +121,6 @@ describe('his chat message is chat until the agent tracks it', () => {
     const after = await asks('ok')
     expect(after.rows[0]!.message).not.toContain('On no thread, kept as chat: "thanks, how is the weather"')
     await questionAfter(await turnEnds(after.rows, 'Good.'))
-    expect(judged).toBe(0)
   }, 90_000)
 
   // src/core/org/reply-card-stop.ts: its loop of owed lines skips a thread for which thread-agent-files.ts

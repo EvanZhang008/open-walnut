@@ -56,7 +56,7 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
-  'src/core/org/thread-agent-files.ts > newestNodeWord': 'threads_agent_files reactionHomeClear: the time and words of the node\'s newest word on a card in his sight (answered or waiting on him), holding words too, only to tell whether his bare ok may be about that card; it decides nothing that is owed and writes nothing',
+  'src/core/org/thread-agent-files.ts > newestNodeWord': 'reactionHomeClear: the time and words of the node\'s newest word on a card in his sight (answered or waiting on him), holding words too, only to tell whether his bare ok may be about that card; it decides nothing that is owed and writes nothing',
   'src/core/org/answered-since.ts > pastHeld': 'asked only by answeredSince (for heldOwed and owedAnswer) and thread-owed.ts summaryAnswers, each after the held fact was asked (heldOpen, waitsForAnswer): here the answer being there only tells a message with nothing filed under it (answered by a summary of the whole thread, owed when the summary\'s write answered other messages) from one with holding words, whose time is then compared',
   'src/core/org/organize/outdated.ts > nodeWordsAt': 'when the node last wrote any words on the card, holding words too: any newer word of the node ends the Outdated flag (outdatedHolds); it decides nothing about what is owed to him',
   // The scan names the function above it: the line is ABOVE_REASONS reply_unread's `may`, written after unreadReplyLists.
@@ -72,7 +72,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-requests-write.ts > numberRequests': 'threads_requests: an answer slot already there becomes the request\'s first reply (its kind says holding words), and the same answer joins messages into one request: the stored shape',
   'src/core/org/thread-requests-write.ts > exchangeKeys': 'threads_requests: the messages one answer covers are one box, holding words or not; it only groups them, as exchangesOf does, and decides nothing that is owed',
   'src/core/org/thread-requests-write.ts > answerWritten': 'threads_requests: whether this write put an answer on a message, holding words too: a word of the node on where the thread stands, as the answer slots it files read it',
-  'src/core/org/thread-matter-home.ts > nodeTexts': 'threads_matter_home: the node\'s words he may quote, holding words too; a quote only says which thread his message is about, and decides nothing that is owed',
   'src/core/org/thread-requests-write.ts > reactionOf': 'threads_requests: a message the node answered with anything was taken as a request, so it is no reaction',
   'web/src/components/org/ack-stay.ts > newerForHim': 'a card greyed by his choice leaves out his own words filed since while nothing is under them; any words of the node under them, holding words too, are news on the card, as readBase reads it',
   'web/src/components/org/ack-stay.ts > readBase': 'what a greyed card is drawn from leaves out his own new question from a box while nothing is under it; any words of the node under it, holding words too, are news on the card that end the stay',
@@ -101,7 +100,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-answers.ts > messagesReadFrom': 'which messages are matched to rows: one with any answer only holds its own row there, holding words included',
   'src/core/org/thread-capture.ts > threadsTidyOf': 'he reacted to what the node said: holding words are words he could react to',
   'src/core/org/thread-ended.ts > answerUnread': 'an answer he has not read keeps a card open: unread holding words keep it too (the conservative side)',
-  'src/core/org/thread-join-check.ts > nodeWord': 'the node\'s newest words on a thread, for the join check\'s reading',
   'src/core/org/thread-one-matter.ts > earlierResultOf': 'an earlier result is not kept twice when an answer already shows its words',
   'src/core/org/thread-reply-standing.ts > replyStanding': 'the time of the node\'s newest word for "his last message has a reply": cardView and threadOverdue add the held fact beside it',
   'src/core/org/thread-reply-view.ts > mayHaveHost': 'whether some answer was written with the summary, before summaryHost is asked: holding words too, as summaryHost reads them',

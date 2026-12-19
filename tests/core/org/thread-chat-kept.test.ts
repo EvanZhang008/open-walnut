@@ -1,10 +1,10 @@
 /**
- * The Threads benchmark still counts his messages a turn end kept as chat (threads_chat_first,
+ * The Threads benchmark still counts his messages a turn end kept as chat (once threads_chat_first,
  * src/core/org/thread-chat-kept.ts, thread-chat-first.ts leaveAsChat, thread-benchmark-rules.ts
  * dayCounts `chat`), on a real threads store in either backend: two messages kept as chat count in
  * `messages` and `chat`; two the turn's one card took count once, on the card; the record is bounded
  * (8 days, 500 a node, each id once); a store from before it (no file, a row with no `chat`) reads
- * as before; with the switch off nothing is written.
+ * as before.
  * Made-up garden data (compost, tomato, acme).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -21,10 +21,8 @@ import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-stor
 import { setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { settleForNow } from '../../../src/core/org/thread-for-now.js'
-import { setAgentFiles, setChatFirst } from '../../../src/core/org/thread-agent-files.js'
-import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { clearRiding } from '../../../src/core/sessions/status-riding.js'
-import { CHAT_KEPT_DAYS, CHAT_KEPT_MAX, boundChatKept, chatKeptPath, noteChatKept, normalizeChatKept, readChatKept } from '../../../src/core/org/thread-chat-kept.js'
+import { CHAT_KEPT_DAYS, CHAT_KEPT_MAX, boundChatKept, noteChatKept, normalizeChatKept, readChatKept } from '../../../src/core/org/thread-chat-kept.js'
 import { addCounts, dayCounts, zeroCounts } from '../../../src/core/org/thread-benchmark-rules.js'
 import { normalizeBench } from '../../../src/core/org/thread-benchmark-store.js'
 import { benchSentence } from '../../../src/ops/thread-benchmark.js'
@@ -57,16 +55,14 @@ async function node(texts: Array<[string, number]>): Promise<{ taskId: string; c
 const end = (taskId: string, reply: string) => settleForNow({ taskId, sessionId: SID, reply, stopRan: false, after: at(30), turn, judge: true })
 /** The benchmark's counts of the day, read as its count does (thread-benchmark.ts countNode). */
 const bench = async (taskId: string) => dayCounts((await readThreads(taskId)).threads, DATE, await readChatKept(taskId))
-const fileExists = () => fs.stat(chatKeptPath()).then(() => true, () => false)
 
 beforeAll(async () => {
   closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  setOneMatter(true); setReplyTag(true); setAgentFiles(true); setChatFirst(true); setJoinLater(true)
-  setAuditReadOverride('join', async () => '')
+  setOneMatter(true); setReplyTag(true); setJoinLater(true)
 })
-afterEach(() => { setChatFirst(true); clearRiding() })
+afterEach(() => { clearRiding() })
 afterAll(async () => {
-  setOneMatter(false); setReplyTag(false); setAgentFiles(false); setChatFirst(false); setJoinLater(false); setAuditReadOverride('join', null); clearRiding()
+  setOneMatter(false); setReplyTag(false); setJoinLater(false); clearRiding()
   _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
@@ -125,16 +121,5 @@ describe('the record and older shapes', () => {
     // The sentence names them only when there are some, so an older row reads as it did.
     expect(benchSentence({ counts: { messages: 4, opened: 2 }, verdict: 'reasonable' })).toContain('his 4 message(s) opened 2 thread(s)')
     expect(benchSentence({ counts: { messages: 6, chat: 2, opened: 2 }, verdict: 'reasonable' })).toContain('his 6 message(s) (2 of them kept as chat, on no thread) opened 2 thread(s)')
-  })
-
-  it('threads_chat_first off: the turn end writes no record', async () => {
-    await fs.rm(chatKeptPath(), { force: true })
-    _resetThreadsBackendForTesting(false)
-    const { taskId, fresh: [p] } = await node([['when is the acme delivery?', 40]])
-    setChatFirst(false)
-    await end(taskId, 'Thursday.')
-    expect((await readThreads(taskId)).threads.find((t) => t.id === p), 'stays a card').toBeDefined()
-    expect(await fileExists()).toBe(false)
-    expect(await readChatKept(taskId)).toEqual([])
   })
 })

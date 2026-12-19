@@ -2,7 +2,8 @@
  * His follow-up on an open thread's matter joins that card (experiment threads_followup_joins,
  * src/core/org/thread-followup-joins.ts), on a real server and the real card-line path
  * (tests/helpers/reply-card-flow.ts): he types, the CLI takes the line, the Stop hook asks, the turn
- * ends, and the node's own thread_update reaches the PATCH route.
+ * ends, and the node's own thread_update reaches the PATCH route. Each message of his is chat until
+ * the node's line or call takes it (thread-chat-first.ts).
  *
  *   1. the reply's bare under= on the thread his message opened is that thread's merge: one card,
  *      his words on it, the session told once with the split that undoes it;
@@ -15,7 +16,7 @@
  *   5. switch off: under= hangs it under, as before.
  *
  * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines.
- * Mocked: constants, the daemon file reader, the CLI, the model's reads. Invented garden data.
+ * Mocked: constants, the daemon file reader, the CLI. Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -32,22 +33,21 @@ vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { FOLLOW_UP_JOINED_LOG } from '../../src/core/org/thread-followup-joins.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { log } from '../../src/logging/index.js'
-import { cliTakesAndAnswers, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnderNow, flow, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f011'
 const joinedRows = (id: string) => vi.mocked(log.task.info).mock.calls.filter(([m, d]) => m === FOLLOW_UP_JOINED_LOG && (d as { threadId?: string }).threadId === id).map(([, d]) => d as Record<string, unknown>)
 
 async function switches(joins: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: joins })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: joins })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins) }, { timeout: 5000 })
 }
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
-async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: filedUnder(rows[0]) } }
+async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: await filedUnderNow(rows[0]!) } }
 const settled = (id: string) => vi.waitFor(async () => expect((await thread(id)).forNow).toBeUndefined(), { timeout: 20_000, interval: 200 })
 const line = (id: string, more = '') => `<walnut-card thread="${id}" state="answered"${more}/>`
 /** A thread_update as the node's own session sends it (its session id names it). */
@@ -61,8 +61,6 @@ let bed = ''
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true)
   vi.spyOn(log.task, 'info')
-  // The judge never reads a thread as one to join or hang: only the session's doors place here.
-  setAuditReadOverride('join', async (input) => [...input.matchAll(/^(\d+)\. A:/gm)].map(([, i]) => `${i} UNSURE: not read`).join('\n'))
   await startFlow({ sid: SID, title: 'Vegetable bed helper', project: 'Allotment' })
   await switches(true)
   const { rows, id } = await asks('How deep should I dig the new carrot bed?')
@@ -73,7 +71,6 @@ beforeAll(async () => {
   await settled(bed)
 }, 60_000)
 afterAll(async () => {
-  setAuditReadOverride('join', null)
   _resetOrgEnabledForTesting()
   await stopFlow()
 })

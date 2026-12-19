@@ -20,7 +20,6 @@ import { replyTagNow, setReplyTag } from '../org/reply-card-switch.js'
 import { replyIsCardNow, setReplyIsCard } from '../org/reply-is-card-switch.js'
 import { cardStreamNow, setCardStream } from '../org/card-stream-switch.js'
 import { briefOffNow, setBriefOff } from '../org/brief-off.js'
-import { eachQuestionNow, setEachQuestion } from '../org/thread-question.js'
 import { oneMatterNow, setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
 import { setAskThreadsSwitch } from '../org/ask-threads.js'
 import { setSettle, settleNow } from '../org/thread-settle.js'
@@ -33,12 +32,10 @@ import { setHeldNotesVisible } from './held-notes-switch.js'
 import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { followUpJoinsNow, setFollowUpJoins, setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
-import { setMatterHome } from '../org/thread-matter-home-switch.js'
 import { setApartOwnCard } from '../org/reply-card-apart-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
 import { cardFullNow, setCardFull } from '../org/card-full-switch.js'
-import { chatFirstNow, explicitOpenNow, setAgentFiles, setChatFirst, setExplicitOpen } from '../org/thread-agent-files-switch.js'
 import { openParentsGeneration, refreshOpenParents } from '../org/leads-others.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
@@ -59,7 +56,6 @@ async function readSwitches(): Promise<void> {
     setReplyIsCard(experimentalEnabled(flags, 'threads_reply_is_card'))
     setCardStream(experimentalEnabled(flags, 'threads_card_stream'))
     setBriefOff(experimentalEnabled(flags, 'brief_off'))
-    setEachQuestion(experimentalEnabled(flags, 'threads_each_question'))
     setOneMatter(experimentalEnabled(flags, 'threads_one_matter'))
     setCardCheck(experimentalEnabled(flags, 'threads_card_check'))
     setAskThreadsSwitch(experimentalEnabled(flags, 'ask_threads'))
@@ -82,8 +78,6 @@ async function readSwitches(): Promise<void> {
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))
     // His follow-ups join the card they are about: the under= clause of its rule (org/thread-followup-joins.ts).
     setFollowUpJoins(experimentalEnabled(flags, 'threads_followup_joins'))
-    // His chat message goes to the matter he is on (org/thread-matter-home.ts): read by the filing and every merge.
-    setMatterHome(experimentalEnabled(flags, 'threads_matter_home'))
     // Its way back out: a line kept apart moves his message to its own card (org/reply-card-apart.ts).
     setApartOwnCard(experimentalEnabled(flags, 'threads_apart_own_card'))
     // A node closes its own finished thread with its reason: one sentence of its rules (org/thread-node-close.ts withNodeCloses).
@@ -92,10 +86,6 @@ async function readSwitches(): Promise<void> {
     setPureLeaderSwitch(experimentalEnabled(flags, 'pure_leader'))
     // The card read (org/card-full.ts): while on, the card rules leave out what it catches (thread-rules.ts withCardRead).
     setCardFull(experimentalEnabled(flags, 'threads_card_full'))
-    // His chat messages stay chat until the node tracks one (org/thread-chat-first.ts): its card rule (session-context.ts withAgentFiles).
-    setAgentFiles(experimentalEnabled(flags, 'threads_agent_files'))
-    setChatFirst(experimentalEnabled(flags, 'threads_chat_first'))
-    setExplicitOpen(experimentalEnabled(flags, 'threads_explicit_open'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
 }
 
@@ -129,8 +119,8 @@ export function promptInputsKey(): string {
   if (id === undefined) profileIds.set(profile, id = ++profileSeq)
   const flags = [
     threadsOnNow(), threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
-    eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(), cardFullNow(), chatFirstNow(), explicitOpenNow(),
+    oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
+    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(), cardFullNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${openParentsGeneration()}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

@@ -35,6 +35,7 @@ import { replyTurnOf } from '../../src/core/org/reply-card.js'
 import { unpairedOf } from '../../src/core/org/turn-unpaired.js'
 import { getTask } from '../../src/core/task-manager.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
+import { patchThread } from '../../src/core/org/threads-store.js'
 
 const SID = '77777777-6666-4777-8888-eeeeeeeeeeee'
 chat.sid = SID
@@ -94,7 +95,6 @@ const answerOn = async (thread: string, words: string) => (await threads()).find
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
@@ -106,7 +106,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
-  delete process.env.WALNUT_THREAD_REOPEN_SECS
   await stopServer()
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -140,7 +139,8 @@ describe('his message on Y gets no answer from a reply whose parts name only X1 
     await replies([part(y, 'Every second week in summer.', 'Every second week')])
     await nextTurn(`${k} c`)
 
-    // His message M on Y (`new`: Walnut opens Y for it, so it is Y's own question and the answered check reads it).
+    // His message M on Y (`new`: no thread named, so Walnut holds it as chat on a thread of its own until the
+    // turn's end; lines that write two other threads leave it chat, src/core/org/thread-chat-first.ts).
     const mWords = `and does the compost need water in a dry spell, ${k}?`
     const yM = when === 'new' ? await hisMessage(mWords) : await hisMessage(mWords, y)
     if (when === 'new') expect([x1, x2, y]).not.toContain(yM)
@@ -196,7 +196,7 @@ describe('the words after the last line, outside every part', () => {
   }, 120_000)
 
   it.each([{ stream: true }, { stream: false }])('stream $stream: Y\'s progress and line, then M\'s answer below the last line: M is answered with those words only, judged', async ({ stream }) => {
-    await setFlags(stream, { threads_each_question: true })
+    await setFlags(stream)
     const k = `after-${stream ? 'on' : 'off'}`
     const y = await hisMessage(`when does the compost get turned, ${k}?`)
     await replies([part(y, 'Every second week in summer.', 'Every second week')])
@@ -207,6 +207,10 @@ describe('the words after the last line, outside every part', () => {
     const after = new Date(Date.now() - 1).toISOString()
     const z = await hisMessage(mWords)
     expect(z).not.toBe(y)
+    // The session titles Z while the turn runs: a node write makes his held chat a card of its own
+    // (thread-chat-only-write.ts), so the reply's one line for Y does not take it onto Y at the turn's end.
+    await patchThread(chat.leadId, z, { title: 'Rain barrel lid' }, 'agent')
+    expect((await threads()).find((t) => t.id === z)?.chatOnly).toBeUndefined()
     const progress = `The compost is turned halfway, ${k}.`
     const below = `Yes, a lid keeps the mosquitoes out, ${k}.`
     const reply = `${progress}\n${line(y, 'working', 'Turning')}\n\n${below}`

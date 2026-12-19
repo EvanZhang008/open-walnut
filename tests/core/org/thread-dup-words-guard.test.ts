@@ -4,7 +4,7 @@
  * reads that table (2026-11-29: he could not see which two cards were judged one matter, what was
  * done, or why not). Enumerated from the source: a new nomination source, outcome or reason fails
  * here until the table has its words, and a member with no maker in the source fails too, unless
- * it is listed in OLDER_ROWS (written only by the removed thread check, kept so its rows still read).
+ * it is listed in OLDER_ROWS (written only by a removed maker, kept so its rows still read).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -15,8 +15,12 @@ const ROOT = path.resolve(import.meta.dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 /** The files that nominate pairs, settle what came of them, and tell why. */
 const FILES = ['src/core/org/thread-audit-rules.ts', 'src/core/org/thread-audit-meaning.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/thread-dup-record.ts', 'src/core/org/thread-one-matter-check.ts', 'src/core/org/organize/merge.action.ts']
-/** Members only the removed thread check wrote: org/thread-audit.json may still hold them, so they stay readable. */
-const OLDER_ROWS = new Set(['merged', 'told', 'judged_different', 'judged_unsure', 'not_told', 'second_keep', 'second_unread', 'across_tasks', 'refused', 'his_words'])
+/**
+ * Members only a removed maker wrote: org/thread-audit.json may still hold them, so they stay readable.
+ * The removed thread check wrote most; his_question was the merge's refusal of a card that was his
+ * own question's thread (isQuestionThread, removed 2026-12-19 with each question's own thread).
+ */
+const OLDER_ROWS = new Set(['merged', 'told', 'judged_different', 'judged_unsure', 'not_told', 'second_keep', 'second_unread', 'across_tasks', 'refused', 'his_words', 'his_question'])
 const code = (f: string) => read(f).split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
 const all = (re: RegExp, src: string) => [...src.matchAll(re)].map((m) => m[1])
 

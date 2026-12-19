@@ -1,23 +1,22 @@
 /**
  * One matter, one card, his own messages (experiment threads_one_matter, src/core/org/thread-one-matter.ts):
- * the Threads rule the session reads (one generic rule and one example in place of "each question is
- * its own thread", in no more bytes than before), the note on his message (says the thread is his
- * message's for now and names the join, in no more bytes), the join in the answering reply (the kept
+ * the Threads rule the session reads (one generic rule, which his chat's rule stands in for where card
+ * lines are written), the note on his message (names the join as the call, as with the switch off), the
+ * join in the answering reply (the kept
  * card stays answered), and the join that is refused (a thread waiting on his decision). Invented
  * garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { fileRefusal, joinRefusal, setOneMatter, waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
-import { setEachQuestion, mergedState } from '../../../src/core/org/thread-question.js'
+import { mergedState } from '../../../src/core/org/thread-question.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
+import { AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
 import { JOIN_ASKS } from '../../../src/core/org/thread-asks.js'
 import { orgRoleLine, THREADS_RULE_VARIANTS } from '../../../src/core/sessions/session-context.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
-const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
 const AT = '2026-11-30T12:00:00.000Z'
 const SID = 'sess-garden'
 const turn = { sid: SID, after: '2026-11-30T11:50:00.000Z', upTo: '2026-11-30T12:10:00.000Z' }
@@ -25,18 +24,17 @@ const msg = (id: string, at: string, text: string, answered = false) => ({ id, a
 const thread = (id: string, extra: Partial<OrgThread> = {}): OrgThread => ({ id, title: `Card ${id}`, state: 'answered', createdAt: AT, updatedAt: AT, messages: [], ...extra } as OrgThread)
 const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'node-garden', threads })
 
-afterEach(() => { setOneMatter(false); setEachQuestion(false); setThreadsKept(false); setReplyTag(false) })
+afterEach(() => { setOneMatter(false); setThreadsKept(false); setReplyTag(false) })
 
 describe('the rule the session reads', () => {
-  it('one generic rule takes the place of the each-question rule, in no more bytes where a card line keeps the threads', () => {
+  it('one generic rule where a card line keeps the threads', () => {
     for (const who of ['task', 'org'] as const) {
-      const v = THREADS_RULE_VARIANTS[who] as Record<'same' | 'each' | 'one', Record<string, string>>
+      const v = THREADS_RULE_VARIANTS[who] as Record<'same' | 'one', Record<string, string>>
       const tags = Object.keys(v.one).filter((k) => k.startsWith('tag'))
       expect(tags.length).toBeGreaterThan(0)
       for (const k of tags) {
         expect(v.one[k]).toContain(ONE_MATTER_TAG_RULE)
         expect(v.one[k]).not.toContain('Each question he asks is its own thread')
-        expect(bytes(v.one[k]), `${who}.${k}`).toBeLessThanOrEqual(bytes(v.each[k]))
       }
     }
     expect(ONE_MATTER_TAG_RULE).toMatch(/time decides nothing/)
@@ -48,36 +46,30 @@ describe('the rule the session reads', () => {
     // No words about rules no longer in force (its size: thread-one-tag-size.test.ts).
     for (const who of ['task', 'org'] as const) for (const [k, text] of Object.entries(THREADS_RULE_VARIANTS[who].one)) if (k.startsWith('tag')) expect(text, `${who}.${k}`).not.toMatch(/no longer apply/)
   })
-  it('the prompt carries it only with the switch on', () => {
-    setEachQuestion(true); setThreadsKept(true); setReplyTag(true)
+  it('the prompt carries it only with the switch on, as the rule his chat stays chat by (withAgentFiles)', () => {
+    setThreadsKept(true); setReplyTag(true)
     const task = { threads_on: true }
-    expect(orgRoleLine(task)).toContain('Each question he asks is its own thread')
     expect(orgRoleLine(task)).not.toContain(ONE_MATTER_TAG_RULE)
+    expect(orgRoleLine(task)).not.toContain(AGENT_OPENS_TAG_RULE)
     setOneMatter(true)
-    expect(orgRoleLine(task)).toContain(ONE_MATTER_TAG_RULE)
+    expect(orgRoleLine(task)).toContain(AGENT_OPENS_TAG_RULE)
     expect(orgRoleLine(task)).not.toContain('Each question he asks is its own thread')
   })
 })
 
 describe('the note on his message', () => {
   const open = [{ id: 'th-bbbbbbbbbbbb', title: 'Pear pruning', state: 'answered' as const }, { id: 'th-cccccccccccc', title: 'Soil test', state: 'answered' as const }]
-  const note = (question: boolean): ThreadHintState => ({ threadId: 'th-aaaaaaaaaaaa', title: 'x', created: true, followUp: false, duplicate: false, open, closed: [], card: true, untitled: true, question })
-  it('says the new thread is his message\'s for now and names the join, his question too, in no more bytes than today', () => {
+  const note: ThreadHintState = { threadId: 'th-aaaaaaaaaaaa', title: 'x', created: true, followUp: false, duplicate: false, open, closed: [], card: true, untitled: true }
+  it('the same words with the switch on and off: the join is the call, never a line\'s merge=, and no "for now"', () => {
     setThreadsKept(true)
-    for (const question of [true, false]) {
-      const today = threadHintText(note(question))
-      setOneMatter(true)
-      const one = threadHintText(note(question))
-      setOneMatter(false)
-      expect(one).toContain('filed as new thread th-aaaaaaaaaaaa for now.')
-      expect(one).toContain('same subject as one: <walnut-card thread="th-aaaaaaaaaaaa" merge="th-..."/>')
-      expect(bytes(one), `question=${question}`).toBeLessThanOrEqual(bytes(today))
-    }
-  })
-  it('switch off: today\'s words', () => {
-    setThreadsKept(true)
-    expect(threadHintText(note(true))).not.toContain('for now')
-    expect(threadHintText(note(true))).not.toContain('merge="th-..."')
+    const off = threadHintText(note)
+    setOneMatter(true)
+    const on = threadHintText(note)
+    expect(on).toBe(off)
+    expect(on).toContain('filed as new thread th-aaaaaaaaaaaa.')
+    expect(on).toContain('Same subject as an open one: thread_update {"id":"th-aaaaaaaaaaaa","merge_into":"th-..."} instead.')
+    expect(on).not.toContain('for now')
+    expect(on).not.toContain('merge="th-..."')
   })
 })
 

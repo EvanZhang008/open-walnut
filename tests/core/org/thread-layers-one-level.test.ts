@@ -213,11 +213,13 @@ describe('his no is final, and Walnut writes its parents in one place', () => {
   })
 
   it('Walnut\'s writer places none of a refused, a final, or a parent thread, and keeps one level', () => {
-    const a = thread('Apple trees'); const b = thread('Pear trees')
-    const refused = thread('Ladders', { branchRefused: { at: AT, apart: [] } })
-    const said = thread('Prune the pears', { branchOf: { ...under(b), via: 'said' } })
-    const split = thread('Pick the pears', { branchOf: { ...under(b), via: 'split' } })
-    const x = thread('Water the trees')
+    // The node's own subjects, no words of his (a thread of his words is placed by the agent alone: mayAutoPlace).
+    const own = { messages: [] }
+    const a = thread('Apple trees', own); const b = thread('Pear trees', own)
+    const refused = thread('Ladders', { ...own, branchRefused: { at: AT, apart: [] } })
+    const said = thread('Prune the pears', { ...own, branchOf: { ...under(b), via: 'said' } })
+    const split = thread('Pick the pears', { ...own, branchOf: { ...under(b), via: 'split' } })
+    const x = thread('Water the trees', own)
     const f = file([a, b, refused, said, split, x])
     const r = applyAutoPlans(f, [{ under: a.id, threads: [refused.id, said.id, split.id, b.id, x.id], why: '' }], AT)
     // b is a parent (said and split hang under it); only x goes, under a.

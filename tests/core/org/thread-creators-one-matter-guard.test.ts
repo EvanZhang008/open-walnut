@@ -24,7 +24,7 @@ const KNOWN: Record<string, 'checked' | string> = {
   'src/core/org/threads-store.ts openNodeThread openThread': 'checked',
   'src/core/org/threads-store.ts openNodeThreadChecks openThread': 'a dry run of the refusals on a copy: nothing is made',
   'src/core/org/threads-store.ts writeOwn openThread': 'checked',
-  'src/core/sessions/status-threads.ts applyThreadLines writeOwnThreads': 'checked',
+  'src/core/sessions/status-threads.ts applyThreadLines writeOwnThreads': 'a status answer\'s lines for open threads: it opens none (its new subjects are empty; thread_create alone opens one)',
   'src/core/human-inbox/letter-to-thread.ts fileLetterAsThreadUpdate openNodeThread': 'Walnut\'s own thread for a decision letter (letters_as_threads): it holds the letter\'s buttons and is never merged (notItsWords)',
   'src/core/topics/topic-host.ts openHostThread openNodeThread': 'Walnut\'s own quiet host thread of a topic, out of his sight (quiet_summary)',
   'src/web/routes/org-threads-v1.ts <route> fileThreadMessage': 'his own message (a follow-up he typed): his words, not a node\'s card',
@@ -46,7 +46,6 @@ const KNOWN: Record<string, 'checked' | string> = {
   'src/core/org/threads-model.ts splitMessageInto splitThreadMessage': 'a split straight into another thread: the one made only carries the message on',
   'src/core/org/organize/merge.action.ts splitBackFile splitThreadMessage': 'a merge of the Organize key taken back: the messages that merge brought in are a thread of their own again, as they were before it; no new matter is made',
   'src/core/org/organize/merge.action.ts splitBackFile splitMessageInto': 'the same split back, for the second message on: into the thread the first one made',
-  'src/core/org/thread-join-check.ts moveRemark splitMessageInto': 'a split of a message joined only by its timing',
   'src/core/org/thread-join-check.ts splitOutRun splitThreadMessage': 'a split of messages joined only by their timing',
   'src/core/org/thread-join-check.ts splitOutRun splitMessageInto': 'a split of messages joined only by their timing',
   'src/core/org/thread-join-check.ts splitWhereItIs splitMessageInto': 'a split of a message joined only by its timing, done where it is now',
@@ -109,12 +108,10 @@ describe('every thread made for him asks the one-matter check or says why not', 
     expect(bodyOf('src/core/org/reply-card-decision.ts', 'openNewDecision')).toMatch(/openNodeThread\([^)]*\{ sameSubject: true[,}]/)
     // ...and its open reuses the matter read its checks made first: the model is asked once per card.
     expect(bodyOf('src/core/org/reply-card-decision.ts', 'openNewDecision')).toMatch(/const first = await store\.openNodeThreadChecks\([\s\S]*openNodeThread\([^)]*matter: first\.matter/)
-    // A status answer's new subjects: checked before the write that opens them...
-    expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).toMatch(/sortByMatter\(/)
-    // ...opened as given, and the node told which card the check read (a wrong "same" costs him nothing).
-    expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).toMatch(/tellSameOpened\(/)
-    expect(bodyOf('src/core/org/thread-one-matter-check.ts', 'sortByMatter')).not.toMatch(/\.own\.push|\.elsewhere\.push|fresh: \[\.\.\.checked\.filter/)
-    // writeOwnThreads opens only what its one caller planned from those sorted subjects.
+    // A status answer opens no thread: its new subjects are always none (thread_create alone opens one).
+    expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).toMatch(/const opened: StatusThreadNew\[\] = \[\];/)
+    expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).not.toMatch(/sortByMatter\(/)
+    // writeOwnThreads has that one caller.
     expect(calls().filter((k) => k.endsWith(' writeOwnThreads'))).toEqual(['src/core/sessions/status-threads.ts applyThreadLines writeOwnThreads'])
   })
 

@@ -107,7 +107,6 @@ const MERGE_THREADS: Table = {
   'src/core/org/thread-audit-merge.ts#losesNothing': [['merge', 'the thread check\'s dry run of a pair']],
   'src/core/org/thread-audit-rules.ts#mergeTakes': [['merge', 'the thread check\'s dry run that asks whether a merge takes a pair']],
   'src/core/org/thread-join-check.ts#splitWhereItIs': [['merge', 'a joined message split back where it is']],
-  'src/core/org/thread-one-reply.ts#mergeOneReply': [['merge', 'Walnut\'s grouping of threads one reply answered']],
   'src/core/org/thread-tree-merge.ts#mergeAcrossTree': [['merge', 'the trial of a merge across the task tree']],
   'src/core/org/threads-model.ts#mergeThreads': [['merge', 'the try of the other way before a refusal names it (thread-merge-way.ts)'], ['merge', 'the try of the stated merge before the join refusal names it']],
   'src/core/org/threads-model.ts#carryHisWords': [['merge', 'his closing words carried under the thread they close']],

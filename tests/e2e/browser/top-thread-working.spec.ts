@@ -1,6 +1,7 @@
 /**
- * The line at the top of a chat also says how many threads are being worked on (experiment
- * threads_each_question; web/src/components/org/top-thread-model.ts hiddenLine). 2026-11-25: a
+ * The line at the top of a chat also says how many threads are being worked on
+ * (web/src/components/org/top-thread-model.ts hiddenLine; once behind threads_each_question, removed
+ * 2026-12-19, so it is always counted). 2026-11-25: a
  * question of his still being worked on sat in the folded Working group of the Threads view, the
  * line read "1 thread (1 needs you)", and he concluded his question had no thread.
  *
@@ -11,7 +12,6 @@
  *     them is answered: "1 thread · 1 more working". Each change swaps only the words: the line keeps its
  *     height and the chat its scroll position.
  *  B. The same chat in a Home column about 400 px wide, light and dark: the bar and the line fit.
- *  C. The switch off: today's words, and no line for a chat whose threads are all being worked on.
  * The fixture is shared: the switches are this page's own (its GET /api/config), the tasks its own.
  */
 import fs from 'node:fs'
@@ -30,9 +30,8 @@ const ids = { lead: '', sid: '', needs: '', work: [] as string[], side: [] as st
 const FRAMES = process.env.TOP_WORKING_FRAMES ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/proof/frames-bar`
 let cwd = ''
 
-/** What he runs: every experiment the top reads on. Off drops threads_each_question alone. */
-const ON = { top_thread: true, action_needed_everywhere: true, brief_off: true, threads_each_question: true }
-const OFF = { ...ON, threads_each_question: false }
+/** What he runs: every experiment the top reads on. */
+const ON = { top_thread: true, action_needed_everywhere: true, brief_off: true }
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -295,32 +294,5 @@ test('on, in a Home column about 400 px wide, light and dark: the bar and the li
     await expect(top.getByTestId('top-thread-pos')).toHaveText('1 / 2')
     if (scheme === 'dark') await frame(page, panel, '7-narrow-bar-dark', 260)
   }
-  expect(errors).toEqual([])
-})
-
-test('off: today\'s words, and no line for a chat whose threads are all being worked on', async ({ page, request }) => {
-  const errors: string[] = []
-  page.on('pageerror', (err) => errors.push(err.message))
-  await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${ids.needs}`, { close: 'acked' })
-  await isolateUiPrefs(page)
-  await glassOn(page, OFF)
-  await denseChat(page, ids.sid)
-  await loadHome(page)
-  await openLead(page)
-  const chat = page.getByTestId('org-chat')
-  const top = chat.getByTestId('top-thread')
-  await expect(page.getByTestId('org-rail')).toBeVisible({ timeout: 30_000 })
-  await page.getByTestId('org-detail').getByTestId('org-rail-toggle').click()
-  // One answered, one still worked on: the card of the answered one, no working count.
-  await expect(top.getByTestId('top-thread-pos')).toHaveText('1 / 1', { timeout: 30_000 })
-  await expect(top).toHaveAttribute('data-thread-id', ids.work[0]!)
-  await expect(top.getByTestId('top-thread-working')).toHaveCount(0)
-  await top.getByTestId('top-thread-hide').click()
-  await expect(top.getByTestId('top-thread-count')).toHaveText('1 thread')
-  await top.getByTestId('top-thread-show').click()
-  await expect(top.getByTestId('top-thread-pos')).toHaveText('1 / 1')
-  // The answered one closed: only a working one is left, and the top shows nothing, as before.
-  await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${ids.work[0]}`, { close: 'acked' })
-  await expect(chat.getByTestId('session-top')).toHaveCount(0, { timeout: 30_000 })
   expect(errors).toEqual([])
 })

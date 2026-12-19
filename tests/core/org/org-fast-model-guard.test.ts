@@ -2,8 +2,8 @@
  * Guard: a short fast-model check of the org's threads goes through the one helper
  * (src/core/fast-model-call.ts: the cheap model, the channel's budget, `purpose: 'background'`,
  * its usage source, never under a test run or with background AI off). 2026-11-25: the thread
- * check (since removed) was about to copy the join check's private call; the call moved to one
- * place both use. Fails when a file under src/core/org/ reaches the model itself, unless it is
+ * check (since removed) was about to copy the join check's private call (the join check went with
+ * the timing join, 2026-12-19); the call moved to one place all use. Fails when a file under src/core/org/ reaches the model itself, unless it is
  * listed here with why.
  */
 import { describe, expect, it } from 'vitest'
@@ -30,7 +30,7 @@ describe('the org\'s fast-model checks share one call', () => {
       .map((f) => path.relative(ORG, f))
     expect(direct.filter((f) => !OWN_CALL[f]), 'call callFastModel from src/core/fast-model-call.ts instead').toEqual([])
   })
-  it('the join check, the thread check and the answered check use it', () => {
-    for (const f of ['thread-join-check.ts', 'thread-audit-call.ts', 'thread-answered-check.ts']) expect(fs.readFileSync(path.join(ORG, f), 'utf8'), f).toMatch(/fast-model-call\.js/)
+  it('the shared audit reads and the answered check use it', () => {
+    for (const f of ['thread-audit-call.ts', 'thread-answered-check.ts']) expect(fs.readFileSync(path.join(ORG, f), 'utf8'), f).toMatch(/fast-model-call\.js/)
   })
 })

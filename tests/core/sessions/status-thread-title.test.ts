@@ -19,7 +19,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-thread-title'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { emptyThreads, fileMessage, normalizeThreads, openThread, SAME_CONVERSATION_MS, setAnswers, sortedThreads, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, openThread, SAME_CONVERSATION_MS, setAnswers, sortedThreads, updateThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { openNotWaiting } from '../../../src/core/org/thread-view.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
@@ -42,6 +42,12 @@ function twoCards(): { f: ThreadsFile; first: string; second: string } {
   f = updateThread(f, first, { title: FIRST, state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' }, NODE, at(2)).file
   const r = fileMessage(f, { text: 'did it reach every oven yet?', via: 'chat', at: at(42), joinRecent: SAME_CONVERSATION_MS })
   return { f: r.file, first, second: r.thread.id }
+}
+
+/** His message as an older release filed it: joined to `threadId` for coming right after his last one, marked (ThreadMessage.joined). */
+function joinedByTiming(f: ThreadsFile, threadId: string, text: string, when: string): ThreadsFile {
+  const message: ThreadMessage = { ...fileMessage(emptyThreads(TASK), { text, via: 'chat', at: when }).message, joined: 'recent' }
+  return { ...f, threads: f.threads.map((t) => (t.id === threadId ? { ...t, messages: [...t.messages, message], updatedAt: when, by: 'human' as const } : t)) }
 }
 
 async function seed(f: ThreadsFile): Promise<void> {
@@ -76,8 +82,9 @@ describe('a title that repeats another open thread is held', () => {
     expect(t.titled).toBeFalsy()
     expect(t.title).not.toBe(REPEAT)
     expect(t.titleHeld).toMatchObject({ title: REPEAT, like: first })
-    // Its line is written as usual: only the title waits.
-    expect(t).toMatchObject({ state: 'working', reply: 'Checking which ovens have the change.' })
+    // Its line is written as usual (the state alone: a status answer writes no words, status-thread-line.ts stateOnlyLine): only the title waits.
+    expect(t).toMatchObject({ state: 'working' })
+    expect(t.reply).toBeUndefined()
   })
 
   it('a title of another subject is written at once; so is one that repeats only a closed thread', () => {
@@ -145,11 +152,13 @@ describe('the answer settles it', () => {
     const own = f.threads.find((t) => t.id === second)!
     expect(own.mergedInto).toBeUndefined()
     expect(own.closed).toBeUndefined()
-    expect(own).toMatchObject({ title: REPEAT, titled: true, state: 'working', reply: 'Checking which ovens have it.' })
+    expect(own).toMatchObject({ title: REPEAT, titled: true, state: 'working' })
+    expect(own.reply).toBeUndefined()
     expect(own.messages.map((m) => m.text)).toEqual(['did it reach every oven yet?'])
     const t = f.threads.find((x) => x.id === first)!
     expect(t.messages.map((m) => m.text)).not.toContain('did it reach every oven yet?')
-    expect(t).toMatchObject({ title: FIRST, state: 'answered', reply: 'The oven timer change reached all 12 ovens.' })
+    // Its words are the node's own to write: the card keeps its summary (stateOnlyLine).
+    expect(t).toMatchObject({ title: FIRST, state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' })
   })
 
   it('no merge line: the held title is written, and it is not asked again', async () => {
@@ -217,7 +226,8 @@ describe('the same answer can merge an untitled thread (review: no wait for the 
     await applyThreadLines(TASK, r)
     const after = await readThreads(TASK)
     expect(after.threads.find((t) => t.id === second)?.mergedInto).toBeUndefined()
-    expect(after.threads.find((t) => t.id === second)).toMatchObject({ state: 'answered', reply: 'The change reached all 12 ovens: https://example.com/ovens/rollout' })
+    // The answer's words are written nowhere (stateOnlyLine): an answered card with nothing to read is not written.
+    expect(after.threads.find((t) => t.id === second)!.reply).toBeUndefined()
     expect(after.threads.find((t) => t.id === first)).toMatchObject({ title: FIRST, state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' })
     // The answer gave it no title: it keeps the one it shows, so the next question neither asks it a title nor offers the merge again.
     const own = after.threads.find((t) => t.id === second)!
@@ -335,12 +345,10 @@ describe('lines and marks through a merge', () => {
 describe('a split line\'s title goes through the same hold', () => {
   it('a message split out under a title that repeats another open thread (not its source) is held, and asked next', async () => {
     let { f, first } = twoCards()
-    // A third thread: the fence, then (right after) a word on the oven rollout that joined it.
-    let r = fileMessage(f, { text: 'the garden gate sticks when it rains', via: 'chat', at: at(60), joinRecent: SAME_CONVERSATION_MS })
+    // A third thread: the fence, then (right after) a word on the oven rollout that an older release joined to it.
+    const r = fileMessage(f, { text: 'the garden gate sticks when it rains', via: 'chat', at: at(60), joinRecent: SAME_CONVERSATION_MS })
     const gate = r.thread.id
-    r = fileMessage(r.file, { text: 'and is the oven timer change on every oven yet', via: 'chat', at: at(61), joinRecent: SAME_CONVERSATION_MS })
-    f = r.file
-    expect(r.thread.id).toBe(gate)
+    f = joinedByTiming(r.file, gate, 'and is the oven timer change on every oven yet', at(61))
     await seed(f)
     const q = ask(f)
     await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_SPLIT: ${refOf(q.refs, gate)} | ${REPEAT} | working | Checking which ovens have it.`, q.refs))
@@ -348,18 +356,18 @@ describe('a split line\'s title goes through the same hold', () => {
     expect(out.id).not.toBe(gate)
     expect(out.titled).toBeFalsy()
     expect(out.titleHeld).toMatchObject({ title: REPEAT, like: first })
-    expect(out).toMatchObject({ state: 'working', reply: 'Checking which ovens have it.' })
+    expect(out).toMatchObject({ state: 'working' })
+    expect(out.reply).toBeUndefined()
   })
 
   it('a message split out under its own source\'s title is held too, and asked next (2026-11-24, his VP: two cards with one title)', async () => {
     const { f } = twoCards()
-    let r = fileMessage(f, { text: 'the garden gate sticks when it rains', via: 'chat', at: at(60), joinRecent: SAME_CONVERSATION_MS })
+    const r = fileMessage(f, { text: 'the garden gate sticks when it rains', via: 'chat', at: at(60), joinRecent: SAME_CONVERSATION_MS })
     const gate = r.thread.id
     const g = updateThread(r.file, gate, { title: 'Garden gate sticks in the rain', state: 'answered', reply: 'Oil the hinge.' }, 'task:lead-1', at(60)).file
-    r = fileMessage(g, { text: 'and it is worse than before', via: 'chat', at: at(61), joinRecent: SAME_CONVERSATION_MS })
-    expect(r.thread.id).toBe(gate)
-    await seed(r.file)
-    const q = ask(r.file)
+    const joined = joinedByTiming(g, gate, 'and it is worse than before', at(61))
+    await seed(joined)
+    const q = ask(joined)
     await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_SPLIT: ${refOf(q.refs, gate)} | Garden gate sticks in the rain | working | Looking at the hinge again.`, q.refs))
     const out = (await readThreads(TASK)).threads.find((t) => t.messages.some((m) => m.text.startsWith('and it is worse')))!
     expect(out.id).not.toBe(gate)
@@ -369,11 +377,11 @@ describe('a split line\'s title goes through the same hold', () => {
 
   it('a split title of a new subject is written as before', async () => {
     const { f } = twoCards()
-    let r = fileMessage(f, { text: 'the garden gate sticks when it rains', via: 'chat', at: at(60), joinRecent: SAME_CONVERSATION_MS })
+    const r = fileMessage(f, { text: 'the garden gate sticks when it rains', via: 'chat', at: at(60), joinRecent: SAME_CONVERSATION_MS })
     const gate = r.thread.id
-    r = fileMessage(r.file, { text: 'also order compost for the raised beds', via: 'chat', at: at(61), joinRecent: SAME_CONVERSATION_MS })
-    await seed(r.file)
-    const q = ask(r.file)
+    const joined = joinedByTiming(r.file, gate, 'also order compost for the raised beds', at(61))
+    await seed(joined)
+    const q = ask(joined)
     await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_SPLIT: ${refOf(q.refs, gate)} | Compost order | working | Asking the shop.`, q.refs))
     expect((await readThreads(TASK)).threads.find((t) => t.title === 'Compost order')).toMatchObject({ titled: true })
   })
@@ -382,15 +390,15 @@ describe('a split line\'s title goes through the same hold', () => {
 describe('the class: every place that sets a thread\'s title as given', () => {
   // Each file under src/ that writes `titled: true` (or `titled = true`), and why it is not the hold's.
   const CLASSIFIED: Record<string, string> = {
-    'src/core/org/threads-model.ts': 'updateThread: the node\'s own thread_update title, or a status title the hold let through; openThread: a thread a node opens (thread_create: refuseSameSubjectThread; FOR_USER_THREAD_NEW: newSubjectsOnly makes a repeat that thread\'s line)',
+    'src/core/org/threads-model.ts': 'updateThread: the node\'s own thread_update title, or a status title the hold let through; openThread: a thread a node opens (thread_create: refuseSameSubjectThread)',
     'src/core/sessions/status-thread-title.ts': 'the held title, written after the question asked; titleAsShown: a thread of his whose merge was proposed keeps the title it shows',
     'src/core/org/choice-thread-model.ts': 'a choice he must make opens its own thread (needs)',
     'src/core/org/letter-thread-model.ts': 'a letter he must answer opens its own thread (needs)',
     'src/core/org/line-threads.ts': 'a task line read as a thread, never stored',
     'src/core/org/organize/merge.action.ts': 'splitBack: a merge of the Organize key taken back gives the thread split out the title it had before the merge (kept on the merge\'s record), titled as it was; no node sets a title here',
     'src/core/org/reply-card-end.ts': 'LISTED_AFTER: a table of card-line refusal kinds, one of them named `titled`; no thread title is set',
-    'src/core/org/thread-explicit-open.ts': 'openForChat: the session\'s own thread_create for his chat names the new thread\'s subject (threads_explicit_open), as openThread does for thread_create; the subject is taken once (noteTitleTaken)',
-    'src/core/org/thread-one-reply.ts': 'titledForAll: the card that holds several of his questions is titled by every one, and counts as titled only when the node wrote each title joined (the answered check and the one-reply merge share it)',
+    'src/core/org/thread-explicit-open.ts': 'openForChat: the session\'s own thread_create for his chat names the new thread\'s subject, as openThread does for thread_create; the subject is taken once (noteTitleTaken)',
+    'src/core/org/thread-one-reply.ts': 'titledForAll: the card that holds several of his questions is titled by every one, and counts as titled only when the node wrote each title joined (the answered check uses it)',
   }
 
   function walk(dir: string): string[] {

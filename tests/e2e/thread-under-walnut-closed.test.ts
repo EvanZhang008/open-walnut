@@ -13,7 +13,7 @@
  *   - closed by Walnut over a day ago: the branch stands, the card stays closed.
  *
  * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines.
- * Mocked: constants, the daemon file reader, the CLI, the model's reads. Invented garden data.
+ * Mocked: constants, the daemon file reader, the CLI. Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -30,12 +30,11 @@ vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
 import { readThreads, writeThreadsFor, BRANCH_OPENED_PARENT_LOG } from '../../src/core/org/threads-store.js'
 import { closedBy, REOPEN_WINDOW_MS } from '../../src/core/org/thread-closed-by.js'
 import { branchKeepsParentNow, followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { settleNode } from '../../src/core/org/thread-settle-run.js'
 import { log } from '../../src/logging/index.js'
 import type { OrgThread, ThreadClosed } from '../../src/core/org/threads-model.js'
-import { cliTakesAndAnswers, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import '../../src/ops/index.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000c127'
@@ -46,7 +45,7 @@ const PROD = ['task_threads', 'threads_sqlite', 'threads_pop_up', 'letters_as_th
   'threads_ack_stays', 'threads_box_input', 'threads_feed_stable', 'threads_holding_ack', 'threads_reply_said']
 
 async function switches(joins: boolean): Promise<void> {
-  await setTag(true, { ...Object.fromEntries(PROD.map((k) => [k, true])), threads_kept_by_walnut: true, threads_each_question: true, threads_followup_joins: joins, threads_branch_keeps_parent: true })
+  await setTag(true, { ...Object.fromEntries(PROD.map((k) => [k, true])), threads_kept_by_walnut: true, threads_followup_joins: joins, threads_branch_keeps_parent: true })
   await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins); expect(branchKeepsParentNow()).toBe(true) }, { timeout: 5000 })
 }
 
@@ -71,11 +70,18 @@ async function closedMatter(who: 'walnut' | 'him', title: string, closedMin = 5)
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
 const rows = (msg: string) => vi.mocked(log.task.info).mock.calls.filter(([m]) => m === msg).map(([, d]) => d as Record<string, any>)
 
-/** One turn: he asks, the CLI answers with `reply`, the turn ends and its lines are written. */
+
+/**
+ * One turn: he asks, the session opens a thread for his chat (thread_create from chat takes the thread Walnut
+ * holds it on; no session is told that id), the CLI answers with `reply`, the turn ends and its lines are written.
+ */
 async function turn(p: string, reply: (f: string) => string) {
-  await say(`And the edging for bed ${p}?`)
+  const asked = `And the edging for bed ${p}?`
+  await say(asked)
   const taken = await cliTakesAndAnswers()
-  const f = filedUnder(taken[0])
+  const held = await filedUnderNow(taken[0]!)
+  const f = await opensHisChat(`Edging question ${seq}`)
+  expect(f, 'the open takes the thread his chat was held on').toBe(held)
   const done = rows('reply card lines applied').length + rows('reply card lines: refused').length
   const text = reply(f)
   await stopHook(text)
@@ -92,11 +98,9 @@ const subCardLine = (p: string, f: string, joins: boolean) =>
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true)
   vi.spyOn(log.task, 'info')
-  setAuditReadOverride('join', async (input) => [...input.matchAll(/^(\d+)\. A:/gm)].map(([, i]) => `${i} UNSURE: not read`).join('\n'))
   await startFlow({ sid: SID, title: 'Kitchen garden helper', project: 'Allotment' })
 }, 60_000)
 afterAll(async () => {
-  setAuditReadOverride('join', null)
   _resetOrgEnabledForTesting()
   await stopFlow()
 })

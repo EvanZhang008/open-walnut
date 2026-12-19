@@ -424,39 +424,6 @@ export const EXPERIMENTAL_FEATURES = [
     inThreadsSet: true,
   },
   {
-    id: 'threads_each_question',
-    name: 'Each question is its own thread',
-    description: 'Each question you ask an agent in its chat gets a thread of its own, even right after another message or on a subject another thread already holds, so you can follow every one. The agent titles it by what it asks and answers it there; neither the agent nor Walnut folds it into another thread (you still can). A remark that asks nothing still goes with the thread it follows.',
-    summary: 'Each question you ask in a chat gets a thread of its own, never folded into another one.',
-    default: false,
-    inThreadsSet: true,
-  },
-  {
-    id: 'threads_agent_files',
-    name: 'Only the agent files your messages',
-    description: 'Which thread a message you type in an agent\'s chat belongs to is decided by that agent alone (its reply\'s card lines, its thread updates and splits); Walnut only proposes. A message that names no thread gets a card of its own, however soon it follows your last one, until the agent places it. A bare "ok" or "thanks" goes to the agent\'s newest answer only when that is the one answer you have not reacted to yet. Walnut never puts a thread holding your words under a parent by its own reading, and a join remembered from a step that was not the agent\'s reply is dropped. Off: Walnut joins a message to the thread of the one before it within a few minutes, as before.',
-    summary: 'Only the chat agent decides which thread your message joins; Walnut only proposes, and time decides nothing.',
-    default: false,
-    inThreadsSet: true,
-  },
-  {
-    id: 'threads_chat_first',
-    name: 'Your chat messages stay chat until the agent tracks them',
-    description: 'Acts only with "Only the agent files your messages" on too. A message you type in an agent\'s chat is chat: it gets a thread only when the agent\'s reply opens one for it or puts it on a thread it writes in that reply. A reply that writes one thread takes your messages of that turn onto it; a reply with no thread line leaves them in the chat, and the agent is reminded once which ones it left. Walnut no longer asks the agent to place each message, holds its turn, or judges where a message belongs. Main and every lead keep a record of your messages they have not answered yet, so their status and open items list what they owe you. Off: every chat message gets its own card, as before.',
-    summary: 'A chat message gets a thread only when the agent opens one for it; else it stays chat.',
-    default: false,
-    inThreadsSet: true,
-  },
-  {
-    id: 'threads_explicit_open',
-    name: 'Agents open a thread with one call',
-    description: 'Acts only with "Your chat messages stay chat until the agent tracks them" on too. An agent opens a thread for what you said with one call that names its title, a one-line summary and a description, and Walnut answers with the new thread at once; your messages of that turn go on it. Walnut no longer offers a thread id beside each of your messages. Putting what you say next on an open thread stays part of the agent\'s reply. Every so many messages the agent gets the list of its open threads with their one-line summaries. Off: the agent opens a thread from its reply, on the id Walnut offered beside your message.',
-    summary: 'An agent opens a thread with one call (title, one-line summary, description); no ids beside your messages.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_reply_tag',
     name: 'A reply is its thread\'s reply',
     description: 'An agent that keeps Threads ends its chat reply to you with one hidden line naming the thread it answers, where it stands (working, waiting, answered, done, or a decision for you) and, when needed, its title or the thread it joins. That reply is then the thread\'s reply: Walnut writes the card from the line, checks it when the turn ends, sends a wrong or missing one back to the agent in the same turn, and no longer asks about that thread after the turn. Off: Walnut asks the agent about each thread after the turn, as before.',
@@ -486,7 +453,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_one_matter',
     name: 'One matter, one card',
-    description: 'Each message of yours that names no thread still opens a thread of its own for now, and the agent you talk to judges, in the reply that answers it, whether you are still on the subject of one of its open threads (a follow-up, an objection to its answer, a branch of the same question): then that reply joins it there, so one subject stays one card. A reply that neither joins it nor says why it is another subject is asked once; if it still does not, a small model reads it, and when it reads it as part of an open thread it only tells the agent which one, and the agent\'s next reply joins it or says why not: your message stays its own card until then, and if the agent never answers. A new subject keeps its own thread, and a decision waiting on you is never joined. Off: each question you ask stays its own thread until answered, as before.',
+    description: 'Your chat message stays chat until the agent you talk to tracks it: it opens a thread for a new matter, or its reply joins the open thread it belongs to, so one subject stays one card. Walnut never files your messages by itself, and a decision waiting on you is never joined. Off: each message of yours that names no thread opens a thread of its own, as before. "Every experiment on" does not turn this on: it changes how your messages are filed, so it keeps its own switch.',
     summary: 'The agent you talk to joins your follow-up to its thread in the reply that answers it; a new subject keeps its own card.',
     default: false,
     inThreadsSet: true,
@@ -623,15 +590,6 @@ export const EXPERIMENTAL_FEATURES = [
     name: 'Your follow-ups join the card they are about',
     description: 'With "Say which thread a thread belongs to" on, a chat message of yours that follows up on an open thread\'s matter becomes one more request on that card, never a sub-thread under it: when the agent would put the thread your message opened under an open thread, it joins that thread instead, and the agent is told once, with how to take it back out. Walnut\'s own reading never turns a sub-thread into a join: at most it hangs the thread under, which the agent\'s word that it is another matter takes back off. A sub-thread stays for a separate piece of work the agent names, under a card waiting on your decision (a join would read your words as your answer), and for cards you or an agent move later. Off: your follow-ups may hang under the card as sub-threads, as before.',
     summary: 'A follow-up of yours on an open thread joins that card as one more request instead of a sub-thread.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
-    id: 'threads_matter_home',
-    name: 'Your message goes to the matter you are on',
-    description: 'With numbered requests and reply card lines on, a chat message of yours goes to the thread of the matter you are on, as one more numbered request there, instead of a thread of its own: a message that quotes a reply goes to that reply\'s thread, one sent right after your previous message goes where that one went (a question too). A card waiting on your decision never takes it that way. A question of yours is no longer kept apart until it is answered, and a new thread is never titled by the words you quoted. The agent moves a message out with one line when it is another matter. Off: each question opens its own thread, as before.',
-    summary: 'A chat message of yours goes to the thread of the matter you are on, as one more request.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,
@@ -1335,8 +1293,19 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
 export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_audit', 'threads_auto_merge', 'threads_merge_lossless', 'threads_card_reasons', 'threads_seen_check',
   'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
-  'threads_related', 'threads_one_id', 'threads_request_view',
+  'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home',
 ];
+
+/**
+ * Experiments of Threads that ended on (2026-12-19, the simpler Threads design): the agent alone files
+ * his messages (threads_agent_files), his chat message stays chat until the agent opens or joins a
+ * thread for it (threads_chat_first), and a thread for his chat is opened by one call
+ * (threads_explicit_open). The behavior of each one on is everyone's with Threads on. A stored choice
+ * stays in the config and does nothing, but one turned on still says its config chose Threads
+ * (threadsExperimentOn), and every client is told each is on exactly when Threads are
+ * (effectiveExperimentalFlags), so an older phone or page that reads one by id keeps applying its rule.
+ */
+export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = ['threads_agent_files', 'threads_chat_first', 'threads_explicit_open'];
 
 export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'];
 
@@ -1443,8 +1412,8 @@ export function needsThreads(id: string): boolean {
   return id !== THREADS_EXPERIMENT && (id.includes('thread') || THREADS_EXPERIMENTS_BY_NAME_ONLY.has(id));
 }
 
-/** Every id whose choice says a config chose Threads: the registered experiments of Threads, and the retired ones. */
-const THREADS_EXPERIMENT_IDS: readonly string[] = [...EXPERIMENTAL_FEATURES.map((f) => f.id).filter(needsThreads), ...RETIRED_THREADS_EXPERIMENTS];
+/** Every id whose choice says a config chose Threads: the registered experiments of Threads, the retired and the graduated ones. */
+const THREADS_EXPERIMENT_IDS: readonly string[] = [...EXPERIMENTAL_FEATURES.map((f) => f.id).filter(needsThreads), ...RETIRED_THREADS_EXPERIMENTS, ...GRADUATED_THREADS_EXPERIMENTS];
 
 /**
  * Experiments this run reads as on where nobody chose: WALNUT_EXPERIMENTS_ON, ids separated by
@@ -1467,7 +1436,7 @@ const threadsOnBy = new WeakMap<ExperimentalFlags, boolean>();
 /**
  * Whether Threads are on. The user's own choice of `threads` wins. Never chosen, they are on for a
  * config that already chose Threads before this switch existed: "Every experiment on", or any
- * Threads experiment turned on by hand, a retired one included (RETIRED_THREADS_EXPERIMENTS).
+ * Threads experiment turned on by hand, a retired or graduated one included (RETIRED_THREADS_EXPERIMENTS, GRADUATED_THREADS_EXPERIMENTS).
  * Anyone else's are off.
  */
 export function threadsExperimentOn(flags: ExperimentalFlags | undefined): boolean {
@@ -1507,8 +1476,8 @@ export function experimentalEnabled(flags: ExperimentalFlags | undefined, id: Ex
 
 /**
  * What a client that only reads `flags[id] === true` (the phone) should see: every stored boolean
- * as it is, each registered experiment as `experimentalEnabled` reads it, each graduated one on and
- * each retired one off.
+ * as it is, each registered experiment as `experimentalEnabled` reads it, each graduated one on (one of
+ * Threads with Threads) and each retired one off.
  */
 export function effectiveExperimentalFlags(flags: ExperimentalFlags | undefined): ExperimentalFlags {
   const out: ExperimentalFlags = {};
@@ -1518,6 +1487,8 @@ export function effectiveExperimentalFlags(flags: ExperimentalFlags | undefined)
   for (const id of GRADUATED_EXPERIMENTS) out[id] = true;
   // A removed switch is off for every client, whatever an old choice on disk says.
   for (const id of RETIRED_THREADS_EXPERIMENTS) out[id] = false;
+  // A switch of Threads that ended on is on exactly when Threads are, whatever an old choice on disk says.
+  for (const id of GRADUATED_THREADS_EXPERIMENTS) out[id] = threadsExperimentOn(flags);
   return out;
 }
 

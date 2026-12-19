@@ -1,8 +1,8 @@
 /**
  * A card with threads_reply_is_card on (src/core/org/thread-view.ts cardView, its `reply` option;
  * thread-reply-view.ts): the description is the newer of the stored one and the newest answer under
- * his message, whole, and the answer that is the description is not listed again. A thread whose
- * two cards say one reply joins as one (thread-one-reply.ts). Off: as before. Invented garden data.
+ * his message, whole, and the answer that is the description is not listed again. Off: as before.
+ * Invented garden data.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { cardView, STAND_IN_MAX } from '../../../src/core/org/thread-view.js'
@@ -11,14 +11,12 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { replyIsCardIn } from '../../../src/core/org/thread-view.js'
 import { replyIsCardNow } from '../../../src/core/org/reply-is-card-switch.js'
-import { setEachQuestion } from '../../../src/core/org/thread-question.js'
-import { mergeOneReply } from '../../../src/core/org/thread-one-reply.js'
-import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { fullNote } from '../../../src/core/org/card-full.js'
 import { THREADS_BY_RUN } from '../../../src/core/experimental.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
-afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setEachQuestion(false) })
+afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false) })
 const replyIsCard = (on = true) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
 
 const TABLE = '| Case | Height |\n|---|---|\n| Deer | 2 m |\n| Rabbits | 1 m |'
@@ -75,31 +73,6 @@ describe('the card with the switch on', () => {
       { id: 'tm-bbbbbbbbbbbb', text: 'and for rabbits?', via: 'chat', at: at(3), answer: { text: ANSWER, at: at(4) } },
     ] })
     expect(cardView(t, undefined, { reply: true }).summary).toMatchObject({ text: ANSWER, from: 'answer', whole: true })
-  })
-})
-
-describe('two cards answered by one reply join as on main; a description a line wrote is a summary of its own (review round 1, S5)', () => {
-  const file = (reply: ((n: number) => string) | null): ThreadsFile => ({
-    version: 1, taskId: 'lead-1',
-    threads: [1, 2].map((n) => ({
-      id: `th-${String(n).repeat(12)}`, title: n === 1 ? 'Fence height' : 'Gate swing', titled: true, state: 'answered', createdAt: at(n), updatedAt: at(5), by: 'task:lead-1',
-      ...(reply ? { reply: reply(n), replyIs: 'reply', replyAt: at(5), reply_by: 'task:lead-1' } : {}),
-      messages: [{ id: `tm-${String(n).repeat(12)}`, text: n === 1 ? 'how tall is the fence?' : 'which way does the gate swing?', via: 'chat', at: at(n), answer: { text: ANSWER, at: at(4) } }],
-    } as OrgThread)),
-  })
-
-  it('one reply with no line answered both: merged into the older question\'s thread, the switch on or off', () => {
-    setEachQuestion(true)
-    for (const on of [true, false]) {
-      replyIsCard(on)
-      expect(mergeOneReply(file(null), at(6), { ...file(null), threads: [] }).merged, String(on)).toEqual([{ into: 'th-111111111111', from: ['th-222222222222'] }])
-    }
-  })
-
-  it('a description its line wrote, even the whole reply on both, or a part each: two cards', () => {
-    setEachQuestion(true); replyIsCard()
-    expect(mergeOneReply(file(() => ANSWER), at(6), { ...file(() => ANSWER), threads: [] }).merged).toEqual([])
-    expect(mergeOneReply(file((n) => `Part ${n} of the reply.`), at(6), { ...file(null), threads: [] }).merged).toEqual([])
   })
 })
 

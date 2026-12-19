@@ -1,5 +1,5 @@
 /**
- * threads_explicit_open: a node with open threads that was last given its open-thread list HELD_WAKE_MS
+ * A node with open threads that was last given its open-thread list HELD_WAKE_MS
  * ago (threads-held.ts), whose list changed through someone else since (a thread a task below opened or
  * ended, his close, a merge Walnut made: threads-held.ts heldChangedSince), and has sent nothing since is
  * woken once with a note, which carries the list
@@ -19,7 +19,6 @@
 import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
-import { explicitOpenNow } from './thread-agent-files-switch.js';
 import { HELD_WAKE_MS, heldStale } from './threads-held.js';
 
 /** The node woken last and when, in this process: a note still queued (its list not yet told) wakes it no more often. */
@@ -49,7 +48,6 @@ export function heldWakeDue(session: Pick<SessionRecord, 'hintState'> | undefine
 /** One pass over the nodes the re-check reaches (`nodes`): each due one with open threads gets one note. Returns the ids woken. */
 export async function runHeldWake(nodes: readonly Task[], nowMs = Date.now()): Promise<string[]> {
   const woken: string[] = [];
-  if (!explicitOpenNow()) return woken;
   try {
     const [{ getSessionsForTask }, { pickDeliverySession }, recheck, held] = await Promise.all([
       import('../session-tracker.js'), import('../routines/session-target.js'), import('./thread-recheck.js'), import('./threads-held.js'),

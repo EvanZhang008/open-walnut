@@ -28,7 +28,6 @@ import { settleHeldTitles } from '../../../src/core/sessions/status-thread-title
 import { openLetterThread, settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { openChoiceThread, settleChoiceThread } from '../../../src/core/org/choice-thread-model.js'
 import { setAsideNamed } from '../../../src/core/org/thread-supersede.js'
-import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
 
 const NODE = 'task:node-bakery' as const
@@ -71,7 +70,7 @@ const answerFromCard = (f: ThreadsFile, at = T2) => fileMessage(f, { text: `Answ
 const nodeAnswers = (f: ThreadsFile, at = T2) => updateThread(f, DEC, { state: 'answered', reply: 'Rye it is: ordered two sacks for Saturday.' }, NODE, at).file
 const T3 = '2026-12-01T09:20:00.000Z'
 
-afterEach(() => { setOneMatter(false); setJoinLater(false); setEachQuestion(false) })
+afterEach(() => { setOneMatter(false); setJoinLater(false) })
 
 describe('the refused join is kept on the moving thread', () => {
   it('the refusal carries its join; inside a write it is kept with its first time, writer and turn', () => {
@@ -234,18 +233,6 @@ describe('nothing moves while either side waits, and the join is given up when i
     const apart = (by: OrgThread['by']) => ({ ...kept, threads: kept.threads.map((t) => (t.id === HIS ? { ...t, apart: { reason: 'Feeding the starter, not the flour', at, by: by!, from: [DEC] } } : t)) })
     expect(joinsDue(apart(NODE), T2)!.dropped).toMatchObject([{ reason: 'apart' }])
     expect(joinsDue(apart('agent'), T2)!.made).toHaveLength(1)
-  })
-
-  it('the deferred join keeps his question its own: one still waiting for its answer is not merged', () => {
-    on()
-    setEachQuestion(true)
-    // His question, asked in no turn the mark knows (an op's join after a restart), still unanswered.
-    const q = his({ messages: [msg('tm-a1a1a1a1a1a1', T0, 'Does the rye starter need feeding twice a day?')] })
-    const kept = answerFromCard(markJoinLater(file([q, decision()]), { from: HIS, into: DEC, by: NODE }, T1)!)
-    const due = joinsDue(kept, T2)!
-    expect(due.made).toEqual([])
-    expect(due.dropped).toMatchObject([{ from: HIS, into: DEC, reason: 'refused', detail: expect.stringMatching(/his own question and still waits for its answer/) }])
-    expect(find(due.file, HIS).closed).toBeUndefined()
   })
 
   it('the moving thread closed or joined another: given up', () => {

@@ -10,7 +10,8 @@
  *      thread's card holds them, by the lead itself, and the reply is kept under his message;
  *   3. he never sees the line: not in the chat the web reads, not in the one the phone reads, not
  *      in the answer kept on the thread;
- *   4. a decision line lands as the thread_update it stands for, and a merge line joins two threads;
+ *   4. a decision line lands as the thread_update it stands for, and the session's merge call joins two
+ *      threads (a merge line with no words of his merges nothing: thread-agent-files-switch.ts mergeLineRefused);
  *   5. the switch off: the hint asks for nothing, a line a session still writes changes no thread,
  *      and it stays hidden everywhere.
  * No CLI runs: the test takes each message out of the queue as a CLI does and writes the chat the
@@ -63,10 +64,10 @@ async function setTag(on: boolean): Promise<void> {
   await vi.waitFor(() => { expect(threadsKeptNow()).toBe(true); expect(replyTagNow()).toBe(on) }, { timeout: 5000 })
 }
 
-/** The web send's own steps (routes/session-chat.ts), then the line leaves the queue as when a CLI takes it. Answers the line the model read. */
-async function typeIntoChat(text: string): Promise<string> {
+/** The web send's own steps (routes/session-chat.ts), then the line leaves the queue as when a CLI takes it (`threadId`: typed on that card). Answers the line the model read. */
+async function typeIntoChat(text: string, threadId?: string): Promise<string> {
   const record = await getSessionByClaudeId(LEAD_SID)
-  const prepared = await prepareHintedSend(LEAD_SID, record, text, { sentBy: 'person' })
+  const prepared = await prepareHintedSend(LEAD_SID, record, text, { sentBy: 'person', ...(threadId ? { threadId } : {}) })
   await sendMessageToSession(LEAD_SID, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
   await prepared.commit()
   const rows = await markNextProcessing(LEAD_SID)
@@ -234,11 +235,15 @@ describe('a reply is its thread\'s reply', () => {
     expect(after.reply ?? '').not.toContain('A hinged lid or a loose one?')
   }, 90_000)
 
-  it('a merge line joins his new message to the thread it belongs to', async () => {
+  it('the session\'s merge call joins his new message to the thread it belongs to', async () => {
     const asRead = await typeIntoChat(GATE_ASK)
     const gate = filedUnder(asRead)
     expect(gate).not.toBe(fence)
-    await turn(asRead, `${GATE_REPLY}\n\n<walnut-card thread="${gate}" merge="${fence}"/>`)
+    await turn(asRead, `${GATE_REPLY}\n\n<walnut-card thread="${gate}" state="answered" summary="The gate swings inward."/>`)
+    await vi.waitFor(async () => { expect((await threadOf(gate)).messages[0]?.answer?.text).toBe(GATE_REPLY) }, { timeout: 20_000, interval: 300 })
+    // Merges are calls: the session's thread_update merge_into (a merge= line with no words of his merges nothing).
+    const merged = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${gate}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID }, body: JSON.stringify({ merge_into: fence }) })
+    expect(merged.status, await merged.clone().text()).toBe(200)
     await vi.waitFor(async () => {
       const all = await threads()
       expect(all.find((t) => t.id === gate && !t.closed && !t.mergedInto)).toBeUndefined()
@@ -277,7 +282,8 @@ describe('a reply is its thread\'s reply', () => {
 
     // His own words, quoted on the line: closed, with the line's summary on the closed card.
     const HIS = 'Good, the latch is all done, close it.'
-    const third = await typeIntoChat(HIS)
+    // Typed on the latch's card: a chat message right after his last one no longer joins it by its timing.
+    const third = await typeIntoChat(HIS, latch)
     await turn(third, `Closed.\n\n<walnut-card thread="${latch}" state="done" words="${HIS}" summary="A galvanised T-hinge; closed as he asked."/>`)
     await vi.waitFor(async () => {
       const t = await one(latch)

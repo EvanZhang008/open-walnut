@@ -1,5 +1,5 @@
 /**
- * Every open thread's label is whole (experiment threads_explicit_open, src/core/org/thread-label-check.ts):
+ * Every open thread's label is whole (src/core/org/thread-label-check.ts):
  * a description of what he asked and why, and a TL;DR that fits his card. Said by the server, never held
  * (the user, 2026-12-21):
  *   (a) thread_create through the route and through the op, from a node's own finding and from his
@@ -12,7 +12,6 @@
  *       list marks it until a line that fits is written;
  *   (c) a card line on a thread with no description is written, and its receipt (the line that rides
  *       his next message) says the description is missing;
- *   (d) off: as before, nothing said and no description stored from a node's own open.
  *
  * What's real: server, routes, ops, stores, the turn end. Mocked: constants, the daemon file reader and
  * the CLI. Made-up garden data.
@@ -25,7 +24,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-label
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { explicitOpenNow } from '../../src/core/org/thread-agent-files.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { NO_DESCRIPTION, threadsHeldFor, threadsHeldText } from '../../src/core/org/threads-held.js'
 import { describeCall, shortTldrCall } from '../../src/core/org/thread-label-check.js'
@@ -56,8 +54,7 @@ const nodeOpen = (title: string) => ({ from: 'node', title, text: `${title}: a n
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Stake the beans', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_agent_files: true, threads_chat_first: true, threads_explicit_open: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(explicitOpenNow()).toBe(true) }, { timeout: 5000 })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
   setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Staking the beans.'
 }, 180_000)
@@ -104,8 +101,7 @@ describe('every open thread has a description, asked for and never refused', () 
   }, 60_000)
 
   it('(a2) an open joined onto the open thread about its object keeps the description it gave, or says to_fix', async () => {
-    await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_agent_files: true, threads_chat_first: true, threads_explicit_open: true, threads_reply_is_card: true, threads_one_matter_open: true })
-    await vi.waitFor(() => { expect(explicitOpenNow()).toBe(true) }, { timeout: 5000 })
+    await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_one_matter_open: true })
     const lease = await create({ ...nodeOpen('Shed lease SHED-1201') })
     expect(lease.status, JSON.stringify(lease.json)).toBe(201)
     const id = lease.json.thread.id
@@ -155,15 +151,4 @@ describe('every open thread has a description, asked for and never refused', () 
     await vi.waitFor(async () => expect((await thread(poles))?.latest).toBe('Pole ties on: twine at each joint.'), { timeout: 20_000, interval: 100 })
     await vi.waitFor(() => expect(ridingLine(SID, `card-line:${poles}:described`) ?? '').toContain(`${poles}: your line was written; the thread has no description yet`), { timeout: 20_000, interval: 100 })
   }, 90_000)
-
-  it('(d) off: nothing said, and a node\'s own open stores no description', async () => {
-    await setTag(true, { threads_explicit_open: false })
-    await vi.waitFor(() => { expect(explicitOpenNow()).toBe(false) }, { timeout: 5000 })
-    const r = await create({ ...nodeOpen('Pole wood'), description: 'He asked which wood lasts.' })
-    expect(r.status, JSON.stringify(r.json)).toBe(201)
-    expect(r.json.to_fix).toBeUndefined()
-    expect((await thread(r.json.thread.id))!.description).toBeUndefined()
-    const none = await create({ ...nodeOpen('Pole stain') })
-    expect(none.json.to_fix).toBeUndefined()
-  }, 30_000)
 })

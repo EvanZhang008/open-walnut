@@ -1,5 +1,5 @@
 /**
- * Guard (threads_chat_first): a chat-only thread that any write changes is a card from then on, so no
+ * Guard: a chat-only thread that any write changes is a card from then on, so no
  * turn end removes it (src/core/org/thread-chat-only-write.ts, run in the store's one write path,
  * threads-store.ts mutateThreads). Review 2026-12-17, F1: a node's thread_update put a decision on a
  * chat-only thread (state, ask, options) and the turn end removed the thread, its decision and its task

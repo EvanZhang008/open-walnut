@@ -1,15 +1,17 @@
 /**
  * A decision written on a sub-card lands as a decision with its buttons, with threads_followup_joins
- * on or off, on a lead and on a child task (QA r23, child ON: his ask was filed by timing on a
- * sub-card, the session wrote state="needs" with options on that sub-card, and the card read answered
- * with no option buttons anywhere, also after a reload).
+ * on or off, on a lead and on a child task (QA r23, child ON: his ask was filed on a sub-card, the
+ * session wrote state="needs" with options on that sub-card, and the card read answered with no option
+ * buttons anywhere, also after a reload).
  *
  * The shape, as the run had it: the matter card M; a sub-card S kept under M (the reply gave M words
- * of its own, rule (g) of thread-followup-joins.ts); his next messages filed on S by timing; the turn:
- * an open line for S, words, S state="needs" with ask, options, kind, why and latest.
+ * of its own, rule (g) of thread-followup-joins.ts); his next messages filed on S (here his Follow ups
+ * on it: a chat message no longer joins his last one's thread by its timing); the turn: an open line
+ * for S, words, S state="needs" with ask, options, kind, why and latest. His first two messages are
+ * chat until a thread takes them (thread-chat-first.ts): the session opens each with thread_create from chat.
  *
  * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines.
- * Mocked: constants, the daemon file reader, the CLI, the model's reads. Invented garden data.
+ * Mocked: constants, the daemon file reader, the CLI. Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -24,16 +26,13 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
-import { REMARK_JUDGE_PROMPT, setJoinJudgeOverride } from '../../src/core/org/thread-join-check.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
-import { cliTakesAndAnswers, filedUnder, flow, restartFlow, resultEnds, setTag, say, startFlow, stopFlow, stopHook, stopHookContinues, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, restartFlow, resultEnds, say, setTag, startFlow, stopFlow, stopHook, stopHookContinues, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f0d1'
 const CHILD_SID = '5e55104a-0000-4000-8000-00000000f0d2'
-// The switches of the run (QA r23, production's own set), threads_followup_joins aside. threads_each_question is off
-// there: a question of his joins the thread of his last message by timing.
+// The switches of the run (QA r23, production's own set), threads_followup_joins aside.
 const FLAGS = Object.fromEntries([
   'threads_ack_stays',
   'threads_ask_is_needs',
@@ -71,7 +70,8 @@ async function switches(joins: boolean): Promise<void> {
 }
 const threads = async () => (await readThreads(flow.taskId)).threads
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
-async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: filedUnder(rows[0]) } }
+/** His message, in the chat or as a Follow up on `threadId`, and the thread it went to. */
+async function asks(text: string, threadId?: string) { await say(text, threadId); const rows = await cliTakesAndAnswers(); return { rows, id: await filedUnderNow(rows[0]!) } }
 const line = (id: string, more = '') => `<walnut-card thread="${id}" state="answered"${more}/>`
 
 /**
@@ -108,43 +108,34 @@ async function onChild(): Promise<void> {
   flow.sid = CHILD_SID
 }
 
-/** What Walnut's subject check at filing reads of his message joined by timing (thread-join-check.ts): keep it, or a remark on the matter card M. */
-const judge = { moves: false, tag: '' }
-
 /**
  * The run's shape: M answered; S his new thread, kept under M as its line asked (the reply gives M its
- * own words); two messages of his on S by timing, the second answered by a decision line on S.
- * `moves`: as in the run, Walnut's check at filing reads his last message as a remark on M and moves
- * it there (thread-join-check.ts moveRemark: it asks nothing in words), before the turn's Stop check;
- * the session, told it was filed on S, writes its decision on S.
+ * own words); two messages of his on S, the second answered by a decision line on S.
  */
-async function decisionOnSubCard(tag: string, moves: boolean): Promise<{ m: string; s: string; before: ReadonlySet<string> }> {
+async function decisionOnSubCard(tag: string): Promise<{ m: string; s: string; before: ReadonlySet<string> }> {
   const before = new Set((await threads()).map((t) => t.id))
-  judge.moves = false
-  process.env.WALNUT_THREAD_JOIN_SECS = '0'
   const first = await asks(`${tag}: how much compost does the new bed take?`)
-  const m = first.id
-  await turn(first.rows, `About four barrows for a three metre bed.\n\n${line(m, ` title="Compost for the ${tag} bed"`)}`)
+  // The session opens each of his chat messages with thread_create from chat (a line naming his held chat writes nothing).
+  const m = await opensHisChat(`Compost for the ${tag} bed`, { tldr: 'Four barrows, answered.' })
+  expect(m).toBe(first.id)
+  await turn(first.rows, `About four barrows for a three metre bed.\n\n${line(m)}`)
   const second = await asks(`${tag}: and what would bagged compost cost instead?`)
-  const s = second.id
-  await turn(second.rows, `Bagged it is about twice the price per barrow.\n\n${line(s, ` title="Bagged compost price" under="${m}"`)}\n\nThe four barrows from the heap stay the cheaper way.\n\n${line(m)}`)
+  const s = await opensHisChat('Bagged compost price', { tldr: 'Twice the price per barrow, answered.' })
+  expect(s).toBe(second.id)
+  await turn(second.rows, `Bagged it is about twice the price per barrow.\n\n${line(s, ` under="${m}"`)}\n\nThe four barrows from the heap stay the cheaper way.\n\n${line(m)}`)
   await vi.waitFor(async () => expect((await thread(s)).branchOf?.id).toBe(m), { timeout: 20_000, interval: 200 })
-  // His next messages come right after his last one on S: filed there by timing.
-  process.env.WALNUT_THREAD_JOIN_SECS = '600'
-  const on = async (text: string, move: boolean) => {
-    Object.assign(judge, { moves: move, tag })
-    const r = await asks(text)
+  // His next messages are filed on S.
+  const on = async (text: string) => {
+    const r = await asks(text, s)
     expect(r.id).toBe(s)
-    if (move) await vi.waitFor(async () => expect((await thread(m)).messages.some((x) => x.text === text)).toBe(true), { timeout: 20_000, interval: 200 })
     return r
   }
-  const third = await on(`${tag}: the plot renewal needs checking as well`, false)
+  const third = await on(`${tag}: the plot renewal needs checking as well`)
   await turn(third.rows, `<walnut-card open="${s}"/>\nI cannot see the plot renewal date without the letter.\n\n${line(s, ` under="${m}" apart="the plot renewal is its own job" latest="no renewal date without the letter"`)}`)
-  const fourth = await on(`${tag}: then the bagged compost, buy it now or wait, your call`, moves)
+  const fourth = await on(`${tag}: then the bagged compost, buy it now or wait, your call`)
   const reason = await turn(fourth.rows, `<walnut-card open="${s}"/>\n\nWithout the heap's volume I cannot tell what you save, so this is yours to pick:\n\n1. Wait and measure the heap first.\n2. Buy the bagged compost now.\n\n`
     + `<walnut-card thread="${s}" state="needs" ask="Buy the bagged compost now?" options="Wait and measure the heap first; Buy the bagged compost now" kind="user_own" why="it is your money and your bed" latest="waiting on your pick of the two"/>`)
   expect(reason, 'the Stop check takes the decision as written').not.toContain('was not put to him')
-  judge.moves = false
   return { m, s, before }
 }
 
@@ -162,50 +153,35 @@ async function expectDecision(where: { m: string; s: string; before: ReadonlySet
 
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true)
-  // The judges keep what the session's lines say: no join or move is read in by a model here.
-  setAuditReadOverride('join', async (input) => [...input.matchAll(/^(\d+)\. A:/gm)].map(([, i]) => `${i} UNSURE: not read`).join('\n'))
-  setJoinJudgeOverride(async (input) => {
-    if (!judge.moves) return 'SAME'
-    if (!input.startsWith(REMARK_JUDGE_PROMPT)) return 'NEW'
-    const n = [...input.matchAll(/^(\d+)\. Title: (.*)$/gm)].find(([, , title]) => title!.includes(judge.tag))?.[1]
-    return n ? `THREAD: ${n}` : 'NONE'
-  })
   await startFlow({ sid: SID, title: 'Vegetable bed helper', project: 'Allotment' })
 }, 60_000)
 afterAll(async () => {
-  setAuditReadOverride('join', null)
-  setJoinJudgeOverride(null)
   _resetOrgEnabledForTesting()
   await stopFlow()
 })
 
 describe('a decision on a sub-card his ask was filed on is one decision with its buttons', () => {
-  for (const moves of [false, true]) {
-    const how = moves ? ', his messages moved to the matter card as remarks' : ''
-    it(`lead, threads_followup_joins on${how}`, async () => {
-      await switches(true)
-      await expectDecision(await decisionOnSubCard(`lead on ${moves}`, moves))
-    }, 180_000)
+  it('lead, threads_followup_joins on', async () => {
+    await switches(true)
+    await expectDecision(await decisionOnSubCard('lead on'))
+  }, 180_000)
 
-    it(`lead, threads_followup_joins off${how}`, async () => {
-      await switches(false)
-      await expectDecision(await decisionOnSubCard(`lead off ${moves}`, moves))
-    }, 180_000)
-  }
+  it('lead, threads_followup_joins off', async () => {
+    await switches(false)
+    await expectDecision(await decisionOnSubCard('lead off'))
+  }, 180_000)
 
-  it('child, threads_followup_joins on, his messages moved to the matter card, and after a restart', async () => {
+  it('child, threads_followup_joins on, and after a restart', async () => {
     await onChild()
     await switches(true)
-    const where = await decisionOnSubCard('child on true', true)
+    const where = await decisionOnSubCard('child on')
     await expectDecision(where)
     await restartFlow(() => {})
     await expectDecision(where)
   }, 240_000)
 
-  for (const [joins, moves] of [[false, true], [true, false], [false, false]] as const) {
-    it(`child, threads_followup_joins ${joins ? 'on' : 'off'}${moves ? ', his messages moved to the matter card' : ''}`, async () => {
-      await switches(joins)
-      await expectDecision(await decisionOnSubCard(`child ${joins ? 'on' : 'off'} ${moves}`, moves))
-    }, 180_000)
-  }
+  it('child, threads_followup_joins off', async () => {
+    await switches(false)
+    await expectDecision(await decisionOnSubCard('child off'))
+  }, 180_000)
 })

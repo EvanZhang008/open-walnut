@@ -43,7 +43,7 @@ describe('the experiment threads', () => {
   })
 
   it('a config whose only Threads experiment turned on is a retired one still chose Threads', () => {
-    expect(RETIRED_THREADS_EXPERIMENTS).toHaveLength(13)
+    expect(RETIRED_THREADS_EXPERIMENTS).toHaveLength(15)
     for (const id of RETIRED_THREADS_EXPERIMENTS) {
       expect(EXPERIMENTAL_FEATURES.some((f) => f.id === id), `${id} is retired, not registered`).toBe(false)
       expect(threadsExperimentOn({ [id]: true }), id).toBe(true)

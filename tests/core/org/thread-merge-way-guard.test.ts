@@ -9,7 +9,7 @@
  *  - For every ordered pair of those shapes, with the switches on and off: one direction merges (and
  *    the card that stays carries the needs and the task's own question of the moving one), or every
  *    call or step the refusals name (a merge, a merge saying the two are one decision, a supersedes,
- *    reopen, answer his question, shorten) is made and the merge then goes. Only the refusals that
+ *    reopen, shorten) is made and the merge then goes. Only the refusals that
  *    keep two cards apart by their own rule (APART: two letters of his, a folded card, his words
  *    beside a decision, a closed target) name none.
  *  - A merge never fuses two decisions of his on a guess (review 2 of 2026-12-14): pairs of different
@@ -24,7 +24,6 @@ import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../
 import { ASK_PLACES, MERGE_REFUSALS, askPlaceOn, type AskPlace, type MergeRefusal } from '../../../src/core/org/thread-merge-way.js'
 import { setAsideNamed } from '../../../src/core/org/thread-supersede.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 
 const NODE = 'orchard-lead'
 const BY = `task:${NODE}` as const
@@ -50,7 +49,6 @@ const SHAPES: Record<Exclude<MergeRefusal, 'same_thread'>, Shape> = {
   into_closed: (id, h) => card(id, h, { closed: { how: 'done', at: at(h - 2), by: 'human' } as OrgThread['closed'], messages: [said(`tm-${id.slice(3)}`, 'Are the ladders back?', h, true)] as OrgThread['messages'] }),
   from_closed: (id, h) => card(id, h, { closed: { how: 'dropped', at: at(h - 2), by: BY } as OrgThread['closed'], opener: opener('The ladders are back.', h) }),
   folded: (id, h) => card(id, h, { state: 'pending', foldedUnder: { into: 'th-f0f0f0f0', at: at(h - 1) } as OrgThread['foldedUnder'], opener: opener('Spray the apples this week?', h) }),
-  own_question: (id, h) => card(id, h, { state: 'working', messages: [said(`tm-${id.slice(3)}`, 'Which ladder reaches the top pears?', h, false)] as OrgThread['messages'] }),
   // Two decisions: a needs card asking another decision than the other shapes' ask.
   two_decisions: (id, h) => card(id, h, { state: 'needs', title: 'Net the cherries or not?', ask: 'Net the cherries or not?', askId: `ask-${id.slice(3)}`, options: choices('Net them', 'Leave them'), opener: opener('The birds found the cherries.', h), reply: 'Net the cherries or not? I recommend nets.', replyAt: at(h - 1), reply_by: BY }),
   // A card that keeps its place: waiting on his decision, the task's own question, a letter, a Board choice, or the node's first post.
@@ -70,7 +68,12 @@ const STAYS_TOO: Record<string, Shape> = {
 }
 /** The shape of each place a task's own question sits (thread-merge-way.ts ASK_PLACES). */
 const PLACE_SHAPES: Record<AskPlace, string> = { ask_thread: 'the task\'s own question', his_request: 'the task\'s own question on his request' }
-const ALL: Record<string, Shape> = { ...SHAPES, ...STAYS_TOO }
+/** Cards no refusal is about, paired with every shape all the same. */
+const OTHERS: Record<string, Shape> = {
+  // His question still waiting for its answer: once kept its own card (own_question, threads_each_question, removed 2026-12-19).
+  'his question, still unanswered': (id, h) => card(id, h, { state: 'working', messages: [said(`tm-${id.slice(3)}`, 'Which ladder reaches the top pears?', h, false)] as OrgThread['messages'] }),
+}
+const ALL: Record<string, Shape> = { ...SHAPES, ...STAYS_TOO, ...OTHERS }
 /** The refusals that keep two cards apart by their own rule: they may stand both ways, naming no merge. */
 const APART: ReadonlySet<MergeRefusal> = new Set(['two_decisions', 'folded', 'join', 'into_closed'])
 
@@ -139,14 +142,13 @@ function makeCall(file: ThreadsFile, refusal: { why: MergeRefusal | undefined; m
     const back = tryMerge(file, into.id, from.id)
     return back.ok || makeCall(file, back, into, from, depth + 1)
   }
-  // Named in words: reopen the closed card, answer his question, or shorten the long summary; then the merge is tried again.
+  // Named in words: reopen the closed card, or shorten the long summary; then the merge is tried again.
   const fix = (t: OrgThread): OrgThread => {
     if (refusal.why === 'from_closed') { const { closed: _c, ...rest } = t; return rest as OrgThread }
-    if (refusal.why === 'own_question') return { ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: 'The tall ladder.', at: at(0.1) } })) } as OrgThread
     if (refusal.why === 'cut_unread') return { ...t, reply: 'Pruned.' }
     return t
   }
-  if (refusal.why === 'from_closed' || refusal.why === 'own_question' || refusal.why === 'cut_unread') {
+  if (refusal.why === 'from_closed' || refusal.why === 'cut_unread') {
     const fixed = fix(from)
     const f2 = fileOf(...file.threads.map((t) => (t.id === from.id ? fixed : t)))
     const again = tryMerge(f2, from.id, into.id)
@@ -155,7 +157,7 @@ function makeCall(file: ThreadsFile, refusal: { why: MergeRefusal | undefined; m
   return false
 }
 
-afterEach(() => { setOneMatter(false); setEachQuestion(false) })
+afterEach(() => { setOneMatter(false) })
 
 describe('the merge refusals, read from the source', () => {
   const model = readFileSync(new URL('../../../src/core/org/threads-model.ts', import.meta.url), 'utf8')
@@ -288,7 +290,7 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
       let merged = 0
       let apart = 0
       for (const x of names) for (const y of names) {
-        setOneMatter(on); setEachQuestion(on)
+        setOneMatter(on)
         // The first card is the older (or as old).
         const a = ALL[x]!('th-a0a0a0a0', 10)
         const b = ALL[y]!('th-b0b0b0b0', sameTime ? 10 : 5)
@@ -308,8 +310,8 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
           // A refusal names a merge only when it goes; any other call it names goes through too.
           expect(makeCall(file, r, from, into), `${label}: ${from.id} into ${into.id} names a call that is refused: ${r.message}`).toBe(true)
         }
-        // Refused both ways: each refusal's call or step was made above and went (his question answered,
-        // a long summary shortened, a closed card reopened), or it keeps them apart by its own rule.
+        // Refused both ways: each refusal's call or step was made above and went (a long summary
+        // shortened, a closed card reopened), or it keeps them apart by its own rule.
         if (!ab.ok && !ba.ok) apart += 1
       }
       expect(merged).toBeGreaterThan(40)
@@ -341,19 +343,6 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
       expect(r.message).toContain('the same decision and is the older card')
       expect(r.message).not.toContain('your own post')
     }
-  })
-
-  it('the try of the other way refuses his question as the merge does', () => {
-    setEachQuestion(true)
-    const q = SHAPES.own_question('th-e0e0e0e0', 5)
-    const n = SHAPES.stays('th-e1e1e1e1', 10)
-    const file = fileOf(q, n)
-    const up = tryMerge(file, q.id, n.id)
-    expect(up.ok ? null : up.why).toBe('own_question')
-    const down = tryMerge(file, n.id, q.id)
-    expect(down.ok).toBe(false)
-    // The needs card stays, and the way under it is not named: his question waits for its answer first.
-    if (!down.ok) { expect(down.why).toBe('stays'); expect(down.message).toContain('his own question'); expect(namedCalls(down.message)).toEqual([]) }
   })
 
   it('the reported pair: the task\'s own question and a needs card with another id merge only when the caller says they are one decision', () => {

@@ -1,6 +1,6 @@
 /**
  * A node's reply that answered his question marks that question's thread answered, in the same turn
- * (experiment threads_each_question; 2026-11-25, the user's lead after "the answer arrived in the
+ * (once with the experiment threads_each_question, for every node since 2026-12-19; 2026-11-25, the user's lead after "the answer arrived in the
  * chat, the thread still read as working"). The reported case: his question's turn ended with an
  * interim reply ("I am looking into it, a subagent is reading ..."), which Walnut kept under his
  * message (thread-answers.ts); 17 minutes later a teammate's result woke the node, which wrote the
@@ -388,10 +388,9 @@ export interface AnsweredWrite { marked: string | null; merged: string[]; left: 
  * the status answer was stored, `since`). One reply that answers several of his questions makes them
  * ONE thread (2026-11-25, the user, on two cards holding one answer: "look all duplciated", "u need to
  * combine them"): the oldest question's thread keeps, the others merge into it (threads-model.ts
- * mergeThreads, which carries his messages with their answers, tasks, watch and pointers;
- * `questionMoves: false` lets a thread his question opened move, as the question rule would refuse).
+ * mergeThreads, which carries his messages with their answers, tasks, watch and pointers).
  * One that cannot merge (a letter or a choice it holds, or one the node kept apart: walnutMayMerge) is left as it was,
- * and so, with threads_agent_files on, is every other thread of his (holdsHisWords: only the agent files his words). A thread this check
+ * and so is every other thread of his (holdsHisWords: only the agent files his words). A thread this check
  * answered earlier (`rejudge`) never takes part in a merge (review 2026-11-26: a card he may have read
  * took his fresh question in, under its old title): beside a question still waiting it is left as it
  * was, and alone only its answer is replaced (the oldest of them, when several). Then that thread reads
@@ -423,7 +422,7 @@ export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[
     // The node kept them apart, or one is a subject of its own in its word: never merged by Walnut, left as it was.
     if (!walnutMayMerge(c.thread, into.thread)) { left.push(c.thread.id); continue; }
     try {
-      next = mergeThreads(next, c.thread.id, into.thread.id, 'agent', at, { questionMoves: false }).file;
+      next = mergeThreads(next, c.thread.id, into.thread.id, 'agent', at).file;
       merged.push(c);
     } catch (err) {
       if (!(err instanceof ThreadError)) throw err;
@@ -603,8 +602,6 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const deadline = Date.now() + checkDeadlineMs;
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return 0;
-  const { eachQuestionOn } = await import('./thread-question.js');
-  if (!(await eachQuestionOn())) return 0;
   // No model can answer (a test run, background AI off): nothing is read, unless a test set the seam.
   if (!override) {
     const [{ ambientTestRun }, { backgroundAiDisabled }] = await Promise.all([import('../test-run.js'), import('../cheap-model.js')]);

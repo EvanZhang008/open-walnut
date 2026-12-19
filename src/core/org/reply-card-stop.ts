@@ -72,10 +72,8 @@ import { replyTagOn } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardReadNow } from './card-read-now.js';
 import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { forNowAtStop } from './thread-for-now.js';
 import { underHisClose, underNow, underRefusal } from './thread-under.js';
 import { joinWords, mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
-import { forNowStopLine } from './card-stop-for-now.js';
 import { tldrRefusalOn } from './thread-tldr-check.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
@@ -205,9 +203,7 @@ export const CARD_STOP_LINES = {
   waits: (thread: string) => `${thread} waits on his decision, and a state line does not end that: it was not written. If he has decided it or it needs him no more, settle it with thread_update {"id":"${thread}","state":"answered","reply":"<what he decided, or why it needs him no more, and what came of it>"}; if it still waits on him, give it no line.`,
   /** His message went to a thread the reply gave no line. */
   missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (working, waiting, answered or done).`,
-  /** A thread Walnut opened for his message that the reply neither joined nor kept apart saying why (card-stop-for-now.ts). */
-  forNow: forNowStopLine,
-  /** threads_explicit_open: a line's latest= that is no TL;DR of its thread (thread-tldr-check.ts): give the line again with one. */
+  /** A line's latest= that is no TL;DR of its thread (thread-tldr-check.ts): give the line again with one. */
   tldr: (why: string) => `${why} Give the line again with latest="<what it is; where it stands>".`,
   /** A line's under="..." the store would refuse (thread-under.ts underRefusal: the switch, or the layer's own rules). */
   under: (thread: string, why: string) => `${thread} was not put under another thread: ${period(why)} Give it a line with its own state, or under="th-..." naming an open thread.`,
@@ -216,7 +212,7 @@ export const CARD_STOP_LINES = {
   said: (r: Pick<SaidRefusal, 'thread' | 'what' | 'attr' | 'why'>) => `the line for ${r.thread} names a place for its reply that Walnut cannot take: ${r.attr} (${r.why}). Its line again with ${r.what}="..." naming one that holds, or without ${r.what} for Walnut to place the reply itself.`,
   /** A decision line alike the task's own open ask, no certain id joining them (ask-alike.ts): it says which, or nothing. */
   alike: (thread: string, a: AlikeAsk) => `the decision on ${thread} looks like the open "${quoteAsk(a.ask)}" ${a.on ? `on ${a.on}` : 'the task asks'}: if it is that one, its line again with decision="${a.id}"; else write nothing.`,
-  nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? `if it serves the work of another open thread, ${joinWords(cardTagLine(thread), thread)}; if a separate question of it, add under="th-..."` : `if it is the same matter as another open thread, ${joinWords(cardTagLine(thread), thread)}`}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, ${replyIsCardNow() ? 'say it in the reply above the same line, with its proof\'s path or link' : 'the same line again with summary="<the result, with its proof\'s path or link>"'}.`,
+  nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? `if it serves the work of another open thread, ${joinWords(thread)}; if a separate question of it, add under="th-..."` : `if it is the same matter as another open thread, ${joinWords(thread)}`}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, ${replyIsCardNow() ? 'say it in the reply above the same line, with its proof\'s path or link' : 'the same line again with summary="<the result, with its proof\'s path or link>"'}.`,
 } as const;
 export type CardStopKind = keyof typeof CARD_STOP_LINES;
 
@@ -378,7 +374,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       continue;
     }
     // A merge inside the task's own Threads is tried on a copy (this reply answers his question on the thread it merges: thread-question.ts
-    // questionAnswered); one across its tree is judged where it is written. threads_explicit_open: one he did not ask for goes back now.
+    // mergedState); one across its tree is judged where it is written. threads_explicit_open: one he did not ask for goes back now.
     if (c.merge && file.threads.some((t) => t.id === c.merge)) {
       try { if (mergeLineRefused(c)) throw new Error(mergeLineRefusal(c.thread, c.merge)); mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), { replyTurn: fenceTurn(replyTurnOf(sid, task, nowMs, rec), file, queued), ...(c.words ? { userWords: c.words } : {}) }); } catch (err) {
         // threads_join_later: a join refused only because its target waits on his decision is kept now, whatever the reply becomes, and told as kept.
@@ -430,15 +426,13 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   }
   // A held line never carries the shape's stand-in for its part: the turn's end has the words, or none.
   holdCards(sid, good.map(({ part: _p, ...c }) => c), asked, nowMs, turn, refusedNeeds, saidOut);
-  // Held once each: one this check already named goes to the turn end's judge (thread-for-now.ts).
-  for (const h of forNowAtStop(file, [...now, ...turnLines.map((l) => l.card)], sid, readBefore(sid, task.status_report))) if (!nudged.has(`${taskId}:fornow:${h.thread.id}`)) things.push({ key: `fornow:${h.thread.id}`, kind: 'forNow', thread: h.thread.id, line: CARD_STOP_LINES.forNow(h) });
   // threads_reply_is_card: a line may stand anywhere, and the shape holds only the reply's last lines,
   // so a line owed is asked only when the shape is the whole reply (the status question asks the rest).
   const owedKnown = !replyIsCard || tail.split('\n').length < SHAPE_LINES;
   const from = owedFrom(sid, task, nowMs, rec);
   for (const t of file.threads) {
     if (!owedKnown) break;
-    // A line for it that was not read is named above already; a chat-only thread owes none (threads_chat_first: thread-agent-files.ts owesNoLine).
+    // A line for it that was not read is named above already; a chat-only thread owes none (thread-agent-files.ts owesNoLine).
     if (owesNoLine(t) || t.closed || t.movedTo || named.has(t.id) || things.some((x) => x.thread === t.id) || read.unread.some((u) => u.thread === t.id) || read.errors.some((e) => e.includes(t.id))) continue;
     const m = owedMessage(t, sid, nowMs, from, (x) => queuedUnread(t, queued, x));
     if (!m) continue;

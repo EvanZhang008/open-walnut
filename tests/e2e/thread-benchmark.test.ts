@@ -106,13 +106,13 @@ describe('the Threads benchmark', () => {
     // He closes one in the list himself.
     const his = await api('PATCH', `/api/v1/tasks/${lead}/threads/${rope}`, { close: 'acked' })
     expect(his.status, JSON.stringify(his.json)).toBe(200)
-    // He asks for another to be closed, in words on it; the lead closes it quoting them.
+    // He asks for another to be closed, in words on it; the lead closes it quoting them (a node's close names its TL;DR).
     await fileThreadMessage(lead, { text: 'the inspection passed, close this thread', via: 'follow-up', threadId: crane, at: new Date().toISOString() })
-    const asked = await api('PATCH', `/api/v1/tasks/${lead}/threads/${crane}`, { close: 'acked', user_words: 'the inspection passed, close this thread' }, LEAD_SID)
+    const asked = await api('PATCH', `/api/v1/tasks/${lead}/threads/${crane}`, { close: 'acked', user_words: 'the inspection passed, close this thread', latest: 'Crane inspection: passed.' }, LEAD_SID)
     expect(asked.status, JSON.stringify(asked.json)).toBe(200)
     // On a third he only reacts; the lead closes it quoting that reaction: no request of his.
     await fileThreadMessage(lead, { text: 'looks good, thanks', via: 'follow-up', threadId: boat, at: new Date().toISOString() })
-    const reacted = await api('PATCH', `/api/v1/tasks/${lead}/threads/${boat}`, { close: 'acked', user_words: 'looks good, thanks' }, LEAD_SID)
+    const reacted = await api('PATCH', `/api/v1/tasks/${lead}/threads/${boat}`, { close: 'acked', user_words: 'looks good, thanks', latest: 'Pilot boat: done, he likes the colour.' }, LEAD_SID)
     expect(reacted.status, JSON.stringify(reacted.json)).toBe(200)
     const stored = (await readThreads(lead)).threads
     const craneNow = stored.find((t) => t.id === crane)
@@ -126,8 +126,8 @@ describe('the Threads benchmark', () => {
     expect(run.status).toBe(200)
     expect(run.json.ran).toBe(true)
     const counts = summed(run.json.rows.map((r) => r.row))
-    // Five chat messages and the two follow-ups; five threads opened, one merged by the lead within the minute, four of their own.
-    expect(counts).toMatchObject({ messages: 7, opened: 5, merged: 1, mergedFast: 1, kept: 4, nodeOpened: 0, splits: 0, hisMerges: 0, agentMerges: 1 })
+    // Five chat messages and the two follow-ups; five threads opened, one merged by the lead's session within the minute, four of their own.
+    expect(counts).toMatchObject({ messages: 7, opened: 5, merged: 1, mergedFast: 1, kept: 4, nodeOpened: 0, splits: 0, hisMerges: 0, agentMerges: 1, walnutMerges: 0, sessionMerges: 1, chatOpened: 0, chatJoins: 0 })
     // His own close, the close he asked the agent for, and the close the agent made on his reaction: three classes.
     expect(counts.closed).toMatchObject({ himself: 1, asked: 1, his_word: 1, walnut: 0, node: 0, reacted: 0 })
     const newest = run.json.rows[0].row
@@ -152,7 +152,7 @@ describe('the Threads benchmark', () => {
     const outcome = JSON.stringify(op)
     expect(outcome).toContain('his 7 message(s) opened 5 thread(s); 1 (20%) were merged into another')
     expect(outcome).toContain('1 by him in the list, 1 by an agent he asked, 1 by an agent on his word otherwise')
-    expect(outcome).toContain('Merges made: 0 by him in the list, 1 by an agent or Walnut')
+    expect(outcome).toContain('Merges made: 0 by him in the list, 1 by an agent or Walnut (0 by Walnut, 1 by a session)')
     expect(outcome).not.toMatch(/model read/i)
     expect((await api('GET', '/api/v1/thread-benchmark?days=0')).status).toBe(400)
     expect((await api('POST', '/api/v1/thread-benchmark/run', {})).status).toBe(400)

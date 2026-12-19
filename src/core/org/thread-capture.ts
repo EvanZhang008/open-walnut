@@ -22,11 +22,7 @@ import { keepsThreads, threadsOnNow } from './keeps-threads.js';
 import { askThreadsOn, holdsAskThreadsOnly, isAskThread } from './ask-threads.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { threadsKeptNow } from './threads-kept.js';
-import { eachQuestionOn, isQuestionThread } from './thread-question.js';
-import { matterHomeOn } from './thread-matter-home-switch.js';
-import { HOME_WHY, type MatterHome } from './thread-matter-home.js';
-import { oneMatterNow } from './thread-one-matter.js';
-import { chatFirstOn, explicitOpenNow, heldAsChat, joinWords } from './thread-agent-files-switch.js';
+import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerThread } from './card-answer-thread.js';
@@ -68,9 +64,7 @@ export interface ThreadHintState {
   /** `movedTo` is the task below that owns it (threads_pop_up): it gets his words (thread-reply.ts). */
   popped?: boolean;
   /** It went to a thread it did not name (threads-model.ts FileMessageResult.joined). */
-  joined?: 'reopened' | 'recent' | 'reaction';
-  /** threads_matter_home: which rule placed it on the matter's thread (threads-model.ts FileMessageResult.home). */
-  home?: MatterHome;
+  joined?: 'reopened' | 'reaction';
   /** His words switched this task's Threads off or back on (threads-word-switch.ts): nothing was filed. */
   switched?: ThreadsWordSwitch;
   /** Its session ends its reply with a card line for this thread (threads_reply_tag, reply-card.ts). */
@@ -79,10 +73,8 @@ export interface ThreadHintState {
   untitled?: boolean;
   /** With `card`, threads_reply_said in force: the line may say update, and his message's number (thread-capture-said.ts). */
   said?: SaidNote;
-  /** A new thread marked chat only (threads_chat_first, thread-chat-first.ts): the note offers its id, never a placement. */
+  /** A new thread marked chat only (thread-chat-first.ts): the note says it is chat, never a placement. */
   chatNote?: boolean;
-  /** A new thread his question opened (threads_each_question, thread-question.ts): no merge is offered. */
-  question?: boolean;
   /** An open thread waiting on his decision, read from every thread (`open` is capped): his words may answer it. */
   waits?: string;
   /** Typed in one box of its card (threads_box_input): the question it follows, in a few words (thread-box-follow-up.ts). */
@@ -306,12 +298,6 @@ export async function prepareThreadCapture(input: {
       },
     };
   }
-  // threads_each_question as it is set now, not as last read (right after a restart or a Settings change).
-  await eachQuestionOn();
-  // threads_matter_home as it is set now, the same way (thread-matter-home-switch.ts).
-  await matterHomeOn();
-  // threads_agent_files and threads_chat_first the same way: the note says chat only exactly when the store marks it so (thread-chat-first.ts).
-  await chatFirstOn();
   // The same pure step the store runs, on the copy read now: the node is told what will be.
   const filedPlan = fileMessage(cur, draft);
   // His words from a card's Branch out: the store files them there, then makes them a sub-thread (thread-branch-out.ts).
@@ -336,14 +322,12 @@ export async function prepareThreadCapture(input: {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,
     ...(planned.joined ? { joined: planned.joined } : {}),
-    ...(planned.home ? { home: planned.home } : {}),
     ...(follows ? { follows: { id: follows.id, title: follows.title } } : {}),
     open: open.map((t) => ({ id: t.id, title: t.title, state: t.state, ...(snoozedNow(t, nowMs) ? { snoozedUntil: t.snoozed!.until } : {}), ...(watchedNow(t) ? { watchedBy: t.watched!.by } : {}) })),
     closed: closed.map((t) => ({ id: t.id, title: t.title, how: t.closed!.how, by: t.closed!.by })),
     ...(card ? { card: true, ...(planned.thread.titled ? {} : { untitled: true }), ...(said ? { said } : {}) } : {}),
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
-    ...(planned.created && isQuestionThread(planned.thread) ? { question: true } : {}),
     ...(about ? { box: about } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
@@ -441,10 +425,6 @@ export function threadHintText(s: ThreadHintState): string {
     text = s.joined === 'reopened'
       ? `a follow-up in thread ${s.threadId} ${q(s.title)}, which he had closed a moment ago: filed there${n}, and the thread is open again.`
       : `a follow-up in thread ${s.threadId} ${q(s.title)}, filed there${n}.${s.box ? boxWords(s.box) : ''}`;
-  } else if (s.joined === 'recent') {
-    // threads_matter_home: why it went there, and with a card line asked, the line that moves it out (reply-card-apart.ts).
-    const move = s.home && s.card ? `, or end with its line with title= and apart="<why>"` : '';
-    text = `filed under thread ${s.threadId} ${q(s.title)}${n}: ${HOME_WHY[s.home ?? 'recent']}. Another subject: thread_split it out${move} (the status question asks too).`;
   } else if (s.joined === 'reaction') {
     text = `filed under thread ${s.threadId} ${q(s.title)}${n}: a bare reaction to your newest answer there.`;
   }
@@ -452,16 +432,13 @@ export function threadHintText(s: ThreadHintState): string {
     // His Branch out made it a sub-thread: no merge offered, which would undo it.
     text = `filed as new thread ${s.threadId}${nNew}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.created && s.card && s.chatNote) {
-    // threads_chat_first: his message is chat until a line takes it; the id is an offer, never a placement ask (thread-chat-first.ts).
-    // threads_explicit_open: a thread for it is opened by thread_create, so no id is offered (thread-explicit-open.ts).
-    text = explicitOpenNow() ? `his message${nNew} is chat until a thread takes it.` : `his message${nNew} is chat until a thread takes it; ${s.threadId} if you open one for it.`;
+    // His message is chat until a thread takes it: thread_create opens one for it, so no id is offered (thread-explicit-open.ts).
+    text = `his message${nNew} is chat until a thread takes it.`;
     // A decision waiting on him: his words may answer it, and only the node's line there says so.
     const waits = s.waits ?? s.open.find((t) => t.state === 'needs')?.id;
     if (waits) text += ` ${waits} waits on him: if this answers it, say so there.`;
   } else if (s.created) {
-    // threads_one_matter: the new thread is his message's for now; the reply that answers it judges its subject (thread-one-matter.ts).
-    const one = !!s.card && oneMatterNow();
-    text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}${one ? ' for now' : ''}${nNew}.`;
+    text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}${nNew}.`;
     // Walnut keeps the threads (threads-kept.ts): its title comes with the status answer, so only a merge is the node's.
     const kept = threadsKeptNow();
     const open = s.open.map((t) => `${t.id} ${q(t.title)}`).join('; ');
@@ -469,14 +446,9 @@ export function threadHintText(s: ThreadHintState): string {
     // thread_update beside it (2026-11-25: "Give it a short title (thread_update). End your reply
     // with: ..." asked for the title in two places).
     if (s.card) text += s.open.length ? ` Open: ${open}.` : '';
-    else if (s.question && !oneMatterNow()) text += (s.open.length ? ` Open: ${open}.` : '') + ` His own question: its own thread${kept ? '' : ', a short title that says what it asks (thread_update)'}.`;
     else text += s.open.length
       ? ` Open: ${open}. ${threadsLayersNow() ? `Serves its work: thread_update merge_into; ${followUpJoinsNow() ? 'a separate piece of work of one: branch_of with separate_reason' : 'a separate question of one: branch_of'}` : 'Same subject as one: thread_update merge_into'}${kept ? '' : '; else give it a short title'}.`
       : kept ? '' : ' Give it a short title (thread_update).';
-    // His question opened its own thread while another waits on him: his words may answer that one too,
-    // and nothing else moves it (a question typed in the chat is never read as an answer by itself).
-    const waits = s.question ? s.waits ?? s.open.find((t) => t.state === 'needs')?.id : undefined;
-    if (waits) text += ` ${waits} waits on him: if this answers it, say so there.`;
   } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
   // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note.
@@ -493,22 +465,13 @@ function boxWords(b: NonNullable<ThreadHintState['box']>): string {
  * The words that ask for the reply's card line. A thread with no title of its own yet gets its
  * title in that line; a new thread beside open ones may be one of them, which is the line's merge.
  */
-function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open' | 'question' | 'said'>): string {
+function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open' | 'said'>): string {
   const line = cardTagLine(s.threadId);
   // threads_reply_said: news while the work goes on is its own state (thread-rules.ts SAID_STATES).
   const states = s.said ? 'state: working, update, waiting, answered, done' : 'state: working, waiting, answered, done';
   // A thread just opened has none, whatever the mark says.
   if (!s.untitled && !s.created) return ` End your reply with: ${line} (${states}).`;
-  // threads_one_matter: a new thread of his words may be an open one's subject, his question too; the
-  // states are the prompt's, so the join fits in the bytes the note had (2026-11-30).
-  if (s.created && oneMatterNow()) {
-    // threads_layers: an ask that serves an open thread's work joins it; a separate question of it goes under it (thread-under.ts).
-    const join = !s.open.length ? '' : threadsLayersNow()
-      ? `; serves its work: ${joinWords(line, s.threadId)}; a separate question of one: add under="th-..."`
-      : `; same subject as one: ${joinWords(line, s.threadId)}`;
-    return ` End with: ${line.replace(/\/>$/, ' title="..."/>')}${join}.`;
-  }
-  const merge = s.created && s.open.length && !s.question ? ` Same subject as an open one: ${joinWords(line, s.threadId)} alone instead.${threadsLayersNow() ? ' A separate question of one: add under="th-...".' : ''}` : '';
+  const merge = s.created && s.open.length ? ` Same subject as an open one: ${joinWords(s.threadId)} instead.${threadsLayersNow() ? ' A separate question of one: add under="th-...".' : ''}` : '';
   return ` End your reply with: ${line.replace(/\/>$/, ' title="..."/>')} (${states}; title: a short one of your own).${merge}`;
 }
 

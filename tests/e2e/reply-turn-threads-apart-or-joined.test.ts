@@ -12,15 +12,17 @@
  *
  *   RL-1  his message opens H: lines for TA and TB (opening, words, answered with latest), then
  *         apart:  H answered with a title, and in the turn's second message H with title and apart
- *         joined: H merge TA
+ *         joined: his message put on TA by the session's thread_create {from: "chat", into: TA}
+ *                 (merges are calls since 2026-12-18: a card line's merge= merges nothing)
  *   RL-5  his message on H (apart) or TA (joined): TA opening, words, answered with latest, then
  *         apart:  a wordless answered line for H
- *   RL-7  his message on H (apart) or TA (joined): TA merges into TK, a thread of a task below,
- *         apart:  inside H's opening, with H answered after it
- *         joined: inside TA's opening, with TA answered after it, the merge line again in a second message
+ *   RL-7  his message on H (apart) or TA (joined): the session merges TA into TK, a thread of a task
+ *         below, by its thread_update merge_into (a merge leaves no turn mark: turn-wrote.ts), then
+ *         apart:  H's opening, words, H answered
+ *         joined: words alone, on his message's thread
  *
  * After RL-7 the three replies list (TK is where TA went):
- *         apart:  RL-1 TK, TB, H   RL-5 TK, H   RL-7 TK, H
+ *         apart:  RL-1 TK, TB, H   RL-5 TK, H   RL-7 H
  *         joined: RL-1 TK, TB      RL-5 TK      RL-7 TK
  * the same with the switch off and on. The ends run through the turn-end hook on a real server, the
  * rows are read through the history route the page reads. Only the Claude CLI is mocked and the
@@ -43,7 +45,7 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { fileThreadMessage } from '../../src/core/org/threads-store.js'
-import { chat, peerNote, resultSaid, streams, threads, typeIntoChat, webRows, writeChat } from '../helpers/reply-turn-chat.js'
+import { chat, mergeThread, peerNote, resultSaid, streams, threads, typeIntoChat, webRows, writeChat } from '../helpers/reply-turn-chat.js'
 import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
@@ -70,6 +72,15 @@ async function hisMessage(text: string, on?: string): Promise<string> {
   await writeChat([{ type: 'user', text: await typeIntoChat(text, on) }])
   await removeProcessed(SID, (await markProcessing(SID, undefined, { tracked: true })).map((r) => r.id))
   return (await threads()).find((t) => !t.closed && t.messages.some((m) => m.text.includes(text)))!.id
+}
+
+/** The session puts his chat of this turn on open thread `into`: thread_create {from: "chat", into} (core/org/thread-explicit-open.ts attachChat). */
+async function putsHisChatOn(into: string): Promise<void> {
+  const res = await fetch(`${chat.base}/api/v1/tasks/${chat.leadId}/threads/open`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID },
+    body: JSON.stringify({ from: 'chat', title: 'Seed order', tldr: 'The seed order.', description: 'His seed order.', into }),
+  })
+  expect(res.status, await res.clone().text()).toBe(200)
 }
 
 /** The turn's messages as the CLI writes and the runner streams them, then its end: their row ids. */
@@ -152,9 +163,10 @@ describe('a reply draws a line for each thread its lines name, the merged one as
     const h = await hisMessage(`note the seed order and the fence posts for me, ${k}`)
     expect([ta, tb]).not.toContain(h)
     const both = `${part(ta, 'The seed order is noted.', 'Order noted')}\n${part(tb, 'The fence posts are noted.', 'Posts noted')}`
+    if (shape === 'joined') await putsHisChatOn(ta)
     const rl1 = await replies(shape === 'apart'
       ? [`${both}\n<walnut-card open="${h}"/>\nBoth are on your garden list now.\n<walnut-card thread="${h}" state="answered" title="Garden notes"/>`, `<walnut-card thread="${h}" state="answered" title="Garden notes" apart="a note of his own, not a question of either"/>`]
-      : [`${both}\n<walnut-card thread="${h}" merge="${ta}"/>`])
+      : [both])
     await lists(rl1, shape === 'apart' ? [ta, tb, h] : [ta, tb], k)
     await nextTurn(`${k} 1`)
     const his = shape === 'apart' ? h : ta
@@ -165,18 +177,19 @@ describe('a reply draws a line for each thread its lines name, the merged one as
     await lists(rl5, shape === 'apart' ? [ta, h] : [ta], k)
     await nextTurn(`${k} 5`)
 
-    // RL-7: TA merges into the thread below, inside the opening of the thread his message is on.
+    // RL-7: the session merges TA into the thread below by its call, then answers on the thread his message is on.
     await hisMessage(`put the seed order with the seed trays, ${k}`, his)
+    await mergeThread(ta, tk, SID)
     const rl7 = await replies(shape === 'apart'
-      ? [`<walnut-card open="${h}"/>\nThe seed order now sits with the seed trays.\n<walnut-card thread="${ta}" merge="${tk}"/>\n<walnut-card thread="${h}" state="answered"/>`]
-      : [`<walnut-card open="${ta}"/>\nThe seed order now sits with the seed trays.\n<walnut-card thread="${ta}" merge="${tk}"/>\n<walnut-card thread="${ta}" state="answered"/>`, `<walnut-card thread="${ta}" merge="${tk}"/>`])
-    await lists(rl7, shape === 'apart' ? [tk, h] : [tk], k)
+      ? [`<walnut-card open="${h}"/>\nThe seed order now sits with the seed trays.\n<walnut-card thread="${h}" state="answered"/>`]
+      : ['The seed order now sits with the seed trays.'])
+    await lists(rl7, shape === 'apart' ? [h] : [tk], k)
     await nextTurn(`${k} 7`)
 
     // Every reply lists TK where it listed TA: the count stays what each reply's lines named.
     const sorted = (o: Record<string, string[]>) => Object.fromEntries(Object.entries(o).map(([n, v]) => [n, [...new Set(v)].sort()]))
     expect({ rl1: await listed(rl1), rl5: await listed(rl5), rl7: await listed(rl7) }, k).toEqual(sorted(shape === 'apart'
-      ? { rl1: [tk, tb, h], rl5: [tk, h], rl7: [tk, h] }
+      ? { rl1: [tk, tb, h], rl5: [tk, h], rl7: [h] }
       : { rl1: [tk, tb], rl5: [tk], rl7: [tk] }))
   }, 120_000)
 })

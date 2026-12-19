@@ -1,6 +1,6 @@
 /**
- * The turn-end judge's clear SAME on a thread of his message that no line placed (thread-for-now.ts
- * C) is a proposal to the session, never a merge (2026-12-16: a wrong SAME merged his new question
+ * Walnut's read that a thread of his message is an open thread's subject (the status answer:
+ * thread-for-now.ts proposeRead) is a proposal to the session, never a merge (2026-12-16: a wrong SAME merged his new question
  * into another open thread 54 seconds after it was filed, with no word from the session, and the
  * session's own title and apart then landed on the wrong thread; his rule: the chat agent files his
  * messages, Walnut only proposes, unsure is never a merge).
@@ -10,10 +10,8 @@
  * next message (status-riding.ts rideLine, one item per thread under the key the old "told
  * afterwards" line used) as a line that asks its word: under their own head after the status note's
  * close, so "nothing above asks you to act" stays true of the status lines (review 2026-12-16: under
- * that close a session could read the proposal as news). Nothing starts a turn. With
- * threads_each_question on, a merge of his question still waiting for its answer is refused
- * (thread-question.ts ownQuestionRefusal): the words then say to answer it first and merge after. The session's answer goes through the doors that
- * already exist: its merge line joins it (the reply's card lines, the node's own writer); its line
+ * that close a session could read the proposal as news). Nothing starts a turn. The session's answer
+ * goes through the doors that already exist: its thread_update merge_into joins it; its line
  * with apart="<why>" keeps it apart, and the reason is recorded on the thread
  * (thread-for-now.ts apartOverWalnut reads proposalOf). Until then, and if it never answers, his
  * message stays its own card. A line of the session that places the thread takes the proposal back
@@ -23,11 +21,10 @@
  * recorded as the thread's reason (the card stays its own all the same; a merge line still joins).
  */
 import { CARD_STATES, cardTagLine, type CardState, type CardTag } from '../../lib/card-tag.js';
-import { ownQuestionRefusal } from './thread-question.js';
-import { explicitOpenNow, joinWords } from './thread-agent-files-switch.js';
+import { joinWords } from './thread-agent-files-switch.js';
 import type { OrgThread } from './threads-model.js';
 
-/** The longest judge's reason a proposal carries. */
+/** The longest reason a proposal carries. */
 export const PROPOSAL_WHY_MAX = 160;
 
 /** The riding item of one proposal: one per thread, so a session is told once per thread. */
@@ -41,29 +38,24 @@ const KEEP_MS = 3 * 24 * 60 * 60_000;
 
 /**
  * What the session reads: the thread Walnut filed his message in, the open thread it reads it as
- * the subject of (with the judge's reason), and the two lines that answer it. `waits`: his question
- * there still waits for its answer and a merge of it would be refused (ownQuestionRefusal): the
- * session answers it first, and merges in a later reply. Pure.
+ * the subject of (with its reason), and the two ways that answer it. Pure.
  */
-export function proposalWords(t: Pick<OrgThread, 'id' | 'title' | 'state'>, into: Pick<OrgThread, 'id' | 'title'>, why = '', waits = false): string {
+export function proposalWords(t: Pick<OrgThread, 'id' | 'title' | 'state'>, into: Pick<OrgThread, 'id' | 'title'>, why = ''): string {
   const state: CardState = (CARD_STATES as readonly string[]).includes(t.state) && t.state !== 'needs' ? t.state as CardState : 'answered';
   const line = cardTagLine(t.id, state);
+  const join = joinWords(t.id, into.id);
   // Replaced by function, so the text goes in literally (tests/unit/literal-replacement-ratchet.test.ts).
-  const join = joinWords(line, t.id, into.id);
   const apart = line.replace(/\/>$/, () => ' apart="<why>"/>');
   const reason = why.trim().replace(/\s+/g, ' ').slice(0, PROPOSAL_WHY_MAX);
   const head = `- Walnut filed his message in ${t.id} ${JSON.stringify(t.title)}; its check reads it as the subject of the open thread ${into.id} ${JSON.stringify(into.title)}${reason ? ` (${reason})` : ''}. It stays its own card until you say. `;
-  // threads_explicit_open: the join is a call, never words of the reply (joinWords).
-  if (!waits) return `${head}${explicitOpenNow() ? 'The same subject: call' : 'In your next reply, the same subject:'} ${join}; another subject: ${apart}.`;
-  return `${head}His question there has no answer on record yet, so a merge is refused until it has one: the same subject, answer it in your next reply with ${cardTagLine(t.id, 'answered')}, then ${join} in a later one; another subject: ${apart}.`;
+  // The join is a call, never words of the reply (joinWords).
+  return `${head}The same subject: call ${join}; another subject: ${apart}.`;
 }
 
 /** Tell the session what Walnut read, riding its next message as a line that asks its word; remember it for the session's answer. Answers whether it rides. */
 export async function proposeJoin(taskId: string, sessionId: string, t: OrgThread, into: OrgThread, why = '', now = Date.now()): Promise<boolean> {
   const { rideLine } = await import('../sessions/status-riding.js');
-  // The session's merge goes through mergeThreads, which refuses his question still waiting (threads_each_question).
-  const waits = !!ownQuestionRefusal(t, into, `task:${taskId}`);
-  if (!rideLine(sessionId, proposalKey(t.id), proposalWords(t, into, why, waits), now, undefined, undefined, undefined, true)) return false;
+  if (!rideLine(sessionId, proposalKey(t.id), proposalWords(t, into, why), now, undefined, undefined, undefined, true)) return false;
   proposals.set(keyOf(taskId, t.id), { into: into.id, sid: sessionId, at: now });
   return true;
 }

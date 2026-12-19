@@ -1,48 +1,13 @@
 /**
- * Each question he asks is its own thread (experiment `threads_each_question`; 2026-11-25, the user,
- * after a question he typed in a node's chat was merged into the thread of an earlier one on the
- * same subject: "each question I ask needs to have one thread, otherwise how can I track").
- *
- * With the switch on, a chat message of his that asks a question (asksQuestion) opens a thread of
- * its own whatever came right before it (threads-model.ts fileMessage), and no step of Walnut and no
- * node puts it into or under another thread while it waits for its answer (threads-model.ts
- * mergeThreads, ownQuestionRefusal): only he can, or a repeat of the very same words. A remark that
- * asks nothing keeps the old rules.
- *
- * Once its answer is in, it may join a thread on the same matter, and at any time when he asked for
- * it in his own words (2026-11-25, the same day: he typed one question as two messages seconds
- * apart, both were answered alike, and with a third card on that matter his Done read "look all
- * duplicated ... you need to combine them"; the node's merge was refused three times). What the
- * rule guards is a question of his going out of his sight unanswered, never two cards on one matter.
- *
- * Pure but for the switch, which the status sync and the prompt inputs set (experimental-cache.ts).
- * No store import here: the model and the stores import this.
+ * His questions and the reply turn that answers them: what a question of his is (asksQuestion), the
+ * one that opened a thread (ownQuestionOf), the messages a reply answers (inReplyTurn) and the state a
+ * merge leaves (mergedState). Once the home of the experiment threads_each_question (each question its
+ * own thread, never merged before its answer), removed 2026-12-19: only the agent files his messages.
+ * Pure. No store import here: the model and the stores import this.
  */
-import { experimentCache } from '../experimental-cache.js';
 import { parseCardAnswer } from '../user-status.js';
-import type { OrgThread, ThreadMessage, ThreadState, ThreadWriter } from './threads-model.js';
-import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
-import { heldOpen, waitsForAnswer } from './thread-answer-facts.js';
-import { matterHomeNow } from './thread-matter-home-switch.js';
-
-const flag = experimentCache('threads_each_question', { kept: true });
-/** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
-export const setEachQuestion = flag.set;
-/**
- * The experiment as last read, for the filing: his question opens its own thread (threads-model.ts
- * fileMessage), and two such cards one reply answers become one (thread-one-reply.ts). The same with
- * threads_matter_home on (the lead's option A, 2026-12-13): a question of his is filed as today.
- */
-export const eachQuestionFilingNow = flag.now;
-/**
- * The experiment as last read, for the merge holds: the prompt's each-question rule, the
- * question-thread offers and status hints (isQuestionThread) and the own_question refusal. These step
- * aside while threads_matter_home is in effect: a node may merge his question into another thread
- * before it is answered (P2), and the prompt says the same-subject rule instead.
- */
-export const eachQuestionNow = (): boolean => flag.now() && !matterHomeNow();
-/** The experiment, read from the config now. */
-export const eachQuestionOn = flag.on;
+import type { OrgThread, ThreadMessage, ThreadState } from './threads-model.js';
+import { waitsForAnswer } from './thread-answer-facts.js';
 
 /** Words compared as he wrote them, case and spacing aside. */
 export const wordsKey = (s: string): string => s.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -162,23 +127,6 @@ export function ownQuestionOf(t: Pick<OrgThread, 'opener' | 'createdAt' | 'messa
 const AWAITS_ANSWER: ReadonlySet<OrgThread['state']> = new Set(['new', 'working', 'pending']);
 
 /**
- * With the switch on, `t` is a thread his question opened that still waits for its answer: never
- * offered for a merge. Once answered (or asking him) it is a thread like any other: one on the same
- * matter is offered, so his Done never holds two cards on one thing. A question whose answer is only
- * holding words (heldOpen: "on it", or a reply that handed it on: thread-handed-on.ts) still waits,
- * whatever the state a line gave the card (2026-12-03: a hand-off reply, then a status line's
- * "answered", and Walnut's merge took his new complaint onto an older card).
- */
-export const isQuestionThread = (t: Pick<OrgThread, 'opener' | 'createdAt' | 'messages' | 'state'>): boolean => {
-  if (!eachQuestionNow()) return false;
-  const q = ownQuestionOf(t);
-  return !!q && (AWAITS_ANSWER.has(t.state) || heldOpen(t, q));
-};
-
-/** What a node does with his question's thread instead of a merge (the status question and the refusal say it). */
-export const OWN_QUESTION_DO = 'give it a title that says what this question asks, and answer it there';
-
-/**
  * The reply ending a turn of session `sid` (reply-card.ts at the turn's end, reply-card-stop.ts at
  * its Stop hook): the messages of his it answers are the ones that session got after the last turn
  * that ended read its messages (`after`, reply-card.ts readBefore) and up to this turn's end
@@ -210,44 +158,6 @@ const REPLY_TURN_MS = 6 * 3600_000;
 export function inReplyTurn(q: Pick<ThreadMessage, 'id' | 'sid' | 'at'>, turn?: ReplyTurn): boolean {
   if (!turn || turn.queuedAll || q.sid !== turn.sid || q.at > turn.upTo || turn.queued?.includes(q.id)) return false;
   return turn.after ? q.at > turn.after : Date.parse(turn.upTo) - Date.parse(q.at) <= REPLY_TURN_MS;
-}
-
-/**
- * His question has its answer, whatever its thread's state says: one is filed under it
- * (thread-answers.ts), or it came to the session in the turn whose reply is ending with a card line
- * about it (`turn`, inReplyTurn): that reply is its answer, filed under it only after the turn
- * (2026-11-29, real use: a reply answered his question and ended with a merge line; the merge was
- * refused because the thread still read working, and the session then wrote it answered, a Done card
- * of its own). A question of an earlier turn that got no answer is not this reply's (review
- * 2026-11-30: a session-wide test let a quiet turn, or a reply to Walnut's status question, merge
- * a question nobody answered). Pure.
- */
-export function questionAnswered(q: Pick<ThreadMessage, 'id' | 'answer' | 'sid' | 'at'>, turn: ReplyTurn | undefined, t: Pick<OrgThread, 'state'>): boolean {
-  return !waitsForAnswer(t, q) || inReplyTurn(q, turn);
-}
-
-/**
- * Why `from` may not go into `into`, with the switch on: it is a thread his question opened, and the
- * question still waits for its answer, so joining another card would take it out of his sight. He may
- * merge it himself; the very same words already in `into` (a repeat of one question) may merge; a
- * question whose answer is in (answered, or asking him: needs; or an answer under it,
- * questionAnswered) may join a thread on the same matter; and so may any when he asked for it in his
- * own words (`heAsked`: mergeThreads read the node's user_words in a message of his). Null when the
- * merge may go on. Pure but for the switch.
- */
-export function ownQuestionRefusal(
-  from: Pick<OrgThread, 'id' | 'opener' | 'createdAt' | 'messages' | 'state'>, into: Pick<OrgThread, 'id' | 'messages'>, by: ThreadWriter, heAsked = false, turn?: ReplyTurn,
-): string | null {
-  // threads_matter_home steps in through eachQuestionNow: a node may merge his question before its answer (P2).
-  if (!eachQuestionNow() || by === 'human' || heAsked) return null;
-  const q = ownQuestionOf(from);
-  if (!q || (!AWAITS_ANSWER.has(from.state) && !heldOpen(from, q)) || questionAnswered(q, turn, from)) return null;
-  const said = wordsKey(q.text);
-  if (into.messages.some((m) => wordsKey(m.text) === said)) return null;
-  return `Thread ${from.id} is his own question and still waits for its answer, so it stays its own thread and does not go into ${into.id}: ${OWN_QUESTION_DO}. `
-    + 'Once it is answered it may join a thread on the same matter; before that only when he asked you to combine them: send merge_into with user_words quoting his words.'
-    // threads_followup_joins: a bare branch_of joins it, so the separate piece of work is named (thread-followup-joins.ts).
-    + (followUpJoinsNow() ? ` A separate piece of work of ${into.id} may hang under it now: branch_of "${into.id}" with separate_reason.` : threadsLayersNow() ? ` A separate question of ${into.id} may hang under it now: branch_of "${into.id}".` : '');
 }
 
 /**

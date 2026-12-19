@@ -18,7 +18,7 @@ import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { threadIdNow, type ThreadsFile } from './threads-model.js';
-import { explicitOpenNow, mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
+import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { lineSlot, mergeDoneAlready } from './reply-card-decision.js';
 import { plainStateLine } from '../../lib/card-merge-line.js';
 
@@ -33,21 +33,20 @@ export const worded = (c: CardTag): boolean => !!replyPartText(c.part) || !!c.su
  * (continues, replaces: request numbers are the node's own, the same after a merge). Pure.
  */
 export function onTarget(c: CardTag, target: string): CardTag {
-  const { title: _title, under: _under, apart: _apart, seen: _seen, words: _words, latest, ...work } = c;
-  // threads_explicit_open: the target's TL;DR is its own, as through a merged id (reply-card-named.ts namedLatestWhy).
-  return { ...work, ...(latest && !explicitOpenNow() ? { latest } : {}), thread: target };
+  const { title: _title, under: _under, apart: _apart, seen: _seen, words: _words, latest: _latest, ...work } = c;
+  // The target's TL;DR is its own, as through a merged id (reply-card-named.ts namedLatestWhy).
+  return { ...work, thread: target };
 }
 
 /** `into` (the line kept on the target) with the words of `from` (a moved line): the target's own state, update and latest stay. Pure. */
 function withWordsOf(into: CardTag, from: CardTag): CardTag {
-  const { part, turnTotal, summary, continues, replaces, latest, carriedState } = from;
+  const { part, turnTotal, summary, continues, replaces, carriedState } = from;
   const { part: _p, turnTotal: _t, summary: _s, continues: _c, replaces: _r, ...own } = into;
   return {
     // The left-behind line's reading goes only onto a kept line that says no state of its own (review r2 F1).
     ...own, ...(carriedState && !own.state ? { carriedState } : {}),
     ...(part !== undefined ? { part } : {}), ...(turnTotal !== undefined ? { turnTotal } : {}), ...(summary !== undefined ? { summary } : {}),
     ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}),
-    ...(into.latest ?? (explicitOpenNow() ? undefined : latest) ? { latest: into.latest ?? latest } : {}),
   };
 }
 
@@ -144,11 +143,11 @@ export function withCarriers(lines: ReadonlyArray<{ c: CardTag; at: number }>, c
 }
 
 /**
- * threads_explicit_open: a card line's merge= with no words of his merges nothing (mergeLineRefused); merges are calls.
+ * A card line's merge= with no words of his merges nothing (mergeLineRefused); merges are calls.
  * Its words go on its own thread, which stays, as that thread's answer (carrierOf, joined to the thread's own line of the
  * turn as a merge's are: withCarriers), and the session is told once where they went (QA 2026-12-18: a node merged two
  * threads by a line, unasked, and his next message there went unanswered; review 6dc082bae6 r1: the refusal alone filed
- * the turn's answer nowhere). With the switch off the lines come back as given. Pure but for `refuse`.
+ * the turn's answer nowhere). Pure but for `refuse`.
  */
 export function mergesAsked(cards: CardTag[], refuse: (...rs: LineRefusal[]) => void): CardTag[] {
   if (!cards.some(mergeLineRefused)) return cards;
@@ -292,7 +291,7 @@ export async function writeMerges(x: { task: Task; sessionId: string; cards: rea
     try {
       const [{ mergeAcrossTree }, store] = await Promise.all([import('./thread-tree-merge.js'), import('./threads-store.js')]);
       // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
-      // answers his question on the thread it merges (thread-question.ts questionAnswered).
+      // answers his question on the thread it merges (thread-question.ts mergedState).
       const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
       const across = await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts });
       // Across the tree: the words above the line, and a decision it carried, are told once, never filed there (wordsAcrossTree).

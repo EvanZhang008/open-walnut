@@ -136,10 +136,8 @@ describe('the one-matter card-line block stays short', () => {
     }
     for (const [name, text] of cardForms) expect(text.split(SAID_AT).length - 1, name).toBe(1)
     expect(THREADS_TAG_RULE).not.toContain(SAID_AT)
-    for (const mode of ['same', 'each'] as const) {
-      for (const [kind, text] of Object.entries(THREADS_RULE_VARIANTS.task[mode])) expect(text, `task ${mode} ${kind}`).not.toContain(SAID_AT)
-      for (const [kind, text] of Object.entries(THREADS_RULE_VARIANTS.org[mode])) expect(text, `org ${mode} ${kind}`).not.toContain(SAID_AT)
-    }
+    for (const [kind, text] of Object.entries(THREADS_RULE_VARIANTS.task.same)) expect(text, `task same ${kind}`).not.toContain(SAID_AT)
+    for (const [kind, text] of Object.entries(THREADS_RULE_VARIANTS.org.same)) expect(text, `org same ${kind}`).not.toContain(SAID_AT)
   })
 
   it('a decision line written as the block shows it is one Walnut reads', () => {
@@ -319,9 +317,9 @@ describe('what left the block is taught by the refusal that fires', () => {
 })
 
 describe('a running session hears the change', () => {
-  it('a task coming from the each-question block is told no more than the block and its frame', () => {
+  it('a task coming from the block before one-matter is told no more than the block and its frame', () => {
     // A versioned block reworded past a sentence list is told as its new line under one frame.
-    const from = `Seed order.\n\n${THREADS_RULE_VARIANTS.task.each.tag}\n\nEnd.`
+    const from = `Seed order.\n\n${THREADS_RULE_VARIANTS.task.same.tag}\n\nEnd.`
     const to = `Seed order.\n\n${THREADS_RULE_VARIANTS.task.one.tag}\n\nEnd.`
     const due = dueChanges(parseInstructions(to), parseInstructions(from), new Set(), {})
     expect(due).not.toBeNull()

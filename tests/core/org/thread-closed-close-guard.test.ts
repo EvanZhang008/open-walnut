@@ -140,12 +140,24 @@ describe('class guard: a close of a thread that is closed already frees no write
       setNodeCloses(door)
       for (const c of hard.filter((x) => x.kind === 'him' || x.kind === 'walnut')) {
         const same = c.thread.closed!.how
-        for (const field of Object.keys(CARD_FIELDS)) {
+        for (const field of Object.keys(CARD_FIELDS).filter((k) => k !== 'latest')) {
           const f = CARD_FIELDS[field]!
           for (const patch of [f, { ...f, close: same }, { ...f, close: same, close_why: WHY }]) {
             expect(outcome(base(c.thread), patch), `${c.name}, door ${door}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
           }
         }
+      }
+    }
+  })
+
+  it('a TL;DR alone, or beside a finished close, is the closed card\'s own label: written, his close kept, nothing reopened or moved', () => {
+    // The closed card's TL;DR goes on whoever closed it (thread-latest-write.ts closedLabelOnly); a finished close of
+    // a thread closed already is read as no close at all, so the same TL;DR beside it is that label write too.
+    setNodeCloses(true)
+    for (const c of hard.filter((x) => x.kind === 'him' || x.kind === 'walnut')) {
+      for (const patch of [CARD_FIELDS.latest!, { ...CARD_FIELDS.latest!, close: c.thread.closed!.how, close_why: WHY }]) {
+        const r = outcome(base(c.thread), patch)
+        expect(r, `${c.name}: ${JSON.stringify(Object.keys(patch))}`).toMatchObject({ wrote: true, thread: { latest: 'Potted and watered in.', latest_at: NOW, closed: c.thread.closed, state: 'answered', updatedAt: at(5) } })
       }
     }
   })
@@ -159,7 +171,12 @@ describe('class guard: a close of a thread that is closed already frees no write
         for (const field of Object.keys(CARD_FIELDS)) {
           const f = CARD_FIELDS[field]!
           for (const patch of [{ ...f, close: other }, { ...f, close: other, user_words: 'Where should the rosemary go?' }, { ...f, close: other, close_why: WHY }, { ...f, close: other, close_why: WHY, user_words: 'Where should the rosemary go?' }]) {
-            expect(outcome(base(c.thread), patch), `${c.name}, door ${door}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
+            // A finished close (close_why, door on) of a thread closed already is read as no close: a TL;DR beside it is
+            // the closed card's own label, as alone (the case above), his close kept.
+            const label = door && field === 'latest' && 'close_why' in patch
+            const r = outcome(base(c.thread), patch)
+            if (label) expect(r, `${c.name}, door ${door}: ${JSON.stringify(Object.keys(patch))}`).toMatchObject({ wrote: true, thread: { latest: 'Potted and watered in.', closed: c.thread.closed } })
+            else expect(r, `${c.name}, door ${door}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
           }
         }
       }

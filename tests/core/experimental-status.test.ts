@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, GRADUATED_EXPERIMENTS, RETIRED_THREADS_EXPERIMENTS, effectiveExperimentalFlags, experimentSummary, experimentalEnabled, keepsOwnSwitch, needsThreads, validExperimentalFlags } from '../../src/core/experimental.js';
+import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, GRADUATED_EXPERIMENTS, GRADUATED_THREADS_EXPERIMENTS, RETIRED_THREADS_EXPERIMENTS, effectiveExperimentalFlags, experimentSummary, experimentalEnabled, keepsOwnSwitch, needsThreads, validExperimentalFlags } from '../../src/core/experimental.js';
 import { HELP_MAX } from '../web/ui-words-scan.js';
 import { workerStatus } from '../../src/core/worker-status.js';
 import { childrenByParent, completeStatusFacts, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js';
@@ -90,14 +90,12 @@ describe('experimental choices', () => {
     // A card with open work under it stays open (2026-12-12): it changes which cards close, turned on after QA.
     // A card closes as read only for his words on or about it (2026-12-13): it changes which cards close, turned on after QA.
     // Host links kept through a restart (2026-12-13): a process that outlives the server, turned on by hand.
-    // His chat message goes to the matter he is on (2026-12-13): it changes where his messages go, turned on with the lead's step 2.
     // The sweep of the Threads view (2026-12-14): it adds a bar and keys to every Threads view, turned on by hand once it is live.
     // Several unread replies combined into one card (2026-12-14): it changes what a card shows and runs a model, turned on by hand once it is live.
     // The Organize key (2026-12-14): it closes threads, proposes merges and sends a request to agents, turned on by hand once it is live.
     // An agent told when the work of one of its threads ended (2026-12-17): it sends agents a note that starts a turn, turned on by hand.
     // An agent asked how its unread replies on one thread are shown (2026-12-17): it sends agents a note that starts a turn, turned on by hand.
     // Task lists showing rows only (2026-12-17): it changes how the lists he uses every day look, turned on by hand once walked on his data.
-    // An agent opens a thread for his chat with one call (2026-12-18): it changes the rules every chat agent reads, turned on by hand once walked.
     // List or Tree on the Threads list (2026-12-18): it changes how his Threads look, turned on by hand once walked on his data.
     // A tab back with the agent once his passkey is given (2026-12-21): it gives a tab to an agent without his Done, turned on by hand.
     // The voice that dips when it hears something (2026-12-22): it changes how every answer read aloud sounds, turned on by hand once heard on a real speaker.
@@ -148,6 +146,23 @@ describe('experimental choices', () => {
     }
     // The stored choice is only read, never rewritten.
     expect(stored.threads_audit).toBe(true);
+  });
+
+  it('a Threads switch that ended on is told on exactly when Threads are, whatever was stored, and is no registered switch', () => {
+    expect([...GRADUATED_THREADS_EXPERIMENTS].sort()).toEqual(['threads_agent_files', 'threads_chat_first', 'threads_explicit_open']);
+    const ids = new Set(EXPERIMENTAL_FEATURES.map((f) => f.id as string));
+    const off = Object.fromEntries(GRADUATED_THREADS_EXPERIMENTS.map((id) => [id, false]));
+    for (const id of GRADUATED_THREADS_EXPERIMENTS) {
+      expect(ids.has(id), id).toBe(false);
+      expect(RETIRED_THREADS_EXPERIMENTS, id).not.toContain(id);
+      // A stored off does not turn it off for a client while Threads are on.
+      expect(effectiveExperimentalFlags({ ...off, threads: true })[id], id).toBe(true);
+      expect(effectiveExperimentalFlags({ ...off, threads: false })[id], id).toBe(false);
+      expect(effectiveExperimentalFlags(undefined)[id], id).toBe(false);
+    }
+    // An old config that turned one on by hand still chose Threads.
+    expect(experimentalEnabled({ threads_chat_first: true }, 'threads')).toBe(true);
+    expect(effectiveExperimentalFlags({ threads_chat_first: true }).threads_explicit_open).toBe(true);
   });
 });
 

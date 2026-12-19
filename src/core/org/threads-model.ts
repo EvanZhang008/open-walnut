@@ -59,14 +59,14 @@ import { mergedTurnWrites, normalizeTurnWrites, type TurnWrite } from './turn-wr
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
+import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { maskedView } from '../credential-originals.js';
-import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS, QUOTE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
+import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { ACK_PLACES, cardView, hasThreadNews, hasUnseenAnswer, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
@@ -96,11 +96,8 @@ import { normalizeAskRead, type AskReadMark } from './ask-read-mark.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
-import { MATTER_HOMES, quotedHome, quotedTitle, hasQuote, withoutQuoted, type MatterHome } from './thread-matter-home.js';
-import { matterHomeNow } from './thread-matter-home-switch.js';
-import { inHisSight, reactionHomeClear, timingJoinsNow } from './thread-agent-files.js';
-import { explicitOpenNow } from './thread-agent-files-switch.js';
-import { asksQuestion, eachQuestionFilingNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
+import { reactionHomeClear } from './thread-agent-files.js';
+import { asksQuestion, inReplyTurn, isPlainReaction, mergedState, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
@@ -155,6 +152,13 @@ export const THREAD_IMAGES_MAX = 12;
 /** Closed threads kept at most, newest first; open threads are never dropped. */
 export const CLOSED_KEPT = 200;
 /**
+ * Which rule once placed his message on the matter's thread (ThreadMessage.home; the experiment
+ * threads_matter_home, removed 2026-12-19): read on old data and dropped when unknown (normalizeMessage).
+ */
+export type MatterHome = 'quote' | 'recent';
+const MATTER_HOMES: readonly MatterHome[] = ['quote', 'recent'];
+
+/**
  * A closed thread is kept this long, then deleted for good: long enough to undo a mistaken
  * Acknowledge, reopen it, or link a new ask back to it (2026-11-01, the user: "once I acknowledge
  * it, just delete it ... for me Open is enough").
@@ -195,8 +199,8 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   joined?: 'recent';
   /**
-   * threads_matter_home: which rule filed it on the matter's thread (thread-matter-home.ts): his quote
-   * of the node's words there, or his previous message. Always beside
+   * Which rule once filed it on the matter's thread (the experiment threads_matter_home, removed
+   * 2026-12-19): his quote of the node's words there, or his previous message. Always beside
    * `joined` 'recent': whatever takes the join mark off takes it too (withoutJoin). Optional: an older
    * release keeps it unread.
    */
@@ -818,7 +822,7 @@ export interface ThreadsFile {
   threads: OrgThread[];
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read' | 'thread_elsewhere';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read' | 'thread_elsewhere';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
@@ -902,12 +906,7 @@ export function emptyThreads(taskId: string): ThreadsFile {
  * a line that is only one is skipped, one named in a line is masked, and a message of nothing else
  * is named as one.
  */
-export function fallbackTitle(text: string, lang: LetterLang = 'en', quoteOff = false): string {
-  // threads_matter_home: his own words name it, never the words he quoted (thread-matter-home.ts withoutQuoted).
-  if (quoteOff) {
-    const own = withoutQuoted(text);
-    if (own !== text) return own.trim() ? fallbackTitle(own, lang) : QUOTE_TITLE_WORDS[lang]();
-  }
+export function fallbackTitle(text: string, lang: LetterLang = 'en'): string {
   const cleaned = withoutCredentials(text);
   if (text.trim() && nothingLeft(cleaned)) return CREDENTIAL_TITLE_WORDS[lang]();
   const line = cleaned.split('\n').map((l) => l.replace(/^[>#*\-\s]+/, '').trim()).find(Boolean) ?? '';
@@ -990,11 +989,10 @@ export function setReply(next: OrgThread, text: string | undefined, by: ThreadWr
   delete next.replyEarlier;
   delete next.replyKey;
   // New words: the latest line over the old ones goes, unless the same write gives one (thread-latest-write.ts applyLatest).
-  // threads_explicit_open: `latest` is the thread's TL;DR, what it is and where it stands, written at its
-  // open and kept current by the node: new words never take it off, and it keeps no time older than
-  // theirs, so the card's head goes on showing it (QA 2026-12-18: the reply wiped it, the card showed a title alone).
-  if (explicitOpenNow() && next.latest) delete next.latest_at;
-  else { delete next.latest; delete next.latest_at; }
+  // `latest` is the thread's TL;DR, what it is and where it stands, written at its open and kept current
+  // by the node: new words never take it off, and it keeps no time older than theirs, so the card's head
+  // goes on showing it (QA 2026-12-18: the reply wiped it, the card showed a title alone).
+  delete next.latest_at;
   delete next.reply_by;
   delete next.reply_sid;
   delete next.reply_host;
@@ -1387,8 +1385,8 @@ export interface FileMessageInput {
    */
   threadId?: string;
   /**
-   * A chat message with no thread named joins the open thread his last message went to when that
-   * came at most this many ms before (the send path sets `SAME_CONVERSATION_MS`; thread-capture.ts).
+   * The send path's chat filing (thread-capture.ts sets `SAME_CONVERSATION_MS`): a bare reaction may go
+   * to the node's newest answer. No message joins another for its timing (thread-agent-files.ts).
    */
   joinRecent?: number;
   /** A Follow up reopens a thread he closed at most this many ms before (default `FOLLOW_UP_REOPENS_MS`). */
@@ -1403,7 +1401,7 @@ export interface FileMessageInput {
   /**
    * Its session ends its reply with card lines for its threads (reply-card.ts tagsReplies, the same
    * condition its turn end settles under): only then is a new thread of his chat words chat only
-   * (threads_chat_first, thread-one-matter.ts forNowMark). The send path sets it (thread-capture.ts).
+   * (thread-one-matter.ts forNowMark). The send path sets it (thread-capture.ts).
    */
   asksLines?: boolean;
   /**
@@ -1453,13 +1451,10 @@ export interface FileMessageResult {
   /** This send was already filed (its key, or its message id): nothing changed. */
   duplicate: boolean;
   /**
-   * Why it went to a thread it did not name: `reopened`, a Follow up on a thread he had closed
-   * minutes ago; `recent`, a chat message right after his last one, which went to that thread (marked
-   * on the message: ThreadMessage.joined); `reaction`, a bare reaction filed with the node's newest answer.
+   * Why it went to a thread it did not name: `reopened`, a Follow up on a closed thread, which opens
+   * again; `reaction`, a bare reaction filed with the node's newest answer.
    */
-  joined?: 'reopened' | 'recent' | 'reaction';
-  /** threads_matter_home: which rule placed it on the matter's thread (ThreadMessage.home). */
-  home?: MatterHome;
+  joined?: 'reopened' | 'reaction';
 }
 
 /**
@@ -1469,33 +1464,12 @@ export interface FileMessageResult {
  */
 export const FOLLOW_UP_REOPENS_MS = 10 * 60_000;
 /**
- * A chat message this soon after his last one stays in that conversation: it joins the thread the
- * last one went to, never one thread per sentence (2026-11-10: "look", "this is crazy", "OMG" each
- * opened a thread of its own). The node splits it out when it is another subject.
+ * The window the send path states for his chat message (FileMessageInput.joinRecent): once a join of
+ * it to the thread of his last one (2026-11-10), today only the mark that it came from the chat's send
+ * path, where a bare reaction may go to the node's newest answer. Only the agent files his chat
+ * message (thread-agent-files.ts): no message joins another for its timing.
  */
 export const SAME_CONVERSATION_MS = 3 * 60_000;
-
-/** The open thread his latest message went to, when it came at most `SAME_CONVERSATION_MS` before `at`. */
-export function recentConversation(file: ThreadsFile, at: string, within = SAME_CONVERSATION_MS): OrgThread | undefined {
-  const now = Date.parse(at);
-  let best: { t: OrgThread; ms: number } | undefined;
-  for (const t of file.threads) {
-    for (const m of t.messages) {
-      const ms = Date.parse(m.at);
-      if (Number.isFinite(ms) && (!best || ms > best.ms)) best = { t, ms };
-    }
-  }
-  if (!best || !Number.isFinite(now) || now - best.ms > within || now < best.ms - 60_000) return undefined;
-  // The node opened a thread of its own since that he can see (it waits on him, or holds an answer
-  // for him): the conversation may have moved on to it, so his next message is not joined to the
-  // one before. A thread it opened for its own bookkeeping (working, pending: out of his sight) moves
-  // nothing; his next words still follow the subject he was on (2026-11-20, the user, after a
-  // follow-up on a thread he had just read went to a thread of its own and the read one stayed up:
-  // he had been following up on that thread all along, so it had no need to stay on show).
-  const since = best.ms;
-  if (file.threads.some((t) => t.opener && Date.parse(t.opener.at) > since && inHisSight(t, now))) return undefined;
-  return isOpen(best.t) ? best.t : undefined;
-}
 
 /** Within this, a bare reaction goes to the thread of the node's newest answer. */
 const REACTION_JOINS_MS = 24 * 3_600_000;
@@ -1605,38 +1579,21 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   }
   // His message in a thread Walnut closed by itself opens it again too (thread-settle.ts settledByWalnut).
   const reopened = !!named && (closedByHimJustNow(named, input.at, input.reopenWithin ?? FOLLOW_UP_REOPENS_MS) || settledByWalnut(named));
-  // threads_matter_home (thread-matter-home.ts): his quote of the node's words on one open thread
-  // places his chat message there; every other message is filed as with the switch off (the lead's
-  // option A, 2026-12-13). The send path's filing alone (it sets joinRecent; 0 turns only the 3-minute rule off).
-  const homeOn = !input.threadId && input.via === 'chat' && input.joinRecent !== undefined && matterHomeNow();
-  // A quote that fits no thread, two, or a decision waiting on him places nothing: today's path files it (option A).
-  const quoted = homeOn && hasQuote(text) ? quotedHome(file, text) : undefined;
-  // threads_each_question (thread-question.ts): a question he types in the chat opens its own thread, never joins one;
-  // with the matter home too, unless it quotes one thread's words (it goes there then).
-  const ownQuestion = !quoted && !input.threadId && input.via === 'chat' && eachQuestionFilingNow() && asksQuestion(text);
-  // threads_agent_files (thread-agent-files.ts): no join for its timing; the agent places it.
-  const talk = !input.threadId && !ownQuestion && !quoted && input.joinRecent && input.via === 'chat' && timingJoinsNow() ? recentConversation(file, input.at, input.joinRecent) : undefined;
+  // Only the agent files his chat message (thread-agent-files.ts): no join for its timing or for a quote.
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
   // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: his act on that
   // answer joins too (actOnAnswered: a thanks or a receipt, several phrases in a row, "ok, understood,
   // thanks." in Chinese, on an answered card that asks him nothing), where the older rule's two words at
-  // most made it a new request on a card of its own; and right after his last word on that same card it
-  // joins as his act, never as words left for the node to place (QA r33). A card waiting on his decision
-  // (needs, an ask, options) or the node's turn (working) keeps the older path: his words answer it or
-  // stay his request (review r33 r1, M2).
-  const bare = !named && !ownQuestion && !quoted && !!input.joinRecent && input.via === 'chat';
+  // most made it a new request on a card of its own (QA r33). A card waiting on his decision (needs, an
+  // ask, options) or the node's turn (working) keeps the older path: his words answer it or stay his
+  // request (review r33 r1, M2). It joins only when that answer is the one in his sight he has not
+  // reacted to yet (reactionHomeClear).
+  const bare = !named && !!input.joinRecent && input.via === 'chat';
   const plain = bare && isPlainReaction(text);
   const answeredNewest = bare && (plain || settleSeenOwnNow()) ? latestAnswered(file, input.at) : undefined;
   const actsOnNewest = !!answeredNewest && actOnAnswered(answeredNewest, message);
-  const newest = (plain || actsOnNewest) && answeredNewest && reactionHomeClear(file, input.at, answeredNewest, REACTION_JOINS_MS) ? answeredNewest : undefined;
-  const reaction = newest && (!talk || (actsOnNewest && newest === talk)) ? newest : undefined;
-  const recent = reaction ? undefined : talk;
-  const home: MatterHome | undefined = quoted ? 'quote' : recent && homeOn && !waitsOnHisDecision(recent) ? 'recent' : undefined;
-  // His new request on the matter's thread, the node's turn: by his quote alone; the three-minute rule keeps today's state rule.
-  const request = home === 'quote';
-  // The join mark, with the rule that placed it (threads_matter_home); off, the mark alone as before.
-  const joinMark = { joined: 'recent' as const, ...(home ? { home } : {}) };
-  const target = named ?? recent ?? reaction ?? quoted;
+  const reaction = (plain || actsOnNewest) && answeredNewest && reactionHomeClear(file, input.at, answeredNewest, REACTION_JOINS_MS) ? answeredNewest : undefined;
+  const target = named ?? reaction;
   // Words that are not his (an agent's, an automation's or a test run's reply on an owner's card, which
   // the reply route files with its writer: thread-reply.ts `delivery.by`) move the card as any reply
   // does (an agent may do what he does: its answer in his place settles the decision, a guard holds
@@ -1673,11 +1630,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     if (late(target)) {
       // threads_settle_seen_own: his thanks typed on the answered card is his act here too (review r31 r2, m5: found by the act guard's behaviour test).
       const acts = (target === named || target === reaction) && actOnAnswered(target, message, inBox || reopened);
-      const filed: ThreadMessage = (recent || quoted) && !named ? { ...message, ...joinMark } : acts ? { ...message, act: true } : message;
+      const filed: ThreadMessage = acts ? { ...message, act: true } : message;
       const next = withLateMessage(readsNothingOnItsThread(filed) ? target : reacted(target), filed);
       if (named) { delete next.forNow; delete next.chatOnly; }
-      const joined = target === reaction ? 'reaction' as const : (recent || quoted) && !named ? 'recent' as const : undefined;
-      return { file: replace(file, next, next.updatedAt), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}), ...(joined === 'recent' && home ? { home } : {}) };
+      return { file: replace(file, next, next.updatedAt), thread: next, message: filed, created: false, duplicate: false, ...(target === reaction ? { joined: 'reaction' as const } : {}) };
     }
     // A bare reaction moves nothing: it is his "ok" to what the node said, never an answer to a
     // decision nor a new turn for the node (review 2026-11-23).
@@ -1703,31 +1659,6 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       delete next.chatOnly;
       return { file: replace(file, next, input.at), thread: next, message: acted, created: false, duplicate: false };
     }
-    // A message joined only for coming right after his last one moves nothing (2026-11-23, the user,
-    // of an answered card that left his view when he chatted on: "我随便一聊，它就直接就消失"): the
-    // card keeps its state, and no reaction is read into it (a known mark took it out of his view
-    // too); the node's status answer then says whether it is that subject (its line writes the thread,
-    // and his words read as his reaction once the mark is off) or another (status-thread-split.ts
-    // splits it out). A decision waiting on him is the exception: his words right after his own there
-    // answer it (2026-11-20: no card stays on Needs you once he followed it up), and the status
-    // question never lists a thread in needs, so nothing else would ever move it.
-    if (recent && !named && target.state !== 'needs' && !request) {
-      const filed: ThreadMessage = { ...message, ...joinMark };
-      const next: OrgThread = { ...target, messages: [...target.messages, filed], updatedAt: input.at, by: 'human' };
-      return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'recent', ...(home ? { home } : {}) };
-    }
-    // threads_matter_home: his quote of the node's words there is a new request on that matter
-    // (thread-matter-home.ts; never a card waiting on his decision): the node's turn again, as for any
-    // word of his on a card. Marked joined, so the session's line with a title and apart= takes it out
-    // when it is another matter (reply-card-apart.ts). It reads what he answered as any word of his on
-    // a card does (recordReaction; review step 2a r2, R3).
-    if (request && !named) {
-      const filed: ThreadMessage = { ...message, ...joinMark };
-      const { snoozed: _hs, ...unsnoozed } = target;
-      const back = readsNothingOnItsThread(filed) ? unsnoozed : recordReaction(unsnoozed, input.at);
-      const next: OrgThread = { ...back, messages: [...back.messages, filed], updatedAt: input.at, by: 'human', ...(target.state === 'answered' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
-      return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'recent', home };
-    }
     // His own message in a snoozed thread brings it back; one he closed minutes ago opens again.
     // His answer ends its needs, and its options with it (a choice clicked is filed as his words).
     // Typed in one box of a card waiting on his decision: about that box's question, not the decision's
@@ -1745,7 +1676,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), input.notLive || input.filedLate ? input.at : undefined) : null;
     // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
     const read = chose ? choiceSeenReadOn(rest, choiceSeen, live ? input.cardSeen : undefined, input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
-    const added: OrgThread = { ...read, messages: [...read.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: writer };
+    const added: OrgThread = { ...read, messages: [...read.messages, message], updatedAt: input.at, by: writer };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
     // it): that box read when kept, and the node's turn only once no unread box is left
     // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before;
@@ -1759,12 +1690,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // He named this thread himself: that places it (threads_one_matter), no turn end judges it again.
     if (named) { delete next.forNow; delete next.chatOnly; }
     const filed = next.messages[next.messages.length - 1];
-    const joined = reopened ? 'reopened' as const : recent ? 'recent' as const : undefined;
-    return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}) };
+    return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, ...(reopened ? { joined: 'reopened' as const } : {}) };
   }
   const thread: OrgThread = {
-    // threads_matter_home: never titled by the words he quoted (thread-matter-home.ts quotedTitle, withoutQuoted).
-    ...hisMessageThread(message, { id: input.newThreadId, title: matterHomeNow() ? quotedTitle(file, text) ?? fallbackTitle(text, input.lang, true) : fallbackTitle(text, input.lang), createdAt: input.at, updatedAt: input.at, by: 'human' }, { filed: input }),
+    ...hisMessageThread(message, { id: input.newThreadId, title: fallbackTitle(text, input.lang), createdAt: input.at, updatedAt: input.at, by: 'human' }, { filed: input }),
     ...(named ? { follows: named.id } : {}),
   };
   return { file: { ...file, threads: prune([...file.threads, thread], input.at) }, thread, message, created: true, duplicate: false };
@@ -2196,7 +2125,7 @@ export function carryHisWords(
   if (!hit) return file;
   try {
     const moved = hit.thread.messages.length === 1 && !hit.thread.opener
-      ? mergeThreads(file, hit.thread.id, id, by, at, { questionMoves: false, ...(turn ? { replyTurn: turn } : {}) }).file
+      ? mergeThreads(file, hit.thread.id, id, by, at, { ...(turn ? { replyTurn: turn } : {}) }).file
       : splitMessageInto(file, hit.thread.id, hit.message.id, id, by, at, lang, { keepOpen: true, ...(turn ? { replyTurn: turn } : {}) }).file;
     const now = moved.threads.find((t) => t.id === id);
     return now && holds(now) ? moved : file;
@@ -2291,13 +2220,6 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const tldrWhy = by !== 'human' && isStr(patch.latest) ? tldrRefusal({ id, title: isStr(patch.title) ? patch.title : cur.title, description: isStr(patch.description) ? patch.description : cur.description }, patch.latest) : null;
   if (tldrWhy && !opts.line) throw new ThreadError('bad_input', 422, tldrWhy);
   if (tldrWhy) { patch = { ...patch }; delete patch.latest; }
-  // threads_explicit_open: a closed thread's own TL;DR and description, written on it as its label (thread-latest-write.ts).
-  if (closedLabelOnly(cur, patch as Record<string, unknown>, by)) {
-    const next = writeClosedLabel(cur, patch as { latest?: string; description?: string }, at);
-    return { file: replace(file, next, cur.updatedAt), thread: next };
-  }
-  const tldrAsked = closeNeedsTldr(cur, patch, by, opts);
-  if (tldrAsked) throw new ThreadError('bad_input', 422, tldrAsked);
   // A node's finished close (close with close_why, thread-node-close.ts) of a thread that is closed already.
   // A closed thread still reads its last state (answered), so a node may well close it again (2026-12-17:
   // such a close of a thread the node had dropped an hour before went down the reaction path, was refused
@@ -2310,6 +2232,14 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const finishedAsked = !!patch.close && patch.close_why !== undefined && by !== 'human' && (opts.nodeCloses ?? nodeClosesNow());
   if (finishedAsked && cur.closed) {
     const why = closeWhyOf(patch.close_why);
+  // A closed thread's own TL;DR and description, written on it as its label (thread-latest-write.ts); judged after a
+  // finished close that closes nothing is taken off, so {latest, close, close_why} on it writes its label too.
+  if (closedLabelOnly(cur, patch as Record<string, unknown>, by)) {
+    const next = writeClosedLabel(cur, patch as { latest?: string; description?: string }, at);
+    return { file: replace(file, next, cur.updatedAt), thread: next };
+  }
+  const tldrAsked = closeNeedsTldr(cur, patch, by, opts);
+  if (tldrAsked) throw new ThreadError('bad_input', 422, tldrAsked);
     if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
     if (!closeStillOpens(cur, Date.parse(at))) {
       const { close: _c, close_why: _w, user_words: _u, ...rest } = patch;
@@ -2604,8 +2534,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Only a system reaction-close may reopen on actual news, never an explicit user close.
   if (!patch.close && next.closed?.reacted && (next.state === 'needs' || hasThreadNews(next))) delete next.closed;
   if (next.closed) delete next.options;
-  // A line given with a move of the state is that state's line: its time moves with it, so the store's
-  // one rule for a state move keeps it (thread-latest-write.ts latestFollowsState, review round 1, S3).
+  // A line given with a move of the state is that state's line: its time moves with it (review round 1, S3).
   if (patch.latest !== undefined && next.latest && next.state !== cur.state) next.latest_at = at;
   applyWatch(next, cur, patch, by, at);
   // Only its ask in other words: the thread is the decision, so nothing moved (no news, no new
@@ -2695,8 +2624,6 @@ function askedToCombine(file: ThreadsFile, words: string | undefined): boolean {
 }
 
 export interface MergeOptions {
-  /** False: a split's one message that did not open its thread (splitMessageInto). */
-  questionMoves?: boolean;
   /** His words asking to combine them (thread_update user_words, a merge line's words). */
   userWords?: string;
   /** The reply that carries this merge as it ends its turn (a card line): it answers his question there when that came in its turn (thread-question.ts ReplyTurn). */
@@ -2747,12 +2674,6 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // threads_decision_one_card: a folded card joins only its decision card (thread-fold-mark.ts), for every caller.
   const folded = foldedMergeRefusal(from, into, (id) => threadIdNow(file, id));
   if (folded) throw refuse('folded', new ThreadError('bad_input', 409, folded));
-  // threads_each_question: a thread his question opened stays its own while it waits for its answer
-  // (thread-question.ts). `questionMoves` false: a split's one message that did not open its thread
-  // (splitMessageInto). `userWords`: he asked to combine them, in a message of his on this node.
-  // `replyTurn`: the reply that carries the merge answers his question of its turn (questionAnswered).
-  const own = opts.questionMoves === false ? null : ownQuestionRefusal(from, into, by, askedToCombine(file, opts.userWords), opts.replyTurn);
-  if (own) throw refuse('own_question', new ThreadError('own_question', 409, own));
   // Which card stays when each holds something to keep: the one waiting on his decision, a card the
   // node opened, or the older of two asking one decision. Two cards that both wait on him are one
   // decision only by an id they share or the caller's word (`sameDecision`), never by likeness (thread-merge-way.ts).
@@ -3047,10 +2968,10 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
     if (prev) from.known = { ...from.known, through: prev.id }; else delete from.known;
   }
   // The first message names a thread Walnut titled: it follows the message that is now first.
-  if (!from.titled && from.messages.length) from.title = fallbackTitle(from.messages[0].text, lang, matterHomeNow());
+  if (!from.titled && from.messages.length) from.title = fallbackTitle(from.messages[0].text, lang);
   // Out on its own, the question whether it belongs there is answered, and where it came from is its own thread now.
   const { mergedFrom, ...moved } = withoutJoin(msg);
-  const first = hisMessageThread(moved, { id: newId, title: fallbackTitle(msg.text, lang, matterHomeNow()), createdAt: msg.at, updatedAt: at, by }, { split: at });
+  const first = hisMessageThread(moved, { id: newId, title: fallbackTitle(msg.text, lang), createdAt: msg.at, updatedAt: at, by }, { split: at });
   const rest = cur.messages.filter((m) => m.id !== messageId && going.has(m.id)).map(withoutJoin);
   const thread: OrgThread = rest.length ? { ...first, messages: [first.messages[0]!, ...rest].sort((a, b) => a.at.localeCompare(b.at)) } : first;
   const settled = opts.keepOpen ? from : ackReaction(from, by, at);
@@ -3069,11 +2990,9 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
  */
 export function splitMessageInto(file: ThreadsFile, threadId: string, messageId: string, intoId: string, by: ThreadWriter, at: string, lang: LetterLang = 'en', opts: SplitOptions = {}): { file: ThreadsFile; thread: OrgThread; from: OrgThread; closedFrom: boolean } {
   if (intoId === threadId) throw new ThreadError('same_thread', 400, `The message is already in ${threadId}: name another open thread as merge_into.`);
-  // The message moves alone: the question rule holds for it only when it opened its thread (ownQuestionOf).
-  const opened = ownQuestionOf(find(file, threadId))?.id === messageId;
   const split = splitThreadMessage(file, threadId, messageId, by, at, undefined, lang, opts);
   // The thread the split made in this write leaves no record: it never stood on its own.
-  const merged = mergeThreads(split.file, split.thread.id, intoId, by, at, { questionMoves: opened, record: false, ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}) });
+  const merged = mergeThreads(split.file, split.thread.id, intoId, by, at, { record: false, ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}) });
   return { file: merged.file, thread: merged.thread, from: split.from, closedFrom: split.closedFrom };
 }
 

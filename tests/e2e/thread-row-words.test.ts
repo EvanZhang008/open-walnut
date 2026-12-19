@@ -33,7 +33,6 @@ vi.mock('../../src/core/org/thread-answered-check.js', async (importOriginal) =>
 })
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
 import { renderHintBlock } from '../../src/core/hints/hint-format.js'
 import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
@@ -55,8 +54,7 @@ const notice = (outcome: string, body: string) => buildWalnutMessage({ kind: 'no
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Mill keeper', project: 'Mill' })
   setAnsweredJudgeOverride(judge, confirm)
-  await setTag(true, { threads_kept_by_walnut: true, threads_each_question: true })
-  await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true) }, { timeout: 5000 })
+  await setTag(true, { threads_kept_by_walnut: true })
 }, 40_000)
 
 afterAll(async () => {

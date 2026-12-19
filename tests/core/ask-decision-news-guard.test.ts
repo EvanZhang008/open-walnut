@@ -581,7 +581,7 @@ describe('every path that tells an ask changed compares the decision', () => {
       'src/integrations/mail/store.ts': 'its own seenOf: a mail message\'s read flag',
       'src/core/org/thread-holder-told.ts': 'rides one line telling the task that holds a thread that another task wrote it, no ask of the user',
       'src/core/org/card-line-below.ts': 'at the Stop check, a dry run of a close through updateThread on a copy of the holder\'s file, never written, no ask of the user',
-      'src/core/org/thread-chat-first.ts':'rides one line telling a node which of his chat messages its turn left on no thread (threads_chat_first), no ask of the user',
+      'src/core/org/thread-chat-first.ts':'rides one line telling a node which of his chat messages its turn left on no thread, no ask of the user',
     }
     const unlisted = callers.filter((f) => !Object.hasOwn(READ_ONLY, f))
     expect(unlisted, 'a new caller of a primitive that judges an ask moved: compare the decision (ask-decision.ts) and list it in PATHS, or say in READ_ONLY why it tells no ask change').toEqual([])

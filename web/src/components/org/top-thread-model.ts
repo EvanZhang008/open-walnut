@@ -90,7 +90,7 @@ export function holdingThreads<T extends OrgThread>(list: readonly T[], items: r
 
 /**
  * The chat's threads in the Working group (threadGroupOf: the node's move, `new` or `working`), in
- * the Threads view's order: what the top counts after his own with threads_each_question on
+ * the Threads view's order: what the top counts after his own
  * (2026-11-25: a question still being worked on sat in the folded Working group, and the line read
  * "1 thread (1 needs you)", so he concluded his question had no thread). Never part of any count
 
@@ -108,7 +108,7 @@ export function workingLabel(working: number): string {
 /**
  * The hidden line's parts, in order: the threads for him ("16 threads (1 needs you)", "3 threads
  * (2 need you)", "2 threads"; none with none), then how many are being worked on (`working`,
- * workingThreads; 0 while threads_each_question is off). After threads for him they are "2 more
+ * workingThreads). After threads for him they are "2 more
  * working", so the count before them never reads as their total ("1 thread · 1 working" read as
  * one thread in all; a review, 2026-11-25); alone they are "2 threads working". Pure.
  */

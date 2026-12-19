@@ -1,6 +1,6 @@
 /**
  * The class of the 2026-11-25 report ("the answer arrived in the chat, the thread still read as
- * working"; experiment threads_each_question): every path that stores a node's status answer at a
+ * working"; once the experiment threads_each_question, every node's since 2026-12-19): every path that stores a node's status answer at a
  * turn's end. Each goes through status-question.ts applyStatusAnswer, whose save hands the turn's
  * reply to the answered check (org/thread-answered-check.ts checkTurnAnswers) after the node's own
  * thread lines. Enumerated from the source, so a new way to store a turn's status answer fails here
@@ -159,7 +159,6 @@ describe('the node\'s own line wins over the answered check for its reply', () =
 const JUDGES: Record<string, { does: 'writes a card' | 'refuses a claim' | 'tells the node' | 'files his words' | 'merges two cards' | 'translates what he reads'; why: string }> = {
   'src/core/org/thread-answered-check.ts': { does: 'writes a card', why: 'marks his question answered with the reply: two reads, the second quoting the reply' },
   'src/core/org/thread-audit-call.ts': { does: 'refuses a claim', why: 'the shared reads of the card checks, the join read, compaction and the Organize key: they refuse or hold a node\'s new card or line, a compaction\'s words that drop or add a fact are replaced by the newest reply\'s own (thread-compact-run.ts), and a pair judged one subject merges only when he applies the Organize key\'s proposal' },
-  'src/core/org/thread-join-check.ts': { does: 'files his words', why: 'which thread his own new message goes under; no answer and no state is written on its word' },
   'src/core/same-ask-meaning.ts': { does: 'refuses a claim', why: 'a node asks him what another card already asks; the judge can only refuse the new ask' },
   'src/core/org/done-has-result.ts': { does: 'tells the node', why: 'a Done card that holds nothing for him goes back to the session once; its next line is written as given' },
   'src/core/org/thread-readable-write.ts': { does: 'translates what he reads', why: 'a readable title and summary of his request beside his words; stored only when a second read says FAITHFUL and the numbers match, no card, state or answer is written on its word' },

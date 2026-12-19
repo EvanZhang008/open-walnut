@@ -18,10 +18,10 @@ const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
 const by = 'task:lead' as const;
 const RESULT = 'Sow the peas in March, two rows 40 cm apart; the netting is up.';
 
-/** One thread of node `lead`, state answered, its summary written by the node at `replyAt`. */
+/** One thread of node `lead`, state answered, its summary written by the node at `replyAt`, with a TL;DR of its own. */
 const thread = (messages: model.ThreadMessage[], extra: Partial<model.OrgThread> = {}): model.OrgThread => ({
   id: 'th-0c0c0c0c0c01', title: 'Pea rows', state: 'answered', createdAt: at(0), updatedAt: at(300), by,
-  messages, reply: RESULT, replyAt: at(300), reply_by: by, ...extra,
+  messages, reply: RESULT, replyAt: at(300), reply_by: by, latest: 'Pea rows: sown and netted.', ...extra,
 } as model.OrgThread);
 const file = (t: model.OrgThread): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [t] });
 const his = (id: string, sec: number, text: string, answer?: Partial<model.ThreadAnswer>): model.ThreadMessage =>

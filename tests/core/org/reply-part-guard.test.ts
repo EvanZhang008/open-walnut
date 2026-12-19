@@ -42,14 +42,13 @@ function body(src: string, name: string): string {
 const WORDS: Record<string, string> = {
   'src/core/org/reply-card.ts cardLines': 'a card line: its words come from partWords with the switch on (checked below)',
   'src/core/sessions/status-threads.ts readThreadLines': 'a status answer\'s line: planned as one (side), so statusLineWords makes its words the latest line',
-  'src/core/sessions/status-threads.ts applyThreadLines': 'a new subject that is an open thread\'s line (sortByMatter own): planned with the status answer\'s lines, through statusLineWords',
   'src/core/sessions/status-thread-split.ts readSplitLines': 'a status answer\'s split line: its words reach planThreadWrites as a status answer\'s line, through statusLineWords',
   'src/core/sessions/status-thread-split.ts linesAfterSplits': 'the same split line once its message is its own thread: planned as a status answer\'s line, through statusLineWords',
 }
 /** Words that never become a description, with why. */
 const NOT_A_DESCRIPTION: Record<string, string> = {
   'src/core/sessions/status-threads.ts readThreadLines#new': 'a new subject\'s words open its thread as the node\'s first post (no card held a description to keep)',
-  'src/core/sessions/status-thread-line.ts stateOnlyLine': 'takes a status answer\'s words off before it is planned (threads_explicit_open): they become nothing',
+  'src/core/sessions/status-thread-line.ts stateOnlyLine': 'takes a status answer\'s words off before it is planned: they become nothing',
 }
 
 function wordsSet(): string[] {

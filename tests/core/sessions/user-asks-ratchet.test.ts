@@ -31,7 +31,7 @@ describe('the user\'s words are kept for every task', () => {
     for (const f of callers) {
       const src = fs.readFileSync(f, 'utf8')
       expect(/prepareUserAskCapture\(|captureUserAsk\(/.test(src), `${path.relative(SRC, f)} files threads but not the user asks of other tasks`).toBe(true)
-      // Planned whatever the thread filing answered: Main and a lead keep both where threads_chat_first acts
+      // Planned whatever the thread filing answered: Main and a lead keep both where his chat stays chat (chatFirstInForce)
       // (user-asks.ts filesUserAsks; 2026-12-17 review N2, the engine-switch path filed the ask only with no thread).
       expect(src, `${path.relative(SRC, f)} files the user ask only when no thread was filed`).not.toMatch(/if \(!capture\)[\s\S]{0,300}prepareUserAskCapture\(/)
     }

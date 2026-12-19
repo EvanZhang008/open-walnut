@@ -5,7 +5,6 @@
  * card's state after it (keepState), and how a node takes his messages back out (splitBackWords).
  */
 import { log } from '../../logging/index.js';
-import { isQuestionThread } from './thread-question.js';
 import { cardView, shownToHim, snoozedNow } from './thread-view.js';
 import { mergeThreads, threadIdNow, type OrgThread, type ThreadsFile, type ThreadState } from './threads-model.js';
 import { withoutEarlier } from './thread-one-matter.js';
@@ -27,7 +26,6 @@ export function cardRefusal(t: OrgThread, now: number): DupReason | null {
   if (t.splitOut) return 'split_out';
   if (t.state === 'needs') return 'needs';
   if (snoozedNow(t, now)) return 'snoozed';
-  if (isQuestionThread(t)) return 'his_question';
   if (notItsWords(t)) return 'not_its_words';
   return null;
 }

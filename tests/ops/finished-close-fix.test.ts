@@ -13,7 +13,7 @@ import { withCorrectedCall } from '../../src/ops/thread-corrected-call.js'
 const at = (sec: number) => new Date(Date.UTC(2026, 11, 10, 9, 0, sec)).toISOString()
 const by = 'task:lead' as const
 const file = (extra: Partial<model.OrgThread> = {}): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [{
-  id: 'th-aaaaaa', title: 'Rosemary spot', state: 'answered', createdAt: at(0), updatedAt: at(5), by,
+  id: 'th-aaaaaa', title: 'Rosemary spot', state: 'answered', createdAt: at(0), updatedAt: at(5), by, latest: 'Rosemary spot: a pot on the step.',
   messages: [{ id: 'tm-aaaaaa', at: at(0), text: 'Where should the rosemary go?', via: 'chat', answer: { text: 'A pot on the step.', at: at(5) } }],
   ...extra,
 }] })

@@ -2,12 +2,12 @@
  * One matter, one card (experiment threads_one_matter, 2026-11-30). He reported the same thing three
  * times in a day: his follow-ups on one subject (a why about the answer, an objection to it, a
  * branch of the same question) each opened a card of their own, and the node merged them, if ever,
- * only once answered. The rule here: Walnut still files each message of his that names no thread
- * under a thread of its own for now, and the session he talks to judges, in the reply that answers
- * it, whether he is still on the subject of one of its open threads; then that reply joins it there
- * (its card line's merge). The rule is the prompt's (thread-rules.ts ONE_MATTER_TAG_RULE), the note
- * on his message names the join (thread-capture.ts), and the join itself goes through in that one
- * reply (thread-question.ts mergedState) and never onto a decision waiting on him (joinRefusal).
+ * only once answered. The rule here: his chat message that names no thread is chat until the session
+ * he talks to tracks it (forNowMark: chat-only while the turn runs); the session opens a thread for a
+ * new matter (thread_create from "chat": thread-explicit-open.ts), or its reply's lines for an open
+ * thread take it there at the turn end (thread-chat-first.ts); neither, it stays chat. Walnut never
+ * files it by itself. The rule is the prompt's (thread-rules.ts AGENT_OPENS_TAG_RULE), and no join
+ * goes onto a decision waiting on him (joinRefusal).
  *
  * Its second part: a card a node opens is checked against the cards of its matter as it is made
  * (thread-one-matter-check.ts; measured on 7 days of real use: of 33 pairs of open cards on one
@@ -22,7 +22,6 @@ import { experimentCache } from '../experimental-cache.js';
 import { EARLIER_HEADS, earlierHeadFor, flat } from './thread-reply-view.js';
 import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
-import { chatFirstNow, explicitOpenNow } from './thread-agent-files-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldResult } from './thread-words-over.js';
 import { wroteSinceNeeds } from './thread-return.js';
@@ -68,16 +67,16 @@ const askedOnCard = (t: Pick<OrgThread, 'state' | 'options'>): boolean => t.stat
 const heldElsewhere = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => joinLaterNow() ? liveHeld(t, 'letter') || liveHeld(t, 'choice') : !!t.letter || !!t.choice;
 
 /**
- * threads_explicit_open: whether `into` waits on a decision his words in `from` could answer. A
+ * Whether `into` waits on a decision his words in `from` could answer. A
  * question the node put to him after every one of those words (needsAt) is one they cannot answer:
  * they are what it asks about (QA 2026-12-18: the reply that read his "make it Friday" asked him to
  * pick a day on the right thread, and the turn end then left his message as chat). A letter or Board
- * choice still held counts as ever. Off: waitsOnHisDecision. Pure but for the switches.
+ * choice still held counts as ever. Pure but for the switches.
  */
 export function waitsOnHisDecisionFor(into: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice' | 'needsAt'>, from: Pick<OrgThread, 'messages'>): boolean {
   if (heldElsewhere(into)) return true;
   if (!askedOnCard(into)) return false;
-  return !explicitOpenNow() || !into.needsAt || !from.messages.length || !from.messages.every((m) => m.at < into.needsAt!);
+  return !into.needsAt || !from.messages.length || !from.messages.every((m) => m.at < into.needsAt!);
 }
 
 /**
@@ -109,25 +108,26 @@ export function fileRefusal(into: Pick<OrgThread, 'id' | 'state' | 'options' | '
 }
 
 /**
- * The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): Walnut
- * opened it for his message and it is still unplaced. With threads_chat_first too, and its session asked
- * card lines (`asksLines`: the condition its turn end settles under, reply-card.ts turnEndedWith), it is
- * chat only (`chatOnly`, thread-chat-first.ts): the one place that mark is set
- * (thread-followup-joins-doors-guard). A node asked no lines gets no such mark, so none lingers for a
- * later switch to remove in bulk (review 2026-12-17 N3). Pure but for the switches.
+ * The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): when
+ * its session asked card lines (`asksLines`: the condition its turn end settles under, reply-card.ts
+ * turnEndedWith), it is chat only (`chatOnly`, thread-chat-first.ts) and unplaced (`forNow`): the one
+ * place that mark is set (thread-followup-joins-doors-guard). A node asked no lines gets no mark: his
+ * message is a card of its own, as with the switch off (2026-12-19: the mark alone once held the turn
+ * and sent the thread to a judge; both are gone). Pure but for the switches.
  */
 export function forNowMark(input: { via: string; threadId?: string; asksLines?: boolean }, at: string): { forNow?: string; chatOnly?: string } {
   // Only where a reply's card lines place it (threads_reply_tag): with none, nothing would.
-  if (!(oneMatterNow() && replyTagNow() && input.via === 'chat' && !input.threadId)) return {};
-  return chatFirstInForce() && input.asksLines ? { forNow: at, chatOnly: at } : { forNow: at };
+  if (!(chatFirstInForce() && input.via === 'chat' && !input.threadId && input.asksLines)) return {};
+  return { forNow: at, chatOnly: at };
 }
 
 /**
- * threads_chat_first as it acts: with threads_one_matter and threads_reply_tag on too, the switches
- * under which forNowMark marks his chat message chat only. Its other readers (sessions/user-asks.ts for
- * Main and a lead) ask this, so they act exactly where the mark is set. Pure but for the switches.
+ * His chat message stays chat until the agent takes it (once the experiment threads_chat_first): with
+ * threads_one_matter and threads_reply_tag on, the switches under which forNowMark marks his chat
+ * message chat only. Its other readers (sessions/user-asks.ts for Main and a lead) ask this, so they act
+ * exactly where the mark is set. Pure but for the switches.
  */
-export const chatFirstInForce = (): boolean => oneMatterNow() && replyTagNow() && chatFirstNow();
+export const chatFirstInForce = (): boolean => oneMatterNow() && replyTagNow();
 
 /** A pair the node placed apart (either side's `apart.from` names the other, thread-for-now.ts): no duplicate check flags it. Pure. */
 export function keptApartPair(a: Pick<OrgThread, 'id' | 'apart'>, b: Pick<OrgThread, 'id' | 'apart'>): boolean {

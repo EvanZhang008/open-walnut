@@ -22,10 +22,10 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { OPEN_WORD_MS, settleSeenOwnNow } from '../../src/core/org/thread-settle.js'
 import { runThreadRecheck } from '../../src/core/org/thread-recheck.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000005ee33a'
-const ON = 'ack_means_known action_needed_everywhere ask_threads asks_same_by_meaning letters_as_threads org_leaders reply_thread_line reply_turn_threads task_threads threads_ack_clear threads_ack_stays threads_apart_own_card threads_ask_is_needs threads_below threads_box_input threads_branch_keeps_parent threads_card_boxes threads_card_check threads_card_full threads_card_stream threads_card_whole threads_chat_cards threads_choice_reads_box threads_close_motion threads_close_settled threads_complete_task_closes threads_decision_one_card threads_done_group threads_done_has_result threads_each_question threads_feed_stable threads_fold_by_state threads_followup_joins threads_hand_quoted threads_holding_ack threads_join_later threads_kept_by_walnut threads_layers threads_layers_auto threads_leave_at_once threads_line_words_current threads_modes threads_node_closes_finished threads_one_card threads_one_matter threads_one_matter_open threads_pop_up threads_reply_is_card threads_reply_said threads_reply_tag threads_request_readable threads_requests threads_search threads_sqlite threads_working_by_task'.split(' ')
+const ON = 'ack_means_known action_needed_everywhere ask_threads asks_same_by_meaning letters_as_threads org_leaders reply_thread_line reply_turn_threads task_threads threads_ack_clear threads_ack_stays threads_apart_own_card threads_ask_is_needs threads_below threads_box_input threads_branch_keeps_parent threads_card_boxes threads_card_check threads_card_full threads_card_stream threads_card_whole threads_chat_cards threads_choice_reads_box threads_close_motion threads_close_settled threads_complete_task_closes threads_decision_one_card threads_done_group threads_done_has_result threads_feed_stable threads_fold_by_state threads_followup_joins threads_hand_quoted threads_holding_ack threads_join_later threads_kept_by_walnut threads_layers threads_layers_auto threads_leave_at_once threads_line_words_current threads_modes threads_node_closes_finished threads_one_card threads_one_matter threads_one_matter_open threads_pop_up threads_reply_is_card threads_reply_said threads_reply_tag threads_request_readable threads_requests threads_search threads_sqlite threads_working_by_task'.split(' ')
 const SWITCHES = { ...Object.fromEntries(ON.map((k) => [k, true])), threads_settle_seen_own: true }
 
 // Chinese, QA's words: "ok, understood, thanks." with full-width commas and the ideographic full stop.
@@ -40,8 +40,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function ask(question: string, reply: string): Promise<string> {
   await say(question)
   const rows = await cliTakes()
-  const id = filedUnder(rows[0])
-  await questionAfter(await turnEnds(rows, `${reply}\n\n<walnut-card thread="${id}" state="answered" title="${question.slice(0, 24)}"/>`))
+  // His question is chat until a thread takes it: the session, once its CLI took the line, opens one for it (thread_create from chat).
+  cliStarts(rows)
+  const id = await opensHisChat(question.slice(0, 24))
+  await questionAfter(await turnEnds(rows, `${reply}\n\n<walnut-card thread="${id}" state="answered"/>`))
   await vi.waitFor(async () => {
     await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
     expect((await card(id)).messages[0]?.answer?.text).toBe(reply)
@@ -99,6 +101,10 @@ describe('his thanks typed in a box of an answered card, threads_settle_seen_own
     expect(t.state).toBe('working')
     expect(t.messages.at(-1)?.act).toBeUndefined()
     await questionAfter(await turnEnds(await cliTakes(), `Added for August 25.\n\n<walnut-card thread="${id}" state="done"/>`))
+    // He reads the result and acknowledges it: no card in his sight keeps a word of the node's he has not
+    // reacted to, which would hold the next case's bare reaction off the newest answer (thread-agent-files.ts reactionHomeClear).
+    const acked = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ close: 'acked' }) })
+    expect(acked.status, await acked.clone().text()).toBe(200)
   }, 120_000)
 
   it('QA\'s words in the chat\'s composer join the newest answer as his act: the card stays answered', async () => {
@@ -107,7 +113,9 @@ describe('his thanks typed in a box of an answered card, threads_settle_seen_own
     delete process.env.WALNUT_THREAD_JOIN_SECS
     try { await say(ACK) } finally { process.env.WALNUT_THREAD_JOIN_SECS = '0' }
     // The older rule read two words at most: these three made a new card of their own, a new request (QA r33).
-    expect((await all()).filter((x) => !x.closed && x.id !== id && x.messages.some((m) => m.text === ACK))).toEqual([])
+    // On a failure: every open card, as the reaction's join reads them (one answer in his sight he has not reacted to).
+    const open = (await all()).filter((x) => !x.closed && !x.mergedInto).map((x) => [x.id === id ? 'this' : x.id, x.state, x.chatOnly ? 'chat' : 'card', x.messages.map((m) => [m.text.slice(0, 16), m.answer?.text.slice(0, 16), m.act ?? false])])
+    expect((await all()).filter((x) => !x.closed && x.id !== id && x.messages.some((m) => m.text === ACK)), JSON.stringify(open)).toEqual([])
     const t = await card(id)
     expect(t.state).toBe('answered')
     expect(t.messages.at(-1)?.act).toBe(true)

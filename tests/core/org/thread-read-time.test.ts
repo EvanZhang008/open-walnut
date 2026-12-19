@@ -18,7 +18,7 @@ const by = 'task:lead' as const;
 const LONG = '面试里不用自己实现限流，说在网关这一层限流就够了。'.repeat(36).slice(0, 893);
 
 const answered = (answerAt: number): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [{
-  id: 'th-aaaaaa', title: 'Rate limits', state: 'answered', createdAt: at(0), updatedAt: at(answerAt), by,
+  id: 'th-aaaaaa', title: 'Rate limits', state: 'answered', createdAt: at(0), updatedAt: at(answerAt), by, latest: 'Rate limits: the gateway does it.',
   messages: [{ id: 'tm-aaaaaa', at: at(0), text: 'How do interviews expect rate limiting?', via: 'chat', answer: { text: LONG, at: at(answerAt) } }],
 }] });
 

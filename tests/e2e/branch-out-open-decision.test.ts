@@ -42,6 +42,7 @@ import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js
 import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { BRANCH_OUT } from '../../src/core/org/box-ref.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { opensHisChat } from '../helpers/reply-card-flow.js'
 
 let SID = ''
 let sids = 0
@@ -109,6 +110,14 @@ async function all(): Promise<OrgThread[]> {
   return r.json.threads
 }
 const filedUnder = (asRead: string): string => /th-[0-9a-f]{6,32}/.exec(parseHinted(asRead).hints.find((h) => h.kind === 'threads')?.text ?? '')![0]
+/** The session opens a thread for his chat message (thread_create from chat): it takes the thread Walnut held the message on. */
+async function opensChat(title: string, words: string): Promise<string> {
+  const held = (await all()).find((t) => !t.closed && t.messages.some((m) => m.text === words))
+  expect(held, 'his chat is held on a thread of its own while the turn runs').toBeDefined()
+  const id = await opensHisChat(title, {}, { base, taskId, sid: SID })
+  expect(id, 'the open takes the thread his chat was held on').toBe(held!.id)
+  return id
+}
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
@@ -154,7 +163,7 @@ describe.each([['the node\'s own thread_update', 'thread'], ['the task\'s own qu
     await createSessionRecord(SID, taskId, 'Garden', WALNUT_HOME)
     await updateSessionRecord(SID, { process_status: 'stopped' })
     const q1 = await send('How much sun do tomatoes need?')
-    const id = filedUnder(q1)
+    const id = await opensChat('Tomato sun', 'How much sun do tomatoes need?')
     await turn(q1, `Six hours at least.\n\n<walnut-card thread="${id}" state="answered" latest="Six hours of sun."/>`)
     await vi.waitFor(async () => { expect((await all()).find((t) => t.id === id)!.messages[0]?.answer?.text).toContain('Six hours') }, { timeout: 20_000, interval: 300 })
     const q2 = await send('What should I mulch them with?', { threadId: id })
