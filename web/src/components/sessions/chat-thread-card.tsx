@@ -66,8 +66,8 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
-import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge } from '@/components/org/ConversationStatus';
-import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, headTldrOf } from '@/components/org/thread-tldr';
+import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
@@ -269,11 +269,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
   // Its head's line (CardHeadName below, the same call), and its words as drawn under it: never opening with that line again (thread-tldr.ts bodyWithoutHead).
-  const headDrawn = drawnOnChatCard({ words: shown, description: !folded && !light ? description?.text : null });
-  const headWords = headDrawn.descriptionWords;
-  const headAt = headDesc?.at;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `shown` and `headWords` stand for `headDrawn`, made anew on every render
-  const headLine = useMemo(() => (names && t ? headTldrOf(t, { drawn: headDrawn, desc: { ...(headAt ? { at: headAt } : {}) } }) : null), [names, t, shown, headWords, headAt]);
+  // Its words count only while drawn: a fold shut draws none, so its head keeps its line (review r1 of 2026-12-19, P2).
+  const wordsDrawn = folded && !opened ? null : shown;
+  const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });
+  const headLine = useHeadLine(t, { drawn: headDrawn, desc: headDesc });
   const drawnWords = useMemo(() => bodyWithoutHead(shown, headLine), [shown, headLine]);
   const replyKey = asks.reply ? reply.key : null;
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
@@ -316,7 +315,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
           : light && <LightRowTail words={drawnWords} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
       {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
-      {t && <CardHeadName t={t} drawn={drawnOnChatCard({ words: shown, description: !folded && !light ? description?.text : null })} desc={headDesc} />}
+      {t && <CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />}
       {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
       {t && !folded && !light && <ChatCardDescription t={t} row={seenCard.row} description={description} />}
       {folded ? opened && <>

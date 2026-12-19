@@ -32,7 +32,7 @@ function StreamWords({ t }: { t: OrgThread }) {
   const words = liveWordsOf(live?.words ?? '');
   return (
     <div className="org-thread-live" data-testid="org-thread-live" {...(live?.writing ? { 'data-writing': '' } : {})}>
-      <ThreadReplyDescription text={words} title={t.title} source={threadAnswerSource({ text: words, at: '', ...(sid ? { sid } : {}) })} />
+      <ThreadReplyDescription text={words} title={t.title} source={threadAnswerSource({ text: words, at: '', ...(sid ? { sid } : {}) })} writing />
     </div>
   );
 }

@@ -55,7 +55,7 @@ import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
-import { bubblesOf, clock } from './thread-card-text';
+import { bubblesOf, CardEarlierOpen, clock } from './thread-card-text';
 import { Bubble } from './thread-bubble';
 import { sourceOf } from './thread-reply-entries';
 import { useOpenerFrom } from './thread-opener-from';
@@ -333,8 +333,10 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
   useEffect(installHoverTip, []);
-  // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
-  const [earlierOpen, setEarlierOpen] = useState(false);
+  // Opened for one look: a card drawn again starts with them folded (as the conversation's fold). Kept by
+  // the card when it draws a head (CardEarlierOpen: its head line counts them only while they show).
+  const own = useState(false);
+  const [earlierOpen, setEarlierOpen] = useContext(CardEarlierOpen) ?? own;
   // A formal thread (threads_conversation_status; the card above a chat keeps its one bounded room as
   // before): the Description row the card decided above the conversations, folded, its summary out of
   // Earlier (thread-description.ts withDescription), and Earlier at the conversations' top as the chat's Load earlier.

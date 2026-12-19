@@ -95,7 +95,9 @@ describe('every card kind names its thread in its head', () => {
     const src = read('web/src/components/sessions/chat-thread-card.tsx')
     expect(src).toMatch(/data-testid="chat-thread-card-title"/)
     const line = src.split('\n').find((l) => l.includes('<CardHeadName'))
-    expect(line?.trim()).toBe('{t && <CardHeadName t={t} drawn={drawnOnChatCard({ words: shown, description: !folded && !light ? description?.text : null })} desc={headDesc} />}')
+    // The line its useHeadLine gave (the one its words read too), over its kind's helper list (review r1 of 2026-12-19).
+    expect(line?.trim()).toBe('{t && <CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />}')
+    expect(src).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });')
     // Outside the light branch and the folded row's branch before it (chat-card-fold.ts): drawn before both.
     const branch = src.search(/[{:] light \? <>/)
     expect(branch, 'the light branch is found').toBeGreaterThan(-1)

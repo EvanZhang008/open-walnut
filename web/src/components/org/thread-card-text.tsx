@@ -43,6 +43,13 @@ export const CardTextFolds = createContext(false);
  */
 export const CardHeadLine = createContext<string | null>(null);
 
+/**
+ * Whether a card's boxes behind Load earlier are open, kept by the card (its head counts only the
+ * replies it draws: thread-tldr.ts drawnOnNodeCard `earlierOpen`) and read by its boxes
+ * (thread-card-boxes.tsx BoxesGround). None outside a card: the boxes keep their own.
+ */
+export const CardEarlierOpen = createContext<readonly [boolean, (open: boolean) => void] | null>(null);
+
 /** Long words, whole; above a chat folded to a few lines, the toggle under them at the left (org-threads.css cuts them). */
 function Fold({ children, className, testId }: { children: ReactNode; className: string; testId: string }) {
   if (!useContext(CardTextFolds)) return <div className={className} data-testid={testId}>{children}</div>;

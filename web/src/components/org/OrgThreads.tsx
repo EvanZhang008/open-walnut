@@ -77,9 +77,9 @@ import { useThreadTasks } from './thread-tasks';
 import { ORIGIN_ALL, fromOrigin, pickBrings, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useCardNames, useConversations, useHeadBadge, useStayHeld, useStayLive } from './ConversationStatus';
+import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, headTldrOf, sameWords } from './thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, questionSaysTitle, sameWords } from './thread-tldr';
 import { cardDescriptionOf } from './thread-description';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { noteInTriage } from './thread-triage';
@@ -101,13 +101,13 @@ import { closedReason, type Writers } from './closed-reason';
 import { ThreadOrganize } from './ThreadOrganize';
 import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
-import { Answer, CardHeadLine, CardWords } from './thread-card-text';
+import { Answer, CardEarlierOpen, CardHeadLine, CardWords } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, NoSessionReply, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { CardDecisionBoxes, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, inputBoxes, storedOfHeld } from './thread-card-boxes-model';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
-import { heldDecisionOf } from './thread-decision-words';
+import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, inEntryOrder, isKnown } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
@@ -432,16 +432,23 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its × (a Watching copy's folds it back to its line): one line here; a chat's thread link (focused) opens it.
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
   const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow, sid: liveSid, latest: latest?.from === 'latest', inList });
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} desc={desc} description={description?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
+  // Its boxes behind Load earlier, open or not: kept here, so its head counts them only while they show (thread-card-text.tsx CardEarlierOpen).
+  const [earlierOpen, setEarlierOpen] = useState(false);
+  const earlier = useMemo(() => [earlierOpen, setEarlierOpen] as const, [earlierOpen]);
+  // The question its decision box draws whole (thread-card-decision.tsx ownQuestion): none it drops as its title's.
+  const boxQuestion = boxed && decisionKind && decisionKind !== 'held' ? ownQuestionOf(t) : undefined;
   // Every whole text the card draws besides its title: its head's line is none of them whole (thread-tldr.ts drawnOnNodeCard).
   // Folded in Watching it draws its head alone; its latest line counts only while the head draws it.
   const headDrawn = drawnOnNodeCard({
     folded, body: bodyWhole, latest: names || fold.latestHeld ? null : headLatest?.text, boxes: boxed ? boxes : null,
     decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text } : null,
     held: held && !boxed ? heldText : null, description: description?.text,
+    entries: !boxed && drawn ? [...entries.map((e) => e.text), ...holding.map((h) => h.answer?.text)] : null, earlierOpen,
+    question: boxQuestion && !(names && questionSaysTitle(boxQuestion, t.title)) ? boxQuestion : null,
   });
-  // The head's line (headTldrOf, the one CardHeadName draws): its latest line is not drawn again under it.
-  const headLine = names ? headTldrOf(t, { drawn: headDrawn, desc }) : null;
+  // The line its head draws (useHeadLine, held as CardHeadName holds it), the one its replies read: its latest line is not drawn again under it.
+  const headLine = useHeadLine(t, { drawn: headDrawn, desc, hold: fold.nameHeld });
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} desc={desc} description={description?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   // Nor its opening sentence again in the summary drawn under it (bodyWithoutHead); its boxes and conversation read it from CardHeadLine.
   const summaryDrawn = bodyWithoutHead(summaryShown, headLine);
   // Nor the title again: a latest that is its title word for word gave way on the head's line, and is not drawn under it either.
@@ -450,6 +457,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
     <CardHeadLine.Provider value={headLine}>
+    <CardEarlierOpen.Provider value={earlier}>
     <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
@@ -474,7 +482,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
         {/* Its TLDR under the title, whatever it holds (threads_conversation_status, amendment 1). */}
-        <CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} />
+        <CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} line={headLine} />
         {/* Only a latest line of its own, and not the head's line above it again (the folded row keeps it).
             With the head naming its thread, its TLDR is the one line (its latest when it has one): no second, grey one, nor its room. */}
         {!names && (latestShown && headLatest ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : (!headLatest || fold.latestHeld) && fold.room && <LiveLatestRoom />)}
@@ -614,6 +622,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       </>)}
       </AtPressRoot>
     </li>
+    </CardEarlierOpen.Provider>
     </CardHeadLine.Provider>
   );
 }

@@ -52,11 +52,14 @@ export function ThreadYouAsked({ ask, t, now, onOpen }: { ask: { id: string; at:
 /**
  * The node's reply on the card, whole; above a chat (CardTextFolds) up to about 12 lines, the rest in the same box behind Show all.
  * `title`: the card's title, which its words never say again (thread-tldr.ts bodyWithoutTitle); words that were only the title draw nothing.
+ * `writing`: words still streamed, drawn as they come: their opening is dropped only once the turn ended
+ * (review r1 of 2026-12-19: "X." alone, then gone at the next word).
  */
-export function ThreadReplyDescription({ text: given, title, source }: { text: string; title: string | null; source: AgentTextSource }) {
+export function ThreadReplyDescription({ text: given, title, source, writing = false }: { text: string; title: string | null; source: AgentTextSource; writing?: boolean }) {
   const folds = useContext(CardTextFolds);
   // Nor its head's line as its opening (CardHeadLine): a reply that is only that line keeps it.
-  const text = bodyWithoutHead(bodyWithoutTitle(given, title), useContext(CardHeadLine));
+  const head = useContext(CardHeadLine);
+  const text = bodyWithoutHead(bodyWithoutTitle(given, title), writing ? null : head);
   if (given.trim() && !text.trim()) return null;
   if (!folds) {
     return (

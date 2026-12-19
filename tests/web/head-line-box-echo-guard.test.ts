@@ -12,13 +12,25 @@
  * box is drawn as the card draws it (title out, then the head's line out). The check is the reader's
  * own: the box's leading sentences, read whole words, never say the head's line.
  *
- * Fails when any card kind draws its head line again as a box's opening, empties a box, or when a card
- * that names its thread stops handing its line to the words it draws. Invented garden data.
+ * Review r1 of 2026-12-19: the boxes read the line the head DRAWS (useHeadLine, held while the head is
+ * held), only what a card draws counts (a shut fold, closed Load earlier: not; entries drawn without
+ * boxes: yes), the line taken after the latest gave way is never the question the decision box draws,
+ * a streaming box draws as it comes, and a colon or a semicolon never ends the opening.
+ *
+ * Fails when any card kind draws its head line again as a box's opening, empties a box, reads a
+ * sentence nowhere (a held head with a box that dropped it), or when a card that names its thread
+ * stops handing the line it draws to the words it draws. Invented garden data.
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { act, createElement } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, drawnOnFoldedRow, drawnOnNodeCard, drawnOnPoppedCard, headTldrOf, type CardDrawn, type HeadThread } from '../../web/src/components/org/thread-tldr'
+
+// The head names its thread (threads_conversation_status) in the hold case below.
+vi.mock('@/hooks/useExperimental', async (orig) => ({ ...(await orig<object>()), useExperimental: () => true }))
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -80,6 +92,16 @@ const CASES: Kind[] = [
     drawn: drawnOnPoppedCard({ ask: '', summary: `[${only}](https://example.com/beds) The third waits for rain.` }), boxes: [`[${only}](https://example.com/beds) The third waits for rain.`], line: only },
   { kind: 'chat card, full', t: thread(mulch), drawn: drawnOnChatCard({ words: mulch }), boxes: [mulch], line: only },
   { kind: 'chat card, its words only the latest', t: thread(mulch), drawn: drawnOnChatCard({ words: only }), boxes: [only], line: 'The third waits for rain.' },
+  // Drawn without boxes (threads_card_boxes off): its entries, each its own row (review r1, P2).
+  { kind: 'node card without boxes, an entry that opens with its latest', t: thread(mulch), drawn: drawnOnNodeCard({ entries: [mulch] }), boxes: [mulch], line: only },
+  { kind: 'node card without boxes, an entry that is only its latest', t: thread(mulch), drawn: drawnOnNodeCard({ entries: ['Bark from the yard.', only] }), boxes: ['Bark from the yard.', only], line: 'The third waits for rain.' },
+  { kind: 'sub-thread card, its entries (ThreadReplyBody)', t: thread(mulch), drawn: drawnOnPoppedCard({ ask: '', detail: mulch, entries: [mulch] }), boxes: [mulch], line: only },
+  { kind: 'sub-thread card, an entry that is only its latest', t: thread(mulch), drawn: drawnOnPoppedCard({ ask: '', detail: mulch, entries: [only] }), boxes: [only], line: 'The third waits for rain.' },
+  // Load earlier open: its boxes are drawn and count.
+  { kind: 'node card, boxed, Load earlier open: an earlier box that is only its latest', t: thread(mulch),
+    drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: 'Bark from the yard.' }], earlier: [{ text: only }] }, earlierOpen: true }), boxes: ['Bark from the yard.', only], line: 'The third waits for rain.' },
+  { kind: 'sub-thread card, boxed, Load earlier open: an earlier box that opens with its latest', t: thread(mulch),
+    drawn: drawnOnPoppedCard({ ask: '', boxes: { decision: null, open: [{ text: 'Bark from the yard.' }], earlier: [{ text: mulch }] }, earlierOpen: true }), boxes: ['Bark from the yard.', mulch], line: only },
   { kind: 'node card, a CJK latest its box opens with', t: thread('\u4e24\u5757\u82b1\u575b\u94fa\u597d\u4e86\u3002\u7b2c\u4e09\u5757\u7b49\u96e8\u3002', { latest: '\u4e24\u5757\u82b1\u575b\u94fa\u597d\u4e86\u3002' }),
     drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: '\u4e24\u5757\u82b1\u575b\u94fa\u597d\u4e86\u3002\u7b2c\u4e09\u5757\u7b49\u96e8\u3002' }] } }), boxes: ['\u4e24\u5757\u82b1\u575b\u94fa\u597d\u4e86\u3002\u7b2c\u4e09\u5757\u7b49\u96e8\u3002'], line: '\u4e24\u5757\u82b1\u575b\u94fa\u597d\u4e86\u3002' },
 ]
@@ -107,6 +129,67 @@ describe('no card kind draws its head line again as a box\'s opening', () => {
   it('the folded row, drawing no reply, keeps the thread\'s own line', () => {
     expect(headTldrOf(thread(only), { drawn: drawnOnFoldedRow(), desc: DESC })).toBe(only)
   })
+
+  // Only what is drawn counts (review r1, P2).
+  it('a folded chat card, its fold shut, draws no words: its head keeps its latest', () => {
+    expect(headTldrOf(thread(mulch), { drawn: drawnOnChatCard({ words: null }), desc: DESC })).toBe(only)
+    expect(read('web/src/components/sessions/chat-thread-card.tsx')).toMatch(/const wordsDrawn = folded && !opened \? null : shown;\n\s+const headDrawn = drawnOnChatCard\(\{ words: wordsDrawn,/)
+  })
+  it('Load earlier shut: its boxes are not drawn, the head keeps its latest', () => {
+    const drawn = drawnOnNodeCard({ boxes: { decision: null, open: [{ text: 'Bark from the yard.' }], earlier: [{ text: only }] }, earlierOpen: false })
+    expect(headTldrOf(thread(mulch), { drawn, desc: DESC })).toBe(only)
+    const popped = drawnOnPoppedCard({ ask: '', boxes: { decision: null, open: [{ text: 'Bark from the yard.' }], earlier: [{ text: only }] } })
+    expect(headTldrOf(thread(mulch), { drawn: popped, desc: DESC })).toBe(only)
+  })
+  it('a sub-thread card drawing its entries does not draw its detail: a detail that is only its latest is not counted', () => {
+    expect(headTldrOf(thread(only), { drawn: drawnOnPoppedCard({ ask: '', detail: only, entries: [mulch] }), desc: DESC })).toBe(only)
+  })
+
+  // Review r1, P3: the line after its latest gave way is never the question its decision box draws.
+  it('a latest its decision box draws whole: the head takes the next line, never the box\'s question', () => {
+    const t = { title: 'Compost order', state: 'needs', ask: 'Order 180 litres of compost or 240?', reply: 'Two sizes fit the bed.', latest: 'Waiting on your pick of the compost size', latest_at: LATEST_AT }
+    const boxes = { decision: { text: 'Waiting on your pick of the compost size' }, open: [] }
+    expect(headTldrOf(t, { drawn: drawnOnNodeCard({ boxes, decision: {}, question: t.ask }), desc: DESC })).toBe('Two sizes fit the bed.')
+    expect(headTldrOf(t, { drawn: drawnOnPoppedCard({ ask: null, boxes, question: t.ask }), desc: DESC })).toBe('Two sizes fit the bed.')
+    // With nothing else left: no line.
+    expect(headTldrOf({ ...t, reply: undefined }, { drawn: drawnOnNodeCard({ boxes, decision: {}, question: t.ask }), desc: DESC })).toBe(null)
+  })
+})
+
+// Review r1, P1: the box reads the line the head draws, held while the head is held.
+describe('the line the head draws is the one its boxes read, through a hold', () => {
+  let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+  beforeAll(() => {
+    const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+    const g = globalThis as unknown as Record<string, unknown>
+    g.window = dom.window
+    g.document = dom.document
+    g.Node = dom.window.Node
+    g.IS_REACT_ACT_ENVIRONMENT = true
+  })
+  afterEach(async () => { if (root) { await act(async () => { root!.unmount() }); root = null } })
+
+  it('a head held empty while a new answer comes with a new latest: the box draws that sentence, so it is read somewhere', async () => {
+    const { useHeadLine } = await import('../../web/src/components/org/ConversationStatus')
+    let seen: { line: string | null; box: string } = { line: null, box: '' }
+    function Card({ t, box, hold }: { t: HeadThread; box: string; hold: boolean }) {
+      const line = useHeadLine(t as never, { drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: box }] } }), desc: DESC, hold })
+      seen = { line, box: bodyWithoutHead(bodyWithoutTitle(box, t.title), line) }
+      return null
+    }
+    root = createRoot(document.createElement('div'))
+    // Its only box is its latest: the head has no line.
+    await act(async () => { root!.render(createElement(Card, { t: thread(only), box: only, hold: false })) })
+    expect(seen.line).toBe(null)
+    // He follows up; the turn holds the head (its line as it was: none). The answer comes with its latest.
+    await act(async () => { root!.render(createElement(Card, { t: thread(only), box: only, hold: true })) })
+    await act(async () => { root!.render(createElement(Card, { t: thread(mulch), box: mulch, hold: true })) })
+    expect(seen.line, 'the head still held empty').toBe(null)
+    expect(seen.box, 'the box keeps the sentence the head does not draw').toBe(mulch)
+    // The hold ends: the head draws its latest, the box from its next sentence on.
+    await act(async () => { root!.render(createElement(Card, { t: thread(mulch), box: mulch, hold: false })) })
+    expect(seen).toEqual({ line: only, box: 'The third waits for rain.' })
+  })
 })
 
 describe('bodyWithoutHead: only a leading run of whole sentences, never more', () => {
@@ -119,6 +202,10 @@ describe('bodyWithoutHead: only a leading run of whole sentences, never more', (
     ['no head line', mulch, null],
   ])('%s stays whole', (_n, text, head) => {
     expect(bodyWithoutHead(text, head)).toBe(text)
+  })
+  it('a colon or a semicolon never ends the opening (review r1): what follows is the same sentence', () => {
+    expect(bodyWithoutHead('Yes: two beds are mulched.', 'Yes')).toBe('Yes: two beds are mulched.')
+    expect(bodyWithoutHead('Two beds are mulched; the third waits.', only)).toBe('Two beds are mulched; the third waits.')
   })
   it.each([
     ['plain', mulch, 'The third waits for rain.'],
@@ -136,14 +223,19 @@ describe('every card that names its thread hands its line to what it draws', () 
     const text = read('web/src/components/org/thread-card-text.tsx')
     expect(text).toMatch(/export const CardHeadLine = createContext/)
     expect(text).toMatch(/bodyWithoutHead\(bodyWithoutTitle\(/)
-    expect(read('web/src/components/org/thread-reply-card.tsx')).toMatch(/bodyWithoutHead\(bodyWithoutTitle\(given, title\), useContext\(CardHeadLine\)\)/)
+    expect(read('web/src/components/org/thread-reply-card.tsx')).toMatch(/const text = bodyWithoutHead\(bodyWithoutTitle\(given, title\), writing \? null : head\);/)
+    // A streaming box draws as it comes (review r1, P3): its opening goes once the turn ended.
+    expect(read('web/src/components/org/card-live-words.tsx')).toMatch(/<ThreadReplyDescription text=\{words\} title=\{t\.title\} source=\{[^\n]*\} writing \/>/)
+    // The boxes behind Load earlier open with the card's own state, which its head reads.
+    expect(read('web/src/components/org/thread-card-boxes.tsx')).toMatch(/const \[earlierOpen, setEarlierOpen\] = useContext\(CardEarlierOpen\) \?\? own;/)
   })
   // Each file that draws a card head: how its line reaches the words under it. A new one must be listed.
   const WIRED: Record<string, RegExp[]> = {
-    'web/src/components/org/OrgThreads.tsx': [/<CardHeadLine\.Provider value=\{headLine\}>/, /bodyWithoutHead\(summaryShown, headLine\)/],
-    'web/src/components/org/PoppedThreadCard.tsx': [/<CardHeadLine\.Provider value=\{headLine\}>/, /bodyWithoutHead\(detailShown, headLine\)/, /drawn=\{headDrawn\} desc=\{desc\}/],
+    // One line from useHeadLine: the head draws it (`line`), its replies read it.
+    'web/src/components/org/OrgThreads.tsx': [/const headLine = useHeadLine\(t, \{ drawn: headDrawn, desc, hold: fold\.nameHeld \}\);/, /<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{desc\} hold=\{fold\.nameHeld\} line=\{headLine\} \/>/, /<CardHeadLine\.Provider value=\{headLine\}>\n\s+<CardEarlierOpen\.Provider value=\{earlier\}>/, /bodyWithoutHead\(summaryShown, headLine\)/, /earlierOpen,/],
+    'web/src/components/org/PoppedThreadCard.tsx': [/const headLine = useHeadLine\(t, /, /drawn=\{headDrawn\} desc=\{desc\} line=\{headLine\} \/>/, /<CardHeadLine\.Provider value=\{headLine\}>\n\s+<CardEarlierOpen\.Provider value=\{earlier\}>/, /bodyWithoutHead\(detailShown, headLine\)/, /entries: entryWords/],
     // Its head line is read over the same words its CardHeadName is handed.
-    'web/src/components/sessions/chat-thread-card.tsx': [/bodyWithoutHead\(shown, headLine\)/, /const headDrawn = drawnOnChatCard\(\{ words: shown, description: !folded && !light \? description\?\.text : null \}\);/, /<CardHeadName t=\{t\} drawn=\{drawnOnChatCard\(\{ words: shown, description: !folded && !light \? description\?\.text : null \}\)\}/],
+    'web/src/components/sessions/chat-thread-card.tsx': [/bodyWithoutHead\(shown, headLine\)/, /const headLine = useHeadLine\(t, \{ drawn: headDrawn, desc: headDesc \}\);/, /<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{headDesc\} line=\{headLine\} \/>/],
     // A merged record's row draws no reply under its head.
     'web/src/components/org/MergedThreadRow.tsx': [/drawnOnFoldedRow\(\)/],
   }

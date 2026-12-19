@@ -77,6 +77,31 @@ export function ConversationWord({ status }: { status: RequestStatus }) {
 /** The switch alone: every card's head names its thread with its title and TLDR (amendment 1), request data or not. */
 export const useCardNames = (): boolean => useExperimental('threads_conversation_status');
 
+/** What a card head reads its line from (CardHeadName's props, useHeadLine). */
+export interface HeadLineOf { ask?: string; drawn: CardDrawn; desc?: { at?: string } | null; hold?: boolean }
+
+/**
+ * The line a card head draws (headTldrOf, held as it was while `hold`: heldTldrOf), with the switch
+ * on; else null. A card calls it once and hands the line both to its CardHeadName (`line`) and to the
+ * replies drawn under it (thread-card-text.tsx CardHeadLine), so a box drops its opening only while
+ * the head draws that very sentence (review r1 of 2026-12-19: a held head drew nothing while the box
+ * dropped the new latest, read nowhere). `off`: not read (a head handed its line).
+ */
+export function useHeadLine(t: OrgThread | null | undefined, { ask, drawn, desc, hold = false }: HeadLineOf, off = false): string | null {
+  const on = useCardNames() && !!t && !off;
+  // The card makes its list anew on every render: the memo reads its words.
+  const said = [...drawn, drawn.decisionWords, drawn.descriptionWords, drawn.questionWords, ...(drawn.replyWords ?? [])].map((d) => d ?? '').join('\u0000');
+  // Only the description's time is read (freshLatest): the memo keys on it.
+  const descAt = desc?.at;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `said` stands for `drawn`
+  const now = useMemo(() => (on ? headTldrOf(t!, { ...(ask ? { ask } : {}), drawn, desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [on, t, ask, said, descAt]);
+  // Derived from the last render (React's "information from previous renders").
+  const [was, setWas] = useState<HeldTldr>({ held: false, line: null });
+  const tldr = heldTldrOf(was, now, hold);
+  if (was.held !== hold || was.line !== tldr) setWas({ held: hold, line: tldr });
+  return on ? tldr : null;
+}
+
 /**
  * A card head's name of its thread with the switch on (amendment 1; thread-tldr.ts): `title` on a card
  * whose head draws none of its own (a thread of a task below), then its line (headTldrOf: its stored
@@ -86,24 +111,16 @@ export const useCardNames = (): boolean => useExperimental('threads_conversation
  * drawnOnPoppedCard, drawnOnChatCard; only theirs is taken, never a list of the card's own making).
  * `desc`: the description the card draws (its time): a `latest` older than it is not the line
  * (thread-reply-card-model.ts freshLatest, the folded row's own rule). `hold`: the line is drawn, or
- * not, as it was when the hold began (heldTldrOf). A head with no line keeps the line's room, empty
- * (`org-thread-tldr-slot`), so the line that comes later (the ask of a decision
- * the node opens on a thread with no `latest`: a reply written without one clears it, threads-model.ts
- * setReply) moves no box of the card (2026-12-19, thread-decision-card.spec.ts Z: box 0 went 23 px
- * down). Off: nothing.
+ * not, as it was when the hold began (heldTldrOf). `line`: the line the card's own useHeadLine gave over
+ * these same props, the one its replies read too (drawn as given). A head with no line keeps the line's
+ * room, empty (`org-thread-tldr-slot`), so the line that comes later (the ask of a decision the node opens
+ * on a thread with no `latest`: a reply written without one clears it, threads-model.ts setReply) moves no
+ * box of the card (2026-12-19, thread-decision-card.spec.ts Z: box 0 went 23 px down). Off: nothing.
  */
-export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false, className = '' }: { t: OrgThread; title?: boolean; ask?: string; drawn: CardDrawn; desc?: { at?: string } | null; hold?: boolean; className?: string }) {
+export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false, line, className = '' }: HeadLineOf & { t: OrgThread; title?: boolean; line?: string | null; className?: string }) {
   const on = useCardNames();
-  // The card makes its list anew on every render: the memo reads its words.
-  const said = [...drawn, drawn.decisionWords, drawn.descriptionWords].map((d) => d ?? '').join('\u0000');
-  // Only the description's time is read (freshLatest): the memo keys on it.
-  const descAt = desc?.at;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `said` stands for `drawn`
-  const now = useMemo(() => (on ? headTldrOf(t, { ...(ask ? { ask } : {}), drawn, desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [on, t, ask, said, descAt]);
-  // Derived from the last render (React's "information from previous renders").
-  const [was, setWas] = useState<HeldTldr>({ held: false, line: null });
-  const tldr = heldTldrOf(was, now, hold);
-  if (was.held !== hold || was.line !== tldr) setWas({ held: hold, line: tldr });
+  const own = useHeadLine(t, { ...(ask ? { ask } : {}), drawn, desc: desc ?? null, hold }, line !== undefined);
+  const tldr = line !== undefined ? line : own;
   if (!on) return null;
   return (
     <>

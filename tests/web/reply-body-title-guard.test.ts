@@ -67,7 +67,7 @@ const KEEPS: { kind: string; body: string }[] = [
 /** Each surface, the file that draws it, and its drawing as it hands its body to the rule. */
 const SURFACES: { surface: string; file: string; wired: RegExp[] }[] = [
   { surface: 'the Threads list card, its rows, boxes and live words (ThreadReplyDescription)', file: 'web/src/components/org/thread-reply-card.tsx',
-    wired: [/function ThreadReplyDescription\(\{ text: given, title, source \}: \{ text: string; title: string \| null;/, /const text = bodyWithoutHead\(bodyWithoutTitle\(given, title\), useContext\(CardHeadLine\)\);/, /if \(given\.trim\(\) && !text\.trim\(\)\) return null;/] },
+    wired: [/function ThreadReplyDescription\(\{ text: given, title, source, writing = false \}: \{ text: string; title: string \| null;/, /const text = bodyWithoutHead\(bodyWithoutTitle\(given, title\), writing \? null : head\);/, /if \(given\.trim\(\) && !text\.trim\(\)\) return null;/] },
   { surface: 'the Threads list card, its unread and conversation rows, the request view reply (Answer)', file: 'web/src/components/org/thread-card-text.tsx',
     wired: [/title: string \| null;/, /bodyWithoutTitle\(stripTurnMarker\(stripQuestionTag\(text\)\), title\)/, /\{body\.trim\(\) && <Fold className="org-thread-answer-body"/] },
   { surface: 'the Threads list card, its summary and stand-in', file: 'web/src/components/org/OrgThreads.tsx',

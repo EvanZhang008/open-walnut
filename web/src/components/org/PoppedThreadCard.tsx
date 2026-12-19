@@ -51,10 +51,10 @@ import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useCardNames, useConversations, useHeadBadge, useStayHeld } from './ConversationStatus';
+import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine, useStayHeld } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { bodyWithoutHead, bodyWithoutTitle, drawnOnPoppedCard, headTldrOf, questionSaysTitle } from './thread-tldr';
-import { CardHeadLine } from './thread-card-text';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnPoppedCard, questionSaysTitle } from './thread-tldr';
+import { CardEarlierOpen, CardHeadLine } from './thread-card-text';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { HeldField } from './stay-said';
@@ -206,14 +206,22 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Its Description (thread-description.ts), decided once here for its head and its boxes: the head's TLDR is none of its sentences (review r1, P3).
   // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
   const description = useStayHeld(t.id, useMemo(() => (names && boxed ? cardDescriptionOf(t, boxes) : null), [names, boxed, t, boxes]));
-  const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null });
+  // Its body drawn without boxes is its entries (thread-reply-body.tsx), each its own row, its detail not drawn then.
+  const replyBody = !boxed && replyCard && !!card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole);
+  const entryWords = replyBody && card ? [...(card.entries ?? []).map((e) => e.text), ...card.waiting.filter(isInterim).map((h) => h.answer?.text)] : null;
+  // Its boxes behind Load earlier, open or not: kept here, so its head counts them only while they show (thread-card-text.tsx CardEarlierOpen).
+  const [earlierOpen, setEarlierOpen] = useState(false);
+  const earlier = useMemo(() => [earlierOpen, setEarlierOpen] as const, [earlierOpen]);
+  const question = t.heldAsk?.ask || t.ask?.trim() || t.title;
+  // The question its decision box draws whole (none its title says).
+  const boxQuestion = decides && !(names && questionSaysTitle(question, t.title)) ? question : null;
+  const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, earlierOpen, question: boxQuestion, description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null, entries: entryWords });
   // The description it draws, its time: the head's line and the folded row read its latest by it (freshLatest).
   const desc = card?.summary.whole ? card.summary : null;
-  // The line its head draws (CardHeadName below, the same call): its boxes and summary never open with it again (bodyWithoutHead).
+  // The line its head draws (useHeadLine, the one CardHeadName below draws), the one its boxes and summary read (bodyWithoutHead).
   const headAsk = t.heldAsk?.ask;
-  const headLine = names ? headTldrOf(t, { ...(headAsk ? { ask: headAsk } : {}), drawn: headDrawn, desc }) : null;
+  const headLine = useHeadLine(t, { ...(headAsk ? { ask: headAsk } : {}), drawn: headDrawn, desc });
   const detailDrawn = detailShown ? bodyWithoutHead(detailShown, headLine) : detailShown;
-  const question = t.heldAsk?.ask || t.ask?.trim() || t.title;
   // The decision box's parts: its question (the switch off, this card has no title of its own: the question stands for it; on, it is
   // dropped only when its title says it, never for the head's line), its description once, its choices and its field.
   const decision: DecisionParts | undefined = decides ? {
@@ -228,6 +236,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
     <CardHeadLine.Provider value={headLine}>
+    <CardEarlierOpen.Provider value={earlier}>
     <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
@@ -249,10 +258,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // With threads_conversation_status its head names its thread always (amendment 1): its title and TLDR, whatever it holds,
         // above its question row kept whole (its links; none with a decision box, which says its question); a TLDR the row says is not drawn twice.
         // Else its decision says its question in its own box (boxed), or the card's question line.
-        {...(names ? { question: <><CardHeadName t={t} title {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
+        {...(names ? { question: <><CardHeadName t={t} title {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
           ? <ThreadCardBoxes t={t} boxes={boxes} description={description} decides={decides} name={below.title} now={now} state={state} leave={leave} node={node} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
-          : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
+          : replyBody && card
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
@@ -300,6 +309,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       />
       </AtPressRoot>
     </li>
+    </CardEarlierOpen.Provider>
     </CardHeadLine.Provider>
   );
 }

@@ -173,15 +173,16 @@ describe('the cards use the rule', () => {
     expect(src).toMatch(/names && questionSaysTitle\(question, t\.title\) \? \{\} : \{ question:/)
     expect(src).not.toContain('questionRepeatsHead')
     // Its head and its folded row read the latest by one description (freshLatest).
-    expect(src).toContain('drawn={headDrawn} desc={desc} />')
+    expect(src).toContain('drawn={headDrawn} desc={desc} line={headLine} />')
     expect(src).toContain('latestLine(t, desc)')
   })
   it('the node\'s own card: its decision boxes know the head names it, and its latest line is drawn neither twice nor as the title', () => {
     const src = read('web/src/components/org/OrgThreads.tsx')
     expect(src).toMatch(/<CardDecisionBoxes [^\n]*\{\.\.\.\(names \? \{ head: true \} : \{\}\)\}/)
     expect(src).toContain('!sameWords(headLatest.text, headLine) && !sameWords(headLatest.text, t.title)')
-    expect(src).toContain('<CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} />')
-    expect(src).toContain('headTldrOf(t, { drawn: headDrawn, desc })')
+    expect(src).toContain('<CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} line={headLine} />')
+    // The line the head draws, held as it holds it (useHeadLine, review r1 of 2026-12-19), the one the latest line is compared with.
+    expect(src).toContain('const headLine = useHeadLine(t, { drawn: headDrawn, desc, hold: fold.nameHeld });')
     const dec = read('web/src/components/org/thread-card-decision.tsx')
     expect(dec).toContain('const repeats = (q: string | null | undefined): boolean => !!head && questionSaysTitle(q, t.title);')
     expect(dec).toContain('const ownQuestion = asked && !repeats(asked) ? words(asked) : undefined;')
