@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { compileRules, loadRules, scanText } from '../../scripts/leak-scan/core.mjs'
-import { addProfileRules, PHRASE_WORDS, PROFILE_LABEL, profilePhrases } from '../../scripts/profile-leak-rules.mjs'
+import { addProfileRules, DEFAULT_WORDS, mergeRules, PROFILE_LABEL, profilePhrases } from '../../scripts/profile-leak-rules.mjs'
 
 const REPO = path.join(import.meta.dirname, '..', '..')
 const SCAN = path.join(REPO, 'scripts', 'leak-scan', 'scan-git.mjs')
@@ -81,15 +81,17 @@ afterAll(() => {
 })
 
 describe('the profile phrases', () => {
-  it('are every run of six words of the profile body, never its front matter or an allowed phrase', () => {
+  it('are every run of five words of the profile body, never its front matter or an allowed phrase', () => {
     const phrases = profilePhrases(PROFILE, { allow: ['Ask the beekeeper before moving any hive.'] })
-    expect(phrases).toContain('water the greenhouse orchids only on')
-    expect(phrases).toContain('one jug for each shelf in')
-    expect(phrases.every((p) => p.split(' ').length === PHRASE_WORDS)).toBe(true)
+    expect(phrases).toContain('water the greenhouse orchids only')
+    expect(phrases).toContain('one jug for each shelf')
+    expect(profilePhrases(PROFILE, { words: 6 })).toContain('water the greenhouse orchids only on')
+    expect(() => profilePhrases(PROFILE, { words: 4 })).toThrow()
+    expect(phrases.every((p) => p.split(' ').length === DEFAULT_WORDS)).toBe(true)
     expect(phrases.some((p) => p.includes('description'))).toBe(false)
     // a run inside the allowed line is left out; one bridging into it from the line before is kept
     expect(phrases.some((p) => ' ask the beekeeper before moving any hive '.includes(` ${p} `))).toBe(false)
-    expect(phrases).toContain('the bicycle courier ask the beekeeper')
+    expect(phrases).toContain('bicycle courier ask the beekeeper')
   })
 
   it('are added once, with the rule set\'s own seed, and kept when the profile drops a line', () => {
@@ -103,7 +105,7 @@ describe('the profile phrases', () => {
     // a line gone from the profile keeps its rules (an older session may still copy it)
     const shorter = addProfileRules(rules, profilePhrases(PROFILE.replace(/- Every parcel[^\n]*\n/, '')))
     expect(shorter.rules.terms.length).toBe(rules.terms.length + shorter.added)
-    expect(scanText(loadRules(shorter.rules, { scope: 'source' }), 'every parcel to marigold lane goes').map((h) => h.label)).toEqual([PROFILE_LABEL])
+    expect(scanText(loadRules(shorter.rules, { scope: 'source' }), 'every parcel to marigold lane goes').map((h) => h.label)).toContain(PROFILE_LABEL)
     // the other rules are untouched and the file still loads as a rule set
     const loaded = loadRules(rules, { scope: 'source' })
     expect(scanText(loaded, 'deploys through zorblatt').map((h) => h.label)).toEqual(['internal-tool'])
@@ -120,6 +122,17 @@ describe('the profile phrases', () => {
 
   it('leave out front matter written with CRLF line ends', () => {
     expect(profilePhrases(PROFILE.replace(/\n/g, '\r\n')).some((p) => p.includes('description'))).toBe(false)
+  })
+
+  it('of another rule file of the same seed are merged in, labels by name; another seed is refused', () => {
+    const rules = JSON.parse(fs.readFileSync(rulesFile, 'utf8'))
+    const other = compileRules([{ label: 'org-rule-text', kind: 'term@source', value: 'paint every fence green' }], { seed: rules.seed })
+    const { rules: merged, added } = mergeRules(rules, { ...other, baseline: ['00112233aabbccdd'] })
+    expect(added).toBe(1)
+    expect(merged.baseline).toContain('00112233aabbccdd')
+    expect(scanText(loadRules(merged, { scope: 'source' }), 'we paint every fence green here').map((h) => h.label)).toEqual(['org-rule-text'])
+    expect(mergeRules(merged, other).added).toBe(0)
+    expect(() => mergeRules(rules, compileRules([{ label: 'x', kind: 'term', value: 'paint' }], { seed: rules.seed + 1 }))).toThrow(/seeds/)
   })
 
   it('match only in the source scope: a build artifact is never judged by them', () => {
@@ -140,6 +153,13 @@ describe('the range scan of a push or a land', () => {
 
   it('refuses a reworded line that keeps six of its words in a row, across a string split over two lines', () => {
     const c = commitOf('reworded', 'tests/parcel.test.ts', "const rule = '- Send every parcel to Marigold '\n  + 'Lane goes by bus.'\n")
+    const r = scanRange(c)
+    expect(r.status, r.out).toBe(1)
+    expect(r.out).toContain(PROFILE_LABEL)
+  })
+
+  it('refuses a rule reworded around five of its words in a row (2026-12-19: a rule shortened to five words got through six)', () => {
+    const c = commitOf('five', 'tests/five.test.ts', "const rule = '- Water the greenhouse orchids only at dusk (11-07)'\n")
     const r = scanRange(c)
     expect(r.status, r.out).toBe(1)
     expect(r.out).toContain(PROFILE_LABEL)

@@ -43,8 +43,8 @@ const turn = (memory?: string, ask = 'why not you do it?'): S => {
   return s
 }
 
-// "you said on 12-15 <<choose the recommended one>>, so I picked the recommended one"
-const CHOOSE = '\u4f60 12-15 \u8bf4\u8fc7\u300cchoose the recommended one\u300d\uff0c\u6240\u4ee5\u6211\u9009\u4e86\u63a8\u8350\u7684\u90a3\u4e2a\u3002'
+// "you said on 12-15 <<water the ferns first>>, so I watered the ferns first"
+const CHOOSE = '\u4f60 12-15 \u8bf4\u8fc7\u300cwater the ferns first\u300d\uff0c\u6240\u4ee5\u6211\u5148\u6d47\u4e86\u8568\u7c7b\u3002'
 // The rule as his memory keeps it: "the VP runs at most 3 commands itself, more go to the team" (no date), and dated.
 const RULE = 'VP \u81ea\u5df1\u6700\u591a\u8dd1 3 \u6761\u547d\u4ee4\uff0c\u8d85\u8fc7\u5c31\u4ea4\u7ed9\u56e2\u961f'
 const RULE_DATED = `- ${RULE} (12-15)`
@@ -87,30 +87,30 @@ describe('a rule cited as his is held unless something read this turn holds it',
     // The 12-17 reply's shape: a date his memory does not give, with "because" and with "so".
     ['the date of 12-17, with because', RULE, `\u56e0\u4e3a\u4f60 12-15 \u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
     ['the date, with so', RULE, `\u4f60 12-15 \u5b9a\u7684\u89c4\u77e9\u662f${RULE}\uff0c\u6240\u4ee5\u6211\u6ca1\u505a\u3002`],
-    ['the date on another rule', '- Never make sound on his Macs (12-15)\n- ' + RULE + ' (11-02)', `\u4f60 12-15 \u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
+    ['the date on another rule', '- Never water the ferns after dark (12-15)\n- ' + RULE + ' (11-02)', `\u4f60 12-15 \u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
     ['an English date', RULE.replace(/./g, (c) => c), `Per your rule from 12-15, the VP runs at most 3 commands itself.`],
     // Words quoted as his that no read holds.
     ['quoted words', RULE_DATED, `\u4f60 12-15 \u8bf4\u8fc7\u300c\u6700\u591a\u8dd1\u4e09\u6761\u300d\uff0c${RULE}\u3002`],
     // Words of another rule.
-    ['another rule', '- Never make sound on his Macs (11-07)', `\u4f60\u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
+    ['another rule', '- Never water the ferns after dark (11-07)', `\u4f60\u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
     // Words in straight quotes, and a rule cited with nothing after it but the next line.
     ['straight quotes', '- Deploy with the script only (12-15)', 'You said "never run the deploy by hand", so I left it.'],
-    ['a colon, then a list', '- Never make sound on his Macs (11-07)', `Your rule:\n- ${EN_RULE}`],
-    ['a citation with no words of the rule', '- Never make sound on his Macs (11-07)', 'As you said.'],
+    ['a colon, then a list', '- Never water the ferns after dark (11-07)', `Your rule:\n- ${EN_RULE}`],
+    ['a citation with no words of the rule', '- Never water the ferns after dark (11-07)', 'As you said.'],
     // Forms of 12-18's review: a date with spaces, "to me", ding xia, last week, a curly apostrophe, "your 12-15 rule".
     ['a date with spaces', RULE, `\u56e0\u4e3a\u4f60\u5728 12 \u6708 15 \u65e5\u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
-    ['you told me', '- Never make sound on his Macs (11-07)', `\u4f60\u8ddf\u6211\u8bf4\u8fc7\uff1a${RULE}\u3002`],
-    ['ding xia', '- Never make sound on his Macs (11-07)', `\u4f60\u5b9a\u4e0b\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
-    ['last week', '- Never make sound on his Macs (11-07)', `\u4f60\u4e0a\u5468\u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
-    ['a curly apostrophe', '- Never make sound on his Macs (11-07)', `Evan\u2019s rule: ${EN_RULE}`],
+    ['you told me', '- Never water the ferns after dark (11-07)', `\u4f60\u8ddf\u6211\u8bf4\u8fc7\uff1a${RULE}\u3002`],
+    ['ding xia', '- Never water the ferns after dark (11-07)', `\u4f60\u5b9a\u4e0b\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
+    ['last week', '- Never water the ferns after dark (11-07)', `\u4f60\u4e0a\u5468\u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`],
+    ['a curly apostrophe', '- Never water the ferns after dark (11-07)', `Evan\u2019s rule: ${EN_RULE}`],
     ['your 12-15 rule', EN_RULE, `Because of your 12-15 rule, ${EN_RULE}`],
     // A row of the session's own in a task's conversation is no rule of his, whatever its date.
     ['its own dated row', undefined, CHOOSE],
-    ['its own dated row, in English', undefined, 'You set this rule on 12-15: choose the recommended one, only ping me for the important ones.'],
+    ['its own dated row, in English', undefined, 'You set this rule on 12-15: water the ferns first, only call me for the big pots.'],
   ]
   it.each(STILL_HELD)('%s', (name, memory, text) => {
     const s = turn(memory)
-    if (name.startsWith('its own dated row')) s.post('mcp__walnut__task_history', { id: 'abcd1234' }, { messages: [{ role: 'assistant', timestamp: '2026-12-15T10:00:00Z', text: 'choose the recommended one, only ping me for the important ones' }] })
+    if (name.startsWith('its own dated row')) s.post('mcp__walnut__task_history', { id: 'abcd1234' }, { messages: [{ role: 'assistant', timestamp: '2026-12-15T10:00:00Z', text: 'water the ferns first, only call me for the big pots' }] })
     expect(held(s, text), text).toBe(true)
   })
   it.each(STILL_HELD.filter(([n]) => !['another rule', 'its own dated row', 'its own dated row, in English', 'a citation with no words of the rule', 'the date on another rule', 'quoted words'].includes(n)))('let go once his memory holds it: %s', (name, _memory, text) => {
@@ -170,8 +170,8 @@ describe('a citation that a read of this turn holds goes', () => {
   })
   it('a date with a time after it, and words a file of rules wraps onto its next line', () => {
     expect(holds(turn(`- ${RULE} (2026-12-15 10:00)`), `\u4f60 12-15 \u5b9a\u7684\u89c4\u77e9\uff1a${RULE}\u3002`)).toEqual([])
-    const wrapped = '- Code is written and reviewed on Fable or Opus, never\n  Sonnet, subagents too (12-09).'
-    expect(holds(turn(wrapped), 'Your rule says \u201cnever Sonnet\u201d for code review, subagents too.')).toEqual([])
+    const wrapped = '- Seeds are sown in clay pots or wooden trays, never\n  paper cups, cuttings too (12-09).'
+    expect(holds(turn(wrapped), 'Your rule says \u201cnever paper cups\u201d for seeds, cuttings too.')).toEqual([])
   })
   it.each([
     // A version, a fraction, a count: no date to check, only the words.
@@ -189,19 +189,19 @@ describe('a citation that a read of this turn holds goes', () => {
     expect(holds(turn(undefined, 'please skip the flaky test'), 'I skipped the flaky test because you told me to.')).toEqual([])
   })
   it('an ORG rule Walnut put in this turn\'s message', () => {
-    const ask = '<system-reminder>ORG rules: 4. Any work that writes code goes to a new subtask, never to a lead\'s own subagent (Evan, 12-15).</system-reminder>\nwhy a subtask?'
-    expect(holds(turn(undefined, ask), 'Per your rule from 12-15, any work that writes code goes to a new subtask.')).toEqual([])
+    const ask = '<system-reminder>ORG rules: 4. Any fence that needs paint goes to a new crew, never to the foreman\'s own helper (Evan, 12-15).</system-reminder>\nwhy a crew?'
+    expect(holds(turn(undefined, ask), 'Per your rule from 12-15, any fence that needs paint goes to a new crew.')).toEqual([])
   })
   it('his message in a task\'s conversation, with its date and the words it quotes', () => {
     const s = session()
     s.ask('why did you pick that one?')
-    s.post('mcp__walnut__task_history', { id: 'abcd1234' }, { messages: [{ role: 'user', timestamp: '2026-12-15T10:00:00Z', sentBy: 'person', personText: 'choose the recommended one, only ping me for the important ones' }] })
+    s.post('mcp__walnut__task_history', { id: 'abcd1234' }, { messages: [{ role: 'user', timestamp: '2026-12-15T10:00:00Z', sentBy: 'person', personText: 'water the ferns first, only call me for the big pots' }] })
     expect(holds(s, CHOOSE)).toEqual([])
   })
   it('a thread message of his, dated by its "at"', () => {
     const s = session()
     s.ask('why did you pick that one?')
-    s.post('mcp__walnut__thread_get', { id: 'th-1' }, { messages: [{ id: 'm1', at: '2026-12-15T10:00:00Z', text: 'choose the recommended one, only ping me for the important ones' }] })
+    s.post('mcp__walnut__thread_get', { id: 'th-1' }, { messages: [{ id: 'm1', at: '2026-12-15T10:00:00Z', text: 'water the ferns first, only call me for the big pots' }] })
     expect(holds(s, CHOOSE)).toEqual([])
   })
   it('his words read anywhere this turn (a chat tool), and a read of his rules even after the turn read a lot', () => {
