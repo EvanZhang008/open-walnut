@@ -20,7 +20,8 @@ export function ErrorSuggestionLink({ suggestion, settingsHash, settingsLabel, i
       <span className="error-suggestion-text">{suggestion}</span>
       {settingsHash && settingsLabel && (
         <button
-          className="error-suggestion-link"
+          type="button"
+          className="btn btn-link btn-sm"
           onClick={() => navigate(`/settings#${settingsHash}`)}
         >
           {settingsLabel}<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>

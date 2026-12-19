@@ -1089,8 +1089,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 /* Error suggestion link — actionable hint below error banners */
 .error-suggestion { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--font-size-xs); color: var(--fg-secondary); flex-wrap: wrap; }
 .error-suggestion-text { min-width: 0; }
-.error-suggestion-link { color: var(--accent-text); font-weight: 500; cursor: pointer; background: none; border: none; padding: 0; font-size: var(--font-size-xs); white-space: nowrap; font-family: inherit; }
-.error-suggestion-link:hover { text-decoration: underline; }
 .error-suggestion-install { font-size: var(--font-size-xs); }
 
 .main-content {
@@ -7618,20 +7616,6 @@ img[data-lightbox-src],
 .chat-queue-dismiss {
   margin: -2px 0 -2px auto;
   flex-shrink: 0;
-}
-
-.chat-queue-clear {
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--accent-text);
-  font-size: var(--font-size-xs);
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.chat-queue-clear:hover {
-  text-decoration: underline;
 }
 
 /* ===== Always-mounted MainPage wrapper ===== */
@@ -23074,17 +23058,6 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   margin-bottom: 8px;
   font-weight: 600;
 }
-.trigger-jobs-link {
-  font: inherit;
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-  color: var(--accent-text);
-  background: transparent;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
-.trigger-jobs-link:hover:not(:disabled) { text-decoration: underline; }
 .trigger-jobs-list {
   list-style: none;
   margin: 0;
@@ -23183,6 +23156,15 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 }
 .trigger-audit-line:disabled { cursor: default; }
 .trigger-audit-line:hover:not(:disabled) { background: var(--bg-secondary); }
+/* On a phone (there the flyout is a phone layer): a small family key's 44 px target reaches 13 px
+   past it, so each has that room inside the box that clips it (the flyout's top edge, the history
+   list's end) and clear of the fold under the keys' row; a history line is a finger tall. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .trigger-jobs-flyout.is-phone-layer { padding-top: 12px; }
+  .is-phone-layer .trigger-jobs-actions { margin-bottom: 4px; }
+  :is(.app-shell-navigation, .is-phone-layer) .trigger-audit-line { min-height: 44px; align-items: center; }
+  :is(.app-shell-navigation, .is-phone-layer) .trigger-audit-detail { padding-bottom: 8px; }
+}
 .trigger-audit-clock { flex: 0 0 auto; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
 .trigger-audit-what { flex: 1 1 auto; min-width: 0; }
 .trigger-audit-row[data-outcome="fired"] .trigger-audit-what { color: var(--accent); }

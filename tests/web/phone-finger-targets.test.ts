@@ -271,7 +271,6 @@ const PORTAL_LAYER_NOT_MEASURED = new Set([
   'components/notes/wiki-link/WikiLinkDisambiguation.tsx',
   'components/org/TopThreadRow.tsx',
   'components/passwords/PasswordsUnlockSheet.tsx',
-  'components/routines/TriggerPill.tsx',
   'components/sessions/ProjectStartFlyout.tsx',
   'components/sessions/QuotePinPopover.tsx',
   'components/sessions/SessionBrowserChip.tsx',

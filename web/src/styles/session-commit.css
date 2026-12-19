@@ -129,17 +129,20 @@
 .scd-line-add { background: color-mix(in srgb, var(--success) 13%, transparent); }
 .scd-line-del { background: color-mix(in srgb, var(--error) 12%, transparent); }
 .scd-line-ctx { color: var(--fg-muted); }
-.scd-link {
-  border: none;
-  background: transparent;
-  color: var(--accent-text);
-  font-size: var(--font-size-sm);
-  padding: 4px 4px;
-  cursor: pointer;
-  text-align: left;
+/* Show N more lines, the family's link key: its place under the hunk is here. */
+.scd-more { margin: 4px; }
+/* On a phone (the dialog is a phone layer) the hunk clips at its corners, so the key is a finger
+   tall itself: a target reaching past it would be cut at the hunk's edge. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .is-phone-layer .scd-more { min-height: 44px; }
 }
-.scd-link:hover:not(:disabled) { text-decoration: underline; }
 .scd-others { margin-top: 6px; }
+/* The fold starts at the files' own column (the body clips at its sides, so the shared fold's
+   4 px step to the left would lose its hover fill and its ring there). Its words are a sentence:
+   in a narrow panel they wrap, never cut. */
+/* Two classes: this sheet can load before the shared fold's. */
+.wn-disclosure.scd-others-fold { max-width: 100%; margin-left: 0; }
+.scd-others-fold .wn-disclosure-label { white-space: normal; overflow-wrap: anywhere; }
 
 .scd-message-row { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; }
 .scd-message {

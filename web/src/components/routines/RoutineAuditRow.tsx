@@ -71,7 +71,7 @@ export function AuditRow({ entry, check, onOpenSession, nameTask, repeat = 1 }: 
             <EmptyState size="row" title="No injected text was recorded for this fire" />
           )}
           {sessionId && (
-            <button type="button" className="trigger-jobs-link" onClick={() => onOpenSession(sessionId)}>
+            <button type="button" className="btn btn-link btn-sm" onClick={() => onOpenSession(sessionId)}>
               Open that session
             </button>
           )}

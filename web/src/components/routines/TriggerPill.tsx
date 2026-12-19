@@ -30,6 +30,7 @@ import { useTaskTriggers } from '@/hooks/useTaskTriggers';
 import { DisclosureButton } from '@/components/controls';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { removeRoutine, runRoutineNow, setRoutineEnabled } from '@/stores/routines-store';
 import {
   auditHistory, clockHostTitle, describeCheck, describeClockHost, describeFireTally,
@@ -262,6 +263,8 @@ export function TriggerPill({ taskId }: TriggerPillProps) {
   // The stable one: a pill sits in every chat panel's header, and useNavigate() ran each of them
   // again on every move of the URL (hooks/useStableNavigate.ts).
   const navigate = useStableNavigate();
+  // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const placement = useMenuPlacement(open, triggerRef, menuRef, {
     align: 'start',
     preferSide: 'down',
@@ -324,7 +327,7 @@ export function TriggerPill({ taskId }: TriggerPillProps) {
         ? createPortal(
             <div
               ref={menuRef}
-              className="trigger-jobs-flyout wn-overlay"
+              className={`trigger-jobs-flyout wn-overlay${phone ? ' is-phone-layer' : ''}`}
               role="dialog"
               aria-label="Triggers on this task"
               data-testid="trigger-jobs-flyout"
@@ -338,7 +341,7 @@ export function TriggerPill({ taskId }: TriggerPillProps) {
                 </span>
                 <button
                   type="button"
-                  className="trigger-jobs-link"
+                  className="btn btn-link btn-sm"
                   onClick={() => { close(false); navigate('/routines'); }}
                 >
                   Open Routines

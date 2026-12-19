@@ -86,16 +86,8 @@
   font-size: var(--font-size-sm);
 }
 
-.ask-object-inline-btn {
-  margin-left: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-text);
-  cursor: pointer;
-  font: inherit;
-  text-decoration: underline;
-}
+/* Try again, the family's link in its sentence: only its place is here. */
+.ask-object-retry { margin-left: 6px; }
 
 /* The three bodies. The draft and the session are the ordinary panels, which fill their wrapper
    (their headers and composers are positioned against it); no `contain: paint` here for the same

@@ -503,9 +503,10 @@ export function AskObjectDrawer(props: AskObjectDrawerProps) {
             Could not send the quick question. {view.sendError.message}
             <button
               type="button"
-              className="ask-object-inline-btn"
+              className="btn btn-link btn-link-inline ask-object-retry"
               data-testid="ask-object-retry"
               disabled={retrying}
+              aria-busy={retrying || undefined}
               onClick={() => retrySend(view.sendError!.preset)}
             >
               Try again

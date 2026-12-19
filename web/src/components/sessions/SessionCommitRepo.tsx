@@ -16,7 +16,7 @@ import {
   type RepoSelection,
 } from '@/components/sessions/sessionCommitModel';
 import { log } from '@/utils/log';
-import { Checkbox, DisclosureButton, DisclosureChevron } from '@/components/controls';
+import { Checkbox, DisclosureButton } from '@/components/controls';
 import { BoxMic, MicField, type BoxMicHandle, MicInput } from '@/components/common/BoxMic';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 
@@ -87,7 +87,7 @@ function HunkView({ hunk, checked, onToggle }: { hunk: CommitHunk; checked: bool
         ))}
       </pre>
       {!full && lines.length > HUNK_PREVIEW_LINES && (
-        <button type="button" className="scd-link" onClick={() => setFull(true)}>Show {lines.length - HUNK_PREVIEW_LINES} more lines</button>
+        <button type="button" className="btn btn-link btn-sm scd-more" onClick={() => setFull(true)}>Show {lines.length - HUNK_PREVIEW_LINES} more lines</button>
       )}
     </div>
   );
@@ -265,9 +265,9 @@ export function SessionCommitRepo(props: {
 
       {otherFiles.length > 0 && (
         <div className="scd-others">
-          <button type="button" className="scd-link" aria-expanded={othersOpen} onClick={() => setOthersOpen((o) => !o)}>
-            <DisclosureChevron open={othersOpen} inline />{otherFiles.length}{repo.omitted ? '+' : ''} other change{otherFiles.length === 1 ? '' : 's'} in this repository, not from this session
-          </button>
+          <DisclosureButton className="scd-others-fold" expanded={othersOpen} onClick={() => setOthersOpen((o) => !o)}>
+            {otherFiles.length}{repo.omitted ? '+' : ''} other change{otherFiles.length === 1 ? '' : 's'}, not from this session
+          </DisclosureButton>
           {othersOpen && <div className="scd-files">{otherFiles.map((f) => <FileRow key={f.path} file={f} sel={sel} onSel={setSel} />)}</div>}
         </div>
       )}
