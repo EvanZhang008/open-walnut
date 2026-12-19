@@ -4222,7 +4222,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                   // data-time-view: which part of the panel had the input (time tracking).
                   <div className={`session-panel-diff-col${terminalDocked ? ' has-terminal-dock' : ''}`} data-time-view={activeView ?? undefined}>
                     {/* While a view's code is on its way the column says so under the view's own bar (TaskViewWaiting). */}
-                    <Suspense fallback={activeView && activeView !== 'terminal' ? <TaskViewWaiting view={activeView} waitsFor="code" barRightSlot={chatBarSlot} /> : null}>
+                    <Suspense fallback={activeView && activeView !== 'terminal' ? <TaskViewWaiting view={activeView} waitsFor="code" barRightSlot={dockBarSlot} /> : null}>
                     {activeView === 'changed' && (
                       <SessionChangedTab sessionId={sessionId} sessionCwd={session?.cwd} sessionHost={session?.host} onSelectCode={handleSelectCode} onComment={handleDiffComment} barRightSlot={dockBarSlot} onOpenFile={handleFileOpen} />
                     )}
@@ -4545,8 +4545,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 />
               </>
             )}
+        {/* (The Threads-only view has no bar of its own: while its code loads, the loading state stands in its place, under the header.) */}
         {threadsOnly && sessionTask && (
-          <Suspense fallback={<TaskViewWaiting view="threads" waitsFor="code" />}>
+          <Suspense fallback={<div className="threads-only-view" data-testid="threads-only-loading"><LoadingState size="pane" title="Loading Threads…" /></div>}>
             <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} searchKeySlot={kebabSlot ? onlyPhoneSearchSlot : onlySearchSlot} />
           </Suspense>
         )}

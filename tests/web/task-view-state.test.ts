@@ -155,8 +155,10 @@ describe('the panel draws by that rule', () => {
     const fallbacks = [...panel.matchAll(/<Suspense fallback=\{([^\n]*)\}>\s*$/gm)].map((m) => m[1])
     expect(fallbacks.length).toBeGreaterThanOrEqual(3)
     expect(panel).not.toMatch(/<Suspense(?![^>]*fallback=)/)
-    for (const f of fallbacks) expect(f, 'a lazy boundary of the panel names what it loads (TaskViewWaiting waitsFor="code")').toContain('<TaskViewWaiting view=')
-    for (const f of fallbacks) expect(f).toContain('waitsFor="code"')
+    // Each names what it loads: the view's own bar and a loading state, or (the Threads-only view, which has no bar) the loading state alone.
+    for (const f of fallbacks) expect(f, 'a lazy boundary of the panel says what it loads').toMatch(/<TaskViewWaiting view=[^>]* waitsFor="code"|<LoadingState size="pane" title="Loading /)
+    // The views beside the chat keep the bar's right half (the dock key and the chat's segment) while they load.
+    expect(panel).toContain('<TaskViewWaiting view={activeView} waitsFor="code" barRightSlot={dockBarSlot} />')
     // The one boundary that may fall back to nothing: a terminal docked under a view that is drawn.
     expect(fallbacks.filter((f) => /\bnull\b/.test(f)).every((f) => /^terminalDocked \? null : |^activeView && activeView !== 'terminal' \? /.test(f))).toBe(true)
     const waiting = fs.readFileSync(path.resolve(__dirname, '../../web/src/components/sessions/TaskViewWaiting.tsx'), 'utf8')
