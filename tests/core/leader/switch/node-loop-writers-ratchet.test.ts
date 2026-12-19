@@ -33,7 +33,6 @@ const MODEL = /\b(?:auditRead|callFastModel|sendMessage)\(/
 type Kind = 'gated' | 'short'
 const LOOPS: Record<string, Array<[Kind, string]>> = {
   // ---- gated: a node's work reads a model ----
-  'src/core/org/thread-audit.ts': [['gated', 'the thread check\'s pass: model reads a node, at most NODES_PER_TICK nodes']],
   'src/core/org/thread-layers-auto.ts': [['gated', 'Walnut\'s group read for parents: model reads a node, at most GROUP_NODES_PER_SWEEP nodes']],
   // ---- short: store reads and writes only ----
   'src/core/sessions/owed-waits.ts': [

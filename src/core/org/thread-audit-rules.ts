@@ -1,64 +1,26 @@
 /**
- * What the thread check (experiment threads_audit, thread-audit.ts) looks for on one node's open
- * threads, by rule, and what it tells the node. Pure. Four kinds, most important first:
- *   repeat    two open cards on one subject: on the node, or the node's card and one of a task it
- *             names or that is below it. The rules here only pick candidate pairs (a thread id named
- *             in the other card, shared telling words of the titles, the same linked task); the
- *             small model says which are one subject (thread-audit.ts).
- *   unasked   a summary that asks him to decide (asksHimNow) on a card that is not in needs: he may
- *             never see it is his.
- *   offcard   a card waiting on him that refers to content not written on it (the questions, the
- *             list, a page with no path): judged by meaning (thread-audit-whole.ts, card-whole.ts).
- *   stale     new or working with nothing written for a day, or in needs for three days; or, in any
- *             state but needs, a task it names ended (complete, or its agent done) after the card
- *             was last written, so its summary may no longer be true (2026-12-01, the user: leaders
- *             keep their threads "still accurate and up to date"; thread-upkeep.ts).
- *   thin      a summary he cannot read alone: none on an answered card, one that only points
- *             elsewhere (summaryPointsElsewhere), or a few words.
- * 2026-11-25, the user: "by default it should rely on the agent. But we have an extra agent that
- * scans once, maybe Haiku, periodically"; the check only reports, the node fixes.
+ * The shared rules of Walnut's pair reads of open cards (2026-11-25, the user: "by default it should
+ * rely on the agent"): which two cards may be one subject (repeatCandidates: a thread id named in the
+ * other card, shared telling words of the titles, the same linked task, a pair by meaning), the small
+ * model's judge prompt and how its answer reads (judgeInput, readJudgement), the direction a merge
+ * takes (repeatFinding).
+ * Read by the card check (thread-one-matter-check.ts), the join read (thread-for-now.ts) and the
+ * Organize key (organize/). Pure.
  */
 import crypto from 'node:crypto';
-import type { Task } from '../types.js';
-import { askQuestionStands, checkMovable, mergeThreads, moveThreadIn, threadCardShown, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { askQuestionStands, checkMovable, mergeThreads, moveThreadIn, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { isQuestionThread } from './thread-question.js';
 import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
-import { asksHimNow, holdsChoices, summaryPointsElsewhere } from './thread-summary-content.js';
-import { cardView, snoozedNow } from './thread-view.js';
-import { isOpen, notItsWords, taskEndedAt } from './thread-work-ended.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
-import { firstSentence, showsOnlyItsQuestion } from './ask-clarity.js';
-import { agoWords } from '../user-status.js';
-import { STATUS_QUESTION } from '../../lib/internal-lines.js';
-import { clause } from '../../utils/format.js';
+import { isOpen, notItsWords } from './thread-work-ended.js';
+import { firstSentence } from './ask-clarity.js';
 import { DUP_SOURCES, type DupSource } from './thread-dup-words.js';
-import { oneLayer, underNow } from './thread-under.js';
+import { oneLayer } from './thread-under.js';
 import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from './thread-asks.js';
 
 export const AUDIT_KINDS = ['repeat', 'unasked', 'offcard', 'stale', 'thin'] as const;
 export type AuditKind = typeof AUDIT_KINDS[number];
 
-const HOUR = 3_600_000;
-/** New or working with nothing written this long; needs this long. */
-export const STALE_WORKING_MS = 24 * HOUR;
-export const STALE_NEEDS_MS = 72 * HOUR;
-/** A task a card names counts as ended past the card this long after it ended: the node's own turn end usually writes it first. */
-export const ENDED_PAST_GRACE_MS = HOUR / 2;
-/** What staleFinding reads of a task a card names. */
-export type NamedTask = Pick<Task, 'id' | 'title' | 'phase'> & Partial<Pick<Task, 'phase_changed_at' | 'completed_at'>>;
-/** A summary shorter than this (a CJK character counts two) says too little to read alone. */
-export const THIN_MIN = 30;
-/** Pairs judged in one call, findings in one note, and how long one finding is not told again. */
-export const MAX_PAIRS = 10;
-/**
- * Lists of MAX_PAIRS one pass reads for a node with more fresh pairs than one holds, best first
- * (2026-11-26, the first day: a lead with 125 candidate pairs had 10 read in each of four passes six
- * hours apart, and each pass still found new repeats among them).
- */
-export const PASS_CALLS = 3;
-export const MAX_FINDINGS = 8;
-export const TELL_AGAIN_MS = 14 * 24 * HOUR;
 /** What the model reads of one card. */
 const TITLE_MAX = 120;
 const ASK_MAX = 160;
@@ -67,7 +29,7 @@ const SENTENCE_MAX = 200;
 export interface AuditCard { id: string; title: string; state: string; taskId: string; taskTitle?: string }
 export interface AuditFinding {
   kind: AuditKind;
-  /** The kind and the thread ids: a finding told once is not told again for TELL_AGAIN_MS. */
+  /** The kind and the thread ids. */
   key: string;
   thread: AuditCard;
   /** A repeat: the other card (the one this one merges into). */
@@ -76,88 +38,12 @@ export interface AuditFinding {
   onTask?: string;
   /** What is wrong, in a few words (the model's reason for a repeat). */
   why: string;
-  /** A repeat Walnut could have merged itself (threads_auto_merge) and did not: why, in the words of thread-dup-words.ts. */
-  held?: string;
 }
 
 // Open, and worded by the node itself: one definition, shared with the rule that tells a node its thread's work ended.
 export { isOpen, notItsWords };
 const cardOf = (t: Pick<OrgThread, 'id' | 'title' | 'state'>, taskId: string, taskTitle?: string): AuditCard =>
   ({ id: t.id, title: t.title, state: t.state, taskId, ...(taskTitle ? { taskTitle } : {}) });
-/** Its length as read: a CJK character carries about two Latin ones. */
-export function readLength(text: string): number {
-  return text.replace(/\s+/g, ' ').trim().length + (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g)?.length ?? 0);
-}
-
-/**
- * The task the card names (never the node itself) whose work ended last, after the card was last
- * written and at least ENDED_PAST_GRACE_MS ago; null when none did. When a task ended is read by
- * the one reader of that (thread-work-ended.ts taskEndedAt). Pure.
- */
-export function endedPastCard(t: OrgThread, taskId: string, tasks: ReadonlyMap<string, NamedTask>, now: number): { task: NamedTask; at: number } | null {
-  const written = Date.parse(t.updatedAt);
-  let best: { task: NamedTask; at: number } | null = null;
-  for (const id of t.tasks ?? []) {
-    const task = id === taskId ? undefined : tasks.get(id);
-    if (!task) continue;
-    const at = taskEndedAt(task);
-    if (!(at > written) || now - at < ENDED_PAST_GRACE_MS) continue;
-    if (!best || at > best.at) best = { task, at };
-  }
-  return best;
-}
-
-/**
- * New or working with nothing written for a day, or in needs for three days; or, in any other
- * state, a task it names ended after the card was last written (endedPastCard). Never snoozed.
- */
-export function staleFinding(t: OrgThread, taskId: string, now: number, tasks: ReadonlyMap<string, NamedTask> = new Map()): AuditFinding | null {
-  if (!isOpen(t) || snoozedNow(t, now) || t.reportAsk) return null;
-  const quiet = now - Date.parse(t.updatedAt);
-  const limit = t.state === 'needs' ? STALE_NEEDS_MS : t.state === 'new' || t.state === 'working' ? STALE_WORKING_MS : NaN;
-  if (quiet >= limit) return { kind: 'stale', key: `stale:${t.id}`, thread: cardOf(t, taskId), why: `${t.state}, nothing written since ${agoWords(quiet)}` };
-  // A decision waiting on him stays his to answer: its task ending does not settle it.
-  const ended = t.state === 'needs' ? null : endedPastCard(t, taskId, tasks, now);
-  if (!ended) return null;
-  // The thread reminder's note already told the node of this end (thread-work-ended.ts): once per end.
-  const told = t.endedTold && !t.endedTold.pending ? Date.parse(t.endedTold.end) : NaN;
-  if (told >= ended.at) return null;
-  // Short enough for the note's WHY_MAX with a full task id.
-  return { kind: 'stale', key: `stale:${t.id}`, thread: cardOf(t, taskId), why: `task ${ended.task.id} ended since its last write` };
-}
-
-/** A summary he cannot read alone, on a card that shows him a result or an ask (answered, needs). */
-export function thinFinding(t: OrgThread, taskId: string): AuditFinding | null {
-  if (!isOpen(t) || notItsWords(t)) return null;
-  // threads_reply_is_card: the card he reads is its description, the reply itself or its newest answer, whole.
-  const card = replyIsCardNow() ? cardView(t, undefined, { reply: true }).summary : null;
-  const reply = card?.whole ? card.text : (t.reply ?? '').trim();
-  const needs = t.state === 'needs';
-  const shown = needs || t.state === 'answered';
-  let why = '';
-  if (!reply) why = shown ? 'no summary' : '';
-  else if (summaryPointsElsewhere(reply, { needs, holdsChoices: holdsChoices(t.options) })) why = 'its summary only points elsewhere';
-  else if (shown && readLength(reply) < THIN_MIN) why = `its summary is ${readLength(reply)} characters`;
-  // A card that asks him and shows its question and nothing more (ask-clarity.ts: refused at the write since 2026-11-29; this finds the ones already up).
-  else if (needs && showsOnlyItsQuestion(threadCardShown({ title: t.title, ask: t.ask, summary: reply, options: t.options }))) why = 'its summary only says its question again';
-  return why ? { kind: 'thin', key: `thin:${t.id}`, thread: cardOf(t, taskId), why } : null;
-}
-
-/** Its summary asks him to decide, and it is not in his Needs you. */
-export function unaskedFinding(t: OrgThread, taskId: string): AuditFinding | null {
-  if (!isOpen(t) || t.state === 'needs' || notItsWords(t) || !asksHimNow(t.reply)) return null;
-  return { kind: 'unasked', key: `unasked:${t.id}`, thread: cardOf(t, taskId), why: `its summary asks him to decide, but it is ${t.state}` };
-}
-
-/** Every rule finding on the node's own threads, kinds in AUDIT_KINDS order. */
-export function ruleFindings(threads: readonly OrgThread[], taskId: string, now: number, tasks: readonly NamedTask[] = []): AuditFinding[] {
-  const out: AuditFinding[] = [];
-  const named = new Map(tasks.map((x) => [x.id, x] as const));
-  for (const rule of [(t: OrgThread) => unaskedFinding(t, taskId), (t: OrgThread) => staleFinding(t, taskId, now, named), (t: OrgThread) => thinFinding(t, taskId)]) {
-    for (const t of threads) { const f = rule(t); if (f) out.push(f); }
-  }
-  return out;
-}
 
 // repeat candidates
 
@@ -232,15 +118,13 @@ export function pairSides(taskId: string, tree: readonly TreeThreads[]): { own: 
 const MEANING_SCORE = 50;
 
 /**
- * The pairs worth asking the model about, best first, uncapped (the caller takes MAX_PAIRS). The
+ * The pairs worth asking the model about, best first, uncapped (the caller caps them). The
  * node's own cards with each other, and with the cards of a task that is below it or that its card
  * names (a task above pairs its cards with this one when it is checked). `tree`: treeOpenThreads.
  * `meaning`: the pairs of thread ids a small model read as possibly one matter (thread-audit-meaning.ts),
- * held to the same rules. `reach`: the tasks a merge_into of this node reaches (thread-tree-merge.ts
- * mergeReach): a card on a task outside it (a teammate its card names) is no pair, since the call
- * that would merge them answers no_thread. Left out, every task of `tree` counts as reached.
+ * held to the same rules.
  */
-export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], now: number, meaning: ReadonlyArray<readonly [string, string]> = [], reach?: ReadonlySet<string>): RepeatCandidate[] {
+export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], now: number, meaning: ReadonlyArray<readonly [string, string]> = []): RepeatCandidate[] {
   const { own, sideOf, allowed } = pairSides(taskId, tree);
   if (!own.length) return [];
   // The node's own threads as stored (its parents and branches: thread-under.ts oneLayer).
@@ -257,8 +141,6 @@ export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], n
     if (askQuestionStands(a.thread) || askQuestionStands(b.thread)) return;
     // A card folded under a new decision joins only that card, by itself: no pair to tell, pass after pass.
     if (a.thread.foldedUnder || b.thread.foldedUnder) return;
-    // A card on a task the node's merge does not reach: no call merges the two.
-    if (reach && b.taskId !== taskId && !reach.has(b.taskId)) return;
     // A pair the merge refuses both ways is no repeat: telling it would name a call that fails (mergeTakes).
     const pair = pairKey(a.thread.id, b.thread.id);
     if (!noWay.has(pair)) noWay.set(pair, !mergeTakes(a, b, at) && !mergeTakes(b, a, at));
@@ -450,72 +332,4 @@ export function repeatFinding(c: RepeatCandidate, reason: string, now = Date.now
     ...(from.taskId !== c.a.taskId ? { onTask: from.taskId } : {}),
     why: reason || NO_REASON,
   };
-}
-
-// what is told
-
-/** The findings to tell now: not told within TELL_AGAIN_MS, most important first, at most MAX_FINDINGS. */
-export function pickToTell(found: readonly AuditFinding[], told: Readonly<Record<string, { at: string }>>, now: number): AuditFinding[] {
-  const rank = (k: AuditKind) => AUDIT_KINDS.indexOf(k);
-  return found
-    .filter((f) => !(now - Date.parse(told[f.key]?.at ?? '') < TELL_AGAIN_MS))
-    .map((f, i) => ({ f, i }))
-    .sort((x, y) => rank(x.f.kind) - rank(y.f.kind) || x.i - y.i)
-    .slice(0, MAX_FINDINGS)
-    .map((x) => x.f);
-}
-
-/** A title as the note quotes it, and a reason as it says it: cut, so a full note stays a few KB. */
-const q = (s: string): string => JSON.stringify(s.length > 48 ? `${s.slice(0, 45)}...` : s);
-const WHY_MAX = 80;
-
-/** One finding, with the one call that fixes it. `kept`: Walnut keeps the threads from the status answer (threads_kept_by_walnut). */
-export function findingLine(f: AuditFinding, kept: boolean): string {
-  const t = f.thread;
-  const why = f.why.slice(0, WHY_MAX);
-  const line = (what: string) => (kept ? `give it a line in ${STATUS_QUESTION} (${what})` : `thread_update {"id":"${t.id}",...} (${what})`);
-  switch (f.kind) {
-    case 'repeat': {
-      const o = f.other!;
-      // The card that moves is the node's own, or (onTask) a task's: the call names that task.
-      const tWhere = f.onTask ? ` on task ${f.onTask}` : '';
-      const oWhere = !f.onTask && o.taskId !== t.taskId ? ` on task ${o.taskId}` : '';
-      const task = f.onTask ? `"task":"${f.onTask}",` : '';
-      // threads_auto_merge: why Walnut left this one to the node.
-      const held = f.held ? ` Walnut did not merge it itself: ${f.held.slice(0, WHY_MAX)}.` : '';
-      const merge = `thread_update {${task}"id":"${t.id}","merge_into":"${o.id}"}`;
-      // threads_layers: the judge reads one subject, not one question, so the note names both calls and
-      // which is for what (a branch is node-local: two cards on one node only, thread-layers.ts branchFor).
-      if (underNow() && t.taskId === o.taskId) {
-        return `- repeat: ${t.id} ${q(t.title)} and ${o.id} ${q(o.title)} read as one subject (${why}). `
-          + `Serves its work (${JOIN_ASKS}): ${merge}. A separate question of it (${UNDER_ASKS}): thread_update {"id":"${t.id}","branch_of":"${o.id}"}. `
-          + `Another matter (${APART_ASKS}): say how in each summary. E.g. pruning practice: ${JOIN_EG} joins it, ${UNDER_EG} goes under it, ${APART_EG} is its own.${held}`;
-      }
-      return `- repeat: ${t.id} ${q(t.title)}${tWhere} and ${o.id} ${q(o.title)}${oWhere} are one subject (${why}). `
-        + `Merge: ${merge}; if they are two matters, say how in each summary.${held}`;
-    }
-    case 'unasked':
-      return `- unasked: ${t.id} ${q(t.title)}: ${clause(why)}. Hand it to him: thread_update {"id":"${t.id}","state":"needs","options":[...],"user_kind":"...","user_kind_why":"..."}; or write only the result and ask nothing.`;
-    case 'offcard':
-      // His card shows its title, question, summary and buttons only (card-whole.ts).
-      return `- offcard: ${t.id} ${q(t.title)}: it refers to ${clause(why)}, which his card does not show (he sees only its title, question, summary and buttons; `
-        + `never the opener, your chat or other cards). Write it on the card, each item on its own line: thread_update {"id":"${t.id}","reply":"..."}.`;
-    case 'stale':
-      return `- stale: ${t.id} ${q(t.title)}: ${clause(why)}. Check where it stands, then ${line('answered with the result, waiting if a team has it, or done')}.`;
-    case 'thin':
-      // A card that waits on him says what he decides; any other says its result (review 2026-11-25).
-      return `- thin: ${t.id} ${q(t.title)}: ${why}; his card shows only the title and summary. `
-        + `${t.state === 'needs' ? 'Write what he decides and your pick' : 'Write the result itself'}, readable alone: ${kept ? `its line in ${STATUS_QUESTION}` : `thread_update {"id":"${t.id}","reply":"..."}`}.`;
-  }
-}
-
-export const NOTE_HEAD = 'Walnut\'s thread check (a small model and a few rules read your open threads) found these. It changed nothing: '
-  + 'fix each with the call named, or leave one you know is right as it is. No reply needed.';
-/** The head of a note that rides the next message: nothing in it is urgent (its wrapper says nothing asks you to act now). */
-export const RIDE_HEAD = 'Walnut\'s thread check (a small model and a few rules read your open threads) found these; none is urgent. '
-  + 'When you next write your threads, fix each with the call named, or leave one you know is right as it is.';
-
-/** The whole note; `ride`: the one that waits for the node's next message. */
-export function auditNote(findings: readonly AuditFinding[], kept: boolean, ride = false): string {
-  return `${ride ? RIDE_HEAD : NOTE_HEAD}\n${findings.map((f) => findingLine(f, kept)).join('\n')}`;
 }

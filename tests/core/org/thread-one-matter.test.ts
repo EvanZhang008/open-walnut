@@ -5,7 +5,7 @@
  * new-decision rule. Invented garden data (the merge's carry: thread-one-matter-merge.test.ts).
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { leftUnchecked, matterCandidates, mergedSubjectOf, resetOneMatterForTests, sameMatter, MATTER_PAIRS, MATTER_READ_PAIRS } from '../../../src/core/org/thread-one-matter-check.js'
+import { matterCandidates, mergedSubjectOf, resetOneMatterForTests, sameMatter, MATTER_PAIRS, MATTER_READ_PAIRS } from '../../../src/core/org/thread-one-matter-check.js'
 import { earlierResultOf, setCardCheck, setOneMatter, takesNewCard, withEarlier, withoutEarlier, EARLIER_MAX } from '../../../src/core/org/thread-one-matter.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { returnLack } from '../../../src/core/org/thread-return.js'
@@ -104,7 +104,7 @@ describe('more cards than one call reads', () => {
     expect(await sameMatter(NODE, NEW, { tree: tree(many), now: NOW })).toEqual({ kind: 'unread', why: 'no_answer' })
   })
 
-  it('a check that left cards unjudged reads "apart" only of the ones judged: it is not kept, and the made card gets the soon read', async () => {
+  it('a check that left cards unjudged reads "apart" only of the ones judged: it is not kept', async () => {
     let calls = 0
     let fail = true
     setAuditReadOverride('matter', async (input) => {
@@ -114,19 +114,14 @@ describe('more cards than one call reads', () => {
     })
     const half = await sameMatter(NODE, NEW, { tree: tree(many), now: NOW })
     expect(half).toMatchObject({ kind: 'apart', unjudged: MATTER_PAIRS - MATTER_READ_PAIRS })
-    expect(leftUnchecked(half)).toBe(true)
     // The same card made again is read again (two calls more), and a whole check is kept (no call more).
     fail = false
     const whole = await sameMatter(NODE, NEW, { tree: tree(many), now: NOW })
     expect(calls).toBe(4)
     expect(whole.kind).toBe('apart')
     expect(whole).not.toHaveProperty('unjudged')
-    expect(leftUnchecked(whole)).toBe(false)
     await sameMatter(NODE, NEW, { tree: tree(many), now: NOW })
     expect(calls).toBe(4)
-    // The other ways a card is left unchecked, and the one that is not.
-    expect(leftUnchecked({ kind: 'unread', why: 'no_answer' })).toBe(true)
-    expect(leftUnchecked({ kind: 'unread', why: 'no_cards' })).toBe(false)
   })
 
   it('MATTER_READ_PAIRS or fewer cards are one call, as before', async () => {

@@ -19,7 +19,7 @@ import { isFollower } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
 import { RouteError } from './board-v1.js'
 import { sendV1Error } from './v1-control-relay.js'
-import { TIMED_OUT, fail, primaryOnly, within } from './thread-audit-v1.js'
+import { TIMED_OUT, fail, primaryOnly, within } from './threads-read-hold.js'
 import type { NoteCount } from '../../core/org/thread-note-count.js'
 
 export const threadNoteCountV1Router = Router()

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { resetOneMatterForTests, sameMatter } from '../../../src/core/org/thread-one-matter-check.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { judgeInput, pairRows, shownPairs, type RepeatCandidate, type RepeatSide } from '../../../src/core/org/thread-audit-rules.js'
-import { mergeReadInput } from '../../../src/core/org/thread-audit-merge.js'
+import { mergeInput, type MergePair } from '../../../src/core/org/organize/merge.action.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
 
@@ -62,9 +62,9 @@ describe('every pair prompt keeps a card that comes back on its side', () => {
     expect(shown).toEqual([[p.id, q.id], [p.id, r.id], [s.id, q.id]])
   })
 
-  it('the judge\'s prompt and the merge read\'s prompt both do', () => {
+  it('the judge\'s prompt and the Organize key\'s merge prompt both do', () => {
     const pairs = [pair(q, p), pair(p, r), pair(p, s)]
-    for (const input of [judgeInput(pairs, '<<k>>'), mergeReadInput(pairs, '<<k>>')]) {
+    for (const input of [judgeInput(pairs, '<<k>>'), mergeInput(pairs.map((c) => ({ c }) as unknown as MergePair), '<<k>>')]) {
       const shown = rows(input)
       expect(shown.map(([, b]) => b.includes('Hose reel'))).toEqual([true, true, true])
     }

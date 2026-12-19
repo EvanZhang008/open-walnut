@@ -5,8 +5,7 @@
  * carry kinds:
  *  - `asks`: it passes `carry: true` (the moving card's summary always carried); `never`: `carry: false`;
  *  - `passes`: it passes its own caller's options on, or its caller's carry, conditionally (the carry its caller asked);
- *  - `default`: no carry option: carried with threads_merge_lossless on unless the merge is his own
- *    (his hand or `userWords`); two cards the node opened always carry. With none carried the kept
+ *  - `default`: no carry option: only two cards the node opened carry. With none carried the kept
  *    card stays exactly as it was; only the moving card's summary is not brought.
  */
 import { describe, expect, it } from 'vitest'
@@ -82,7 +81,7 @@ const LISTED: Record<string, [Carry, string]> = {
   'src/core/org/organize/merge.action.ts#1': ['asks', 'applyMerge: his Apply of a merge Organize proposed, run dry under the lock and held to the three rules before the store makes it'],
   'src/core/org/reply-card-stop.ts#1': ['default', 'a session\'s card line merge, tried on a copy before the reply ends; his words (userWords) make it his own'],
   'src/core/org/thread-answered-check.ts#1': ['default', 'Walnut folds two messages one answer answered into one thread'],
-  'src/core/org/thread-audit-merge.ts#1': ['asks', 'losesNothing: the trial of Walnut\'s own merge, which carries'],
+  'src/core/org/thread-audit-merge.ts#1': ['asks', 'losesNothing: the trial of the Organize key\'s merge, which carries'],
   'src/core/org/thread-audit-rules.ts#1': ['default', 'the trial of a repeat finding\'s merge, to tell the node whether it goes through'],
   'src/core/org/thread-join-check.ts#1': ['default', 'a message filed as its own thread joins the thread it was asked into'],
   'src/core/org/thread-join-due.ts#1': ['default', 'a join remembered earlier, made once its target no longer waits'],

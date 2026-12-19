@@ -34,7 +34,7 @@ vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit.js'
+import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { listTasksByIds } from '../../src/core/task-manager.js'

@@ -2,8 +2,7 @@
  * The class of the 2026-11-26 report (two of his questions, one reply, both marked answered with
  * no summary: neither had a card for 84 minutes): every write that lands an answer of the node on
  * his message, or turns a thread answered, leaves cards that say one reply as ONE thread
- * (src/core/org/thread-one-reply.ts), and a node whose threads such a write changed is read by the
- * thread check soon after, not at its next six hours (thread-audit.ts).
+ * (src/core/org/thread-one-reply.ts).
  *
  * Enumerated from the source, so a new way to write an answer or an answered state fails here
  * until it is listed with how it keeps one reply on one card.
@@ -15,7 +14,6 @@ import path from 'node:path'
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 const STORE = 'src/core/org/threads-store.ts'
-const AUDIT = 'src/core/org/thread-audit.ts'
 
 function srcFiles(dir: string): string[] {
   return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
@@ -45,11 +43,12 @@ const ANSWER_WRITERS: Record<string, { calls: number; how: string }> = {
 }
 
 /** Every exported write of the store that goes through the model's updateThread (a state may turn answered there). */
-const STATE_WRITERS: Record<string, 'merges' | 'check'> = {
+const STATE_WRITERS: Record<string, 'merges' | 'apart'> = {
   // The node's lines (a reply's card lines, the status question's): mergeOneReply in the same locked write.
   writeOwnThreads: 'merges',
-  // One named thread, by a node's own op or by him, read back by its id: the thread check joins what it leaves (joinOneReplyCards).
-  patchThread: 'check',
+  // One named thread, by a node's own op or by him, read back by its id: what it leaves apart stays apart
+  // (the thread check that joined such cards was removed with threads_audit; with it off they were never joined).
+  patchThread: 'apart',
 }
 
 /** Every other write of Walnut's own on a node's threads (writeThreadsFor), and why it leaves no two cards saying one reply; whatever one did leave is joined at the thread check. */
@@ -123,7 +122,7 @@ describe('every write that lands an answer or turns a thread answered keeps one 
   it('every exported store write through updateThread( is listed, and the ones that merge do so against the file before the write', () => {
     const fns = functionsOf(read(STORE))
     const writers = [...fns].filter(([name, body]) => new RegExp(`^export (async )?function ${name}\\b`).test(body) && calls(body, 'updateThread') > 0).map(([name]) => name).sort()
-    expect(writers, 'a new store write can turn a thread answered: merge there (mergeOneReply with the file before), or say why the thread check\'s join is enough, and list it').toEqual(Object.keys(STATE_WRITERS).sort())
+    expect(writers, 'a new store write can turn a thread answered: merge there (mergeOneReply with the file before), or say why it may leave them apart, and list it').toEqual(Object.keys(STATE_WRITERS).sort())
     for (const name of ['setThreadAnswers', 'writeOwnThreads']) {
       const body = code(fns.get(name)!)
       // Three arguments: the file after, the time, the file before (only a card that came to say the reply in this write joins).
@@ -147,74 +146,14 @@ describe('every write that lands an answer or turns a thread answered keeps one 
     expect(calls(src, 'function titledForAll')).toBe(0)
   })
 
-  it('mergeOneReply is called only by the store: two writes and the thread check\'s join', () => {
+  it('mergeOneReply is called only by the store\'s two writes', () => {
     const found: Record<string, number> = {}
     for (const f of srcFiles('src')) {
       if (f === 'src/core/org/thread-one-reply.ts') continue
       const n = calls(read(f), 'mergeOneReply')
       if (n) found[f] = n
     }
-    expect(found).toEqual({ [STORE]: 4 })
-    const join = code(functionsOf(read(STORE)).get('joinOneReplyCards')!)
-    // Read first: a node with nothing to join is not written.
-    expect(join.indexOf('readThreads(taskId)')).toBeGreaterThan(0)
-    expect(join.indexOf('readThreads(taskId)')).toBeLessThan(join.indexOf('mutateThreads('))
+    expect(found).toEqual({ [STORE]: 2 })
   })
 })
 
-describe('a node whose threads changed is read by the thread check soon after', () => {
-  const audit = read(AUDIT)
-  const fns = functionsOf(audit)
-
-  it('both reads of a node (the clock\'s and the soon one) join its one-reply cards before the pass', () => {
-    for (const name of ['runThreadAuditPass', 'runThreadAuditSoon']) {
-      const body = code(fns.get(name)!)
-      expect(body.indexOf('await joinOneReply('), name).toBeGreaterThan(0)
-      expect(body.indexOf('await joinOneReply('), name).toBeLessThan(body.indexOf('auditNode('))
-    }
-    expect(code(fns.get('joinOneReply')!)).toContain('joinOneReplyCards(taskId)')
-    // Every other caller of a pass is listed: the route that runs one node by hand reads what is there.
-    const callers: Record<string, number> = {}
-    for (const f of srcFiles('src')) {
-      const n = calls(read(f), 'auditNode')
-      if (n) callers[f] = n
-    }
-    expect(callers).toEqual({ [AUDIT]: 2, 'src/web/routes/thread-audit-v1.ts': 1 })
-  })
-
-  it('the changes the answer writes emit are the ones that arm the soon read, under the clock\'s own start and stop', () => {
-    const kinds = /const SOON_KINDS: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)/.exec(audit)?.[1] ?? ''
-    const store = functionsOf(read(STORE))
-    const emitted: Array<[fn: string, kind: string]> = [['setThreadAnswers', 'answered'], ['writeOwnThreads', 'updated']]
-    for (const [fn, kind] of emitted) {
-      expect(code(store.get(fn)!), fn).toMatch(new RegExp(`emit\\(\\{ taskId, kind: '${kind}'`))
-      expect(kinds, kind).toContain(`'${kind}'`)
-    }
-    // The one-reply merges those writes make are told by the write itself, as a merge (thread-identity-change.ts).
-    const write = code(store.get('mutateThreads')!)
-    expect(write).toContain('identityChange(read, made)')
-    expect(write).toContain('emit({ taskId, ...identity })')
-    expect(kinds, 'merged').toContain(`'merged'`)
-    const start = code(fns.get('startThreadAudit')!)
-    expect(start).toContain('EventNames.ORG_THREADS_CHANGED')
-    expect(start).toContain('auditSoon(d.taskId)')
-    // Not on an ephemeral server and not with the clock off: the subscription sits after that return.
-    expect(start.indexOf("process.env.WALNUT_THREAD_AUDIT === '0'")).toBeLessThan(start.indexOf('bus.subscribe('))
-    const stop = code(fns.get('stopClock')!)
-    expect(stop).toContain('bus.unsubscribe(BUS_NAME)')
-    expect(stop).toContain('soon.clear()')
-  })
-
-  it('the soon read runs under the clock\'s conditions', () => {
-    const body = code(fns.get('runThreadAuditSoon')!)
-    for (const cond of ['isFollower()', 'homeWritesStopped()', 'backgroundAiDisabled()', 'threadAuditOn()', 'isOrgEnabled()', 'keepsThreads(task)', "task.phase === 'COMPLETE'", 'task.plugin_only', 'team_stop', 'hasPairForHim(']) {
-      expect(body, cond).toContain(cond)
-    }
-    // The pass (its note wakes the node) waits while he is in the node's chat, and the wait has an end.
-    expect(body.indexOf('heIsInChat(taskId, now)')).toBeGreaterThan(0)
-    expect(body.indexOf('heIsInChat(taskId, now)')).toBeLessThan(body.indexOf('auditNode('))
-    expect(body).toContain('SOON_QUIET_MAX_MS')
-    // The ask's named thread is read as it is after the merge of the same write.
-    expect(code(functionsOf(read(STORE)).get('writeOwnThreads')!)).toContain('threadIdNow(r.file, ask.named)')
-  })
-})

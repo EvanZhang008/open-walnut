@@ -1091,18 +1091,10 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const held: { reading?: import('./thread-ack-outcome.js').AckReading } = {};
   // A node's close that quotes him: the language a thread left behind is titled in (carryHisWords).
   const carryLang = rest.close && rest.user_words && by !== 'human' ? await letterLang() : null;
-  // A node's known mark or close rests on his reaction: his words since are read, not only their
-  // time (thread-seen-check.ts). A close his Acknowledge placed is no such claim. One that quotes
-  // him is: where the claim is refused, the quote closes the thread only when those words ask for a
-  // close, and only then do they move under it (a thanks about another answer, quoted, did both).
-  // A node's finished close claims no reaction of his (thread-node-close.ts): nothing for the seen check to judge.
+  // A node's finished close claims no reaction of his (thread-node-close.ts).
   // One reading of its switch for the whole write: updateThread takes it (nodeCloses), never a second read.
-  let closesOn: boolean | undefined;
-  const finishedClose = by !== 'human' && !!rest.close && rest.close_why !== undefined && rest.known === undefined && rest.ack_answer === undefined && rest.ack_answers === undefined
-    && (closesOn = await (await import('./thread-node-close.js')).nodeClosesOn());
-  const seenCheck = by !== 'human' && !placing && !finishedClose && (rest.known !== undefined || rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) ? await import('./thread-seen-check.js') : null;
-  const unseen = seenCheck ? await seenCheck.unseenClaims(taskId, [id]) : undefined;
-  const closeAsked = seenCheck && unseen?.has(id) && (rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) && rest.user_words ? (await seenCheck.closeAsked(taskId, rest.user_words, id)) === true : undefined;
+  const finishedClose = by !== 'human' && !!rest.close && rest.close_why !== undefined && rest.known === undefined && rest.ack_answer === undefined && rest.ack_answers === undefined;
+  const closesOn = finishedClose ? await (await import('./thread-node-close.js')).nodeClosesOn() : undefined;
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];
   const branched: string[] = [];
   // What the writing session's last ended turn read (reply-turn-read.ts): a full summary also answers his messages up to it.
@@ -1122,9 +1114,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // Acknowledged already by now (a double click, or the node just placed it): his ack closes it.
     if (ack && acking.closes && ackOpen && before && !before.closed && !ack.isKnown(before)) held.reading = ack.ackOutcome(before, ackOpen);
     // His words that close it, filed on another thread, go under it first (carryHisWords): no card of their own stays behind.
-    if (carryLang && closeAsked !== false) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
+    if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : {}), ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);
@@ -1690,26 +1682,9 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
 }
 
 /** Cards made one because they said one reply (thread-one-reply.ts): the log row, with the write that brought them together. The write tells the merge (thread-identity-change.ts). */
-function saidOneReply(taskId: string, merged: readonly OneReplyMerge[], on: 'answers' | 'lines' | 'check'): void {
+function saidOneReply(taskId: string, merged: readonly OneReplyMerge[], on: 'answers' | 'lines'): void {
   if (!merged.length) return;
   log.task.info('org threads: one reply, one card', { taskId, on, merged });
-}
-
-/**
- * The node's cards that say one reply, made one thread whatever write left them so (a node's own
- * op, a split): the thread check runs it before it reads a node (thread-audit.ts). Nothing is
- * written when there is none. Returns the merges.
- */
-export async function joinOneReplyCards(taskId: string): Promise<OneReplyMerge[]> {
-  if (isFollower()) return [];
-  const at = new Date().toISOString();
-  if (!mergeOneReply(await readThreads(taskId), at).merged.length) return [];
-  const joined = await mutateThreads(taskId, (cur) => {
-    const one = mergeOneReply(cur, at);
-    return { file: one.file, out: one.merged };
-  }, { move: {} });
-  saidOneReply(taskId, joined, 'check');
-  return joined;
 }
 
 /** A task's own write on one of its threads; `fallback` when the thread refuses `patch` (a close he has not reacted to). */
@@ -1744,8 +1719,6 @@ export async function writeOwnThreads(
   ask?: { ask: TaskAsk | null; named?: string; scope?: AskScope },
   /** Runs first under the same lock (the answer's splits, sessions/status-thread-split.ts): its threads, and the ids it changed. */
   pre?: (cur: ThreadsFile) => { file: ThreadsFile; out: string[] },
-  /** The threads whose answer his words since were read as not being about (thread-seen-check.ts): a known mark or a close there is refused. */
-  unseen?: ReadonlySet<string>,
   /** Gets the writes the store did not make, with why, for the lines' outcomes (status-thread-line.ts withStoreRefusals). */
   out?: OwnWritesOut,
   /** The card lines' word on their replies (reply-said.ts), handed to the requests layer (WriteOpts.said). */
@@ -1790,7 +1763,7 @@ export async function writeOwnThreads(
         // `line`: the state it moves is the answer's own (lineState), so a later answer may move it again.
         try {
           const was = file.threads.find((t) => t.id === w.id);
-          file = updateThread(file, w.id, p, by, at, undefined, { line: true, ...(unseen?.size ? { unseen } : {}) }).file;
+          file = updateThread(file, w.id, p, by, at, undefined, { line: true }).file;
           const now = file.threads.find((t) => t.id === w.id);
           if (out?.made && was && now) out.made.set(w.id, { before: was, after: now });
           done.push(w.id); made = true; break;

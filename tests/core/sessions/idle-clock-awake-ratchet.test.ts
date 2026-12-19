@@ -103,7 +103,6 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/core/observability/gc-nudge-gate.ts': 1,
   'src/core/org/node-view.ts': 1,
   'src/core/org/thread-answer-row-cache.ts': 1,
-  'src/core/org/thread-audit.ts': 1,
   'src/core/org/thread-complete-close.ts': 1,
   'src/core/org/thread-ended.ts': 1,
   'src/core/plugins/backend-leader-writes.ts': 1,

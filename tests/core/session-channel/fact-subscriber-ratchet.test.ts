@@ -26,7 +26,6 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/org/turn-queued.ts': 'the live card: a queue row of a host\'s session moved, so the leader\'s pages read the threads again; it judges nothing',
   'src/core/org/thread-answers.ts': 'org threads: the leader keeps the threads',
   'src/core/org/thread-reply.ts': 'org threads: the leader keeps the threads',
-  'src/core/org/thread-audit.ts': "org threads: the thread check's notes on their way are kept on the leader (a delivered row ends its review)",
   'src/core/topics/topic-replies.ts': 'topics: the leader keeps the topics',
   'src/core/boards/board-kanban-watch.ts': 'boards: the leader keeps the boards',
   'src/core/time-tracking/agent-time.ts': 'agent time: counted on the leader',
@@ -153,7 +152,6 @@ const LATE_RULES: Record<string, LateRule> = {
   // His reply delivered is recorded; the leaders' line about it rides their next message, never a wake.
   'src/core/org/thread-reply.ts': 'merges',
   // A delivered row only ends the review of the check's note it carried: the same late as fresh.
-  'src/core/org/thread-audit.ts': 'merges',
   // The member's reply is the topic's record and its delivery the conversation itself.
   'src/core/topics/topic-replies.ts': 'own time',
   'src/core/boards/board-kanban-watch.ts': 'own time',

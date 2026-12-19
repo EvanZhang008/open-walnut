@@ -125,30 +125,21 @@ describe('every write that can put a session\'s summary in his sight is read', (
     expect(src('core/org/card-whole.ts')).toMatch(/askReadNow\(\)[\s\S]{0,900}judgeCardWhole\(face, taskId, now, \{ handIn: key, \.\.\.\(full \?\? \{\}\) \}\)/)
   })
 
-  it('every door that reads a card that asks him starts the reasons read beside its gap read (threads_card_reasons)', () => {
-    const DOOR = 'a door: the reasons read starts beside the gap read and refuses in the same row (card-reasons.ts)'
+  it('every read of a card that asks him is listed, and every door goes through one function', () => {
+    const DOOR = 'a door: the gap read counts the hand-in (card-whole.ts cardNotWholeRefusal)'
     const ASK_READS: Record<string, string> = {
       'core/org/card-whole.ts: wholeDoorRead': DOOR,
-      'core/org/card-owed.ts: readOne': 'the owed read of a card already up, in the background (card-owed.ts): no write to refuse, so no reasons read; not yet',
+      'core/org/card-owed.ts: readOne': 'the owed read of a card already up, in the background (card-owed.ts): no write to refuse',
       'core/org/card-owed.ts: runOwedReads': 'only asks which rules the owed pass reads by: no read of a card here',
     }
     const found = askReadSites(all)
-    expect(found.map((x) => x.key), 'a new read of a card that asks him: start the reasons read beside it (card-reasons.ts reasonsReadNow, reasonsAtDoor) or say why here').toEqual(Object.keys(ASK_READS).sort())
+    expect(found.map((x) => x.key), 'a new read of a card that asks him: say what it is here').toEqual(Object.keys(ASK_READS).sort())
     expect(found.filter((x) => x.door).map((x) => x.key), 'a gap read counted as a door\'s hand-in is a door').toEqual(Object.entries(ASK_READS).filter(([, how]) => how === DOOR).map(([k]) => k))
-    expect(found.filter((x) => x.door && !x.reasons).map((x) => x.key), 'a door that runs the ask gap read without the reasons read').toEqual([])
     // Every door of a card that asks him goes through that one function.
     const doors = all.filter(({ f, s }) => f !== 'core/org/card-whole.ts' && calls(s, /(?<!function )\bcardNotWholeRefusal\(/g).length).map((a) => a.f).sort()
     expect(doors).toEqual(['core/boards/choice-same-ask.ts', 'core/human-inbox/user-kind-letter.ts', 'core/org/threads-store.ts', 'core/sessions/report-set.ts'])
-    // Proof the guard sees each piece: taken out of a copy, the door is named.
-    const whole = src('core/org/card-whole.ts')
-    for (const piece of ['reasonsReadNow(', 'reasonsAtDoor(']) {
-      const mutated = all.map((a) => (a.f === 'core/org/card-whole.ts' ? { f: a.f, s: whole.replace(piece, 'removedRead(') } : a))
-      expect(askReadSites(mutated).filter((x) => x.door && !x.reasons).map((x) => x.key), piece).toEqual(['core/org/card-whole.ts: wholeDoorRead'])
-    }
     // A new door that counts a hand-in elsewhere is found, with or without askReadNow.
     const extra = { f: 'core/org/new-door.ts', s: 'export async function newDoor(face, taskId, key) {\n  return judgeCardWhole(face, taskId, Date.now(), { handIn: key });\n}\n' }
-    expect(askReadSites([...all, extra]).filter((x) => x.door && !x.reasons).map((x) => x.key)).toEqual(['core/org/new-door.ts: newDoor'])
-    // Its verdict counts only after a WHOLE gap read: a MISSING refuses for the gap alone.
-    expect(whole).toMatch(/if \(reasons && j\.verdict !== 'whole'\) rs!\.reasonsUnused\(reasons\);\n\s*if \(j\.verdict === 'missing'\) return \{ refusal: notWholeRefusal\([^\n]*\n[\s\S]{0,200}if \(j\.verdict === 'whole'\) \{\s*const r = reasons \? await rs!\.reasonsAtDoor\(reasons, now\) : null;/)
+    expect(askReadSites([...all, extra]).filter((x) => x.door).map((x) => x.key)).toEqual(['core/org/card-whole.ts: wholeDoorRead', 'core/org/new-door.ts: newDoor'])
   })
 })

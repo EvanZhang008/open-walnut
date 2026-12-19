@@ -58,7 +58,7 @@ const NOT_YET_JUDGED: readonly string[] = [
   'project_metadata_update', 'router_create', 'router_list_self', 'router_route', 'router_update', 'subagent_run',
   'subagent_send', 'subagent_stop', 'tag_display_set', 'task_ask_answer_withdraw', 'task_delete', 'task_make_local',
   'task_merge', 'task_move', 'task_not_done_settle', 'task_report_set', 'task_restart', 'task_session_set', 'task_stop',
-  'task_switch_engine', 'task_sync_to_project', 'task_transfer', 'team_resume', 'team_stop', 'thread_audit',
+  'task_switch_engine', 'task_sync_to_project', 'task_transfer', 'team_resume', 'team_stop',
   'time_meeting_attendance_set', 'time_meetings_ignore_set', 'time_work_hours_set', 'topic_close', 'topic_create',
   'topic_mail', 'topic_members', 'topic_post', 'triage_route', 'triage_rule_delete', 'triage_rule_set',
 ]

@@ -54,7 +54,6 @@ const SENDERS: Record<string, Kind> = {
   'src/core/approvals/tell-asker.ts': { kind: 'once', why: 'askerToldAt / held-asks toldAt on disk, marked before the send' },
   'src/core/sessions/matter-news.ts': { kind: 'once', why: 'task.matter_news on disk, one entry per ask and reporter' },
   'src/core/org/organize/stale.action.ts': { kind: 'once', why: 'sent at a press of the Organize key, never by a timer: each card asked and each run id are kept on disk (organize/stale-record.ts), read before the send, so a card asked within the hour is not asked again and the same run id sends nothing new' },
-  'src/core/org/thread-audit-tell.ts': { kind: 'once', why: 'told[findingKey] on disk for 14 days; a note taken back is withdrawn first' },
   'src/core/sessions/safeguard-switch.ts': { kind: 'once', why: 'needs a new refused-turn result; switchingAt removed in the same state write' },
   'src/core/sessions/context-full-recovery.ts': { kind: 'once', why: 'contextRecovery state on disk; a boot never resends /compact' },
   'src/core/routines/executors/session.ts': { kind: 'once', why: 'routine run ids per slot, trigger fires with onceById' },

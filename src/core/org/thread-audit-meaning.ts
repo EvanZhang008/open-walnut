@@ -1,16 +1,16 @@
 /**
- * The thread check's fourth way to find two cards on one matter: by meaning (2026-11-29, real use:
- * two cards on one matter, titled in different words, stood unmerged on a node while its check
- * judged 84 other pairs; the rules nominate a pair only by shared title words, one card naming the
- * other, or one linked task, so the judge never saw it).
+ * A way to find two cards on one matter by meaning, read by the Organize key's merge action
+ * (organize/merge.action.ts; 2026-11-29, real use: two cards on one matter, titled in different
+ * words, stood unmerged on a node; the rules nominate a pair only by shared title words, one card
+ * naming the other, or one linked task, so the judge never saw it).
  *
- * One fast-model call per node and pass reads the node's open cards and the cards the rules may
+ * One fast-model call per node reads the node's open cards and the cards the rules may
  * pair with them (tasks below it, tasks its cards name: thread-audit-rules.ts pairSides), each as
  * title, ask and first summary sentence (cardText, never his messages), at most MEANING_CARDS_MAX,
  * and answers groups of cards that may be one matter. Each pair of a group with a card of the node
  * is a candidate (`why: 'meaning'`); the pair judge and its verdict cache still decide. No call when
  * the cards read as at the last proposal (its pairs are used again), with fewer than two of the
- * node's own cards, without a model, or past the pass's budget (thread-audit.ts PASS_CALLS).
+ * node's own cards, or without a model.
  */
 import crypto from 'node:crypto';
 import type { OrgThread } from './threads-model.js';

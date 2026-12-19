@@ -7,8 +7,7 @@
  * read from the source: the queue's hint sources, the sources a wait reads as an interruption, and
  * every exported `..._SOURCE` string constant under src/), so a new member fails here until it is
  * placed. Then the matrix of workEndOf (a word of his left open, when the node last wrote, the
- * node's own change on its one open thread), the once-per-end mark, the thread check that does not
- * repeat a told end, and the mark on the thread model.
+ * node's own change on its one open thread), the once-per-end mark, and the mark on the thread model.
  */
 import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -27,7 +26,7 @@ import {
   ENDED_PHASES, PHASE_ENDS_WORK, REVIEW_STATE_ENDS_WORK, WORK_END_EVENTS, WORK_END_GRACE_MS, WORK_END_MAX_AGE_MS,
   endedToldMark, nodeWroteMs, taskEndedAt, threadWorkTaskIds, workEndDue, workEndOf, type EndTask,
 } from '../../../src/core/org/thread-work-ended.js'
-import { endedPastCard, ENDED_PAST_GRACE_MS, isOpen, notItsWords, staleFinding } from '../../../src/core/org/thread-audit-rules.js'
+import { isOpen, notItsWords } from '../../../src/core/org/thread-audit-rules.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
 import { markEndedTold, markRechecked, moveThreadIn, moveThreadOut, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -60,7 +59,7 @@ describe('every member of each class is placed', () => {
   it('every task phase either ends the work or does not', () => {
     expect(Object.keys(PHASE_ENDS_WORK).sort()).toEqual([...PHASE_ORDER].sort())
     for (const phase of PHASE_ORDER) expect(typeof PHASE_ENDS_WORK[phase], phase).toBe('boolean')
-    // The ended phases are the ones the table says, and the older name of NEED_ACTION the thread check has always read.
+    // The ended phases are the ones the table says, and the older name of NEED_ACTION, always read as ended.
     expect([...ENDED_PHASES].sort()).toEqual([...PHASE_ORDER.filter((p) => PHASE_ENDS_WORK[p]), 'AGENT_COMPLETE'].sort())
     expect(PHASE_ORDER.filter((p) => PHASE_ENDS_WORK[p])).toEqual(['COMPLETE'])
     // The phases that end the work are the ones the phase machine calls terminal (phase.ts).
@@ -279,18 +278,10 @@ describe('the latest end of a thread\'s work', () => {
     expect(Number.isNaN(taskEndedAt({ phase: 'NEED_ACTION', phase_changed_at: iso(2 * H) }))).toBe(true)
     expect(workEndOf(card(), LEAD, tasksOf(done('task-trellis', 2 * H, { phase_changed_at: undefined })), NOW)).toMatchObject({ at: iso(2 * H) })
     expect(workEndOf(card(), LEAD, tasksOf({ id: 'task-trellis', title: 'Trellis', phase: 'COMPLETE' }), NOW)).toBeNull()
-    // The older name of NEED_ACTION, as the thread check reads it.
+    // The older name of NEED_ACTION.
     expect(workEndOf(card(), LEAD, tasksOf({ ...done('task-trellis', 2 * H), phase: 'AGENT_COMPLETE' as never }), NOW)).toMatchObject({ kind: 'task', allEnded: true })
   })
 
-  it('the thread check reads when a task ended through the same reader, with its own longer grace', () => {
-    const named = tasksOf(done('task-trellis', 2 * H))
-    expect(endedPastCard(card(), LEAD.id, named, NOW)).toEqual({ task: named.get('task-trellis'), at: NOW - 2 * H })
-    expect(endedPastCard(card(), LEAD.id, tasksOf(done('task-trellis', ENDED_PAST_GRACE_MS - MIN)), NOW)).toBeNull()
-    // Inside the check's grace and past this rule's: the note names it hours before the check would.
-    expect(workEndOf(card(), LEAD, tasksOf(done('task-trellis', ENDED_PAST_GRACE_MS - MIN)), NOW)).toMatchObject({ kind: 'task' })
-    expect(endedPastCard(card(), LEAD.id, tasksOf(running('task-trellis')), NOW)).toBeNull()
-  })
 })
 
 describe('a word of his left open on the thread comes first: the end says so', () => {
@@ -388,30 +379,6 @@ describe('told once per end', () => {
 
   it('the node\'s own write after the end settles it: nothing is due', () => {
     expect(workEndDue(card({ updatedAt: iso(H) }), LEAD, tasks, NOW, RETRY)).toBeNull()
-  })
-})
-
-describe('the thread check does not repeat an end the note told', () => {
-  const tasks = tasksOf(done('task-trellis', 2 * H))
-  const WHY = 'task task-trellis ended since its last write'
-  const finding = (over: Partial<OrgThread> = {}) => staleFinding(card(over), LEAD.id, NOW, tasks)
-
-  it('finds a thread whose task ended since its last write, until a confirmed mark covers that end', () => {
-    expect(finding()).toMatchObject({ kind: 'stale', key: 'stale:th-trellis01', why: WHY })
-    expect(finding({ endedTold: { end: iso(2 * H), at: iso(115 * MIN) } })).toBeNull()
-    // A later end told (the task's change deployed an hour after it completed) covers the task's end too.
-    expect(finding({ endedTold: { end: iso(H), at: iso(55 * MIN) } })).toBeNull()
-  })
-
-  it('still finds an end the mark does not cover: an earlier one, one whose note is still on its way, one it cannot read', () => {
-    expect(finding({ endedTold: { end: iso(4 * H), at: iso(4 * H - 6 * MIN) } })).toMatchObject({ kind: 'stale', why: WHY })
-    expect(finding({ endedTold: { end: iso(2 * H), at: iso(115 * MIN), pending: true } })).toMatchObject({ kind: 'stale', why: WHY })
-    expect(finding({ endedTold: { end: 'soon', at: iso(115 * MIN) } })).toMatchObject({ kind: 'stale', why: WHY })
-  })
-
-  it('a told end silences only that finding: a thread quiet for too long is still found', () => {
-    const quiet = { state: 'working', updatedAt: iso(30 * H), endedTold: { end: iso(2 * H), at: iso(115 * MIN) } } as Partial<OrgThread>
-    expect(finding(quiet)?.why).toMatch(/^working, nothing written since/)
   })
 })
 

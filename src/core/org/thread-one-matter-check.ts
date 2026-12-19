@@ -195,12 +195,6 @@ export async function sameMatter(taskId: string, card: NewCard, opts: { tree?: r
   }
 }
 
-/**
- * Whether a card made after this check still needs the thread check's soon read: the model gave no
- * answer, or some of the cards it was read against got no verdict (2026-12-17 review: a check whose
- * second call timed out read as "apart", and those cards were never read again). Pure.
- */
-export const leftUnchecked = (v: MatterVerdict): boolean => (v.kind === 'unread' ? v.why === 'no_answer' : !!v.unjudged);
 
 /** A separate_reason that lets a card open beside one its check named. */
 export const apartReason = (r: unknown): string | null => (typeof r === 'string' && r.trim().length >= SEPARATE_REASON_MIN ? r.trim() : null);
@@ -224,15 +218,13 @@ export async function refuseSameMatter(taskId: string, card: NewCard & { separat
 }
 
 /**
- * After the card is made (`made`, with its id): what its check read goes into the thread check's
- * store, so no pass judges those pairs again and his record shows them; with `apart` (the node's
- * separate_reason) the pair judged the same is kept apart. A card made unchecked, or checked against
- * only some of its cards (leftUnchecked), arms the soon read. Never throws; runs outside every lock.
+ * After the card is made (`made`, with its id): what its check read goes into the pair store
+ * (thread-audit-store.ts `judged`); with `apart` (the node's separate_reason) the pair judged the same
+ * is kept apart. Never throws; runs outside every lock.
  */
 export async function recordMadeCard(taskId: string, made: OrgThread, v: MatterVerdict | null, apart?: { by: ThreadWriter; reason: unknown }): Promise<void> {
   if (!v) return;
   try {
-    if (leftUnchecked(v)) (await import('./thread-audit.js')).auditSoonUnchecked(taskId);
     if (v.kind === 'unread') return;
     const [{ updateAudit, emptyNode }, { judgedEntry }] = await Promise.all([import('./thread-audit-store.js'), import('./thread-dup-record.js')]);
     const at = new Date().toISOString();

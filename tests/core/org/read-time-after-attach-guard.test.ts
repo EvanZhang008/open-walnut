@@ -28,7 +28,7 @@ describe('his reaction to an answer attached on a read is asserted only after it
 
   it('finds the tests of this shape (the scan still matches)', () => {
     const shaped = files.filter(({ text }) => text.includes('helpers/reply-card-flow') && ATTACHES.test(text) && REACTS.test(text)).map(({ file }) => file)
-    expect(shaped).toEqual(expect.arrayContaining(['thread-seen-check.test.ts', 'reply-card-real-flow.test.ts', 'reply-card-stop-quiet.test.ts', 'reply-card-follow-up-read.test.ts']))
+    expect(shaped).toEqual(expect.arrayContaining(['reply-card-real-flow.test.ts', 'reply-card-stop-quiet.test.ts', 'reply-card-follow-up-read.test.ts']))
   })
 
   it('each of them waits with readTime', () => {

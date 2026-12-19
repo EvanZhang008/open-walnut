@@ -2,7 +2,7 @@
  * threads_settle_seen_own on, the production Threads switches of 2026-12-13 (GET /api/v1/config; the
  * switches with no tie to Threads left out), a real server, only the CLI faked (QA r31: a card he
  * reacted to never closed; his "ok, thanks" on the card made it working and stayed open):
- *   - his words about the answer on the card and a bare done seen line: the line closes it;
+ *   - his words about the answer on the card and a bare done seen line: the seen mark alone does not close it;
  *   - his bare thanks on the card with a working line and words: it stays answered, and settles at that turn's end;
  *   - his bare thanks on the card with courtesy words only, which the Done check reads as no result: it settles
  *     (review r31 r2, M2); with words only that hold a result: it stays answered, the words wait for him (B3);
@@ -22,14 +22,13 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { settleSeenOwnNow } from '../../src/core/org/thread-settle.js'
-import { setSeenJudgeOverride } from '../../src/core/org/thread-seen-check.js'
 import { resetDoneReads, setDoneJudgeOverride } from '../../src/core/org/done-has-result.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cliTakes, filedUnder, flow, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000005ee31a'
-const ON = 'ack_means_known action_needed_everywhere ask_threads asks_same_by_meaning letters_as_threads org_leaders reply_thread_line reply_turn_threads task_threads threads_ack_clear threads_ack_stays threads_apart_own_card threads_ask_is_needs threads_audit threads_below threads_box_input threads_branch_keeps_parent threads_card_boxes threads_card_check threads_card_full threads_card_reasons threads_card_stream threads_card_whole threads_chat_cards threads_choice_reads_box threads_close_motion threads_close_settled threads_complete_task_closes threads_decision_one_card threads_done_group threads_done_has_result threads_dup_record threads_each_question threads_feed_stable threads_fold_by_state threads_followup_joins threads_hand_quoted threads_holding_ack threads_join_later threads_kept_by_walnut threads_layers threads_layers_auto threads_leave_at_once threads_line_words_current threads_merge_lossless threads_modes threads_node_closes_finished threads_one_card threads_one_matter threads_one_matter_open threads_pop_up threads_reply_is_card threads_reply_said threads_reply_tag threads_request_readable threads_requests threads_search threads_seen_check threads_sqlite threads_working_by_task'.split(' ')
-const OFF = 'threads_auto_merge threads_one_id threads_related threads_request_view'.split(' ')
+const ON = 'ack_means_known action_needed_everywhere ask_threads asks_same_by_meaning letters_as_threads org_leaders reply_thread_line reply_turn_threads task_threads threads_ack_clear threads_ack_stays threads_apart_own_card threads_ask_is_needs threads_below threads_box_input threads_branch_keeps_parent threads_card_boxes threads_card_check threads_card_full threads_card_stream threads_card_whole threads_chat_cards threads_choice_reads_box threads_close_motion threads_close_settled threads_complete_task_closes threads_decision_one_card threads_done_group threads_done_has_result threads_each_question threads_feed_stable threads_fold_by_state threads_followup_joins threads_hand_quoted threads_holding_ack threads_join_later threads_kept_by_walnut threads_layers threads_layers_auto threads_leave_at_once threads_line_words_current threads_modes threads_node_closes_finished threads_one_card threads_one_matter threads_one_matter_open threads_pop_up threads_reply_is_card threads_reply_said threads_reply_tag threads_request_readable threads_requests threads_search threads_sqlite threads_working_by_task'.split(' ')
+const OFF = 'threads_one_id threads_related threads_request_view'.split(' ')
 const SWITCHES = { ...Object.fromEntries(ON.map((k) => [k, true])), ...Object.fromEntries(OFF.map((k) => [k, false])), threads_settle_seen_own: true }
 
 const all = async () => (await readThreads(flow.taskId)).threads
@@ -68,7 +67,6 @@ async function replyFiled(id: string) {
 }
 
 beforeAll(async () => {
-  setSeenJudgeOverride(async () => '"his words" => SAME')
   // A courtesy reply ("You are welcome...") reads as an acknowledgement, anything else as a result.
   setDoneJudgeOverride(async (input) => input.split('\n').filter((l) => l.startsWith('{')).map((l) => { const c = JSON.parse(l) as { id: string; summary: string }; return JSON.stringify({ id: c.id, kind: /^you are welcome/i.test(c.summary) ? 'ack' : 'result', why: 'by its words' }) }).join('\n'))
   await startFlow({ sid: SID, title: 'Orchard helper', project: 'Garden' })
@@ -76,16 +74,16 @@ beforeAll(async () => {
   await setTag(true, SWITCHES)
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(settleSeenOwnNow()).toBe(true) }, { timeout: 5000 })
 }, 60_000)
-afterAll(async () => { setSeenJudgeOverride(null); setDoneJudgeOverride(null); resetDoneReads(); await stopFlow() })
+afterAll(async () => { setDoneJudgeOverride(null); resetDoneReads(); await stopFlow() })
 
 // Chinese: "OK, thanks", QA's words.
 const THANKS = '\u597d\u7684\uff0c\u8c22\u8c22'
 
 describe('his reaction on the card, threads_settle_seen_own on', () => {
-  it('his words about the answer on the card and a bare done seen line: the line closes it', async () => {
+  it('his words about the answer on the card and a bare done seen line: the seen mark alone does not close it', async () => {
     const id = await ask('How much mulch for the pear tree?', 'Two buckets of bark mulch, five centimetres deep.')
     await onCard(id, 'Great, two buckets it is.', `<walnut-card thread="${id}" state="done" seen="yes"/>`)
-    expect((await card(id)).closed).toMatchObject({ how: 'acked' })
+    expect((await card(id)).closed).toBeUndefined()
   }, 120_000)
 
   it('his bare thanks on the card, a working line with words: it stays answered and settles at that turn\'s end', async () => {

@@ -99,7 +99,6 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/title-topic-notice.ts': 1,       // a task whose title gained a topic is told, as Walnut's notice
   'src/core/org/follow-up-answer.ts': 2,             // a session told its decision was settled by words it already has, or left open by a picture send, as Walnut's quiet notes
   'src/core/org/reflection/pipeline.ts': 1,          // a node's reflection corrects a session it manages, as Walnut's note
-  'src/core/org/thread-audit-tell.ts': 1,            // the thread check tells a node what it found on its threads, as Walnut's note
   'src/core/org/organize/stale.action.ts': 1,        // the Organize key asks the agent of stale cards to bring them up to date, as Walnut's note
   'src/core/org/direction-notice.ts': 1,             // a worker's leader is told another leader directed it, as Walnut's notice
   'src/core/org/card-owed.ts': 1,                    // the card check tells a card's writer what its card leaves out, as Walnut's note
@@ -212,7 +211,7 @@ const SOURCE_SENDER: Record<string, 'person' | 'agent'> = {
   'card-check': 'agent', 'choice-recheck': 'agent', 'direction-notice': 'agent', 'folder-gone': 'agent', 'follow-up-answer': 'agent',
   'health-alarm': 'agent', 'held-notes': 'agent', 'machine-recovered': 'agent', 'org-autostart': 'agent', 'router-delivery': 'agent',
   'nothing-wakes': 'agent', 'thread-recheck': 'agent', 'title-topic': 'agent', topic: 'agent', 'wait-until': 'agent',
-  // The thread check telling a node what it found on its threads (core/org/thread-audit-tell.ts).
+  // The removed thread check's notes, still in older queued rows (core/sessions/task-wait-resume.ts).
   'thread-audit': 'agent',
   // The Organize key asking a card's agent to bring its stale cards up to date (core/org/organize/stale.action.ts).
   'organize-stale': 'agent',

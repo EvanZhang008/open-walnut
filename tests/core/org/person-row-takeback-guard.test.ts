@@ -49,7 +49,6 @@ type Why = 'door' | 'discard' | 'went-another-way' | 'walnut-own' | 'keeps-words
 const SITES: Record<string, { why: Why; how: string; calls?: number }> = {
   'src/core/org/handover-close.ts cancelHandovers': { why: 'walnut-own', how: 'an unread handover notice of a project that changed again' },
   'src/core/org/handover-close.ts keepOpen': { why: 'walnut-own', how: 'the unread handover notice of a lead kept open' },
-  'src/core/org/thread-audit-outstanding.ts takeBackSent': { why: 'walnut-own', how: 'the thread check\'s own note, told again when it still stands', calls: 2 },
   'src/core/org/thread-reply-rows.ts withdrawOnHost': { why: 'primitive', how: 'asks the host that runs the session' },
   'src/core/org/thread-reply-rows.ts takeBackRow': { why: 'primitive', how: 'here, else on the host', calls: 2 },
   'src/core/org/thread-reply-rows.ts takeBackAllRows': { why: 'primitive', how: 'every row of a reply, before it is sent again' },

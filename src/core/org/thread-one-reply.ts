@@ -10,8 +10,7 @@
  *   - the answered check merges before it marks (thread-answered-check.ts markAnsweredGroup);
  *   - the node's own lines (a reply's card lines, the status question's lines) and the answers read
  *     from its chat go through `mergeOneReply` here, in the same locked write (threads-store.ts
- *     writeOwnThreads, setThreadAnswers), in either order;
- *   - the thread check joins what any other write left so, before it reads a node (thread-audit.ts).
+ *     writeOwnThreads, setThreadAnswers), in either order.
  *   2026-11-26, real use: three questions on one matter within a minute; the node's card lines
  *   marked the last two answered with one reply and no summary, and for 84 minutes neither had a
  *   card, until the thread check came by and the node merged them.
@@ -108,8 +107,8 @@ export interface OneReplyMerge { into: string; from: string[] }
  * The file with every group of cards that say one reply made one thread. `since`: the file as it was
  * before this write; only a group one of whose cards did not say that reply there is merged (a card
  * that came to say it in this write: its answer landed, or it turned answered), so a write that only
- * touches cards already side by side leaves them as they are. Without `since` every group is merged
- * (the thread check's pass, thread-audit.ts). A thread that refuses the merge is left as it was.
+ * touches cards already side by side leaves them as they are. Without `since` every group is merged.
+ * A thread that refuses the merge is left as it was.
  * Nothing changes with the switch off. Pure but for the switch.
  */
 export function mergeOneReply(file: ThreadsFile, at: string, since?: ThreadsFile): { file: ThreadsFile; merged: OneReplyMerge[] } {

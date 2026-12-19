@@ -58,7 +58,7 @@ import { CARD_STOP_LINES, resetCardNudges } from '../../src/core/org/reply-card-
 import { resetCarded } from '../../src/core/sessions/status-thread-carded.js'
 import { resetDoneReads, setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
 import { doneLateSettled } from '../../src/core/org/done-read.js'
-import { countsView, readAudit } from '../../src/core/org/thread-audit-store.js'
+import { dayOf, readAudit } from '../../src/core/org/thread-audit-store.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
@@ -255,12 +255,12 @@ describe('a Done card holds something for him', () => {
     expect(JSON.stringify(await stop(`x\n\n${answered(POTS, 'Handed on to the potting task.')}`))).not.toContain('card line')
   }, 15_000)
 
-  it('every read is counted on the thread check\'s day row, by the class it gave', async () => {
+  it('every read is counted on the day row of org/thread-audit.json, by the class it gave', async () => {
     await vi.waitFor(async () => {
-      const view = countsView(await readAudit(), { days: 1, task: taskId }, Date.now())
-      expect(view.totals.done?.handed ?? 0).toBeGreaterThanOrEqual(2)
-      expect(view.totals.done?.result ?? 0).toBeGreaterThanOrEqual(2)
-      expect(view.totals.done?.none ?? 0).toBeGreaterThanOrEqual(2)
+      const row = (await readAudit()).days[dayOf(Date.now())]?.[taskId]
+      expect(row?.done?.handed ?? 0).toBeGreaterThanOrEqual(2)
+      expect(row?.done?.result ?? 0).toBeGreaterThanOrEqual(2)
+      expect(row?.done?.none ?? 0).toBeGreaterThanOrEqual(2)
     }, { timeout: 5000 })
   })
 })

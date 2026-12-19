@@ -1,6 +1,7 @@
 /**
  * The Done check's reads are gathered in memory and written into the thread check's file in one
- * write (src/core/org/thread-audit-store.ts noteDoneReads, flushDoneReads).
+ * write (src/core/org/thread-audit-store.ts noteDoneReads, flushDoneReads). A `pass` here is any change
+ * of a node's day row, as the retired thread check made one.
  *
  * 2026-12-09, on a day the server wrote 89 GiB to disk: each read at a turn's end bumped a counter
  * by writing the whole 3.3 MB file again, 15 writes and 49 MiB in ten minutes. A read now writes
@@ -22,15 +23,35 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-au
 
 import { noteDoneRead, type DoneCard } from '../../../src/core/org/done-has-result.js'
 import {
-  AUDIT_WRITE_GAP_MS, DONE_FLUSH_MS, _forgetDoneReadsForTesting, auditFilePath, countsView, dayOf, emptyNode, flushAuditWrites, flushDoneReads, noteDoneReads, readAudit, recordPass,
-  updateAudit, zeroKinds, type AuditFile,
+  AUDIT_WRITE_GAP_MS, DONE_FLUSH_MS, _forgetDoneReadsForTesting, auditFilePath, dayOf, emptyNode, flushAuditWrites, flushDoneReads, noteDoneReads, readAudit,
+  updateAudit, zeroKinds, type AuditFile, type DayCounts,
 } from '../../../src/core/org/thread-audit-store.js'
 
 const NOW = Date.now()
 const onDisk = (): AuditFile => JSON.parse(fs.readFileSync(auditFilePath(), 'utf8')) as AuditFile
 /** A write replaces the file (a rename): the same inode is a file nobody wrote. */
 const inode = () => fs.statSync(auditFilePath()).ino
-const totals = async (task?: string) => countsView(await readAudit(), { days: 1, ...(task ? { task } : {}) }, NOW).totals
+/** Today's rows of one node or of all, added up (the done counts only where there are any). */
+const totals = async (task?: string) => {
+  const rows = Object.entries((await readAudit()).days[dayOf(NOW)] ?? {}).filter(([id]) => !task || id === task).map(([, r]) => r)
+  const out: Partial<DayCounts> & { passes: number; calls: number; callMs: number } = { passes: 0, calls: 0, callMs: 0 }
+  for (const r of rows) {
+    out.passes += r.passes ?? 0
+    out.calls += r.calls ?? 0
+    out.callMs += r.callMs ?? 0
+    if (r.done) { out.done = { ...out.done }; for (const [k, n] of Object.entries(r.done)) out.done[k] = (out.done[k] ?? 0) + n; out.doneMs = (out.doneMs ?? 0) + (r.doneMs ?? 0) }
+    if (r.doneLate) out.doneLate = (out.doneLate ?? 0) + r.doneLate
+    if (r.doneTimedOut) out.doneTimedOut = (out.doneTimedOut ?? 0) + r.doneTimedOut
+  }
+  return out
+}
+/** A change of a node's day row, as any writer of the file makes one: a pass counted with its model calls. */
+const pass = (node: string, calls = 0, callMs = 0) => (cur: AuditFile): AuditFile => {
+  const day = dayOf(NOW)
+  const row = cur.days[day]?.[node]
+  const next: DayCounts = { found: zeroKinds(), reported: zeroKinds(), fixed: zeroKinds(), ...row, passes: (row?.passes ?? 0) + 1, calls: (row?.calls ?? 0) + calls, callMs: (row?.callMs ?? 0) + callMs }
+  return { ...cur, days: { ...cur.days, [day]: { ...cur.days[day], [node]: next } } }
+}
 
 beforeEach(async () => {
   _forgetDoneReadsForTesting()
@@ -92,7 +113,7 @@ describe('the Done check\'s reads between writes', () => {
     for (let n = 0; n < 20; n++) noteDoneReads('nA', ['result'], 35, NOW)
     noteDoneReads('nB', ['none'], 300, NOW)
     const before = inode()
-    await updateAudit((cur) => recordPass(cur, 'nA', emptyNode(), { found: [], reported: [], fixed: zeroKinds(), calls: 2, callMs: 900 }, NOW))
+    await updateAudit(pass('nA', 2, 900))
     // The pass waits for the file's next write (the file was written a moment ago): one write holds both.
     expect(inode()).toBe(before)
     await flushAuditWrites()
@@ -123,7 +144,7 @@ describe('the Done check\'s reads between writes', () => {
     fs.rmSync(auditFilePath())
     fs.mkdirSync(auditFilePath())
     fs.writeFileSync(`${auditFilePath()}/in-the-way`, 'x')
-    await updateAudit((cur) => recordPass(cur, 'nA', emptyNode(), { found: [], reported: [], fixed: zeroKinds(), calls: 0, callMs: 0 }, NOW))
+    await updateAudit(pass('nA'))
     // The write is refused (a directory where the file belongs): the pass and the reads wait on, and are still read.
     await flushAuditWrites()
     expect(await totals('nA')).toMatchObject({ passes: 1, done: { result: 1 }, doneMs: 700 })
@@ -181,7 +202,6 @@ describe('the Done check\'s reads between writes', () => {
 })
 
 describe('the file\'s changes between writes (2026-12-10)', () => {
-  const pass = (node: string, calls = 0) => (cur: AuditFile) => recordPass(cur, node, emptyNode(), { found: [], reported: [], fixed: zeroKinds(), calls, callMs: 0 }, NOW)
 
   it('the first change after a quiet gap is written at once; the next ones wait, are read at once, and go in one write', async () => {
     // beforeEach made the first change: it is in the file.
@@ -193,7 +213,6 @@ describe('the file\'s changes between writes (2026-12-10)', () => {
     expect(inode()).toBe(before)
     expect(onDisk().days).toEqual({})
     expect(await totals('nA')).toMatchObject({ passes: 2, calls: 5 })
-    expect((await readAudit()).nodes.nB?.lastPassAt).toBe(new Date(NOW).toISOString())
     await flushAuditWrites()
     const written = inode()
     expect(written).not.toBe(before)

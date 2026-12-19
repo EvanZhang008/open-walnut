@@ -9,8 +9,7 @@
  *   apart  a tangent, another matter: its own thread.
  *
  * Who says them: the always-loaded rule (thread-rules.ts), the Stop hold (reply-card-stop.ts), the
- * turn end's judge (thread-audit-rules.ts JUDGE_RULES_BRANCH), the thread check's repeat notice
- * (findingLine) and docs/reference/threads.md. tests/core/org/thread-under-doors-guard.test.ts pins
+ * turn end's judge (thread-audit-rules.ts JUDGE_RULES_BRANCH) and docs/reference/threads.md. tests/core/org/thread-under-doors-guard.test.ts pins
  * that each names the three the same way. No imports: every one of them may read it.
  */
 export const JOIN_ASKS = 'how a part works, a why, a number or method for it, an objection to or correction of your answer';

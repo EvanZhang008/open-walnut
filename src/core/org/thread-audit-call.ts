@@ -1,17 +1,13 @@
 /**
- * The thread check's one way to the fast model (thread-audit.ts), for each of its reads:
- *   judge    which candidate pairs are one subject (thread-audit-rules.ts judgeInput);
- *   propose  which of a node's cards may be one matter told in other words (thread-audit-meaning.ts);
- *   merge    the second read of a pair judged one subject: would he lose anything as one card
- *            (thread-audit-merge.ts, experiment threads_auto_merge);
+ * Walnut's one way to the fast model for its reads of thread cards, for each of them:
+ *   propose  which of a node's cards may be one matter told in other words (thread-audit-meaning.ts,
+ *            read by the Organize key's merge action);
  *   join     at a turn end no Stop check read, whether a thread his message opened for now is the
  *            subject of an open one (thread-for-now.ts, experiment threads_one_matter);
  *   whole    whether a card that asks him carries everything it refers to (card-whole.ts): at a
  *            write it waits on, so it brings its own budget of a few seconds;
  *   confirm  the second read of a gap the whole read named under threads_card_full: does he need it
  *            written out (card-full-confirm.ts), inside what is left of that read's budget;
- *   reasons  beside the whole read of a card that asks him (threads_card_reasons): are the reasons for
- *            its choice ones he can weigh (card-reasons.ts), on the same budget as that read;
  *   kind     beside the whole read of a card handed to him with a kind of his named (needs_his_kinds_only): is it
  *            really his, the agent's own, or the agent's own with only his press left (card-kind-read.ts);
  *   words    beside it: does the step send words in his name, and are they on the card with their link (the same);
@@ -38,12 +34,12 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
 import type { UsageSource } from '../usage/types.js';
 
-/** The send source of the check's notes and the usage source of its calls (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
+/** The usage source of these reads (an older release also sent the thread check's notes under it). */
 export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'ask' | 'reasons' | 'kind' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'organize-close' | 'organize-merge';
+export type AuditRead = 'propose' | 'join' | 'whole' | 'confirm' | 'ask' | 'kind' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'organize-close' | 'organize-merge';
 /** `call`: what the read asked of the model beside its words (a test reads it to see the read's own cap went out). */
 type Seam = (input: string, call?: { maxTokens?: number }) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
@@ -52,8 +48,6 @@ const seams: Partial<Record<AuditRead, Seam>> = {};
 export function setAuditReadOverride(read: AuditRead, fn: Seam | null): void {
   if (fn) seams[read] = fn; else delete seams[read];
 }
-/** Some read of the check is a test's seam: the soon read then runs with background AI off too. */
-export const auditSeamSet = (): boolean => Object.keys(seams).length > 0;
 
 /**
  * Whether each call of `read` starts a `claude -p` process here (fast-model-call.ts fastReadSpawns):

@@ -158,8 +158,7 @@ describe('the node\'s own line wins over the answered check for its reply', () =
  */
 const JUDGES: Record<string, { does: 'writes a card' | 'refuses a claim' | 'tells the node' | 'files his words' | 'merges two cards' | 'translates what he reads'; why: string }> = {
   'src/core/org/thread-answered-check.ts': { does: 'writes a card', why: 'marks his question answered with the reply: two reads, the second quoting the reply' },
-  'src/core/org/thread-seen-check.ts': { does: 'refuses a claim', why: 'a node says he saw an answer; the judge can only refuse it, on the words of his it quotes' },
-  'src/core/org/thread-audit-call.ts': { does: 'merges two cards', why: 'the thread check\'s reads: pairs proposed and judged one subject are told to the node; with threads_auto_merge a pair merges only after a second, independent read (MERGE), or with threads_merge_lossless when the merge loses nothing of his by rule; thread_split undoes it. Its matter read only refuses a node\'s new card' },
+  'src/core/org/thread-audit-call.ts': { does: 'refuses a claim', why: 'the shared reads of the card checks, the join read, compaction and the Organize key: they refuse or hold a node\'s new card or line, a compaction\'s words that drop or add a fact are replaced by the newest reply\'s own (thread-compact-run.ts), and a pair judged one subject merges only when he applies the Organize key\'s proposal' },
   'src/core/org/thread-join-check.ts': { does: 'files his words', why: 'which thread his own new message goes under; no answer and no state is written on its word' },
   'src/core/same-ask-meaning.ts': { does: 'refuses a claim', why: 'a node asks him what another card already asks; the judge can only refuse the new ask' },
   'src/core/org/done-has-result.ts': { does: 'tells the node', why: 'a Done card that holds nothing for him goes back to the session once; its next line is written as given' },
@@ -174,51 +173,15 @@ describe('a small model\'s word alone never changes what his card shows', () => 
     expect(found, 'a new judge: list it here with what its word can do; one that writes a card must check the model\'s quote').toEqual(Object.keys(JUDGES).sort())
   })
 
-  it('a judge whose word merges two cards merges only on two reads, behind its own switch', () => {
-    const merge = read('src/core/org/thread-audit-merge.ts')
-    // The pair judge said the same (the caller passes only those), then the second read said MERGE.
-    // ...and only a pair whose finding names a call the merge takes (repeatFinding) is passed on.
-    expect(read('src/core/org/thread-audit.ts')).toMatch(/const f = j\.verdict === 'same' \? repeatFinding\(c, [^;]*\) : null;\s*if \(f\) same\.push[\s\S]*mergeSamePairs\(\{ task, all, same,/)
-    expect(merge).toMatch(/if \(!input\.same\.length \|\| !\(await autoMergeOn\(\)\)\) return step;/)
-    expect(merge).toMatch(/if \(!byRule && second!\.verdict === 'keep'\)[\s\S]*await mergePair\(/)
-    // threads_one_matter: the one exception, a merge that loses nothing of his by rule, checked again on the cards as they are at the write.
-    // ...never over a second read's KEEP stored for cards that read the same since.
-    expect(merge).toMatch(/const lossless = new Set\(carry \? mergeable\.filter\(\(p\) => !keptBySecond\(p\) && losesNothing\(\.\.\.sides\(p\), input\.now, p\.c\.a\.taskId !== p\.c\.b\.taskId\)/)
-    // ...and never across two nodes: there the second read always decides (2026-12-03).
-    expect(merge).toMatch(/if \(how\.byRule && !losesNothing\(a, b, now, from\.taskId !== into\.taskId\)\) return \{ refused: 'second_unread' \};/)
-    expect(merge).toContain("experimentalEnabled((await getConfig()).experimental, 'threads_auto_merge')")
-  })
-
   it('a merge across the tree is called only where someone decided it: a new caller must be listed with why', () => {
     // Each caller of mergeAcrossTree (thread-tree-merge.ts) and who decides the merge it writes.
     const CALLERS: Record<string, string> = {
-      'src/core/org/thread-audit-merge.ts': 'Walnut\'s own merge, only after the refusals and the second read (mergePair, guarded below)',
       'src/core/org/reply-card-merged.ts': 'a node\'s own merge line at its turn end (writeMerges, called by reply-card.ts writeCards)',
       'src/web/routes/org-threads-v1.ts': 'a node\'s or a person\'s own merge_into on PATCH .../threads/:id',
     }
     const calls = (f: string) => read(f).split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).some((l) => /\bmergeAcrossTree\(/.test(l))
     const found = srcFiles('src').filter((f) => f !== 'src/core/org/thread-tree-merge.ts' && calls(f)).sort()
     expect(found, 'a new caller of mergeAcrossTree: list it here with who decides its merge').toEqual(Object.keys(CALLERS).sort())
-  })
-
-  it('every merge Walnut writes itself goes through the refusals, the cards read again as they are now', () => {
-    const merge = read('src/core/org/thread-audit-merge.ts').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
-    const writes = /\b(?:store\.mergeThread|mergeAcrossTree)\(/g
-    const at = merge.indexOf('async function mergePair(')
-    expect(at).toBeGreaterThan(-1)
-    const end = merge.indexOf('\n}\n', at)
-    const body = merge.slice(at, end)
-    // A merge written anywhere else in the file is a path past the refusals.
-    expect((merge.match(writes) ?? []).length, 'a merge write outside mergePair').toBe((body.match(writes) ?? []).length)
-    const first = body.search(writes)
-    expect(first).toBeGreaterThan(-1)
-    for (const check of ['pairRefusal(a, b, now) ?? sightRefusal(a, b, now)', 'oneLayer(', 'losesNothing(a, b, now, from.taskId !== into.taskId)']) {
-      const i = body.indexOf(check)
-      expect(i, check).toBeGreaterThan(-1)
-      expect(i, `${check} before the write`).toBeLessThan(first)
-    }
-    // mergePair runs only in the one loop that held every second_unread and second_keep first.
-    expect([...merge.matchAll(/\bmergePair\(/g)].length).toBe(2)
   })
 
   it('a judge whose word writes a card reads the model\'s quote against the text', () => {

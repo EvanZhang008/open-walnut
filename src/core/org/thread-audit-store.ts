@@ -1,17 +1,15 @@
 /**
- * What the thread check (thread-audit.ts) remembers, in `WALNUT_HOME/org/thread-audit.json`:
- *   nodes   per node: when it was last checked, the findings told to it (a key told is not told
- *           again for TELL_AGAIN_MS, and is counted fixed once a later pass no longer finds it), and
- *           the model's verdict on each pair it judged (used again while the two cards read the same,
- *           at most TELL_AGAIN_MS, so an unchanged pair costs no second call), and with it the record
- *           he reads (thread-dup-record.ts): both cards as they were, what nominated the pair, the
- *           second read, and what came of it; kept JUDGED_KEPT_MS, at most JUDGED_MAX a node. And the
- *           node's last proposal by meaning (thread-audit-meaning.ts);
- *   days    per day (UTC) and per node: passes, findings found, told and seen fixed per kind, the
- *           model calls made and their milliseconds, and the reads of answered or done lines at a
- *           turn's end (done-has-result.ts: `done` per class, `doneMs`). Kept DAYS_KEPT days. These
- *           counts are how the other parts of the Threads plan are judged (2026-11-25).
- * A lost file only means findings told once more and a day's counts gone.
+ * What Walnut's pair reads of open cards remember, in `WALNUT_HOME/org/thread-audit.json`:
+ *   nodes   per node: the model's verdict on each pair it judged (the card check,
+ *           thread-one-matter-check.ts, and the Organize key, organize/): both cards as they were,
+ *           what nominated the pair, the verdict and reason, and whether the node kept it apart;
+ *           kept JUDGED_KEPT_MS, at most JUDGED_MAX a node. And the node's last proposal by meaning
+ *           (thread-audit-meaning.ts) and the Organize key's records. Fields the retired thread check
+ *           wrote (told, ride, sent, wokeAt, whole, lastPassAt, again) are still read, never written.
+ *   days    per day (UTC) and per node: the reads of answered or done lines at a turn's end
+ *           (done-has-result.ts: `done` per class, `doneMs`), and the older days' thread-check
+ *           counts as they were written. Kept DAYS_KEPT days.
+ * A lost file only means verdicts asked again and a day's counts gone.
  *
  * The file is written at most once every AUDIT_WRITE_GAP_MS and when the server stops: a change
  * waits in memory meanwhile, and every reader here reads the file with the waiting changes on it
@@ -26,7 +24,7 @@ import { createSpacedWrites } from '../../utils/spaced-writes.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { log } from '../../logging/index.js';
 import { readJsonFileShaped } from '../../utils/json-kept.js';
-import { AUDIT_KINDS, TELL_AGAIN_MS, type AuditCard, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
+import { AUDIT_KINDS, type AuditCard, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, type DupHow, type DupReason, type DupSource } from './thread-dup-words.js';
 import type { MeaningProposal } from './thread-audit-meaning.js';
 import type { OrganizeMerges } from './organize/merge-record.js';
@@ -52,18 +50,16 @@ export interface NodeAudit {
   told: Record<string, { kind: AuditKind; at: string; on?: string[] }>;
   judged: Record<string, JudgedPair>;
   /**
-   * The last note that rides the node's next message: its session, the findings it holds and its own
-   * token (thread-audit-tell.ts rideStatus: a note gone from the slot whose token no message carried
-   * was lost, and is told again).
+   * The last note of the retired thread check that rode the node's next message: its session, the
+   * findings it held and its own token. Read from older files only.
    */
   ride?: { sid: string; keys: string[]; token?: string; findings?: AuditFinding[] };
   /**
-   * The notes sent into the node's session that may still wait in a queue (afterTurn, or the queue
-   * of the host that runs the session), newest last: each one's row and findings, so a note whose
-   * findings stopped standing is taken back before it is read (thread-audit-outstanding.ts).
+   * The retired thread check's notes sent into the node's session, newest last: each one's row and
+   * findings. Read from older files only.
    */
   sent?: SentNote[];
-  /** Keys of findings whose note was taken back by a review between passes (thread-audit-outstanding.ts): told again by the next pass that still finds them, counted told once. */
+  /** Keys of findings the retired thread check took back between passes. Read from older files only. */
   again?: string[];
   /** Its last proposal by meaning (thread-audit-meaning.ts): no new call while its cards read the same. */
   proposal?: MeaningProposal;
@@ -71,11 +67,11 @@ export interface NodeAudit {
   organize?: OrganizeMerges;
   /** Per card waiting on him: whether it carries what it refers to, kept by its signature (thread-audit-whole.ts). */
   whole?: Record<string, WholeMark>;
-  /** When the check last sent a note into the node's session (thread-audit-tell.ts): one with only repeats at most once a WAKE_GAP_MS. */
+  /** When the retired thread check last sent a note into the node's session. Read from older files only. */
   wokeAt?: string;
   /**
-   * When the newest judged pair the JUDGED_MAX cap dropped was judged (trimAudit): his record says so
-   * while that is inside the window he reads (thread-dup-record.ts). Absent (an older file): nothing dropped.
+   * When the newest judged pair the JUDGED_MAX cap dropped was judged (trimAudit). Absent (an older
+   * file): nothing dropped.
    */
   judgedDroppedAt?: string;
 }
@@ -94,7 +90,7 @@ export interface JudgedPair {
   cards?: [AuditCard, AuditCard];
   /** What nominated the pair. */
   by?: DupSource;
-  /** The second read of a pair judged the same (threads_auto_merge): MERGE or KEEP, on cards that read as `sig`. */
+  /** The second read of a pair judged the same, written by the retired Walnut merging: read from older files only. */
   second?: { verdict: 'merge' | 'keep'; sig: string; at: string; reason?: string };
   outcome?: DupOutcome;
   /**
@@ -160,11 +156,6 @@ function normalizeRide(raw: unknown): NodeAudit['ride'] {
   return { ...rest, keys: r.keys.filter(isStr), ...(kept.length ? { findings: kept } : {}) };
 }
 
-/** The verdict on record still stands for a pair whose cards read as `sig` now: no second call. Pure. */
-export function verdictHolds(j: Pick<JudgedPair, 'sig' | 'at'> | undefined, sig: string, now: number): boolean {
-  return !!j && j.sig === sig && now - Date.parse(j.at) < TELL_AGAIN_MS;
-}
-
 /** The node kept this pair apart on purpose and both cards still read as they did then (`eitherSig`: sha1 of pairSigEither). Pure. */
 export function keptApart(j: Pick<JudgedPair, 'apart'> | undefined, eitherSig: string): boolean {
   return !!j?.apart && j.apart.sig === eitherSig;
@@ -201,28 +192,6 @@ export function normalizeAudit(raw: unknown): AuditFile {
 export const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
 
 /**
- * The node's told findings after a pass: each told one found again stays (and is told again only
- * after TELL_AGAIN_MS, pickToTell), one in `standing` stays (a repeat the pass did not judge
- * again), any other is fixed. Then the ones told now are stamped. Pure.
- */
-export function settleTold(node: NodeAudit, found: readonly AuditFinding[], standing: ReadonlySet<string>, toldNow: readonly AuditFinding[], now: number): { node: NodeAudit; fixed: KindCounts } {
-  const fixed = zeroKinds();
-  const still = new Set(found.map((f) => f.key));
-  const told: NodeAudit['told'] = {};
-  for (const [key, v] of Object.entries(node.told)) {
-    if (still.has(key) || standing.has(key)) told[key] = v;
-    else if ((AUDIT_KINDS as readonly string[]).includes(v.kind)) fixed[v.kind]++;
-  }
-  const at = new Date(now).toISOString();
-  for (const f of toldNow) {
-    const node = f.onTask ? f.other?.taskId : f.thread.taskId;
-    const on = f.kind === 'repeat' ? [f.thread, f.other].filter((c) => !!c && c.taskId === node).map((c) => c!.id) : [];
-    told[f.key] = { kind: f.kind, at, ...(on.length ? { on } : {}) };
-  }
-  return { node: { ...node, told }, fixed };
-}
-
-/**
  * Drops days past DAYS_KEPT, judged pairs past JUDGED_KEPT_MS (and past the newest JUDGED_MAX, noting
  * when the newest of those was judged: judgedDroppedAt) and nodes not checked in DAYS_KEPT days. Pure.
  */
@@ -232,7 +201,7 @@ export function trimAudit(file: AuditFile, now: number): AuditFile {
   const nodes: Record<string, NodeAudit> = {};
   for (const [id, n] of Object.entries(file.nodes)) {
     if (n.lastPassAt && now - Date.parse(n.lastPassAt) > DAYS_KEPT * DAY_MS) continue;
-    // Kept past TELL_AGAIN_MS as his record; a verdict that old is asked again (verdictHolds).
+    // Kept as his record; a verdict that old is asked again.
     const young = Object.entries(n.judged)
       .filter(([, j]) => now - Date.parse(j.at) < JUDGED_KEPT_MS)
       .sort(([, x], [, y]) => y.at.localeCompare(x.at));
@@ -243,33 +212,6 @@ export function trimAudit(file: AuditFile, now: number): AuditFile {
     nodes[id] = { ...n, judged, ...(droppedAt ? { judgedDroppedAt: droppedAt } : {}) };
   }
   return { ...file, days, nodes };
-}
-
-/** What one pass adds to its node's day. */
-export interface PassCounts { found: readonly AuditFinding[]; reported: readonly AuditFinding[]; fixed: KindCounts; calls: number; callMs: number }
-
-/** The file with one pass recorded: its node's state and its counts on today's row, trimmed. Pure. */
-export function recordPass(file: AuditFile, taskId: string, node: NodeAudit, counts: PassCounts, now: number): AuditFile {
-  const day = dayOf(now);
-  const row = { ...zeroDay(), ...file.days[day]?.[taskId] };
-  const add = (into: KindCounts, list: readonly AuditFinding[]) => {
-    const out = { ...zeroKinds(), ...into };
-    for (const f of list) out[f.kind]++;
-    return out;
-  };
-  const fixed = { ...zeroKinds(), ...row.fixed };
-  for (const k of AUDIT_KINDS) fixed[k] += counts.fixed[k];
-  const next: DayCounts = {
-    passes: row.passes + 1, found: add(row.found, counts.found), reported: add(row.reported, counts.reported), fixed,
-    calls: row.calls + counts.calls, callMs: row.callMs + counts.callMs,
-    ...(row.done ? { done: row.done, doneMs: row.doneMs ?? 0 } : {}),
-    ...(row.doneLate ? { doneLate: row.doneLate } : {}), ...(row.doneTimedOut ? { doneTimedOut: row.doneTimedOut } : {}),
-  };
-  return trimAudit({
-    ...file,
-    nodes: { ...file.nodes, [taskId]: { ...node, lastPassAt: new Date(now).toISOString() } },
-    days: { ...file.days, [day]: { ...file.days[day], [taskId]: next } },
-  }, now);
 }
 
 /** One read of the Done check: its lines' classes, its milliseconds, and how it ended. */
@@ -536,33 +478,4 @@ export async function updateAudit(mutate: (cur: AuditFile) => AuditFile): Promis
   applied = { base, list: changesNow(), out: next };
   if (waiting.length === WAITING_MANY) log.task.warn('thread audit: many changes of the record wait for a write', { waiting: waiting.length });
   await fileWrites.askNow(FILE);
-}
-
-export interface AuditCountsView {
-  /** Newest day first: each day's totals and its rows per node. */
-  days: Array<{ date: string; totals: DayCounts; nodes: Record<string, DayCounts> }>;
-  totals: DayCounts;
-}
-
-/** The counts of the last `days` days, of one node or of all. Pure. */
-export function countsView(file: AuditFile, opts: { days: number; task?: string }, now: number): AuditCountsView {
-  const from = dayOf(now - (Math.max(1, opts.days) - 1) * DAY_MS);
-  const sum = (into: DayCounts, d: DayCounts): DayCounts => {
-    const kinds = (a: KindCounts, b: KindCounts) => Object.fromEntries(AUDIT_KINDS.map((k) => [k, (a[k] ?? 0) + (b?.[k] ?? 0)])) as KindCounts;
-    const out: DayCounts = { passes: into.passes + (d.passes ?? 0), found: kinds(into.found, d.found), reported: kinds(into.reported, d.reported), fixed: kinds(into.fixed, d.fixed), calls: into.calls + (d.calls ?? 0), callMs: into.callMs + (d.callMs ?? 0) };
-    if (!into.done && !d.done) return out;
-    const done = { ...into.done };
-    for (const [k, n] of Object.entries(d.done ?? {})) done[k] = (done[k] ?? 0) + n;
-    const late = (into.doneLate ?? 0) + (d.doneLate ?? 0);
-    const timedOut = (into.doneTimedOut ?? 0) + (d.doneTimedOut ?? 0);
-    return { ...out, done, doneMs: (into.doneMs ?? 0) + (d.doneMs ?? 0), ...(late ? { doneLate: late } : {}), ...(timedOut ? { doneTimedOut: timedOut } : {}) };
-  };
-  let totals = zeroDay();
-  const days = Object.keys(file.days).filter((d) => d >= from).sort().reverse().map((date) => {
-    const nodes = Object.fromEntries(Object.entries(file.days[date]).filter(([id]) => !opts.task || id === opts.task));
-    const dayTotals = Object.values(nodes).reduce(sum, zeroDay());
-    totals = sum(totals, dayTotals);
-    return { date, totals: dayTotals, nodes };
-  }).filter((d) => Object.keys(d.nodes).length);
-  return { days, totals };
 }

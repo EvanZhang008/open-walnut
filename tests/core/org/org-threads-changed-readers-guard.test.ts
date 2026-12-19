@@ -50,7 +50,6 @@ const KINDS = (() => {
 const READERS: Record<string, { acts: string; skips: string; why: string }> = {
   'src/core/org/thread-follow.ts': { acts: 'filed opened updated merged split swept cards-read', skips: 'moved answered below marked', why: 'a change that may move a thread to another team schedules a follow pass; its own moves and answers read from a chat move nothing' },
   'src/core/org/thread-reply.ts': { acts: 'filed opened updated merged split answered swept moved cards-read', skips: 'below marked', why: 'the nodes above a task hear its change as their own (pop-up, one id); a change below is already theirs' },
-  'src/core/org/thread-audit.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: 'marked', why: 'the notes naming the node are reviewed; some kinds soon' },
   'src/core/org/thread-compact-auto.ts': { acts: 'answered cards-read', skips: 'filed opened updated merged split swept moved below marked', why: 'replies a turn\'s end filed are combined soon (threads_compact); every other kind files none, a compact\'s own `updated` among them' },
   'src/core/org/thread-layers-auto.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: 'marked', why: 'only an event that opened threads (`opened`), whatever its kind' },
   'src/core/org/reply-thread-index.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read marked', skips: '', why: 'the node\'s kept rows are forgotten: a new mark must be read' },

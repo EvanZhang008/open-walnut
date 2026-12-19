@@ -40,12 +40,6 @@ const cardCheck = experimentCache('threads_card_check');
 export const setCardCheck = cardCheck.set;
 export const cardCheckNow = cardCheck.now;
 export const cardCheckOn = cardCheck.on;
-/** threads_merge_lossless: Walnut's merge that loses nothing of his needs no second read (thread-audit-merge.ts losesNothing). Its own switch. */
-const lossless = experimentCache('threads_merge_lossless');
-export const setMergeLossless = lossless.set;
-export const mergeLosslessOn = lossless.on;
-/** As last read (the status sync sets it): a merge that is not his own carries the moving card's summary (threads-model.ts mergeThreads). */
-export const mergeLosslessNow = lossless.now;
 /** threads_join_later: a join refused because its target waits on his decision is made once it does not (thread-join-due.ts). Its own switch. */
 const joinLater = experimentCache('threads_join_later');
 export const setJoinLater = joinLater.set;

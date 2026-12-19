@@ -126,11 +126,10 @@ const declName = (s: string, start: number): string => /(?:function\s+|const\s+)
 /**
  * Every top-level declaration that reads a card that asks him (threads_card_full's stricter ask rules, through
  * askReadNow, or a gap read counted as a door's hand-in, `judgeCardWhole(..., { handIn: ... })`), keyed `<file>: <name>`:
- * whether it is a door (its gap read counts a hand-in) and whether it starts the reasons read (card-reasons.ts
- * reasonsReadNow) and lets it refuse (reasonsAtDoor) in the same declaration.
+ * whether it is a door (its gap read counts a hand-in).
  */
-export function askReadSites(sources: readonly Source[]): Array<{ key: string; door: boolean; reasons: boolean }> {
-  const out = new Map<string, { key: string; door: boolean; reasons: boolean }>()
+export function askReadSites(sources: readonly Source[]): Array<{ key: string; door: boolean }> {
+  const out = new Map<string, { key: string; door: boolean }>()
   for (const { f, s } of sources) {
     const sites = [...calls(s, /(?<!function )\baskReadNow\(/g), ...calls(s, /(?<!function )\bjudgeCardWhole\(/g).filter((m) => /\bhandIn\s*:/.test(argsAt(s, m.index! + m[0].length)))]
     for (const m of sites) {
@@ -138,7 +137,7 @@ export function askReadSites(sources: readonly Source[]): Array<{ key: string; d
       const region = s.slice(r.start, r.end)
       const key = `${f}: ${declName(s, r.start)}`
       const door = calls(region, /(?<!function )\bjudgeCardWhole\(/g).some((c) => /\bhandIn\s*:/.test(argsAt(region, c.index! + c[0].length)))
-      out.set(key, { key, door, reasons: /\breasonsReadNow\(/.test(region) && /\breasonsAtDoor\(/.test(region) })
+      out.set(key, { key, door })
     }
   }
   return [...out.values()].sort((a, b) => a.key.localeCompare(b.key))

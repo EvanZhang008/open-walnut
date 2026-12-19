@@ -265,7 +265,7 @@ function stopClock(): void {
 /**
  * The clock, on the leader; nothing on an ephemeral server (its threads are a copy) or with
  * WALNUT_THREAD_BENCHMARK=0. A start replaces a clock left running, and a handle's stop stops only
- * its own clock (as the thread check's: thread-audit.ts startThreadAudit).
+ * its own clock.
  */
 export function startThreadBenchmark(opts: { ephemeral?: boolean } = {}): { stop: () => void } {
   if (opts.ephemeral || process.env.WALNUT_THREAD_BENCHMARK === '0') return { stop: () => {} };

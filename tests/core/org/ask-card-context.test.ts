@@ -10,7 +10,6 @@ import { askClarityRefusal, askUserQuestionRefusal, backgroundBeyond, boardChoic
 import { BACKGROUND_MIN, SELF_CONTAINED_MIN } from '../../../src/core/org/ask-card-context.js'
 import { userKindVerdict } from '../../../src/core/org/user-kind.js'
 import { emptyThreads, fileMessage, openThread, threadCardShown, updateThread, ThreadError } from '../../../src/core/org/threads-model.js'
-import { thinFinding } from '../../../src/core/org/thread-audit-rules.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 29, 17, min)).toISOString()
 const KIND = { user_kind: 'credentials', user_kind_why: 'It revokes a machine credential' } as const
@@ -186,16 +185,5 @@ describe('every door refuses the card as it was', () => {
     expect(askUserQuestionRefusal({ questions: [{ question: 'Rotate by which plan?', options: [{ label: 'Plan A', description: 'Every key tonight, one restart' }, { label: 'Plan B', description: 'A tenth of the fleet a day, no restart' }] }] })).toBeNull()
     expect(boardChoiceRefusal('Rotate the keys by which plan?', ['A', 'B'])).toMatch(/names A, and nothing in the choice says what A is/)
     expect(boardChoiceRefusal('Rotate the keys by which plan?', ['A: every key tonight', 'B: a tenth of the fleet a day'])).toBeNull()
-  })
-})
-
-describe('a card already up that shows only its question is found by the thread check', () => {
-  it('its summary only says its question again: a finding; with its background, none', () => {
-    const base = fileMessage(emptyThreads('lead-1'), { text: 'is the build host token safe?', via: 'chat', at: at(0) }).file
-    const stored = { ...base.threads[0], state: 'needs' as const, ask: ZH_TOKEN, reply: ZH_TOKEN }
-    expect(thinFinding(stored, 'lead-1')).toMatchObject({ kind: 'thin', why: 'its summary only says its question again' })
-    expect(thinFinding({ ...stored, reply: `${ZH_TOKEN}\uff1f${ZH_REASON}` }, 'lead-1')).toBeNull()
-    // Answered cards are judged as before: a result is no question.
-    expect(thinFinding({ ...stored, state: 'answered' as const, reply: 'The token was revoked and a new one issued at 17:40; the build host is back.' }, 'lead-1')).toBeNull()
   })
 })

@@ -72,7 +72,6 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/org/morning-report.ts': [UNREAD],
   'src/core/org/reflection/runner.ts': [UNREAD],
   'src/core/org/thread-answers.ts': [UNREAD],
-  'src/core/org/thread-audit.ts': [UNREAD],
   'src/core/org/thread-benchmark.ts': [['turn', 'its tick asks withBackgroundTurn(\'thread-benchmark\'), after everything a person reads']],
   'src/core/org/thread-follow.ts': [UNREAD],
   'src/core/org/thread-recheck.ts': [UNREAD],
@@ -203,7 +202,6 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/core/leader/primary-leader.ts': [['light', 'Armed only while the companion leads a host and this machine has not yet stayed awake TAKE_BACK_AWAKE_MS (45 s of awake time; the timer stands still in sleep, so a closed lid\'s dark wakes run it a few seconds each, again at every dark wake): one pmset and one ioreg read off the loop (spawn-off-thread) every 2 s, one reading shared by every host for 1 s.']],
   'src/core/observability/kept-logs.ts': [UNREAD],
   'src/core/session-hooks/builtins.ts': [UNREAD],
-  'src/core/org/thread-audit-outstanding.ts': [UNREAD],
   'src/core/org/card-owed.ts': [UNREAD],
   'src/core/approvals/led-mirror-effects.ts': [UNREAD, UNREAD, ['light', 'the retry of one relayed withdrawal (an ask asked again whose earlier ask stays): one call to the companion for one ask, a network wait off the loop; only a "lost" answer writes one mark']],
   'src/core/org/threads-sync.ts': [UNREAD],
@@ -271,7 +269,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
 }
 
 /** How many server timers are `later`: lower it as they are read. */
-export const WAKE_LATER = 262
+export const WAKE_LATER = 260
 
 /** File → [the turn's name (its part before `:` for a per-host name), what asks]. Each asks homeWritesStopped() again once granted. */
 export const WAKE_ASKERS: Record<string, [string, string]> = {

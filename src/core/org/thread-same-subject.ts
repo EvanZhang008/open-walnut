@@ -13,7 +13,7 @@
  * refusing by matching words feels wrong and keeps getting more complicated; let it in, then have a
  * small model look). On his threads the copy rule refused 20 and 9 wrongly, the title rule refused 17
  * with 2 wrong and missed most real repeats. Its answer lists the node's other open threads instead
- * (threads-held.ts createdAnswer), and the thread check reads new threads soon (thread-audit-buffer.ts).
+ * (threads-held.ts createdAnswer).
  */
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';

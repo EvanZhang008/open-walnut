@@ -24,7 +24,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit.js'
+import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { REMARK_JUDGE_PROMPT, setJoinJudgeOverride } from '../../src/core/org/thread-join-check.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
@@ -37,12 +37,10 @@ const CHILD_SID = '5e55104a-0000-4000-8000-00000000f0d2'
 const FLAGS = Object.fromEntries([
   'threads_ack_stays',
   'threads_ask_is_needs',
-  'threads_audit',
   'threads_box_input',
   'threads_card_boxes',
   'threads_card_check',
   'threads_card_full',
-  'threads_card_reasons',
   'threads_card_stream',
   'threads_card_whole',
   'threads_close_motion',
@@ -58,7 +56,6 @@ const FLAGS = Object.fromEntries([
   'threads_layers',
   'threads_layers_auto',
   'threads_line_words_current',
-  'threads_merge_lossless',
   'threads_modes',
   'threads_one_card',
   'threads_one_matter',

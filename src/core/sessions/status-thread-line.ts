@@ -74,8 +74,8 @@ export interface StatusThreadLine {
   doneHeld?: true;
   /**
    * The reply's card line said he saw the answer (seen="yes"), set by the card turn-end door (org/reply-card.ts
-   * cardLines, threads_settle_seen_own on). Read only for a done line on a card his words reacted on (org/thread-settle.ts reactedOnItsCard),
-   * whose close the seen check reads against his words before it lands (status-threads.ts unseenClaims).
+   * cardLines, threads_settle_seen_own on). The plan no longer reads it: a done line closes a card for his reaction
+   * only on his act there (org/thread-settle.ts reactedOnItsCard).
    */
   seen?: true;
 }
@@ -525,7 +525,7 @@ export interface ThreadWritesPlan { writes: OwnThreadWrite[]; opens: OwnThreadOp
  * a line that says what stands is `same` and any other `yielded` (a reply's card lines were held to it
  * by reply-card.ts cardLines already). Pure.
  */
-export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThreadLine[], opened: readonly StatusThreadNew[], marks: ThreadMarks = {}, side = false, op?: TurnBound, now: number = Date.now(), vouched: ReadonlySet<string> = new Set()): ThreadWritesPlan {
+export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThreadLine[], opened: readonly StatusThreadNew[], marks: ThreadMarks = {}, side = false, op?: TurnBound, now: number = Date.now()): ThreadWritesPlan {
   const writes: OwnThreadWrite[] = [];
   // Lines that wrote nothing on a thread whose result he acknowledged (logged by applyThreadLines).
   const held: string[] = [];
@@ -561,9 +561,8 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     if (opWroteThisTurn(t, op)) { note(saysWhatStands(t, line.state, line.progress) ? 'same' : 'yielded'); continue; }
     if (replyIsCard && side && answerInReply(t, line)) { outcomes.push({ id: t.id, why: 'answer_in_reply', news: true }); continue; }
     if (!line.part && asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
-    // threads_settle_seen_own: a done line for his reaction on the card (reactedOnItsCard) closes it as answered (review r31 r1, m2);
-    // a seen claim counts only once the seen check read his words as vouching for it (`vouched`: unseenClaims), never the raw mark (r2, m2).
-    const reacted = reactedOnItsCard(t, seen.has(t.id) || !!line.seen, vouched.has(t.id), newWords(found, line.progress));
+    // threads_settle_seen_own: a done line for his reaction on the card (reactedOnItsCard) closes it as answered (review r31 r1, m2).
+    const reacted = reactedOnItsCard(t);
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reacted) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reacted) && !nodeOpened(t);
     const words = line.part ? line.progress : lineWords(t, line.progress);
     const planned: LinePlan = own ? wrote({ close: 'acked', ...(t.state !== 'answered' ? { state: 'answered' as const } : {}), ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId, false, now);

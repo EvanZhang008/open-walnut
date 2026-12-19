@@ -3,8 +3,7 @@
  * closeClass) for the part of a message an agent quoted to close a thread (`user_words`,
  * ThreadClosed.quoted): it tells a close he asked an agent for ("close this", "that one is done",
  * "no longer needed") from one an agent made on a plain reaction of his ("looks good, thanks").
- * It only counts; no close rests on it (the close's own checks are threads-model.ts checkClose and,
- * by a model, thread-seen-check.ts closeAsked).
+ * It only counts; no close rests on it (the close's own check is threads-model.ts checkClose).
  *
  * On the safe side, since a wrong yes inflates the number he asked for (review 2026-12-17):
  *   - a question is no request ("is it done?", "how close are we", a Chinese question particle),

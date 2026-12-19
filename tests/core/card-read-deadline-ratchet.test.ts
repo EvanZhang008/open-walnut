@@ -73,20 +73,16 @@ const WAITED_ON = [
   'src/core/org/card-whole.ts', // the whole-card read, before a card that asks him is written
   'src/core/org/card-full-confirm.ts', // the confirm of a gap the whole-card read named, in what is left of that read's cap
   'src/core/org/card-ask.ts', // the ask read beside an answered card's read (threads_ask_is_needs), on its own cap (ASK_CAP_MS), outside the write's deadline
-  'src/core/org/card-reasons.ts', // the reasons read beside a door's gap read (threads_card_reasons), on the same cap (REASONS_CAP_MS), inside the write's deadline
   'src/core/org/done-has-result.ts', // the Done check's read (it opts out: outlivesCaller)
   'src/core/org/thread-compact-run.ts', // the combined words of a compact: the route's answer waits on it, and its own run by itself keeps the same cap
   'src/core/org/organize/close.action.ts', // the Organize close's read of the threads the rule may close: the route's answer waits on it
   'src/core/org/organize/merge.action.ts', // the Organize merge's read of the pairs it proposes: the route's answer waits on it
   'src/core/org/thread-one-matter-check.ts', // the matter read, before a card is made (thread_create, a status answer)
-  'src/core/org/thread-seen-check.ts', // a known mark or a close waits on it
   'src/core/same-ask-meaning.ts', // the same-ask read, before a card that asks him is written
 ]
 /** Files whose reads nothing waits on past their own bound, and what that bound is. */
 const BACKGROUND: Record<string, string> = {
-  'src/core/org/thread-audit.ts': 'the thread check, on its own clock or soon after a change',
-  'src/core/org/thread-audit-meaning.ts': 'the thread check\'s meaning pass',
-  'src/core/org/thread-audit-merge.ts': 'the thread check\'s merge read',
+  'src/core/org/thread-audit-meaning.ts': 'the meaning pass of the Organize key\'s merge pairs, run on its own run',
   'src/core/org/thread-answered-check.ts': 'started at the turn\'s end, never awaited by it',
   'src/core/org/thread-join-check.ts': 'started beside a filed message, never awaited by it',
   'src/core/org/thread-readable-write.ts': 'a request\'s readable version, started 20 s after his last line by its own timer, never awaited by a write; each call has its directMs',

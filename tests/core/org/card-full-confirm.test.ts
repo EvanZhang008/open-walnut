@@ -372,10 +372,10 @@ describe('rule K: a COUNT_MEMBERS gap is out of scope on an answered card, every
     expect(ANSWERED_DOORS.sort()).toEqual(['card_line', 'decision_since', 'letter', 'status_line', 'thread_create', 'thread_update'])
     expect(ASK_DOORS.sort()).toEqual(['choice', 'letter', 'report', 'thread'])
     // Every read of a card's whole is one of these: the answered read (rule K applies), the ask read at a door and the
-    // owed one in the background (askReadNow: never rule K), the thread audit (today's rules, no confirm).
+    // owed one in the background (askReadNow: never rule K).
     const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : [])
     const sites = files(SRC).flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/(?<!function )\bjudgeCardWhole\(([^\n]*)/g)].map((m) => `${path.relative(SRC, f)}: ${m[1]!.includes('confirm: true') ? 'confirm' : m[1]!.includes('...(full ?? {})') || m[1]!.includes('...(rules ?? {})') ? 'askReadNow' : 'none'}`))
-    expect(sites.sort()).toEqual(['core/org/card-full.ts: confirm', 'core/org/card-owed.ts: askReadNow', 'core/org/card-whole.ts: askReadNow', 'core/org/thread-audit-whole.ts: none'])
+    expect(sites.sort()).toEqual(['core/org/card-full.ts: confirm', 'core/org/card-owed.ts: askReadNow', 'core/org/card-whole.ts: askReadNow'])
     // Rule K is applied in one place, the answered read, and never inside the shared read.
     const uses = files(SRC).flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/(?<!function )\boutOfScopeOnAnswered\(/g)].map(() => path.relative(SRC, f)))
     expect(uses).toEqual(['core/org/card-full.ts'])

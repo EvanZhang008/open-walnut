@@ -13,8 +13,8 @@
  * hold a fresh random marker. A cap of DONE_READ_CAP_MS awake; a timeout, a failure, a test run or
  * background AI off: no verdict, the line is written as given, and it may be read again the next time
  * it is written, at most DONE_READ_TRIES times. The call is `callFastModel`, with
- * a test seam (setDoneJudgeOverride) as the thread check has (thread-audit.ts). Every read is logged
- * and counted on the thread check's day rows (thread-audit-store.ts noteDoneReads).
+ * a test seam (setDoneJudgeOverride). Every read is logged
+ * and counted on the day rows of org/thread-audit.json (thread-audit-store.ts noteDoneReads).
  */
 import crypto from 'node:crypto';
 import { experimentalEnabled } from '../experimental.js';

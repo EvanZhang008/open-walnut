@@ -1,6 +1,6 @@
 /**
  * One reply, one card, on a real server with only the CLI faked (experiments threads_each_question
- * and threads_reply_tag; src/core/org/thread-one-reply.ts, thread-audit.ts). 2026-11-26, real use:
+ * and threads_reply_tag; src/core/org/thread-one-reply.ts). 2026-11-26, real use:
  * he asked one matter in three messages within a minute. Each question opened its own thread; the
  * node's one reply answered the last two and its card lines marked both answered with no summary.
  * His view counts a reply under two threads as news on neither, so for 84 minutes those two
@@ -9,10 +9,7 @@
  *   1. two questions typed before the node speaks, one reply, two card lines with no summary: when
  *      the turn ends they are ONE thread holding both questions, in his view, titled by both; the
  *      merged thread's id still names it;
- *   2. the node's threads changed, so the thread check reads it soon (not at its six hours), once
- *      he is out of its chat: with two cards he can see, one pass tells the lead the two that are
- *      one matter;
- *   3. card lines that give each question its own summary leave two cards, each showing its own.
+ *   2. card lines that give each question its own summary leave two cards, each showing its own.
  * No CLI runs: the test takes each message out of the queue as a CLI does and writes the chat the
  * way a CLI writes its transcript (as tests/e2e/reply-card-line.test.ts does). The judge is a seam.
  */
@@ -46,18 +43,13 @@ import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { listedForHim } from '../../src/core/org/thread-view.js'
-import {
-  resetThreadAuditSoonForTests, runThreadAuditSoon, setAuditJudgeOverride, startThreadAudit, threadAuditSoonWaiting, SOON_QUIET_MS, THREAD_AUDIT_SOURCE,
-} from '../../src/core/org/thread-audit.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const LEAD_SID = '77777777-6666-4777-8888-0000000a11e1'
 const SUB = 'test-thread-one-reply'
 let base = ''
 let leadId = ''
-let audit: { stop: () => void } | null = null
 const changes: Array<{ kind?: string; threadId?: string }> = []
-let judged: string[] = []
 
 async function typeIntoChat(text: string): Promise<string> {
   const record = await getSessionByClaudeId(LEAD_SID)
@@ -102,7 +94,6 @@ const filedUnder = (asRead: string): string => {
   return m[0]
 }
 const card = (id: string, attrs: string) => `<walnut-card thread="${id}" state="answered" ${attrs}/>`
-const notes = async () => (await getQueue(LEAD_SID)).filter((m) => m.source === THREAD_AUDIT_SOURCE || m.message.includes('outcome="threads-audit"'))
 
 const Q_PAINT = 'What paint does the shed door need, and how many coats?'
 const R_PAINT = 'Exterior gloss over one coat of primer: two coats of gloss, sanded lightly in between.'
@@ -129,26 +120,19 @@ beforeAll(async () => {
   await updateSessionRecord(LEAD_SID, { process_status: 'stopped' })
   const put = await fetch(`${base}/api/config`, {
     method: 'PUT', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_each_question: true, threads_audit: true } }),
+    body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true, threads_each_question: true } }),
   })
   expect(put.status).toBe(200)
   await vi.waitFor(() => { expect(threadsKeptNow()).toBe(true); expect(replyTagNow()).toBe(true); expect(eachQuestionNow()).toBe(true) }, { timeout: 5000 })
   bus.subscribe(SUB, (e) => {
     if (e.name === EventNames.ORG_THREADS_CHANGED && (e.data as { taskId?: string }).taskId === leadId) changes.push(e.data as { kind?: string; threadId?: string })
   }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
-  // The clock itself never ticks in the test (its first look is minutes away); its soon read is called by hand.
-  resetThreadAuditSoonForTests()
-  audit = startThreadAudit()
-  setAuditJudgeOverride(async (input) => { judged.push(input); return '1 SAME: one shed door, asked twice' })
 }, 60_000)
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
   delete process.env.WALNUT_THREAD_REOPEN_SECS
   bus.unsubscribe(SUB)
-  audit?.stop()
-  resetThreadAuditSoonForTests()
-  setAuditJudgeOverride(null)
   _resetOrgEnabledForTesting()
   await stopServer()
   vi.restoreAllMocks()
@@ -159,7 +143,7 @@ describe('one reply that answers two of his questions', () => {
   let paint = ''
   let kept = ''
 
-  it('a first question, answered: one card, and the soon read finds no pair to compare', async () => {
+  it('a first question, answered: one card', async () => {
     const asRead = await typeIntoChat(Q_PAINT)
     paint = filedUnder(asRead)
     await turn([asRead], `${R_PAINT}\n\n${card(paint, `title="${T_PAINT}"`)}`)
@@ -168,10 +152,6 @@ describe('one reply that answers two of his questions', () => {
       expect(t).toMatchObject({ state: 'answered', title: T_PAINT })
       expect(t.messages[0].answer?.text).toBe(R_PAINT)
     }, { timeout: 20_000, interval: 300 })
-    // His threads changed: the node waits for its soon read.
-    expect(threadAuditSoonWaiting()).toContain(leadId)
-    expect(await runThreadAuditSoon(leadId)).toBeNull()
-    expect(judged).toHaveLength(0)
   }, 40_000)
 
   it('two questions before the node speaks, one reply, two card lines with no summary: one thread, in his view', async () => {
@@ -203,32 +183,6 @@ describe('one reply that answers two of his questions', () => {
     expect(got.thread.id).toBe(kept)
     expect(changes).toContainEqual({ taskId: leadId, kind: 'merged', threadId: kept })
   }, 60_000)
-
-  it('the node is read soon after, once he is out of its chat: one pass tells the lead the two cards on one matter', async () => {
-    expect(threadAuditSoonWaiting()).toContain(leadId)
-    // He typed here a moment ago: a note now would wake the lead ahead of his next words. The read waits and is armed again.
-    resetThreadAuditSoonForTests()
-    expect(await runThreadAuditSoon(leadId)).toBeNull()
-    expect(judged).toHaveLength(0)
-    expect(await notes()).toHaveLength(0)
-    expect(threadAuditSoonWaiting()).toEqual([leadId])
-    // Out of the chat for the quiet time: the read goes ahead.
-    const later = Date.now() + SOON_QUIET_MS + 1000
-    const r = await runThreadAuditSoon(leadId, later)
-    expect(r).toMatchObject({ ran: true, delivery: 'woke', calls: 1 })
-    // The repeat wakes the lead; its two cards with no summary ride in the same note (thin).
-    expect(r!.told.map((f) => f.kind)).toContain('repeat')
-    expect(judged).toHaveLength(1)
-    expect(judged[0]).toContain(`Title: ${T_PAINT}`)
-    const sent = await notes()
-    expect(sent).toHaveLength(1)
-    expect(sent[0].message).toMatch(new RegExp(`thread_update \\{"id":"(${paint}|${kept})","merge_into":"(${paint}|${kept})"\\}`))
-    // The check itself merged nothing here: the two cards hold different replies.
-    expect((await open()).map((t) => t.id).sort()).toEqual([paint, kept].sort())
-    // A second read tells nothing new and asks the model nothing again.
-    expect(await runThreadAuditSoon(leadId, later + 1000)).toMatchObject({ ran: true, delivery: 'none', calls: 0 })
-    expect(await notes()).toHaveLength(1)
-  }, 40_000)
 
   it('card lines that give each question its own summary leave two cards, each showing its own', async () => {
     const gateRead = await typeIntoChat(Q_GATE)

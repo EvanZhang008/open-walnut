@@ -152,7 +152,6 @@ export const USER_TEXT_EXEMPT: Readonly<Record<string, string>> = {
   thread_split: 'moves the user\'s own message to a thread of its own',
   thread_move: 'hands a thread to another node; its why goes to that node',
   thread_parent: 'a parent\'s name of a few words over threads he already has, a title with no link or claim in it',
-  thread_audit: 'reads the thread check\'s counts or runs one check: a node id and numbers, no prose',
   thread_benchmark: 'reads the Threads benchmark\'s rows or counts one node: a node id and numbers, no prose',
   task_ask_answer_withdraw: 'names the answer taken back and why, for the task that asked',
   task_sync_to_project: 'carries the user\'s own words only',

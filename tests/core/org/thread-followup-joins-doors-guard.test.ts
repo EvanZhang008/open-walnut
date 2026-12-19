@@ -49,7 +49,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   // `in` (default the file itself) holds it. Null only with the reason no thread of his is merged.
   type ApartCheck = { check: RegExp; before?: true; in?: string } | { none: string }
   const WALNUT_MERGES: Record<string, { calls: number; why: string; apart: ApartCheck }> = {
-    'src/core/org/thread-audit-merge.ts': { calls: 4, why: 'threads_auto_merge: a pair the thread check read as one matter twice, his questions answered, never a decision (one call is a pure trial)', apart: { check: /if \(keptApartPair\(a\.thread, b\.thread\)\) return;/, in: 'src/core/org/thread-audit-rules.ts' } },
+    'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'losesNothing: a pure trial of the merge on a copy, nothing written', apart: { none: 'a trial on a copy: no thread of his is merged' } },
     'src/core/org/thread-one-reply.ts': { calls: 1, why: 'the node\'s own reply says one answer for several cards: they become the one card it answered', apart: { check: /walnutMayMerge\(/, before: true } },
     'src/core/org/thread-answered-check.ts': { calls: 1, why: 'the node\'s own answer covers several of his messages: one thread under that answer', apart: { check: /walnutMayMerge\(/, before: true } },
     'src/core/org/thread-join-check.ts': { calls: 1, why: 'moveRemark: a remark of his that asks nothing, joined by timing, moves to the thread the remark judge reads it as about; never a question', apart: { none: 'moves one remark a timing join put there, never a thread: no thread\'s apart is crossed' } },
@@ -126,7 +126,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/thread-join-check.ts': { calls: 1, word: 'a node\'s own split with merge_into, of a message already alone where the check put it' },
     'src/core/org/thread-one-reply.ts': { calls: 1, word: 'Walnut, on the node\'s one reply for several cards (listed above with its apart check; with threads_agent_files too: its cards hold one reply the node\'s lines put there)' },
     'src/core/org/thread-answered-check.ts': { calls: 1, word: 'Walnut, on the node\'s answer covering several messages (listed above with its apart check; with threads_agent_files none of his, below)' },
-    'src/core/org/thread-audit-merge.ts': { calls: 4, word: 'Walnut, threads_auto_merge (listed above with its apart check; with threads_agent_files none of his, below)' },
+    'src/core/org/thread-audit-merge.ts': { calls: 1, word: 'a pure trial (losesNothing) on a copy: nothing written' },
     'src/core/org/thread-audit-rules.ts': { calls: 1, word: 'a pure trial (mergeTakes) on a copy: nothing written' },
     'src/core/org/threads-model.ts': { calls: 5, word: 'the merge\'s own machinery: two trials, its record, a split\'s carry, and carryHisWords on the node\'s merge or close quoting his words' },
     'src/core/org/threads-store.ts': { calls: 1, word: 'the store\'s locked mergeThread, every caller\'s writer passed through' },
@@ -274,7 +274,6 @@ describe('only the agent files his messages (threads_agent_files)', () => {
   const GATE = /\b(holdsHisWords|timingJoinsNow|agentFilesNow)\(/
   const WALNUT_MOVES: Record<string, { gate: true } | { exempt: string }> = {
     'src/core/org/thread-audit-merge.ts#losesNothing': { exempt: 'a pure trial on a copy (would the merge lose anything of his): nothing is written' },
-    'src/core/org/thread-audit-merge.ts#mergePair': { gate: true },
     'src/core/org/thread-one-reply.ts#mergeOneReply': { exempt: 'the node\'s own lines put one reply on every card it merges (the answered check attaches a model-read reply to one card only with the switch on); two cards holding one reply hide it on both' },
     'src/core/org/thread-answered-check.ts#markAnsweredGroup': { gate: true },
     'src/core/org/thread-join-check.ts#moveRemark': { gate: true },

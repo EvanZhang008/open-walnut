@@ -36,7 +36,6 @@ const PATHS: Record<string, Rule> = {
   mcp_read: MCP,
   approval_request: { rule: 'no command', why: 'the command is text the person reads; nothing runs it' },
   password_use: { rule: 'no command', why: 'the command is text the person reads; nothing runs it' },
-  thread_audit: { rule: 'no command', why: '`run` names an audit run, not a command' },
   thread_benchmark: { rule: 'no command', why: '`run` names a count of one node, not a command' },
   usage_watch: { rule: 'no command', why: '`code` is a status code to watch for' },
 }

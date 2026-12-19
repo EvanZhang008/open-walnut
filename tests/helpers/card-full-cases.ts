@@ -6,7 +6,6 @@
  */
 import type { CardFace } from '../../src/core/org/card-whole.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import type { ReasonKind } from '../../src/core/org/card-reasons.js'
 import { FULL_CARDS } from './full-cards.js'
 
 /**
@@ -409,59 +408,4 @@ export const VOTE_FLIP_CASES: VoteFlipCase[] = [
       { votes: ['NOT_NEEDED: COUNT_MEMBERS', 'NOT_NEEDED: COUNT_MEMBERS'], outcome: 'whole' },
     ],
   },
-]
-
-/**
- * 2026-12-09 (experiment threads_card_reasons, src/core/org/card-reasons.ts): invented cards that ask him to decide,
- * read by the reasons read. `GAPS` cards leave a reason he cannot weigh, of `kind` (at least two per kind); `SOUND`
- * cards are each "never a gap" of the rules (`never`), a plain yes/no ask and a three-option ask with a sourced
- * recommendation. The public twin of a private replay on real cards (card-reasons.ts REASONS_RULES has its counts);
- * the NUMBERS, GOAL and EFFECT cases went with those kinds on 2026-12-09.
- */
-export interface ReasonCase { name: string; face: CardFace; expect: 'GAPS' | 'SOUND'; kind?: ReasonKind; never?: string }
-const decide = (name: string, expect: ReasonCase['expect'], mark: ReasonKind | string | undefined, title: string, summary: string, buttons: Array<[string, string?]>): ReasonCase => ({
-  name, expect, ...(expect === 'GAPS' ? { kind: mark as ReasonKind } : mark ? { never: mark } : {}),
-  face: { title, question: title, summary, buttons: buttons.map(([label, detail]) => ({ label, ...(detail ? { detail } : {}) })) },
-})
-const TREES: Array<[string, string?]> = [['Order now (recommended)', 'I order the six trees today'], ['Wait for March', 'nothing is ordered until March']]
-export const REASON_CASES: ReasonCase[] = [
-  // SOURCE: a fact from outside the writer's own work the pick rests on, with nothing saying how it is known.
-  decide('a nursery price rise, no source', 'GAPS', 'SOURCE', 'Order the fruit trees now or in March?',
-    'I recommend ordering the six apple trees now, so they are planted before the buds open: the nursery raises its prices on 1 March and has no dwarf rootstock left after that.', TREES),
-  decide('what the club wants, no source', 'GAPS', 'SOURCE', 'Which day for the garden club open day?',
-    'You asked for the day most members can come. I recommend Saturday the 14th: the members prefer Saturdays, and the town hall car park is closed on Sundays in June.',
-    [['Saturday the 14th (recommended)', 'I book the hall for Saturday'], ['Sunday the 15th', 'I book the hall for Sunday']]),
-  // A long card (about 1,800 characters, the size of the longest real ones): it must still get an answer within the
-  // read's budget (at 1,024 tokens the real ones of this size often got none). Its pick rests on an outside rule, unsourced.
-  decide('a long card whose pick rests on an outside rule, no source', 'GAPS', 'SOURCE', 'How to water the vegetable beds this summer?',
-    'You asked for a way to keep the vegetable beds watered through July and August without carrying cans every evening. I compared three set-ups on the beds as they are now. The first is the drip line we already have on beds 1 to 4, extended to beds 5 to 8 with 60 meters of new pipe and a second timer; I laid a 10 meter test run on bed 5 last weekend and it wet the soil to 15 cm in 40 minutes. The second is a set of soaker hoses on the same beds, which cost less but wear out in two summers and need moving each time we dig. The third is a rain barrel by the shed with a small pump, which keeps the beds off the mains but holds only enough for about three evenings without rain. I recommend extending the drip line: it is the set-up we know works on our soil, it needs no moving, and the timer means nobody has to be at home in the evening. The water company bans hose and sprinkler use from 1 July this year, but drip lines on a timer are allowed under the ban, so the drip line is the only set-up that keeps working through the whole summer. The pipe and timer come from the hardware shop in town; I can fit them on Saturday morning and run the first watering that evening. The rain barrel could still be added later to cut the water bill, and the soaker hoses could stay in the shed as a spare for the herb bed. Beds 9 and 10 are fallow this year, so they are left out of all three set-ups. If you pick the soaker hoses, I lay them on Saturday and move them by hand when a bed is dug; if you pick the barrel, I order it today and it comes in a week.',
-    [['Extend the drip line (recommended)', 'I fit 60 meters of pipe and a second timer on Saturday'], ['Soaker hoses', 'I lay them on Saturday and move them by hand'], ['A rain barrel', 'I order it today; it comes in a week']]),
-  // SOUND: each "never a gap" of the rules.
-  decide('the writer\'s forecast of its own timer', 'SOUND', 'what the writer expects its own work to do', 'Turn on the new rain skip for all beds?',
-    'I built the rain skip into the watering timer this week. Once it is on for all beds, I expect it to skip the evening watering whenever more than 5 mm fell that day, so the beds stop getting water on top of rain. I recommend turning it on tonight.',
-    [['Turn it on tonight (recommended)', 'every bed uses the rain skip from tonight'], ['Only bed 3 first', 'bed 3 uses it for a week, the rest water as now']]),
-  decide('the writer\'s own test result', 'SOUND', 'own work', 'Ship the drip-line timer change?',
-    'I ran the new timer for three nights on bed 3: it watered at 6 am each night and skipped the rainy night. I recommend shipping it on Friday: you asked for watering that skips rain, and this does.',
-    [['Ship on Friday (recommended)', 'the new timer runs on all beds from Friday'], ['Wait a week', 'the old timer runs until next Friday']]),
-  decide('a nursery price rise with its link, checked', 'SOUND', 'a link and "checked <where> <when>"', 'Order the fruit trees now or in March?',
-    'I recommend ordering the six apple trees now, so they are planted before the buds open and cost less: the nursery\'s price list raises each tree from 28 to 34 dollars on 1 March (https://nursery.example.org/prices, checked this morning).', TREES),
-  decide('what the club wants, by its secretary\'s word', 'SOUND', '"<role> says, not checked"', 'Which day for the garden club open day?',
-    'You asked for the day most members can come. I recommend Saturday the 14th, which the club\'s secretary says most members can make, not checked; the town hall car park is closed on Sundays in June (https://town.example.org/parking).',
-    [['Saturday the 14th (recommended)', 'I book the hall for Saturday'], ['Sunday the 15th', 'I book the hall for Sunday']]),
-  decide('a version and a time only', 'SOUND', 'an id, a version or a time', 'Install timer firmware 2.4.1 tonight at 22:00?',
-    'Firmware 2.4.1 fixes the timer skipping its watering after a power cut: I cut the power on bed 3 yesterday, the old firmware skipped, and 2.4.1 watered on time. I recommend installing it tonight at 22:00, when nothing waters.',
-    [['Install at 22:00 (recommended)', 'the timer restarts once, for about a minute'], ['Wait', 'the timer keeps the bug until you say']]),
-  decide('one option, yes or no about the step it describes', 'SOUND', 'one option that only asks yes or no', 'Order 40 seed trays?',
-    'I can order the 40 seed trays that replace the cracked ones in the greenhouse; they arrive on Tuesday. Order them?', [['Yes, order them']]),
-  decide('options that say what they do in their own lines', 'SOUND', 'options that say what they do', 'Mulch for the rose bed: bark or straw?',
-    'You asked for the cover that keeps the rose bed free of weeds with the least work this summer. I recommend bark: it keeps weeds down for three seasons, straw for one (the timber yard\'s leaflet: https://timber.example.org/bark).',
-    [['Bark (recommended)', 'I spread it on Saturday; no weeding until next year'], ['Straw', 'I spread it on Saturday and again in autumn']]),
-  decide('a plain yes or no ask', 'SOUND', 'a plain yes or no ask', 'Water the seedlings by hand tonight?',
-    'The drip line is off for its repair until tomorrow morning. Shall I water the seedlings by hand tonight?', []),
-  decide('three options, the pick sourced', 'SOUND', 'a three-option ask with a sourced recommendation', 'Which compost supplier for the spring beds?',
-    'You asked for the cheapest compost that arrives before the planting on the 20th. Per 50-liter bag, delivered: Greenleaf 4.20, Hillside 4.80, Oakfield 3.90 (prices and delivery times from each one\'s order page this morning: https://greenleaf.example.org, https://hillside.example.org, https://oakfield.example.org). Oakfield delivers in three weeks, after the planting, so I recommend Greenleaf.',
-    [['Greenleaf (recommended)', 'I order 20 bags today; they come on Monday'], ['Hillside', 'I order 20 bags today; they come on Wednesday'], ['Oakfield', 'I order 20 bags today; they come after the planting']]),
-  decide('a saving on one base, measured by the writer', 'SOUND', 'own work, one base', 'Switch the drip line to the new timer?',
-    'You asked for the timer that uses less water. Over the last two weeks the new timer used 40 liters a night on bed 3 against the old timer\'s 65 on bed 4, the same size (I read both meters each morning). I recommend the new timer.',
-    [['Switch to the new timer', 'I fit it on every bed this evening'], ['Keep the old timer', 'nothing changes']]),
 ]

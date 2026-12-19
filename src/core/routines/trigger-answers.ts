@@ -67,7 +67,7 @@ export function fireWasNoted(jobId: string): (e: AnsweredEntry) => boolean {
  */
 export const LOOK_OPS: ReadonlySet<string> = new Set([
   'host_exec', 'host_exec_pinned', 'trigger_test', 'password_use', 'approval_wait', 'password_wait',
-  'locked_note_wait', 'task_watch', 'thread_audit', 'thread_benchmark',
+  'locked_note_wait', 'task_watch', 'thread_benchmark',
 ]);
 /** The registry's readonly ops (src/ops/registry.ts tags.readonly), loaded with the watch. */
 let readonlyOps: ReadonlySet<string> = new Set();

@@ -167,7 +167,7 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     // patchThread reads it once and hands that reading on.
     const store = readFileSync(join(__dirname, '../../../src/core/org/threads-store.ts'), 'utf8');
     expect(store.match(/nodeClosesOn\(\)/g)).toHaveLength(1);
-    expect(store).toMatch(/\(closesOn = await \(await import\('\.\/thread-node-close\.js'\)\)\.nodeClosesOn\(\)\)/);
+    expect(store).toMatch(/const closesOn = finishedClose \? await \(await import\('\.\/thread-node-close\.js'\)\)\.nodeClosesOn\(\) : undefined;/);
     expect(store).toMatch(/nodeCloses: closesOn/);
   });
 });

@@ -23,7 +23,7 @@ import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from '../../../src/core/org/thread-asks.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
-import { findingLine, judgeInput, type AuditFinding, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
+import { judgeInput, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { keeperPrompts } from './thread-rule-places.js'
 import { createdAnswer } from '../../../src/core/org/threads-held.js'
@@ -173,13 +173,11 @@ describe('every door names the three ways alike', () => {
     threadsLayersFlag.set(true)
     const hold = CARD_STOP_LINES.forNow({ thread: t('th-aaaaaaaaaaa1', 'Keel coats'), candidates: [t('th-aaaaaaaaaaa2', 'Hull paint')], under: true })
     const pair = { key: 'k', a: { thread: t('th-aaaaaaaaaaa1', 'Keel coats'), taskId: 'n' }, b: { thread: t('th-aaaaaaaaaaa2', 'Hull paint'), taskId: 'n' }, why: 'meaning', score: 0 } as RepeatCandidate
-    const finding: AuditFinding = { kind: 'repeat', key: 'repeat:a+b', thread: { id: 'th-aaaaaaaaaaa1', title: 'Keel coats', state: 'answered', taskId: 'n' }, other: { id: 'th-aaaaaaaaaaa2', title: 'Hull paint', state: 'answered', taskId: 'n' }, why: 'both about the hull' }
     return {
       'rule (card lines)': ONE_MATTER_TAG_RULE_UNDER,
       'rule (ops)': ONE_MATTER_OP_RULE_UNDER,
       'Stop hold': hold,
       'turn end judge': judgeInput([pair], 'M', { branch: true }),
-      'repeat notice': findingLine(finding, false),
       'docs/reference/threads.md': fs.readFileSync(path.resolve(import.meta.dirname, '../../../docs/reference/threads.md'), 'utf8'),
     }
   }

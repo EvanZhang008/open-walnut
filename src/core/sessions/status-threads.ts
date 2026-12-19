@@ -412,15 +412,6 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     const by = `task:${taskId}` as const;
     const lang = joins ? await (await import('../human-inbox/walnut-letters/languages.js')).walnutLetterLanguage() : 'en';
     const steps = answerSteps(report, marks, by, lang);
-    // A seen mark, and a done line (it may close), rest on his reaction: his words since are read,
-    // not only their time (org/thread-seen-check.ts). The write the claim rests on is refused for
-    // the threads it names, so their answer stays on his card.
-    const claimed = [...new Set([...(marks.seen ?? []).map((m) => m.id), ...lines.filter((l) => l.state === 'done').map((l) => l.id)])];
-    // The claims his words vouch for (the judge's own verdict): the only seen claim a done line's close for his reaction rests on.
-    const vouched = new Set<string>();
-    // A done line's seen claim on a card his words reacted on is read by the same judge (thread-seen-check.ts reactionClaims).
-    const reacting = lines.filter((l) => l.state === 'done' && (l.seen || marks.seen?.some((m) => m.id === l.id))).map((l) => l.id);
-    const unseen = claimed.length ? await (await import('../org/thread-seen-check.js')).unseenClaims(taskId, claimed, vouched, reacting) : undefined;
     let held: string[] = [];
     let asked: string[] = [];
     let restated: string[] = [];
@@ -442,7 +433,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       // would make it a thread (thread-chat-only-write.ts); only thread_create does (heldAsChat).
       const notChat = <T extends { id: string }>(of: readonly T[]) => notOnHeldChat(cur.threads, of);
       const a = { lines: notChat(now(said.lines)), marks: { ...(said.marks.titles ? { titles: notChat(now(said.marks.titles)) } : {}), ...(said.marks.seen ? { seen: notChat(now(said.marks.seen)) } : {}) } };
-      const p = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op, undefined, vouched);
+      const p = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op);
       held = p.held;
       asked = p.asked;
       restated = p.restated;
@@ -450,7 +441,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       outcomes = p.outcomes;
       planned = p.writes;
       return p;
-    }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}), ...(scope ? { scope } : {}) } : undefined, steps.pre, unseen, stored, said);
+    }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}), ...(scope ? { scope } : {}) } : undefined, steps.pre, stored, said);
     outcomes = withStoreRefusals(outcomes, stored.refused);
     const did = steps.done();
     // threads_card_full: an answered card these lines put in his sight is read alone, after the turn; what it leaves unsaid rides to the session (org/card-full.ts).

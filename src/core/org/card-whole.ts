@@ -217,15 +217,11 @@ export function wholeSig(face: CardFace, rules?: string): string {
  *             reworded or not, is read again, and once it was refused LET_THROUGH_AFTER times in a
  *             row its hand-ins go as written, logged, until REFUSED_ROW_MS after the last refusal,
  *             so no writer is ever stuck; the thread check's `offcard` finding still tells its node.
- *             A hand-in every read lets through ends the row (the door, cardNotWholeRefusal). A refusal of
- *             the reasons read (card-reasons.ts) keeps the signature it refused (`reasonsSig`);
- *   sound     the cards the reasons read found SOUND (card-reasons.ts): not read again while their WHOLE
- *             above is fresh too.
+ *             A hand-in every read lets through ends the row (the door, cardNotWholeRefusal).
  */
 const whole = new Map<string, number>();
-const sound = new Map<string, number>();
 const inflight = new Map<string, Promise<WholeJudgement>>();
-const refused = new Map<string, { count: number; at: number; reasons: string[]; reasonsSig?: string }>();
+const refused = new Map<string, { count: number; at: number; reasons: string[] }>();
 const CACHE_MAX = 300;
 export const WHOLE_CACHE_MS = 24 * 3_600_000;
 
@@ -240,12 +236,12 @@ export function cardKey(door: WholeDoor, on: string): string { return `${door}:$
 registerMemoryHolder({
   name: 'card-whole.verdicts',
   budgetBytes: CACHE_MAX * (32 * 4 + KEY_MAX + REASONS_KEPT * MISSING_MAX + 64) * 2,
-  read: () => ({ entries: whole.size + sound.size + inflight.size + refused.size, chars: (whole.size + sound.size + inflight.size) * 32 + [...refused.entries()].reduce((n, [k, r]) => n + k.length + r.reasons.join('').length + (r.reasonsSig?.length ?? 0), 0) }),
+  read: () => ({ entries: whole.size + inflight.size + refused.size, chars: (whole.size + inflight.size) * 32 + [...refused.entries()].reduce((n, [k, r]) => n + k.length + r.reasons.join('').length, 0) }),
 });
 
 const fresh = (at: number | undefined, now: number): boolean => at !== undefined && now - at <= WHOLE_CACHE_MS;
 /** The card's refusals in a row as they count now: none once REFUSED_ROW_MS passed since the last. */
-function rowOf(key: string, now: number): { count: number; reasons: string[]; reasonsSig?: string } {
+function rowOf(key: string, now: number): { count: number; reasons: string[] } {
   const had = refused.get(key);
   return had && now - had.at <= REFUSED_ROW_MS ? had : { count: 0, reasons: [] };
 }
@@ -256,13 +252,13 @@ function bounded<V>(m: Map<string, V>, key: string, value: V): void {
 }
 /**
  * One more refusal in the card's row, for `reason`: its count now, or null when the row is full already (the
- * card goes as written). The gap read counts here, and so does the reasons read (card-reasons.ts), with the
- * signature it refused (`reasonsSig`): one row of refusals per card, whichever read refused it.
+ * card goes as written). The gap read counts here, and so do the kind reads (card-kind-read.ts): one row of
+ * refusals per card, whichever read refused it.
  */
-export function countRefusal(key: string, reason: string, now = Date.now(), reasonsSig?: string): number | null {
+export function countRefusal(key: string, reason: string, now = Date.now()): number | null {
   const prior = rowOf(key, now);
   if (prior.count >= LET_THROUGH_AFTER) return null;
-  bounded(refused, key, { count: prior.count + 1, at: now, reasons: [...prior.reasons, reason.slice(0, MISSING_MAX)].slice(-REASONS_KEPT), ...(reasonsSig ? { reasonsSig } : {}) });
+  bounded(refused, key, { count: prior.count + 1, at: now, reasons: [...prior.reasons, reason.slice(0, MISSING_MAX)].slice(-REASONS_KEPT) });
   return prior.count + 1;
 }
 /** Takes the last refusal back out of the card's row (a refusal of another read took its place at the same hand-in). */
@@ -272,14 +268,8 @@ export function dropRefusal(key: string, now = Date.now()): void {
   if (row.count === 1) { refused.delete(key); return; }
   bounded(refused, key, { ...row, count: row.count - 1, at: now, reasons: row.reasons.slice(0, -1) });
 }
-/** The signature the reasons read refused last in the card's row (none: the row is empty or its last refusal was the gap read's). */
-export function reasonsRefusedSig(key: string, now = Date.now()): string | undefined { return rowOf(key, now).reasonsSig; }
-/** The reasons read found the card with this signature SOUND (card-reasons.ts). */
-export function keepSound(sig: string, now = Date.now()): void { bounded(sound, sig, now); }
-/** Whether the reasons read found this card SOUND and the gap read's WHOLE for it is fresh too: then neither is read again. */
-export function soundKept(sig: string, now = Date.now()): boolean { return fresh(sound.get(sig), now) && fresh(whole.get(sig), now); }
 /** Test seam: forget every kept verdict, read and refusal. */
-export function clearWholeVerdicts(): void { whole.clear(); sound.clear(); inflight.clear(); refused.clear(); }
+export function clearWholeVerdicts(): void { whole.clear(); inflight.clear(); refused.clear(); }
 
 /** The experiment threads_card_whole (experimental.ts): off, no door reads a card and the thread check finds no `offcard`. */
 const flag = experimentCache('threads_card_whole');
@@ -406,7 +396,7 @@ export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskI
   return read;
 }
 
-/** The gap read at a door (cardNotWholeRefusal), with the reasons read beside it. Never throws. */
+/** The gap read at a door (cardNotWholeRefusal). Never throws. */
 async function wholeDoorRead(face: CardFace, door: WholeDoor, taskId: string, ref: string, opts: Pick<CardPlaces, 'opening'>, keepRow = false): Promise<DoorRead> {
   const now = Date.now();
   const at = new Date(now).toISOString();
@@ -419,24 +409,13 @@ async function wholeDoorRead(face: CardFace, door: WholeDoor, taskId: string, re
   // threads_card_full: the stricter rules (card-full.ts); off, today's rules byte for byte.
   const full = await (await import('./card-full.js')).askReadNow();
   const rules = full?.rules;
-  // threads_card_reasons: the reasons read (card-reasons.ts), started beside the gap read on the same cap. A first
-  // hand-in waits for the longer of the two (at worst the cap, or the caller's deadline); one whose gap WHOLE is kept
-  // waits for the reasons read alone, or for none when it was SOUND or this face is the one it refused. Only a WHOLE
-  // gap read lets its verdict count; a MISSING refuses for the gap alone.
-  const rs = full ? await import('./card-reasons.js') : null;
-  const reasons = rs ? await rs.reasonsReadNow(face, { taskId, ref, door, key, sig: wholeSig(face, rules), now }) : null;
   const j = await judgeCardWhole(face, taskId, now, { handIn: key, ...(full ?? {}) });
   if (j.called || j.verdict === 'missing') {
     log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
   }
-  if (reasons && j.verdict !== 'whole') rs!.reasonsUnused(reasons);
   if (j.verdict === 'missing') return { refusal: notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules, placesOf(face, opts)) };
   // The mark is for the card's words; it says when the stricter rules read them (ask-read-mark.ts `full`).
   if (j.verdict === 'whole') {
-    const r = reasons ? await rs!.reasonsAtDoor(reasons, now) : null;
-    if (r?.refusal) return { refusal: r.refusal };
-    // A reasons GAPS that found the row full goes as written, as the gap read's own race does; else every read let it through.
-    if (r?.through) return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'through' } };
     if (!keepRow) refused.delete(key);
     return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'whole', ...(rules ? { full: true as const } : {}) } };
   }

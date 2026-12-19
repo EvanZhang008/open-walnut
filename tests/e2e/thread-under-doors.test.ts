@@ -11,14 +11,10 @@
  *   2. the parent waits on his decision: a merge into it is refused with the branch offered, and the
  *      line's under places it there; the decision stays on its card;
  *   3. an under the store refuses (no such thread) holds the turn with the store's own words;
- *   4. the thread check never tells or merges a parent and its branch (Walnut's own merge on), and
- *      reads them as before with the switch off;
- *   5. a node's merge_into carries the moving card's summary with threads_merge_lossless on, and
- *      its merged record keeps who opened it;
- *   6. switch off: the hold names two outcomes, a line's under is no attribute, nothing hangs anywhere.
+ *   4. a node's merge_into keeps the kept card's summary, and its merged record keeps who opened it;
+ *   5. switch off: the hold names two outcomes, a line's under is no attribute, nothing hangs anywhere.
  *
- * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines,
- * the thread check's pass. Mocked: constants, the daemon file reader, the CLI, the model's reads.
+ * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines. Mocked: constants, the daemon file reader, the CLI, the model's reads.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -35,9 +31,9 @@ vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
 
 import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { mergeLosslessNow, oneMatterNow } from '../../src/core/org/thread-one-matter.js'
+import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditJudgeOverride, setAuditReadOverride } from '../../src/core/org/thread-audit.js'
+import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { addTask } from '../../src/core/task-manager.js'
@@ -80,9 +76,6 @@ beforeAll(async () => {
   await settled(hull)
 }, 60_000)
 afterAll(async () => {
-  setAuditJudgeOverride(null)
-  setAuditReadOverride('propose', null)
-  setAuditReadOverride('merge', null)
   _resetOrgEnabledForTesting()
   await stopFlow()
 })
@@ -190,66 +183,29 @@ describe('Walnut\'s own doors know the layer', () => {
     }))
     return [a, b]
   }
-  const judged: string[] = []
-
-  beforeAll(() => {
-    setAuditReadOverride('propose', async () => '')
-    setAuditJudgeOverride(async (input) => { judged.push(input); return [...input.matchAll(/^(\d+)\. A:/gm)].map(([, i]) => `${i} SAME: one mooring line, told twice`).join('\n') })
-    setAuditReadOverride('merge', async () => '1 MERGE: nothing lost as one card')
-  })
-
-  it('4. a parent and its branch are never told as a repeat, nor merged by Walnut; off, as before', async () => {
-    await switches(true, { threads_audit: true, threads_auto_merge: true })
-    const node = await lead()
-    const [a, b] = await pair(node)
-    expect((await nodeUpdate(node.id, b, { branch_of: a }, node.sid)).status).toBe(200)
-    expect((await thread(b, node.id)).branchOf?.id).toBe(a)
-    judged.length = 0
-    const run = await (await fetch(`${flow.base}/api/v1/thread-audit/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task: node.id }) })).json() as Record<string, any>
-    expect(run.ran).toBe(true)
-    expect(run.merged ?? 0).toBe(0)
-    expect((run.told ?? []).filter((f: { kind: string }) => f.kind === 'repeat')).toEqual([])
-    expect(judged.join('\n')).not.toContain('Title: Rope for the mooring line')
-    expect(ridingLine(node.sid, 'thread-audit') ?? '').not.toContain('repeat:')
-    expect((await threadsOf(node.id)).filter((t) => !t.closed).map((t) => t.id).sort()).toEqual([a, b].sort())
-
-    // Off: the same pair is read and merged as before.
-    await switches(false, { threads_audit: true, threads_auto_merge: true })
-    const off = await (await fetch(`${flow.base}/api/v1/thread-audit/run`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task: node.id }) })).json() as Record<string, any>
-    expect(off.merged).toBe(1)
-    await switches(true)
-  }, 90_000)
-
-  it('5. a node\'s merge_into carries the moving card\'s summary with threads_merge_lossless on; its record keeps who opened it', async () => {
-    await switches(true, { threads_merge_lossless: true })
-    await vi.waitFor(() => expect(mergeLosslessNow()).toBe(true), { timeout: 5000 })
+  it('4. a node\'s merge_into keeps the kept card\'s summary; its record keeps who opened it', async () => {
     const node = await lead()
     const [a, b] = await pair(node)
     // b is the thread Walnut opened for his message, still unplaced: its join is a placement.
     await writeThreadsFor(node.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === b ? { ...t, forNow: new Date().toISOString() } : t)) }, out: undefined }))
     const r = await nodeUpdate(node.id, b, { merge_into: a }, node.sid)
     expect(r.status, JSON.stringify(r.json)).toBe(200)
-    const kept = await thread(a, node.id)
-    // The newer summary on top, the older under it: nothing of either is lost.
-    expect(kept.reply).toContain(`Three-strand nylon, as on ${a}.`)
-    expect(kept.reply).toContain('The frayed line is off; a spare holds the boat until Friday.')
     const record = await thread(b, node.id)
     expect(record.mergedInto?.id).toBe(a)
     expect(record.opened).toMatchObject({ by: 'him', via: 'chat' })
     // The node's own join of the thread his message opened writes its row (it was never logged before).
     expect(placedRows().filter((x) => x.provisional === b)).toEqual([expect.objectContaining({ by: 'session', how: 'joined', kept: a })])
 
-    // Off: the kept card's summary alone, as before.
-    await switches(true, { threads_merge_lossless: false })
-    await vi.waitFor(() => expect(mergeLosslessNow()).toBe(false), { timeout: 5000 })
+    // A plain merge: the kept card's summary alone.
     const other = await lead()
     const [c, d] = await pair(other)
     expect((await nodeUpdate(other.id, d, { merge_into: c }, other.sid)).status).toBe(200)
     expect((await thread(c, other.id)).reply).toBe('The frayed line is off; a spare holds the boat until Friday.')
   }, 90_000)
+
 })
 
-describe('6. switch off', () => {
+describe('5. switch off', () => {
   it('the hold names two outcomes, a line\'s under is refused, nothing hangs', async () => {
     await switches(false)
     const { rows, id } = await asks('Is varnish better than paint for the tiller?')

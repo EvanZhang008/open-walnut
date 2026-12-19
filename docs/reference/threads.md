@@ -70,7 +70,7 @@ Guard tests for the wording: `tests/core/org/thread-rules-guard.test.ts`,
 | Known or closed only after his reaction | `threads-model.ts` `checkReacted` | `tests/core/org/threads-model.test.ts` |
 | A card handed to him (`needs`) is clear: options, no bare opening, user_kind; more under its question than the question again, lettered choices that say what they are, a design page for a pick between screen designs | `src/core/org/ask-clarity.ts`, `ask-card-context.ts`, `user-kind.ts` | `tests/core/org/ask-clarity-doors.test.ts`, `tests/core/org/ask-card-context.test.ts` |
 | With `threads_card_whole` on: a card its author hands him, or rewords while it waits, carries what it refers to: items, questions, choices, a list or a page it mentions are written on it (title, question, summary, buttons), never only in the opener, the chat or another card; judged by meaning (one fast-model call, at most `WHOLE_CAP_MS` in `card-whole.ts`, and never past what its caller still waits: every op call sends its deadline (`x-walnut-answer-by`), each door runs under it, and the read lets go 1.5 s before it; only a read something waits on, one that carries a cap, is cut this way, and a background read keeps its budget whichever request started it; on a Claude Code CLI install the read takes a direct API route when one is set up instead of spawning `claude -p`, and goes on through the CLI when the direct call fails or times out with time for a CLI turn left; no answer lets it go), refused 409 `not_on_card` at every door; a card refused twice in a row goes as written from its next hand-in, reworded or not (the count is the card's, `cardKey`: its door and what it is on, never its wording), and each refusal says which of the two it is; the read, like every fast read, keeps the model's own thinking on every route (`keepThinking`: a short call otherwise turns it off); Walnut's own writes are never read; cards already up are found by the thread check (`offcard`) | `src/core/org/card-whole.ts`, `thread-audit-whole.ts` | `tests/core/org/card-whole.test.ts`, `tests/core/org/ask-clarity-doors.test.ts`, `tests/e2e/card-whole.test.ts` |
-| With `threads_card_full` on (its own switch, off by default): a card reads alone, the way he reads it, never having seen the chat: does it say what each thing it names is? A card that asks him is read at the four doors of `threads_card_whole` by stricter rules (`FULL_ASK_RULES`: a short text he is asked to send or approve is on the card in full, not only its path; a person the decision turns on is never named only by a raw id or an "@handle" the card says nothing else about (a first name or a work alias of his team is a name; a name is enough: he knows the people he works with; and a side fact given by its own link needs no account of its content unless he decides on it; 2026-12-04); a count or bare id of things that still wait says which ones and what each is; no "he" that could be him, another person or an agent, no "1, 2, 3" or "the other one" the card does not write out). An answered card is read after a session's own write puts a summary in his sight (answered now, or new words on an answered card), at every door: `thread_update` and `thread_create` (web/routes/org-threads-v1.ts `opCardRead`, the call's own answer says what is unsaid, `card_note`), and the status answer's and a reply's card lines (status-threads.ts `applyThreadLines`, read after the turn's end; what is unsaid rides the session's next message and its next status question's row as a `thin` refusal, reply-card-told.ts). The write is always made; Walnut's own writes and hidden states are never read; told once per card and wording, quiet after two tellings on one card; read only for what the session's own lines wrote (2026-12-04, `linesToRead`): never a thread a line closes, but for the words the fallback of a refused close carries (one with no words brings the card back answered on its old words, and is not read), nor one only Walnut moved in the same write (the ask's place, a split; known gap: a line's card merged into an older one saying the same reply brings its words there unread), nor a card whose face is the same as at its last read that settled it (read whole, or its gap told); and a gap told already is not told again in other words unless the card read whole since (`sameGap` in `card-full-told.ts`: two wordings sharing at least three words that say which thing, two thirds of the longer's, or the same two words and no other; made for the model's English wording, so a gap written in Chinese is always told; the gaps told are kept with the card, `fullTold.gaps`; known miss: two different gaps one word apart on a long shared subject, the launch date against the price of the same page, read as one, `SAME_GAP_KNOWN_MISSES` in `tests/helpers/card-full-cases.ts`); the same fast-model call, deadline, cache and shared read as `threads_card_whole`, one log row per read (`card full: read`: ids, verdict, ms, the door). A gap the read names is told or refused only once a second small read confirms it (2026-12-04, round 9, `card-full-confirm.ts`): it reads the card and that one gap, with its own prompt (`CONFIRM_RULES`), and answers whether he needs the gap written out, NEEDED or NOT_NEEDED, with the gap's kind from a closed list (`GAP_LABELS`: COUNT_MEMBERS, NAME_OR_CODE, REFERENCE, CHOICE, OTHER); NOT_NEEDED reads the card whole (kept like any whole verdict, and it ends a card's row of refusals), NEEDED, no answer or an unreadable one keeps the gap (told, or refused at an ask's door). It runs at every door the stricter rules read (an answered card's read, the four ask doors, the owed read in the background), never with `threads_card_whole`'s own rules, and normally inside the first read's own deadline (what is left of its 8 s cap; under 1 s left, no call), but once nobody waits for the read's answer it runs on its own 8 s cap instead (`CONFIRM_ALONE_MS`, below); one log row per confirm (`card full: gap confirm`: ids, the verdict, its label, never the card's text, the gap's words or the model's). Counts are out of scope on answered cards (rule K, 2026-12-04, `outOfScopeOnAnswered`, applied in `readAnswered` only): a gap the confirm labels COUNT_MEMBERS (which items a number stands for) is not told, because all five wrong tellings production judged that day were of that kind and no label tells them from the replay set's real count catches; the read counts no telling, its face is not read again, and it is no whole read for `sameGap` (a gap told before stays told); ask doors keep every kind, since there the members can be what he must pick. The kind flips between draws (COUNT_MEMBERS and REFERENCE on about a quarter of the replayed cards), so an answered card's read asks two votes at once (round 12, 2026-12-05, `ANSWERED_VOTES`, `combineVotes`): a NOT_NEEDED from either reads the card whole, else a NEEDED COUNT_MEMBERS from either is out of scope, else a NEEDED is told; a vote with no answer leaves the other to decide, and with no answer from both the gap stays told. On the replay it took the seven wrong production tellings from 4 of 140 runs to 0; the real catches it drops are count members gaps one vote had labelled another kind (19 of 20 runs, rule K's own kind). The row `card full: gap confirm` then holds each vote's verdict, label and ms (`votes`), and the row `card full: read` each vote's verdict and label (`votes`). A confirm that starts once nobody waits for the read's answer (past `ANSWER_READ_MS`, or a line read after the turn) runs on its own 8 s cap (`CONFIRM_ALONE_MS`) outside the caller's deadline, not on what the first read left of the write's cap (that day a 5.2 s first read left 2.8 s, the confirm gave no answer, and the gap was told); the row says `alone`. Two reads take about 3.6 s at the median on a MISSING (the first 2.1 s, the confirm 1.5 s), over `ANSWER_READ_MS` (2.5 s, kept so a write's answer stays fast): most tellings at `thread_update` and `thread_create` ride the session's next message rather than the call's own answer. The count shapes stand in the cases file as `outOfScope` with their numbers before and after, and a pointer the confirm labels a count (an option named by its letter, a real card) is a known miss. The first read's rules are unchanged: the two jobs are split because every rule sentence that taught the first read when a gap is not needed cost real cards their catches (round 8). Measured on 1,228 MISSING runs of the first read (20 runs a card): the false gaps of the wrong classes 78 to 44 (steps only awaited on the work the card describes 25 to 0; a title the summary moved past and an ask with reviews running stay known misses), real gaps kept 223 to 220 of 300 answered runs and 267 to 259 of 320 ask runs (261 on a second run). It does not settle every wrong class: on the current faces of the cards told wrongly on 2026-12-04 from 19:51Z it kept 44 of their 49 MISSING runs, the awaited reviews of a real card included. Class E (round 9), counts that give the scale of a job whose items the card names in a table, with every command behind a link: a measured case with no rule, the invented shape reading whole already and its counterpart (a bare count of a job nothing names) a known miss. A card line's or a status line's summary is no longer cut at 240 characters while it is on: it is written whole up to the store's cap (2,000), and one over it keeps its first 2,000 and the session is told what was dropped (`lineSummaryMax`, refusal `cut`); off, today's cut at 240 stays. Measured on the invented set (`tests/helpers/card-full-cases.ts`, 10 runs per card) and on 55 of his real cards. Round 3 (2026-12-03, after 10 of 33 judged tellings were wrong): the answered read takes the earlier note a write left under the summary as its own part, read as older words the summary replaced (`answeredFace`); a card's tellings are kept with the card (`fullTold`, `card-full-told.ts`), so a restart never resets the two-telling cap; a count of parts inside work someone else owns (a build's libraries, the test plugins of another person's tests) is no gap when the card says what follows and leaves him nothing to do about each, nor is a count of some of the things the card lists, nor, on an answered card (2026-12-04), a set the summary settles as a whole when the card says what kind of things they are (settled in part or still open stays a gap) (round 8 measured three more shapes and kept no rule for them: steps the work runs on itself that he only waits for and a title the summary moved past, each wording that read them whole costing real answered cards their catches, and a count written out with a nested count, read whole already; they stand as cases, the first two as known misses), nor who said a fact given by role or as someone's word; and a card that asks him is also refused for a name its decision turns on that it never explains (a role or permission, a rule by its number, a guard or tool, another team's account kind, an abbreviation, a bare ticket id); kept that wide after a narrower wording (leaving out names in his own words and his everyday tools) lost one of the two cards he had asked "what is ...?" of (10 to 4 refusals in 10). Facts of the kept tellings: the 24 h window slides from the last telling (two tellings at hour 0 and hour 23 keep the card quiet to hour 47); a write merges with what the card holds under the lock and never lowers its count (`mergeFullTold`); a merge keeps the target's record and drops the source's, a move to another node carries it; a replica keeps no record and counts in memory only; no read carries it (`withoutFullTold` in `route()` of org-threads-v1.ts: the /api/v1 thread reads and the agents' thread_get and thread_list). Only a note of words the card held before the write is read apart (`splitEarlier` with `cardWordsOf`): a node that types the head itself keeps its words in the summary. Only the words of the write can have a gap (2026-12-04, after wrong tellings blamed a writer for a label in his own message, for labels in an answer an earlier write filed and for a thing only the node's own older first post named): an answer or first post the card held before the write is read under "Earlier" with that note, the rules judge the title and summary, and what the other parts write out counts as on the card. The ask rules are unchanged. One switch: turning `threads_card_full` on turns on both the answered read and the stricter ask rules, this refusal included (with it off, asks are read by `threads_card_whole`'s rules) Round 13 (2026-12-06), two classes. An id of a review, ticket, change or build that comes with only a generic word ("fix", "cleanup", "update", "change", "refactor") is a gap of its own (a clause of the count gap both kinds of card share, the confirm's NAME_OR_CODE kind, no switch of its own), also under a title that names only their area, until a clause says what each one changes; one id whose one change the title names stays placed: on the invented lists told 20 and 20 of 20 runs (0 and 0 before), placed shapes 0 of 20, a list of other words and ids 12 of 20. With `threads_ask_is_needs` on as well (its own switch, off by default), an answered card the read above reads gets one more read of its own (`card-ask.ts` `readAsk`): does the card, in its own words, ask him to decide, approve, choose, confirm or give something its work waits on? It starts beside the gap read and is never waited on past it: done by the gap read's result, its telling joins that note; later, it rides the session's next message (`askLater`); no answer, an unreadable one or a failure tells nothing. The gap read is byte for byte the one it is with the switch off: the ask question inside it, in any of six positions and wordings, moved its verdict (a card read MISSING on about 64% of runs read so on about 48%; an unrelated third line moved nothing). An ask is told the way a gap is (the call's own answer, beside the gap's note, or the session's next message), but apart from it (2026-12-06 review): its own ride key (an `asks` refusal, never in the place of a gap's `thin` one), its own record and its own budget of two (`ASK_TELL_MAX`, kept in memory: a restart may tell an ask once more), and it never moves the gap's read mark; `tests/core/org/card-ask-state-guard.test.ts` runs each way the two meet with the switch off and on and finds the gap's state the same. Once per ask, in other words too, with two ways out and neither preferred (`askNote`): one of his own kinds of decision goes before him as a decision (its decision line, or `thread_update` state needs, with what he decides, the options, user_kind and user_kind_why); anything else the session decides itself and says what it chose; for something only he can give (the kind INPUT) the other way is getting it another way. The one state the two reads share is the fast model's route health: an ask read that times out on the direct route counts toward its switch to the CLI fallback (`fast-model-call.ts`), as any read does. Never told: an offer, a question for his opinion no work waits on, a pointer to the card where he decides, a question quoted or put to someone else, one the card answers itself, his own words, a card in needs. Only answered cards are read (new, working and pending are out of his sight at the write; reading them would add about 60 reads a day, not done). Measured with one read and no confirm: on the invented cases (20 runs a card) the six shapes that ask him told 20 of 20 each and the seven that must not 0 of 20; on a private truth set of 90 of his open cards a careful reader labelled (3 runs; the prompt's exclusions were tuned on it), 15, 14 and 15 of the 17 real asks told and 0 of the other 73 each run (no offer or pointer told); on 273 other open answered cards, one run, 13 told: 12 real asks and 1 borderline when read, none wrong. Cost: one ask read per answered read while the switch is on, about 220 a day (the rows earlier rounds counted), its prompt 1,910 bytes. Doors: `tests/core/org/card-ask-doors.test.ts`. With `threads_card_reasons` on as well (its own switch, off by default; 2026-12-09), a card that asks him gets one more read of its own at each of the four doors (`card-reasons.ts` `readReasons`, started in `cardNotWholeRefusal` beside the gap read, on the same cap: a first hand-in waits for the longer of the two, at worst the cap or the caller's deadline; one whose gap WHOLE is kept waits for this read alone, or for none when this read found the card SOUND, kept as long as that WHOLE, or the card is handed in again with the very words it refused; two hand-ins of the same words at once share one read): are the reasons for the choice it names or recommends ones he can weigh? It was made for seven real cards that asked him to decide, read whole, from four of which he could not decide in one read (2 to 7 follow-ups each): the gap read asks only whether the card names something he cannot place, and these named nothing; what was wrong was the reasoning, written as four kinds; a private replay of the first versions of real cards (2026-12-09) kept one, a closed list the log row keeps with counts and times, never words: SOURCE (a fact from outside the writer's own work the pick rests on, with nothing saying how it is known). NUMBERS, GOAL and EFFECT were dropped: none named the gaps of the cards it was written for, and NUMBERS refused a card he answered in one go. Never a gap: the writer's own work's result, what the writer expects its own work or product to do, a fact with a link, a path, "checked <where> <when>" or "<role> says, not checked", a number that is only an id, a version, a time or a count of the writer's own work, how the options differ, a card with one yes-or-no option about a step it describes. Its budget is the other reads' `FULL_MAX_TOKENS` (at 1,024 a third of the real cards got no answer). Only a gap read WHOLE lets its verdict count (a MISSING refuses for the gap alone); GAPS refuses the write in the same row of refusals as the gap read (`countRefusal`: at most `LET_THROUGH_AFTER` in all, whichever read refused), naming every gap with one fix per kind; SOUND, no answer in time, an unreadable answer or a failure lets the card through and ends the row; a GAPS that finds the row full goes through marked `through`. Its log row (`card full: reasons read`) carries the door's own `ref` and `used` (false when the gap read said MISSING or gave no answer, or the row was full), never words. The owed read of cards already up (`card-owed.ts`) does not run it, and a GAPS of a hand-in whose gap read gave no answer is dropped with the card owed its gap read (fail open). Its timeouts on the direct route count toward the fast model's route health with every fast read (watch `fast model: the direct route gave no answer` rows with `source: thread-audit` while it is on). The counts are in `card-reasons.ts` `REASONS_RULES`; the invented set is `REASON_CASES` (tests/helpers/card-full-cases.ts). Doors: `tests/core/org/card-full-doors.test.ts`. | `src/core/org/card-full.ts`, `src/core/org/card-full-rules.ts`, `src/core/org/card-full-told.ts`, `src/core/org/card-full-confirm.ts`, `src/core/org/card-full-switch.ts`, `src/core/org/card-ask.ts`, `src/core/org/card-reasons.ts` | `tests/core/org/card-full.test.ts`, `tests/core/org/card-full-told.test.ts`, `tests/core/org/card-full-confirm.test.ts`, `tests/core/org/card-full-doors.test.ts`, `tests/e2e/card-full.test.ts`, `tests/e2e/card-full-length.test.ts`, `tests/core/org/card-full-ask.test.ts`, `tests/core/org/card-ask-doors.test.ts`, `tests/e2e/card-ask-is-needs.test.ts`, `tests/core/org/card-reasons.test.ts` |
+| With `threads_card_full` on (its own switch, off by default): a card reads alone, the way he reads it, never having seen the chat: does it say what each thing it names is? A card that asks him is read at the four doors of `threads_card_whole` by stricter rules (`FULL_ASK_RULES`: a short text he is asked to send or approve is on the card in full, not only its path; a person the decision turns on is never named only by a raw id or an "@handle" the card says nothing else about (a first name or a work alias of his team is a name; a name is enough: he knows the people he works with; and a side fact given by its own link needs no account of its content unless he decides on it; 2026-12-04); a count or bare id of things that still wait says which ones and what each is; no "he" that could be him, another person or an agent, no "1, 2, 3" or "the other one" the card does not write out). An answered card is read after a session's own write puts a summary in his sight (answered now, or new words on an answered card), at every door: `thread_update` and `thread_create` (web/routes/org-threads-v1.ts `opCardRead`, the call's own answer says what is unsaid, `card_note`), and the status answer's and a reply's card lines (status-threads.ts `applyThreadLines`, read after the turn's end; what is unsaid rides the session's next message and its next status question's row as a `thin` refusal, reply-card-told.ts). The write is always made; Walnut's own writes and hidden states are never read; told once per card and wording, quiet after two tellings on one card; read only for what the session's own lines wrote (2026-12-04, `linesToRead`): never a thread a line closes, but for the words the fallback of a refused close carries (one with no words brings the card back answered on its old words, and is not read), nor one only Walnut moved in the same write (the ask's place, a split; known gap: a line's card merged into an older one saying the same reply brings its words there unread), nor a card whose face is the same as at its last read that settled it (read whole, or its gap told); and a gap told already is not told again in other words unless the card read whole since (`sameGap` in `card-full-told.ts`: two wordings sharing at least three words that say which thing, two thirds of the longer's, or the same two words and no other; made for the model's English wording, so a gap written in Chinese is always told; the gaps told are kept with the card, `fullTold.gaps`; known miss: two different gaps one word apart on a long shared subject, the launch date against the price of the same page, read as one, `SAME_GAP_KNOWN_MISSES` in `tests/helpers/card-full-cases.ts`); the same fast-model call, deadline, cache and shared read as `threads_card_whole`, one log row per read (`card full: read`: ids, verdict, ms, the door). A gap the read names is told or refused only once a second small read confirms it (2026-12-04, round 9, `card-full-confirm.ts`): it reads the card and that one gap, with its own prompt (`CONFIRM_RULES`), and answers whether he needs the gap written out, NEEDED or NOT_NEEDED, with the gap's kind from a closed list (`GAP_LABELS`: COUNT_MEMBERS, NAME_OR_CODE, REFERENCE, CHOICE, OTHER); NOT_NEEDED reads the card whole (kept like any whole verdict, and it ends a card's row of refusals), NEEDED, no answer or an unreadable one keeps the gap (told, or refused at an ask's door). It runs at every door the stricter rules read (an answered card's read, the four ask doors, the owed read in the background), never with `threads_card_whole`'s own rules, and normally inside the first read's own deadline (what is left of its 8 s cap; under 1 s left, no call), but once nobody waits for the read's answer it runs on its own 8 s cap instead (`CONFIRM_ALONE_MS`, below); one log row per confirm (`card full: gap confirm`: ids, the verdict, its label, never the card's text, the gap's words or the model's). Counts are out of scope on answered cards (rule K, 2026-12-04, `outOfScopeOnAnswered`, applied in `readAnswered` only): a gap the confirm labels COUNT_MEMBERS (which items a number stands for) is not told, because all five wrong tellings production judged that day were of that kind and no label tells them from the replay set's real count catches; the read counts no telling, its face is not read again, and it is no whole read for `sameGap` (a gap told before stays told); ask doors keep every kind, since there the members can be what he must pick. The kind flips between draws (COUNT_MEMBERS and REFERENCE on about a quarter of the replayed cards), so an answered card's read asks two votes at once (round 12, 2026-12-05, `ANSWERED_VOTES`, `combineVotes`): a NOT_NEEDED from either reads the card whole, else a NEEDED COUNT_MEMBERS from either is out of scope, else a NEEDED is told; a vote with no answer leaves the other to decide, and with no answer from both the gap stays told. On the replay it took the seven wrong production tellings from 4 of 140 runs to 0; the real catches it drops are count members gaps one vote had labelled another kind (19 of 20 runs, rule K's own kind). The row `card full: gap confirm` then holds each vote's verdict, label and ms (`votes`), and the row `card full: read` each vote's verdict and label (`votes`). A confirm that starts once nobody waits for the read's answer (past `ANSWER_READ_MS`, or a line read after the turn) runs on its own 8 s cap (`CONFIRM_ALONE_MS`) outside the caller's deadline, not on what the first read left of the write's cap (that day a 5.2 s first read left 2.8 s, the confirm gave no answer, and the gap was told); the row says `alone`. Two reads take about 3.6 s at the median on a MISSING (the first 2.1 s, the confirm 1.5 s), over `ANSWER_READ_MS` (2.5 s, kept so a write's answer stays fast): most tellings at `thread_update` and `thread_create` ride the session's next message rather than the call's own answer. The count shapes stand in the cases file as `outOfScope` with their numbers before and after, and a pointer the confirm labels a count (an option named by its letter, a real card) is a known miss. The first read's rules are unchanged: the two jobs are split because every rule sentence that taught the first read when a gap is not needed cost real cards their catches (round 8). Measured on 1,228 MISSING runs of the first read (20 runs a card): the false gaps of the wrong classes 78 to 44 (steps only awaited on the work the card describes 25 to 0; a title the summary moved past and an ask with reviews running stay known misses), real gaps kept 223 to 220 of 300 answered runs and 267 to 259 of 320 ask runs (261 on a second run). It does not settle every wrong class: on the current faces of the cards told wrongly on 2026-12-04 from 19:51Z it kept 44 of their 49 MISSING runs, the awaited reviews of a real card included. Class E (round 9), counts that give the scale of a job whose items the card names in a table, with every command behind a link: a measured case with no rule, the invented shape reading whole already and its counterpart (a bare count of a job nothing names) a known miss. A card line's or a status line's summary is no longer cut at 240 characters while it is on: it is written whole up to the store's cap (2,000), and one over it keeps its first 2,000 and the session is told what was dropped (`lineSummaryMax`, refusal `cut`); off, today's cut at 240 stays. Measured on the invented set (`tests/helpers/card-full-cases.ts`, 10 runs per card) and on 55 of his real cards. Round 3 (2026-12-03, after 10 of 33 judged tellings were wrong): the answered read takes the earlier note a write left under the summary as its own part, read as older words the summary replaced (`answeredFace`); a card's tellings are kept with the card (`fullTold`, `card-full-told.ts`), so a restart never resets the two-telling cap; a count of parts inside work someone else owns (a build's libraries, the test plugins of another person's tests) is no gap when the card says what follows and leaves him nothing to do about each, nor is a count of some of the things the card lists, nor, on an answered card (2026-12-04), a set the summary settles as a whole when the card says what kind of things they are (settled in part or still open stays a gap) (round 8 measured three more shapes and kept no rule for them: steps the work runs on itself that he only waits for and a title the summary moved past, each wording that read them whole costing real answered cards their catches, and a count written out with a nested count, read whole already; they stand as cases, the first two as known misses), nor who said a fact given by role or as someone's word; and a card that asks him is also refused for a name its decision turns on that it never explains (a role or permission, a rule by its number, a guard or tool, another team's account kind, an abbreviation, a bare ticket id); kept that wide after a narrower wording (leaving out names in his own words and his everyday tools) lost one of the two cards he had asked "what is ...?" of (10 to 4 refusals in 10). Facts of the kept tellings: the 24 h window slides from the last telling (two tellings at hour 0 and hour 23 keep the card quiet to hour 47); a write merges with what the card holds under the lock and never lowers its count (`mergeFullTold`); a merge keeps the target's record and drops the source's, a move to another node carries it; a replica keeps no record and counts in memory only; no read carries it (`withoutFullTold` in `route()` of org-threads-v1.ts: the /api/v1 thread reads and the agents' thread_get and thread_list). Only a note of words the card held before the write is read apart (`splitEarlier` with `cardWordsOf`): a node that types the head itself keeps its words in the summary. Only the words of the write can have a gap (2026-12-04, after wrong tellings blamed a writer for a label in his own message, for labels in an answer an earlier write filed and for a thing only the node's own older first post named): an answer or first post the card held before the write is read under "Earlier" with that note, the rules judge the title and summary, and what the other parts write out counts as on the card. The ask rules are unchanged. One switch: turning `threads_card_full` on turns on both the answered read and the stricter ask rules, this refusal included (with it off, asks are read by `threads_card_whole`'s rules) Round 13 (2026-12-06), two classes. An id of a review, ticket, change or build that comes with only a generic word ("fix", "cleanup", "update", "change", "refactor") is a gap of its own (a clause of the count gap both kinds of card share, the confirm's NAME_OR_CODE kind, no switch of its own), also under a title that names only their area, until a clause says what each one changes; one id whose one change the title names stays placed: on the invented lists told 20 and 20 of 20 runs (0 and 0 before), placed shapes 0 of 20, a list of other words and ids 12 of 20. With `threads_ask_is_needs` on as well (its own switch, off by default), an answered card the read above reads gets one more read of its own (`card-ask.ts` `readAsk`): does the card, in its own words, ask him to decide, approve, choose, confirm or give something its work waits on? It starts beside the gap read and is never waited on past it: done by the gap read's result, its telling joins that note; later, it rides the session's next message (`askLater`); no answer, an unreadable one or a failure tells nothing. The gap read is byte for byte the one it is with the switch off: the ask question inside it, in any of six positions and wordings, moved its verdict (a card read MISSING on about 64% of runs read so on about 48%; an unrelated third line moved nothing). An ask is told the way a gap is (the call's own answer, beside the gap's note, or the session's next message), but apart from it (2026-12-06 review): its own ride key (an `asks` refusal, never in the place of a gap's `thin` one), its own record and its own budget of two (`ASK_TELL_MAX`, kept in memory: a restart may tell an ask once more), and it never moves the gap's read mark; `tests/core/org/card-ask-state-guard.test.ts` runs each way the two meet with the switch off and on and finds the gap's state the same. Once per ask, in other words too, with two ways out and neither preferred (`askNote`): one of his own kinds of decision goes before him as a decision (its decision line, or `thread_update` state needs, with what he decides, the options, user_kind and user_kind_why); anything else the session decides itself and says what it chose; for something only he can give (the kind INPUT) the other way is getting it another way. The one state the two reads share is the fast model's route health: an ask read that times out on the direct route counts toward its switch to the CLI fallback (`fast-model-call.ts`), as any read does. Never told: an offer, a question for his opinion no work waits on, a pointer to the card where he decides, a question quoted or put to someone else, one the card answers itself, his own words, a card in needs. Only answered cards are read (new, working and pending are out of his sight at the write; reading them would add about 60 reads a day, not done). Measured with one read and no confirm: on the invented cases (20 runs a card) the six shapes that ask him told 20 of 20 each and the seven that must not 0 of 20; on a private truth set of 90 of his open cards a careful reader labelled (3 runs; the prompt's exclusions were tuned on it), 15, 14 and 15 of the 17 real asks told and 0 of the other 73 each run (no offer or pointer told); on 273 other open answered cards, one run, 13 told: 12 real asks and 1 borderline when read, none wrong. Cost: one ask read per answered read while the switch is on, about 220 a day (the rows earlier rounds counted), its prompt 1,910 bytes. Doors: `tests/core/org/card-ask-doors.test.ts`, `tests/core/org/card-full-doors.test.ts`. | `src/core/org/card-full.ts`, `src/core/org/card-full-rules.ts`, `src/core/org/card-full-told.ts`, `src/core/org/card-full-confirm.ts`, `src/core/org/card-full-switch.ts`, `src/core/org/card-ask.ts` | `tests/core/org/card-full.test.ts`, `tests/core/org/card-full-told.test.ts`, `tests/core/org/card-full-confirm.test.ts`, `tests/core/org/card-full-doors.test.ts`, `tests/e2e/card-full.test.ts`, `tests/e2e/card-full-length.test.ts`, `tests/core/org/card-full-ask.test.ts`, `tests/core/org/card-ask-doors.test.ts`, `tests/e2e/card-ask-is-needs.test.ts` |
 | One question is drawn once at the top of a chat and in the Threads view; a task row always draws the full card | `src/core/org/thread-holds.ts`, `web/src/components/org/top-thread-model.ts` | `tests/web/top-thread.test.ts`, `tests/core/action-needed-ratchet.test.ts` |
 | The top of a chat counts the threads for him (`threadsForHim`: "16 threads (1 needs you)"); with `threads_each_question` on it also says how many are being worked on ("· 2 more working", or "2 threads working" alone), never in any count for him | `web/src/components/org/top-thread-model.ts` (`hiddenParts`, `workingThreads`) | `tests/web/top-thread.test.ts`, `tests/e2e/browser/top-thread-working.spec.ts` |
 | Work a node hands on while a message of his waits for its answer lists the task on that message's thread, whether or not the node named `thread`: a send that asks for a reply, or a start (one still waiting for a host slot too), with no thread named lists the task on the one waiting thread by itself (`thread_handoff.linked[].guessed`, with the call that takes the task off). Only the plain case: with two or more threads waiting none is listed (each would list the other's task), an Org node is never listed (it never completes, so the thread would never end), and a lead's thread never lists a task outside its own team (the thread would follow it there); the op's outcome then names the threads and the call that does it (`thread_handoff.unnamed`: `thread_update add_tasks`, or `thread_move` for a node). His answer to a letter does not count as waiting. task_create whose create handed a thread on marks its start (`thread_handed`), so the start guesses none beside it | `src/core/org/thread-handoff.ts` `awaitingThreads`, `thread-handoff-run.ts` `linkAwaiting` | `tests/core/org/thread-handoff-awaiting.test.ts`, `tests/core/org/thread-handoff-paths-guard.test.ts`, `tests/e2e/thread-handoff-unnamed.test.ts` |
@@ -882,22 +882,21 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,
 `reply_thread_line`, `letters_as_threads`, `threads_one_card`, `threads_kept_by_walnut`,
-`brief_off`, `threads_each_question`, `threads_seen_check` (all in `src/core/experimental.ts`; "Every experiment on" turns on each one never set alone).
+`brief_off`, `threads_each_question` (all in `src/core/experimental.ts`; "Every experiment on" turns on each one never set alone).
 
 The Threads plan of 2026-11-25, five parts, each its own switch that "Every experiment on" never
 turns on (`ownSwitchOnly`), so each is measured alone: `threads_reply_tag` (the chat reply carries
 one hidden line and is the thread's reply), `threads_related` (a new thread comes with up to five
-related ones), `threads_one_id` (a hand-off keeps one thread id), `threads_audit` (a small model reads the open
-threads on a schedule and reports). `threads_auto_merge` (2026-11-29, its own switch too) lets the
-check merge a pair it read as one matter twice (below, under threads_audit). One more, measured
-alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
+related ones), `threads_one_id` (a hand-off keeps one thread id), and the thread check
+`threads_audit` (removed on 2026-12-18 with `threads_auto_merge`; below, under threads_audit). One
+more, measured alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
 `threads_close_settled` (a thread with nothing left for him closes by itself; below), and
 `threads_done_group` (finished threads in their own folded group; below, under threads_close_settled).
 `threads_working_by_task` (2026-12-03: a thread whose task is working is Working, not Waiting; below).
 `threads_one_matter` (2026-11-30, its own switch too): the reply that answers his message joins it
 to the thread of its subject (below). Two more, each its own switch for the same reason:
-`threads_card_check` (a card a node opens is checked against the cards of its matter as it is made)
-and `threads_merge_lossless` (Walnut's merge that loses nothing of his needs no second read).
+`threads_card_check` (a card a node opens is checked against the cards of its matter as it is made;
+its twin `threads_merge_lossless` was removed on 2026-12-18).
 `threads_join_later` (2026-12-01, its own switch too): a join refused because its card waited on
 his decision is made by Walnut once that decision is over (below, under threads_one_matter).
 `threads_decision_one_card` (2026-12-01, its own switch too): a new decision about a card he was
@@ -1495,7 +1494,7 @@ switch on, every text that tells a node what its line's states mean says the two
 (`withDoneKinds`: the status question's line rules, the kept and card-line Threads rules); off,
 each is byte for byte as before (`tests/core/org/thread-done-words-guard.test.ts`). All of that is
 this switch. How it looks is a second switch of its own, `threads_done_group`
-(`ownSwitchOnly`, like `threads_auto_merge`): on, the finished threads are drawn in a Done group
+(`ownSwitchOnly`): on, the finished threads are drawn in a Done group
 folded by default above Closed (its fold kept with `usePageView`, `org` `threads.showDone`), and
 the group the answered ones keep reads "For your information"; off, the finished threads are drawn inside Done
 with the answered ones, the list as it looks today (`drawnGroups`). On a done card
@@ -1606,7 +1605,7 @@ has no "refused once, the same call again passes" pattern to put it in, and a mo
 hold every answered write for up to 2.5 s). Tests: `tests/core/org/done-has-result.test.ts`,
 `tests/core/org/done-read.test.ts`, `tests/e2e/done-has-result.test.ts`, `tests/e2e/done-late.test.ts`.
 
-### threads_card_check and threads_merge_lossless: cards a node opens
+### threads_card_check: cards a node opens
 
 One matter, one card (2026-11-30; each off by default, its own switch: "Every experiment on" never
 turns them on, since a model's verdict then decides what happens to his cards; with them off,
@@ -1625,25 +1624,21 @@ and for a decision, never a card that asked him one before and that he wrote on 
 thread_update refuses a new decision there and names thread_create: 2026-12-02, the two doors sent a
 node back and forth until it passed `decision: "same"` for a new decision), the node's own and a
 task's below it or named, at most 16; ids, title words and linked tasks only order what it reads. Only `same` decides,
-`unsure` never; a call has 6 s (`MATTER_DEADLINE_MS`), and no answer makes the card as before, with
-the check's soon read armed. Its verdicts go into the thread check's store with the card's id
-(`recordMadeCard`, nominated `made`), so the clocked check judges those pairs no more and his
-duplicate record shows them.
+`unsure` never; a call has 6 s (`MATTER_DEADLINE_MS`), and no answer makes the card as before.
+Its verdicts go into the pair store with the card's id (`recordMadeCard`, nominated `made`).
 
-| Entrance | What happens with the switch on (`threads_card_check`, row 3: `threads_merge_lossless`) | Where | Tests |
+| Entrance | What happens with the switch on (`threads_card_check`) | Where | Tests |
 |---|---|---|---|
 | 1. A node opens a card (thread_create, a card line's new decision) | Same matter as an open card: 409 `same_subject` naming that card and the one call that writes there (the result as `thread_update` answered, a decision as its needs write; neither loses his unread result there: an answered summary over one he has not read keeps it under the new one, `threads-model.ts` `updateThread`); `separate_reason` (10+ characters, the parameter `other_open_asks` already took) opens it apart, recorded `kept_apart`, and no check tells or merges the pair while both cards read so (`JudgedPair.apart`, `keptApart`) | `threads-store.ts` `openNodeThreadChecks` (last, after every cheap refusal), `thread-one-matter-check.ts` `refuseSameMatter`, words `thread-dup-words.ts` `sameMatterWords` | `tests/core/org/thread-one-matter.test.ts`, `tests/e2e/thread-one-matter-made.test.ts`, `tests/core/org/thread-creators-one-matter-guard.test.ts` (every creator of a thread, from the source) |
-| 1. A status answer's new subject | Opened as given, always: a wrong `same` must cost him nothing (review 2026-11-30: written onto the old card it replaced a result he had not read, and a done line closed a card the node opened as dropped; on another task's card it opened nothing). One the model reads as an open card's matter is recorded (`recordMadeCard`, so Walnut's own merge judges the pair with its guards) and the node is told on its next message which card it read and the call that merges them (`thread_update` `merge_into`). Once merged, the same title said new again opens nothing: no model is asked, the title was merged into an open card of the node (`mergedSubjectOf`), so the subject is that card's line under that card's own rules (a result he has not read stays, a `done` writes nothing and never closes it), or, merged onto a card of a task of its tree, that task keeps it and nothing is written; until that card closes, and for the week a closed card's record is kept (2026-12-17: one node's status answers opened a merged subject three times in ten hours, each merged again by hand) | `thread-one-matter-check.ts` `sortByMatter`, `tellSameOpened`, in `status-threads.ts` `applyThreadLines`; words `thread-dup-words.ts` `sameMatterOpenedWords` | `tests/e2e/thread-one-matter-made.test.ts`, `tests/core/org/thread-creators-one-matter-guard.test.ts` |
+| 1. A status answer's new subject | Opened as given, always: a wrong `same` must cost him nothing (review 2026-11-30: written onto the old card it replaced a result he had not read, and a done line closed a card the node opened as dropped; on another task's card it opened nothing). One the model reads as an open card's matter is recorded (`recordMadeCard`) and the node is told on its next message which card it read and the call that merges them (`thread_update` `merge_into`). Once merged, the same title said new again opens nothing: no model is asked, the title was merged into an open card of the node (`mergedSubjectOf`), so the subject is that card's line under that card's own rules (a result he has not read stays, a `done` writes nothing and never closes it), or, merged onto a card of a task of its tree, that task keeps it and nothing is written; until that card closes, and for the week a closed card's record is kept (2026-12-17: one node's status answers opened a merged subject three times in ten hours, each merged again by hand) | `thread-one-matter-check.ts` `sortByMatter`, `tellSameOpened`, in `status-threads.ts` `applyThreadLines`; words `thread-dup-words.ts` `sameMatterOpenedWords` | `tests/e2e/thread-one-matter-made.test.ts`, `tests/core/org/thread-creators-one-matter-guard.test.ts` |
 | 1. A decision about a matter that has a card | Asked on that card when that card never asked him a decision: the card's earlier result stays under the new question as one note, `**Earlier on this card:**` (`thread-one-matter.ts` `withEarlier`), unless an answer there still says it. A card that asked him before takes no new decision (`decision: "new"` is refused there, `thread-return.ts` `returnLack`): his words since may be only a follow-up, so the decision may still wait on him, and it is never written over (review 2026-11-30) | `threads-model.ts` `updateThread`, `reply-card-stop.ts` (the card line's words) | `tests/core/org/thread-one-matter.test.ts`, `tests/core/org/thread-return.test.ts` |
 | 2. His own message | The reply that answers it judges and joins it (threads_one_matter: his own messages, below) | `thread-one-matter.ts`, `thread-rules.ts` `oneMatterRule` | `tests/e2e/thread-one-matter-join.test.ts` |
-| 3. Whatever slips through | The clocked and soon checks stay. With `threads_merge_lossless` on, every merge but his own carries the moving card's summary (a node's merge line or merge_into too, since 2026-12-02); with `threads_auto_merge` on as well, Walnut's merge carries the moving card's summary onto the kept one (newer first, the other as the earlier note; `MergeOptions.carry`) and asks no second read when the merge loses nothing (`thread-audit-merge.ts` `losesNothing`: no decision, every word of his answered, every summary and unread answer of both still on the card, both cards on one node). A pair on two nodes always asks the second read, which may still merge it (2026-12-03: such a merge moved a new complaint off the lead it was made to, onto an older shipped card of a task below about another part; replayed, the judge read them as one matter 21 times in 35, the second read 0 times in 20). With the carry, the second read is told that both summaries stay (`CARRY_NOTE`), so a later result or a fix of one matter no longer reads as lost. Where it would lose something (a summary too long to carry whole, an unread answer that would read as known), the second read still decides, and a second read's KEEP stored for cards that read the same since always stands (the rule never overrules it) | `threads-model.ts` `mergeThreads`, `thread-merge-carry.ts`, `thread-audit-merge.ts` | `tests/core/org/thread-one-matter.test.ts`, the e2e above |
 
 The refusal itself names the card and the call to make, so the always-loaded rules say nothing
 more about it (their block may not grow).
 
 **Off is off, with one bounded remainder.** With `threads_card_check` off nothing is checked, and a
-pair recorded kept apart acts no more (the thread check judges and tells it as today,
-`thread-audit.ts`); its record stays in the store for when the switch is on again. With
+pair recorded kept apart acts no more; its record stays in the store for when the switch is on again. With
 `threads_one_matter` off a `forNow` mark already on a thread stays until that session's next turn
 end, which takes every mark off (`thread-for-now.ts` `settleForNow`); the line under his message
 waits for it at most `FOR_NOW_MAX_MS` (30 minutes, `hidden-card-lines-model.ts`), which also bounds a
@@ -1652,181 +1647,24 @@ mark a daemon that died with no turn end left on.
 **Going back to the build before.** The build production ran before (its `thread-audit-store.ts`
 `normalizeJudged`) keeps a judged pair's verdict, reason, signature and second read, and drops what
 its lists do not know: the nominator `made` and the whole outcome whose code is `kept_apart`; the
-`apart` record stays in the file but that build reads it nowhere, so the clocked check may judge and
-tell such a pair again. The last npm release passes every judged entry through as written and
+`apart` record stays in the file but that build reads it nowhere. The last npm release passes every judged entry through as written and
 reads none of the new fields. No card is lost or changed: an earlier result kept under a summary
-(`**Earlier on this card:**`, a lossless merge's carried summary) is the summary's own text, read
+(`**Earlier on this card:**`, a merge's carried summary) is the summary's own text, read
 word for word. Pinned by `tests/core/org/thread-one-matter-rollback.test.ts` (with
 `tests/helpers/release-threads-reader.ts` `releaseModule`).
 
-### threads_audit
+### threads_audit (removed)
 
-A small model reads the threads now and then, and only reports (2026-11-25, the user: "by default
-it should rely on the agent. But we have an extra agent that scans once, maybe Haiku,
-periodically"). Every 6 hours each node that keeps Threads and has open ones is checked once, one
-node at a time (a clock look every 15 minutes, at most 12 nodes a look, oldest first). Four kinds,
-most important first: `repeat` (two open cards on one subject, on the node or between the node's
-card and one of a task below it or that its card names), `unasked` (a summary that asks him to
-decide, `asksHimNow`, on a card not in needs), `stale` (new or working with nothing written for 24
-hours, needs for 3 days) and `thin` (no summary on an answered or needs card, one that only points
-elsewhere, `summaryPointsElsewhere`, or under 30 characters). The rules pick repeat candidates
-(a card naming the other's id, two or more shared telling words of the same-subject index, the same
-linked task), and a fourth source nominates them by meaning (`thread-audit-meaning.ts`, 2026-11-29:
-two cards on one matter titled in other words were never judged): one fast-model call per node and
-pass reads the node's open cards and the cards the rules may pair with them (tasks below it, tasks
-its cards name), at most 60, each as title, ask and first summary sentence, and answers groups that
-may be one matter; each pair of a group with a card of the node is a candidate (`meaning`), ranked
-under a card naming the other and above shared words. The proposal is stored with its cards'
-signature: no new call while they read the same (its pairs are used again), none with fewer than two
-of the node's own cards or without a model, and it counts in the pass's `PASS_CALLS`. One fast-model call judges at most 10 pairs SAME, DIFFERENT or UNSURE with a
-reason, from each card's title, ask and first summary sentence (never his messages). A node with
-more fresh pairs than one list holds reads up to 3 lists in a pass, best first, and the rest in the
-next pass (`PASS_CALLS`; 2026-11-26, the first day: a lead with 125 candidate pairs had 10 read in
-each of four passes six hours apart, and each pass still found new repeats); a list the model does
-not answer ends the pass, and before each further list the pass asks again that the switch is on
-and this server may write. A verdict is
-kept while both cards read the same (at most 14 days), so an unchanged pair costs no second call.
-Only SAME is reported. Without a model (none set up, a timeout, a test run) the rule findings still go.
-
-A node is also read soon after its threads changed, not only every 6 hours (2026-11-26, real use: a
-second card on a matter he had just asked about stood 84 minutes until the clock reached that node).
-The store's change after an answer landed, a line was written or threads were joined (`answered`,
-`updated`, `merged`) arms one read of that node 90 seconds on (`auditSoon`, `SOON_MS`), however many
-changes come in meanwhile, and never within 10 minutes of the node's last read (`SOON_FLOOR_MS`).
-The read runs under the clock's own conditions and only when the node holds two or more open cards
-he can see (answered or needs, `hasPairForHim`); it is one ordinary pass, so it counts as the
-node's pass for the 6-hour clock and an unchanged pair still costs no call. While he is in that
-node's chat (what he typed there, an attention heartbeat or a phone on its session within 5
-minutes, `userInTaskChat`) the pass waits, because its note wakes the node and that turn would run
-ahead of his next words; it is asked again every 5 minutes and goes ahead after 30 (`SOON_QUIET_MS`,
-`SOON_QUIET_MAX_MS`; review 2026-11-27). Measured on one day of
-his data (2026-11-26): 523 such writes on 50 nodes, at most 406 node-and-ten-minute slots, beside
-286 passes of the clock. Before either read of a node, its cards that say one reply are made one
-thread (`joinOneReplyCards`, under threads_each_question below): the one change the check makes
-itself, by rule, with no model. Guard: `tests/core/org/thread-one-reply-guard.test.ts`.
-
-New threads gather, then the node's pass runs (2026-11-29, the user, paraphrased: let a new thread
-in, then have a small model look; when tasks below open threads, they gather and the parent is
-invoked to process them at about five or every thirty minutes). Each node counts the threads
-opened since its last pass that show on it: its own (thread_create, his message filed as a new
-thread, a status line's new subject) and, with `threads_pop_up`, a task below's that waits on him
-(the store's change event carries `opened`). Its pass runs once 5 gathered or 30 minutes after the
-first, whichever comes first (`BUFFER_COUNT`, `BUFFER_WAIT_MS`; `WALNUT_THREAD_BUFFER_COUNT`,
-`WALNUT_THREAD_BUFFER_MS` for tests), as the soon read runs it but without its two-card floor (a
-card of a task below may repeat the node's one); any pass of the node empties its buffer, and the
-clock's 6 hours stay as they were. Memory only: a restart forgets what gathered. Code:
-`src/core/org/thread-audit-buffer.ts`; test: `tests/core/org/thread-audit-buffer.test.ts`,
-`tests/e2e/thread-same-subject.test.ts`.
-
-Only what is new is told: a finding's key is its kind and thread ids, and a key told is not told
-again for 14 days; a later pass that no longer finds it counts it fixed. At most 8 findings a note,
-each with its thread ids and the call that fixes it (`merge_into` for a repeat, the node's card
-merging into a task's card; `state: needs` with options for unasked; its summary or status line for
-stale and thin). A note with an unasked decision always goes into the node's session; a note with
-only repeats does when the check sent the node no note in the last 30 minutes (`NodeAudit.wokeAt`,
-`WAKE_GAP_MS`; since 2026-11-29, before that every such note did): a notification (outcome
-`threads-audit`) into its session under the source `thread-audit`, as the re-check sends, so an idle
-node starts a turn, a node in a turn gets it at the turn's end (held in the queue with `afterTurn`,
-`queue-after-turn.ts`: never written into the reply it is giving him), the org's off switch
-blocks it and a parked wait comes back with its clock at the turn end
-(`tests/core/wait-words-only-guard.test.ts`, `tests/e2e/thread-audit-wait.test.ts`); a session the
-user stopped is not sent one. Any other note (only stale or thin, repeats within the gap) rides the
-node's next message (`rideLine`, key `thread-audit`; `src/core/org/thread-audit-tell.ts`); that slot keeps one note, so while one is unread the next carries its findings
-still found, and a newer note never drops an older one. A riding note carries a token of its own,
-which the slot records told only when a message carries it (kept on disk with its told decisions); a
-note gone from the slot with its token not told (a restart before the slot was saved, the slot's
-cap) is told again at the next pass (`rideStatus`, review 2026-11-29), counted told once. A full note is 0.8 KB typically, at most about 3.8 KB (8 findings, longest titles).
-A finding is told only while every card it names is open as itself (`thread-audit-stands.ts`
-`standing`, one decision every way a note is made goes through: `tests/core/org/thread-audit-standing-guard.test.ts`),
-and a note on its way (held in a queue here or on the session's host, or riding) keeps its findings:
-when one stops standing (a merge, a close, a move), the note is taken back and what still stands is
-told by the next pass (`thread-audit-outstanding.ts`; 2026-11-30: a held note reached a node eleven
-hours late and told it to merge a thread into its own merged-away id).
-Nothing is closed or rewritten by the check. With `threads_auto_merge` on (off by default; "Every
-experiment on" leaves it off), a pair judged SAME that is mergeable now is read a second time with
-another prompt (would he lose anything as one card: MERGE or KEEP with a reason, kept by the cards'
-signature, one call a pass, counted in the pass's `PASS_CALLS`: with the 3 calls taken by the
-proposal and the judge, it waits for the next pass) and on MERGE Walnut merges it itself, in the direction the note would
-name: on one node with the store's merge, across the node's tree from the side whose card moves
-(`mergeAcrossTree`); the kept card keeps its state when every moved message has its answer.
-Mergeable now (`thread-audit-merge.ts` `pairRefusal`, each refusal a named reason): both open,
-neither in needs, neither snoozed, neither his own question still waiting for its answer, neither
-holding a letter, a Board choice or a task's own ask, neither split off as its own matter (`splitOut`,
-reason `split_out`: a card split back out has a new id the verdicts do not know, so it would be
-judged the same again and merged back in a loop; review 2026-11-29; the node may still merge it). And by
-direction (`sightRefusal`, reason `seen_into_unseen`): the card that moves is never one he sees (a
-result he has not reacted to) while the card that stays is out of his sight, because the kept card
-keeps its state and the result would leave his Threads; the node is told and merges with a summary
-that carries both. A merge that throws keeps the pair and records
-its first sentence. Each node of a merged pair hears one line on its next message (never a wake):
-what went into what, both reasons, and the `thread_split` call that takes a message back out. A pair
-not merged is told as before, with why Walnut left it. Switch off: the check behaves as before.
-
-Every judged pair is on record (`thread-dup-record.ts`, in the `judged` entries of the same file,
-kept 30 days and at most 300 a node; a verdict is still asked again after 14 days): both cards as they
-were, what nominated it, the verdict and reason, the second read, and the outcome with its time:
-merged (by Walnut, or by the node: its cards became one thread since, `threadIdNow`), told to the
-node, or left with the named reason. Every source, outcome and reason has its words in one table
-(`thread-dup-words.ts`), read by the API and the notes; guard
-`tests/core/org/thread-dup-words-guard.test.ts`. Read it with
-`GET /api/v1/tasks/:id/threads/duplicates` (`?days=` 1 to 30, default 7; `?all=1` every verdict;
-`?limit=` up to 300, default 100, with `total` the pairs the window holds and `dropped` when the store's cap dropped pairs of the window; newest first; each card says where it is now: open, closed, merged into another, moved, gone) or the
-op `thread_audit` with `duplicates: true`.
-
-He reads it at the end of the node's Threads list, on the Org page's side bar and in a task's
-Threads beside its chat alike (experiment `threads_dup_record`, off by default;
-`web/src/components/org/ThreadDupRecord.tsx`, mounted once in `OrgThreads.tsx`): one quiet fold
-under the last card, "Duplicate checks · N", N the pairs judged there in the last 7 days, every
-verdict (`?all=1`, so a pair read as two matters says so too). It shows only while the thread check
-is on and has judged a pair there; off, nothing is read. Opened (kept with `usePageView`), a muted
-line says the window, then one row a pair, newest first: both cards by title, each on its own line
-(on a phone 44 px tall and the row's full width); an open or closed card is a link that shows it in
-the list (a closed one opens the week's closed fold), a moved, merged or gone one plain text (a click
-on a moved card opened its new task's side panel, never the thread), a card not open saying so after
-its title ("(merged)", "(closed)", "(moved)", "(no longer kept)"), a card on a task below naming that task; who judged,
-its verdict and reason, and what flagged the pair; then what came of it, the state first ("Made one
-card, by Walnut", "Still two cards: Walnut told <node>, which decides", "Still two cards: <why>"),
-and when. Every word comes from the table (`@open-walnut/thread-dup-words`,
-`web/src/components/org/thread-dup-row.ts`) or the row the route sends. The read asks for all the
-store keeps a node (`limit` up to `JUDGED_MAX`); the route answers `total`, the pairs the window
-holds, and a cut answer says "Showing the newest N of M." When the store's cap dropped pairs judged
-inside the window (`judgedDroppedAt` on the node, noted by `trimAudit`; an older file without it reads
-as nothing dropped) the route says `dropped` and the list ends "Older checks of this week are no longer
-kept." It is read when the list mounts, when its threads change, when the fold opens, and every minute
-while it is open (a judgment changes no card), never more than once a minute but for the opening's
-read, which stays owed through a change of the list in its short wait; a failed read shows nothing
-new and logs once. Guards: `tests/web/thread-dup-row.test.ts`, `tests/e2e/browser/thread-dup-record.spec.ts`.
-
-Counts per day (UTC) and per node, kept 60 days in `org/thread-audit.json`: passes, found, told and
-fixed per kind, model calls and their milliseconds. The file is written at most once every ten
-minutes and when the server stops (every read through the server holds what waits); a crash loses
-at most that long of the record: a finding told once more, a pair judged again. Read them with `GET /api/v1/thread-audit`
-(`?days=`, `?task=`) or the op `thread_audit`; `POST /api/v1/thread-audit/run {task}` (op
-`thread_audit` with `run: true`) checks one node now, and answers `running` after 8 s while the
-check goes on (2026-11-25, its first run in real use: one model call took 11 s and the op gave up
-at its 10 s call bound with the route still holding). One log line per pass, counts only.
-
-Leader only, never on an ephemeral server (`WALNUT_THREAD_AUDIT=0` turns the clock off), one clock
-per process (a start replaces a clock left running; the server awaits its start, so a stop always
-finds it), the switch
-read at every node, skipped while background AI is off; a check run by hand does nothing while the
-org is off. A node tried is not tried again for 6 hours in that process, even when it had no open
-thread or its counts could not be written. A tree that could not be read finds no repeat and counts
-none fixed; a told repeat is fixed only once a card of it is closed on the node, or both read open
-and no longer one subject. Code: `src/core/org/thread-audit.ts`
-(clock, pass, delivery, judge seam `setAuditJudgeOverride`), `thread-audit-rules.ts` (the kinds,
-pairs, judge input, note), `thread-audit-store.ts` (the file and counts),
-`thread-audit-call.ts` (the check's reads and their test seams), `thread-audit-meaning.ts`,
-`thread-audit-merge.ts`, `thread-dup-record.ts`, `thread-dup-words.ts`,
-`src/core/fast-model-call.ts` (the one short fast-model call, shared with the join check),
-`src/web/routes/thread-audit-v1.ts`, `src/ops/thread-audit.ts`. Tests:
-`tests/core/org/thread-audit-rules.test.ts`, `tests/core/org/thread-audit-store.test.ts`,
-`tests/core/org/thread-audit-meaning.test.ts`, `tests/core/org/thread-audit-merge.test.ts`,
-`tests/core/org/thread-dup-record.test.ts`, `tests/e2e/thread-audit.test.ts`, `tests/e2e/thread-dup-merge.test.ts`. On the 2026-11-25 export (95 nodes with open threads): 17 rule
-findings (2 unasked, 11 stale, 4 thin), 173 candidate pairs on 23 nodes (half the nodes none, one
-lead 132), and of 40 judged by the fast model 18 SAME, 21 DIFFERENT, 1 UNSURE, 16 of the 18 a real
-repeat on reading. Limits: a node with more pairs than the cap takes a few passes to have them all
-judged; a pair with a task above the node is judged when that task is checked.
+A small model read each node's open threads every few hours (repeats, unasked decisions, cards that
+refer to what they do not show, stale and thin cards) and told the node; with `threads_auto_merge`
+Walnut merged a pair a second read called one matter, with `threads_merge_lossless` without that
+second read, and `threads_dup_record` listed the judged pairs under Threads. All four were removed on
+2026-12-18 with their routes (`/api/v1/thread-audit`, `/api/v1/tasks/:id/threads/duplicates`) and
+the op `thread_audit`: a node's agent keeps its own cards, and a merge happens only when it or he
+makes one. A merge by a node or by him carries the moving card's summary only when the caller asks
+for it (`MergeOptions.carry`), as with the switch off. What the check wrote in
+`org/thread-audit.json` is still read and never written; the same file keeps the card check's
+judged pairs, the Organize key's records and the Done check's day counts.
 
 ### threads_each_question
 
@@ -1930,7 +1768,7 @@ thread" and the status question offered the merge. On, "Every experiment on" inc
   50 to 316; a running session hears the changed sentence); for such a thread that still waits for
   its answer (`isQuestionThread`) the status question offers no merge and asks a held title again as
   a title of its own, and the filing hint, the related threads, the turn-end check of answers before
-  his message and the thread check (`threads_audit`) do not tell a node to merge it; once answered
+  his message do not tell a node to merge it; once answered
   it is offered and reported as any thread, so two answered cards on one thing are a repeat again.
 - **The top of the chat says how many are being worked on** (2026-11-25: a question of his still
   being worked on sat in the folded Working group, the line read "1 thread (1 needs you)", and he
@@ -2161,7 +1999,7 @@ of 2026-11-30, word for word):
 Off, the doors are as before, with three differences that stay: a merged record keeps `opened` and
 `apart` (an older version spreads and ignores them), the `one matter: placed` row of a session's or
 his own join is written by the store (so his own merges are logged too), and a node's merge that is
-not his own carries its summary only with `threads_merge_lossless` on (below).
+not his own carries no summary unless its caller asks (below).
 
 | Door | With `threads_layers` on | Where |
 |---|---|---|
@@ -2170,7 +2008,7 @@ not his own carries its summary only with `threads_merge_lossless` on (below).
 | The turn end | A thread put under a parent loses its `forNow` mark in that write (`patchThread`). The judge's SAME is word for word what it was; of what it read as DIFFERENT it may answer BRANCH. A BRANCH neither merges nor keeps apart: the mark goes and the thread goes at once (3 s) to Walnut's own grouping (`noteTurnPlaced`: the unanimous read of `threads_layers_auto`, a placement as Walnut's, undoable, never again once he or the node took it out); a later line of the node's keeping it apart (`apart=`, any turn) takes that placement off and keeps the reason (`thread-for-now.ts` `apartOverWalnut`), and with `threads_followup_joins` on neither BRANCH nor Walnut's file read ever turns into a join: only the session's own `under=` or `branch_of` joins (`thread-followup-joins.ts`, guard `tests/core/org/thread-followup-joins-doors-guard.test.ts`, which also lists every merge Walnut writes as its own writer). With `threads_layers_auto` off it stays its own card, as an UNSURE did | `thread-for-now.ts` `judgeJoin`, `joinJudged`, `thread-audit-rules.ts` `judgeInput` |
 | Refusal words | A merge into his decision (`joinRefusal`), thread_create refused as an open card's matter (`sameMatterWords`: send it again with `branch_of` and `separate_reason`), a status answer's subject read as one (`sameMatterOpenedWords`), the note on his message, the create answer, his own question still waiting (`ownQuestionRefusal`), a refused merge line and a Done line with nothing new: each names the branch beside the merge | `thread-one-matter.ts`, `thread-dup-words.ts`, `thread-capture.ts`, `threads-held.ts`, `thread-question.ts`, `reply-card-stop.ts` |
 | The always-loaded rule | One rule: with threads_one_matter on, the third way is one clause and one example inside it (`ONE_MATTER_*_RULE_UNDER`, +123 bytes with card lines, +118 with ops, where today's sentence beside it was 128); its joining sentence is byte for byte the same on and off. In the other modes one sentence after the rules (`THREADS_BRANCH_RULE`) | `thread-rules.ts`, `session-context.ts` `withLayers` |
-| The thread check | Never pairs a parent with its branch or two branches of one parent (`oneLayer`): they were placed as two questions of one matter, and its judge reads one subject, not one question, so every such pair would read as a repeat and its notice would undo the branches. Two branches that are the same question twice are therefore never told: they sit as two rows of one card, where he or the node merges them (thread_update `merge_into`). Its repeat notice on one node names the three ways and both calls. Walnut's own merge refuses such a pair (`one_layer`) when it formed between the read and the write | `thread-audit-rules.ts` `repeatCandidates`, `findingLine`, `thread-audit-merge.ts` `mergePair` |
+| The pair rules | Never pair a parent with its branch or two branches of one parent (`oneLayer`): they were placed as two questions of one matter, and the judge reads one subject, not one question, so every such pair would read as a repeat. Two branches that are the same question twice are therefore never proposed: they sit as two rows of one card, where he or the node merges them (thread_update `merge_into`). The Organize key's merge refuses such a pair (`one_layer`) when it formed between the read and the write | `thread-audit-rules.ts` `repeatCandidates`, `organize/merge.action.ts` `mergeRefusal` |
 | Join later | A remembered join is given up (`branched`) once its thread sits in one layer with its target | `thread-join-due.ts` `joinsDue` |
 | Walnut's own grouping | Unchanged: a thread the node kept apart is never placed (decided 2026-12-02 and measured the same day: the pairwise rule placed threads the node called their own); with the branch at every door, apart now says another matter | `thread-layers-auto-rules.ts` `mayAutoPlace` |
 
@@ -2189,10 +2027,9 @@ adds "put here by Walnut" and a one-click Take out on that line. The parent's ow
 its branches. Detail: `org-and-inbox.md`, "Threads under a parent".
 
 A parent merged into its own branch leaves no branch out of its layer: that branch is the parent now
-and the other branches hang under it (`thread-layers.ts` `branchesAfterMerge`). With
-`threads_merge_lossless` on, every merge that is not his own carries the moving card's summary (newer
-first, the other as the earlier note: `threads-model.ts` `mergeThreads`); before, only Walnut's auto
-merge did. His own is his hand or a merge he asked for (`user_words`, a merge line's `words`). A result
+and the other branches hang under it (`thread-layers.ts` `branchesAfterMerge`). A merge carries the
+moving card's summary (newer first, the other as the earlier note: `threads-model.ts` `mergeThreads`)
+only when its caller asks (`MergeOptions.carry`: a join of a follow-up, a card the node opened). A result
 he already acknowledged (his Acknowledge, or marked known since it was written) never goes above the
 kept card's own summary: it is the earlier note under it, and the summary of a kept card that has none
 (a merge drops no result). A merged record keeps who
@@ -2793,12 +2630,11 @@ Its own switch, off by default, never turned on by "Every experiment on"; off, n
   answers, the thread's start, and `updatedAt` only when the node made that write; his own act on
   the card moves `updatedAt` and hides no end), at least 5 minutes old (`WORK_END_GRACE_MS`: the
   turn the event itself starts usually writes the thread first) and at most a day
-  (`WORK_END_MAX_AGE_MS`: an older one is the thread check's and the closes', and the first pass
-  after the switch is turned on names only the last day's ends).
+  (`WORK_END_MAX_AGE_MS`: an older one is left to the closes, and the first pass after the switch
+  is turned on names only the last day's ends).
 - **Once per end**: the thread keeps `endedTold` (`end`, `at`, `pending` before the send is
   confirmed), a mark of its own beside `recheck`, written without moving `updatedAt`. A later end
-  is told again; a note that did not go in is tried again after 10 minutes. The thread check
-  (`staleFinding`) does not repeat an end a confirmed mark covers.
+  is told again; a note that did not go in is tried again after 10 minutes.
 
 The line says "close it now" only when every task the thread is with has ended. With a task still
 open (a change merged while its task runs on), or with no task, it asks for one line on what ended
@@ -2844,59 +2680,12 @@ A task below's card is stored on that task's own Threads, so the note goes to th
 never to its lead's. Off: no note, and Compact by itself is as before. Needs Compact in force.
 Tests: `tests/core/org/thread-unseen-ask.test.ts`, `tests/core/org/note-ops-answered.test.ts`, `tests/e2e/thread-unseen-ask.test.ts`.
 
-### threads_seen_check
+### threads_seen_check (removed)
 
-A node's claim that he reacted to an answer is read against his words (2026-11-26, a trial with a
-real session: he wrote "ok got it, thanks, the first one is clear", and the node marked the answer
-of another thread seen too, in 5 runs of 5 with `threads_reply_tag` on and off; on a lead that
-thread closed). The rule such a claim rested on was time alone: he wrote to the node, anywhere,
-after the answer (`reactedSince`, per node by design: a remark seldom sits in the thread it is about).
-
-- The claim: a line's seen mark (`FOR_USER_THREAD_SEEN`, or `seen="yes"` on a card line), a line's
-  `done` (it may close the thread), and the node's own `thread_update` with `known` or `close`. Not
-  a claim: his own Acknowledge, and a place after his Acknowledge.
-- The read (`src/core/org/thread-seen-check.ts`): for each claimed thread whose answer only time
-  vouches for (he did not react in the thread itself), a small model gets his question, the answer
-  and his newest messages (the ones written since the node last spoke), and sorts those messages in
-  one line: the words of his about this subject, then `SAME` (a comment on the answer, a thanks
-  that names it, a correction, a follow-up question, words that take in all his answers), `OTHER`
-  (another subject; unsure is `OTHER`) or `BARE` (a plain ok or thanks that names nothing). `SAME`
-  vouches for the claim; `BARE` only for the last answer he got (`claimStands`). An answer that
-  names two of the words did not settle and reads as `OTHER`. A verdict that rests on a quoted ok
-  or thanks alone is never `SAME`: it is `BARE` when that is all he wrote, and `OTHER` when his
-  message says more (the thanks belongs to what the rest names; `isReactionOnly`). One call per
-  claim, side by side, at most four for one write, six seconds each at most.
-- The write: a claim that does not stand makes the thread `unseen` for that write, and
-  `updateThread` refuses the known mark or the close there (`checkClose`, `knownThrough`), so the
-  answer stays on his card, answered. The node's `thread_update` reads `not_reacted` with the
-  reason; a line's close falls back to answered and its seen mark is left out. A claim past the
-  four read is unseen too, when at least one call answered. No answer from the model (no fast
-  model, a timeout) keeps the time rule for that claim.
-- A close that quotes his words (`user_words`) on a thread whose claim was just refused: a second
-  short call reads the quote (`closeAsked`), and it closes the thread only when those words ask to
-  close, finish or drop something, or say it is done or no longer wanted. A thanks about another
-  answer, quoted, does not close it and is not moved under it (`carryHisWords` is skipped), and
-  the refusal no longer tells the node to retry with `user_words`. No answer on the quote leaves
-  the thread open. The call reads whether the words ask for a close, not which thread they mean:
-  "the first one is done, close it", quoted to close another thread, still closes that one. Kept
-  so on purpose: which thread a close ask means is the node's reading, and a rule that refused
-  every quote the small model could not place would also refuse his "ok, close it" that names
-  nothing. The log row names the thread, so real use shows whether a node ever does it.
-- Measured with a real small model on the trial's recorded turns (three answered threads, 23 later
-  messages, five runs each, twice: 690 verdicts): no answer he had not reacted to was marked; the
-  recorded remark marked only the thread it names in 100 runs of 100 (50 more runs of it alone);
-  220 of the 230 reactions were counted, a follow-up question on an answer's subject in 50 of 60
-  (five wordings every time, one never); a new request, two new questions, a thanks followed by a
-  new subject and an instruction typed as a message marked nothing in 50 of 50; one call ran past
-  its time. Before the guard on a quoted thanks, the judge alone marked the wrong answer in 3 of
-  75 runs of the recorded remark. The quote read: 12 quoted messages, five runs each, 60 of 60
-  right (five close asks, seven thanks, questions and remarks). A miss keeps a card he may have
-  read, which he acknowledges; before, every such claim went through.
-- Log rows: `org threads: seen claims read against his words` (claimed, unseen, unread, ms) and
-  `org threads: quoted words read as a close ask or not` (threadId, asks).
-- Off: time alone, as before. Guards: `tests/core/org/thread-seen-check.test.ts`,
-  `tests/core/org/thread-seen-claims-guard.test.ts` (every use of the time rule and every write
-  through `updateThread`, listed from the source), `tests/e2e/thread-seen-check.test.ts`.
+A small model read a node's claim that he reacted to an answer (a seen mark, a done line, its own
+`known` or `close`) against his words since. Removed on 2026-12-18: such a claim rests on the time
+rule again, that he wrote to the node after the answer (`reactedSince`), and a done line closes a
+card for his reaction only on his act there (`thread-settle.ts reactedOnItsCard`).
 
 ### threads_benchmark: is the filing reasonable, measured every day
 

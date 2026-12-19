@@ -222,7 +222,6 @@ describe('every hidden question and fast-model call says what its answer becomes
     'src/core/sessions/unclear-ask.ts': { kind: 'own', writes: 'a verdict on whether a task\'s ask reads on its own' },
     'src/core/same-ask-meaning.ts': { kind: 'own', writes: 'a verdict: two asks are one decision' },
     'src/core/org/thread-audit-call.ts': { kind: 'own', writes: 'verdicts on which cards are one subject (a merge they lead to carries the words: tests/core/org/thread-merge-callers-guard.test.ts)' },
-    'src/core/org/thread-seen-check.ts': { kind: 'own', writes: 'a verdict: he reacted to this answer' },
     'src/core/org/done-has-result.ts': { kind: 'own', writes: 'a verdict: a Done card holds something for him' },
     'src/core/org/thread-readable-write.ts': { kind: 'own', writes: 'a title and summary stored beside his words, which stay as typed' },
     'src/core/org/thread-answered-check.ts': { kind: 'own', writes: 'a verdict: a reply answered his question' },

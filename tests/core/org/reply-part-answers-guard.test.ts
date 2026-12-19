@@ -287,8 +287,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-ack-outcome.ts ackOutcome': 'what an acknowledged card waits on: not a thread\'s list',
     'src/core/org/thread-ack.ts settleKnown': 'the steps a Known card takes: not a thread\'s list',
     'src/core/org/thread-ack.ts withAwaits': 'the waits a read shows: not a thread\'s list',
-    'src/core/org/thread-audit.ts runThreadAuditPass': 'the audit\'s options (all tasks)',
-    'src/core/org/thread-audit.ts runThreadAuditSoon': 'the audit\'s options (all tasks)',
     'src/core/org/thread-benchmark.ts runBenchmarkPass': 'the benchmark\'s options (all tasks)',
     'src/core/org/thread-settle-run.ts closeDoneDays': 'the settle\'s options (tasks by id)',
     'src/core/org/thread-recheck.ts runThreadRecheck': 'what a reason of the reminder\'s note reads (tasks by id): not a thread\'s list',

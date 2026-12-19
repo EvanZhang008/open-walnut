@@ -18,8 +18,7 @@
  * decision (needs or its options, as the read's Needs you group reads it), one that holds a question of
  * his without its answer (holding words only, or none), both by the read's own rule (thread-owed.ts), and a thread
  * of another node. Such a close marks nothing as
- * read or known by him and asks no model whether he reacted (thread-seen-check.ts): it claims no
- * reaction of his.
+ * read or known by him: it claims no reaction of his.
  */
 import { experimentCache } from '../experimental-cache.js';
 import { owedRefusal } from './thread-owed.js';

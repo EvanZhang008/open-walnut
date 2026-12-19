@@ -138,7 +138,6 @@ import { holdStayPlaces, placesIn, type DrawnPlaces } from './stay-places';
 import { staysForMove } from './leave-motion-stay';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
-import { ThreadDupRecord } from './ThreadDupRecord';
 import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
@@ -907,7 +906,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
           empty={!open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />
       )}
       </>)}
-      <ThreadDupRecord node={owner?.id} name={name} threads={all} now={clock} />
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
     </AtWorkProvider>

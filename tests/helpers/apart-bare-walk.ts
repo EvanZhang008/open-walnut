@@ -16,7 +16,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit.js'
+import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { cliTakesAndAnswers, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from './reply-card-flow.js'
 

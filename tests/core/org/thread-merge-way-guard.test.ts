@@ -23,7 +23,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { ASK_PLACES, MERGE_REFUSALS, askPlaceOn, type AskPlace, type MergeRefusal } from '../../../src/core/org/thread-merge-way.js'
 import { setAsideNamed } from '../../../src/core/org/thread-supersede.js'
-import { setMergeLossless, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 
 const NODE = 'orchard-lead'
@@ -155,7 +155,7 @@ function makeCall(file: ThreadsFile, refusal: { why: MergeRefusal | undefined; m
   return false
 }
 
-afterEach(() => { setOneMatter(false); setEachQuestion(false); setMergeLossless(false) })
+afterEach(() => { setOneMatter(false); setEachQuestion(false) })
 
 describe('the merge refusals, read from the source', () => {
   const model = readFileSync(new URL('../../../src/core/org/threads-model.ts', import.meta.url), 'utf8')
@@ -288,7 +288,7 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
       let merged = 0
       let apart = 0
       for (const x of names) for (const y of names) {
-        setOneMatter(on); setEachQuestion(on); setMergeLossless(on)
+        setOneMatter(on); setEachQuestion(on)
         // The first card is the older (or as old).
         const a = ALL[x]!('th-a0a0a0a0', 10)
         const b = ALL[y]!('th-b0b0b0b0', sameTime ? 10 : 5)

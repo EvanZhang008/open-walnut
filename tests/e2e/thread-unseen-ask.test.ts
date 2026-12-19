@@ -78,16 +78,14 @@ const asking = (said: string) => `stream-partial-say:${Buffer.from(said).toStrin
 /** The Threads switches of a user with Compact on (as tests/e2e/thread-compact-auto-turn-end.test.ts sets them). */
 const SWITCHES: Record<string, boolean> = {
   threads_ack_every_card: true, threads_ack_stays: true, threads_apart_own_card: true, threads_ask_is_needs: true,
-  threads_audit: true, threads_benchmark: true, threads_box_input: true, threads_branch_keeps_parent: true,
-  threads_card_boxes: true, threads_card_check: true, threads_card_full: true, threads_card_reasons: true,
-  threads_card_whole: true, threads_close_motion: true, threads_close_settled: true, threads_compact: true,
+  threads_benchmark: true, threads_box_input: true, threads_branch_keeps_parent: true,
+  threads_card_boxes: true, threads_card_check: true, threads_card_full: true,   threads_card_whole: true, threads_close_motion: true, threads_close_settled: true, threads_compact: true,
   threads_decision_one_card: true, threads_done_group: true, threads_done_has_result: true,
   threads_feed_stable: true, threads_fold_by_state: true, threads_hand_quoted: true,
   threads_holding_ack: true, threads_layers: true, threads_layers_auto: true,
-  threads_line_words_current: true, threads_matter_home: true, threads_merge_lossless: true, threads_modes: true,
+  threads_line_words_current: true, threads_matter_home: true, threads_modes: true,
   threads_one_card: true, threads_one_matter: true, threads_pop_up: true, threads_reply_is_card: true,
-  threads_reply_said: true, threads_reply_tag: true, threads_settle_seen_own: true, threads_auto_merge: false,
-  threads_request_view: false, threads_card_stream: true,
+  threads_reply_said: true, threads_reply_tag: true, threads_settle_seen_own: true,   threads_request_view: false, threads_card_stream: true,
   // Each question of his files apart, so the three replies are three boxes (see STEPS).
   threads_followup_joins: false, threads_join_later: false,
 }

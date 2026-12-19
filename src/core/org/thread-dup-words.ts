@@ -1,12 +1,9 @@
 /**
- * The words for every pair of cards the thread check judged (thread-audit.ts): who judged it and
- * what it read, what nominated the pair, what came of it, and why Walnut left it as two cards. ONE
- * table, read by the record's API (thread-dup-record.ts: GET /api/v1/tasks/:id/threads/duplicates,
- * op thread_audit), by the notes to the node (thread-audit-rules.ts findingLine,
- * thread-audit-merge.ts) and by the web's record under a node's Threads
- * (@open-walnut/thread-dup-words, web/src/components/org/ThreadDupRecord.tsx), so what he reads and
- * what the node reads say the same. A new source or reason fails
- * tests/core/org/thread-dup-words-guard.test.ts until it has words here. Pure, no imports.
+ * The words for every pair of cards Walnut judged: what nominated the pair, what came of it, and why
+ * Walnut left it as two cards. ONE table, read by the Organize key's merge action
+ * (organize/merge.action.ts), the pair rules (thread-audit-rules.ts) and the store's normalize
+ * (thread-audit-store.ts). A new source or reason fails tests/core/org/thread-dup-words-guard.test.ts
+ * until it has words here. Pure, no imports.
  */
 
 /** What nominated a pair for the judge, best first: a pair found two ways keeps the better one. */
@@ -14,15 +11,11 @@
 export const DUP_SOURCES = ['named', 'meaning', 'words', 'task', 'made'] as const;
 export type DupSource = typeof DUP_SOURCES[number];
 
-/** What came of a judged pair: one card now, told to the node (it decides), or left as two cards. */
+/** What came of a judged pair: one card now, told to the node (it decides), or left as two cards. `merged` and `told` come only from older rows (the thread check, removed). */
 export const DUP_HOWS = ['merged', 'told', 'left'] as const;
 export type DupHow = typeof DUP_HOWS[number];
 
-/** What the judge read a pair as (thread-audit-rules.ts PairVerdict, the same members). */
-export const DUP_VERDICTS = ['same', 'different', 'unsure'] as const;
-export type DupVerdict = typeof DUP_VERDICTS[number];
-
-/** Why Walnut did not make a judged pair one card itself. */
+/** Why Walnut did not make a judged pair one card itself. Some come only from older rows of the removed thread check (tests/core/org/thread-dup-words-guard.test.ts OLDER_ROWS). */
 export const DUP_REASONS = [
   'judged_different', 'judged_unsure', 'not_told', 'not_open', 'needs', 'snoozed', 'his_question', 'not_its_words',
   'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen', 'kept_apart', 'folded', 'one_layer',
@@ -30,51 +23,8 @@ export const DUP_REASONS = [
 ] as const;
 export type DupReason = typeof DUP_REASONS[number];
 
-export const DUP_WORDS: {
-  /** Who judges every pair, as the record names it. */
-  judge: string;
-  verdicts: Record<DupVerdict, string>;
-  /** What flagged the pair, said after `flagged`. */
-  flagged: string;
-  sources: Record<DupSource, string>;
-  /** What came of it, the state first; `{who}` Walnut or the node's name, `{node}` the node's name. */
-  how: Record<DupHow, string>;
-  /** Walnut, as `how.merged` names the one who merged. */
-  walnut: string;
-  /** A card of the pair that no longer opens as itself (or opens closed), said after its title. */
-  cardNow: Record<'merged' | 'closed' | 'moved' | 'gone', string>;
-  /** The record's first line (`{days}`), the line when the answer was cut (`{n}` of `{total}`), and the line when the store's cap dropped pairs of the window. */
-  window: string;
-  cut: string;
-  dropped: string;
-  reasons: Record<DupReason, string>;
-  /** The same reasons as the agent that keeps the cards reads them in its note (`your` there is the agent, never the user). */
-  nodeReasons: Record<DupReason, string>;
-} = {
-  judge: 'Walnut\'s check',
-  verdicts: {
-    same: 'read them as one matter',
-    different: 'read them as two separate matters',
-    unsure: 'was not sure they are one matter',
-  },
-  flagged: 'Flagged because',
-  sources: {
-    named: 'one card names the other',
-    meaning: 'a quick read by Walnut\'s model found them alike',
-    words: 'the two titles share words',
-    task: 'both name the same task',
-    made: 'it was checked against the open cards when it was made',
-  },
-  how: {
-    merged: 'Made one card, by {who}',
-    told: 'Still two cards: Walnut told {node}, which decides',
-    left: 'Still two cards',
-  },
-  walnut: 'Walnut',
-  cardNow: { merged: 'merged', closed: 'closed', moved: 'moved', gone: 'no longer kept' },
-  window: 'Pairs Walnut\'s thread check judged in the last {days} days.',
-  cut: 'Showing the newest {n} of {total}.',
-  dropped: 'Older checks of this week are no longer kept.',
+/** Why Walnut left a pair as two cards, in the words he reads (the Organize key's refusal). */
+export const DUP_WORDS: { reasons: Record<DupReason, string> } = {
   reasons: {
     judged_different: 'Walnut\'s check read two separate matters',
     judged_unsure: 'Walnut\'s check was not sure they are one matter',
@@ -95,31 +45,11 @@ export const DUP_WORDS: {
     one_layer: 'one card is a row of the other, or both are rows of one card: two questions of one matter',
     his_words: 'the card that would move holds your words, and only the agent files those',
   },
-  nodeReasons: {
-    judged_different: 'the judge read two separate matters',
-    judged_unsure: 'the judge was not sure they are one matter',
-    not_told: 'not told to you yet',
-    not_open: 'a card of the pair is no longer open',
-    needs: 'a card waits on the user\'s answer',
-    snoozed: 'a card is put aside until later',
-    his_question: 'the user\'s question there still waits for its answer',
-    not_its_words: 'a card holds a letter, a Board choice or a task\'s own ask',
-    second_keep: 'a second read said the user would lose something as one card',
-    second_unread: 'the second read gave no answer yet',
-    across_tasks: 'the cards are on two tasks the merge cannot reach between',
-    refused: 'the merge was refused',
-    split_out: 'a card was split off as its own matter, so Walnut never puts it back; merge it yourself only if the split was a mistake',
-    seen_into_unseen: 'a card the user sees would go under one out of his sight; merge it yourself and write the kept card\'s summary so its result stays in front of him',
-    kept_apart: 'you opened it apart on purpose, with your reason; merge it only if that reason no longer holds',
-    folded: 'one card is folded under a new decision and joins only that card, by itself once he decides; leave it',
-    one_layer: 'one hangs under the other, or both under one parent: two questions of one matter; merge them only if they are one question',
-    his_words: 'the card that would move holds the user\'s words, and with threads_agent_files only you file those; merge it yourself if it is one matter',
-  },
 };
 
-/** The words of a reason, with the refusal's own first sentence when there is one; `node`: as the agent reads it in its note. */
-export function reasonWords(code: DupReason, detail?: string, node = false): string {
-  const base = (node ? DUP_WORDS.nodeReasons : DUP_WORDS.reasons)[code];
+/** The words of a reason, with the refusal's own first sentence when there is one. */
+export function reasonWords(code: DupReason, detail?: string): string {
+  const base = DUP_WORDS.reasons[code];
   return detail ? `${base}: ${detail}` : base;
 }
 

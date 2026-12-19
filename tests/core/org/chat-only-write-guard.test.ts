@@ -55,7 +55,6 @@ const CLEARS: Record<string, string> = {
   splitThread: 'a split',
   splitApartOut: 'a line\'s apart split',
   moveThreadNow: 'a move',
-  joinOneReplyCards: 'the one-reply join',
   writeOwnThreads: 'the node\'s own threads written',
   placeTaskAsk: 'the task\'s decision placed on it',
   sweepClosedThreads: 'a closed thread swept',

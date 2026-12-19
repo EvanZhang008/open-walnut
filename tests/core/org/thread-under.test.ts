@@ -11,8 +11,8 @@ import { branchesAfterMerge, THREADS_LAYERS_OFF } from '../../../src/core/org/th
 import { branchCandidates, oneLayer, underAlready, underRefusal } from '../../../src/core/org/thread-under.js'
 import { forNowAtStop } from '../../../src/core/org/thread-for-now.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
-import { findingLine, judgeInput, readJudgement, repeatCandidates, type AuditFinding, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
-import { joinRefusal, setJoinLater, setMergeLossless, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { judgeInput, readJudgement, repeatCandidates, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
+import { joinRefusal, setJoinLater, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { sameMatterOpenedWords, sameMatterWords } from '../../../src/core/org/thread-dup-words.js'
 import { joinsDue } from '../../../src/core/org/thread-join-due.js'
@@ -36,7 +36,7 @@ const file = (threads: OrgThread[]): ThreadsFile => normalizeThreads({ version: 
 const card = (thread: string, more: Partial<CardTag> = {}): CardTag => ({ thread, state: 'answered', ...more })
 const layersOn = () => threadsLayersFlag.set(true)
 
-afterEach(() => { threadsLayersFlag.forget(); setOneMatter(false); setReplyTag(false); setMergeLossless(false); setJoinLater(false) })
+afterEach(() => { threadsLayersFlag.forget(); setOneMatter(false); setReplyTag(false); setJoinLater(false) })
 
 describe('the card line reads under="th-..."', () => {
   it('only when told the switch is on; off, refused in the words it had before', () => {
@@ -172,19 +172,6 @@ describe('the thread check knows layers', () => {
     expect(pairOf([...own, names(twin, hull, coats, primer)]).length).toBe(3)
   })
 
-  it('the repeat notice names both calls and which is for what; off, only the merge', () => {
-    const f: AuditFinding = { kind: 'repeat', key: 'repeat:a+b', thread: { id: 'th-aaaaaaaaaaa1', title: 'Coats on the keel', state: 'answered', taskId: NODE }, other: { id: 'th-aaaaaaaaaaa2', title: 'Hull paint', state: 'answered', taskId: NODE }, why: 'both about the hull' }
-    const off = findingLine(f, false)
-    expect(off).toMatch(/Merge: thread_update \{"id":"th-aaaaaaaaaaa1","merge_into":"th-aaaaaaaaaaa2"\}/)
-    expect(off).not.toMatch(/branch_of/)
-    layersOn()
-    const on = findingLine(f, false)
-    expect(on).toContain('): thread_update {"id":"th-aaaaaaaaaaa1","merge_into":"th-aaaaaaaaaaa2"}')
-    expect(on).toContain('A separate question of it (a second decision or piece of work): thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
-    // Across tasks a branch cannot go (it is node-local): only the merge.
-    expect(findingLine({ ...f, other: { ...f.other!, taskId: 'yard-crew' } }, false)).not.toMatch(/branch_of/)
-  })
-
   it('the turn end\'s judge is asked a fourth word only when it is passed, and reads it only then', () => {
     const c = { key: 'k', a: { thread: thread('Hull paint'), taskId: NODE }, b: { thread: thread('Coats'), taskId: NODE }, why: 'meaning', score: 0 } as RepeatCandidate
     expect(judgeInput([c], 'M')).not.toMatch(/BRANCH/)
@@ -212,41 +199,32 @@ describe('a merge never loses the moving card\'s summary', () => {
     return { f: file([kept, moving]), kept, moving }
   }
 
-  it('a node\'s merge carries it with threads_merge_lossless on, newer first; off, and his own merge, as before', () => {
+  it('a merge that asks to carry it puts it newer first; a node\'s plain merge and his own merge, as before', () => {
     const { f, kept, moving } = pair()
     expect(mergeThreads(f, moving.id, kept.id, BY, at(30)).thread.reply).toBe('Two coats of the white, dry by Friday.')
-    setMergeLossless(true)
-    const carried = mergeThreads(f, moving.id, kept.id, BY, at(30)).thread.reply!
+    const carried = mergeThreads(f, moving.id, kept.id, 'agent', at(30), { carry: true }).thread.reply!
     expect(carried.startsWith('The keel takes three coats: it sits in water.')).toBe(true)
     expect(carried).toContain('Two coats of the white, dry by Friday.')
     expect(mergeThreads(f, moving.id, kept.id, 'human', at(30)).thread.reply).toBe('Two coats of the white, dry by Friday.')
   })
 
-  it('a merge he asked for is his own: nothing carried', () => {
-    setMergeLossless(true)
-    const kept = thread('Hull paint', { reply: 'Two coats of the white, dry by Friday.', replyAt: at(10) })
-    const moving = { ...thread('Coats on the keel', { createdAt: at(20), reply: 'The keel takes three coats: it sits in water.', replyAt: at(25) }), messages: [{ id: 'tm-eeeeeeeeeeee', at: at(20), text: 'Put the keel one with the hull one, please', via: 'chat' as const, sid: SID, answer: { text: 'Done.', at: at(21) } }] }
-    const f = file([kept, moving])
-    expect(mergeThreads(f, moving.id, kept.id, BY, at(30), { userWords: 'Put the keel one with the hull one, please' }).thread.reply).toBe('Two coats of the white, dry by Friday.')
-  })
-
   it('a result he already acknowledged never goes above the kept card\'s summary: its earlier note, or the summary of a card with none', () => {
-    setMergeLossless(true)
+    const CARRY = { carry: true }
     const kept = thread('Hull paint', { reply: 'Two coats of the white, dry by Friday.', replyAt: at(10) })
     const acked = thread('Coats on the keel', { createdAt: at(20), reply: 'The keel takes three coats: it sits in water.', replyAt: at(25), ackedAt: at(26) })
     const primer = thread('Keel primer', { createdAt: at(20), reply: 'Epoxy primer under the keel paint.', replyAt: at(25) })
     const known = { ...primer, known: { through: primer.messages[0]!.id, by: 'human' as const, at: at(27) } }
     for (const moving of [acked, known]) {
-      const reply = mergeThreads(file([kept, moving]), moving.id, kept.id, BY, at(30)).thread.reply!
+      const reply = mergeThreads(file([kept, moving]), moving.id, kept.id, 'agent', at(30), CARRY).thread.reply!
       expect(reply.startsWith('Two coats of the white, dry by Friday.'), reply).toBe(true)
       expect(reply).toContain(moving.reply!)
       // No summary on the kept card: the result is kept as its summary, never dropped (review 2026-12-02).
       const bare = thread('Hull paint', {})
-      expect(mergeThreads(file([bare, moving]), moving.id, bare.id, BY, at(30)).thread.reply).toBe(moving.reply)
+      expect(mergeThreads(file([bare, moving]), moving.id, bare.id, 'agent', at(30), CARRY).thread.reply).toBe(moving.reply)
     }
     // Acknowledged before a newer result was written: that newer one is news, and goes on top.
     const newer = thread('Keel coats', { createdAt: at(20), reply: 'Now four coats: the yard found blisters.', replyAt: at(28), ackedAt: at(26) })
-    expect(mergeThreads(file([kept, newer]), newer.id, kept.id, BY, at(30)).thread.reply!.startsWith('Now four coats')).toBe(true)
+    expect(mergeThreads(file([kept, newer]), newer.id, kept.id, 'agent', at(30), CARRY).thread.reply!.startsWith('Now four coats')).toBe(true)
   })
 })
 

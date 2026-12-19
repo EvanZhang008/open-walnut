@@ -58,7 +58,7 @@ import { mergedTurnWrites, normalizeTurnWrites, type TurnWrite } from './turn-wr
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, mergeLosslessNow, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
+import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -131,8 +131,8 @@ import { questionRefusal } from './thread-owed.js';
 
 export { isPlainReaction };
 
-import { HIDDEN_STATES, READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState } from './threads-model-facts.js';
-export { HIDDEN_STATES, READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState };
+import { HIDDEN_STATES, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState } from './threads-model-facts.js';
+export { HIDDEN_STATES, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState };
 export const THREAD_CLOSE_HOWS = ['acked', 'dropped'] as const;
 export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 /** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
@@ -2041,15 +2041,12 @@ export function isAcknowledgement(text: string): boolean {
  * I had not acknowledged it ... you cannot remove it"). His last message may be that reaction
  * ("ok, thanks", the node replying to it is fine); a question of his the node is still answering,
  * or answered and he has not reacted to, is not, unless the node quotes his own words asking for
- * the close (`user_words`, closeAskOf). His own Acknowledge needs no check. `unseen`: the threads
- * whose answer his words since were read as not being about (thread-seen-check.ts): for these the
- * time of his message is no reaction.
+ * the close (`user_words`, closeAskOf). His own Acknowledge needs no check.
  */
-function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: string, unseen?: ReadonlySet<string>, closeAsked?: boolean): void {
+function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: string): void {
   if (by === 'human') return;
-  // His quoted words close it, unless his words since were read as not being about this thread:
-  // then only words that ask for a close do (thread-seen-check.ts closeAsked), never a thanks for another answer.
-  if (closeAskOf(t, words) && (!unseen?.has(t.id) || closeAsked === true)) return;
+  // His quoted words close it.
+  if (closeAskOf(t, words)) return;
   // threads_reply_is_card: a question of his on holding words is owed whatever the state (review round 3, M3),
   // until the node answered the thread past it and past his last message (answered-since.ts heldOwed).
   // The record's reading, never stillWaits: whether the node may close moves a card to Done.
@@ -2060,20 +2057,17 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   const last = t.messages[lastIdx];
   // His Acknowledge kept it pending while its work ran (thread-ack.ts): his reaction to all said before it, until either wrote again.
   if (t.ackedAt && t.state === 'pending' && (!last || last.at <= t.ackedAt) && nodeWordAt(t, lastIdx) <= t.ackedAt && (!t.replyAt || t.replyAt <= t.ackedAt)) return;
-  // He wrote since, but those words were read and are not about this thread's answer (thread-seen-check.ts):
-  // the time of his message alone no longer closes it, nor does a message only its timing put here.
-  const read = !!unseen?.has(t.id);
   if (!last) {
     // Only the node's own post: closed once he wrote to it after it (anywhere, the node's judgment).
     if (t.opener && reactedSince(file, t.opener)) return;
     throw notReacted('closed', t.opener?.at ?? '', words);
   }
-  if (last.answer && reactedSince(file, last.answer) && !read) return;
+  if (last.answer && reactedSince(file, last.answer)) return;
   // His last message is a plain reaction to what the node said before it, sent after he could read
   // it (thread-view.ts readAfter: an "ok" a second after a long answer is not his reading of it).
   const before = nodeWordOf(t, lastIdx - 1);
-  if (before && readAfter(before, last.at) && isAcknowledgement(last.text) && (!read || readsWhatCameBefore(last))) return;
-  throw notReacted('closed', last.answer?.at ?? nodeWordAt(t, lastIdx), words, read);
+  if (before && readAfter(before, last.at) && isAcknowledgement(last.text)) return;
+  throw notReacted('closed', last.answer?.at ?? nodeWordAt(t, lastIdx), words);
 }
 
 /**
@@ -2084,9 +2078,9 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
  * the Known checks of checkClose let the close through (review of 2026-12-06: a settle pass told the
  * node to close one). His own words asking for the close still close it.
  */
-function refuseOwedKnownClose(t: OrgThread, words?: string, unseen?: ReadonlySet<string>, closeAsked?: boolean): void {
+function refuseOwedKnownClose(t: OrgThread, words?: string): void {
   if (!replyIsCardNow() || (!isKnown(t) && !ackHoldsResult(t))) return;
-  if (closeAskOf(t, words) && (!unseen?.has(t.id) || closeAsked === true)) return;
+  if (closeAskOf(t, words)) return;
   // The read's own rule (thread-owed.ts): his Acknowledge read what came before the question it names.
   const owed = questionRefusal(t, 'closed');
   if (owed) throw new ThreadError(owed.code, owed.status, owed.message);
@@ -2185,10 +2179,8 @@ function afterAllSaid(t: OrgThread, m: ThreadMessage): boolean {
  * answer Walnut has read and he wrote after. A later mark asked for is cut back to it; none at all
  * is refused.
  */
-function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadWriter, unseen?: ReadonlySet<string>): number {
+function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadWriter): number {
   if (by === 'human') return upTo;
-  // He wrote since, but those words were read and are not about this thread's answer (thread-seen-check.ts).
-  if (unseen?.has(t.id)) throw notReacted('marked known', nodeWordAt(t, upTo), undefined, true);
   for (let k = upTo; k >= 0; k--) {
     const a = t.messages[k].answer;
     if (a && reactedSince(file, a)) return k;
@@ -2196,15 +2188,10 @@ function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadW
   throw notReacted('marked known', nodeWordAt(t, upTo));
 }
 
-function notReacted(what: string, at: string, words?: string, read = false): ThreadError {
+function notReacted(what: string, at: string, words?: string): ThreadError {
   const quoted = !!words?.trim();
-  // His words since were read and are about something else (read), or he has not written since (the time rule).
-  const why = read
-    ? `the user wrote to you since your last word in it${at ? ` (${at})` : ''}, but ${READ_REFUSAL} (they are about something else, or name no subject). `
-      + 'An answer he has not reacted to is not known: leave the thread answered, with your answer in full, until he replies about it, says ok or thanks about it, follows up on it, or acknowledges it. '
-      + (quoted ? 'The user_words you quoted do not close it. Do not retry with other words of his: ' : 'Do not retry with user_words quoting a thanks or an ok: ')
-      + 'only words of his that ask to close or drop this very thread, or say it is done or no longer wanted, close it.'
-    : `${at ? `the user has not written to you since your last word in it (${at})` : 'there is no answer of yours in it he could have reacted to yet'}. `
+  // He has not written since (the time rule).
+  const why = `${at ? `the user has not written to you since your last word in it (${at})` : 'there is no answer of yours in it he could have reacted to yet'}. `
       + 'An answer he has not reacted to is not known: the thread stays open (answered, your answer in full) until he replies, says ok or '
       + 'thanks, follows up, or acknowledges it. '
       + (quoted
@@ -2246,7 +2233,7 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed'>, patch:
  * `source`: the writer's own session as Walnut verified it (ThreadTextSource); absent for the user
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
  */
-export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: { line?: boolean; unseen?: ReadonlySet<string>; closeAsked?: boolean; nodeCloses?: boolean; author?: boolean; readTo?: string } = {}): { file: ThreadsFile; thread: OrgThread } {
+export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: { line?: boolean; nodeCloses?: boolean; author?: boolean; readTo?: string } = {}): { file: ThreadsFile; thread: OrgThread } {
   checkPatch(patch);
   // A node's summary must say something on its own: his card shows only it (org/thread-summary-content.ts),
   // a closed card too, for its week in Done (a close needs no summary, but words given with one are his card's).
@@ -2512,17 +2499,16 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.add_tasks?.length) next.tasks = taskList([...(next.tasks ?? []), ...patch.add_tasks]);
   // One answer read (threads_reply_is_card, thread-answer-ack.ts): its exchange as of now, no other.
   // A node's write of it rests on his word, as its close does (checkClose): his words asking for it,
-  // or his reaction since, either read against his words when they were judged (`unseen`).
+  // or his reaction since.
   const seen = ackSeenFor(next, patch, by);
   if (seen) {
     const acked = ackAnswersOn(next, seen, at, undefined, ownBoxPress(by, patch));
     if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
-    const read = !!opts.unseen?.has(id);
-    const onHisWord = !!closeAskOf(cur, patch.user_words) && (!read || opts.closeAsked === true);
+    const onHisWord = !!closeAskOf(cur, patch.user_words);
     const unreacted = acked.answers.find((a) => !reactedSince(file, a));
-    if (by !== 'human' && !onHisWord && (unreacted || read)) throw notReacted('acknowledged', (unreacted ?? acked.answers[0])?.at ?? '', patch.user_words, read);
+    if (by !== 'human' && !onHisWord && unreacted) throw notReacted('acknowledged', unreacted.at ?? '', patch.user_words);
     // A node entry read on its own (a boxed card's box): his own Acknowledge, or the node on his word.
-    if (acked.entriesRead && by !== 'human' && !onHisWord) throw notReacted('acknowledged', Object.values(acked.entriesRead)[0] ?? '', patch.user_words, read);
+    if (acked.entriesRead && by !== 'human' && !onHisWord) throw notReacted('acknowledged', Object.values(acked.entriesRead)[0] ?? '', patch.user_words);
     next.messages = acked.messages;
     if (acked.entriesRead) next.entriesRead = acked.entriesRead;
   }
@@ -2531,7 +2517,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const upTo = patch.known === 'all' ? cur.messages.length - 1 : cur.messages.findIndex((m) => m.id === patch.known);
     if (upTo < 0 && patch.known === 'all') throw new ThreadError('no_message', 409, `Thread ${id} holds no message of his yet: there is nothing he knows.`);
     if (upTo < 0) throw new ThreadError('no_message', 404, `No message ${patch.known} in thread ${id}.`);
-    const through = knownThrough(file, cur, upTo, by, opts.unseen);
+    const through = knownThrough(file, cur, upTo, by);
     next.known = { through: cur.messages[through].id, by, at };
     // An agent's prefix mark never proves the user read this thread's summary.
     if (by === 'human') next.reactedAt = at;
@@ -2559,18 +2545,17 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // A close of what he acknowledged with its result, by a line or the node's own thread_update: his
     // Acknowledge was his reaction (thread-known.ts ackHoldsResult; 2026-11-23, a node refused
     // not_reacted three times on cards he had acknowledged).
-    if (by !== 'human' && !ownUnseen) refuseOwedKnownClose(cur, patch.user_words, opts.unseen, opts.closeAsked);
+    if (by !== 'human' && !ownUnseen) refuseOwedKnownClose(cur, patch.user_words);
     const ackCovers = ackHoldsResult(cur);
     // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
     // threads_branch_keeps_parent: a refusal says which open sub-card kept it (thread-settle.ts namingOpenSubCards).
     try {
-      if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words, opts.unseen, opts.closeAsked);
+      if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words);
     } catch (err) { throw namingOpenSubCards(file, cur, err); }
     // A close that rests on his word: his words it quotes, or his Acknowledge of its result (thread-report-ask.ts closedOnHisWord).
     const onHisWord = by !== 'human' && (ackCovers || (typeof patch.user_words === 'string' && !!patch.user_words.trim()));
-    // The words of his the close quotes, for the Threads benchmark's count of who closed (ThreadClosed.quoted);
-    // none when his words were read as asking no close of this thread (thread-seen-check.ts closeAsked).
-    const quoted = by !== 'human' && opts.closeAsked !== false ? closeQuoteOf(file, cur, patch.user_words) : null;
+    // The words of his the close quotes, for the Threads benchmark's count of who closed (ThreadClosed.quoted).
+    const quoted = by !== 'human' ? closeQuoteOf(file, cur, patch.user_words) : null;
     next.closed = { how: patch.close, at, by, ...(onHisWord ? { onHisWord: true } : {}), ...(quoted ? { quoted } : {}) };
     delete next.snoozed;
   }
@@ -2681,11 +2666,8 @@ export interface MergeOptions {
   /**
    * The moving card's summary is carried onto the kept card, one card's words on top and the other's
    * under them as an earlier note (thread-merge-carry.ts, the one rule), so the merge takes no result
-   * out of his sight. Unset: with threads_merge_lossless on, every merge but his own carries it (a
-   * node's merge line or merge_into, a join made later, Walnut's own: 2026-12-02, 7 of 10 node merges
-   * of a card with a summary lost it); his own is his hand or a merge he asked for (`userWords`). Off,
-   * only a caller that asks (Walnut's auto merge) carries it. Two cards the node opened always carry,
-   * whoever merges (their words are the node's own posts, never his).
+   * out of his sight. Unset: only a caller that asks carries it. Two cards the node opened always
+   * carry, whoever merges (their words are the node's own posts, never his).
    */
   carry?: boolean;
   /** A try of the merge the other way, so a refusal names it only when it goes (thread-merge-way.ts): it tries no further way. */
@@ -2760,7 +2742,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // The words the kept card carries (thread-merge-carry.ts). A moving card the node opened means both
   // were (refused above otherwise): those always carry, as since 2026-11-23. His words are always kept (messages).
   const hisOwn = by === 'human' || !!opts.userWords;
-  const carry = from.opener || (opts.carry ?? (!hisOwn && mergeLosslessNow())) ? mergeCarryOf(from, into) : null;
+  const carry = from.opener || opts.carry ? mergeCarryOf(from, into) : null;
   const carried = carry ? carriedSummaryOf(from, into, carry) : null;
   // Words he has not read are never cut by a merge he did not make: both do not fit on one card.
   if (carried?.cutUnread && !hisOwn) {

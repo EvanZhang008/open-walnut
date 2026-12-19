@@ -30,7 +30,7 @@ vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
 import { readThreads, writeThreadsFor, BRANCH_OPENED_PARENT_LOG } from '../../src/core/org/threads-store.js'
 import { closedBy, REOPEN_WINDOW_MS } from '../../src/core/org/thread-closed-by.js'
 import { branchKeepsParentNow, followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit.js'
+import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { settleNode } from '../../src/core/org/thread-settle-run.js'
 import { log } from '../../src/logging/index.js'
@@ -40,11 +40,10 @@ import '../../src/ops/index.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000c127'
 /** The switches of the walk that showed it (ids only), plus the joins switch under test. */
-const PROD = ['task_threads', 'threads_sqlite', 'threads_pop_up', 'letters_as_threads', 'top_thread', 'reply_thread_line', 'threads_one_card', 'threads_audit',
+const PROD = ['task_threads', 'threads_sqlite', 'threads_pop_up', 'letters_as_threads', 'top_thread', 'reply_thread_line', 'threads_one_card',
   'threads_done_has_result', 'threads_one_matter', 'threads_card_whole', 'threads_close_settled', 'threads_done_group', 'threads_modes', 'ask_threads', 'threads_card_check',
-  'threads_join_later', 'threads_decision_one_card', 'threads_line_words_current', 'threads_card_full', 'threads_layers', 'threads_layers_auto', 'threads_close_motion',
-  'threads_merge_lossless', 'threads_reply_is_card', 'threads_hand_quoted', 'threads_fold_by_state', 'threads_card_stream', 'threads_card_boxes', 'threads_ask_is_needs',
-  'threads_ack_stays', 'threads_box_input', 'threads_feed_stable', 'threads_holding_ack', 'threads_card_reasons', 'threads_reply_said']
+  'threads_join_later', 'threads_decision_one_card', 'threads_line_words_current', 'threads_card_full', 'threads_layers', 'threads_layers_auto', 'threads_close_motion', 'threads_reply_is_card', 'threads_hand_quoted', 'threads_fold_by_state', 'threads_card_stream', 'threads_card_boxes', 'threads_ask_is_needs',
+  'threads_ack_stays', 'threads_box_input', 'threads_feed_stable', 'threads_holding_ack', 'threads_reply_said']
 
 async function switches(joins: boolean): Promise<void> {
   await setTag(true, { ...Object.fromEntries(PROD.map((k) => [k, true])), threads_kept_by_walnut: true, threads_each_question: true, threads_followup_joins: joins, threads_branch_keeps_parent: true })

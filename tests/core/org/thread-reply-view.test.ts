@@ -15,7 +15,6 @@ import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { mergeOneReply } from '../../../src/core/org/thread-one-reply.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { fullNote } from '../../../src/core/org/card-full.js'
-import { thinFinding } from '../../../src/core/org/thread-audit-rules.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
 afterEach(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setEachQuestion(false) })
@@ -104,10 +103,8 @@ describe('two cards answered by one reply join as on main; a description a line 
 })
 
 describe('the checks that read the description read the reply card', () => {
-  it('the thin count reads the answer that is the card, and the card-full note asks for the next reply, not a summary apart', () => {
-    expect(thinFinding(thread(), 'lead-1')?.why).toBe('no summary')
+  it('the card-full note asks for the next reply, not a summary apart', () => {
     replyIsCard()
-    expect(thinFinding(thread(), 'lead-1')).toBeNull()
     expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).toContain('His card is your reply itself')
     expect(fullNote('th-aaaaaaaaaaaa', 'which posts', true)).not.toContain('thread_update')
     expect(fullNote('th-aaaaaaaaaaaa', 'which posts')).toContain('thread_update')

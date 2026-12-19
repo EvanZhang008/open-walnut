@@ -2,9 +2,8 @@
  * A card that asks the user carries what it refers to (src/core/org/card-whole.ts; 2026-11-30: a
  * card waiting on him said, in effect, "answering one of the three questions is enough", and the
  * three questions stood only in the thread's opener, which his card does not show). The model is
- * stubbed (the thread check's read seam `whole`): these tests hold what it reads, how its answer is
- * read, the refusal's words, and that no answer lets the card go. The thread check's read of cards
- * already up (thread-audit-whole.ts) is held here too.
+ * stubbed (the read seam `whole`, thread-audit-call.ts): these tests hold what it reads, how its
+ * answer is read, the refusal's words, and that no answer lets the card go.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -14,10 +13,6 @@ import {
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { log } from '../../../src/logging/index.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
-import { wholeFindings, WHOLE_PER_PASS } from '../../../src/core/org/thread-audit-whole.js'
-import { findingLine, AUDIT_KINDS } from '../../../src/core/org/thread-audit-rules.js'
-import { mayWake } from '../../../src/core/org/thread-audit-tell.js'
-import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 /** The door's refusal alone (card-whole.ts cardNotWholeRefusal answers its whole read). */
 const refusalOf = async (...a: Parameters<typeof cardNotWholeRefusal>): Promise<string | null> => (await cardNotWholeRefusal(...a)).refusal
@@ -249,9 +244,6 @@ describe('what is kept, and what is read again', () => {
     switchOn = false
     expect(await refusalOf(face(POINTING), 'thread', 't1', 'th-a')).toBeNull()
     expect(reads).toHaveLength(0)
-    const r = await wholeFindings([{ id: 'th-a', title: 'Garden', state: 'needs', reply: POINTING, createdAt: '2026-11-30T08:00:00.000Z', updatedAt: '2026-11-30T08:00:00.000Z', messages: [] } as OrgThread], 'lead-1', undefined, Date.now())
-    expect(r).toMatchObject({ findings: [], calls: 0 })
-    expect(reads).toHaveLength(0)
   })
 
   it('under the lock no model is asked: a card changed since its read goes as written, logged', () => {
@@ -264,50 +256,3 @@ describe('what is kept, and what is read again', () => {
   })
 })
 
-describe('the thread check reads the cards already up', () => {
-  const at = '2026-11-30T08:00:00.000Z'
-  const now = Date.parse(at) + 60_000
-  const card = (id: string, reply: string, extra: Partial<OrgThread> = {}): OrgThread => ({ id, title: `Garden card ${id}`, state: 'needs', reply, createdAt: at, updatedAt: at, messages: [], ...extra } as OrgThread)
-
-  it('finds a card waiting on him that refers to what it does not show; keeps the verdict by signature', async () => {
-    stubJudge()
-    const own = [card('th-a', POINTING), card('th-b', `Pick one:\n${QUESTIONS}`), card('th-c', POINTING, { state: 'answered' }), card('th-d', POINTING, { reportAsk: { id: 'x' } as never })]
-    const first = await wholeFindings(own, 'lead-1', undefined, now)
-    expect(first.calls).toBe(2)
-    expect(first.findings.map((f) => [f.kind, f.key, f.why])).toEqual([['offcard', 'offcard:th-a', 'the three questions']])
-    expect(Object.keys(first.marks).sort()).toEqual(['th-a', 'th-b'])
-    // The next pass, with the marks kept: no call, the same finding.
-    clearWholeVerdicts()
-    const again = await wholeFindings(own, 'lead-1', first.marks, now + 60_000)
-    expect(again.calls).toBe(0)
-    expect(again.findings.map((f) => f.key)).toEqual(['offcard:th-a'])
-    // Rewritten whole: judged again, and no finding.
-    const fixed = await wholeFindings([card('th-a', `Answer one of these:\n${QUESTIONS}`)], 'lead-1', first.marks, now + 120_000)
-    expect(fixed.calls).toBe(1)
-    expect(fixed.findings).toEqual([])
-  })
-
-  it('at most WHOLE_PER_PASS calls; a card left unjudged keeps a finding told on it standing', async () => {
-    stubJudge()
-    const own = Array.from({ length: WHOLE_PER_PASS + 2 }, (_, i) => card(`th-${i}`, `${POINTING} (${i})`))
-    const r = await wholeFindings(own, 'lead-1', undefined, now)
-    expect(r.calls).toBe(WHOLE_PER_PASS)
-    expect([...r.unjudged].sort()).toEqual([`offcard:th-${WHOLE_PER_PASS}`, `offcard:th-${WHOLE_PER_PASS + 1}`])
-    // No model: nothing found, nothing called fixed.
-    setAuditReadOverride('whole', async () => { throw new Error('down') })
-    clearWholeVerdicts()
-    const none = await wholeFindings([card('th-z', POINTING)], 'lead-1', undefined, now)
-    expect(none.findings).toEqual([])
-    expect([...none.unjudged]).toEqual(['offcard:th-z'])
-  })
-
-  it('its finding names the call that rewrites the card, and wakes the node', () => {
-    expect(AUDIT_KINDS).toContain('offcard')
-    const f = { kind: 'offcard' as const, key: 'offcard:th-a', thread: { id: 'th-a', title: 'Spring planting', state: 'needs', taskId: 'lead-1' }, why: 'the three questions' }
-    const line = findingLine(f, false)
-    expect(line).toMatch(/^- offcard: th-a "Spring planting": it refers to the three questions, which his card does not show/)
-    expect(line).toContain('never the opener, your chat or other cards')
-    expect(line).toContain('thread_update {"id":"th-a","reply":"..."}')
-    expect(mayWake([f], new Date().toISOString(), Date.now())).toBe(true)
-  })
-})

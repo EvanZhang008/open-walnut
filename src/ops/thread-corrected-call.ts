@@ -14,7 +14,6 @@
  * tests/ops/corrected-call-guard.test.ts walks every row with a call that already carries what the
  * row adds; a new row is refused there until it is walked too.
  */
-import { READ_REFUSAL } from '../core/org/threads-model-facts.js'
 import { CLOSE_WHY_FIELD, FINISHED_DOOR, HIS_DECISION_WORDS, OTHER_NODE_WORDS } from '../core/org/thread-node-close.js'
 import { USER_KINDS } from '../core/org/user-kind.js'
 import { reworded } from './own-refusal.js'
@@ -112,7 +111,7 @@ export const CORRECTIONS: readonly Correction[] = [
     when: (r) => r.code === 'not_reacted' && !!r.given.close && r.given[CLOSE_WHY_FIELD] !== undefined && r.msg.includes(HIS_DECISION_WORDS),
     offers: [{ drop: [CLOSE_WHY_FIELD], add: { user_words: HIS_CLOSE_WORDS } }],
   },
-  { name: 'his_words', when: (r) => r.code === 'not_reacted' && !!r.given.close && !r.msg.includes(READ_REFUSAL), offers: [{ add: { user_words: HIS_CLOSE_WORDS } }] },
+  { name: 'his_words', when: (r) => r.code === 'not_reacted' && !!r.given.close, offers: [{ add: { user_words: HIS_CLOSE_WORDS } }] },
   {
     name: 'same_ask',
     when: (r) => r.code === 'same_ask',

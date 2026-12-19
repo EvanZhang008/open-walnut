@@ -34,7 +34,7 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { cardWholeOn, judgeCardWhole, notWholeGap, notWholePathLine, type CardFace, type DoorRead, type WholeDoor } from './card-whole.js';
 import { markFor, owedNow, type AskReadMark } from './ask-read-mark.js';
 import type { NodeAudit } from './thread-audit-store.js';
-import type { Task } from '../types.js';
+import type { SessionRecord, Task } from '../types.js';
 import { ACK_LINE_ONLY } from '../../lib/turn-end-marker.js';
 
 /** One card a door reads, as stored now. */
@@ -60,7 +60,7 @@ export interface OwedPass {
   now: number;
   /** threads_card_full is on: its stricter rules read the cards (card-full.ts askReadNow). */
   full: boolean;
-  /** The thread check's records of the nodes (org/thread-audit.json), read once a pass. */
+  /** The pair store's records of the nodes (org/thread-audit.json), read once a pass: the retired thread check's kept verdicts. */
   audit(): Promise<Readonly<Record<string, NodeAudit>>>;
 }
 
@@ -225,9 +225,19 @@ export function owedNote(door: WholeDoor, card: Pick<OwedCard, 'face' | 'rewrite
     + `${notWholePathLine(full, door, places)} ${card.rewrite} Then ${ACK_LINE_ONLY}.`;
 }
 
+/** The session a note to the writer goes into now (its queue rows keep their ids when it is replaced). Never throws. */
+async function currentSessionOf(taskId: string): Promise<string | undefined> {
+  try {
+    const [{ getSessionsForTask }, { pickDeliverySession }] = await Promise.all([import('../session-tracker.js'), import('../routines/session-target.js')]);
+    return pickDeliverySession(await getSessionsForTask(taskId).catch(() => [] as SessionRecord[]))?.claudeSessionId;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Tell the card's writer, on its session, after the turn it runs (thread-audit-tell.ts sends its
- * notes so); a finished writer is never woken. True when the note went in. Never throws.
+ * Tell the card's writer, on its session, after the turn it runs; a finished writer is never woken.
+ * True when the note went in. Never throws.
  */
 async function tell(door: WholeDoor, ref: string, card: OwedCard, missing: string, full: boolean): Promise<boolean> {
   try {
@@ -238,7 +248,7 @@ async function tell(door: WholeDoor, ref: string, card: OwedCard, missing: strin
     // The org off: Main and the VPs hear none of Walnut's own notes (org-enabled.ts); told once it is on again, with no call.
     const { isOrgEnabled, isOrgNode } = await import('./org-enabled.js');
     if (!(await isOrgEnabled()) && isOrgNode(writer)) return false;
-    const sid = await (await import('./thread-audit-tell.js')).currentSessionOf(card.writer);
+    const sid = await currentSessionOf(card.writer);
     if (!sid) { log.task.info('card owed: no session to tell', { door, ref, taskId: card.writer }); return false; }
     const [{ buildWalnutMessage }, { sendMessageToSession }] = await Promise.all([import('../peers/walnut-message-tag.js'), import('../session-message-queue.js')]);
     // `afterTurn`: a running turn keeps the note until it ends, never read inside the reply it is giving him.

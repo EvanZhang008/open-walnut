@@ -1,13 +1,13 @@
 /**
  * A merge never takes words off the kept card that the moving card's words do not hold
  * (src/core/org/thread-merge-carry.ts, the one rule for every merge that carries). 2026-12-06: a status
- * answer opened a hidden thread with one line of progress as its first post; Walnut's thread check
+ * answer opened a hidden thread with one line of progress as its first post; Walnut's auto merge
  * merged it into an answered card whose result he had not read, and the older rule for two cards the
  * node opened made the progress line the summary: the result left his card. Invented garden data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { mergeThreads, normalizeThreads, openThread, emptyThreads, updateThread, type OrgThread, type ThreadsFile, type ThreadState, type ThreadWriter, type MergeOptions } from '../../../src/core/org/threads-model.js'
-import { cardSummaryOf, setMergeLossless } from '../../../src/core/org/thread-one-matter.js'
+import { cardSummaryOf } from '../../../src/core/org/thread-one-matter.js'
 import { hasThreadNews, summaryReadText, summaryUnread } from '../../../src/core/org/thread-view.js'
 import { descriptionOf, earlierNoteOf, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
@@ -20,8 +20,6 @@ const HEAD = '**Earlier on this card:**'
 const RESULT = 'The soil test is back: pH 6.4, low in potassium. Add wood ash to the tomato bed before planting.'
 const PROGRESS = 'Checking the compost temperature now.'
 const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
-
-afterEach(() => { setMergeLossless(false) })
 
 /** The production shape: an answered card the node opened, its result unread; then a hidden card the status answer opened with one line of progress. */
 function productionPair(): { f: ThreadsFile; kept: string; moving: string } {
@@ -36,15 +34,13 @@ function productionPair(): { f: ThreadsFile; kept: string; moving: string } {
 }
 
 describe('the production case: a progress line merged into a card holding a result he has not read', () => {
-  const ways: Array<[string, ThreadWriter, MergeOptions, boolean]> = [
-    ['Walnut\'s thread check (carry asked)', 'agent', { carry: true }, false],
-    ['a node\'s merge, lossless switch off', BY, {}, false],
-    ['a node\'s merge, lossless switch on', BY, {}, true],
-    ['his own merge', 'human', {}, true],
+  const ways: Array<[string, ThreadWriter, MergeOptions]> = [
+    ['Walnut\'s merge (carry asked)', 'agent', { carry: true }],
+    ['a node\'s merge', BY, {}],
+    ['his own merge', 'human', {}],
   ]
-  for (const [name, by, opts, lossless] of ways) {
+  for (const [name, by, opts] of ways) {
     it(`${name}: the result stays the summary, unread, at its own time; the progress line goes under it`, () => {
-      setMergeLossless(lossless)
       const { f, kept, moving } = productionPair()
       const before = f.threads.find((t) => t.id === kept)!
       expect(summaryUnread(before)).toBe(true)
@@ -131,15 +127,13 @@ describe('words of a card out of his sight never go above a result on a card he 
   // The acknowledged card: it must never come back to review with a line of progress on top.
   const acked = () => card('th-b0b0b0b0b0d3', { opener: POST, reply: RESULT, replyAt: at(10), reply_by: BY, ackedAt: at(15), known: { by: 'human', at: at(15) } })
   const progress = () => card('th-a0a0a0a0a0d3', { state: 'working', opener: { ...POST, text: PROGRESS, at: at(30) } })
-  const ways: Array<[string, ThreadWriter, MergeOptions, boolean]> = [
-    ['a node\'s merge line, switch on', BY, {}, true],
-    ['Walnut\'s carry', 'agent', { carry: true }, true],
-    ['his own merge', 'human', {}, false],
-    ['a node\'s merge, switch off', BY, {}, false],
+  const ways: Array<[string, ThreadWriter, MergeOptions]> = [
+    ['Walnut\'s carry', 'agent', { carry: true }],
+    ['his own merge', 'human', {}],
+    ['a node\'s merge', BY, {}],
   ]
-  for (const [name, by, opts, lossless] of ways) {
+  for (const [name, by, opts] of ways) {
     it(`${name}: the acknowledged result stays on top, read, at its time; the progress under it`, () => {
-      setMergeLossless(lossless)
       const into = acked()
       expect(summaryUnread(into)).toBe(false)
       const t = merge(progress(), into, by, opts)
@@ -169,7 +163,7 @@ describe('a note a merge adds never makes a summary he read unread again', () =>
     expect(t.reply).toContain(LONG('Older progress', 200))
     expect(summaryUnread(t)).toBe(false)
   })
-  it('his own question\'s cards on the lossless path (it was unread after the merge before this fix too)', () => {
+  it('his own question\'s cards on the carry path (it was unread after the merge before this fix too)', () => {
     const t = merge(card('th-a0a0a0a0a0d2', { state: 'working', reply: LONG('Older progress summary', 200), replyAt: at(5), reply_by: BY }), read({}), 'agent', { carry: true })
     expect(t.reply).toContain(LONG('Older progress summary', 200))
     expect(summaryUnread(t)).toBe(false)
@@ -178,12 +172,9 @@ describe('a note a merge adds never makes a summary he read unread again', () =>
 
 describe('a merge never cuts words he has not read', () => {
   const kept = (n: number, o: Partial<OrgThread> = {}) => card('th-b0b0b0b0b0b1', { reply: LONG('Kept result', n), replyAt: at(10), reply_by: BY, ...o })
-  it('two unread results too long for one card: Walnut\'s and a node\'s merge are refused, naming both lengths', () => {
+  it('two unread results too long for one card: Walnut\'s merge is refused, naming both lengths', () => {
     const from = card('th-a0a0a0a0a0a1', { reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
-    for (const [by, opts] of [['agent', { carry: true }], [BY, {}]] as const) {
-      setMergeLossless(true)
-      expect(() => merge(from, kept(900), by, opts)).toThrow(`carries ${from.reply!.length} characters and th-b0b0b0b0b0b1 ${kept(900).reply!.length}, more than one card holds whole (2000)`)
-    }
+    expect(() => merge(from, kept(900), 'agent', { carry: true })).toThrow(`carries ${from.reply!.length} characters and th-b0b0b0b0b0b1 ${kept(900).reply!.length}, more than one card holds whole (2000)`)
   })
   it('the same with the moving card\'s first post newer and long (two cards the node opened)', () => {
     const from = card('th-a0a0a0a0a0a3', { opener: { ...POST, text: LONG('Moving first post', 1700), at: at(20) } })
@@ -191,7 +182,6 @@ describe('a merge never cuts words he has not read', () => {
   })
   it('his own merge goes through: the newer whole, as much of the older as fits, with a cut mark', () => {
     const from = card('th-a0a0a0a0a0a1', { reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
-    setMergeLossless(true)
     const t = merge(from, kept(900, { opener: POST }), 'human', {})
     // His own merge of cards he asked carries nothing (as before): give it two node cards instead.
     expect(t.reply).toBe(LONG('Kept result', 900))
@@ -266,7 +256,6 @@ describe('only an unread result refuses a merge for its length', () => {
   for (const [name, by, opts] of ways) {
     for (const read of [true, false]) {
       it(`${name}: one line of a hidden card's progress under a 1972-character result he ${read ? 'read' : 'has not read'} goes through, the result whole`, () => {
-        setMergeLossless(true)
         const into = long(read ? { ackedAt: at(15), known: { by: 'human', at: at(15) } } : {})
         const t = merge(progress(), into, by, opts)
         expect(cardSummaryOf(t)).toBe(into.reply)
@@ -293,7 +282,6 @@ describe('a waiting card\'s words are progress', () => {
     const kept = (o: Partial<OrgThread> = {}) => card('th-b0b0b0b0b0h1', { opener: POST, reply: RESULT, replyAt: at(10), reply_by: BY, ...o })
     const acked = { ackedAt: at(15), known: { by: 'human' as const, at: at(15) } }
     it(`P16c/P16d (${state}): his unread result stays on top, unread, at its time; the waiting words under it`, () => {
-      setMergeLossless(true)
       for (const [by, opts] of [['agent', { carry: true }], [BY, {}]] as const) {
         const t = merge(waiting({}), kept(), by, opts)
         expect(t.reply).toBe(`${RESULT}\n\n${HEAD} Waiting for the lab to email the full report.`)
@@ -302,7 +290,6 @@ describe('a waiting card\'s words are progress', () => {
       }
     })
     it(`P16b (${state}): an acknowledged result stays read; the card does not come back`, () => {
-      setMergeLossless(true)
       const t = merge(waiting({}), kept(acked), BY)
       expect(cardSummaryOf(t)).toBe(RESULT)
       expect([summaryUnread(t), hasThreadNews(t)]).toEqual([false, false])

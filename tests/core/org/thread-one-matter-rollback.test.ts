@@ -1,5 +1,5 @@
 /**
- * Going back from threads_card_check and threads_merge_lossless (docs/reference/threads.md, "Going
+ * Going back from threads_card_check and the lossless merge (since removed; docs/reference/threads.md, "Going
  * back to the release before"): what an earlier build does with the files the new code wrote. The
  * thread check's store (a judged pair nominated `made`, kept apart by the node, with a second read's
  * KEEP) is read by the last release and by the build production ran before (refs/trunk/main, when

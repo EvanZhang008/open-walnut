@@ -225,10 +225,3 @@ describe('one builder of the answered card\'s face for every door', () => {
   })
 })
 
-describe('the thread check keeps the plain face', () => {
-  it('thread-audit-whole.ts judges by the plain rules, so its face has no extras', () => {
-    const audit = read('src/core/org/thread-audit-whole.ts')
-    expect(audit).toMatch(/const face = threadFace\(t\)/)
-    expect(audit).not.toMatch(/card-face|askFace|faceFlags|withExtras/)
-  })
-})

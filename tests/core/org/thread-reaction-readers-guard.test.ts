@@ -74,7 +74,6 @@ const READ_BEFORE: Record<string, string> = {
   'src/core/org/thread-view.ts > exchangesOfNow': 'the first post is known once he wrote after he could read it (opener), and an answer once a later message of his came after he could read it (later)',
   'src/core/org/thread-view.ts > threadReactionAt': 'the newest receipt on the thread: what summaryUnread, the settled rule and the related pairs read as his reading',
   'src/core/org/threads-model.ts > preserveReaction': 'the receipt written down before a merge, split or move takes his messages elsewhere',
-  'src/core/org/threads-model.ts > checkClose': 'a node closes on his acknowledgement only when it read what the node said before it',
 }
 
 /** He wrote again on the thread: his word, a receipt or not. */
@@ -104,7 +103,6 @@ const NODE_WIDE: Record<string, Record<string, string>> = {
   },
   reactedSince: {
     'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: a receipt',
-    'src/core/org/thread-seen-check.ts > timingOnlyWords': 'the answers the seen check asks about: a receipt',
     'src/core/org/threads-model.ts > checkClose': 'a node closes on his reaction since: a receipt',
     'src/core/org/threads-model.ts > knownThrough': 'a node marks known what he reacted to since: a receipt',
     'src/core/org/threads-model.ts > updateThread': 'a node acknowledges an answer he reacted to since: a receipt',
@@ -187,7 +185,7 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     return [...new Set(out)].sort()
   }
   const ON_ITS_THREAD: Record<string, string> = {
-    'src/core/org/thread-view.ts > readsWhatCameBefore': 'the one per-thread receipt every view reader asks (exchangesOf, threadReactionAt, preserveReaction, checkClose)',
+    'src/core/org/thread-view.ts > readsWhatCameBefore': 'the one per-thread receipt every view reader asks (exchangesOf, threadReactionAt, preserveReaction)',
     'src/core/org/threads-model.ts > fileMessage': 'the write: a message that reads nothing on its thread writes no receipt there; a Follow up on its card does',
   }
   const ELSEWHERE: Record<string, string> = {

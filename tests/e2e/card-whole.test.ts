@@ -7,13 +7,12 @@
  * carry (409 `not_on_card`, nothing written) and takes the whole one: a thread opened waiting on him
  * (thread_create), one moved to needs and one reworded while it waits (thread_update), a task's
  * Needs you set by a call (task_report_set), a decision letter, a new Board choice. No answer from
- * the model lets the card go. A card already up that points elsewhere is told to its node by the
- * thread check once, with the call that rewrites it. Only the card's author is read: Walnut filing a
+ * the model lets the card go. Only the card's author is read: Walnut filing a
  * letter onto a card waiting on him asks no model. With the experiment threads_card_whole off,
  * nothing is read. A decision line read when the turn ends: one read for the Stop check and the
  * turn's end together, at most one card, and a refusal that came after the Stop check gave up is
  * named in the turn end's refused list and told to the session once.
- * Mocked: constants, the daemon's file reads and the model (the thread check's read seam `whole`);
+ * Mocked: constants, the daemon's file reads and the model (the read seam `whole`);
  * no CLI is started. The data is invented.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -35,7 +34,7 @@ import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
-import { setAuditReadOverride, THREAD_AUDIT_SOURCE } from '../../src/core/org/thread-audit.js'
+import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { clearWholeVerdicts, cardWholeOn } from '../../src/core/org/card-whole.js'
 import { resetOwedReads } from '../../src/core/org/card-owed.js'
 import { applyReplyCards, resetHeldCards } from '../../src/core/org/reply-card.js'
@@ -73,7 +72,7 @@ async function node(title: string, org_role?: 'lead'): Promise<{ id: string; sid
   n += 1
   const id = (await addTask({ title, project: `Garden${n}`, source: 'local', ...(org_role ? { org_role } : {}) } as never)).task.id
   const sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd`
-  // Idle between turns: the check's note may start a turn (thread-audit-tell.ts).
+  // Idle between turns.
   await createSessionRecord(sid, id, `Garden${n}`, undefined, { initialProcessStatus: 'idle' })
   await updateTaskRaw(id, { session_id: sid } as never, { source: 'test' })
   return { id, sid }
@@ -305,36 +304,6 @@ describe('a task\'s Needs you, a decision letter, a Board choice', () => {
     refusedNotWhole(refused, /Choice "pick1": Not added: .*into the choice's title or its options/)
     const added = await call('PUT', `/api/v1/tasks/${t.id}/board`, { html: html('Start the pond liner work this week, or wait until late spring?') }, t.sid)
     expect(added.status, added.text).toBe(200)
-  })
-})
-
-describe('a card already up that points elsewhere', () => {
-  it('is told to its node by the thread check once, with the call that rewrites it', async () => {
-    const lead = await node('Allotment lead', 'lead')
-    // Written while the model gave no answer: it went up as before.
-    setAuditReadOverride('whole', async () => { throw new Error('model down') })
-    const up = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Allotment planting order', text: `Three questions on the allotment:\n${QUESTIONS}`, from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, lead.sid)
-    expect(up.status, up.text).toBe(201)
-    const tid = up.json.thread.id as string
-    judge()
-    expect((await call('PUT', '/api/config', { experimental: { threads_audit: true } })).status).toBe(200)
-    const first = await call('POST', '/api/v1/thread-audit/run', { task: lead.id })
-    expect(first.status, first.text).toBe(200)
-    expect(first.json).toMatchObject({ ran: true, delivery: 'woke', found: { offcard: 1 } })
-    expect(first.json.told.map((f: { kind: string }) => f.kind)).toEqual(['offcard'])
-    const notes = (await getQueue(lead.sid)).filter((m) => m.source === THREAD_AUDIT_SOURCE || m.message.includes('outcome="threads-audit"'))
-    expect(notes).toHaveLength(1)
-    expect(notes[0]!.message).toContain(`- offcard: ${tid} "Allotment planting order": it refers to the three questions, which his card does not show`)
-    expect(notes[0]!.message).toContain(`thread_update {"id":"${tid}","reply":"..."}`)
-    // The check changed nothing on the card.
-    expect((await readThreads(lead.id)).threads.find((t) => t.id === tid)?.reply).toBe(POINTING)
-    // The next pass: the verdict is kept by the card's signature, and it is not told again.
-    clearWholeVerdicts()
-    const calls = reads.length
-    const second = await call('POST', '/api/v1/thread-audit/run', { task: lead.id })
-    expect(second.json).toMatchObject({ ran: true, told: [], found: { offcard: 1 } })
-    expect(reads).toHaveLength(calls)
-    expect((await getQueue(lead.sid)).filter((m) => m.source === THREAD_AUDIT_SOURCE || m.message.includes('outcome="threads-audit"'))).toHaveLength(1)
   })
 })
 

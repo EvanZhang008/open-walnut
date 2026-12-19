@@ -133,9 +133,9 @@ describe('auditRead under its caller\'s deadline', () => {
   });
 
   it('a read with no cap is made whatever is left of the request that started it', async () => {
-    setAuditReadOverride('judge', async () => 'NONE');
-    const r = await withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => auditRead('judge', { system: 's', input: 'i', taskId: 't' }));
+    setAuditReadOverride('matter', async () => 'NONE');
+    const r = await withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => auditRead('matter', { system: 's', input: 'i', taskId: 't' }));
     expect(r).toMatchObject({ text: 'NONE', called: true });
-    setAuditReadOverride('judge', null);
+    setAuditReadOverride('matter', null);
   });
 });

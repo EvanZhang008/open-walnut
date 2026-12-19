@@ -1,10 +1,8 @@
 /**
  * One reply, one card, through the store (src/core/org/threads-store.ts writeOwnThreads,
- * setThreadAnswers, joinOneReplyCards; thread-one-reply.ts), on both ways threads are kept: the
- * node's lines and the answers read from its chat reach the store as two writes, in either order,
- * and the second one leaves the two questions one thread, with one `merged` change for it. What
- * another write left so (a node's own op) is joined by the thread check's step, which writes
- * nothing when there is nothing to join.
+ * setThreadAnswers; thread-one-reply.ts), on both ways threads are kept: the node's lines and the
+ * answers read from its chat reach the store as two writes, in either order, and the second one
+ * leaves the two questions one thread, with one `merged` change for it.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -125,21 +123,4 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('one
     expect(left[0].reportAsk?.id).toBe('ask-aaaa01')
   })
 
-  it('what another write left so is joined by the thread check\'s step, which writes nothing when there is nothing', async () => {
-    const q = await twoQuestions()
-    await answers(q)
-    // A node's own op on each thread (thread_update), one at a time: no line, no chat answer.
-    await store.patchThread(NODE, q.hinge, { state: 'answered' }, `task:${NODE}`)
-    await store.patchThread(NODE, q.order, { state: 'answered' }, `task:${NODE}`)
-    expect(await openNow()).toHaveLength(2)
-    expect(listedForHim(await openNow())).toEqual([])
-    const seen = events()
-    expect(await store.joinOneReplyCards(NODE)).toEqual([{ into: q.hinge, from: [q.order] }])
-    expect((await openNow()).map((t) => t.id)).toEqual([q.hinge])
-    expect(listedForHim(await openNow()).map((t) => t.id)).toEqual([q.hinge])
-    expect(seen).toEqual([{ taskId: NODE, kind: 'merged', threadId: q.hinge }])
-    seen.length = 0
-    expect(await store.joinOneReplyCards(NODE)).toEqual([])
-    expect(seen).toEqual([])
-  })
 })

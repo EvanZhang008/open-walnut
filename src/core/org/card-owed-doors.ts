@@ -67,7 +67,7 @@ const report: OwedDoor = {
  * stricter rules are on), told when its `offcard` finding was told for THIS version. The told record is
  * per thread, stamped when told; the verdict is stamped when judged (the same pass's time when that
  * pass told it), so a telling older than the verdict was of earlier words (2026-12-04 review: a
- * rewrite still missing was told by nobody for 14 days, TELL_AGAIN_MS). Pure.
+ * rewrite still missing was told by nobody for 14 days). Pure.
  */
 function auditMark(node: NodeAudit | undefined, id: string, sig: string): AskReadMark | null {
   const kept = node?.whole?.[id];

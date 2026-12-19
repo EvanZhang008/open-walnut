@@ -199,26 +199,22 @@ describe('a thread with nothing left for him closes', () => {
 })
 
 describe('a node\'s own close of a settled thread', () => {
-  it('goes through without his reaction with the switch on, and is refused as before with it off', () => {
+  it('goes through with the switch on, where the settled rule holds', () => {
     const f = asked()
-    // His words since were read as being about another subject (thread-seen-check.ts): refused today.
-    const unseen = new Set([f.id])
-    expect(() => updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20), undefined, { unseen })).toThrow(ThreadError)
     setSettle(true)
     expect(closeSettles(f.file, f.file.threads.find((t) => t.id === f.id)!, at(20))).toBe(true)
-    const r = updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20), undefined, { unseen })
+    const r = updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20))
     expect(r.thread.closed).toMatchObject({ how: 'acked', by: `task:${TASK}` })
   })
 
   it('threads_branch_keeps_parent on: refused while an open sub-card hangs under it, the refusal naming that sub-card (review r27 M4)', () => {
     setSettle(true)
-    const f = asked()
+    // His other message came before the answer: he has not reacted to it, so the close is refused.
+    const f = asked({ next: { at: at(0.5) } })
     const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.next ? { ...t, title: 'Fence paint', branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const } } : t)) }
-    const unseen = new Set([f.id])
-    expect(updateThread(file, f.id, { close: 'acked' }, `task:${TASK}`, at(20), undefined, { unseen }).thread.closed).toBeTruthy()
     setBranchKeepsParent(true)
     let err: unknown
-    try { updateThread(file, f.id, { close: 'acked' }, `task:${TASK}`, at(20), undefined, { unseen }) } catch (e) { err = e }
+    try { updateThread(file, f.id, { close: 'acked' }, `task:${TASK}`, at(20)) } catch (e) { err = e }
     expect(err).toBeInstanceOf(ThreadError)
     expect((err as ThreadError).code).toBe('not_reacted')
     expect((err as ThreadError).message).toContain(`${f.next} "Fence paint"`)

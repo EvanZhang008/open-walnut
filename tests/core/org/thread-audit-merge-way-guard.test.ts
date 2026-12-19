@@ -1,5 +1,5 @@
 /**
- * The thread check never tells a node to merge a pair the merge refuses
+ * The repeat finder (the Organize key's merge pairs, organize/merge.action.ts) never names a pair the merge refuses
  * (src/core/org/thread-audit-rules.ts mergeTakes). 2026-11-30: a node was told three times that two
  * of its cards were one subject and to merge them, and the merge refused it both ways: one card
  * waited on the user's decision, so his words in the other could not join it, and a card that
@@ -16,7 +16,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { findingLine, mergeTakes, repeatCandidates, repeatFinding, type RepeatSide } from '../../../src/core/org/thread-audit-rules.js'
+import { mergeTakes, repeatCandidates, repeatFinding, type RepeatSide } from '../../../src/core/org/thread-audit-rules.js'
 import { mergeThreads, ThreadError, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
@@ -77,7 +77,6 @@ describe('the check asks for a merge only where the merge goes', () => {
         expect(f, `${x} + ${y}`).not.toBeNull()
         const [from, into] = f!.thread.id === a.id ? [a, b] : [b, a]
         expect(mergeGoes(from, into), `${x} + ${y}: the check names ${from.id} into ${into.id}, which the merge refuses`).toBe(true)
-        expect(findingLine(f!, false)).toContain(`"id":"${from.id}","merge_into":"${into.id}"`)
         told += 1
       }
       // The matrix holds both kinds, or it proves nothing.
@@ -100,24 +99,20 @@ describe('the check asks for a merge only where the merge goes', () => {
   })
 
   // Two cards on two tasks merge by moving one to the other's task first (thread-tree-merge.ts).
-  it('cards on two tasks: the same rules after the move, and a task the merge does not reach is no pair', () => {
+  it('cards on two tasks: the same rules after the move', () => {
     setOneMatter(true)
     const BELOW = 'vineyard-pruning'
     const mine = (shape: string) => ({ ...SHAPES[shape]!('th-a0000001'), reply: 'The trellis wire is the same matter as th-b0000002.', replyAt: at(H) } as OrgThread)
     const theirs = (shape: string) => ({ ...SHAPES[shape]!('th-b0000002'), reply: 'The north rows are wired and the posts are set.', replyAt: at(H) } as OrgThread)
     const tree = (a: OrgThread, b: OrgThread) => [{ task: { id: NODE, title: 'Vineyard' }, threads: [a] }, { task: { id: BELOW, title: 'Pruning' }, threads: [b], below: true }]
     // Two answered cards: told, with a call the cross-task merge takes.
-    const plain = repeatCandidates(NODE, tree(mine('the node\'s own card, answered'), theirs('the node\'s own card, answered')), NOW, [], new Set([BELOW]))
+    const plain = repeatCandidates(NODE, tree(mine('the node\'s own card, answered'), theirs('the node\'s own card, answered')), NOW)
     expect(plain).toHaveLength(1)
     const f = repeatFinding(plain[0]!, 'one wire order', NOW)!
     const [from, into] = f.thread.id === plain[0]!.a.thread.id ? [plain[0]!.a, plain[0]!.b] : [plain[0]!.b, plain[0]!.a]
     expect(mergeTakes(from, into, at(0))).toBe(true)
     // His words on the node's card, a decision on the task's card: refused both ways there too.
-    expect(repeatCandidates(NODE, tree(mine('his words, being worked on'), theirs('the node\'s own card, waiting on him with choices')), NOW, [], new Set([BELOW]))).toEqual([])
-    // The task is outside what the node's merge_into reaches (a teammate): the call would answer no_thread.
-    expect(repeatCandidates(NODE, tree(mine('the node\'s own card, answered'), theirs('the node\'s own card, answered')), NOW, [], new Set())).toEqual([])
-    // With no reach given (a caller that has none), the tree's tasks count as reached.
-    expect(repeatCandidates(NODE, tree(mine('the node\'s own card, answered'), theirs('the node\'s own card, answered')), NOW)).toHaveLength(1)
+    expect(repeatCandidates(NODE, tree(mine('his words, being worked on'), theirs('the node\'s own card, waiting on him with choices')), NOW)).toEqual([])
   })
 
   it('the check asks the merge itself, and keeps no copy of its rules', () => {
@@ -125,12 +120,8 @@ describe('the check asks for a merge only where the merge goes', () => {
     const body = /export function mergeTakes\([^)]*\): boolean \{([\s\S]*?)\n\}/.exec(source)![1]!
     // One node: the merge. Two nodes: the cross-task merge's own steps, then the merge.
     for (const call of ['checkMovable(', 'moveThreadIn(', 'mergeThreads(']) expect(body, call).toContain(call)
-    // The pass hands the merge's own reach to the pairing.
-    const src = (name: string) => readFileSync(new URL(`../../../src/core/org/${name}`, import.meta.url), 'utf8')
-    expect(src('thread-audit.ts')).toMatch(/reach = tree \? await mergeReach\(taskId\)[\s\S]{0,200}repeatCandidates\(taskId, tree, now, meaning\?\.pairs, reach\)/)
-    // And that reach is the tree the cross-task merge looks for its target in.
-    const merge = src('thread-tree-merge.ts')
-    expect(/export async function mergeReach\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(merge)![1]).toContain('threadTreeOf(taskId)')
+    // The cross-task merge looks for its target in the tree of the card it moves.
+    const merge = readFileSync(new URL('../../../src/core/org/thread-tree-merge.ts', import.meta.url), 'utf8')
     expect(/export async function mergeAcrossTree\(([\s\S]*)/.exec(merge)![1]).toContain('threadTreeOf(from.id')
     // Both doors go through it: the pairs it reads and the finding it tells.
     expect(source.match(/mergeTakes\(/g)!.length).toBeGreaterThanOrEqual(5)

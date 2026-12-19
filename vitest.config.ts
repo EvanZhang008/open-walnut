@@ -50,7 +50,6 @@ export default defineConfig({
       '@open-walnut/thread-view': path.resolve(import.meta.dirname, 'src/core/org/thread-view.ts'),
       '@open-walnut/thread-row-words': path.resolve(import.meta.dirname, 'src/core/org/thread-row-words.ts'),
       '@open-walnut/thread-groups': path.resolve(import.meta.dirname, 'src/core/org/thread-groups.ts'),
-      '@open-walnut/thread-dup-words': path.resolve(import.meta.dirname, 'src/core/org/thread-dup-words.ts'),
       '@open-walnut/live-activity': path.resolve(import.meta.dirname, 'src/core/live-activity.ts'),
       '@open-walnut/terminal-key': path.resolve(import.meta.dirname, 'src/core/terminal-key.ts'),
       '@open-walnut/brief-structure': path.resolve(import.meta.dirname, 'src/core/sessions/brief-structure.ts'),

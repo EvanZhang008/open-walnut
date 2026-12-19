@@ -6,9 +6,9 @@
  * merge's to keep, a moving unread result on top is in his sight, and words he has not read are never
  * cut (a merge he did not make is refused instead). Invented garden data.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { mergeThreads, type MergeOptions, type OrgThread, type ThreadState, type ThreadWriter } from '../../../src/core/org/threads-model.js'
-import { cardSummaryOf, setMergeLossless } from '../../../src/core/org/thread-one-matter.js'
+import { cardSummaryOf } from '../../../src/core/org/thread-one-matter.js'
 import { exchangesOf, summaryUnread } from '../../../src/core/org/thread-view.js'
 import { descriptionOf, earlierNoteOf } from '../../../src/core/org/thread-reply-view.js'
 
@@ -18,8 +18,6 @@ const NODE = 'node-garden'
 const BY = `task:${NODE}` as const
 const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
 const LONG = (tag: string, n: number) => `${tag}: ${'The hedge clippings went to the compost bin by the shed. '.repeat(Math.ceil(n / 55))}`.slice(0, n).trim()
-
-afterEach(() => { setMergeLossless(false) })
 
 type Side = { state: ThreadState; opener: boolean; summary: boolean; read: boolean; size: number }
 // `waiting` is no stored state (a status line's waiting is stored pending): a raw one must still read as progress.
@@ -61,11 +59,10 @@ function onFace(t: OrgThread, words: string, mayCut: boolean): boolean {
 }
 
 describe('every generated pair: the kept card keeps every word, and an unread result stays the summary', () => {
-  const mergers: Array<[string, ThreadWriter, MergeOptions, boolean]> = [
-    ['carry asked', 'agent', { carry: true }, false],
-    ['node, switch off', BY, {}, false],
-    ['node, switch on', BY, {}, true],
-    ['his own', 'human', {}, true],
+  const mergers: Array<[string, ThreadWriter, MergeOptions]> = [
+    ['carry asked', 'agent', { carry: true }],
+    ['node', BY, {}],
+    ['his own', 'human', {}],
   ]
   it('holds for every state, first post, summary, read state, order, size and merger', () => {
     let checked = 0
@@ -73,8 +70,7 @@ describe('every generated pair: the kept card keeps every word, and an unread re
     for (const fs of STATES.filter((s) => s !== 'needs')) for (const is of STATES)
       for (const fo of bools) for (const io of bools) for (const fsum of bools) for (const isum of bools)
         for (const fr of bools) for (const ir of bools) for (const fromNewer of bools) for (const [size, fz, iz] of SIZES)
-          for (const [name, by, opts, lossless] of mergers) {
-            setMergeLossless(lossless)
+          for (const [name, by, opts] of mergers) {
             const from = cardOf('th-a0a0a0a0a0a0', { state: fs, opener: fo, summary: fsum, read: fr, size: fz }, fromNewer ? 30 : 20)
             const into = cardOf('th-b0b0b0b0b0b0', { state: is, opener: io, summary: isum, read: ir, size: iz }, fromNewer ? 20 : 30)
             const label = JSON.stringify({ fs, is, fo, io, fsum, isum, fr, ir, fromNewer, size, name })
@@ -93,7 +89,7 @@ describe('every generated pair: the kept card keeps every word, and an unread re
               continue
             }
             checked++
-            const carries = fo || opts.carry === true || (lossless && !hisOwn)
+            const carries = fo || opts.carry === true
             // Words he has read, and progress, may be cut with a mark, and in his own merge any words may; never an unread result.
             const mayCut = (c: OrgThread) => hisOwn || !unreadResult(c)
             // Rule 1: the kept card's summary and first post are never dropped, whoever merges.

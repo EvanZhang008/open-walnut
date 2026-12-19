@@ -12,7 +12,7 @@
  *                                                         with the switch off { ran: false, why: "off" }
  *
  * Both answer 503 primary_only on a replica (threads live on the leader). The read answers within
- * READ_DEADLINE_MS or 503 busy; the run answers within its hold (thread-audit-v1.ts runHoldMs) or
+ * READ_DEADLINE_MS or 503 busy; the run answers within its hold (threads-read-hold.ts runHoldMs) or
  * 202 { running: true }: the count goes on, its rows show on the read.
  */
 import { Router, type Request, type Response } from 'express'
@@ -20,7 +20,7 @@ import { isFollower } from '../../core/server-role.js'
 import { body, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error } from './v1-control-relay.js'
 import { log } from '../../logging/index.js'
-import { READ_DEADLINE_MS, TIMED_OUT, fail, primaryOnly, runHoldMs, within } from './thread-audit-v1.js'
+import { READ_DEADLINE_MS, TIMED_OUT, fail, primaryOnly, runHoldMs, within } from './threads-read-hold.js'
 import { DAYS_KEPT } from '../../core/org/thread-benchmark-store.js'
 
 export const threadBenchmarkV1Router = Router()

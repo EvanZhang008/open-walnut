@@ -151,10 +151,7 @@ describe('every close door is named, and a node\'s own close takes the finished-
     expect(reaction).toBeGreaterThan(rule);
     // The route passes the field on (the op's thread_update door).
     expect(fs.readFileSync(path.join(ROOT, 'src/web/routes/org-threads-v1.ts'), 'utf8')).toMatch(/'user_words', 'close_why'/);
-    // Such a close asks no model whether he reacted.
-    expect(fs.readFileSync(path.join(ROOT, 'src/core/org/threads-store.ts'), 'utf8')).toMatch(/!placing && !finishedClose &&/);
-    // A reply's card line done is read as on main: every done line is a claim the seen check reads, and the line path writes no reason.
-    expect(fs.readFileSync(path.join(ROOT, 'src/core/sessions/status-threads.ts'), 'utf8')).toMatch(/\.\.\.lines\.filter\(\(l\) => l\.state === 'done'\)\.map/);
+    // The line path writes no reason.
     for (const f of ['src/core/sessions/status-thread-line.ts', 'src/core/sessions/status-threads.ts']) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).not.toMatch(/close_why|thread-node-close/);
   });
 });

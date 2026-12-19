@@ -263,9 +263,6 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   // The main agent's task: the phone asks before every word to the CEO. A replica answers the one
   // its copy holds (org-v1.ts); only making one is the Mac's, and that still answers 501 here.
   { method: 'POST', pattern: '/api/v1/org/main', away: 'read' },
-  // The thread check's counts and its run live with the threads, on the leader only (core/org/thread-audit.ts).
-  { method: 'GET', pattern: '/api/v1/thread-audit', away: 'needs-leader', why: 'threads_need_leader' },
-  { method: 'POST', pattern: '/api/v1/thread-audit/run', away: 'needs-leader', why: 'threads_need_leader' },
   // The Threads benchmark's rows and its run are counted from the threads, on the leader only (core/org/thread-benchmark.ts).
   { method: 'GET', pattern: '/api/v1/thread-benchmark', away: 'needs-leader', why: 'threads_need_leader' },
   { method: 'POST', pattern: '/api/v1/thread-benchmark/run', away: 'needs-leader', why: 'threads_need_leader' },

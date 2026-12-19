@@ -222,18 +222,14 @@ describe.each([true, false])('review r31 r2 proofs, threads_settle_seen_own %s',
     for (const word of ['ok thanks', THANKS]) expect(his(answeredBy('In early June.'), word).message.act, word).toBe(on ? true : undefined)
   })
 
-  it('m2: a done line with a seen claim the seen check did not pass closes nothing for a new request', () => {
+  it('m2: a done line with a seen claim closes nothing for a new request', () => {
     setSettleSeenOwn(on)
     const r = his(answeredBy('In early June, to a hand apart.'), 'Good. Now please also redo the numbers for the north row.')
     const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done' as const, progress: 'Redone: the north row is 14, not 12 as I said.', seen: true as const }
     expect(planThreadWrites(r.file, [line], [], {}, false, undefined, T0 + 20 * 60_000).writes[0]?.patch.close).toBeUndefined()
-    // Passed by the seen check (it sorts by subject, so a follow-up passes): a line carrying a result is news he has
-    // not read, so it closes nothing; only a bare done line closes on that verdict (ON), and the store still decides.
-    const vouched = planThreadWrites(r.file, [line], [], {}, false, undefined, T0 + 20 * 60_000, new Set(['th-0101a0b1'])).writes[0]?.patch.close
-    expect(vouched).toBeUndefined()
+    // A bare done line with the seen mark closes nothing either: the mark alone is no reaction of his.
     const { progress: _result, ...bare } = line
-    const bareClose = planThreadWrites(r.file, [bare], [], {}, false, undefined, T0 + 20 * 60_000, new Set(['th-0101a0b1'])).writes[0]?.patch.close
-    expect(bareClose).toBe(on ? 'acked' : undefined)
+    expect(planThreadWrites(r.file, [bare], [], {}, false, undefined, T0 + 20 * 60_000).writes[0]?.patch.close).toBeUndefined()
   })
 })
 

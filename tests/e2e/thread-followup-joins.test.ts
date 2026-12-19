@@ -32,7 +32,7 @@ vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit.js'
+import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { FOLLOW_UP_JOINED_LOG } from '../../src/core/org/thread-followup-joins.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'

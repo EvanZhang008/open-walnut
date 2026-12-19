@@ -834,7 +834,6 @@ let laneAskSyncStop: (() => void) | null = null
 let foreignWriterWatchdog: { stop: () => void } | null = null
 let sessionProjectionHandle: { stop: () => void } | null = null
 let threadAnswersHandle: { stop: () => void } | null = null
-let threadAuditHandle: { stop: () => void } | null = null
 let threadCompactHandle: { stop: () => void } | null = null
 let threadBenchmarkHandle: { stop: () => void } | null = null
 let mergedIdsHandle: { stop: () => void } | null = null
@@ -3691,8 +3690,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/org-threads-compact-v1.js')).orgThreadsCompactV1Router)
   // Organize: the key at the top of a node's Threads and its four actions (experiment threads_organize, core/org/organize/).
   app.use('/api/v1', (await import('./routes/org-organize-v1.js')).orgOrganizeV1Router)
-  // Before the threads routes: its /tasks/:id/threads/duplicates is no thread id of theirs.
-  app.use('/api/v1', (await import('./routes/thread-audit-v1.js')).threadAuditV1Router)
   app.use('/api/v1', (await import('./routes/thread-benchmark-v1.js')).threadBenchmarkV1Router)
   // What the thread reminder's next pass would send, counted and never sent (core/org/thread-note-count.ts).
   app.use('/api/v1', (await import('./routes/thread-note-count-v1.js')).threadNoteCountV1Router)
@@ -5452,10 +5449,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // one when WALNUT_THREAD_COMPACT_AUTO=1 asks). A start given `ephemeral` inside that block could
   // never see it true (tests/core/ephemeral-start-reach-guard.test.ts).
   if (bootPolicy('primary-store-jobs')) {
-    // The thread check (experiment threads_audit): a small model reads each node's open threads every few hours (core/org/thread-audit.ts).
-    // Awaited, as the jobs beside it are: a start left to a promise could land after stopServer and keep its clock.
-    threadAuditHandle?.stop()
-    threadAuditHandle = (await import('../core/org/thread-audit.js')).startThreadAudit({ ephemeral: IS_EPHEMERAL })
+    // Awaited, each of them: a start left to a promise could land after stopServer and keep its clock.
     // Compact by itself (experiment threads_compact): a thread with three or more unread replies after a turn's end gets them combined (core/org/thread-compact-auto.ts).
     threadCompactHandle?.stop()
     threadCompactHandle = (await import('../core/org/thread-compact-auto.js')).startThreadCompactAuto({ ephemeral: IS_EPHEMERAL })
@@ -9384,8 +9378,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     threadAnswersHandle.stop()
     threadAnswersHandle = null
   }
-  threadAuditHandle?.stop()
-  threadAuditHandle = null
   threadCompactHandle?.stop()
   threadCompactHandle = null
   threadBenchmarkHandle?.stop()

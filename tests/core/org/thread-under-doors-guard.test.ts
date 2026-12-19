@@ -4,7 +4,7 @@
  * merge = the same question again, under = another question of that matter, apart = another matter).
  * 2026-12-02, a day of real use: the doors knew only merge or apart, so 30 threads that were another
  * question of an open card's matter became second cards or were merged away; 14 of 15 node merges by
- * thread_update followed a thread check notice that said only "Merge".
+ * thread_update followed a thread check notice (since removed) that said only "Merge".
  *
  * Read from the source, two kinds:
  *   performers  every call under src/ of the merge itself (the model's mergeThreads, the store's
@@ -31,17 +31,14 @@ const LAYER_READ = /under=|branch_of|underNow\(|threadsLayersNow\(|oneLayer\(|br
 const PERFORMERS: Record<string, string> = {
   'src/core/org/reply-card-merged.ts writeMerges mergeAcrossTree': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
   'src/core/org/reply-card-merged.ts writeMerges mergeThread': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
-  'src/core/org/thread-audit-merge.ts mergePair mergeAcrossTree': KNOWS,
-  'src/core/org/thread-audit-merge.ts mergePair mergeThread': KNOWS,
-  'src/core/org/thread-audit-merge.ts mergePair mergeThread #2': KNOWS,
   'src/core/org/thread-join-due.ts joinsDue mergeThreads': KNOWS,
   'src/core/org/organize/merge.action.ts applyMerge mergeThread': 'the pair he applied on the page (Organize): mergeRefusal, asked inside the same locked write, refuses two threads of one layer (oneLayer) before the store merges',
   'src/core/org/organize/merge.action.ts applyMerge mergeThreads': 'a dry run of that same merge on a copy for the three Organize rules (guardWrite): nothing is written; a one-layer pair was refused just above it (mergeRefusal, oneLayer)',
   'src/core/org/thread-followup-joins.ts joinFollowUp mergeThread': 'a branch read as the merge it means (threads_followup_joins): only his message\'s thread, only into a thread his words may join (never one waiting on his decision); a separate piece of work named (separate_reason, apart=) keeps its branch, and a refused join leaves the branch to be written as asked',
   'src/core/org/thread-chat-first.ts joinTurn mergeThread': 'threads_chat_first: his chat-only message joins the one thread the turn\'s lines wrote; a line\'s under= on it names it and opens it instead (placeTurn), so a branch is always the node\'s own line',
   'src/core/org/reply-card-stop.ts check mergeThreads': 'a dry run of a merge line on a copy: nothing is written; a line\'s under is tried beside it (underRefusal)',
-  'src/core/org/thread-audit-merge.ts losesNothing mergeThreads': 'a dry run on a copy of two cards whose pair the thread check already let through (never one layer)',
-  'src/core/org/thread-audit-rules.ts mergeTakes mergeThreads': 'a dry run on a copy: whether the call a notice would name goes through; one-layer pairs are left out before it (repeatCandidates)',
+  'src/core/org/thread-audit-merge.ts losesNothing mergeThreads': 'a dry run on a copy of two cards whose pair the Organize key already let through (never one layer: mergeRefusal)',
+  'src/core/org/thread-audit-rules.ts mergeTakes mergeThreads': 'a dry run on a copy: whether the merge of a proposed pair goes through; one-layer pairs are left out before it (repeatCandidates)',
   'src/core/org/thread-answered-check.ts markAnsweredGroup mergeThreads': 'one reply that answers several of his questions at once: the same words on each card, read by no model as a matter; a branch merged so stays in its layer (branchesAfterMerge)',
   'src/core/org/thread-one-reply.ts mergeOneReply mergeThreads': 'cards that show one and the same reply with no summary of their own: one card by sight, not by a reading of the matter; a branch merged so stays in its layer (branchesAfterMerge)',
   'src/core/org/thread-join-check.ts splitWhereItIs mergeThreads': 'a node\'s split of a message the 3-minute filing join moved: the place the node asked for (filing at arrival is out of this class)',
@@ -64,7 +61,6 @@ const WORDS: Record<string, string> = {
   'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (forNowStopLine, cardLineWords, proposalWords, CARD_STOP_LINES.nothing): the merge line, or with threads_explicit_open the call; the door says the branch beside it',
   'src/core/org/thread-agent-files-switch.ts mergeLineRefusal': 'threads_explicit_open: told when a card line\'s merge= with no words of his merged nothing; it names only the same two threads\' merge, which goes once his question there has its answer (never a new place for a matter)',
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.merge': KNOWS,
-  'src/core/org/thread-audit-rules.ts findingLine': KNOWS,
   'src/core/org/threads-model.ts mergeThreads': 'the join refusal naming the merge that states his words are that decision, for the same two cards, only once a try of it goes: never a branch, his words join the decision card',
   'src/core/org/thread-merge-way.ts mergeCall': 'the merge a refusal names for the same two cards (the same merge reversed, or saying they are one decision), tried first with the same rule: never a new place for a matter, so no branch is named',
   'src/ops/org-threads.ts UPDATE_INPUT.decision': 'decision "same" beside merge_into says two cards ask him one decision: the same pair, no new place for a matter, so no branch fits',

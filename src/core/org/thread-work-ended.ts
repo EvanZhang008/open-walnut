@@ -2,9 +2,9 @@
  * The work a thread is with ended (experiment `threads_work_ended_tell`): the rule. The node whose
  * Threads hold the thread is told once per end, at once in a notice of its own (thread-recheck.ts
  * NOTE_REASONS `ended`, thread-work-ended-notice.ts), never inside the note of overdue threads, to
- * close the thread or bring it up to date in one line. Before this, a thread that
- * named a finished task stayed as it was written until the six-hourly thread check found it
- * (thread-audit-rules.ts staleFinding), and nothing read a merged or deployed change at all.
+ * close the thread or bring it up to date in one line. Before this, a thread that named a finished
+ * task stayed as it was written until a periodic check found it, and nothing read a merged or
+ * deployed change at all.
  *
  *   the thread   open, the node's own (not one of a task below), not waiting on his decision, not
  *                put aside, and worded by the node (not a letter, a Board choice or a task's ask).
@@ -80,8 +80,7 @@ export const notItsWords = (t: OrgThread): boolean => !!(t.reportAsk || t.askOwn
 
 /**
  * When a task's work ended by its phase (ms): the time it entered an ended phase, NaN when its phase
- * is not an ended one or no time was recorded. The one reader of that: the thread check
- * (thread-audit-rules.ts endedPastCard) and workEndOf. Pure.
+ * is not an ended one or no time was recorded. The one reader of that: workEndOf. Pure.
  */
 export function taskEndedAt(task: Pick<Task, 'phase'> & Partial<Pick<Task, 'phase_changed_at' | 'completed_at'>>): number {
   return ENDED_PHASES.has(task.phase) ? Date.parse(task.phase_changed_at ?? task.completed_at ?? '') : NaN;

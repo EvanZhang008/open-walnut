@@ -1,20 +1,22 @@
 /**
  * Guard: every way a pair is nominated, every outcome and every reason Walnut leaves a pair as two
- * cards has words in ONE table (src/core/org/thread-dup-words.ts), and the record's API and the
- * notes to the node read that table (2026-11-29: he could not see which two cards were judged one
- * matter, what was done, or why not). Enumerated from the source: a new nomination source, outcome
- * or reason fails here until the table has its words, and a word with no member in the source fails
- * too.
+ * cards has words in ONE table (src/core/org/thread-dup-words.ts), and the Organize key's refusal
+ * reads that table (2026-11-29: he could not see which two cards were judged one matter, what was
+ * done, or why not). Enumerated from the source: a new nomination source, outcome or reason fails
+ * here until the table has its words, and a member with no maker in the source fails too, unless
+ * it is listed in OLDER_ROWS (written only by the removed thread check, kept so its rows still read).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, DUP_VERDICTS, DUP_WORDS } from '../../../src/core/org/thread-dup-words.js'
+import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, DUP_WORDS } from '../../../src/core/org/thread-dup-words.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 /** The files that nominate pairs, settle what came of them, and tell why. */
-const FILES = ['src/core/org/thread-audit-rules.ts', 'src/core/org/thread-audit-meaning.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/thread-dup-record.ts', 'src/core/org/thread-audit.ts', 'src/core/org/thread-one-matter-check.ts']
+const FILES = ['src/core/org/thread-audit-rules.ts', 'src/core/org/thread-audit-meaning.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/thread-dup-record.ts', 'src/core/org/thread-one-matter-check.ts', 'src/core/org/organize/merge.action.ts']
+/** Members only the removed thread check wrote: org/thread-audit.json may still hold them, so they stay readable. */
+const OLDER_ROWS = new Set(['merged', 'told', 'judged_different', 'judged_unsure', 'not_told', 'second_keep', 'second_unread', 'across_tasks', 'refused', 'his_words'])
 const code = (f: string) => read(f).split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
 const all = (re: RegExp, src: string) => [...src.matchAll(re)].map((m) => m[1])
 
@@ -42,39 +44,23 @@ describe('every duplicate pair has words for what nominated it and what came of 
       // The predicate's own refusals.
       ...all(/return '([a-z_]+)';/g, bodyOf(code('src/core/org/thread-audit-merge.ts'), 'cardRefusal')),
       ...all(/return '([a-z_]+)';/g, bodyOf(code('src/core/org/thread-audit-merge.ts'), 'sightRefusal')),
+      // A reason the Organize key names by itself: `reasonWords('x')`.
+      ...all(/\breasonWords\('([a-z_]+)'/g, src),
       // A default reason: `h?.code ?? 'x'`.
       ...all(/\?\? '([a-z_]+)'/g, src).filter((x) => x.includes('_')),
     ])
     for (const h of hows) expect(DUP_HOWS, `outcome ${h}`).toContain(h)
     for (const r of reasons) expect(DUP_REASONS, `reason ${r}`).toContain(r)
-    expect([...hows].sort()).toEqual([...DUP_HOWS].sort())
-    expect([...reasons].sort()).toEqual([...DUP_REASONS].sort())
-  })
-
-  it('every verdict the judge gives is in the table', () => {
-    const m = code('src/core/org/thread-audit-rules.ts').match(/export type PairVerdict = ([^;]+);/)
-    expect(m).not.toBeNull()
-    expect(all(/'([a-z_]+)'/g, m![1]).sort()).toEqual([...DUP_VERDICTS].sort())
+    expect([...hows].sort()).toEqual(DUP_HOWS.filter((h) => !OLDER_ROWS.has(h)).sort())
+    expect([...reasons].sort()).toEqual(DUP_REASONS.filter((r) => !OLDER_ROWS.has(r)).sort())
   })
 
   it('each has words a person reads', () => {
-    expect(DUP_WORDS.judge.length).toBeGreaterThan(5)
-    for (const v of DUP_VERDICTS) expect(DUP_WORDS.verdicts[v].length, v).toBeGreaterThan(10)
-    for (const s of DUP_SOURCES) expect(DUP_WORDS.sources[s].length, s).toBeGreaterThan(10)
-    for (const h of DUP_HOWS) expect(DUP_WORDS.how[h].length, h).toBeGreaterThan(5)
     for (const r of DUP_REASONS) expect(DUP_WORDS.reasons[r].length, r).toBeGreaterThan(10)
-    // Each reason as the node reads it too, never in the user's second person.
-    for (const r of DUP_REASONS) expect(DUP_WORDS.nodeReasons[r].length, r).toBeGreaterThan(10)
-    for (const r of DUP_REASONS) expect(DUP_WORDS.nodeReasons[r], r).not.toMatch(/\byour answer\b/)
   })
 
-  it('the record\'s API and the notes to the node read the table', () => {
-    expect(read('src/core/org/thread-dup-record.ts')).toMatch(/import \{[^}]*\bDUP_WORDS\b[^}]*\breasonWords\b[^}]*\} from '\.\/thread-dup-words\.js'/)
-    // What he reads in the record: the user's table (no node flag).
-    expect(code('src/core/org/thread-dup-record.ts')).toMatch(/why: reasonWords\(o\.code, o\.detail\)/)
-    // The repeat a node is told carries why Walnut left it, in the node's table (`your` there is the agent).
-    expect(code('src/core/org/thread-audit.ts')).toMatch(/held: reasonWords\(h\.code, h\.detail, true\)/)
-    expect(code('src/core/org/thread-dup-words.ts')).toMatch(/\(node \? DUP_WORDS\.nodeReasons : DUP_WORDS\.reasons\)\[code\]/)
-    expect(read('src/web/routes/thread-audit-v1.ts')).toContain("import('../../core/org/thread-dup-record.js')")
+  it('the Organize key\'s refusal reads the table', () => {
+    expect(read('src/core/org/organize/merge.action.ts')).toMatch(/import \{[^}]*\breasonWords\b[^}]*\} from '\.\.\/thread-dup-words\.js'/)
+    expect(code('src/core/org/thread-dup-words.ts')).toMatch(/const base = DUP_WORDS\.reasons\[code\]/)
   })
 })

@@ -237,7 +237,7 @@ function answerUnseen(t: OrgThread, file: ThreadsFile): SettleStay | null {
  * He reacted to this card's answer: the exchange reads as known on the card itself (thread-view.ts
  * exchangesOf `known`: a later word of his filed on this card that reads what came before it, a read
  * mark, his Acknowledge, or the node's seen mark, which the Threads rules give only where he reacted to
- * the answer in his own words: thread-rules.ts CARD_SEEN, checked by thread-seen-check.ts). The ONE
+ * the answer in his own words: thread-rules.ts CARD_SEEN). The ONE
  * check by which a close Walnut makes by itself on his having seen an answer asks whether he did
  * (tests/core/org/settle-seen-own-guard.test.ts). With threads_settle_seen_own off, a later word of his
  * anywhere in that chat counts as well (settleVerdict), as before. With it on, an exchange of his act
@@ -290,19 +290,14 @@ export function standsAfterAct(t: OrgThread): boolean {
 
 /**
  * His reaction filed on card `t` came after an answer it read (the answer before it known by it), and
- * nothing but the node's reply to it is on it since: his act (actsOnly), or his words the line's seen
- * mark names (`seenClaimed`: only a claim the seen check read his words as vouching for, before the
- * write lands, status-threads.ts unseenClaims `passed`; never the raw mark: review r31 r2, m2). A done line for it may close the card as an answered card's would (status-thread-line.ts
- * planThreadWrites `own`; QA r31). A new request of his is neither (review r31 r1, m1). Pure but for the switch.
+ * nothing but the node's reply to it is on it since: his act (actsOnly). A seen mark alone is no such
+ * reaction: a short new request of his read as a plain ok, and closing on it hid the result he asked
+ * for (review r31 r3, Md1). A done line for it may close the card as an answered card's would
+ * (status-thread-line.ts planThreadWrites `own`; QA r31). A new request of his is not (review r31 r1, m1). Pure but for the switch.
  */
-export function reactedOnItsCard(t: OrgThread, seenClaimed: boolean, vouched = false, news = false): boolean {
+export function reactedOnItsCard(t: OrgThread): boolean {
   const r = reactionOnItsCard(t);
-  // A seen claim counts only once the seen judge passed it (`vouched`); for his words on the card, which made the answer
-  // known already, it is read by thread-seen-check.ts reactionClaims. Never by length alone: a short new request of his
-  // read as a plain ok, and closing on it hid the result he asked for (review r31 r3, Md1). The judge sorts by subject,
-  // so a follow-up on the same subject passes it: a line that carries new words for him (`news`, a result of what he
-  // asked) is news he has not read, whatever the judge said; only a bare line for his words closes.
-  return !!r && (actsOnly(r.last) || (seenClaimed && vouched && !news));
+  return !!r && actsOnly(r.last);
 }
 
 /**

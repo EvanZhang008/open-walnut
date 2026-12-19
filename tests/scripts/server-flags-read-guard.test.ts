@@ -115,7 +115,6 @@ const LEDGER_TAKERS = new Set([
   'stt-compare.spec.ts',
   'task-workspaces.spec.ts',
   'thread-done-group.spec.ts',
-  'thread-dup-record.spec.ts',
   'threads-hold-matrix.spec.ts',
   'threads-turn-end-still.spec.ts',
   'top-thread-one-ask.spec.ts',

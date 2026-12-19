@@ -87,7 +87,7 @@ const INTERRUPTING_SEND_SOURCES: ReadonlySet<string> = new Set([
   'brief-refresh', // sessions/brief-refresh.ts: the user opened a node whose Brief is stale
   'choice-recheck', // sessions/needs-recheck.ts: a Board owner asked to confirm a choice
   'thread-recheck', // org/thread-recheck.ts: a node asked about a thread that sat with no reply
-  'thread-audit',  // org/thread-audit.ts: the thread check told a node what it found on its threads
+  'thread-audit',  // older queued rows only: the retired thread check told a node what it found on its threads
   'card-check',    // org/card-owed.ts: a card's writer told what its card that asks the user leaves out
   'organize-stale', // org/organize/stale.action.ts: the user asked a card's agent to bring its stale cards up to date
   'topic',         // topics/topic-delivery.ts: a group chat the task is in woke it

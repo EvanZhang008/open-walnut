@@ -5,10 +5,8 @@
  * the role, and after the user's own words too (session-context.ts orgInstructionsLine), so no
  * leader is left without it.
  *
- * The server side that makes it more than words: Walnut's thread check (thread-audit-rules.ts
- * staleFinding) names a card whose task ended after the card was last written, and a card that sat
- * new, working or in needs too long; the six-hourly sweep closes a pending card whose work ended
- * (thread-ended.ts).
+ * The server side that makes it more than words: the six-hourly sweep closes a pending card whose
+ * work ended (thread-ended.ts).
  */
 export const THREADS_UPKEEP_RULE = 'Keep every open thread of yours true without waiting for the user to point one out: whenever '
   + 'its work moves, and at least once a day for all of them, read each again; rewrite a summary that is no longer accurate, close '

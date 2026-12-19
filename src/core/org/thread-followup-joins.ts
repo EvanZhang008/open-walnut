@@ -141,7 +141,7 @@ export async function joinFollowUp(x: { taskId: string; threadId: string; into: 
   let read: { t: OrgThread; into: OrgThread } | null = null;
   // carry: an answer or summary already written on his message's thread (thread_update reply beside
   // branch_of, or the line the judge read as BRANCH) goes onto the kept card as its earlier note
-  // (thread-merge-carry.ts), whatever threads_merge_lossless says (review r3, M1: it was left on the closed record).
+  // (thread-merge-carry.ts) (review r3, M1: it was left on the closed record).
   const kept = await store.mergeThread(x.taskId, x.threadId, x.into, x.by, {
     carry: true,
     ...(x.turn ? { replyTurn: x.turn } : {}),

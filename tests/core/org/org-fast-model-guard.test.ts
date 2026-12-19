@@ -2,7 +2,7 @@
  * Guard: a short fast-model check of the org's threads goes through the one helper
  * (src/core/fast-model-call.ts: the cheap model, the channel's budget, `purpose: 'background'`,
  * its usage source, never under a test run or with background AI off). 2026-11-25: the thread
- * check (thread-audit.ts) was about to copy the join check's private call; the call moved to one
+ * check (since removed) was about to copy the join check's private call; the call moved to one
  * place both use. Fails when a file under src/core/org/ reaches the model itself, unless it is
  * listed here with why.
  */

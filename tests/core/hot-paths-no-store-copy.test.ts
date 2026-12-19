@@ -39,7 +39,6 @@ const HOT_FUNCTIONS: Record<string, string[]> = {
   'src/core/org/team-note.ts': ['pendingTeamNote', 'teamSnapshotText', 'writeState'],
   'src/core/org/lead-waits.ts': ['tellLead', 'scan'],
   'src/core/handed-asks.ts': ['handedAsksOf'],
-  'src/core/org/thread-audit.ts': ['auditNode', 'runThreadAuditPass', 'runThreadAuditSoon'],
   'src/core/sessions/status-question.ts': ['turnEndReport'],
 }
 /** Hot route handlers (unnamed, so found by their declaration): file -> the line that opens each. */

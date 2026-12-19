@@ -2047,7 +2047,6 @@ async function experimentSwitched(): Promise<boolean> {
   const oneMatter = await import('./org/thread-one-matter.js');
   oneMatter.setOneMatter(experimentalEnabled(flags, 'threads_one_matter'));
   oneMatter.setCardCheck(experimentalEnabled(flags, 'threads_card_check'));
-  oneMatter.setMergeLossless(experimentalEnabled(flags, 'threads_merge_lossless'));
   // Holding words he can read get their own Acknowledge, from the moment the switch came on for this
   // install (recorded beside it in config.yaml, experimental_on): a move changes what every card counts.
   await syncHoldingAck(holdingAck, config, flags, holdWas, isFallbackConfig(config));

@@ -74,7 +74,6 @@ export const TURN_WRITE_OPS: Readonly<Record<string, string | null>> = {
   thread_move: 'POST /tasks/:id/threads/:thread/move',
   thread_parent: 'POST /tasks/:id/thread-parents',
   thread_compact: 'POST /org/threads-compact/run',
-  thread_audit: null,
   thread_benchmark: null,
 };
 

@@ -29,7 +29,7 @@ import { DONE_HANDED_LATE_TAIL, DONE_LATE_TAIL, DONE_UNDONE_TAIL, resetToldRefus
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
 import { resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js'
-import { normalizeAudit, recordDoneReads, countsView } from '../../../src/core/org/thread-audit-store.js'
+import { dayOf, normalizeAudit, recordDoneReads } from '../../../src/core/org/thread-audit-store.js'
 
 const TASK = 'orchard-done-read'
 const SID = 'orchard-done-session'
@@ -269,7 +269,7 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
     let f = recordDoneReads(normalizeAudit(null), TASK, ['handed'], 3000, now, { late: true })
     f = recordDoneReads(f, TASK, ['none'], 8000, now, { timedOut: true })
     f = recordDoneReads(f, TASK, ['result'], 900, now)
-    const t = countsView(f, { days: 1, task: TASK }, now).totals
+    const t = f.days[dayOf(now)][TASK]
     expect(t).toMatchObject({ done: { handed: 1, none: 1, result: 1 }, doneLate: 1, doneTimedOut: 1, doneMs: 11_900 })
   })
 })
