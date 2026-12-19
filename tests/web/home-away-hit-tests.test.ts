@@ -41,6 +41,7 @@ const POINT_READS: Record<string, string> = {
   'components/sessions/reader-row.ts': 'placeUnderTop, the row under a chat box\'s top edge (chat_render_window_bound off): read for a growth step\'s place and again on each scroll while that place is held. While Home is away the edge is out of the window and no row is found, so it must not be read then (home-hidden-keeps-place.spec.ts, WebKit, 2026-12-11; the chat history holds the fix)',
   'components/tasks/TodoPanel.tsx': `the zone or head under a drag, ${POINTER}`,
   'components/tasks/useInlineTitleEdit.ts': `the caret at the click that starts an edit, ${POINTER}`,
+  'hooks/useMoreBelow.ts': 'footHeld, whether a row kept at the foot of a cut list stands on the pane\'s foot: asked only with solidFoot, which only a list a pane cuts sets (useCutListFade with cut, the Org page\'s rail above its chat, never under Home: Home\'s Threads pass no cut and watch no box)',
   'hooks/usePanelKeyRouter.ts': `which panel a key goes to, by the pointer's last place, ${POINTER}`,
   'utils/dom-text-search.ts': `wordAtPoint, the word under a double click in a file or a diff, ${POINTER}`,
   'utils/reading-place.ts': 'readPlace, the reader\'s place in a chat box: recorded only while its page shows (useReadingPlace asks the page signal), and read on a view switch or as the reading pane opens, his presses on Home shown',
