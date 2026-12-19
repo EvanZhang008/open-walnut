@@ -43,6 +43,11 @@
   -webkit-mask-image: var(--more-below-mask);
   mask-image: var(--more-below-mask);
 }
+/* The hits of a search cover the list in a layer of their own (threads-view-search.css), opaque until
+   its foot fades: the list under them is not drawn meanwhile, so nothing of it shows through the fade.
+   It keeps its layout and its scroll place. By opacity, which no part of a card can undo (a card just
+   acknowledged sets visibility on its own row and label). */
+.org-rail.is-top .threads-search-host.is-covered > :first-child { opacity: 0; }
 /* The Brief is one of those lists: its letter is as long as it is and the pane's scroller cuts it,
    as beside the chat (below). Its own cap dates from a pane as tall as its content; kept, it cut the
    letter flush inside a pane with room left under it. Folded, it stays its few lines. */

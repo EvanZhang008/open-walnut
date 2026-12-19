@@ -124,7 +124,7 @@ export function ThreadsSearchHost({ search, children, cut = false }: { search: T
   const found = useMemo<ThreadsFoundSlot>(() => ({ slot, rows: cards, query }), [slot, cards, query]);
   if (!search.on) return <>{children}</>;
   return (
-    <div className="threads-search-host" ref={search.hostRef}>
+    <div className={`threads-search-host${search.showHits ? ' is-covered' : ''}`} ref={search.hostRef}>
       <ThreadsFoundContext.Provider value={found}>{children}</ThreadsFoundContext.Provider>
       {search.showHits && (search.asCards ? <FoundLayer search={search} slotRef={setSlot} cut={cut} /> : <RowsLayer search={search} cut={cut} />)}
     </div>

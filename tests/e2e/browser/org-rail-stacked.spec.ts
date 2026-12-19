@@ -16,6 +16,9 @@
  *     the chat under it stands at the same place (2026-11-22: a pane as tall as its cards moved it);
  *  6. the list as a tree stands in the same pane (same height, the chat at the same place) and fades
  *     the same way, and no scroller of the pane that its foot cuts ends flush;
+ *  8. the cards a search of the Threads found cover the list in a scroller of their own: cut by the
+ *     pane the same way, it fades the same way (the search's thread lane is stubbed, as the shared
+ *     fixture runs with its index off);
  *  7. the node's Brief above the chat is one list: the pane's own scroller, with no second one inside
  *     it cut at the pane's foot, and it fades the same way.
  * Made-up garden threads, seeded per run. Never production.
@@ -27,6 +30,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { PROD, cardSel, openLead, preparePage, resting, type View } from './thread-leave-stay-helpers'
 import { ago as at, asked as m, cardBase, cardBefore, holdSweepMoment, threadsOf } from './thread-sweep-helpers'
+import { fieldOf, foundIds, layerOf, stubThreadLane, type Doc } from './threads-view-search-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -225,7 +229,8 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   // cut again, and the foot fades again.
   await page.locator(cardSel(T.multi)).evaluate((card) => { const body = card.closest<HTMLElement>('.org-rail-body')!; body.scrollTop += Math.round(card.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom) + 60 })
   const under = await rowAt()
-  if (under && under.left > 40) await expect.poll(async () => { const r = await rowAt(); return r ? `row ${r.rowToFoot > 0 ? 'above' : 'on'} the foot, ${r.more ?? 'no more'}, ${r.fades ? 'fades' : 'no fade'}` : 'no row' }, { timeout: 10_000 }).toBe('row above the foot, true, fades')
+  expect(under?.left ?? 0, 'cards are still below the one read to its end').toBeGreaterThan(40)
+  await expect.poll(async () => { const r = await rowAt(); return r ? `row ${r.rowToFoot > 0 ? 'above' : 'on'} the foot, ${r.more ?? 'no more'}, ${r.fades ? 'fades' : 'no fade'}` : 'no row' }, { timeout: 10_000 }).toBe('row above the foot, true, fades')
   console.log(`[org-rail-stacked] ${name} row left the foot ${JSON.stringify(under)}`)
   // The same list as a tree: cut by the pane the same way, it fades the same way.
   const keys = page.getByTestId('thread-list-bar-keys')
@@ -268,6 +273,8 @@ test('opened wide, then narrowed to 390 and to 800: the cards and the chat keep 
   // The pane's height is the node's alone: on Tasks the chat stands at the same place.
   await page.getByTestId('org-top-task').click()
   await expect(page.getByTestId('org-task-view')).toBeVisible()
+  // Its sections are in before the chat's place is read: a pane as tall as its content would have moved it by now.
+  await expect(page.locator('[data-testid="org-task-view"] .org-task-section-head').first()).toBeVisible({ timeout: 30_000 })
   expect((await page.evaluate(() => Math.round(document.querySelector('.org-detail-col')!.getBoundingClientRect().top)))).toBe(phone.chatTop)
   await page.getByTestId('org-top-threads').click()
   await expect(page.locator(cardSel(T.long))).toBeVisible({ timeout: 30_000 })
@@ -331,5 +338,50 @@ test('the Brief above the chat at 390 (the Brief on): one list, the pane\'s own,
   await scrollList(page, 'end')
   await expect.poll(async () => { const s = await sizes(page); return `${s.more ?? 'no more'}, mask ${s.mask}` }, { timeout: 10_000 }).toBe('no more, mask none')
   await shot(page, 'narrowed-390-brief-end')
+  expect(errors).toEqual([])
+})
+
+test('the cards a search found above the chat at 390: their own scroller fades its foot too', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  // The thread lane's answer: the six seed trays, as the route would give them.
+  const docs: Doc[] = T.plain.map((id, i) => ({ node: lead.task, threadId: id, title: `Seed tray ${i + 1}`, reply: `Yes: seed tray ${i + 1} is sown and under glass.` }))
+  await stubThreadLane(page, docs)
+  await preparePage(page, WIDE, ON)
+  const rail = await openLead(page, PROJECT, T.long)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(rail).toHaveAttribute('data-placement', 'top')
+  await expect(page.locator(cardSel(T.long))).toBeVisible({ timeout: 30_000 })
+  const before = await sizes(page)
+  // A narrow pane keeps the field behind its key.
+  const key = rail.getByTestId('threads-search-key')
+  if (await key.count()) await key.click()
+  await fieldOf(rail).fill('seed tray')
+  await expect.poll(async () => (await foundIds(rail)).length, { timeout: 15_000 }).toBe(T.plain.length)
+  const layer = layerOf(rail)
+  const read = () => layer.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    const fades = (cs.maskImage && cs.maskImage !== 'none') || (cs.getPropertyValue('-webkit-mask-image') && cs.getPropertyValue('-webkit-mask-image') !== 'none')
+    return { more: el.getAttribute('data-more'), fades: !!fades, left: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), scrolls: cs.overflowY }
+  })
+  let hits = await read()
+  await expect.poll(async () => { hits = await read(); return `${hits.more ?? 'no more'}, ${hits.fades ? 'fades' : 'no fade'}` }, { timeout: 10_000 }).toBe('true, fades')
+  console.log(`[org-rail-stacked] narrowed-390 search ${JSON.stringify(hits)}`)
+  expect(hits.left, 'the found cards run on below the pane').toBeGreaterThan(40)
+  // The list under the hits has cards at the pane's foot too: it is not drawn, so none of it shows through the fade.
+  const under = () => rail.locator('.threads-search-host > .org-rail-body').evaluate((el) => ({ opacity: getComputedStyle(el).opacity, rowsBelow: el.scrollHeight - el.clientHeight - el.scrollTop > 40 }))
+  expect(await under()).toEqual({ opacity: '0', rowsBelow: true })
+  const now = await sizes(page)
+  expect(now.cutFlush, 'no scroller of the pane ends flush').toEqual([])
+  expect(now.chatTop, 'the chat stands where it stood').toBe(before.chatTop)
+  await shot(page, 'narrowed-390-search')
+  await layer.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await expect.poll(async () => { const r = await read(); return `${r.more ?? 'no more'}, ${r.fades ? 'fades' : 'no fade'}` }, { timeout: 10_000 }).toBe('no more, no fade')
+  await shot(page, 'narrowed-390-search-end')
+  // The words cleared: the list is back, drawn, where it was.
+  await fieldOf(rail).fill('')
+  await expect(layer).toHaveCount(0)
+  expect((await under()).opacity).toBe('1')
+  await expect(page.locator(cardSel(T.long))).toBeVisible()
   expect(errors).toEqual([])
 })

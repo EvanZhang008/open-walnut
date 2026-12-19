@@ -9,6 +9,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const css = fs.readFileSync(path.join(__dirname, '../../web/src/styles/org-rail.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const root = path.join(__dirname, '../../web/src');
+const files = (dir: string, ext: RegExp): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+  e.isDirectory() ? files(path.join(dir, e.name), ext) : ext.test(e.name) ? [path.join(dir, e.name)] : []);
+/** Every style sheet of the app, comments out, and every rule in them. */
+const sheets = files(path.join(root, 'styles'), /\.css$/).map((f) => ({ file: path.relative(root, f), css: fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '') }));
+const allRules = sheets.flatMap((s) => [...s.css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ file: s.file, sel: m[1]!.trim(), body: m[2]! })));
 const rulesOf = (sel: RegExp) => [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => sel.test(m[1]!.trim())).map((m) => m[2]!);
 
 describe('the rail above a chat keeps its height', () => {
@@ -18,14 +24,14 @@ describe('the rail above a chat keeps its height', () => {
     expect(base.join(';')).toMatch(/(?:^|;)\s*height:\s*max\(45%, min\(var\(--org-rail-top-room\), calc\(100% - var\(--org-rail-chat-room\)\)\)\)/);
     expect(base.join(';')).toMatch(/--org-rail-top-room:\s*\d+px/);
     expect(base.join(';')).toMatch(/--org-rail-chat-room:\s*\d+px/);
-    // No rule outside full screen sizes the stacked rail by its content again.
-    const byContent = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    // In every sheet of the app, one rule gives the stacked rail a height (full screen aside): no
+    // other sheet can size it by its content again, or cap it.
+    const sized = allRules.flatMap((r) => r.sel.split(',').map((sel) => ({ file: r.file, sel: sel.trim(), body: r.body })))
       // Rules whose subject is the rail itself (its last compound), not something drawn inside it.
-      .flatMap((m) => m[1]!.split(',').map((sel) => [sel.trim(), m[2]!] as const))
-      .filter(([sel]) => /\.org-rail\.is-top[^\s>+~]*$/.test(sel) && !/open-walnut-fullscreen/.test(sel))
-      .filter(([, body]) => /(?:^|;)\s*(?:max-height|height:\s*auto|height:\s*fit-content)/.test(body))
-      .map(([sel]) => sel);
-    expect(byContent).toEqual([]);
+      .filter((r) => /\.org-rail\.is-top[^\s>+~]*$/.test(r.sel) && !/open-walnut-fullscreen/.test(r.sel))
+      .filter((r) => /(?:^|;)\s*(?:max-height|min-height|height|flex|flex-basis|flex-grow)\s*:/.test(r.body))
+      .map((r) => `${r.file}: ${r.sel}`);
+    expect(sized).toEqual(['styles/org-rail.css: .org-rail.is-top']);
   });
 });
 
@@ -36,14 +42,9 @@ describe('the rail above a chat keeps its height', () => {
  * search's hits over it. The Board is a page of its own with its own lanes, in no scroller of the rail.
  */
 describe('a list the rail above a chat cuts fades its foot', () => {
-  const root = path.join(__dirname, '../../web/src');
   const bare = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   const rail = bare(fs.readFileSync(path.join(root, 'components/org/OrgTaskRail.tsx'), 'utf8'));
   const search = bare(fs.readFileSync(path.join(root, 'components/org/ThreadsViewSearch.tsx'), 'utf8'));
-  const files = (dir: string, ext: RegExp): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? files(path.join(dir, e.name), ext) : ext.test(e.name) ? [path.join(dir, e.name)] : []);
-  const sheets = files(path.join(root, 'styles'), /\.css$/).map((f) => ({ file: path.relative(root, f), css: fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '') }));
-  const allRules = sheets.flatMap((s) => [...s.css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ file: s.file, sel: m[1]!.trim(), body: m[2]! })));
   const fn = (code: string, name: string) => { const at = code.search(new RegExp(`function ${name}[(<]`)); return at < 0 ? '' : code.slice(at, code.indexOf('\n}\n', at)); };
 
   it('one component draws the rail\'s scroller, and it reads what is below', () => {
@@ -68,12 +69,16 @@ describe('a list the rail above a chat cuts fades its foot', () => {
       expect(fn(search, layer), layer).toMatch(/className="threads-search-layer[^>]*\{\.\.\.fade\.more\}>/);
     }
     expect((search.match(/className="threads-search-layer/g) ?? []).length).toBe(layers.length);
+    // A layer that fades shows what is under it: while the hits cover the list, the list is not drawn.
+    expect(search).toMatch(/className=\{`threads-search-host\$\{search\.showHits \? ' is-covered' : ''\}`\}/);
+    // By opacity: a part of a card can set its own visibility back, never its opacity above the list's.
+    expect(rulesOf(/^\.org-rail\.is-top \.threads-search-host\.is-covered > :first-child$/).join(';').trim()).toMatch(/^opacity:\s*0;?$/);
   });
 
   it('no other part of the rail scrolls by itself above the chat', () => {
-    // In the rail's own styles: one scroller.
-    const own = allRules.filter((r) => r.file === 'styles/org-rail.css' && /\.org-rail\b/.test(r.sel) && /overflow(?:-y)?:\s*(?:auto|scroll)/.test(r.body)).map((r) => r.sel);
-    expect(own).toEqual(['.org-rail-body']);
+    // In every sheet of the app, the rail has one scroller.
+    const own = allRules.filter((r) => /\.org-rail\b/.test(r.sel) && /overflow(?:-y)?:\s*(?:auto|scroll)/.test(r.body)).map((r) => `${r.file}: ${r.sel}`);
+    expect(own).toEqual(['styles/org-rail.css: .org-rail-body']);
     // The Brief's letter has a scroller of its own elsewhere (org-brief.css): above the chat it gives
     // way to the rail's, as beside the chat and full screen, so the pane's scroller is the one that cuts it.
     const brief = allRules.filter((r) => /\.org-brief-body$/.test(r.sel) && /overflow(?:-y)?:\s*(?:auto|scroll)/.test(r.body)).map((r) => `${r.file}: ${r.sel}`);
@@ -109,7 +114,7 @@ describe('a list the rail above a chat cuts fades its foot', () => {
     // What lies over the pane's foot is looked through, a scroller inside a row ends the search, and a
     // row that comes to the foot with no scroll and no resize is read again.
     expect(fn(hook, 'footHeld')).toMatch(/elementsFromPoint\([^)]*\)\.find\(\(hit\) => hit !== box && box\.contains\(hit\)\)/);
-    expect(fn(hook, 'footHeld')).toMatch(/cs\.overflowY === 'auto' \|\| cs\.overflowY === 'scroll'\) return false/);
+    expect(fn(hook, 'footHeld')).toMatch(/cs\.overflowY !== 'visible' && cs\.overflowY !== 'clip'\) return false/);
     expect(hook).toMatch(/solidFoot && typeof MutationObserver === 'function' \? new MutationObserver\(soon\)/);
     // No rule of the pane above the chat names a card's parts, moves a card's row or keeps room for one.
     const stacked = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].flatMap((m) => m[1]!.split(',').map((sel) => [sel.trim(), m[2]!] as const)).filter(([sel]) => /\.org-rail\.is-top/.test(sel));
