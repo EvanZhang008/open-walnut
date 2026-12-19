@@ -2,7 +2,8 @@
  * A full team guidance is made room in by the reflection itself (2026-11-26, Walnut VP: with the hint's
  * room spent, lessons waited and the VPs compacted the file by hand every day, one for the third time).
  * One model call proposes edits to the lines the reflection wrote (never a line the user wrote himself, one
- * quoting him, one the node wrote or put back in the last week, or one the reflection itself wrote or rewrote in the
+ * quoting him, one the node wrote or put back in the last two hours (a week before 2026-12-18: a node that tidies
+ * every morning then held every line, and its file never came down), or one the reflection itself wrote or rewrote in the
  * last day: state.ts teamKeptLines, ownRecentLines; so its own line is said shorter at most once a day, and never an
  * edit's output again in the same pass):
  * lines on one subject (two or more) said as ONE general rule, or one long line said as the rule it
@@ -189,12 +190,13 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     // A line holding his own words, or one written lately, stays as it is (2026-12-08 audit: a line quoting him was
     // said as a paraphrase, and lessons a node had just put back were said shorter again; 2026-12-09 audit: one pass
     // merged its own merges twice more, and a lesson written 35 minutes before was said shorter).
-    // While lessons wait, a line the node wrote is held two hours, as a merge holds it (state.ts TEAM_LINE_KEPT_FULL_MS):
-    // a full file the node keeps rewriting otherwise never makes room (2026-12-18, Walnut VP). One the compaction said
-    // shorter and the node put back word for word holds nothing, waiting or not, here and in a merge (state.ts
-    // PUT_BACK_UNHELD_MS), so the two never trade the same line back and forth; any other line of the node's keeps the
-    // week's hold while none waits.
-    const teamKept = new Set([...teamKeptLines(state, nowMs, lines.map((l) => l.text), !!waiting), ...ownRecentLines(state, nowMs), ...madeNow]);
+    // A line the node wrote is held two hours, as a merge into a full file holds it (state.ts TEAM_LINE_KEPT_FULL_MS):
+    // the compaction runs only when room must be made (lessons wait, or the list is over what the sessions read), and a
+    // file the node rewrites every morning otherwise never made room (2026-12-18, Walnut VP; 2026-12-19, a lead's live
+    // file: with none waiting its last lesson stood as line 11 of 11, past the 3 the sessions read). One the compaction
+    // said shorter and the node put back word for word holds nothing (state.ts PUT_BACK_UNHELD_MS), here and in a merge,
+    // so the two never trade the same line back and forth.
+    const teamKept = new Set([...teamKeptLines(state, nowMs, lines.map((l) => l.text), true), ...ownRecentLines(state, nowMs), ...madeNow]);
     const targets = new Set(lines.flatMap((l, i) => (rewritable(l, written, teamKept) && verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
     if (!targets.size) {
       // Said where the audit reads it: every line is the user's, quotes him, or was written lately.
@@ -293,8 +295,8 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
         const moved = (s.mergedLessons ?? []).map((x) => (keys.includes(x.line) ? { ...x, line: into } : x));
         s.mergedLessons = [...moved.filter((x) => !keys.includes(x.lesson)), ...keys.map((k) => ({ lesson: k, line: into }))].slice(-500);
         if (s.compacts?.date === date) s.compacts = { ...s.compacts, freed: s.compacts.freed + 1 };
-        // Said shorter for waiting lessons: put back word for word, the old lines hold nothing for a while.
-        if (waiting) {
+        // Said shorter: put back word for word, the old lines hold nothing for a while.
+        {
           const at = new Date(nowMs).toISOString();
           const live = (s.compactedAway ?? []).filter((x) => Date.parse(x.at) > nowMs - PUT_BACK_UNHELD_MS && !keys.includes(x.key));
           s.compactedAway = [...live, ...keys.map((key) => ({ key, at }))].slice(-200);

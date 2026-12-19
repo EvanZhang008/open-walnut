@@ -202,12 +202,36 @@ describe('a full guidance the node tidied, with lessons waiting', () => {
     expect(isIn || (st2.backfillGaveUp ?? []).includes(key)).toBe(true)
   })
 
-  it('keeps the week\'s hold on the node\'s lines when no lesson waits', async () => {
-    const lines = await fullFile(2 * DAY_MS)
+  it('leaves a line the node wrote within two hours as it is, over the hint and with no lesson waiting', async () => {
+    // The node's tidy half an hour ago: the compaction never undoes it while it may still be under way.
+    const lines = await fullFile(30 * 60_000)
     const deps = model()
     const calls: string[] = []
     await compactGuidance(vp, NAME, 0, { ...deps, callModel: async (sys, u, ...r) => { calls.push(sys); return deps.callModel(sys, u, ...r) } }, NOW)
     expect(calls.filter((c) => c === COMPACT_SYSTEM)).toHaveLength(0)
     expect((await readGuidance(vp.id)).map((l) => l.text)).toEqual(lines.map((l) => l.text))
+  })
+
+  it('makes no call for a list that fits with no lesson waiting', async () => {
+    const short = Array.from({ length: 8 }, (_, i) => ({ text: `For ${SUBJECTS[i]}, say what he decides first.`, from: 'reflection of 2026-12-08', date: '2026-12-08' }))
+    await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
+    await fs.writeFile(guidanceFileOf(vp.id), renderGuidance(NAME, short))
+    expect(guidanceRoomLeft(NAME, short.map((l) => l.text))).toBeGreaterThanOrEqual(0)
+    const deps = model()
+    const calls: string[] = []
+    await compactGuidance(vp, NAME, 0, { ...deps, callModel: async (sys, u, ...r) => { calls.push(sys); return deps.callModel(sys, u, ...r) } }, NOW)
+    expect(calls.filter((c) => c === COMPACT_SYSTEM)).toHaveLength(0)
+  })
+
+  it('brings a list over what the sessions read back inside it with no lesson waiting, though the node tidied it this morning', async () => {
+    // 2026-12-19, a lead's live file: its last lesson went in as line 11 of 11, and the sessions read 3 of them.
+    const lines = await fullFile(3 * 3600_000)
+    expect(guidanceRoomLeft(NAME, lines.map((l) => l.text))).toBeLessThan(0)
+    const deps = model()
+    await day(0, deps)
+    const after = (await readGuidance(vp.id)).map((l) => l.text)
+    expect(guidanceRoomLeft(NAME, after)).toBeGreaterThanOrEqual(0)
+    // Said shorter to fit: put back word for word, those lines hold nothing either.
+    expect(((await readReflectionState(vp.id, NOW + DAY_MS)).compactedAway ?? []).length).toBeGreaterThan(0)
   })
 })

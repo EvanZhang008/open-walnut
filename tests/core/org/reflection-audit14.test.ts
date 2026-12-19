@@ -2,8 +2,8 @@
  * The 2026-12-08 audit of the reflection (src/core/org/reflection/): a node put back lessons its guidance had lost,
  * and within minutes the reflection's own compaction said them shorter again (the reflection's writes are not
  * named to the node as losses); and a line quoting the user's own words was rewritten as a paraphrase. A line the
- * node wrote or put back is left as it is for a week, and a line holding his words is never rewritten, by the
- * compaction or by a merge.
+ * node wrote or put back is left as it is a while (a week, two hours since 2026-12-18, when room must be made:
+ * guidance-compact.ts), and a line holding his words is never rewritten, by the compaction or by a merge.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
