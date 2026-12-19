@@ -26,7 +26,7 @@ const LIVE_ONLY = 'a socket, a lock or a marker that only lives while its proces
 const RECOGNISES = 'recognises or excludes a temp path (a guard, a hook, a filter) or lists the dirs it protects; it stores nothing'
 const WORKING_DIR = 'a working directory for a child process that needs any directory; what it writes there is its own scratch'
 const REMOTE_COPY = 'names the remote host\'s copy of a file that was sent; the original stays in the kept dir on this machine'
-const KNOWN_GAP = 'KNOWN GAP, found by this ratchet and not fixed with it: a Quick Start message past the inline limit is spilled to /tmp and the session is pointed at the file, so a reboot loses the full text; it belongs in the kept sent files (core/kept-sent-files.ts)'
+const REMOTE_STAGING = 'a staging copy for a session on another host: it is uploaded to the same path there and the host\'s copy is the one its session reads; a launch on this machine spills into the kept pastes dir'
 
 /** File -> [code lines that name a temp place, why every one of them may be lost]. */
 const ALLOWED: Record<string, [number, string]> = {
@@ -65,7 +65,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/core/session-history.ts': [1, RECOGNISES],
   'src/core/session-prompt-gate.ts': [1, RECOGNISES],
   'src/core/session-reconcile.ts': [2, SCRATCH_PLACES],
-  'src/core/sessions/quick-start-spill.ts': [1, KNOWN_GAP],
+  'src/core/sessions/quick-start-spill.ts': [1, REMOTE_STAGING],
   'src/core/slow-call-sampler.ts': [1, LOGS],
   'src/core/stall-recorder.ts': [1, LOGS],
   'src/core/store-format-probe.ts': [1, THROWAWAY],
@@ -183,9 +183,8 @@ describe('a place for a person\'s content under a temp dir is stated, not slippe
     expect(Object.keys(table).filter((f) => !(f in counts)), 'a file in the table that names no temp place any more').toEqual([])
   })
 
-  it('every reason is a sentence of its own, and the known gap says so', () => {
+  it('every reason is a sentence of its own', () => {
     for (const [file, [, why]] of Object.entries(ALLOWED)) expect(why.length, file).toBeGreaterThan(30)
-    expect(Object.entries(ALLOWED).filter(([, [, why]]) => why === KNOWN_GAP).map(([f]) => f)).toEqual(['src/core/sessions/quick-start-spill.ts'])
   })
 
   it('what a person sent, the pictures and the pastes, is never named from a temp place in the files that save it', () => {

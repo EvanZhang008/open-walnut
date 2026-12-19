@@ -27,6 +27,7 @@ const USES: Record<string, string> = {
   'src/core/init.ts': 'makes the dirs at start (the link\'s target is made by keepSentFolders)',
   'src/web/routes/images.ts': 'person: THE writer of a person\'s picture (saveImageToDisk, through withRepairedFolder), under IMAGES_DIR; the staged phone pictures are read from MOBILE_STAGED_IMAGES_DIR',
   'src/web/routes/pastes.ts': 'person: THE writer of a person\'s paste, through withRepairedFolder, under PASTES_DIR',
+  'src/core/sessions/quick-start-spill.ts': 'person: THE writer of a Quick Start message past the inline limit on this machine (the only copy of the full text), through withRepairedFolder, under PASTES_DIR; another host\'s staging copy stays in /tmp',
   'src/core/answer-pictures.ts': 'person: reads and names the pictures of a stored turn by bare name under IMAGES_DIR; placePictureNamed writes through withRepairedFolder',
   'src/web/routes/human-inbox-turn-pictures.ts': 'person: reads and removes the pictures of one refused turn, by bare name under IMAGES_DIR',
   'src/web/routes/org-threads-v1.ts': 'person: the paths of the pictures a reply carries, under IMAGES_DIR',
@@ -40,7 +41,7 @@ const USES: Record<string, string> = {
 }
 
 /** The files that save what a person sent, and so must go through withRepairedFolder. */
-const WRITERS = ['src/web/routes/images.ts', 'src/web/routes/pastes.ts', 'src/core/answer-pictures.ts']
+const WRITERS = ['src/web/routes/images.ts', 'src/web/routes/pastes.ts', 'src/core/answer-pictures.ts', 'src/core/sessions/quick-start-spill.ts']
 
 const stripComments = (t: string): string => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
 const NAMES = /(?<![A-Za-z_])(?:IMAGES_DIR|REMOTE_IMAGES_DIR|MOBILE_STAGED_IMAGES_DIR|KEPT_IMAGES_DIR|PASTES_DIR|KEPT_PASTES_DIR)\b/

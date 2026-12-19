@@ -17,6 +17,7 @@ import { bus, EventNames } from '../event-bus.js';
 import { migrateFocusTier, type Task, type SessionEngine } from '../types.js';
 import { INBOX_PROJECT, isInboxProject } from '../inbox-project.js';
 import { spillLargePromptToFile } from './quick-start-spill.js';
+import { asLocalIfOwnRow } from '../hosts/this-machine-row.js';
 import { engineCaps, isAcpEngine, normalizeEngine } from '../agents/engine-registry.js';
 import { resolveDefaultEngine } from '../agents/default-engine.js';
 import type { FallbackDecision } from '../agents/fallback-engine.js';
@@ -555,7 +556,9 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
   const alreadyAgent = !!message.trim() && !readsAsPerson(message);
   let sessionMessage = message;
   let largePromptFile: { localPath: string; originalLength: number } | undefined;
-  const spill = spillLargePromptToFile(message);
+  // A launch on this machine (or on its own host row) spills into the kept pastes dir; another host's stays in /tmp (quick-start-spill.ts).
+  const spillLocal = !host || host === '__local__' || host === 'local' || (await asLocalIfOwnRow(host)) === '__local__';
+  const spill = await spillLargePromptToFile(message, { local: spillLocal });
   if (spill) {
     sessionMessage = spill.promptWithPointer;
     largePromptFile = { localPath: spill.filePath, originalLength: spill.originalLength };

@@ -1,15 +1,26 @@
-import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { QUICK_START_MESSAGE_SPILL_LIMIT } from '../../constants.js';
+import { PASTES_DIR, QUICK_START_MESSAGE_SPILL_LIMIT } from '../../constants.js';
+import { withRepairedFolder } from '../kept-sent-files.js';
 
 /**
- * Spill files live in /tmp (not os.tmpdir()) so the path is identical on
- * macOS and Linux. For remote sessions, the file is uploaded to the same
- * path on the remote host — using /var/folders/... (mac) would not resolve
- * on a Linux remote.
+ * A spilled message is the only copy of the full text: the session gets a pointer and a 500
+ * character preview, and the task is named from the pointer. So where the session runs on this
+ * machine the file goes in PASTES_DIR, which is kept across a reboot (core/kept-sent-files.ts), the
+ * same place and the same code as an oversized paste a person sends.
+ *
+ * A session on another host keeps the old place, /tmp: the file is uploaded to the same path on
+ * the host (RemoteSessionManager.uploadSpillFile), identical on macOS and Linux, and a path under
+ * the Walnut server's own dir is one the host's file writer refuses. The host's copy is the one its
+ * session reads; the leader's is a staging copy.
  */
-const SPILL_DIR = '/tmp';
+const REMOTE_SPILL_DIR = '/tmp';
+
+export interface SpillOptions {
+  /** The session runs on this machine: keep the file in PASTES_DIR. */
+  local?: boolean;
+}
 
 export interface SpillResult {
   /** Local path where the full message was saved */
@@ -26,18 +37,21 @@ export interface SpillResult {
  *
  * Returns null if the message is within the inline limit (no spill needed).
  */
-export function spillLargePromptToFile(message: string): SpillResult | null {
+export async function spillLargePromptToFile(message: string, opts: SpillOptions = {}): Promise<SpillResult | null> {
   if (message.length <= QUICK_START_MESSAGE_SPILL_LIMIT) return null;
 
   const timestamp = Date.now();
   const rand = crypto.randomBytes(4).toString('hex');
   const fileName = `walnut-quick-start-${timestamp}-${rand}.md`;
-  const filePath = path.join(SPILL_DIR, fileName);
-
-  fs.mkdirSync(SPILL_DIR, { recursive: true });
+  const dir = opts.local ? PASTES_DIR : REMOTE_SPILL_DIR;
+  const filePath = path.join(dir, fileName);
   // 0o600: Quick Start pastes may contain sensitive content (stack traces, tokens,
   // logs). The file lives in a shared /tmp so restrict reads to the owning user.
-  fs.writeFileSync(filePath, message, { encoding: 'utf-8', mode: 0o600 });
+  const write = async () => {
+    await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(filePath, message, { encoding: 'utf-8', mode: 0o600 });
+  };
+  await (opts.local ? withRepairedFolder('pastes', write) : write());
 
   // Build a pointer prompt with a head preview so Claude has immediate context
   const previewLength = 500;
