@@ -29,9 +29,8 @@ import { SegmentedControl } from '@/components/controls';
 import { LoadingState } from '@/components/common/EmptyState';
 import { Counts, RequestTree, type TreeNav } from './request-view-tree';
 import { threadLabel } from './request-view-tree-model';
-import { REQUEST_VIEW_PAGE, entriesOf } from './request-view-model';
-import { pageCounts } from './request-view-watching';
-import { NO_ROWS, belowCounts, cardsTreeRows, openBelow, rowCard, type BelowGroup, type CardsTreeRows } from './thread-cards-tree-model';
+import { REQUEST_VIEW_PAGE } from './request-view-model';
+import { NO_ROWS, cardCounts, cardsTreeRows, openBelow, rowCard, type BelowGroup, type CardsTreeRows, type RowCard } from './thread-cards-tree-model';
 import { askThreadFocus } from './thread-focus';
 // The tree's rows and counts, as the new screen draws them.
 import '@/styles/org-requests.css';
@@ -46,13 +45,41 @@ const OPTIONS = [
 /** Said above the tree's rows: a row goes back to the list, at that thread's card. */
 export const TREE_HINT = 'Pick a thread to go to its card in the list.';
 
+/** How long a row's press waits for its card to be drawn before it gives the focus up. */
+const CARD_WAIT_MS = 3000;
+const FOCUSABLE = 'button:not([disabled]), a[href], textarea, input, select, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The keyboard focus goes with the jump: the row's button leaves with the Tree, so focus moves into
+ * the card it opens (its first control), once that card is drawn in the same list (`root`, the list
+ * the row stood in). Nothing when the press left no focus on the row (a pointer press in WebKit).
+ */
+function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
+  if (!root) return;
+  const sel = `[data-thread-id="${CSS.escape(card.id)}"]${card.owner ? `[data-owner="${CSS.escape(card.owner)}"]` : ''}:not([data-copy])`;
+  const until = Date.now() + CARD_WAIT_MS;
+  const look = () => {
+    if (!root.isConnected) return;
+    const el = root.querySelector<HTMLElement>(sel)?.querySelector<HTMLElement>(FOCUSABLE);
+    // Not before the list holds it, and only while nothing else took the focus meanwhile.
+    const free = document.activeElement === document.body || document.activeElement === null;
+    if (el && free) { el.focus({ preventScroll: true }); return; }
+    if (!el && Date.now() < until) requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}
+
 /** Where a tree row goes: back to List, its card asked into view (built at module level: it keeps no render alive, useLeanCallback.ts). */
 function cardsNav(rows: CardsTreeRows, owner: string | undefined, setView: (v: CardsView) => void): TreeNav {
   return {
     open: (id) => {
       const card = rowCard(rows, id);
+      // The list the pressed row stands in, read before the Tree goes.
+      const root = document.activeElement?.closest('[data-testid="org-threads"]') ?? null;
       setView('list');
-      if (card && owner) askThreadFocus(owner, card);
+      if (!card || !owner) return;
+      askThreadFocus(owner, card.id, card.owner ? { owner: card.owner } : {});
+      focusCardWhenDrawn(root, card);
     },
     tree: () => setView('tree'),
   };
@@ -90,7 +117,7 @@ function BelowTasks({ groups, nav }: { groups: readonly BelowGroup[]; nav: TreeN
       {groups.map((g) => (
         <li key={g.id} className="org-request-tree-row" data-testid="org-threads-tree-task" data-task-id={g.id}>
           <span className="org-request-tree-name org-threads-tree-task-name">{g.title}</span>
-          <ul className="org-request-tree-branches">{g.threads.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={1} counts={belowCounts(t)} />)}</ul>
+          <ul className="org-request-tree-branches">{g.threads.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={1} counts={cardCounts(t)} />)}</ul>
         </li>
       ))}
     </TreePart>
@@ -132,9 +159,9 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       {/* What a row does, said once above the rows: it leaves the Tree for the thread's card. */}
       {all !== null && all.length > 0 && <p className="org-request-note org-threads-tree-hint" data-testid="org-threads-tree-hint">{TREE_HINT}</p>}
       {/* The node's own tree; with none of its own, its "No threads yet" only when nothing else is drawn either. */}
-      {all === null ? !failed && <LoadingState size="section" title="Loading threads…" /> : (rows.tree.length > 0 || all.length === 0) && <RequestTree tree={rows.tree} nav={nav} node={node} noOpenLine={!openBelow(rows)} />}
+      {all === null ? !failed && <LoadingState size="section" title="Loading threads…" /> : (rows.tree.length > 0 || all.length === 0) && <RequestTree tree={rows.tree} nav={nav} node={node} noOpenLine={!openBelow(rows)} countsOf={cardCounts} />}
       {all !== null && rows.below.length > 0 && <BelowTasks groups={rows.below} nav={nav} />}
-      {all !== null && rows.other.length > 0 && <TreePart heading={OTHER_HEADING} testId="org-threads-tree-other">{rows.other.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={0} counts={t.closed ? 'Closed' : pageCounts(entriesOf(t))} />)}</TreePart>}
+      {all !== null && rows.other.length > 0 && <TreePart heading={OTHER_HEADING} testId="org-threads-tree-other">{rows.other.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={0} counts={t.closed ? 'Closed' : cardCounts(t)} />)}</TreePart>}
     </div>
   ) : null), [tree, all, failed, rows, nav, node]);
   return { key, tree, body, toList };

@@ -11,7 +11,9 @@
  *    thread moved away under "Moved or merged": every card of the list has a row, and one row per id
  *    (a thread moved down to the task below keeps a pointer here with its id: its one row is below);
  *  - a row opens its card: back to List, that card in view and marked; a named parent's row opens its
- *    first sub-thread's card; a task below's and a moved one's open theirs;
+ *    first sub-thread's card; a task below's and a moved one's open theirs; a row picked with the
+ *    keyboard leaves the focus in its card; in the flat layout the moved-down thread's row lands on
+ *    its record from below, never opening Closed for the pointer the move left here;
  *  - the pick is kept: a reload comes back on the Tree;
  *  - twenty quick switches in a row (a fuzz of his clicks) end on what was last picked, no page error;
  *  - the switch off (or threads_layers off): no List / Tree, the cards drawn whatever was kept.
@@ -325,6 +327,23 @@ test('List / Tree on the cards at 1440x900: the tree, a row opens its card, kept
   // from below), so the Tree's one row for it above was a choice, not a read that held one.
   const read = (await (await page.request.get(`/api/v1/tasks/${leads.wide}/threads?closed=all`)).json()) as { threads: { id: string; owner?: unknown }[] }
   expect(read.threads.filter((t) => t.id === BELOW[0]).map((t) => !!t.owner).sort()).toEqual([false, true])
+  // The keyboard: a row picked with Enter leaves the focus inside the card it opens, so Tab goes on from there.
+  await treeKey(page).click()
+  await row(page, P_KIDS[2]).getByTestId('org-request-tree-open').first().focus()
+  // sweep-keys: the focused row button's own Enter, no swept card takes it.
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
+  await expect.poll(() => page.evaluate((id) => !!document.activeElement?.closest(`[data-testid="org-thread"][data-thread-id="${id}"]`), P_KIDS[2])).toBe(true)
+  // The flat layout (the Brief on): the moved thread's row lands on its record from below. The id alone
+  // picked the pointer the move left here, so the jump opened Closed for it (2026-12-19 review).
+  await flags.set({ brief_off: false })
+  await expect(page.getByTestId('org-thread-list-closed')).toHaveCount(0, { timeout: 20_000 })
+  await treeKey(page).click()
+  await row(page, BELOW[0]!).getByTestId('org-request-tree-open').first().click()
+  await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${BELOW[0]}"][data-owner]`)).toBeInViewport()
+  await expect(page.getByTestId('org-thread-list-closed')).toHaveCount(0)
+  await flags.set({ brief_off: true })
   // Off, on the Tree: no switch, the cards drawn.
   await treeKey(page).click()
   await expect(page.getByTestId('org-threads-tree')).toBeVisible()

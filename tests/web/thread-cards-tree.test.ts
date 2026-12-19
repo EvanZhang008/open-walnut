@@ -10,8 +10,10 @@
  * whatever its fields. Made-up threads only.
  */
 import { describe, it, expect } from 'vitest'
-import { NO_ROWS, belowCounts, belowGroups, cardsTreeRows, missingFromTree, openBelow, rowCard, type CardsTreeRows } from '../../web/src/components/org/thread-cards-tree-model'
+import { NO_ROWS, cardCounts, belowGroups, cardsTreeRows, missingFromTree, openBelow, rowCard, type CardsTreeRows } from '../../web/src/components/org/thread-cards-tree-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { threadGroupWhy } from '../../src/core/org/thread-groups'
+import { decidesHere } from '../../src/core/org/thread-view'
 import type { TreeNode } from '../../web/src/components/org/request-view-tree-model'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString()
@@ -80,11 +82,14 @@ describe('the Tree holds every thread the list draws as a card', () => {
 
 describe('rowCard: the card a row opens', () => {
   it('a thread, a sub-thread, a thread of a task below and a moved one open their own card', () => {
-    for (const id of ['th-aaaaaa000001', 'th-aaaaaa000002', 'th-aaaaaa000004', 'th-bbbbbb000002', 'th-cccccc000002']) expect(rowCard(rows, id)).toBe(id)
+    for (const id of ['th-aaaaaa000001', 'th-aaaaaa000002', 'th-aaaaaa000004', 'th-cccccc000002']) expect(rowCard(rows, id)).toEqual({ id })
+  })
+  it('a thread of a task below names its task, so the jump lands on that record and not on a pointer here', () => {
+    expect(rowCard(rows, 'th-bbbbbb000002')).toEqual({ id: 'th-bbbbbb000002', owner: 'task-paper' })
   })
   it('a named parent opens its first (oldest) sub-thread', () => {
     expect(rows.tree.some((n) => n.id === 'tp-abcdef123456' && !n.t)).toBe(true)
-    expect(rowCard(rows, 'tp-abcdef123456')).toBe('th-aaaaaa000003')
+    expect(rowCard(rows, 'tp-abcdef123456')).toEqual({ id: 'th-aaaaaa000003' })
   })
   it('an id not in the Tree opens nothing', () => {
     expect(rowCard(rows, 'th-aaaaaa000009')).toBeNull()
@@ -125,17 +130,45 @@ describe('one row per thread id (a list jump goes by id)', () => {
   })
 })
 
-describe('belowCounts: a row of a task below says what its card offers', () => {
+describe('cardCounts: a row says "needs you" exactly when its card offers a decision', () => {
   const waiting = { ...thread('th-ffffff000001', 'Pick the supplier', 1, from('task-paper', 'Paper supply')), state: 'needs' } as OrgThread
   it('an open task\'s thread waiting on him needs him', () => {
-    expect(belowCounts(waiting)).toMatch(/needs you/i)
+    expect(cardCounts(waiting)).toMatch(/needs you/i)
   })
   it('a completed task\'s thread, up only for an unread answer, is no decision: for his information', () => {
     const done = { ...waiting, above: ['reply_unread'] } as unknown as OrgThread
-    expect(belowCounts(done)).not.toMatch(/needs you/i)
-    expect(belowCounts(done)).toMatch(/for your information/i)
+    expect(cardCounts(done)).not.toMatch(/needs you/i)
+    expect(cardCounts(done)).toMatch(/for your information/i)
   })
-  it('a closed one says Closed', () => {
-    expect(belowCounts({ ...waiting, closed: { how: 'acked', at: at(2), by: 'human' } } as unknown as OrgThread)).toBe('Closed')
+  it('a thread waiting on him with an unread answer and no question or choices stored needs him, as its card does', () => {
+    const unread = { ...waiting, messages: [{ ...waiting.messages[0]!, answer: { at: at(2), text: 'Here is what I found.' } }] } as unknown as OrgThread
+    expect(cardCounts(unread)).toMatch(/needs you/i)
+    expect(cardCounts({ ...unread, owner: undefined } as unknown as OrgThread)).toMatch(/needs you/i)
+  })
+  it('a closed thread of a task below says Closed', () => {
+    expect(cardCounts({ ...waiting, closed: { how: 'acked', at: at(2), by: 'human' } } as unknown as OrgThread)).toBe('Closed')
+  })
+
+  // The guard of the class: every thread a sweep of states makes, own and from below, says "needs you"
+  // exactly when its card reads Needs you and offers him the decision (thread-groups.ts threadGroupWhy,
+  // the group the list draws it in, and decidesHere, the card's decision box). A new state or field that
+  // splits the two fails here with the thread it made.
+  const STATES = ['needs', 'answered', 'working', 'pending', 'new'] as const
+  const sweep: OrgThread[] = []
+  let n = 0
+  for (const state of STATES) for (const unread of [false, true]) for (const choices of [false, true]) for (const asked of [false, true]) for (const where of ['own', 'below', 'below-done'] as const) {
+    n += 1
+    const base = thread(`th-${n.toString(16).padStart(12, '0')}`, `Case ${n}`, 1, where === 'own' ? {} : from('task-sweep', 'Sweep'))
+    sweep.push({
+      ...base, state,
+      messages: [{ ...base.messages[0]!, ...(unread ? { answer: { at: at(2), text: 'An answer.' } } : {}) }],
+      ...(choices ? { options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] } : {}),
+      ...(asked ? { askedIn: { task: 'task-asked', at: at(3) } } : {}),
+      ...(where === 'below-done' ? { above: ['reply_unread'] } : {}),
+    } as unknown as OrgThread)
+  }
+  it.each(sweep.map((t) => [t.title, t] as const))('%s', (_title, t) => {
+    const offers = threadGroupWhy(t as never, true, Date.parse(at(10))).group === 'needs' && decidesHere(t as never)
+    expect(/needs you/i.test(cardCounts(t)), JSON.stringify({ state: t.state, options: !!t.options, askedIn: !!t.askedIn, above: (t as { above?: unknown }).above, owner: !!t.owner, counts: cardCounts(t) })).toBe(offers)
   })
 })

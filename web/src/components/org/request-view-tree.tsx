@@ -115,20 +115,24 @@ export function NamedParentPage({ n, nav, onBack }: { n: TreeNode; nav: TreeNav;
   );
 }
 
+/** A row's counts as the new screen says them: its requests by status. */
+const threadCounts = (t: OrgThread): string => pageCounts(entriesOf(t));
+
 /**
  * The whole tree: each top-level thread and its branches, each a whole row (its title and counts) that
  * opens it. A closed thread with no branch is folded under one "Closed" line at the end (as the
  * list's Done is), so the tree holds every thread of the node and says so. `noOpenLine` false: no
  * "No open threads" line when none is open (the cards' Tree draws open threads of tasks below it).
+ * `countsOf`: a row's counts (the cards' Tree says them as each card does, thread-cards-tree-model.ts cardCounts).
  */
-export function RequestTree({ tree, nav, node, noOpenLine = true }: { tree: readonly TreeNode[]; nav: TreeNav; node: string; noOpenLine?: boolean }) {
+export function RequestTree({ tree, nav, node, noOpenLine = true, countsOf = threadCounts }: { tree: readonly TreeNode[]; nav: TreeNav; node: string; noOpenLine?: boolean; countsOf?: (t: OrgThread) => string }) {
   const [closedOpen, setClosedOpen] = usePageViewOf(REQUEST_VIEW_PAGE, 'tree-closed', node, false, isFlag);
   if (!tree.length) return <EmptyState size="section" title="No threads yet" testId="org-request-tree-empty" />;
   const row = (n: TreeNode, depth: number) => (
     <li key={n.id} className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={n.id} data-depth={depth}>
       <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" onClick={() => nav.open(n.id)}>
         <span className={n.t ? 'org-request-tree-title' : 'org-request-tree-name'} data-testid={n.t ? undefined : 'org-request-tree-name'}>{n.t ? threadLabel(n.t) : n.title}</span>
-        {n.t ? <Counts text={pageCounts(entriesOf(n.t))} testId="org-request-tree-counts" /> : <Counts text={`${n.branches.length} sub-thread${n.branches.length === 1 ? '' : 's'}`} />}
+        {n.t ? <Counts text={countsOf(n.t)} testId="org-request-tree-counts" /> : <Counts text={`${n.branches.length} sub-thread${n.branches.length === 1 ? '' : 's'}`} />}
       </button>
       {n.branches.length > 0 && <ul className="org-request-tree-branches">{n.branches.map((b) => row(b, depth + 1))}</ul>}
     </li>

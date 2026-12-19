@@ -65,15 +65,32 @@ export function cardsTreeRows(all: readonly OrgThread[], walnutOn: boolean): Car
 }
 
 /**
- * The counts a row of a task below shows, as its card in the list says them: a completed task's
- * thread waiting on him is no decision on its card (decidesHere: it came up only for an unread
- * answer, PoppedThreadCard.tsx), so its requests count as for his information, never "needs you". Pure.
+ * The card offers him a decision (it reads Needs you, with its decision box): a thread waiting on him,
+ * its decision not asked in a task, and his to answer here (decidesHere: a completed task's thread
+ * that came up only for an unread answer is not). Pure.
  */
-export function belowCounts(t: OrgThread): string {
-  if (t.closed) return 'Closed';
+export const offersDecision = (t: OrgThread): boolean =>
+  !t.closed && t.state === 'needs' && !(t.askedIn && !t.askedIn.answered) && decidesHere(t);
+
+/**
+ * The counts a Tree row shows, as its card in the list says them: "needs you" exactly when the card
+ * offers a decision. The request model reads a thread waiting on him with unread words and no question
+ * or choices stored as for his information (thread-requests.ts openThreadStatus), while its card is in
+ * Needs you with its decision box: there its newest request counts as needing him. A thread whose card
+ * offers no decision (decidesHere) counts no request as needing him. A closed thread of a task below:
+ * "Closed". Pure.
+ */
+export function cardCounts(t: OrgThread): string {
+  if (t.closed && t.owner) return 'Closed';
   const entries = entriesOf(t);
-  if (decidesHere(t)) return pageCounts(entries);
-  return pageCounts(entries.map((e) => (e.r.status === 'needs' ? { ...e, r: { ...e.r, status: 'fyi' as const } } : e)));
+  const decision = offersDecision(t);
+  const asNeeds = entries.some((e) => e.r.status === 'needs');
+  if (decision === asNeeds) return pageCounts(entries);
+  const last = entries.length - 1;
+  return pageCounts(entries.map((e, i) => {
+    if (decision) return i === last ? { ...e, r: { ...e.r, status: 'needs' as const } } : e;
+    return e.r.status === 'needs' ? { ...e, r: { ...e.r, status: 'fyi' as const } } : e;
+  }));
 }
 
 /** The ids of the threads the Tree has a row for. Pure. */
@@ -93,15 +110,19 @@ export function missingFromTree(all: readonly OrgThread[], rows: CardsTreeRows):
 /** An open thread is drawn below the node's own (the own tree's "No open threads" would say otherwise). Pure. */
 export const openBelow = (rows: CardsTreeRows): boolean => rows.below.some((g) => g.threads.some((t) => !t.closed));
 
+/** Where a tree row goes: the card's thread id, and the task below whose record it is (none: the node's own). */
+export interface RowCard { id: string; owner?: string }
+
 /**
  * The card a tree row opens: the thread's own; a named parent's (no card of its own) its first
- * sub-thread's; none for an id the Tree does not hold. Pure.
+ * sub-thread's; a thread of a task below names that task, so the jump lands on that record's card and
+ * never on a pointer here with the same id; none for an id the Tree does not hold. Pure.
  */
-export function rowCard(rows: CardsTreeRows, id: string): string | null {
+export function rowCard(rows: CardsTreeRows, id: string): RowCard | null {
   for (const n of rows.tree) {
-    if (n.id === id) return n.t ? n.id : n.branches[0]?.id ?? null;
-    if (n.branches.some((b) => b.id === id)) return id;
+    if (n.id === id) return n.t ? { id: n.id } : n.branches[0] ? { id: n.branches[0].id } : null;
+    if (n.branches.some((b) => b.id === id)) return { id };
   }
-  const flat = [...rows.below.flatMap((g) => g.threads), ...rows.other];
-  return flat.some((t) => t.id === id) ? id : null;
+  for (const g of rows.below) if (g.threads.some((t) => t.id === id)) return { id, owner: g.id };
+  return rows.other.some((t) => t.id === id) ? { id } : null;
 }

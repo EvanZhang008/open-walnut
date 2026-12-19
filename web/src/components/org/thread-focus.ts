@@ -20,7 +20,12 @@ const TAKEN_MS = 3_000;
  * hit's `#57`); `search`, a hit of the view's own search (useThreadsViewSearch.ts). A view that draws
  * requests (the new screen, OrgRequestView.tsx) opens at that request; the cards' list reads neither.
  */
-export interface FocusAt { no?: number; search?: boolean }
+/**
+ * `owner`: the task below whose record of the thread is asked for (its card carries data-owner): a
+ * thread moved down there keeps a closed pointer here with the same id, so the id alone can pick the
+ * pointer (the Tree's row of a task below names it, thread-cards-tree.tsx).
+ */
+export interface FocusAt { no?: number; search?: boolean; owner?: string }
 const asks = new Map<string, { thread: string; at: number; seq: number; until: number; where: FocusAt }>();
 const listeners = new Set<() => void>();
 let tick = 0;
@@ -175,7 +180,14 @@ export function scrollCardEndIntoView(root: HTMLElement, id: string, floor?: num
 }
 
 /** A thread's own group's card, never its one-line copy in Watching (drawn first). */
-const cardOfThread = (id: string) => `[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`;
+const cardOfThread = (id: string, owner?: string) => `[data-thread-id="${CSS.escape(id)}"]${owner ? `[data-owner="${CSS.escape(owner)}"]` : ''}:not([data-copy])`;
+/** The task below a record of the list is from (a thread popped up here), if any. */
+const ownerOf = (x: { id: string }): string | undefined => (x as { owner?: { task_id?: string } }).owner?.task_id;
+
+/** The record of `list` an ask is for: the first with its id, of the task below it names when it names one. Pure. */
+export function recordAsked<T extends { id: string }>(list: readonly T[], thread: string, where: FocusAt): T | undefined {
+  return list.find((x) => x.id === thread && (!where.owner || ownerOf(x) === where.owner));
+}
 
 /** The first match of `find` in `root` (or what it returns) to the top of the view below the bar, held there while the list settles. */
 function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null)): () => void {
@@ -229,7 +241,7 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
     const ask = askOf(node);
     if (!node || !ask || !list || ask.seq <= handled.current) return;
     // A list read before the thread was there keeps the ask for the next read.
-    const t = list.find((x) => x.id === ask.thread);
+    const t = recordAsked(list, ask.thread, ask.where);
     if (!t) return;
     handled.current = ask.seq;
     // A view kept on Home while another page shows brings the card up for when Home is back, and
@@ -249,7 +261,7 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
   useEffect(() => {
     if (!focused) return;
     const el = root.current;
-    const stop = el ? scrollToTop(el, targetOf.current?.(focused.id, focused.where) ?? cardOfThread(focused.id)) : undefined;
+    const stop = el ? scrollToTop(el, targetOf.current?.(focused.id, focused.where) ?? cardOfThread(focused.id, focused.where.owner)) : undefined;
     return () => { stop?.(); };
   }, [focused, root]);
   // The mark's moment starts once its card is on the page, never at the ask: a list that holds the
@@ -259,7 +271,7 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
   useEffect(() => {
     if (!focused) return;
     const el = root.current;
-    const sel = targetOf.current?.(focused.id, focused.where) ?? `${cardOfThread(focused.id)}:not(${STAND_IN})`;
+    const sel = targetOf.current?.(focused.id, focused.where) ?? `${cardOfThread(focused.id, focused.where.owner)}:not(${STAND_IN})`;
     const from = Date.now();
     let done = 0;
     const start = () => {
