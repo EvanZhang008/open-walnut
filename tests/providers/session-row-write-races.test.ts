@@ -387,6 +387,13 @@ describe('a stale stream watermark healed on attach', () => {
     expect(record).toMatchObject({ consumedOffset: 80, followupSaidV: 90, streamEpoch: NEW_EPOCH })
   })
 
+  it('a row on the new file that read past the size the attach saw is not stale: it keeps its follow-up', async () => {
+    // The evidence's size (100) is an earlier stat; the live stream read on to 150 and said a follow-up at 160.
+    const { healed } = await healBehind([{ consumedOffset: 150, streamEpoch: NEW_EPOCH }, { followupSaidV: 160 }])
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ consumedOffset: 150, followupSaidV: 160, streamEpoch: NEW_EPOCH })
+    expect(healed).toBe(false)
+  })
+
   it('keeps what was written for the new file while its write waited for the lock', async () => {
     const record = (await tracker.getSessionByClaudeId(SID)) as SessionRecord
     const lock = holdTrackerLock()

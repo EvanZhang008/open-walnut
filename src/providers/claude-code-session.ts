@@ -4604,6 +4604,7 @@ export class ClaudeCodeSession {
     let reset = false
     try {
       const { isStaleWatermark } = await import('../core/session-reconcile.js')
+      const { sameStreamEpoch } = await import('./stream-epoch-core.js')
       const stale = (row: Pick<SessionRecord, 'consumedOffset' | 'followupSaidV' | 'streamEpoch'>) =>
         isStaleWatermark({ ...row, consumedOffset: Math.max(row.consumedOffset ?? 0, row.followupSaidV ?? 0) }, streamEvidence)
       if (!stale(record)) return false
@@ -4628,7 +4629,9 @@ export class ClaudeCodeSession {
           followupSaidV: undefined,
           streamEpoch: streamEvidence.streamEpoch,
         }, (current) => {
-          if (stale(current)) return true
+          // A row already on this file is never stale: the evidence's size is an earlier stat, and
+          // the live stream may have read past it since.
+          if (!sameStreamEpoch(current.streamEpoch, streamEvidence.streamEpoch) && stale(current)) return true
           movedOn = current
           return false
         }, { judgeStub: true }).catch(() => undefined)
