@@ -185,6 +185,12 @@ export class RemoteJudgedSession {
    * trims (ClaudeCodeSession._turnTexts) is kept by the host's own runner, so nothing here holds it.
    */
   dropSentBack(): void {}
+  /**
+   * The runner's turn-end write, handed to that turn's status commit (ClaudeCodeSession
+   * noteTurnVerdictWrite): the host's own runner writes and commits the status of a session it
+   * runs, so no status commit here waits for it.
+   */
+  noteTurnVerdictWrite(): void {}
   /** The stale-build sweep (core/sessions/stale-build-sweep.ts): the host's own runner sweeps the processes it runs. */
   async restartStaleWalnutServer(): Promise<boolean> { return false }
   /** A dead snapshot's hand-back wait (start-recovery.ts): the host judges its own process's unread first line. */
