@@ -46,7 +46,7 @@ import type { AckStays } from './ack-stay';
 import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
 import { SWEEP_LIST, inViewNow, markSweepFrame, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame } from './thread-sweep-frame';
-import { NO_FRESH, NO_SWEEP, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, freshCount, nextSweepCard, pageSweep, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepFresh, type SweepPress, type SweepRun } from './thread-sweep-page-model';
+import { NOTHING_TO_ACK, NO_FRESH, NO_SWEEP, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, freshCount, nextSweepCard, pageSweep, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepFresh, type SweepPress, type SweepRun } from './thread-sweep-page-model';
 import type { WriteFailure } from './thread-write-failure';
 
 /** What the list hands the sweep: its own rows and how it draws them. */
@@ -387,13 +387,13 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     });
   }, [on, failureOf, subscribeFailures]);
 
-  // His press of `key` on the focused card (its Acknowledge, or an option): on to the next card of
-  // the run that brought him here, unless the card is not done (`stays`: other boxes keep their own
-  // Acknowledge) or none is left. Then the focus stays on this frame: the list's own rule may have
-  // moved it on with the press (ack-stay-focus.ts focusOnward, to the next card's head), so it is taken back.
-  const press = useLeanCallback((at: Held, key: HTMLButtonElement, stays: boolean) => {
-    key.click();
-    const to = stays ? null : nextSweepCard(latest.current.sweep, at.run, at.id, at.id);
+  // His press of `keys` on the focused card (its Acknowledge, every box's own on a card with none of
+  // its own, or an option): on to the next card of the run that brought him here, unless none is
+  // left. Then the focus stays on this frame: the list's own rule may have moved it on with the press
+  // (ack-stay-focus.ts focusOnward, to the next card's head), so it is taken back.
+  const press = useLeanCallback((at: Held, keys: readonly HTMLButtonElement[]) => {
+    for (const key of keys) key.click();
+    const to = nextSweepCard(latest.current.sweep, at.run, at.id, at.id);
     if (to) { go(to, at.run); return; }
     if (at.frame.isConnected && at.frame.ownerDocument.activeElement !== at.frame) hold(at.id, at.frame, at.run);
   }, [go, hold]);
@@ -418,7 +418,8 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     if (key.kind === 'ack') e.preventDefault();
     const target = key.kind === 'ack' ? sweepAckOf(at.frame) : null;
     const option = key.kind === 'option' ? sweepOptionsOf(at.frame)[key.n - 1] ?? null : null;
-    if (!target && (!option || !pressable(option))) return;
+    // Nothing on the card for this key: said, never a press that does nothing he can see.
+    if (!target && (!option || !pressable(option))) { if (key.kind === 'ack') setNote(NOTHING_TO_ACK); return; }
     e.preventDefault();
     // Out of the view (he scrolled it away): the press brings it back (bringBack) and acts on nothing,
     // read now, not by the observer's last word, which comes a frame late.
@@ -441,13 +442,13 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     const end = sweepEndOf(at.frame);
     if (!at.endSeen && end && !inViewNow(end, floor)) { setNote(READ_FIRST); return; }
     if (option && !inViewNow(option, floor)) { setNote(OPTIONS_FIRST); return; }
-    const pressedKey = target?.key ?? option;
-    if (!pressedKey) return;
+    const pressedKeys = target?.keys ?? (option ? [option] : []);
+    if (!pressedKeys.length) return;
     // Watched from here: the sweep moves on with the press, before the server says whether it went.
     const when = Date.now();
     for (const [id, made] of pressed.current) if (when - made.at > REFUSED_WATCH_MS) pressed.current.delete(id);
     pressed.current.set(at.id, { press: target ? 'ack' : 'option', run: at.run, at: when });
-    press(at, pressedKey, target?.more ?? false);
+    press(at, pressedKeys);
   }, [press, root, align, bringBack]);
 
   if (!on) return OFF;

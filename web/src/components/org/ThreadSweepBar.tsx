@@ -31,7 +31,7 @@ import { log } from '@/utils/log';
 import { SWEEP_WORDS_GAP, ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
 import { ACK_WORD } from './stay-words';
 import { SWEEP_OLDER_KEY, SWEEP_RUN_KEY } from './thread-sweep-frame';
-import { OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
+import { NOTHING_TO_ACK, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
 import { failureWords, undoGone } from './thread-write-failure';
 import { useThreadSweepLineLeft } from './useThreadSweepLineLeft';
 import type { ThreadSweep } from './useThreadSweep';
@@ -105,7 +105,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
             stand in its place. Always this one place in the row, so the key stays the same element (and
             keeps his focus) when the count key gives way to the words or comes back. */}
         {words.open && <span className="thread-sweep-open" data-testid="thread-sweep-open">{!words.key && SWEEP_WORDS_GAP}<DecisionsKey sweep={sweep} /></span>}
-        <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</span>
+        <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
       </div>
       {sweep.refused && (
         <p className="thread-sweep-refused" role="alert" data-testid="thread-sweep-refused">

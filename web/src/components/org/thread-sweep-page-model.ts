@@ -186,6 +186,9 @@ export const OLDER_SCOPE_NOTE = 'This closes nothing. Seen cards may close later
 /** What the bar says when Enter is pressed on a card whose end he has not reached. */
 export const READ_FIRST = 'Read to the end first';
 
+/** What the bar says when Enter is pressed on a card with nothing left to acknowledge (a decision with every reply read: its options answer it). */
+export const NOTHING_TO_ACK = 'Nothing here to acknowledge';
+
 /** What the bar says when a number is pressed while the option it would press is out of the view. */
 export const OPTIONS_FIRST = 'Bring the options into view first';
 

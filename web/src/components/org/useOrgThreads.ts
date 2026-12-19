@@ -20,6 +20,7 @@ import { sameJson } from '@/utils/same-json';
 import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
+import { readEnded, readGoesOut, readsShown, type ReadsInFlight } from './reads-in-flight';
 import { heardOn, keptOpen, nextSnoozeEnd, optimistic, withQueued, type HeardBox } from './thread-drawn-now';
 import { leftByHimAt } from './leave-motion-parts';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
@@ -42,6 +43,8 @@ export { heardOn, type HeardBox } from './thread-drawn-now';
  */
 interface NodeThreads {
   read: OrgThread[] | null; pending: Map<string, OrgThreadPatch>; drawn: OrgThread[] | null; seq: number;
+  /** The reads of its cards still out, several per card at once (reads-in-flight.ts): `pending` draws them as one. */
+  reads: ReadsInFlight;
   /** performance.now() of the last write answered: the server's statuses for it may still be on the way. */
   settledAt: number;
   /** The server counts this node's threads into its status (seen once on a row). */
@@ -92,7 +95,7 @@ const subscribeLeft = (fn: () => void) => { leftListeners.add(fn); return () => 
 const notifyLeft = () => { for (const fn of [...leftListeners]) fn(); };
 function nodeOf(taskId: string): NodeThreads {
   let n = nodes.get(taskId);
-  if (!n) { n = { read: null, pending: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, readEndedAt: 0, readTookMs: 0, readStartOrder: 0, ownerAskOrder: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
+  if (!n) { n = { read: null, pending: new Map(), reads: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, readEndedAt: 0, readTookMs: 0, readStartOrder: 0, ownerAskOrder: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
   return n;
 }
 /**
@@ -491,7 +494,12 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     const view = (t: OrgThread) => optimistic(t, patch, node.read ?? [t]);
     let mark = predicted && !opts?.held ? markLeft(taskId, threadId, predicted, view, card) : undefined;
     if (mark) await afterPaint();
-    node.pending.set(threadId, patch);
+    // A read of this card while others are still out (two boxes read in one press, or two quick
+    // presses of his): the list draws every reply they read, never only the last write's.
+    const read = readGoesOut(node.reads, threadId, patch);
+    node.pending.set(threadId, read ?? patch);
+    // Still the card's pending write: this one's, or the reads out with it (a later write of another kind takes the place of both).
+    const mine = () => { const now = node.pending.get(threadId); return now === patch || (read !== null && now !== undefined && now === readsShown(node.reads, threadId)); };
     const drawn = redraw(taskId);
     // The node's row reads its counts off the task's status: predicted from the same list, now.
     // Made from the list as drawn NOW each time the server speaks, while writes are out or just
@@ -503,7 +511,14 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       return statusWithThreads(row.user_status, node.drawn ?? [], node.counted);
     }, { live: () => node.pending.size > 0 || performance.now() - node.settledAt < SETTLE_MS }) : undefined);
     const unpredict = drawn ? predict() : undefined;
-    const done = () => { node.settledAt = performance.now(); if (node.pending.get(threadId) === patch) node.pending.delete(threadId); };
+    const done = () => {
+      node.settledAt = performance.now();
+      const ours = mine();
+      // A read ended: the ones still out stay drawn, in whatever order the server answers.
+      const ended = read ? readEnded(node.reads, threadId, patch) : null;
+      if (!ours) return;
+      if (ended?.rest) node.pending.set(threadId, ended.rest); else node.pending.delete(threadId);
+    };
     // Out until its answer is drawn (threads-work.ts); the read after it is out on its own before this ends.
     const landed = threadsWorkBegin();
     try {
@@ -523,7 +538,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       if (opts?.held && predicted && !readNone && !kept) mark = markLeft(taskId, threadId, predicted, view, card);
       if (mark && readNone) dropLeft(node, threadId, mark);
       if (mark && readNone && !opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, CHANGED_WORDS, opts?.box)); notifyLeft(); }
-      if (node.pending.get(threadId) === patch && node.read) node.read = node.read.map((t) => (t.id === threadId ? (undone ?? (kept ? keptOpen(t, kept) : optimistic(t, patch, node.read!))) : t));
+      if (mine() && node.read) node.read = node.read.map((t) => (t.id === threadId ? (undone ?? (kept ? keptOpen(t, kept) : optimistic(t, patch, node.read!))) : t));
       done();
       redraw(taskId);
       void load('write');

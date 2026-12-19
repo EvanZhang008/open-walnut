@@ -126,19 +126,41 @@ export function sweepFoldedShowOf(root: Element, id: string): HTMLButtonElement 
 export const pressable = (b: HTMLButtonElement): boolean => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.hasAttribute('data-live-room');
 const keysOf = (frame: Element, testId: string): HTMLButtonElement[] => [...frame.querySelectorAll<HTMLButtonElement>(`button[data-testid="${testId}"]`)].filter(pressable);
 
+/** A key the card still shows: never one a greyed box or a greyed card keeps hidden in its room (thread-ack-stay.css). */
+const shownKey = (b: HTMLButtonElement): boolean => {
+  if (b.closest('[data-ack-stay-box], .org-thread[data-ack-stay]')) return false;
+  const view = b.ownerDocument.defaultView;
+  return !view?.getComputedStyle || view.getComputedStyle(b).visibility !== 'hidden';
+};
+
 /**
- * The Acknowledge Enter presses on a card, among the controls the card drew: its "Acknowledge n
+ * The Acknowledge keys Enter presses on a card, among the controls the card drew: its "Acknowledge n
  * replies", else its own Acknowledge (or the one threads_ack_every_card draws on a card without
- * boxes), else the first of its boxes' own. Never one that is off, never
- * the room of one whose answer is still being written. `more`: other boxes keep their own after this
- * press, so the card is not done. Null when the card offers none.
+ * boxes), else every one of its boxes' own: a card with no key of its own (a decision's, whose
+ * decision answers it: thread-card-ack.ts boxesAckAll) reads each box he read to the card's end in the
+ * one press, as "Acknowledge n replies" does elsewhere. Pressing only the first left the sweep on a card
+ * whose first box is pages up: nothing he saw changed and nothing was said (2026-12-19 walk at 390 px).
+ * Never one that is off, hidden under a greyed box, or the room of one whose answer is still being
+ * written. Null when the card offers none.
  */
-export function sweepAckOf(frame: Element): { key: HTMLButtonElement; more: boolean } | null {
-  const whole = keysOf(frame, 'org-thread-ack-all')[0] ?? keysOf(frame, 'org-thread-ack')[0] ?? keysOf(frame, 'org-thread-ack-every')[0];
-  if (whole) return { key: whole, more: false };
-  const boxes = keysOf(frame, 'org-thread-entry-ack');
-  return boxes[0] ? { key: boxes[0], more: boxes.length > 1 } : null;
+export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null {
+  const whole = SWEEP_CARD_KEYS.flatMap((id) => keysOf(frame, id)).find(shownKey);
+  if (whole) return { keys: [whole] };
+  const boxes = [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_BOX_KEYS.map((id) => `button[data-testid="${id}"]`).join(', '))].filter((b) => pressable(b) && shownKey(b));
+  return boxes.length ? { keys: boxes } : null;
 }
+
+/**
+ * Every Acknowledge a thread card of a list draws, by its test id, and what Enter does with it: a key
+ * of the whole card (the first shown, in this order), a box's own (each shown one, in drawn order: a
+ * reply's box, a combined box's "Acknowledge n replies" on a decision's card, thread-compact-model.ts
+ * compactOwnKey), or never pressed. A key the sweep did not know was one Enter never pressed: a card
+ * whose only key it was took Enter and said nothing (tests/web/sweep-ack-keys-guard.test.ts reads
+ * every card's keys against these lists).
+ */
+export const SWEEP_CARD_KEYS = ['org-thread-ack-all', 'org-thread-ack', 'org-thread-ack-every'] as const;
+export const SWEEP_BOX_KEYS = ['org-thread-entry-ack', 'org-thread-compact-ack'] as const;
+export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = { 'org-thread-ack-all-off': 'drawn off in its place once every box is greyed: nothing to press' };
 
 /**
  * The options of a decision as AskOptions draws them (OrgInlineAnswer.tsx): the keys of its row. Each

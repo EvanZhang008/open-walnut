@@ -18,6 +18,16 @@ import { ackEveryCard } from './ack-every-card';
  */
 export const ackAnswersPatch = (seen: readonly { id: string; at: string }[]): OrgThreadPatch => ({ ack_answers: seen.map(({ id, at }) => ({ id, at })) });
 
+/** A patch that only reads replies (a box's or a card's Acknowledge, nothing else). */
+export const readsOnly = (p: OrgThreadPatch): boolean => !!p.ack_answers?.length && Object.keys(p).every((k) => k === 'ack_answers');
+/**
+ * Two such patches of one card as one, the first's replies then the second's: what the list draws
+ * while both writes are out (useOrgThreads.ts update, which keeps one pending patch per card). Null
+ * when either does more than read replies.
+ */
+export const bothReads = (first: OrgThreadPatch, then: OrgThreadPatch): OrgThreadPatch | null =>
+  readsOnly(first) && readsOnly(then) ? ackAnswersPatch(first.ack_answers!.concat(then.ack_answers!)) : null;
+
 /** An entry as the card's Acknowledge sends it: its key and the words' time. */
 export const ackSeenOfEntry = (e: Pick<CardEntry, 'ackId' | 'kind' | 'at'>): { id: string; at: string } => ({ id: e.ackId ?? e.kind, at: e.at });
 
