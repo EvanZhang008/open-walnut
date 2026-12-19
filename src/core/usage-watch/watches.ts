@@ -171,12 +171,18 @@ export function getWatch(id: string): Watch | null {
   })
 }
 
-export function listWatches(filter: { taskId?: string; states?: WatchState[]; limit?: number } = {}): Watch[] {
+/**
+ * Watches by task, state, or (`meets`) a window: those set before `until` whose check time is after
+ * `from`. `told`: only those whose verdict reached someone (reported.ts toldFailed).
+ */
+export function listWatches(filter: { taskId?: string; states?: WatchState[]; limit?: number; meets?: { from: number; until: number }; told?: boolean } = {}): Watch[] {
   return usageDb([], (d) => {
     const where: string[] = []
     const args: unknown[] = []
     if (filter.taskId) { where.push('task_id = ?'); args.push(filter.taskId) }
     if (filter.states?.length) { where.push(`state IN (${filter.states.map(() => '?').join(',')})`); args.push(...filter.states) }
+    if (filter.meets) { where.push('check_at > ? AND created_at < ?'); args.push(filter.meets.from, filter.meets.until) }
+    if (filter.told) where.push("told IS NOT NULL AND told NOT LIKE 'not told%'")
     const sql = `SELECT * FROM watches ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT ?`
     return (d.prepare(sql).all(...args, Math.min(filter.limit ?? 200, 1_000)) as Array<Record<string, unknown>>).map(row)
   })
@@ -231,8 +237,8 @@ function mergedWithTools(target: string, since: number, until: number, reported 
   const rows: ReadRow[] = []
   for (const r of readHours(from, { ...(kind ? { kind } : {}), untilHour: until, ...only })) {
     const row = `${r.kind}:${r.name}`
-    rows.push({ row, hour: r.hour, agg: r.agg })
-    const left = withoutReported(r.agg, reported.get(rowKey(row, r.hour)), taken)
+    const { agg: left, taken: had } = withoutReported(r.agg, reported.get(rowKey(row, r.hour)), taken)
+    rows.push({ row, hour: r.hour, agg: r.agg, taken: had })
     const tool = kind === undefined && r.kind === 'op'
     const agg = tool ? asRouteUse(left) : left
     if (tool) toolCalls += agg.calls
@@ -264,19 +270,20 @@ function judgePageTarget(target: string, since: number, until: number, inputs: J
   const counted: CountedRow[] = []
   for (const h of use.errorHours) {
     const row = `place:${h.key}`
-    errors += h.n - taken.take(reported.get(rowKey(row, h.hour)), h.n)
-    counted.push({ row, hour: h.hour, n: h.n })
+    const own = h.n - taken.take(reported.get(rowKey(row, h.hour)), h.n)
+    errors += own
+    counted.push({ row, hour: h.hour, n: h.n, own })
   }
   if (!place) {
     // An older target's errors are the page error kinds its words name, by their rows.
     const { agg, rows } = mergedWithTools(target, since, until, reported, taken)
     errors += ownFaults(agg)
-    for (const r of rows) if (ownFaults(r.agg) > 0) counted.push({ row: r.row, hour: r.hour, n: ownFaults(r.agg) })
+    counted.push(...countedRows(rows, true, []))
   }
   const notes: string[] = []
   if (errors > 0) notes.push(`${errors} page error${errors === 1 ? '' : 's'}`)
   const ok = notes.length === 0
-  const takenNote = taken.note('page error')
+  const takenNote = taken.note('page error', true, [])
   if (takenNote) notes.push(takenNote)
   // Its requests that went wrong on the way are named, never counted.
   const theirs = place ? 0 : pageRequestsOf(target.slice(5), since, until)
@@ -287,7 +294,7 @@ function judgePageTarget(target: string, since: number, until: number, inputs: J
     if (Object.prototype.hasOwnProperty.call(PAGE_ALIASES, target.slice(5)) && key && targetOfVisitKey(key) !== target) notes.push(`counted as ${targetOfVisitKey(key)}`)
     if (use.byDay > 0) notes.push(`${use.byDay} of its visits counted by the day${host ? ` as its page's, ${host}'s` : ''} (whole days, the day it was set included: before visits were kept by the hour)`)
   }
-  return { target, uses: use.visits, ok, notes, ...(use.byDay ? { byDay: use.byDay } : {}), ...(!ok && counted.length ? { counted } : {}) }
+  return { target, uses: use.visits, ok, notes, ...(use.byDay ? { byDay: use.byDay } : {}), ...(ok ? {} : { counted }) }
 }
 
 /** Judges one target over [since, until): its uses and each check. */
@@ -323,6 +330,7 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
   }
   const faultsFailed = agg.calls > 0 && failPct > c.max_fail_pct
   if (faultsFailed) notes.push(`failures ${failPct}% over ${c.max_fail_pct}%`)
+  let freshTaken: string[] = []
   if (c.no_new_codes) {
     const before = mergedFor(target, since - 7 * 24 * HOUR_MS, since)
     // A code new since the week before, of any class then. Only a new fault of Walnut's fails the
@@ -330,14 +338,16 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     const freshOf = (codes: Record<string, number> | undefined) => Object.keys(codes ?? {}).filter((k) => !(k in before.codes) && !k.startsWith('http_4') && k !== 'unreachable' && k !== ASLEEP_CODE)
     const fresh = freshOf(agg.ownCodes)
     if (fresh.length) { out.newCodes = fresh.slice(0, 10); notes.push(`new error code${fresh.length === 1 ? '' : 's'}: ${fresh.slice(0, 5).join(', ')}`) }
+    freshTaken = freshOf(Object.fromEntries([...taken.codes].map((k) => [k, 1])))
     const callerFresh = freshOf(agg.callerCodes)
     if (callerFresh.length && out.callerSide) out.callerSide.newCodes = callerFresh.slice(0, 10)
   }
   out.ok = notes.length === 0
   // What it failed on is kept by the hour, so no other watch's verdict counts the same failures again.
-  const counted = countedRows(rows, faultsFailed, out.newCodes ?? [])
-  if (counted.length) out.counted = counted
-  const takenNote = taken.note('failure')
+  // Always on a failed one: an empty list says it failed on nothing told by the hour (p95, size), not an older verdict.
+  if (!out.ok) out.counted = countedRows(rows, faultsFailed, out.newCodes ?? [])
+  // Named only where leaving them out changed the verdict: the rate would have failed, or a code been new.
+  const takenNote = taken.note('failure', agg.calls > 0 && pct(ownFaults(agg) + taken.n) > c.max_fail_pct, freshTaken)
   if (takenNote) notes.push(takenNote)
   if (held > 0) notes.push(`${held} of its requests waited on purpose (a long poll or a stream): their time is not judged`)
   // Whose calls a route's uses hold besides its own requests: the tools that call it, when they did.
@@ -459,8 +469,9 @@ export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {})
   // What other watches' verdicts already told is theirs (reported.ts). One judged before verdicts kept
   // their hours is judged again over its own window, as it was then (no claims of others taken out).
   const again = (o: Watch, t: string) => judgeTarget(t, o.checks, o.createdAt, Math.min(o.checkedAt ?? o.checkAt, o.checkAt), { ...inputs, reported: NONE_REPORTED }).counted ?? []
-  const sameTarget = (t: string) => (t.startsWith('page:') ? visitKeyOfTarget(t) ?? t : t)
-  const reported = inputs.reported ?? reportedFor(w, until, listWatches({ states: ['failed'], limit: 1_000 }), again, sameTarget)
+  // Only the told failed watches whose hours meet this window's, by whole hours as rows are kept.
+  const meets = { from: Math.floor(w.createdAt / HOUR_MS) * HOUR_MS, until: until + HOUR_MS }
+  const reported = inputs.reported ?? reportedFor(w.id, listWatches({ states: ['failed'], told: true, meets, limit: 1_000 }), again)
   const results = w.targets.map((t) => judgeTarget(t, w.checks, w.createdAt, until, { ...inputs, reported }))
   const failed = results.filter((r) => !r.ok)
   const short = results.filter((r) => r.uses < leastUses(w.checks, r.target))

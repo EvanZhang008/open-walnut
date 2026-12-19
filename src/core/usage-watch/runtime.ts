@@ -9,6 +9,7 @@ import { lastEventLine, routeUsageAlarm, sendDueNotes, type RouteDeps } from './
 import { usageTargetOf } from '../health-monitor/usage-alarms.js'
 import type { RouteAlarmInput, RouteAlarmResult } from '../health-monitor/types.js'
 import { REJUDGE_UNKNOWN_MS, judgeWatch, listWatches, passedOnNoUse, putWatch, rejudgeEnded, type JudgeInputs, type Watch } from './watches.js'
+import { unclaimed } from './reported.js'
 import { clause } from '../../utils/format.js'
 import { ALL_SETTINGS } from '../page-places.js'
 
@@ -115,12 +116,13 @@ async function checkDueWatches(now = Date.now()): Promise<void> {
       putWatch({ ...w, extended: true, checkAt: now + (w.checkAt - w.createdAt), result: v.results })
       continue
     }
-    const done: Watch = { ...w, state: v.state, checkedAt: now, result: v.results }
+    // Its failures are claimed (reported.ts) only once its verdict reached someone: kept unclaimed till then.
+    const done: Watch = { ...w, state: v.state, checkedAt: now, result: unclaimed(v.results) }
     putWatch(done)
     log.obs.info('usage watch: checked', { watch: w.id, taskId: w.taskId, state: v.state })
     if (!(await realUseOn())) continue
     const told = await tellVerdict(done, v.summary).catch((err) => `not told: ${err instanceof Error ? err.message : String(err)}`)
-    putWatch({ ...done, told })
+    putWatch({ ...done, result: v.results, told })
   }
 }
 
@@ -145,7 +147,8 @@ export async function rejudgeEndedWatches(now = Date.now()): Promise<void> {
     // Read as before (each start judges the ones still short again): nothing to keep.
     const uses = (r: { results?: Array<{ uses: number }>; result?: Array<{ uses: number }> }) => JSON.stringify((r.results ?? r.result ?? []).map((x) => x.uses))
     if (v.state === w.state && uses(v) === uses(w)) continue
-    const done: Watch = { ...w, state: v.state, result: v.results }
+    // Kept quietly (it had passed): its `told` is the first verdict's, so a failure it finds now claims nothing.
+    const done: Watch = { ...w, state: v.state, result: unclaimed(v.results) }
     putWatch(done)
     log.obs.info('usage watch: judged again', { watch: w.id, taskId: w.taskId, was: w.state, state: v.state })
     if (w.state !== 'unknown') continue
@@ -153,7 +156,7 @@ export async function rejudgeEndedWatches(now = Date.now()): Promise<void> {
     const summary = `Judged again (it had read Unknown, the machine's sleep counted as time not recorded): ${v.summary}`
     // Its own row id: the Unknown one may still wait in a queue, and a queue keeps one line per id.
     const told = await tellVerdict(done, summary, { rowId: `${w.id}-rejudged`, toldBefore: w.told }).catch((err) => `not told: ${err instanceof Error ? err.message : String(err)}`)
-    putWatch({ ...done, told })
+    putWatch({ ...done, result: v.results, told })
   }
 }
 
