@@ -59,6 +59,7 @@ interface Internals {
 const runner = sessionRunner as unknown as {
   failUnspawnedStart(data: { preassignedSessionId?: string }, err: unknown): Promise<void>
   clearPendingResumeSessionAt(sessionId: string): void
+  syncPhaseAfterSend(sessionId: string, source?: string, endsWait?: boolean): Promise<void>
 }
 
 interface Call { name: string; args: unknown[]; result: Promise<unknown> }
@@ -336,5 +337,49 @@ describe('a turn end closing the in-place rewind window', () => {
     }
     await allSettled()
     expect((await tracker.getSessionByClaudeId(SID))?.pendingResumeSessionAt).toBe('anchor-new')
+  })
+})
+
+describe('a send clearing the stale error of the session it resumes', () => {
+  /** The send's phase step, during which `meanwhile` runs (after the send read the row, before it writes). */
+  function sendPort(meanwhile: () => Promise<void>): void {
+    installSessionPort({
+      ...leaderSessionPort,
+      records: { tracker: seenTracker, loadTracker: async () => seenTracker },
+      tasks: {
+        ...leaderSessionPort.tasks,
+        loadPhase: async () => ({
+          applySessionPhase: async () => { await meanwhile() },
+          sendSourceReopensTerminal: () => false, isPersonSendSource: () => false, isChatSendSource: () => false,
+        }) as never,
+        loadTaskManager: async () => ({ touchLastSessionUpdate: async () => {} }) as never,
+      },
+    } as SessionPort)
+  }
+
+  beforeEach(async () => {
+    await createRow()
+    await tracker.updateSessionRecord(SID, { process_status: 'error', status_reason: 'api_error', errorMessage: 'API Error: overloaded' } as never)
+  })
+
+  it('keeps an error the send\'s own turn met meanwhile, even with the same words', async () => {
+    sendPort(async () => {
+      await tracker.updateSessionRecord(SID, { process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner' } as never)
+      await tracker.updateSessionRecord(SID, { process_status: 'error', status_reason: 'api_error', errorMessage: 'API Error: overloaded' } as never)
+    })
+    await runner.syncPhaseAfterSend(SID, 'ui', false)
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row).toMatchObject({ process_status: 'error', errorMessage: 'API Error: overloaded' })
+    expect(row?.activity).not.toBe('Processing follow-up...')
+  })
+
+  it('still clears the stale error once the session runs again', async () => {
+    sendPort(async () => {
+      await tracker.updateSessionRecord(SID, { process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner' } as never)
+    })
+    await runner.syncPhaseAfterSend(SID, 'ui', false)
+    const row = await tracker.getSessionByClaudeId(SID)
+    expect(row?.errorMessage).toBeUndefined()
+    expect(row).toMatchObject({ process_status: 'running', activity: 'Processing follow-up...' })
   })
 })

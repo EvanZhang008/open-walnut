@@ -56,7 +56,6 @@ const LISTED: Record<string, { writes: number; why: string }> = {
   'src/providers/claude-code-session.ts#recordDeathWindowResumeCut(sessionId)': { writes: 1, why: 'judges pendingResumeSessionAt and inPlaceRewinds outside the lock, then appends a cut' },
   'src/providers/claude-code-session.ts#resumeOwedPrompt(sessionId)': { writes: 1, why: 'a resume about to spawn: builds the missing prompt from a read outside the lock and stores it' },
   'src/providers/claude-code-session.ts#resumeSpawnPrompt(sessionId)': { writes: 2, why: 'a resume about to spawn: judges appliedAppendSystemPrompt outside the lock, then stores the refreshed prompt' },
-  'src/providers/claude-code-session.ts#syncPhaseAfterSend(sessionId)': { writes: 1, why: 'after a send: judges taskId and the send\'s source outside the lock, then stamps the human send' },
   'src/web/routes/session-chat.ts#sendRpc(data.sessionId)': { writes: 2, why: 'a send RPC: writes a model or mode pick with fields of the record read outside the lock' },
 }
 

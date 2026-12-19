@@ -17151,7 +17151,7 @@ export class SessionRunner {
       const {
         emitSessionStatusChanged,
         getSessionByClaudeId,
-        updateSessionRecord,
+        updateSessionRecordConditionally,
       } = await sessionPort().records.loadTracker()
       const record = await getSessionByClaudeId(sessionId)
       if (!record) return
@@ -17186,10 +17186,15 @@ export class SessionRunner {
       }
       // Clear stale error message and update activity on resume (a quiet turn leaves the user's error to him)
       if (!quiet && (record.process_status === 'error' || record.errorMessage)) {
-        const updated = await updateSessionRecord(sessionId, {
+        // Only the error read above, judged in the write's own section: an error this send's turn
+        // met meanwhile (a new message, or the same one again after a run) stays on the row.
+        const seen = { errorMessage: record.errorMessage, statusRevision: record.statusRevision ?? 0 }
+        const updated = await updateSessionRecordConditionally(sessionId, {
           activity: 'Processing follow-up...',
           errorMessage: undefined,  // Clear stale error on resume
-        })
+        }, (current) => current.errorMessage === seen.errorMessage
+          && (current.process_status !== 'error' || (current.statusRevision ?? 0) === seen.statusRevision), { judgeStub: true })
+        if (!updated) return
         // Emit status change so frontend clears the error banner immediately
         emitSessionStatusChanged(
           updated,
