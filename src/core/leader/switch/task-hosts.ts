@@ -23,6 +23,9 @@
  * this machine's (folder-record.ts recordedFolderHost). This step keeps that true: a place it moves
  * to the old machine's row loses the stamp, and one that is `__local__` after it (moved here, or a
  * data-home folder) is stamped with this machine (`here`; none known: unstamped, taken as written).
+ * Which `__local__` folders are the old machine's goes by the same stamp: one this machine wrote
+ * (left by an older Walnut's switch the other way) stays `__local__`; one the old leader wrote, or
+ * one with no stamp, moves to its row; one a third machine wrote is left as it is (not known).
  * A workspace's host carries no such stamp: its readers take `workspace.host` as written.
  *
  * Run once per switch: the swap is not its own inverse. The places it moves are written down first
@@ -52,6 +55,8 @@ export interface TaskHostsMove {
   homeFrom?: string
   /** This machine's stable id (machine-id.ts), stamped on the folders that are `__local__` after the switch. */
   here?: string
+  /** The old leader's machine id (the switch's `from`): only a `__local__` it wrote, or one with no stamp, is its. */
+  oldMachineId?: string
 }
 
 export interface TaskHostsResult {
@@ -132,6 +137,14 @@ export function moveTaskHosts(home: string, switchId: string, move: TaskHostsMov
           const at = p[field]
           if (!at || typeof at !== 'object' || typeof at.host !== 'string') continue
           if (isLocalHost(at.host)) {
+            // Which machine wrote this '__local__' (a folder's stamp; a workspace has none): an older
+            // Walnut's switch moves no host, so it may name this machine already, or a third one.
+            const machine = field === 'cwd_place' ? (at as { machine?: unknown }).machine : undefined
+            if (typeof machine === 'string' && move.here && machine === move.here) {
+              keepLocal.push({ id: r.id, field })
+              continue
+            }
+            if (typeof machine === 'string' && move.oldMachineId && machine !== move.oldMachineId) continue
             const dir = folderOf(p, field)
             if (spellings.length && typeof dir === 'string' && relInHome(dir, spellings) !== null) {
               if (field === 'cwd_place') keepLocal.push({ id: r.id, field })

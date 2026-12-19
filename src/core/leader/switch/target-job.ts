@@ -407,7 +407,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           // the claim stands, and is stopped here if it has not yet.
           await side.stopServer()
           const promote = (): ReturnType<typeof promoteCopy> => promoteCopy({
-            switchId: s.id, standbyDir: o.standbyDir, home: s.targetHome, previousHome: s.sourceHome, reverseStandbyDir: s.reverseStandbyDir,
+            switchId: s.id, standbyDir: o.standbyDir, home: s.targetHome, previousHome: s.sourceHome, reverseStandbyDir: s.reverseStandbyDir, oldMachineId: s.from,
             ...(s.reverseStandbyHost ? { reverseStandbyHost: s.reverseStandbyHost } : {}), ...(s.targetHostKey ? { ownHostKey: s.targetHostKey } : {}),
             ...(s.sourceNetEndpoint ? { oldNetEndpoint: s.sourceNetEndpoint } : {}), ...(s.oldMachineService ? { oldMachineService: s.oldMachineService } : {}),
             ...accountHomes(s), skipLedgerRewrite: skipLedger, afterRename: () => diesAt('during-promote'),

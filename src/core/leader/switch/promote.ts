@@ -61,6 +61,8 @@ export interface PromoteInput {
   reverseStandbyHost?: string
   /** This machine's host key in that config, when it has one: its sessions there become its own daemon's (session-hosts.ts). */
   ownHostKey?: string
+  /** The old leader's machine id (the switch's `from`): which recorded `__local__` folders are its (task-hosts.ts). */
+  oldMachineId?: string
   /** The old leader machine's host-network id, when it is on one: its host row, when the config has none (machine-facts.ts). */
   oldNetEndpoint?: string
   /** The host service the old leader set up on its machine for this leader: this home's record of that host (switch-held.ts). */
@@ -236,7 +238,7 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
   // The tasks' folders and workspaces the same way, before the rewrite too (it moves a folder in the data home, which stays here).
   const here = oldRow ? await (await import('../../machine-id.js')).readMachineId().catch(() => undefined) : undefined
   const taskHosts = oldRow
-    ? moveTaskHosts(o.home, o.switchId, { oldMachine: oldRow, homeFrom: o.previousHome, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}), ...(here ? { here } : {}) })
+    ? moveTaskHosts(o.home, o.switchId, { oldMachine: oldRow, homeFrom: o.previousHome, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}), ...(here ? { here } : {}), ...(o.oldMachineId ? { oldMachineId: o.oldMachineId } : {}) })
     : undefined
   o.afterCheckHosts?.()
   const rewritten = rewriteHomePaths(o.home, homePathRules({ skipLedgerRewrite: o.skipLedgerRewrite }), {

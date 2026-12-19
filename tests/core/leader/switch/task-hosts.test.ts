@@ -152,6 +152,30 @@ describe('moveTaskHosts', () => {
     expect(['own', 'on-b', 'ask'].map((id) => recordedFolderHost(tasks[id] as Payload, { here: 'id-b' }))).toEqual(['machine-a', '__local__', '__local__'])
   })
 
+  it('a \'__local__\' an older Walnut\'s switch left goes by the machine that wrote it (2026-12-19 review)', () => {
+    // An older switch A to B kept A's rows '__local__' (stamped id-a) on B; this switch is B back to A.
+    const home = path.join(root, 'home')
+    const stamped = (cwd: string, host: string, machine?: string) => ({ cwd, cwd_place: { host, cwd, ...(machine ? { machine } : {}) } })
+    writeTasks(home, [
+      ['written-here', stamped('/Users/me/proj', '__local__', 'id-a')],
+      ['written-by-old', stamped('/srv/b/repo', '__local__', 'id-b')],
+      ['unstamped', stamped('/srv/b/other', '__local__')],
+      ['written-by-third', stamped('/opt/c/repo', '__local__', 'id-c')],
+    ])
+    const r = moveTaskHosts(home, 's2', { oldMachine: 'machine-b', newMachine: 'machine-a', here: 'id-a', oldMachineId: 'id-b' })
+    expect(r).toEqual({ toOldMachine: 2, toOwnDaemon: 0, alreadyDone: false })
+    const tasks = readTasks(home)
+    // This machine wrote it: still this machine's, known again here.
+    expect(tasks['written-here']).toEqual(stamped('/Users/me/proj', '__local__', 'id-a'))
+    expect(recordedFolderHost(tasks['written-here'] as Payload, { here: 'id-a' })).toBe('__local__')
+    // The old leader wrote it, or no one said: the old machine's row, as before.
+    expect(tasks['written-by-old']).toEqual(stamped('/srv/b/repo', 'machine-b'))
+    expect(tasks['unstamped']).toEqual(stamped('/srv/b/other', 'machine-b'))
+    // A third machine wrote it: left as it is, not known here rather than a wrong host.
+    expect(tasks['written-by-third']).toEqual(stamped('/opt/c/repo', '__local__', 'id-c'))
+    expect(recordedFolderHost(tasks['written-by-third'] as Payload, { here: 'id-a' })).toBeUndefined()
+  })
+
   it('a switch an older Walnut made moves no host: its folders stamped with the old machine are not known on the new one', () => {
     // No task-hosts step ran: '__local__' still names the machine that wrote it, which no longer leads.
     const row = { cwd: '/home/a/repo', cwd_place: { host: '__local__', cwd: '/home/a/repo', machine: 'id-a' } }
