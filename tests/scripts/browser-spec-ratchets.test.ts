@@ -1708,8 +1708,16 @@ describe('the sidebar on the shared fixture', () => {
   const toggles = { test: togglesIn }
   const keepsPrefs = /isolateUiPrefs(Context)?\(|isolatePrefs\(|\*\*\/api\/ui-prefs/
   const helpers = sources.filter(({ file }) => !file.endsWith('.spec.ts'))
-  const imports = (text: string, test: { test: (t: string) => boolean }) => helpers.some(({ file, text: h }) =>
-    test.test(h) && new RegExp(String.raw`from ['"]\./${file.replace(/\.ts$/, '').replace(/[.]/g, '\\.')}['"]`).test(text))
+  // Which helpers match is worked out once per test, as one pattern of their import paths: run per
+  // spec, it was every helper read again for every spec (2026-12-19: 16.4 s on a land, timed out).
+  const importPattern = new Map<{ test: (t: string) => boolean }, RegExp | null>()
+  const imports = (text: string, test: { test: (t: string) => boolean }) => {
+    if (!importPattern.has(test)) {
+      const names = helpers.filter(({ text: h }) => test.test(h)).map(({ file }) => file.replace(/\.ts$/, '').replace(/[.]/g, '\\.'))
+      importPattern.set(test, names.length ? new RegExp(String.raw`from ['"]\./(?:${names.join('|')})['"]`) : null)
+    }
+    return importPattern.get(test)?.test(text) ?? false
+  }
   // Read once: each pass over every spec and helper costs seconds (the quick tier allows 15 s a test).
   let offenders: string[] | null = null
   const offendersNow = () => offenders ??= sources
