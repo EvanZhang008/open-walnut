@@ -28,13 +28,17 @@ struct DarkPeer {
 
 impl DarkPeer {
     async fn start(members: Value) -> Self {
+        Self::start_on(members, tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap()).await
+    }
+
+    /// On `rt`: `freeze` blocks one of its workers.
+    async fn start_on(members: Value, rt: tokio::runtime::Runtime) -> Self {
         let dir = std::env::temp_dir().join(format!("walnut-net-dark-{}-{}", std::process::id(), rand::random::<u32>()));
         std::fs::create_dir_all(&dir).unwrap();
         let c = cfg(&dir, members);
         let (node_tx, node_rx) = tokio::sync::oneshot::channel();
         let (freeze, mut asks) = tokio::sync::mpsc::unbounded_channel::<Option<Duration>>();
         let thread = std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
             rt.block_on(async move {
                 let node = Node::bind(&c).await.unwrap();
                 tokio::spawn(node.clone().serve());
@@ -43,6 +47,8 @@ impl DarkPeer {
                 // block_on's own future runs on this thread, not on the worker.
                 let _ = tokio::spawn(async move {
                     while let Some(Some(d)) = asks.recv().await {
+                        // Woken by a timer, as iroh's interface scan is (its debounce).
+                        tokio::time::sleep(Duration::from_millis(50)).await;
                         std::thread::sleep(d);
                     }
                 })
@@ -166,6 +172,46 @@ async fn a_peer_gone_dark_is_not_linked_within_its_quiet_bound_and_a_new_stream_
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     drop((first, first_there, second, second_there));
+    b.done().await;
+    a.done();
+}
+
+/// 2026-12-19, a busy dev host: iroh's interface scan was held 1.5 to 1.9 s in the kernel on one
+/// of walnut-net's workers, the other slept, and every link of the host stood still that long
+/// (runtime.rs). On the runtime walnut-net runs on, a worker held 4 s costs the link nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_held_in_a_blocking_call_does_not_stop_the_link() {
+    let b = host().await;
+    let (rt, kept) = crate::runtime::build().unwrap();
+    let a = DarkPeer::start_on(json!([{"id": b.id(), "name": "mac", "accept": true}]), rt).await;
+    let daemon = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(a.dir.join("daemon.port"), daemon.local_addr().unwrap().port().to_string()).unwrap();
+    b.node.set_members(&cfg(&b.dir, json!([{"id": a.id(), "name": "box", "addrs": [a.addr().to_string()]}]))).await.unwrap();
+    let port = b.node.forward(a.node.ep.id()).await.unwrap();
+    let mut here = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    here.write_all(b"one").await.unwrap();
+    let (mut there, _) = timeout(Duration::from_secs(10), daemon.accept()).await.unwrap().unwrap();
+    let mut got = [0u8; 3];
+    there.read_exact(&mut got).await.unwrap();
+
+    let hold = Duration::from_secs(4);
+    a.go_dark_for(hold);
+    // The hold begins on a runtime with nothing else to run, as on the dev host: the worker its
+    // timer woke is the one that was reading the sockets.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (end, mut worst) = (Instant::now() + hold - Duration::from_secs(1), Duration::ZERO);
+    while Instant::now() < end {
+        let at = Instant::now();
+        here.write_all(b"two").await.unwrap();
+        timeout(Duration::from_secs(10), there.read_exact(&mut got)).await.expect("bytes cross the link while a worker is held").unwrap();
+        worst = worst.max(at.elapsed());
+        let link = link_of(&b.node, &a.id()).await;
+        assert!(linked(&link) && link["quietMs"].as_u64().is_some_and(|q| q < 1500), "the peer is heard while one of its workers is held: {link}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(worst < Duration::from_secs(1), "bytes waited {worst:?} on a link whose peer had one worker held {hold:?}");
+    assert_eq!(kept.stalls(), 0, "three workers were free");
+    drop((here, there));
     b.done().await;
     a.done();
 }

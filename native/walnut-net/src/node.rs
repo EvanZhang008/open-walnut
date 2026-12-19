@@ -719,6 +719,7 @@ impl Node {
             "peers": peers,
             "invites": self.joins.status(),
             "web": self.web.status().await,
+            "runtime": crate::runtime::status(),
         })
     }
 }

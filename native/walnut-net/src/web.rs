@@ -11,7 +11,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use iroh::EndpointId;
 use iroh::endpoint::Connection;
@@ -22,6 +21,7 @@ use tokio::sync::{Mutex, RwLock, Semaphore};
 use crate::config::{Config, Phone};
 use crate::log;
 use crate::node::{CLOSE_NOT_MEMBER, CLOSE_REMOVED, link_json, pipe_io, selected_kind};
+use crate::invites::now_ms;
 
 /// The protocol a phone speaks: plain HTTP/1.1 (and WebSocket upgrades) over each stream.
 pub const ALPN_WEB: &[u8] = b"walnut/web/1";
@@ -39,9 +39,6 @@ const REFUSED_LOG_EVERY_MS: u64 = 10_000;
 static REFUSED_LOGGED_AT: AtomicU64 = AtomicU64::new(0);
 static REFUSED_SINCE_LOG: AtomicU64 = AtomicU64::new(0);
 
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
 
 /// Log a refused phone, at most once per REFUSED_LOG_EVERY_MS, with how many were not logged.
 fn log_refused(peer: &EndpointId, door: bool) {

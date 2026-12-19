@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 
+use crate::invites::now_ms;
+
 /// The longest lease a server may ask for.
 pub(crate) const LEASE_MAX: Duration = Duration::from_secs(3600);
 
@@ -104,9 +106,6 @@ pub(crate) fn text_sha256(text: &[u8]) -> String {
     hex(&Sha256::digest(text))
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
 
 /// Records this process (once). With a lease the binary is hashed (off the async workers), what a
 /// later server compares with its own; without one nothing is read, so today's start is not slowed.

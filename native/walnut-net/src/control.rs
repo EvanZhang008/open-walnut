@@ -1,7 +1,7 @@
 //! The control socket: a unix socket in a 0700 directory, mode 0600, one JSON request line per
 //! connection and one JSON answer line. Only this account (the daemon, the Walnut server) reaches it.
 //!
-//!   {"op":"status"}                    -> {"ok":true, "id", "relayMode", "homeRelay", "relays", "addrs", "peers", "invites", "web"}
+//!   {"op":"status"}                    -> {"ok":true, "id", "relayMode", "homeRelay", "relays", "addrs", "peers", "invites", "web", "runtime"}
 //!   {"op":"forward","to":"<id>"}       -> {"ok":true, "port"}   (127.0.0.1; each connection = a stream to that member's daemon)
 //!   {"op":"probe","to":"<id>"}         -> {"ok":true, "link": {"path": "direct"|"relay", "rttMs", ...}}
 //!   {"op":"reload"}                    -> {"ok":true, "restart": bool}  (re-read the config; restart: the endpoint must be rebuilt)
@@ -15,6 +15,8 @@
 //! Each `status.peers[].link` of a daemon connection also says `live` (it heard its peer within
 //! `quietBoundMs`, liveness.rs) and `quietMs`; a link that is not live is not linked.
 //! `status.web` is {"door": the connect door or null, "phones": [{"id","name","connections","link"?}]} (web.rs).
+//! `status.runtime` is {"workers","keepEveryMs","held": T,"stalls": T}, T = {"count","worstMs","lastMs","lastAt"}: workers held in
+//! one blocking call while the others went on, and times every worker was held (runtime.rs).
 //! `status.invites` is [{"id","expiresAt","used": null | {"memberId","hostname","platform","name","at"}}].
 //! A join's error is "invalid_code", "rate_limited", "no_answer" (no dial, no stream, or refused) or a text.
 

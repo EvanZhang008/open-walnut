@@ -31,6 +31,7 @@ mod liveness;
 mod liveness_tests;
 mod log;
 mod node;
+mod runtime;
 mod web;
 #[cfg(test)]
 mod web_tests;
@@ -47,7 +48,8 @@ use node::Node;
 
 /// Bumped when the control socket or the config changes shape (2: relayMode, invites, join;
 /// 3: phones and webSocket, Walnut Connect; 4: the network-change op, and `live` on each link;
-/// 5: `hello`, `hold` and `--lease-secs`, instance.rs).
+/// 5: `hello`, `hold` and `--lease-secs`, instance.rs). A field added to an answer (`runtime` in
+/// `status`, 0.4.1) is not a change of shape: its readers take what they know.
 pub(crate) const PROTOCOL: u32 = 5;
 /// Exit code asking the supervisor to start this again (the config changed what the endpoint is).
 const EXIT_RESTART: i32 = 75;
@@ -91,7 +93,8 @@ fn main() -> Result<()> {
             if std::env::var_os("RUST_LOG").is_some() {
                 let _ = tracing_subscriber::fmt().with_writer(std::io::stderr).with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).try_init();
             }
-            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+            // With its keeper: a worker held in a blocking call never stops the links (runtime.rs).
+            let (rt, _kept) = runtime::build()?;
             let code = rt.block_on(run(cfg, stdin_eof, lease))?;
             rt.shutdown_timeout(std::time::Duration::from_secs(2));
             std::process::exit(code)

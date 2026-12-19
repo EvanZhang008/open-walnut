@@ -554,6 +554,45 @@ when it is removed is not told, but it can no longer reach anything.
   and walnut-net tells iroh and dials every member fresh as after a sleep, once per 5 s burst. An
   older walnut-net (protocol 3) is left alone.
 
+## A worker held in a blocking call (0.4.1)
+
+2026-12-19, a busy Linux dev host: history reads of its sessions were slow on the link, not on
+the file (the Mac logged 585 slow reads of that host in two days, 2 to 11 s on the link, the
+file read 24 ms). iroh's network monitor lists the machine's interfaces over rtnetlink on a
+worker of walnut-net's runtime each time an address or a route changes there (43 scans in 15
+minutes), and the kernel held that worker for 1.5 to 1.9 s at a time while another process had
+its routing lock. A tokio worker that wakes with one task does not wake another worker, so the
+second worker slept on, nobody read the sockets or ran a timer, and every link of the machine
+stood still as long as the scan was held: its control socket answered nothing for 2.0 and 2.6 s
+in those windows, and in an earlier capture the Mac heard nothing from that host for 2 to 9 s at
+the end of 15 of 15 slow reads while its other two hosts, on the same relay connection, stayed
+live.
+
+- `native/walnut-net/src/runtime.rs`: walnut-net runs on a runtime with a keeper, a plain
+  thread that hands the runtime an empty task every 50 ms. The task goes through the runtime's
+  shared queue, which wakes a sleeping worker, and that worker then reads the sockets the held
+  one left. Four workers instead of two: only all four held at once stop the runtime.
+- `status` says it under `runtime`: `held` (a worker in one call for 250 ms or more) and
+  `stalls` (nothing ran for 250 ms or more: every worker held, or the process got no CPU), each
+  with `count`, `worstMs`, `lastMs`, `lastAt`. Each kind writes one log line per 30 s. A machine
+  with many `held` and no `stalls` is one where the keeper does its work.
+- Measured on that host, an idle 0.4.0 and an idle 0.4.1 side by side for 15 minutes, each asked
+  for `status` every 100 ms: 0.4.0 took 250 ms or more 13 times (worst 4,735 ms), 0.4.1 never
+  (worst 43 ms) while it counted 17 held workers (worst 4,812 ms) and no stall. The keeper cost
+  about 0.3% of one core there.
+- More workers alone change nothing (tokio 1.54.1: an echo waited the whole 2 s of a hold with 2
+  workers and with 4; 43 ms with the keeper).
+- What it does not cover: a task the held worker itself woke just before it was held waits in
+  that worker's own slot, which no other worker takes from, until the hold ends (tokio has no
+  stable switch for that slot). The monitor's scan wakes nothing before it blocks.
+
+Tests: `native/walnut-net/src/runtime.rs` (an echo answers within 1 s while 1, 2 and 3 of the 4
+workers are held 3 s, which fails without the keeper at 3 s; all four held is one stall),
+`liveness_tests.rs` `a_worker_held_in_a_blocking_call_does_not_stop_the_link` (a real link whose
+peer has a worker held 4 s). `cargo test` runs in no workflow: run it by hand when walnut-net
+changes. The guard a land runs is `tests/providers/net-runtime-keeper.test.ts`: no module of
+walnut-net builds a runtime of its own, and `runtime::build()` starts the keeper.
+
 ## Across a server restart (experiment `net_survives_restart`, off by default)
 
 Today the server starts walnut-net with `--exit-on-stdin-eof` and stops it when it shuts down, so
