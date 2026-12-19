@@ -191,15 +191,21 @@ export function walnutBootGuard(w: Window, options?: BootGuardOptions): void {
    * it announces then follows at once, or does not come at all (the console came up meanwhile,
    * unsaved text holds the reload, the reload cannot be counted), and a line left over a console
    * in use said something untrue for good. It never takes a click from what is under it.
+   * A layer over the whole window with the line placed inside it, not an element pinned to the
+   * window by its own offsets: those places are the notice stack's (corner-stack.tsx), which does
+   * not exist yet when this runs.
    */
   const say = (text: string): (() => void) => {
+    const layer = doc.createElement('div');
+    layer.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483646;pointer-events:none';
     const line = doc.createElement('div');
     line.setAttribute('data-testid', 'boot-retrying');
     line.setAttribute('role', 'status');
     line.textContent = text;
-    line.style.cssText = `position:fixed;left:0;right:0;bottom:15%;z-index:2147483646;pointer-events:none;padding:0 24px;text-align:center;font:13px/20px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:${isDark() ? '#8e8e93' : '#6e6e73'}`;
-    (doc.body ?? doc.documentElement).appendChild(line);
-    return () => { line.remove(); };
+    line.style.cssText = `position:absolute;left:0;right:0;bottom:15%;pointer-events:none;padding:0 24px;text-align:center;font:13px/20px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:${isDark() ? '#8e8e93' : '#6e6e73'}`;
+    layer.appendChild(line);
+    (doc.body ?? doc.documentElement).appendChild(layer);
+    return () => { layer.remove(); };
   };
   /**
    * Code of the app did not load, and the engine's words do not say which file. WebKit says
