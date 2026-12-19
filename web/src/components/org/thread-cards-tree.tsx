@@ -31,7 +31,7 @@ import { Counts, RequestTree, type TreeNav } from './request-view-tree';
 import { threadLabel } from './request-view-tree-model';
 import { REQUEST_VIEW_PAGE, entriesOf } from './request-view-model';
 import { pageCounts } from './request-view-watching';
-import { NO_ROWS, cardsTreeRows, openBelow, rowCard, type BelowGroup, type CardsTreeRows } from './thread-cards-tree-model';
+import { NO_ROWS, belowCounts, cardsTreeRows, openBelow, rowCard, type BelowGroup, type CardsTreeRows } from './thread-cards-tree-model';
 import { askThreadFocus } from './thread-focus';
 // The tree's rows and counts, as the new screen draws them.
 import '@/styles/org-requests.css';
@@ -63,12 +63,12 @@ export const BELOW_HEADING = 'From tasks below';
 export const OTHER_HEADING = 'Moved or merged';
 
 /** One thread's row, drawn as the tree's rows are (request-view-tree.tsx RequestTree): a whole row that opens its card. */
-function ThreadRow({ t, nav, depth }: { t: OrgThread; nav: TreeNav; depth: number }) {
+function ThreadRow({ t, nav, depth, counts }: { t: OrgThread; nav: TreeNav; depth: number; counts: string }) {
   return (
     <li className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={t.id} data-depth={depth}>
       <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" onClick={() => nav.open(t.id)}>
         <span className="org-request-tree-title">{threadLabel(t)}</span>
-        <Counts text={t.closed ? 'Closed' : pageCounts(entriesOf(t))} testId="org-request-tree-counts" />
+        <Counts text={counts} testId="org-request-tree-counts" />
       </button>
     </li>
   );
@@ -90,7 +90,7 @@ function BelowTasks({ groups, nav }: { groups: readonly BelowGroup[]; nav: TreeN
       {groups.map((g) => (
         <li key={g.id} className="org-request-tree-row" data-testid="org-threads-tree-task" data-task-id={g.id}>
           <span className="org-request-tree-name org-threads-tree-task-name">{g.title}</span>
-          <ul className="org-request-tree-branches">{g.threads.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={1} />)}</ul>
+          <ul className="org-request-tree-branches">{g.threads.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={1} counts={belowCounts(t)} />)}</ul>
         </li>
       ))}
     </TreePart>
@@ -134,7 +134,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
       {/* The node's own tree; with none of its own, its "No threads yet" only when nothing else is drawn either. */}
       {all === null ? !failed && <LoadingState size="section" title="Loading threads…" /> : (rows.tree.length > 0 || all.length === 0) && <RequestTree tree={rows.tree} nav={nav} node={node} noOpenLine={!openBelow(rows)} />}
       {all !== null && rows.below.length > 0 && <BelowTasks groups={rows.below} nav={nav} />}
-      {all !== null && rows.other.length > 0 && <TreePart heading={OTHER_HEADING} testId="org-threads-tree-other">{rows.other.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={0} />)}</TreePart>}
+      {all !== null && rows.other.length > 0 && <TreePart heading={OTHER_HEADING} testId="org-threads-tree-other">{rows.other.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={0} counts={t.closed ? 'Closed' : pageCounts(entriesOf(t))} />)}</TreePart>}
     </div>
   ) : null), [tree, all, failed, rows, nav, node]);
   return { key, tree, body, toList };

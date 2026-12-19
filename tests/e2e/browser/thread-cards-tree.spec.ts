@@ -8,7 +8,8 @@
  *  - Tree: the cards give way to the tree, each sub-thread under its parent, a named parent with its
  *    sub-threads, a closed thread with a sub-thread still at the top, every row with its counts;
  *  - the threads of a task below that came up here (threads_pop_up) under the task's name, and a
- *    thread moved away under "Moved or merged": every card of the list has a row;
+ *    thread moved away under "Moved or merged": every card of the list has a row, and one row per id
+ *    (a thread moved down to the task below keeps a pointer here with its id: its one row is below);
  *  - a row opens its card: back to List, that card in view and marked; a named parent's row opens its
  *    first sub-thread's card; a task below's and a moved one's open theirs;
  *  - the pick is kept: a reload comes back on the Tree;
@@ -73,6 +74,8 @@ function threadsFile(lead: string) {
     thread(PLAIN, 'Rename the phone tab', 'answered', 55),
     // With a result for him (answered), so they stand in an open group the sweep counts.
     ...OLD.map((id, i) => ({ ...cardBefore(STAMP, id, `Archive the ${i ? 'winter' : 'autumn'} photos`), state: 'answered' })),
+    // The first thread of the task below was moved there from here: its closed pointer keeps the same id.
+    thread(BELOW[0]!, 'Which paper weight for the cover', 'answered', 25, { movedTo: { task: 'task-paper-supply', title: 'Paper supply', at: at(26), by: 'agent' }, closed: { how: 'dropped', at: at(26), by: 'agent' } }),
     thread(MOVED, 'Reprint the price list', 'answered', 60, { movedTo: { task: 'task-price-list', title: 'Price list reprint', at: at(61), by: 'agent' }, closed: { how: 'dropped', at: at(61), by: 'agent' } }),
   ] }
 }
@@ -248,6 +251,8 @@ async function walk(page: Page, project: string): Promise<void> {
   await expect(below).toBeVisible()
   await expect(below.getByTestId('org-threads-tree-task')).toHaveCount(1)
   for (const id of BELOW) await expect(below.locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)).toBeVisible()
+  // One row per id: the pointer the move left here (the same id, in the list's Closed) adds no second row.
+  await expect(page.getByTestId('org-threads-tree').locator(`[data-testid="org-request-tree-row"][data-thread-id="${BELOW[0]}"]`)).toHaveCount(1)
   // Each part in the middle of the screen, clear of the bar kept at the list's top (sticky), for its picture.
   await below.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await shot(page, 'tree-below')
@@ -316,6 +321,10 @@ test('List / Tree on the cards at 1440x900: the tree, a row opens its card, kept
   const flags = await pinPageFlags(page, HIS)
   await loadHome(page)
   await walk(page, PROJECTS.wide)
+  // The read the page drew holds both records of the moved thread's id (its pointer here and its record
+  // from below), so the Tree's one row for it above was a choice, not a read that held one.
+  const read = (await (await page.request.get(`/api/v1/tasks/${leads.wide}/threads?closed=all`)).json()) as { threads: { id: string; owner?: unknown }[] }
+  expect(read.threads.filter((t) => t.id === BELOW[0]).map((t) => !!t.owner).sort()).toEqual([false, true])
   // Off, on the Tree: no switch, the cards drawn.
   await treeKey(page).click()
   await expect(page.getByTestId('org-threads-tree')).toBeVisible()

@@ -10,8 +10,9 @@
  * whatever its fields. Made-up threads only.
  */
 import { describe, it, expect } from 'vitest'
-import { NO_ROWS, belowGroups, cardsTreeRows, missingFromTree, openBelow, rowCard } from '../../web/src/components/org/thread-cards-tree-model'
+import { NO_ROWS, belowCounts, belowGroups, cardsTreeRows, missingFromTree, openBelow, rowCard, type CardsTreeRows } from '../../web/src/components/org/thread-cards-tree-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import type { TreeNode } from '../../web/src/components/org/request-view-tree-model'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString()
 function thread(id: string, title: string, min: number, extra: Record<string, unknown> = {}): OrgThread {
@@ -88,5 +89,53 @@ describe('rowCard: the card a row opens', () => {
   it('an id not in the Tree opens nothing', () => {
     expect(rowCard(rows, 'th-aaaaaa000009')).toBeNull()
     expect(rowCard(NO_ROWS, 'th-aaaaaa000001')).toBeNull()
+  })
+})
+
+/** Every row's thread id, as many times as the Tree draws it. */
+function rowIds({ tree, below, other }: CardsTreeRows): string[] {
+  const out: string[] = []
+  const walk = (n: TreeNode) => { if (n.t) out.push(n.t.id); n.branches.forEach(walk) }
+  tree.forEach(walk)
+  for (const g of below) for (const t of g.threads) out.push(t.id)
+  for (const t of other) out.push(t.id)
+  return out
+}
+
+describe('one row per thread id (a list jump goes by id)', () => {
+  // A thread moved to a task below: the closed pointer here keeps its id, and its record there came up here.
+  const pointer = thread('th-eeeeee000001', 'Order the paper', 3, { movedTo: { task: 'task-paper', title: 'Paper supply', at: at(4), by: 'agent' }, closed: { how: 'dropped', at: at(4), by: 'agent' } })
+  const there = thread('th-eeeeee000001', 'Order the paper', 5, { ...from('task-paper', 'Paper supply'), state: 'needs' })
+  const withMove = [...all, pointer, there]
+  const moved = cardsTreeRows(withMove, true)
+  it('a pointer whose thread came up from below has the one row there, where its card is', () => {
+    expect(rowIds(moved).filter((id) => id === 'th-eeeeee000001')).toEqual(['th-eeeeee000001'])
+    expect(moved.below.find((g) => g.id === 'task-paper')!.threads.map((t) => t.id)).toContain('th-eeeeee000001')
+    expect(moved.other.map((t) => t.id)).not.toContain('th-eeeeee000001')
+    expect(missingFromTree(withMove, moved)).toEqual([])
+  })
+  it('no id is drawn twice, whatever the read holds', () => {
+    // An open copy a cut-off move left here, beside its record from below; two pointers of one id.
+    const copy = thread('th-eeeeee000002', 'Book the hall', 6)
+    const copyThere = thread('th-eeeeee000002', 'Book the hall', 7, from('task-hall', 'Hall booking'))
+    const twice = thread('th-eeeeee000003', 'Gone twice', 8, { mergedInto: 'th-aaaaaa000001', closed: { how: 'dropped', at: at(8), by: 'agent' } })
+    const odd = cardsTreeRows([...withMove, copy, copyThere, twice, { ...twice }], true)
+    const ids = rowIds(odd)
+    expect(ids.length).toBe(new Set(ids).size)
+  })
+})
+
+describe('belowCounts: a row of a task below says what its card offers', () => {
+  const waiting = { ...thread('th-ffffff000001', 'Pick the supplier', 1, from('task-paper', 'Paper supply')), state: 'needs' } as OrgThread
+  it('an open task\'s thread waiting on him needs him', () => {
+    expect(belowCounts(waiting)).toMatch(/needs you/i)
+  })
+  it('a completed task\'s thread, up only for an unread answer, is no decision: for his information', () => {
+    const done = { ...waiting, above: ['reply_unread'] } as unknown as OrgThread
+    expect(belowCounts(done)).not.toMatch(/needs you/i)
+    expect(belowCounts(done)).toMatch(/for your information/i)
+  })
+  it('a closed one says Closed', () => {
+    expect(belowCounts({ ...waiting, closed: { how: 'acked', at: at(2), by: 'human' } } as unknown as OrgThread)).toBe('Closed')
   })
 })

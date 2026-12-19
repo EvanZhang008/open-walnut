@@ -8,11 +8,17 @@
  *   below   the threads of tasks below that came up here, by task, under "From tasks below";
  *   other   the rest the new screen leaves out (a thread moved or merged away, a record with no
  *           words yet), under "Moved or merged".
+ * One row per thread id: a list jump goes by id (thread-focus.ts), so two rows of one id would open
+ * the same card. A thread moved to a task below leaves a closed pointer here with its id, and its
+ * record there comes up here too (threads_pop_up, with threads_one_id off or for a plain move): the
+ * Tree draws only the record from below, where its work is, which is the card the jump lands on.
  * A row opens its card in the list. Pure.
  */
-import { changedForHimAt } from '@open-walnut/thread-view';
+import { changedForHimAt, decidesHere } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
+import { entriesOf } from './request-view-model';
 import { threadTree, type TreeNode } from './request-view-tree-model';
+import { pageCounts } from './request-view-watching';
 
 /** The threads of one task below that came up here, the open ones first, each part newest change first. */
 export interface BelowGroup { id: string; title: string; threads: OrgThread[] }
@@ -49,8 +55,25 @@ const idsOf = (tree: readonly TreeNode[]): Set<string> => {
 export function cardsTreeRows(all: readonly OrgThread[], walnutOn: boolean): CardsTreeRows {
   const tree = threadTree(all, walnutOn);
   const inTree = idsOf(tree);
-  const other = all.filter((t) => !t.owner && !inTree.has(t.id)).sort(newest);
-  return { tree, below: belowGroups(all), other };
+  // A record from below whose id the own tree holds (an open copy a cut-off move left here) has its row there.
+  const below = belowGroups(all.filter((t) => !t.owner || !inTree.has(t.id))).filter((g) => g.threads.length > 0);
+  const fromBelow = new Set(below.flatMap((g) => g.threads.map((t) => t.id)));
+  // The rest, once each: a pointer to a thread that came up from below is that thread's row there.
+  const seen = new Set<string>();
+  const other = all.filter((t) => !t.owner && !inTree.has(t.id) && !fromBelow.has(t.id) && !seen.has(t.id) && !!seen.add(t.id)).sort(newest);
+  return { tree, below, other };
+}
+
+/**
+ * The counts a row of a task below shows, as its card in the list says them: a completed task's
+ * thread waiting on him is no decision on its card (decidesHere: it came up only for an unread
+ * answer, PoppedThreadCard.tsx), so its requests count as for his information, never "needs you". Pure.
+ */
+export function belowCounts(t: OrgThread): string {
+  if (t.closed) return 'Closed';
+  const entries = entriesOf(t);
+  if (decidesHere(t)) return pageCounts(entries);
+  return pageCounts(entries.map((e) => (e.r.status === 'needs' ? { ...e, r: { ...e.r, status: 'fyi' as const } } : e)));
 }
 
 /** The ids of the threads the Tree has a row for. Pure. */
