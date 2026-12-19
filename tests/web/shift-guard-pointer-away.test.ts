@@ -9,16 +9,20 @@
  * guard's moment was dropped: the Undo did nothing, silently (2026-12-18, keyboard-triage.spec.ts
  * "two Undos, the older by its button", red about one run in three).
  *
- * The class: a row the pointer was not on (nor just pressed in the list, nor on its way to it) is
- * never held, whether it moved or appeared; a row that moves or appears under the pointer still
- * is, a pointer that rests still where the stack arrived and one in flight toward it included.
+ * The class: a row the pointer was not on (nor just pressed in the list) is never held, whether it
+ * moved or appeared, and a pointer moving elsewhere on the page holds nothing; a row that moves or
+ * appears under the pointer still is, a pointer that rests still where the stack arrived included.
+ *
+ * Counting a pointer that moved anywhere on the page as on its way to the list held the cards the
+ * bell's Errors view filled in just after the pointer moved to its rail, and the first click on
+ * Fix with agent was dropped (2026-12-19, notification-fix-button.spec.ts).
  *
  * The real hook runs without a DOM (the root vitest is `environment: 'node'`): React's two hooks
  * it uses are stand-ins, and the root, its rows and the observers are small fakes whose layout
  * offsets the test sets.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { IN_FLIGHT_MS, SHIFT_GUARD_MS, useShiftClickGuard } from '../../web/src/components/common/useShiftClickGuard'
+import { SHIFT_GUARD_MS, useShiftClickGuard } from '../../web/src/components/common/useShiftClickGuard'
 
 // The frontend's React lives in web/node_modules (see use-project-actions.test.ts for why the path matters).
 vi.mock('../../web/node_modules/react', () => ({
@@ -163,34 +167,34 @@ describe('a toast that moved answers a click that comes from elsewhere', () => {
     expect(s.click(upper)).toBe(false)
   })
 
-  it('a toast that moves while the pointer is on its way to the stack is held', () => {
+  it('a toast that moves while the pointer moves elsewhere on the page takes the click at once', () => {
     const upper = row(0)
     const lower = row(70)
     const s = stack([upper, lower])
     vi.advanceTimersByTime(1000)
     s.pageMove()
-    vi.advanceTimersByTime(IN_FLIGHT_MS / 3)
+    vi.advanceTimersByTime(20)
     s.root.rows = [upper]
     upper.offsetTop = 70
     s.changed()
-    expect(upper.attrs.has('data-settling'), 'a pointer in flight may be aiming at the row that left').toBe(true)
-    s.pointer('pointermove')
-    expect(s.click(upper)).toBe(false)
-  })
-
-  it('a pointer that came to rest away from the stack before the move does not hold the toast', () => {
-    const upper = row(0)
-    const lower = row(70)
-    const s = stack([upper, lower])
-    vi.advanceTimersByTime(1000)
-    s.pageMove()
-    vi.advanceTimersByTime(IN_FLIGHT_MS + 50)
-    s.root.rows = [upper]
-    upper.offsetTop = 70
-    s.changed()
-    expect(upper.attrs.has('data-settling')).toBe(false)
+    expect(upper.attrs.has('data-settling'), 'a pointer moving elsewhere holds nothing').toBe(false)
     s.pointer('pointermove')
     expect(s.click(upper)).toBe(true)
+  })
+
+  it('a list that fills in just after the pointer moved elsewhere answers the first click on it', () => {
+    // The bell's Errors view: the pointer moves to the rail and picks Errors (outside this list),
+    // the list's cards come in a moment later, and the person clicks Fix with agent on one.
+    const s = stack([])
+    vi.advanceTimersByTime(1000)
+    s.pageMove()
+    vi.advanceTimersByTime(20)
+    const card = row(0, 120)
+    s.root.rows = [card]
+    s.changed()
+    expect(card.attrs.has('data-settling'), 'a card the person\'s own action brought is not held').toBe(false)
+    s.pointer('pointermove')
+    expect(s.click(card), 'the first click on the new card is answered').toBe(true)
   })
 
   it('a toast that moved just after a press in the stack is held, even once the pointer left', () => {
