@@ -158,7 +158,6 @@ describe('the mark and the note', () => {
     const line = { thread: t, reason: 'unseen', fact: {}, text: '- line' } as never
     const named = noteNames(due, [line])
     expect(named.lines).toHaveLength(0)
-    expect(named.covered).toHaveLength(0)
     expect(named.shown).toHaveLength(1)
   })
 })

@@ -87,6 +87,7 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   fire_budget_held: 'the session\'s own trigger is holding fires back on its daily budget: only its owner can raise the budget or slow the check',
   'threads-overdue': 'threads wait on this node\'s decision past their time',
   'threads-held': 'threads_explicit_open: its open-thread list is 4 hours old, changed through someone else since and a message came after it (his design page: wake it to give the list)',
+  'thread-work-ended': 'the work a thread of this node is with ended: the thread says what no longer holds until the node closes it or brings it up to date',
   'threads-audit': 'the thread check found two cards on one subject, or a decision for him outside his Needs you: what he sees is wrong until the node fixes it',
   'threads-stale': 'the user asked for stale cards to be brought up to date: their agent updates each or flags it outdated',
   'card-line-late': 'a decision line of the node\'s last reply was refused after its status question: he does not see the decision until the node gives the line again',

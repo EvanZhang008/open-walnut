@@ -27,7 +27,7 @@
  */
 import type { SessionRecord } from '../types.js';
 import { hasUnsettledHold } from './thread-handed-settle.js';
-import { NOTE_REASONS, inTurnNow, noteLinesDue, noteNames, noteReasonsOn, nodesReminded, personStopped, threadsDueRecheck, type NoteReasonName } from './thread-recheck.js';
+import { NOTE_REASONS, inTurnNow, noteLinesDue, noteNames, noteReasonsOn, nodesReminded, personStopped, splitAlone, threadsDueRecheck, type NoteReasonName } from './thread-recheck.js';
 
 /** Where a node's note would go: no session to take it, one the user stopped, one in a turn (lines beside the overdue ones wait), or one between turns. */
 export type NoteTarget = 'none' | 'stopped' | 'in_turn' | 'between_turns';
@@ -38,8 +38,11 @@ export interface NodeNoteCount {
   overdue: number;
   /** Threads each other reason finds due, before the note's cap. */
   due: Partial<Record<NoteReasonName, number>>;
-  /** Lines the note of this pass would carry: overdue ones, and the other reasons' (after the cap, a thread named once). */
-  named: { overdue: number; lines: number };
+  /**
+   * Lines this pass would send: the note's overdue ones and the other reasons' (after the cap, a
+   * thread named once), and `alone` the lines of a reason with a notice of its own (a work end).
+   */
+  named: { overdue: number; lines: number; alone: number };
   /** Lines of the other reasons held while the node is in a turn: they go on a later pass. */
   held: number;
   /** Due threads that do not fit this pass's note (its cap) and wait for a later one. */
@@ -91,16 +94,22 @@ export async function countThreadNotes(nowMs = Date.now(), opts: { every?: boole
     const session = pickDeliverySession(sessions);
     const target: NoteTarget = !session ? 'none' : personStopped(session) ? 'stopped' : await inTurnNow(session) ? 'in_turn' : 'between_turns';
     const reachable = target === 'between_turns' || target === 'in_turn';
-    // As the pass does: lines beside the overdue ones wait while the node is in a turn.
-    const sendable = target === 'between_turns' ? extra : [];
-    const { lines, covered, shown } = noteNames(overdue, sendable);
-    const wakes = reachable && (shown.length > 0 || lines.length > 0);
+    // As the pass does: lines beside the overdue ones wait while the node is in a turn, and a work
+    // end goes in a notice of its own, whose threads leave the overdue note.
+    const between = target === 'between_turns';
+    const { alone, aloneLeft, rest } = splitAlone(extra);
+    const sendable = between ? rest : [];
+    const sentAlone = between ? alone : [];
+    const toldAlone = new Set(sentAlone.map((l) => l.thread.id));
+    const left = overdue.filter((d) => !toldAlone.has(d.thread.id));
+    const { lines, shown } = noteNames(left, sendable);
+    const wakes = reachable && (shown.length > 0 || lines.length > 0 || sentAlone.length > 0);
     const held = target === 'in_turn' ? extra.length : 0;
     const inLines = new Set(lines.map((l) => l.thread.id));
-    const leftOver = wakes ? (sendable.length - lines.length - covered.length) + (overdue.filter((d) => !inLines.has(d.thread.id)).length - shown.length) : 0;
+    const leftOver = wakes ? (sendable.length - lines.length) + (between ? aloneLeft : 0) + (left.filter((d) => !inLines.has(d.thread.id)).length - shown.length) : 0;
     const due: Partial<Record<NoteReasonName, number>> = {};
     for (const l of extra) due[l.reason] = (due[l.reason] ?? 0) + 1;
-    out.nodes.push({ node: node.id, overdue: overdue.length, due, named: { overdue: wakes ? shown.length : 0, lines: wakes ? lines.length : 0 }, held, leftOver, target, wakes, unsettled });
+    out.nodes.push({ node: node.id, overdue: overdue.length, due, named: { overdue: wakes ? shown.length : 0, lines: wakes ? lines.length : 0, alone: wakes ? sentAlone.length : 0 }, held, leftOver, target, wakes, unsettled });
     if (unsettled) out.totals.nodesUnsettled += 1;
     if (!overdue.length && !extra.length) continue;
     out.totals.nodesDue += 1;
@@ -109,7 +118,7 @@ export async function countThreadNotes(nowMs = Date.now(), opts: { every?: boole
     out.totals.held += held;
     if (wakes) {
       out.totals.nodesWoken += 1;
-      out.totals.lines += lines.length;
+      out.totals.lines += lines.length + sentAlone.length;
       out.totals.leftOver += leftOver;
     } else if (held) out.totals.nodesHeld += 1;
   }

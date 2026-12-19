@@ -704,8 +704,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_work_ended_tell',
     name: 'An agent hears when the work of one of its threads ended',
-    description: 'When a task a thread is with completes, or a change of that task is merged, closed or finishes deploying, after the thread was last written, the agent that keeps the thread is told once, in the note that reminds it of overdue threads, to close the thread or bring it up to date in one line. A decision waiting on you, a thread you put aside and a card the agent does not word itself are never named. A change\'s end is read only while "Change status in link tags" is on (it reads the changes); a task completing needs nothing else. Off: nothing tells the agent, and only the thread check finds such a thread, hours later. "Every experiment on" does not turn this on: it sends agents a note that starts a turn, so it keeps its own switch.',
-    summary: 'An agent is told once when the work one of its threads is with ended, to close it or bring it up to date.',
+    description: 'When a task a thread is with completes, or a change of that task is merged, closed or finishes deploying, after the thread was last written, the agent that keeps the thread is told once, at once, in a notice of its own: one line per ended work, naming the thread and what ended, to close the thread or bring it up to date in one line. It never waits for the note about overdue threads. A decision waiting on you, a thread you put aside and a card the agent does not word itself are never named. A change\'s end is read only while "Change status in link tags" is on (it reads the changes); a task completing needs nothing else. Off: nothing tells the agent, and only the thread check finds such a thread, hours later. "Every experiment on" does not turn this on: it sends agents a note that starts a turn, so it keeps its own switch.',
+    summary: 'An agent is told at once, in a notice of its own, when the work of one of its threads ended.',
     default: false,
     ownSwitchOnly: true,
   },

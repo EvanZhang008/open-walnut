@@ -71,6 +71,8 @@ const DYNAMIC_OUTCOMES: Record<string, string[]> = {
   QUIET_NOTES_OUTCOME: ['quiet-notes'],
   // org/organize/stale.action.ts: the Organize key's request to the agent of stale cards.
   ORGANIZE_STALE_OUTCOME: ['threads-stale'],
+  // org/thread-work-ended-notice.ts: the notice of a thread's ended work.
+  WORK_ENDED_OUTCOME: ['thread-work-ended'],
   // held-notices.ts renderTell: a sender's tell, by its kind (checked against TELL_OUTCOME below).
   'TELL_OUTCOME[kind]': ['note-dropped', 'note-held'],
   // topics/topic-text.ts: a topic's lines that did not wake the member.

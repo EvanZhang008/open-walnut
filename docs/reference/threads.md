@@ -2764,10 +2764,13 @@ Tests: `tests/core/org/organize-guards.test.ts`, `tests/core/org/organize-action
 leave the same requests), `tests/e2e/thread-organize.test.ts`.
 ### threads_work_ended_tell: a thread's owner hears when its work ended
 
-When the work a thread is with ends, the node whose Threads hold it is told once, in the thread
-reminder's note (`thread-recheck.ts`, the same source and envelope), to close the thread or bring
-it up to date in one line. Its own switch, off by default, never turned on by "Every experiment
-on"; off, the note is what it was, byte for byte. The rule is `src/core/org/thread-work-ended.ts`:
+When the work a thread is with ends, the node whose Threads hold it is told once, at once, in a
+notice of its own (`thread-work-ended-notice.ts`: one line per ended work, which thread and what
+ended, then the threads' usual ending; outcome `thread-work-ended`, sent by the thread reminder's
+pass under its source), to close the thread or bring it up to date in one line. It never waits for
+the note of overdue threads and is never a line inside it (until 2026-12-18 it was, and a thread
+the reply clock named there for an answer it owed him had its end only marked told, never said).
+Its own switch, off by default, never turned on by "Every experiment on"; off, nothing is sent. The rule is `src/core/org/thread-work-ended.ts`:
 
 - **The thread**: open, the node's own (not one of a task below), not waiting on his decision, not
   put aside, and worded by the node (never a letter, a Board choice or a task's ask). With a word
@@ -2799,14 +2802,15 @@ on"; off, the note is what it was, byte for byte. The rule is `src/core/org/thre
 
 The line says "close it now" only when every task the thread is with has ended. With a task still
 open (a change merged while its task runs on), or with no task, it asks for one line on what ended
-and what still runs. Ended lines come first in the note, which still names at most 8 threads. A
-quiet working thread that is both overdue and ended gets the ended line only; a thread the reply
-clock names in the same note for an answer it owes him keeps that overdue line alone, and the end
-is marked told with it (the same answer is asked for there). While the node's session is in a
-turn of its own (running only for background work is no turn), the lines beside the overdue ones wait, unmarked, for the first pass that finds it between
+and what still runs. The notice names at most 8 threads; more wait for the next pass. It goes
+before the overdue note of the same pass, and a thread it names leaves that note, its overdue
+stretch recorded as woken with it: a thread that also owes him an answer is told of the end in the
+`owed` form, his answer first. While the node's session is in a turn of its own (running only for
+background work is no turn), the notice waits, unmarked, for the first pass that finds it between
 turns: that turn is often the one the same event started, and it writes its threads at its end.
 The lines that are not overdue ones are a table, `NOTE_REASONS` in `thread-recheck.ts`: one entry
-per reason with its switch, its due rule, its line and its mark.
+per reason with its switch, its due rule, its line and its mark; `alone` sends a reason's lines in a
+notice of their own.
 
 Three tables keep the class whole, each read by `tests/core/org/thread-work-ended.test.ts`:
 `PHASE_ENDS_WORK` places every task phase, `REVIEW_STATE_ENDS_WORK` every review state of a
@@ -2814,7 +2818,7 @@ change, and `WORK_END_EVENTS` every source name the code knows (a task's end, a 
 request's answer, the node's own turn, or no end). The test reads the source names from three
 lists: `QUEUE_HINT_SOURCES`, `INTERRUPTING_SEND_SOURCES` in `task-wait-resume.ts`, and every
 exported `..._SOURCE` string constant under `src/`. A new phase, state or source fails that test
-until it is placed. Tests: `tests/core/org/thread-recheck-reasons.test.ts` (the note),
+until it is placed. Tests: `tests/core/org/thread-recheck-reasons.test.ts` (the line and the notice),
 `tests/core/changes/change-ends.test.ts` (the stamp), `tests/core/org/thread-ended-told-store.test.ts`
 (the mark on both stores), `tests/e2e/thread-work-ended.test.ts`.
 

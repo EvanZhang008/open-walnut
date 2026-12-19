@@ -92,7 +92,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-readable-write.ts setRequestReadable': [3, BOOK],
   'src/core/org/thread-entry-read.ts writeThreadsFor': [1, BOOK],
   'src/core/org/thread-answered-check.ts writeThreadsFor': [1, ANSWER],
-  'src/core/org/thread-recheck.ts noteThreadsRechecked': [2, BOOK],
+  'src/core/org/thread-recheck.ts noteThreadsRechecked': [3, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsEndedTold': [1, BOOK],
   'src/core/org/thread-recheck.ts noteThreadsUnseenTold': [1, BOOK],
   'src/core/org/reply-card-stop.ts rememberRefusedJoin': [1, BOOK],
