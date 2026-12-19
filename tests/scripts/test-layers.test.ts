@@ -191,6 +191,50 @@ describe("the local layer's scan tests: the ones the change reaches", () => {
     expect(whole.filter((f) => layers.scanReach(far, layers.scanPaths(fs.readFileSync(path.join(REPO, f), 'utf8'))) !== 'broad')).toEqual([])
   })
 
+  it('a glob or a git pathspec with magic is read as the directory it lists', () => {
+    // 2026-12-19: tests/web/corner-stack-guard.test.ts lists every .ts and .tsx under web/src with
+    // git ls-files and ':(glob)web/src/**/*.ts', and names 35 single files too. Read as those files
+    // only, a land that changed web/src/boot-guard-inline.ts skipped it, and the deep test turned red.
+    const guard = "listed([':(glob)web/src/**/*.ts', ':(glob)web/src/**/*.tsx']); read('web/src/App.tsx')"
+    expect(layers.scanPaths(guard)).toContain('web/src')
+    expect(layers.scanReach(['web/src/boot-guard-inline.ts'], layers.scanPaths(guard))).toBe('broad')
+    expect(layers.scanReach(['web/src/boot-guard-inline.ts'], layers.scanPaths("read('web/src/App.tsx')"))).toBe(null)
+    // Without magic, and below the top: the directory before the first wildcard.
+    expect(layers.scanPaths("globSync('src/core/sessions/*.ts')")).toContain('src/core/sessions')
+    expect(layers.scanReach(['src/core/sessions/a.ts'], layers.scanPaths("globSync('src/core/sessions/*.ts'); read('src/core/x.ts')"))).toBe('near')
+    expect(layers.scanPaths("listed(['web/src/**/*.css'])")).toContain('web/src')
+    // A glob that is not under a directory of the repo names none.
+    expect(layers.scanPaths("glob('node_modules/**/*.js')")).toEqual([])
+  })
+
+  it('every scan test of the tree that lists files by a glob reaches a new file under that glob (class guard)', () => {
+    const REPO = path.resolve(__dirname, '../..')
+    const files = execFileSync('git', ['ls-files', '-z', '--', 'tests'], { cwd: REPO, encoding: 'utf8' }).split('\0').filter((f) => /\.(test|spec)\.[mc]?[jt]sx?$/.test(f))
+    // A top directory the layers know: one whose path they read from a literal.
+    const known = (dir: string) => layers.scanPaths(`'${dir.split('/')[0]}/x'`).length > 0
+    const misses: string[] = []
+    let globs = 0
+    for (const f of files) {
+      const text = fs.readFileSync(path.join(REPO, f), 'utf8')
+      if (!layers.isScanTest(f, text) || !/ls-files|globSync|new Bun\.Glob/.test(text)) continue
+      // Each quoted glob, split here by hand (not with the layers' own pattern).
+      for (const m of text.matchAll(/['"`]([^'"`\n$\\]*\*[^'"`\n$\\]*)['"`]/g)) {
+        const fixed: string[] = []
+        for (const seg of m[1]!.replace(/^:\([^)]*\)/, '').split('/')) { if (/[*?[{]/.test(seg)) break; fixed.push(seg) }
+        const dir = fixed.join('/').replace(/^(?:\.\.?\/)+/, '')
+        if (!dir || !known(dir)) continue
+        let isDir = false
+        try { isDir = fs.statSync(path.join(REPO, dir)).isDirectory() } catch { /* not a path of the tree */ }
+        if (!isDir) continue
+        globs++
+        if (layers.scanReach([`${dir}/a-file-a-land-adds.ts`], layers.scanPaths(text)) === null) misses.push(`${f}: ${m[1]}`)
+      }
+    }
+    expect(globs).toBeGreaterThan(0)
+    expect(layers.scanReach(['web/src/boot-guard-inline.ts'], layers.scanPaths(fs.readFileSync(path.join(REPO, 'tests/web/corner-stack-guard.test.ts'), 'utf8')))).not.toBe(null)
+    expect(misses).toEqual([])
+  })
+
   it('a test naming the file or a directory below the top is near; a whole top directory or no path is broad; elsewhere is none', () => {
     const c = ['web/src/components/sessions/Note.tsx']
     expect(layers.scanReach(c, ['web/src/components/sessions/Note.tsx'])).toBe('near')

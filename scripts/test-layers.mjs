@@ -139,10 +139,18 @@ const tidy = (p) => p.replace(/^(?:\.\.?\/)+/, '').replace(/\/+$/, '')
 // every test with `['ls-files', '-z']` but named only its own path, so a land changing a test
 // elsewhere skipped it and main turned red).
 const WHOLE_TREE_LIST = /\[\s*['"]ls-files['"](?:\s*,\s*['"]-[^'"]*['"])*\s*\]|\bgit ls-files(?:\s+-{1,2}[\w=-]+)*\s*['"`]/
+// A glob, or a git pathspec with magic, in quotes: ':(glob)web/src/**/*.ts', 'src/core/*.ts'. What it
+// lists is under its leading fixed directories (the part before the first segment with a wildcard),
+// so that directory is a path the test reads (2026-12-19: corner-stack-guard listed every .ts and
+// .tsx under web/src with `git ls-files ':(glob)web/src/**/*.ts'` and named 35 single files too;
+// read as those files only, a land that changed another file of web/src skipped it and the deep
+// test turned red).
+const GLOB_LITERAL = /['"`](?::\([\w,-]+\))?((?:\.\.?\/)*[\w.@-][\w.@/-]*)\/[^'"`\s]*[*?[{][^'"`\s]*['"`]/g
 export function scanPaths(text) {
   if (WHOLE_TREE_LIST.test(text)) return []
   const out = new Set()
   for (const m of text.matchAll(/['"`]((?:\.\.?\/)*[\w.@-][\w.@/-]*)['"`]/g)) { const p = tidy(m[1]); if (TOP_DIR.test(p)) out.add(p) }
+  for (const m of text.matchAll(GLOB_LITERAL)) { const p = tidy(m[1]); if (TOP_DIR.test(p)) out.add(p) }
   for (const m of text.matchAll(/join\(([^()]*)\)/g)) {
     const p = [...m[1].matchAll(/['"`]([\w.@/-]+)['"`]/g)].map((x) => tidy(x[1])).filter(Boolean).join('/')
     if (TOP_DIR.test(p)) out.add(p)
