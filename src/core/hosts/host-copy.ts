@@ -15,6 +15,8 @@
  *     grant-free side;
  *   - one regular file of at most 2 GiB, never credentials or Walnut's own data; a
  *     folder is refused (tar it first), a file over the cap before a byte moves;
+ *   - never the user's Walnut data or a copy of it (a store, a data home's file, a
+ *     transcript, an archive holding one) to any host but this machine (user-data-copy.ts);
  *   - on a Mac, a place macOS guards (Downloads, Documents, Mail, /Volumes, ...) is
  *     refused unless the caller passes allow_prompts: touching it puts a permission
  *     dialog on that Mac's screen, and the copy would wait in it (409 may_prompt);
@@ -494,6 +496,8 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
   // Before the grant: a copy it would refuse asks nothing of the user.
   refuseProtected(fromHost, from, caller.taskId)
   refuseProtected(toHost, to, caller.taskId)
+  // The user's data never leaves their machine through a copy (user-data-copy.ts).
+  await (await import('./user-data-copy.js')).refuseUserDataCopy(fromHost, from, toHost)
   const allowPrompts = params.allow_prompts === true
   const macs = { from: await macSide(fromHost), to: await macSide(toHost) }
   if (!allowPrompts) {

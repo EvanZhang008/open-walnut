@@ -315,6 +315,21 @@ describe('host_copy', () => {
     expect(writes('macbox')).toEqual([])
   })
 
+  it('never takes the user\'s data or a copy of it to another host, before any grant or byte; it may come back to this machine', async () => {
+    // From this machine: by name (the rest, by place and content, is tests/core/hosts/user-data-copy.test.ts).
+    put('__local__', 'task/datacopy/home/notes/a.md', 'made up')
+    expect(await refusal(copyBetweenHosts({ from_host: '__local__', from: '~/task/datacopy/home/notes/a.md', to: '~/in/' }, SID))).toMatchObject({ status: 403, code: 'user_data_copy', message: expect.stringContaining('Nothing was copied') })
+    // From another host, by name, to a third host.
+    put('devbox', 'task/sessions.sqlite', 'not really a database')
+    expect(await refusal(copyBetweenHosts({ from: '~/task/sessions.sqlite', to_host: 'macbox', to: '~/in/' }, SID))).toMatchObject({ status: 403, code: 'user_data_copy' })
+    expect(gate.asked).toEqual([])
+    expect(writes('macbox')).toEqual([])
+    expect(writes('devbox')).toEqual([])
+    // Back to the machine Walnut runs on: allowed.
+    const back = await copyBetweenHosts({ from: '~/task/sessions.sqlite', to_host: '__local__', to: '~/in/' }, SID)
+    expect(back).toMatchObject({ from_host: 'devbox', to_host: '__local__' })
+  })
+
   it('refuses a file over the cap from its size alone', async () => {
     const big = put('devbox', 'huge.bin', '')
     fs.truncateSync(big, MAX_COPY_BYTES + 1) // sparse: no disk used
