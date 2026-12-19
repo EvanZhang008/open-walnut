@@ -79,7 +79,7 @@ import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useStayHeld, useStayLive } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { bodyWithoutTitle, drawnOnNodeCard, headTldrOf, sameWords } from './thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, headTldrOf, sameWords } from './thread-tldr';
 import { cardDescriptionOf } from './thread-description';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { noteInTriage } from './thread-triage';
@@ -101,7 +101,7 @@ import { closedReason, type Writers } from './closed-reason';
 import { ThreadOrganize } from './ThreadOrganize';
 import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
-import { Answer, CardWords } from './thread-card-text';
+import { Answer, CardHeadLine, CardWords } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, NoSessionReply, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { CardDecisionBoxes, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
@@ -442,10 +442,14 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   });
   // The head's line (headTldrOf, the one CardHeadName draws): its latest line is not drawn again under it.
   const headLine = names ? headTldrOf(t, { drawn: headDrawn, desc }) : null;
+  // Nor its opening sentence again in the summary drawn under it (bodyWithoutHead); its boxes and conversation read it from CardHeadLine.
+  const summaryDrawn = bodyWithoutHead(summaryShown, headLine);
   // Nor the title again: a latest that is its title word for word gave way on the head's line, and is not drawn under it either.
   const latestShown = !!headLatest && !fold.latestHeld && !sameWords(headLatest.text, headLine) && !sameWords(headLatest.text, t.title);
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
+  // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
+    <CardHeadLine.Provider value={headLine}>
     <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
@@ -512,7 +516,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       ) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}
-          {summaryShown.trim() && <CardWords testId="org-thread-reply"><AgentText text={summaryShown} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>}
+          {summaryShown.trim() && <CardWords testId="org-thread-reply"><AgentText text={summaryDrawn} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>}
           {/* His message came after it: it says so until the node rewrites it (core/org/thread-view.ts summaryBehindHim). */}
           {card.summary.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
         </>)
@@ -522,7 +526,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {!live && (card.summary.from === 'none' || summaryShown.trim()) && <CardWords testId="org-thread-reply" className="is-stand-in" data={{ 'data-by': 'walnut' }}>
             {card.summary.from === 'none'
               ? <p>{name} has not answered yet</p>
-              : <AgentText text={summaryShown} compact pictures shortLinks {...threadStandInSource(t, card.summary)} />}
+              : <AgentText text={summaryDrawn} compact pictures shortLinks {...threadStandInSource(t, card.summary)} />}
           </CardWords>}
           {standIn && !live && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{standIn}</span>}
         </>))}
@@ -610,6 +614,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       </>)}
       </AtPressRoot>
     </li>
+    </CardHeadLine.Provider>
   );
 }
 

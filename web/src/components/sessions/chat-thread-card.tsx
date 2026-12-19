@@ -67,7 +67,7 @@ import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge } from '@/components/org/ConversationStatus';
-import { bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, headTldrOf } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
@@ -268,6 +268,13 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const asks = cardAsksOf(folded);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
+  // Its head's line (CardHeadName below, the same call), and its words as drawn under it: never opening with that line again (thread-tldr.ts bodyWithoutHead).
+  const headDrawn = drawnOnChatCard({ words: shown, description: !folded && !light ? description?.text : null });
+  const headWords = headDrawn.descriptionWords;
+  const headAt = headDesc?.at;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `shown` and `headWords` stand for `headDrawn`, made anew on every render
+  const headLine = useMemo(() => (names && t ? headTldrOf(t, { drawn: headDrawn, desc: { ...(headAt ? { at: headAt } : {}) } }) : null), [names, t, shown, headWords, headAt]);
+  const drawnWords = useMemo(() => bodyWithoutHead(shown, headLine), [shown, headLine]);
   const replyKey = asks.reply ? reply.key : null;
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
   // the store records (his press here or in the Threads list, or read another way), after a reload too.
@@ -306,7 +313,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
         </span>
         {folded
           ? <LightRowTail words={UPDATED_WORDS} latest={latest} replyKey={null} fold={{ open: opened, onToggle: toggle }} />
-          : light && <LightRowTail words={shown} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
+          : light && <LightRowTail words={drawnWords} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
       {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
       {t && <CardHeadName t={t} drawn={drawnOnChatCard({ words: shown, description: !folded && !light ? description?.text : null })} desc={headDesc} />}
@@ -315,7 +322,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
       {folded ? opened && <>
         {/* Its old words, read only, greyed with the card; his words sent from it under them. */}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-fold-words">
-          {shown && <RichMarkdown text={shown} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
+          {drawnWords && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
         {reply.sent}
       </> : light ? <>{reply.sent}{reply.row}</> : <>
@@ -323,7 +330,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
         {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
         {convStatus && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord status={convStatus} /></div>}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
-          {shown && <RichMarkdown text={shown} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
+          {drawnWords && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
         {reply.sent}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}

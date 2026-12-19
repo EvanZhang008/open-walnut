@@ -22,7 +22,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { cardAnswerWordsOn } from '@open-walnut/user-status';
 import { clockTime, pointInTime } from '@/utils/time';
 import { THREAD_WORDS_SOURCE } from './thread-text-source';
-import { bodyWithoutTitle } from './thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle } from './thread-tldr';
 
 /** A clock time today, a day and time before: when an answer came, the way a chat shows it (every card part's one rule). */
 export function clock(at: string, now: number): string {
@@ -35,6 +35,13 @@ export function clock(at: string, now: number): string {
  * compact card by design; every other place draws a card's words whole, at their natural height.
  */
 export const CardTextFolds = createContext(false);
+
+/**
+ * The line a card's head draws under its title (thread-tldr.ts headTldrOf), given by the card around
+ * its boxes and conversation: a reply or answer drawn in it never opens with that line again
+ * (bodyWithoutHead). None outside a card that names its thread.
+ */
+export const CardHeadLine = createContext<string | null>(null);
 
 /** Long words, whole; above a chat folded to a few lines, the toggle under them at the left (org-threads.css cuts them). */
 function Fold({ children, className, testId }: { children: ReactNode; className: string; testId: string }) {
@@ -62,14 +69,15 @@ export function CardWords({ children, testId, className = '', data }: {
  */
 export function Answer({ text, title, about, at, by, known, now, testId = 'org-thread-answer', re, source }: {
   text: string; about?: string[]; at: string; by: string; known: boolean; now: number; testId?: string;
-  /** The title it is drawn under, which its words never say again (thread-tldr.ts bodyWithoutTitle): words that were only the title draw no body. */
+  /** The title it is drawn under, which its words never say again (thread-tldr.ts bodyWithoutTitle): words that were only the title draw no body. Nor its head's line as their opening (CardHeadLine). */
   title: string | null;
   /** His words it answers, one line, on a card (the conversation shows them in full instead). */
   re?: string;
   /** Who wrote these words (./thread-text-source.ts); unknownSource when Walnut did not record it. */
   source: AgentTextSource;
 }) {
-  const body = useMemo(() => bodyWithoutTitle(stripTurnMarker(stripQuestionTag(text)), title), [text, title]);
+  const head = useContext(CardHeadLine);
+  const body = useMemo(() => bodyWithoutHead(bodyWithoutTitle(stripTurnMarker(stripQuestionTag(text)), title), head), [text, title, head]);
   const ids = useMemo(() => rowAbout(about, text), [about, text]);
   // Its own opener: the session record is read on a click, never on mount; a lookup still in
   // flight is dropped when the source changes or the block unmounts (useAgentFileOpener).

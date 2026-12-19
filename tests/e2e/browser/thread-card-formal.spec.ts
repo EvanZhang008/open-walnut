@@ -17,7 +17,10 @@
  *     holding only boxes older than every box shown; pressing it shows them above, the boxes shown
  *     where they were on screen, the control goes and his focus is on the first box loaded (review
  *     r1: a card with a read reply newer than an unread one, `mixed`);
- *  5. in the lean room above a chat the TLDR is one line cut short (review r1, P4).
+ *  5. in the lean room above a chat the TLDR is one line cut short (review r1, P4);
+ *  6. the head's TLDR is never read again as a box's opening (2026-12-19, QA on his data): a newest
+ *     answer that opens with the stored latest draws from its next sentence on; one that is only that
+ *     line keeps its words while the head takes another line; its folded row keeps the latest.
  * The chat card is covered by tests/web/thread-formal-guard.test.ts. Invented garden data.
  *
  * FORMAL_SHOTS names where the stills go (<FORMAL_LABEL>-<card>[-pane].png); each is taken before the
@@ -61,6 +64,10 @@ const SUMMARY = 'Two nets fit the bed: a fine 2 cm mesh at 18 euros that also ke
 const OWN_DESCRIPTION = 'Netting for the strawberry bed on the south side before the fruit ripens.'
 /** Opened explicitly (thread_create: title, TLDR, description): its opener is its description's words, read (2026-12-18: no Description row). */
 const EXPLICIT = { title: `Sow the broad beans ${STAMP}`, latest: 'Broad beans go under the fleece this week', description: 'The broad beans go in under the fleece on the east bed this week, two rows thirty centimetres apart.' }
+/** 6. Its latest is word for word its newest answer's first sentence (ECHO), or the whole of it (ONLY). */
+const E = { echo: 'th-00000000f107', only: 'th-00000000f108' }
+const ECHO = { title: `Seal the cold frame ${STAMP}`, latest: 'The felt strip is on the frame', rest: 'It closes the front gap, so the lid sits tight.', summary: 'The frame is sealed on every side.' }
+const ONLY = { title: `Wash the seed trays ${STAMP}`, latest: 'The seed trays are washed', summary: 'All twelve seed trays are washed and stacked by the shed.' }
 const CLOSED = { title: `Mend the cold frame lid ${STAMP}`, latest: 'The lid hinge is mended', summary: 'The lid hinge is mended with a new brass pin. It closes flat again.' }
 const made: string[] = []
 const ids = { lead: '', below: '', task: '', taskBelow: '', sid: '' }
@@ -133,9 +140,16 @@ test.beforeAll(async ({ request }) => {
     description: EXPLICIT.description, opener: { text: EXPLICIT.description, at: at(90), from: 'node', by: 'agent' }, entriesRead: { opener: at(90) },
     messages: [m(`tm-0000000${n}e1`, 88, 'Which bed?', { text: 'The east bed, by the fence.', minAgo: 86 }, true)],
   })
+  // 6. Its latest written with its newest answer, which he has not read; a summary he read, as his FYI's.
+  const echo = (id: string, x: { title: string; latest: string; summary: string }, answer: string, n: string) => ({
+    id, title: x.title, titled: true, state: 'answered', createdAt: at(70), updatedAt: at(10), reply: x.summary, replyAt: at(12), entriesRead: { description: at(12) },
+    latest: x.latest, latest_at: at(10),
+    messages: [m(`tm-0000000${n}${id.slice(-1)}x`, 15, 'How is it going?', { text: answer, minAgo: 10 }, false)],
+  })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   for (const [own, below, x, n] of [[ids.lead, ids.below, T, '1'], [ids.task, ids.taskBelow, T2, '2']] as const) {
-    writeLeadThreads(walnutHome, own, [fyi(x.fyi, n), decide(x.decide, ASK, 20), closed(x.closed, n), mixed(x.mixed, n), explicit(x.explicit, n)])
+    writeLeadThreads(walnutHome, own, [fyi(x.fyi, n), decide(x.decide, ASK, 20), closed(x.closed, n), mixed(x.mixed, n), explicit(x.explicit, n),
+      ...(n === '1' ? [echo(E.echo, ECHO, `${ECHO.latest}. ${ECHO.rest}`, n), echo(E.only, ONLY, `${ONLY.latest}.`, n)] : [])])
     writeLeadThreads(walnutHome, below, [decide(x.below, `Net the blueberries before the thrushes come ${STAMP}?`, 15)])
   }
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.task })
@@ -308,6 +322,24 @@ test('the Threads page: every card a formal thread, title, TLDR, Description fol
   const detail = page.getByTestId('org-detail')
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
   await checkAll(page, detail, T, '', '1')
+  // 6. The head's TLDR is never read again as the opening of the box under it.
+  const box = (card: Locator, id: string) => card.locator(`[data-testid="org-thread-entry"][data-entry="tm-00000001${id.slice(-1)}x"]`)
+  const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const echoCard = cardIn(detail, E.echo)
+  await opened(echoCard)
+  await expect(echoCard.getByTestId('org-thread-tldr')).toHaveText(ECHO.latest)
+  await expect(box(echoCard, E.echo)).toContainText(ECHO.rest)
+  await still(page, echoCard, `${LABEL}-echo`)
+  expect(flat(await box(echoCard, E.echo).innerText()), 'the box opens with the head\'s TLDR again').not.toContain(ECHO.latest)
+  // Only that line: the box keeps its words, the head takes another line; folded, the row keeps the latest.
+  const onlyCard = cardIn(detail, E.only)
+  await opened(onlyCard)
+  await expect(box(onlyCard, E.only)).toContainText(ONLY.latest)
+  const onlyTldr = onlyCard.getByTestId('org-thread-tldr')
+  const head = (await onlyTldr.count()) ? flat(await onlyTldr.innerText()) : ''
+  expect(head.replace(/\.$/, ''), 'the head reads the box\'s only words again').not.toBe(ONLY.latest)
+  await folded(onlyCard)
+  await expect(onlyCard.getByTestId('org-thread-latest')).toHaveText(ONLY.latest)
   expect(errors).toEqual([])
 })
 

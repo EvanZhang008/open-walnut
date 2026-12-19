@@ -28,9 +28,9 @@ import { DisclosureButton } from '@/components/controls';
 import { hidePeek } from '@/utils/truncation-peek';
 import { clockTime, dayDate, fullTime, lineStart, pointInTime } from '@/utils/time';
 import type { AgentTextSource } from '@/utils/agent-text-source';
-import { CardTextFolds, CardWords, hisWords } from './thread-card-text';
+import { CardHeadLine, CardTextFolds, CardWords, hisWords } from './thread-card-text';
 import { earlierNote } from './thread-reply-card-model';
-import { bodyWithoutTitle } from './thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle } from './thread-tldr';
 import '@/styles/thread-reply-card.css';
 
 /** The grey line under the subject, inside the card's head. */
@@ -55,7 +55,8 @@ export function ThreadYouAsked({ ask, t, now, onOpen }: { ask: { id: string; at:
  */
 export function ThreadReplyDescription({ text: given, title, source }: { text: string; title: string | null; source: AgentTextSource }) {
   const folds = useContext(CardTextFolds);
-  const text = bodyWithoutTitle(given, title);
+  // Nor its head's line as its opening (CardHeadLine): a reply that is only that line keeps it.
+  const text = bodyWithoutHead(bodyWithoutTitle(given, title), useContext(CardHeadLine));
   if (given.trim() && !text.trim()) return null;
   if (!folds) {
     return (

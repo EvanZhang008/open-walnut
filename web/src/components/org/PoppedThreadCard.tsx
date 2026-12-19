@@ -53,7 +53,8 @@ import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useStayHeld } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
-import { bodyWithoutTitle, drawnOnPoppedCard, questionSaysTitle } from './thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnPoppedCard, headTldrOf, questionSaysTitle } from './thread-tldr';
+import { CardHeadLine } from './thread-card-text';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { HeldField } from './stay-said';
@@ -208,6 +209,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null });
   // The description it draws, its time: the head's line and the folded row read its latest by it (freshLatest).
   const desc = card?.summary.whole ? card.summary : null;
+  // The line its head draws (CardHeadName below, the same call): its boxes and summary never open with it again (bodyWithoutHead).
+  const headAsk = t.heldAsk?.ask;
+  const headLine = names ? headTldrOf(t, { ...(headAsk ? { ask: headAsk } : {}), drawn: headDrawn, desc }) : null;
+  const detailDrawn = detailShown ? bodyWithoutHead(detailShown, headLine) : detailShown;
   const question = t.heldAsk?.ask || t.ask?.trim() || t.title;
   // The decision box's parts: its question (the switch off, this card has no title of its own: the question stands for it; on, it is
   // dropped only when its title says it, never for the head's line), its description once, its choices and its field.
@@ -220,7 +225,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   } : undefined;
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
+  // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
+    <CardHeadLine.Provider value={headLine}>
     <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
@@ -247,7 +254,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           ? <ThreadCardBoxes t={t} boxes={boxes} description={description} decides={decides} name={below.title} now={now} state={state} leave={leave} node={node} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
-          : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailShown} shortLinks testId="org-thread-popped-summary" /> : undefined}
+          : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
           {until && <SnoozedUntil until={until} now={now} />}
           {/* Its agent flagged its words as no longer holding (threads_organize): one line of why. */}
@@ -293,5 +300,6 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       />
       </AtPressRoot>
     </li>
+    </CardHeadLine.Provider>
   );
 }

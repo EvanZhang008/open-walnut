@@ -67,15 +67,15 @@ const KEEPS: { kind: string; body: string }[] = [
 /** Each surface, the file that draws it, and its drawing as it hands its body to the rule. */
 const SURFACES: { surface: string; file: string; wired: RegExp[] }[] = [
   { surface: 'the Threads list card, its rows, boxes and live words (ThreadReplyDescription)', file: 'web/src/components/org/thread-reply-card.tsx',
-    wired: [/function ThreadReplyDescription\(\{ text: given, title, source \}: \{ text: string; title: string \| null;/, /const text = bodyWithoutTitle\(given, title\);/, /if \(given\.trim\(\) && !text\.trim\(\)\) return null;/] },
+    wired: [/function ThreadReplyDescription\(\{ text: given, title, source \}: \{ text: string; title: string \| null;/, /const text = bodyWithoutHead\(bodyWithoutTitle\(given, title\), useContext\(CardHeadLine\)\);/, /if \(given\.trim\(\) && !text\.trim\(\)\) return null;/] },
   { surface: 'the Threads list card, its unread and conversation rows, the request view reply (Answer)', file: 'web/src/components/org/thread-card-text.tsx',
     wired: [/title: string \| null;/, /bodyWithoutTitle\(stripTurnMarker\(stripQuestionTag\(text\)\), title\)/, /\{body\.trim\(\) && <Fold className="org-thread-answer-body"/] },
   { surface: 'the Threads list card, its summary and stand-in', file: 'web/src/components/org/OrgThreads.tsx',
-    wired: [/const summaryShown = standInFrom \? plainLine\(bodyWithoutTitle\(standInFrom, t\.title\)\) : bodyWithoutTitle\(card\.summary\.text, t\.title\);/, /\{summaryShown\.trim\(\) && <CardWords testId="org-thread-reply"><AgentText text=\{summaryShown\}/, /<AgentText text=\{summaryShown\} compact pictures shortLinks \{\.\.\.threadStandInSource/] },
+    wired: [/const summaryShown = standInFrom \? plainLine\(bodyWithoutTitle\(standInFrom, t\.title\)\) : bodyWithoutTitle\(card\.summary\.text, t\.title\);/, /const summaryDrawn = bodyWithoutHead\(summaryShown, headLine\);/, /\{summaryShown\.trim\(\) && <CardWords testId="org-thread-reply"><AgentText text=\{summaryDrawn\}/, /<AgentText text=\{summaryDrawn\} compact pictures shortLinks \{\.\.\.threadStandInSource/] },
   { surface: 'the popped card, its summary', file: 'web/src/components/org/PoppedThreadCard.tsx',
-    wired: [/const detailShown = detail \? bodyWithoutTitle\(detail, t\.title\) : detail;/, /text=\{detailShown\} shortLinks testId="org-thread-popped-summary"/] },
+    wired: [/const detailShown = detail \? bodyWithoutTitle\(detail, t\.title\) : detail;/, /const detailDrawn = detailShown \? bodyWithoutHead\(detailShown, headLine\) : detailShown;/, /text=\{detailDrawn \?\? ''\} shortLinks testId="org-thread-popped-summary"/] },
   { surface: 'the chat card, its words full, folded and light', file: 'web/src/components/sessions/chat-thread-card.tsx',
-    wired: [/const shown = bodyWithoutTitle\(words, title\);/, /<LightRowTail words=\{shown\}/] },
+    wired: [/const shown = bodyWithoutTitle\(words, title\);/, /const drawnWords = useMemo\(\(\) => bodyWithoutHead\(shown, headLine\), \[shown, headLine\]\);/, /<LightRowTail words=\{drawnWords\}/] },
   { surface: 'the request view, its earlier replies', file: 'web/src/components/org/request-view-cards.tsx',
     wired: [/const said = bodyWithoutTitle\(r\.text, e\.t\.title\);/] },
 ]
@@ -148,7 +148,7 @@ describe('every surface that draws a reply body under a title draws it through t
 
   it('the chat card draws no raw words under its title', () => {
     const src = code('web/src/components/sessions/chat-thread-card.tsx')
-    expect(src.match(/<RichMarkdown text=\{shown\}/g)?.length).toBe(2)
+    expect(src.match(/<RichMarkdown text=\{drawnWords\}/g)?.length).toBe(2)
     expect(src).not.toMatch(/<RichMarkdown text=\{words\}/)
     expect(src).not.toMatch(/<LightRowTail words=\{words\}/)
   })

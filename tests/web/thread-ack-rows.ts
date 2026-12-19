@@ -43,7 +43,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     LiveOwnRow: card('the reply being written on a card none of whose rows holds it, an asked, held or acknowledged one (threads_card_stream, thread-reply-entries.tsx): drawn by the stream, never by his acknowledge'),
     LiveLatestRoom: card('in the head: the room of the latest line while the card\'s answer is on its way (threads_card_stream, card-live-words.tsx): drawn by the turn, never by his acknowledge'),
     'org-thread-list-live': cards('the cards being written, lifted into sight (threads_card_stream): drawn by the stream, never by his acknowledge'),
-    'org-thread': cards('the card itself (its folded line is the other look): drawn again it is news or a refusal, and the copy goes'),
+    // The card itself (the `org-thread` li) under the context that hands its head line to its replies (thread-card-text.tsx CardHeadLine).
+    'CardHeadLine.Provider': cards('the card itself (its folded line is the other look): drawn again it is news or a refusal, and the copy goes'),
     WatchGrip: card('a Watching copy\'s grip'),
     'org-thread-close': card('the card\'s x that folds it'),
     FoldStayHead: card('where the x was while his x greys the card (stay-label.tsx): drawn by his x, out of the flow, never by an acknowledge'),

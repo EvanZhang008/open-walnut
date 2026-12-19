@@ -222,7 +222,7 @@ describe('agent text cannot silently become plain JSX on a new surface', () => {
 
   it('reported summaries, agent letter turns and previews use the shared renderer', () => {
     // The node's summary and Walnut's stand-in line (cut from an answer or a post) both go through it, its title out (thread-tldr.ts bodyWithoutTitle).
-    expect(rendererUses(read('components/org/OrgThreads.tsx')).filter((u) => u.attrs.text === 'summaryShown').length).toBeGreaterThanOrEqual(2);
+    expect(rendererUses(read('components/org/OrgThreads.tsx')).filter((u) => u.attrs.text === 'summaryDrawn').length).toBeGreaterThanOrEqual(2);
     expect(renders('components/inbox/LetterEnvelopeRow.tsx', textIs('letter.textPreview'))).toBe(true);
     const thread = read('components/inbox/LetterThread.tsx');
     expect(thread).toContain("const person = entry.from === 'human' && !by;");
