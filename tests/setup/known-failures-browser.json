@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 197,
+  "count": 196,
   "failures": [
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
@@ -80,7 +80,6 @@
     "mid-stream-message.spec.ts :: Mid-stream user message persistence › multiple mid-stream messages all survive turn boundary",
     "mid-stream-message.spec.ts :: Mid-stream user message persistence › user message sent during streaming survives turn boundary (batch-completed)",
     "native-plugin.spec.ts :: installs a first-class Plugin App and exercises its real capabilities",
-    "nested-folders.spec.ts :: a subtask from a task in a shared folder lands in a subfolder the board draws nested",
     "notes-cc-session.spec.ts :: right-click note → New Note Agent chat → named deletable Walnut Agent conversation",
     "notes-cc-session.spec.ts :: right-click note → Start Claude Code session → full SessionPanel, dropdown switcher, survives reload",
     "notes-editor-stress.spec.ts :: Notes Editor Stress Tests › focus/blur cycle — click in/out of editor 20x during typing",
@@ -279,7 +278,6 @@
     "mid-stream-message.spec.ts :: Mid-stream user message persistence › multiple mid-stream messages all survive turn boundary": "Error: expect(locator).toBeVisible() failed",
     "mid-stream-message.spec.ts :: Mid-stream user message persistence › user message sent during streaming survives turn boundary (batch-completed)": "Error: expect(locator).toBeVisible() failed",
     "native-plugin.spec.ts :: installs a first-class Plugin App and exercises its real capabilities": "Error: expect(received).toBe(expected) // Object.is equality",
-    "nested-folders.spec.ts :: a subtask from a task in a shared folder lands in a subfolder the board draws nested": "Error: expect(received).toEqual(expected) // deep equality",
     "notes-cc-session.spec.ts :: right-click note → New Note Agent chat → named deletable Walnut Agent conversation": "",
     "notes-cc-session.spec.ts :: right-click note → Start Claude Code session → full SessionPanel, dropdown switcher, survives reload": "Error: expect(received).toBeLessThan(expected)",
     "notes-editor-stress.spec.ts :: Notes Editor Stress Tests › focus/blur cycle — click in/out of editor 20x during typing": "Test timeout of 30000ms exceeded.",

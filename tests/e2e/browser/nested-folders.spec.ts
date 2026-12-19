@@ -4,7 +4,8 @@
  * board draws the folder tree nested (web/src/components/tasks/folder-tree.ts):
  * the subfolder's chip one step in under its parent folder's rows, its cards one
  * step further, folding the parent hides the subfolder with it, and a parent with
- * no card of its own in a tier still gets its heading above the subfolder.
+ * no card of its own in a tier keeps its name above the subfolder: the two draw as
+ * ONE "Parent / Subfolder" row (a folder that holds only one subfolder).
  *
  * The create goes through the door a session's task_create uses (POST
  * /api/v1/tasks with the caller's session id); the board is then read and folded
@@ -114,6 +115,8 @@ test('a subtask from a task in a shared folder lands in a subfolder the board dr
     await expect(card(page, child)).toBeVisible({ timeout: 30_000 })
     await expect(chip(page, shared)).toBeVisible()
     await expect(chip(page, sub)).toHaveAttribute('data-folder-depth', '1')
+    const subLabel = ((await chip(page, sub).locator('.task-group-chip-label').textContent()) ?? '').trim()
+    expect(subLabel).not.toBe('')
     expect(await domOrder(page, [`folder:${shared}`, neighbour.id, `folder:${sub}`, PARENT, child]))
       .toEqual([`folder:${shared}`, neighbour.id, `folder:${sub}`, PARENT, child])
     expect(await left(chip(page, sub)) - await left(chip(page, shared))).toBeCloseTo(16, 0)
@@ -150,13 +153,19 @@ test('a subtask from a task in a shared folder lands in a subfolder the board dr
     await expect(card(page, child)).toBeVisible()
 
     // The neighbour leaves Focus: the shared folder has no card here any more, and
-    // its heading still goes above the subfolder instead of vanishing.
+    // its name still goes above the subfolder's cards instead of vanishing. A folder
+    // that holds only one subfolder draws with it as ONE "Shared / Sub" row: the top
+    // folder's chip, the subfolder its last name, the cards one step in.
     await setTier(neighbour.id, 'satellite')
     await expect(card(page, neighbour.id)).toHaveCount(0, { timeout: 30_000 })
     await expect(chip(page, shared)).toBeVisible()
+    await expect(chip(page, shared).locator('.task-group-chip-crumb')).toHaveText([`Shared ${stamp}`])
+    await expect(chip(page, shared).locator('.task-group-chip-leaf')).toHaveText(subLabel)
+    await expect(chip(page, sub)).toHaveCount(0)
     expect(await domOrder(page, [`folder:${shared}`, `folder:${sub}`, PARENT, child]))
-      .toEqual([`folder:${shared}`, `folder:${sub}`, PARENT, child])
-    expect(await left(chip(page, sub)) - await left(chip(page, shared))).toBeCloseTo(16, 0)
+      .toEqual([`folder:${shared}`, PARENT, child])
+    expect(await left(card(page, PARENT)) - await left(chip(page, shared))).toBeCloseTo(16, 0)
+    expect(await left(card(page, child))).toBeCloseTo(await left(card(page, PARENT)), 0)
     await shot('focus-parent-heading-only')
     await chip(page, shared).click()
     await expect(chip(page, sub)).toBeHidden()
