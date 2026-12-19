@@ -52,9 +52,13 @@ describe('the constants of a server with no overrides', () => {
       expect(c.LOG_DIR!.startsWith(home + path.sep)).toBe(true)
       expect(c.KEPT_IMAGES_DIR).toBe(c.IMAGES_DIR)
     }
-    for (const kept of [c.KEPT_IMAGES_DIR!, c.KEPT_PASTES_DIR!]) {
-      expect(kept.startsWith(home + path.sep), kept).toBe(true)
-      expect(kept.startsWith('/tmp/'), kept).toBe(false)
+    // Under the home, and never the scratch path itself (the temp home of this test is under /tmp too, so
+    // "not under a temp dir" would say nothing here).
+    expect(c.KEPT_IMAGES_DIR!.startsWith(home + path.sep)).toBe(true)
+    expect(c.KEPT_PASTES_DIR!.startsWith(home + path.sep)).toBe(true)
+    if (c.LOG_DIR === '/tmp/open-walnut') {
+      expect(c.KEPT_IMAGES_DIR).not.toBe(c.IMAGES_DIR)
+      expect(c.KEPT_PASTES_DIR).not.toBe(c.PASTES_DIR)
     }
   })
 

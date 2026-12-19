@@ -152,7 +152,7 @@ describe('a picture a person sent outlives a reboot', () => {
     expect(saved.pasteReal).toBe(path.join(await fs.realpath(KEPT_PASTES_DIR), path.basename(pasted)))
   })
 
-  it('after the log dir is wiped and the server started again, both addresses answer 200 with the same bytes', () => {
+  it('after the log dir is wiped and the server started again, both addresses answer 200 with the same bytes', async () => {
     const l = layouts['after-reboot']!
     expect(l.looks[uploaded]!.api).toBe(200)
     expect(l.looks[uploaded]!.local).toBe(200)
