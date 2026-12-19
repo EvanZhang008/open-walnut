@@ -376,9 +376,18 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
     const own = reads.get(sid);
     const node = nodeSid && nodeSid !== sid ? reads.get(nodeSid) : undefined;
     const atRest = kind === 'page' || (own?.settles ?? !(await sessionRuns(sid)));
+    // Out of reach in its own session and held by no read of it: that chat cannot answer it in this
+    // pass, so whether it runs a turn says nothing of this message (a running session would else hold
+    // it waiting forever while the node's chat is paged back for it).
+    const ownUnread = (m: ThreadMessage) => outOfReach(sid, m) && !own?.held?.has(m.id);
     const turnDone = (m: ThreadMessage) => kind === 'page' || (![...reads.values()].some((e) => e.resend?.has(m.id))
-      && (atRest || !!own?.over?.has(m.id)) && (!node?.held?.has(m.id) || !!node.settles || !!node.over?.has(m.id)));
-    noteTries(messages.filter((m) => (!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && !outOfReach(sid, m) && turnDone(m)).map((m) => m.id), kind);
+      && (atRest || !!own?.over?.has(m.id) || ownUnread(m)) && (!node?.held?.has(m.id) || !!node.settles || !!node.over?.has(m.id)));
+    // Looked for: its session's chat could reach it, or its span was in the node's read (or that read
+    // stopped at its page limit: messagesReadFrom). 2026-12-19, the Mac: three messages out of reach
+    // in their own session were held by the node's read at every turn end and never counted, so each
+    // cold read paged a 128 MB chat back ten days (+342 MB).
+    const lookedFor = (m: ThreadMessage) => !outOfReach(sid, m) || !!node?.held?.has(m.id);
+    noteTries(messages.filter((m) => (!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && lookedFor(m) && turnDone(m)).map((m) => m.id), kind);
   }
   if (!found.size) return 0;
   // A hand-off after this turn's end is a later turn's (thread-handed-on.ts): the end bounds it, on the server's clock.

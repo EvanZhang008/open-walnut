@@ -37,6 +37,8 @@ const fake = vi.hoisted(() => ({
   status: 'idle' as 'idle' | 'running',
   /** Older sessions whose chat holds no row and runs no turn (a message filed to one reads in the node's chat). */
   restingEmpty: new Set<string>(),
+  /** Older sessions whose chat holds no row but whose status says a turn runs (an old turn still going, or a stuck status). */
+  runningEmpty: new Set<string>(),
 }))
 
 const PAGE = 200
@@ -45,7 +47,7 @@ const PAGE_MAX = 600
 vi.mock('../../../src/core/session-projection.js', () => ({
   // The page rules of buildSessionTranscriptNow / transcriptSliceBounds / sinceReachedBy, every row a text row.
   buildSessionTranscript: async (_sid: string, opts: { before?: string; since?: string }) => {
-    const h = fake.restingEmpty.has(_sid) ? [] : fake.rows
+    const h = fake.restingEmpty.has(_sid) || fake.runningEmpty.has(_sid) ? [] : fake.rows
     let end = h.length
     if (opts.before) while (end > 0 && h[end - 1].timestamp >= opts.before) end--
     let start = Math.max(0, end - PAGE)
@@ -355,7 +357,7 @@ describe('a turn\'s end in a chat that is always running counts a message whose 
     await lastMod?.rowsReachSaved()
     fs.rmSync(await REACH_FILE(), { force: true })
   })
-  afterEach(() => { fake.restingEmpty.clear() })
+  afterEach(() => { fake.restingEmpty.clear(); fake.runningEmpty.clear() })
 
   const done = (): Msg => messages()[0]
   /** The reply the node took off a message (thread-answer-off.ts): its turn answered it with no answer kept. */
@@ -577,6 +579,33 @@ describe('a turn\'s end in a chat that is always running counts a message whose 
     fake.rows.push({ role: 'assistant', text: 'Yes, the gate is latched.', timestamp: t(2), msgId: 'x3' })
     await pass(mod, iso(Date.now() + 1000))
     expect(fake.msgs.find((m) => m.id === 'tm-gate')?.answer?.text).toBe('Yes, the gate is latched.')
+  })
+
+  // 2026-12-19 11:11Z, the Mac: `org-thread-answers<session:result +342 MB in 274 ms`. Three messages
+  // filed ten days before to a session the node ran then; that session's chat was read back to a floor
+  // after their rows (outOfReach there), so no read of it held them, and the node's own chat, read
+  // back for them at each turn end, held their rows with their turns long over but never counted
+  // them. Every turn end with no kept rows (each restart, each half hour apart) read the node's
+  // 128 MB chat back the same ten days, about 13 windows of 4 MB: 26 such reads in three days.
+  // Review of that fix: the same with the old session's status running, which no read of it for the message can settle.
+  it.each(['at rest', 'running'] as const)('a message out of reach in its own session %s, held by the node\'s chat with its turn over, gives up after TRIES_MAX turn ends', async (state) => {
+    ;(state === 'running' ? fake.runningEmpty : fake.restingEmpty).add('sess-old')
+    const at = iso(NOW - 13 * 60 * MIN)
+    // That session's chat was read back only to after the message's row span (its filing plus ROW_AFTER).
+    const file = await REACH_FILE()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ 'sess-old': { floor: iso(NOW - 30 * MIN), atMs: NOW, readMs: NOW } }))
+    fake.msgs = [done(), { id: 'tm-pots', at, text: 'Which pots get the new soil?', via: 'chat', sid: 'sess-old' }]
+    const mod = await restart()
+    const { TRIES_MAX, gaveUp, outOfReach } = await reach()
+    await (await reach()).loadRowsReach()
+    expect(outOfReach('sess-old', fake.msgs[1] as never)).toBe(true)
+    const perPass: number[] = []
+    for (let i = 0; i < 2 * TRIES_MAX; i++) perPass.push(await pass(mod))
+    // Each of the first TRIES_MAX turn ends reads the node's chat back for it; none after.
+    expect(perPass).toEqual([...Array(TRIES_MAX).fill(2), ...Array(TRIES_MAX).fill(0)])
+    expect(gaveUp('tm-pots', 'turn')).toBe(true)
+    expect(fake.olderPages.every((p) => p.sid === SID)).toBe(true)
   })
 
   // 2026-12-10 review round 2, R2: an engine error nothing resends (a time-out, an overload) kept its
