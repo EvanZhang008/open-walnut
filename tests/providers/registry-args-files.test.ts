@@ -193,7 +193,8 @@ describe('registry args files', () => {
     const { w } = writer(new Map([['a', reused], ['b', spawn(502)]]))
     await w.durable()
     await vi.waitFor(() => expect(argsFiles().sort()).toEqual([pack.name, argv.registryPack(spawn(502).args!)!.name].sort()))
-    expect(Date.now() - fs.statSync(path.join(argsDir(), pack.name)).mtimeMs).toBeLessThan(3600_000)
+    // Touched by its reuse: its age no longer counts from before.
+    expect(fs.statSync(path.join(argsDir(), pack.name)).mtimeMs).toBeGreaterThan(old.getTime())
     await vi.waitFor(async () => { await w.durable(); expect(JSON.parse(fs.readFileSync(file, 'utf8')).sessions.a.argsFile).toBe(pack.name) })
   })
 
