@@ -15,12 +15,12 @@ import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
 import { droppedLessons, quotesSomeone, reflectionsOwn } from './guidance-merge.js';
-import { GUIDANCE_LINES_MAX } from './guidance-budget.js';
+import { GUIDANCE_LINES_MAX, GUIDANCE_QUOTED_ROOM } from './guidance-budget.js';
 import { checkCached, checkStepOf, stepWords, verdictOf, type StepCheck } from './step-gate.js';
 import { sessionNowOf } from './candidates.js';
 import { guidanceFileOf, nearlySame, readGuidance } from './records.js';
 import { localDate, readReflectionState, updateReflectionState } from './state.js';
-import { guidanceRoomLeft, orgSkills } from './team-guidance-hint.js';
+import { guidanceRoomLeft, orgSkills, quotedLinesCut, quotedRoomLeft } from './team-guidance-hint.js';
 import type { CallModel } from './judge.js';
 
 /** Below this much free room a waiting lesson cannot go in (a line is at most GUIDANCE_LINE_MAX, 160 characters). */
@@ -170,7 +170,7 @@ export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowM
   // (2026-11-23: 276 characters left, every waiting lesson longer, and the node was never asked).
   // Also when the file holds its most lines and none is the reflection's: nothing can be added or merged, room or not.
   const noOwnLine = lines.length >= GUIDANCE_LINES_MAX && !lines.some((l) => reflectionsOwn(l, new Set(state.written)));
-  if (!noOwnLine && room >= TIDY_ROOM_MIN && waiting.some((w) => guidanceRoomLeft(nodeName, [...texts, w]) >= 0)) return false;
+  if (!noOwnLine && room >= TIDY_ROOM_MIN && waiting.some((w) => guidanceRoomLeft(nodeName, [...texts, w]) >= 0 && quotedRoomLeft([...texts, w]) >= 0)) return false;
   const sessionId = await sessionNowOf(node, deps);
   if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
   // Marked first: a send that fails is not repeated today.
@@ -234,5 +234,41 @@ export async function tellHeldLines(node: Task, nodeName: string, deps: TidyDeps
   ].join('\n');
   const ok = await deps.send(node, note, `Team guidance: ${current.length} line(s) to rewrite`).catch(() => false);
   if (ok) await updateReflectionState(node.id, (s) => { s.linesHeldTold = [...new Set([...(s.linesHeldTold ?? []), ...current.map((h) => normalizeForQuote(h.text))])].slice(-500); }, nowMs);
+  return ok;
+}
+
+/**
+ * Lines quoting the user's words that their own room in the hint no longer holds (team-guidance-hint.ts
+ * quotedLinesCut) are named to the node, never cut silently (2026-12-19, Walnut VP: "超过上限时提醒节点，不能悄悄截掉"):
+ * his words are said shorter only by him, so the node asks him, or moves a rule it only quotes into words of its own.
+ * Told once for each line, at most once a day. True when the node was told.
+ */
+export async function tellQuotedOver(node: Task, deps: TidyDeps, nowMs: number): Promise<boolean> {
+  const date = localDate(nowMs);
+  const state = await readReflectionState(node.id, nowMs);
+  if (state.quotedCutAt === date) return false;
+  const told = new Set(state.quotedCutTold ?? []);
+  const cutNow = async () => {
+    const lines = (await readGuidance(node.id)).map((l) => l.text);
+    return quotedLinesCut(lines).map((n) => ({ line: n, text: lines[n - 1]! })).filter((c) => !told.has(normalizeForQuote(c.text)));
+  };
+  if (!(await cutNow()).length) return false;
+  const sessionId = await sessionNowOf(node, deps);
+  if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
+  // Read again just before the send: the numbers are the file's now, and a line the node just shortened is not named.
+  const cut = await cutNow();
+  if (!cut.length) return false;
+  // Marked first: a send that fails is not repeated today.
+  await updateReflectionState(node.id, (s) => { s.quotedCutAt = date; }, nowMs);
+  const note = [
+    `${cut.length} line${cut.length === 1 ? '' : 's'} of your team guidance that quote the user ${cut.length === 1 ? 'reaches' : 'reach'} no session: the lines quoting someone have ${GUIDANCE_QUOTED_ROOM} characters of the hint to themselves, and these come after that room is spent:`,
+    ...cut.map((c) => `- line ${c.line}: ${c.text}`),
+    `His words are his: never say them shorter yourself. Ask him whether a quote may be shortened, or keep his words in your own notes and state the rule in a line of your own words. In ${guidanceFileOf(node.id)} (on the machine Walnut's server runs on). No reply is needed.`,
+  ].join('\n');
+  const ok = await deps.send(node, note, `Team guidance: ${cut.length} quoted line(s) reach no session`).catch(() => false);
+  if (ok) {
+    await updateReflectionState(node.id, (s) => { s.quotedCutTold = [...new Set([...(s.quotedCutTold ?? []), ...cut.map((c) => normalizeForQuote(c.text))])].slice(-200); }, nowMs);
+    log.task.info('reflection: the node was told of quoted lines the hint leaves out', { nodeId: node.id, lines: cut.map((c) => c.line) });
+  }
   return ok;
 }

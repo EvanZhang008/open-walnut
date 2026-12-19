@@ -33,7 +33,7 @@ import { recordPain } from './pain-record.js';
 export { ANSWER_GRACE_MS, MOMENT_MAX_AGE_MS, type Candidate } from './candidates.js';
 export { nearlySame } from './records.js';
 import { EVIDENCE_MS, MOMENT_MAX_AGE_MS } from './candidates.js';
-import { askTidy, tellHeldLines } from './guidance-tidy.js';
+import { askTidy, tellHeldLines, tellQuotedOver } from './guidance-tidy.js';
 import { gatedPoint, heldPoint, holdCorrection, sendHeld } from './held-corrections.js';
 import { compactGuidance } from './guidance-compact.js';
 import { tellLostGuidance } from './guidance-lost.js';
@@ -624,6 +624,8 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   await askTidy(node, nodeName, deps, now).catch((err) => log.task.warn('reflection: the node was not asked to tidy its guidance', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // A line already in the guidance that the step check holds is named to the node, once each.
   await tellHeldLines(node, nodeName, deps, now).catch((err) => log.task.warn('reflection: held guidance lines not named', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
+  // A line quoting him that the hint leaves out is named to the node, never cut silently.
+  await tellQuotedOver(node, deps, now).catch((err) => log.task.warn('reflection: quoted lines past their room not named', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // Last: every line, new ones included, agrees with the user's standing rules as they are now.
   await alignGuidance(node, nodeName, deps, now).catch((err) => log.task.warn('reflection: guidance not aligned with the user\'s rules', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   return result;

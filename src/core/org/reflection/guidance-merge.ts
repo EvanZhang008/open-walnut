@@ -32,9 +32,9 @@ import { keepsLimit, limitCoresOf, limitShownOf } from './guidance-limits.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
-import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX } from './guidance-budget.js';
+import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, quotesSomeone } from './guidance-budget.js';
 import { BACKFILL_CARRIED_MAX, localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
-import { guidanceRoomLeft } from './team-guidance-hint.js';
+import { guidanceRoomLeft, quotedRoomLeft } from './team-guidance-hint.js';
 import { contentTokens, kept } from './words.js';
 import { readOrgRules } from '../org-rules-store.js';
 import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepCheckKey, verdictOf, type StepCheck } from './step-gate.js';
@@ -249,7 +249,9 @@ export async function mergeGuidance(
   const into = normalizeForQuote(r.text);
   if (r.kind === 'merged') {
     const old = lines[r.line - 1];
-    if (r.text.length - old.text.length > roomLeft) {
+    // A rewrite that comes to quote someone moves into the quoted lines' own room: it may push none of them out.
+    const quotedOver = quotesSomeone(r.text) && !quotesSomeone(old.text) && quotedRoomLeft(lines.map((l, i) => (i === r.line - 1 ? r.text : l.text))) < 0;
+    if (r.text.length - old.text.length > roomLeft || quotedOver) {
       // No check call was made: it goes back to the day.
       await updateReflectionState(node.id, (s) => { if (s.merges?.date === date && s.merges.count > 0) s.merges = { date, count: s.merges.count - 1 }; }, nowMs);
       return { kind: 'failed', why: roomLeft ? 'the rewrite would push a line out of the sessions\' hint' : ROOM_TIGHT };
@@ -338,13 +340,8 @@ export function rewritable(l: GuidanceLine, written: ReadonlySet<string>, teamKe
   return reflectionsOwn(l, written) && !quotesSomeone(l.text) && !teamKept.has(normalizeForQuote(l.text));
 }
 
-/**
- * A line quoting someone's words: a span of QUOTED_MIN characters or more in quote marks (the user's words always
- * come quoted). A short quoted label ("Needs you") is none, nor a line that only says "when the user asked" (review). Pure.
- */
-export const quotesSomeone = (text: string): boolean => QUOTED_RE.test(text);
-const QUOTED_MIN = 12;
-const QUOTED_RE = new RegExp(`"[^"\\n]{${QUOTED_MIN},}"|\u201c[^\u201d\\n]{${QUOTED_MIN},}\u201d|\u300c[^\u300d\\n]{${QUOTED_MIN},}\u300d|\u300e[^\u300f\\n]{${QUOTED_MIN},}\u300f`);
+/** A line quoting someone's words (the rule lives with the room his words take in the hint). */
+export { quotesSomeone } from './guidance-budget.js';
 
 /** A lesson the day records hold as not added: its text, its day, and the user's words it quotes with where and when he wrote them. */
 /** `md`: read from a day's Markdown (no JSON that day), which the backfill reads only BACKFILL_DAYS days back. */

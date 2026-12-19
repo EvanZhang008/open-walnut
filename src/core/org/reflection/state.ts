@@ -120,6 +120,12 @@ export interface ReflectionState {
   ownWrote?: Array<{ key: string; at: string }>;
   /** The local date the guidance lines were last run through the step check (guidance-tidy.ts tellHeldLines): once a day. */
   linesChecked?: string;
+  /**
+   * Quoted lines the hint leaves out that the node was told of (guidance-tidy.ts tellQuotedOver), normalized: told
+   * once each, at most once a day.
+   */
+  quotedCutTold?: string[];
+  quotedCutAt?: string;
   /** Waiting lessons a guidance line, his rules or an org skill already says (guidance-tidy.ts settleCovered), normalized: never waiting again. */
   covered?: string[];
   /** The local date settleCovered last ran: once a day. */
@@ -322,6 +328,8 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(Number.isInteger(r.gateVersion) ? { gateVersion: r.gateVersion } : {}),
     ...(r.askFirst && typeof r.askFirst === 'object' ? { askFirst: Object.fromEntries(Object.entries(r.askFirst as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string').slice(-300)) } : {}),
     ...(typeof r.linesChecked === 'string' ? { linesChecked: r.linesChecked } : {}),
+    ...(Array.isArray(r.quotedCutTold) ? { quotedCutTold: r.quotedCutTold.filter((k: unknown): k is string => typeof k === 'string').slice(-200) } : {}),
+    ...(typeof r.quotedCutAt === 'string' ? { quotedCutAt: r.quotedCutAt } : {}),
     ...(r.guidanceSeen && typeof r.guidanceSeen.at === 'string' && Array.isArray(r.guidanceSeen.lines) ? { guidanceSeen: { at: r.guidanceSeen.at, lines: r.guidanceSeen.lines.filter((x: unknown): x is string => typeof x === 'string').slice(0, 200) } } : {}),
     ...(Array.isArray(r.teamWrote) ? { teamWrote: stampsOf(r.teamWrote) } : {}),
     ...(Array.isArray(r.ownWrote) ? { ownWrote: stampsOf(r.ownWrote) } : {}),

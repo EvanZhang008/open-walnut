@@ -203,15 +203,20 @@ describe('a full guidance the node tidied, with lessons waiting', () => {
   })
 
   it('brings the list inside what the sessions read when lessons wait and the headroom they need is out of reach', async () => {
-    // 2026-12-19, a lead's live file: three lines quoting him filled most of the room, lessons waited, and no call
-    // was made because the 200 characters of headroom were out of reach, so the list stayed 453 over.
-    const said = (i: number) => `For ${SUBJECTS[i]}, keep his words as he wrote them: "${'tell me on the card itself and never on a separate page, '.repeat(6).trim()} Always."`
-    const lines = [0, 1, 2].map((i) => ({ text: said(i), from: 'reflection of 2026-12-08', date: '2026-12-08' }))
+    // 2026-12-19, a lead's live file: lines the compaction may not touch filled most of the room, lessons waited, and
+    // no call was made because the 200 characters of headroom were out of reach, so the list stayed 453 over. (There
+    // they quoted him, and quoted lines now have a room of their own: here three long lines the node wrote half an
+    // hour ago, held from the compaction for two hours, stand in for them.)
+    const held = (i: number) => `For ${SUBJECTS[i]}, ${'tell me on the card itself and never on a separate page, '.repeat(7)}`.slice(0, 394).trimEnd() + '.'
+    const lines = [0, 1, 2].map((i) => ({ text: held(i), from: 'reflection of 2026-12-08', date: '2026-12-08' }))
       .concat(Array.from({ length: 6 }, (_, k) => ({ text: lineOf(k + 3), from: 'reflection of 2026-12-08', date: '2026-12-08' })))
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance(NAME, lines))
-    const at = new Date(NOW - 2 * DAY_MS).toISOString()
-    await updateReflectionState(vp.id, (st) => { st.teamWrote = lines.map((l) => ({ key: normalizeForQuote(l.text), at })); st.guidanceSeen = { at, lines: lines.map((l) => l.text) } }, NOW)
+    const at = (ago: number) => new Date(NOW - ago).toISOString()
+    await updateReflectionState(vp.id, (st) => {
+      st.teamWrote = lines.map((l, i) => ({ key: normalizeForQuote(l.text), at: at(i < 3 ? 30 * 60_000 : 2 * DAY_MS) }))
+      st.guidanceSeen = { at: at(30 * 60_000), lines: lines.map((l) => l.text) }
+    }, NOW)
     const kept = guidanceRoomLeft(NAME, lines.slice(0, 3).map((l) => l.text))
     expect(kept).toBeGreaterThanOrEqual(0)
     expect(kept).toBeLessThan(COMPACT_ROOM_MIN)
@@ -220,7 +225,7 @@ describe('a full guidance the node tidied, with lessons waiting', () => {
     await compactGuidance(vp, NAME, LESSONS.length, model(true), NOW)
     const after = (await readGuidance(vp.id)).map((l) => l.text)
     expect(guidanceRoomLeft(NAME, after)).toBeGreaterThanOrEqual(0)
-    // His words stay as they are.
+    // The lines it may not touch stay as they are.
     for (const l of lines.slice(0, 3)) expect(after).toContain(l.text)
   })
 

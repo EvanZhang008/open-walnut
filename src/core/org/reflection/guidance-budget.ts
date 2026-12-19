@@ -21,3 +21,21 @@ export const GUIDANCE_SKILLS_ROOM_MIN = 300;
 export const GUIDANCE_LINE_MAX = 160;
 /** Lines guidance.md holds: past it a new lesson is merged into the closest line instead of added. */
 export const GUIDANCE_LINES_MAX = 15;
+
+/**
+ * Characters of the hint the lines quoting the user's own words have to themselves, beside GUIDANCE_TEXT_ROOM
+ * (2026-12-19, Walnut VP: "引他原话的行不算进 1,800 字的上限", with a cap of their own so a node that keeps quoting
+ * him does not grow the hint without end). His words are never said shorter by anyone but him, and on a lead's live
+ * file three such lines, 891 characters, left the other eight 453 over: the last lesson, line 11, reached no session.
+ * A quoted line past this room is cut from the hint and the node is told (guidance-tidy.ts tellQuotedOver), never
+ * cut silently.
+ */
+export const GUIDANCE_QUOTED_ROOM = 1200;
+
+/**
+ * A line quoting someone's words: a span of QUOTED_MIN characters or more in quote marks (the user's words always
+ * come quoted). A short quoted label ("Needs you") is none, nor a line that only says "when the user asked" (review). Pure.
+ */
+export const quotesSomeone = (text: string): boolean => QUOTED_RE.test(text);
+const QUOTED_MIN = 12;
+const QUOTED_RE = new RegExp(`"[^"\\n]{${QUOTED_MIN},}"|\u201c[^\u201d\\n]{${QUOTED_MIN},}\u201d|\u300c[^\u300d\\n]{${QUOTED_MIN},}\u300d|\u300e[^\u300f\\n]{${QUOTED_MIN},}\u300f`);

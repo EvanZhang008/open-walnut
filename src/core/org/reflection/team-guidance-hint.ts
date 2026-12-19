@@ -14,11 +14,16 @@
  * 15.6 KB, of which the sessions read the first 3,600 characters, and every start and compaction carried it.
  * The budget and why is guidance-budget.ts; a list that does not fit is cut with a pointer to the file,
  * and the text never runs past the room, the pointer included.
+ *
+ * Lines quoting the user's own words have a room of their own beside it (GUIDANCE_QUOTED_ROOM, 2026-12-19, Walnut
+ * VP: "引他原话的行不算进 1,800 字的上限"): nobody but him may say them shorter, and on a lead's live file three of
+ * them left its other lines 453 over, so its last lesson reached no session. A quoted line past that room is left
+ * out of the hint, counted in the pointer, and the node is told (guidance-tidy.ts tellQuotedOver).
  */
 import type { Task } from '../../types.js';
 import { screenDocumentForPrompt } from '../../memory-safety.js';
 import { guidanceFileOf, readGuidance } from './records.js';
-import { GUIDANCE_SKILLS_ROOM_MIN as SKILLS_ROOM_MIN, GUIDANCE_TEXT_ROOM as TEXT_ROOM } from './guidance-budget.js';
+import { GUIDANCE_QUOTED_ROOM as QUOTED_ROOM, GUIDANCE_SKILLS_ROOM_MIN as SKILLS_ROOM_MIN, GUIDANCE_TEXT_ROOM as TEXT_ROOM, quotesSomeone } from './guidance-budget.js';
 
 export interface TeamGuidanceState {
   /** The managing node's lines; none when it has no manager or the manager wrote none. */
@@ -81,26 +86,80 @@ function fit(rows: string[], room: number, more: (left: number) => string): stri
 
 const guidanceHead = (node: string | undefined): string => `Team guidance from ${node}: lessons its reflection took from this team's sessions. Follow them; the user's own words win.`;
 
+/** Characters a guidance line takes in the hint: its "- " and its line break. */
+const rowCost = (line: string): number => line.length + 3;
+
 /**
  * Characters still free for guidance lines so that every line shows in the hint of a session that is
  * also told the org's skills (the tightest case), or less than 0 when some line already falls out
- * (guidance-merge.ts: a merge never grows the lines past it). Pure.
+ * (guidance-merge.ts: a merge never grows the lines past it). Lines quoting someone take none of it:
+ * they have their own room (quotedRoomLeft). Pure.
  */
 export function guidanceRoomLeft(nodeName: string, lines: readonly string[]): number {
   const room = TEXT_ROOM - SKILLS_ROOM_MIN - guidanceHead(nodeName).length;
-  return room - lines.reduce((n, l) => n + l.length + 3, 0);
+  return room - lines.reduce((n, l) => n + (quotesSomeone(l) ? 0 : rowCost(l)), 0);
+}
+
+/** Characters still free in the room of the lines quoting someone, less than 0 when one falls out. Pure. */
+export function quotedRoomLeft(lines: readonly string[]): number {
+  return QUOTED_ROOM - lines.reduce((n, l) => n + (quotesSomeone(l) ? rowCost(l) : 0), 0);
+}
+
+/**
+ * The quoted lines the hint leaves out, by their place in the file (1-based): in file order, each that no longer
+ * fits the room left in GUIDANCE_QUOTED_ROOM. Pure; the node is told of them (guidance-tidy.ts tellQuotedOver).
+ */
+export function quotedLinesCut(lines: readonly string[]): number[] {
+  let left = QUOTED_ROOM;
+  const cut: number[] = [];
+  for (const [i, l] of lines.entries()) {
+    if (!quotesSomeone(l)) continue;
+    if (rowCost(l) <= left) left -= rowCost(l);
+    else cut.push(i + 1);
+  }
+  return cut;
+}
+
+/**
+ * The guidance rows the hint shows, in file order, and the characters of the main room they use: a quoted row
+ * goes against GUIDANCE_QUOTED_ROOM (quotedLinesCut leaves out what no longer fits), every other row against
+ * `room`, up to the first that no longer fits; the pointer to the rest takes main room.
+ */
+function fitGuidance(lines: readonly string[], room: number, more: (left: number) => string): { rows: string[]; mainUsed: number } {
+  const cut = new Set(quotedLinesCut(lines).map((n) => n - 1));
+  const shown = lines.map((l, i) => !cut.has(i) && quotesSomeone(l));
+  let used = 0;
+  for (const [i, l] of lines.entries()) {
+    if (quotesSomeone(l)) continue;
+    if (used + rowCost(l) > room) break;
+    shown[i] = true;
+    used += rowCost(l);
+  }
+  // The pointer fits too: the last main rows shown give way to it.
+  const omitted = () => shown.filter((x) => !x).length;
+  for (let i = lines.length - 1; omitted() && used + more(omitted()).length + 1 > room && i >= 0; i--) {
+    if (!shown[i] || quotesSomeone(lines[i]!)) continue;
+    shown[i] = false;
+    used -= rowCost(lines[i]!);
+  }
+  const rows = lines.flatMap((l, i) => (shown[i] ? [`- ${l}`] : []));
+  if (omitted()) { rows.push(more(omitted())); used += more(omitted()).length + 1; }
+  return { rows, mainUsed: used };
 }
 
 export function teamGuidanceText(s: TeamGuidanceState): string {
   const out: string[] = [];
+  // Characters of the main room spent: the lines quoting someone are in their own room.
+  let used = 0;
   if (s.lines.length) {
     const head = guidanceHead(s.node);
     const room = TEXT_ROOM - (s.skills?.length ? SKILLS_ROOM_MIN : 0) - head.length;
-    out.push(head, ...fit(s.lines.map((l) => `- ${l}`), room, (n) => `- ... ${n} more in ${s.file}`));
+    const fitted = fitGuidance(s.lines, room, (n) => `- ... ${n} more in ${s.file}`);
+    out.push(head, ...fitted.rows);
+    used = head.length + fitted.mainUsed;
   }
   if (s.skills?.length) {
     const head = 'Org skills: ways of working the org wrote down. Before work one covers, read it through: agent_skill_read name:"<name>".';
-    const used = out.join('\n').length;
     const room = TEXT_ROOM - used - head.length - 1;
     out.push(head, ...fit(s.skills.map((k) => `- ${k.name}: ${k.description}`), room, (n) => `- ... ${n} more: agent_skill_read with no name lists them.`));
   }
