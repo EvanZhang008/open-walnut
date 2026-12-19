@@ -49,6 +49,9 @@ export function taskViewState(f: TaskViewFacts): TaskViewState | null {
   return f.threadsKnown ? 'closes' : 'waits';
 }
 
+/** What the column says while it waits: for the task a view draws from, or for the code of the view `name`. */
+export const viewLoadingTitle = (name: string, waitsFor: 'task' | 'code'): string => (waitsFor === 'code' ? `Loading ${name}…` : 'Loading this task…');
+
 /** The waits between tries of a task read that failed. */
 export const TASK_READ_RETRY_MS: readonly number[] = [1000, 2000, 4000];
 

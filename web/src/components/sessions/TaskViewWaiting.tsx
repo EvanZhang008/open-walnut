@@ -10,6 +10,7 @@
 import type { ReactNode } from 'react';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import type { SessionSplitView } from './sessionSplitView';
+import { viewLoadingTitle } from './task-view-state';
 
 /** Each view by the name on its key in the panel's header. */
 export const VIEW_NAME: Record<SessionSplitView, string> = {
@@ -42,7 +43,7 @@ export function TaskViewWaiting({ view, waitsFor = 'task', failed = null, onRetr
       {failed ? (
         <UnavailableState size="pane" testId="task-view-unavailable" data={{ failed }} {...FAILED[failed]} onRetry={onRetry} />
       ) : (
-        <LoadingState size="pane" testId="task-view-loading" title={waitsFor === 'code' ? `Loading ${VIEW_NAME[view]}…` : 'Loading this task…'} />
+        <LoadingState size="pane" testId="task-view-loading" title={viewLoadingTitle(VIEW_NAME[view], waitsFor)} />
       )}
     </div>
   );
