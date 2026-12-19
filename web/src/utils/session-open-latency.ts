@@ -1,17 +1,16 @@
 import { log } from './log';
 import { detectInputClient } from './input-latency-monitor';
-import { clientBudgets } from './client-budgets';
+import { beforeLastReport, clientBudgets, eventStart } from './client-budgets';
 import { insideAwayHome } from './home-away';
 import { isHistoryUserTurn } from '@open-walnut/history-turn-window';
 import { readTurnMarker } from './turn-end-marker';
 import type { SessionHistoryMessage } from '@/types/session';
 import { isSameSend } from '../../../src/core/history-same-send';
 import { CLIENT_BUDGETS } from '../../../src/core/usage-watch/client-budgets';
-import { inputPressedAt } from './input-time';
 
 export type OpenHistorySource = 'memory' | 'idb' | 'snapshot' | 'ready' | 'preview' | 'network' | 'stream' | 'unknown';
 export type OpenHistoryStage = 'historyEffect' | 'idbStart' | 'idbReady' | 'historyReady' | 'historyUnreadable' | 'historyFailed' | 'historyAdopted' | 'contentDetected' | 'historyCurrent';
-interface OpenAttempt { at: number; source?: OpenHistorySource; entry: string; id: number; stages: Partial<Record<OpenHistoryStage, number>>; timeout?: ReturnType<typeof setTimeout>; engine?: () => string; settle?: () => void; hiddenDuringOpen?: boolean; viewportSeen?: boolean; outsideViewportAtAttach?: boolean; viewportEnteredMs?: number; longestFrameGap?: { ms: number; endedMs: number }; notVisible?: NotVisibleProbe; chatHiddenNow?: () => boolean; hiddenByPage?: boolean; emptyShown?: () => boolean; wait?: OpenWait }
+interface OpenAttempt { at: number; source?: OpenHistorySource; entry: string; id: number; stages: Partial<Record<OpenHistoryStage, number>>; timeout?: ReturnType<typeof setTimeout>; engine?: () => string; settle?: () => void; hiddenDuringOpen?: boolean; viewportSeen?: boolean; outsideViewportAtAttach?: boolean; viewportEnteredMs?: number; longestFrameGap?: { ms: number; endedMs: number }; notVisible?: NotVisibleProbe; chatHiddenNow?: () => boolean; hiddenByPage?: boolean; emptyShown?: () => boolean; panel?: HTMLElement; wait?: OpenWait }
 const attempts = new Map<string, OpenAttempt>();
 /**
  * One open's wait for its history to be current (the chatCurrent and chatCurrentMount budgets):
@@ -21,7 +20,14 @@ const attempts = new Map<string, OpenAttempt>();
  * attempt) past its first content, so an open left after its first rows is still counted.
  */
 interface OpenWait {
-  sessionId: string; attempt: OpenAttempt; done: boolean;
+  /** Its own start, kind and number: a reopen or a remount while it waits goes on with them (the
+   *  attempt, which times the first content, may be a newer one). */
+  sessionId: string; id: number; at: number; entry: string;
+  attempt: OpenAttempt; done: boolean;
+  /** The page was hidden when it began (no frames: no one's wait); seen: its chat was in the window. */
+  hidden: boolean; seen: boolean;
+  /** Full reads that answered a failure or the last good copy: it waits on for a read that works. */
+  failed?: { outcome: OpenCurrentChange['outcome']; reads: number };
   /** The panel already stood when the open began: its history may be current with no new read. */
   mountedAtOpen: boolean;
   firstMs?: number; firstOutcome?: string;
@@ -38,15 +44,20 @@ interface OpenWait {
 }
 const waits = new Map<string, OpenWait>();
 /**
- * Whether a chat's rows have stopped changing, as its history view last said (SessionChatHistory:
- * its full read in, its render window owing no rows, no written-reply read outstanding). Absent: no
- * view says (nothing draws the chat's rows but its first content), so nothing more is waited for.
+ * Whether a chat's rows have stopped changing, as each of its history views last said
+ * (SessionChatHistory: its full read in, its render window owing no rows, no written-reply read
+ * outstanding), by view: a panel's main chat, its reader pane, the same chat on another page. An
+ * open waits on the views inside its own panel. None: nothing more is waited for.
  */
-const rowsSettled = new Map<string, boolean>();
+const rowsSettled = new Map<string, Map<object, { settled: boolean; el: Element | null }>>();
+/** A chat whose wait ended because the person went away (another page, another tab) before it was current: back, it waits again. */
+const leftUnfinished = new Map<string, { hadContent: boolean }>();
 /** Full reads sent and not answered or dropped yet, per session. */
 const readsInFlight = new Map<string, number>();
 /** Live observeSessionOpen calls per session: none left means nothing shows the chat any more. */
 const observers = new Map<string, number>();
+/** The page each of a chat's panels is on (null: one that always shows). */
+const pagesOf = new Map<string, Set<{ shown: OpenShownSignal | null }>>();
 const CURRENT_WAIT_MS = 120_000;
 const sources = new Map<string, OpenHistorySource>();
 const OPEN_EVENT = 'walnut:session-open-measure';
@@ -57,22 +68,9 @@ const MAX_OPEN_WAIT_MS = 30_000;
  *  time went (sentMs, fetchStartMs, responseEndMs); `left` and `not current` rows are new; every
  *  open ends in exactly one of them. */
 const MEASUREMENT_VERSION = 3;
-/** The event being handled started the open only if it is this recent (an engine's stamp on another clock is no start). */
-const MAX_EVENT_AGE_MS = 10_000;
 /** What a person does to open a chat: the handler runs inside one of these. */
 const OPENING_EVENTS: ReadonlySet<string> = new Set(['click', 'auxclick', 'keydown', 'keyup', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchend']);
 
-/**
- * When the open began: the time of the person's click or key being handled (the same start as the
- * click budgets, input-time.ts), which may be well before its handler runs on a busy page
- * (2026-12-19, a fixture in Chromium: 36 to 198 ms); else now (a restore, a deep link, a timer).
- */
-function openStartedAt(now: number): number {
-  const e = (globalThis as { event?: Event }).event;
-  if (!e || e.isTrusted !== true || !OPENING_EVENTS.has(e.type)) return now;
-  const at = inputPressedAt(e, now);
-  return now - at <= MAX_EVENT_AGE_MS ? at : now;
-}
 let sequence = 0;
 
 /** An open a person asked for: not the page mounting its columns or restoring one, nor a chat already shown. */
@@ -120,9 +118,10 @@ function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'conten
   clearTimeout(attempt.timeout);
   attempts.delete(sessionId);
   const wait = attempt.wait;
-  if (wait && !wait.done) {
-    wait.firstMs = Math.round(performance.now() - attempt.at);
+  if (wait && !wait.done && wait.firstMs === undefined) {
+    wait.firstMs = Math.round(performance.now() - wait.at);
     wait.firstOutcome = measuredOutcome;
+    if (attempt.viewportSeen) wait.seen = true;
     // Its full read drawn already: current now. An open of a panel already standing sends no read
     // of its own: with none on its way it is current now, else the one on its way (sent for an
     // earlier open of this chat) is what it waits for.
@@ -135,12 +134,22 @@ function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'conten
   attempt.settle?.();
 }
 
-/** The open is hidden or was: no budget's sample (a hidden page draws no frames). */
-function hiddenOpen(attempt: OpenAttempt): boolean {
-  return attempt.hiddenDuringOpen === true || document.visibilityState === 'hidden';
-}
-
 type WaitBudget = 'chatCurrent' | 'chatCurrentMount' | 'chatLeft';
+
+/**
+ * Why a wait is no one's sample, or undefined when it is: the one rule for every end. Begun on a
+ * hidden page (no frames), an open of a chat already shown, a chat never in the window (a column
+ * mounted behind another page, or off the strip), a chat the page hides now in a way no signal told
+ * (a peek: when he stopped seeing it is not known).
+ */
+function notCounted(wait: OpenWait, left = false): string | undefined {
+  if (wait.hidden) return 'hidden';
+  if (wait.entry.endsWith(':visible')) return 'already-shown';
+  if (!wait.seen && wait.attempt.viewportSeen !== true) return 'not-visible';
+  // A chat he left is timed to the leaving: how the page hides it then is no matter.
+  if (!left && wait.attempt.chatHiddenNow?.() === true) return 'hidden-by-page';
+  return undefined;
+}
 
 /** Ends a wait once, with its one row and its samples (an open left after waiting over the
  *  budget is also that budget's sample, its wait so far: as pageSwitch's left-before-shown). */
@@ -150,13 +159,15 @@ function endWait(wait: OpenWait, kind: 'current' | 'left' | 'not current', ms: n
   clearTimeout(wait.timer);
   if (waits.get(wait.sessionId) === wait) waits.delete(wait.sessionId);
   const { attempt } = wait;
-  const budgets = excluded ? [] : counted;
+  // A sample is never more than the cap: one past it would be dropped by the window, its row still counted.
+  const budgets = excluded ? [] : counted.map(([name, value]): [WaitBudget, number] => [name, Math.min(value, CURRENT_WAIT_MS)]);
   for (const [name, value] of budgets) clientBudgets().record(name, value);
-  log.info('session-open', `${kind} ${wait.sessionId} open ${attempt.id}`, {
-    sessionId: wait.sessionId, ms: Math.round(ms), entry: attempt.entry, source: attempt.source ?? 'unknown',
+  log.info('session-open', `${kind} ${wait.sessionId} open ${wait.id}`, {
+    sessionId: wait.sessionId, ms: Math.round(Math.min(ms, CURRENT_WAIT_MS)), entry: wait.entry, source: attempt.source ?? 'unknown',
     ...(wait.firstMs !== undefined ? { firstMs: wait.firstMs, firstOutcome: wait.firstOutcome } : {}),
     ...(wait.landedMs !== undefined ? { landedMs: wait.landedMs } : {}),
     ...(wait.drawnMs !== undefined ? { drawnMs: wait.drawnMs } : {}),
+    ...(wait.failed ? { failedReads: wait.failed.reads, failedOutcome: wait.failed.outcome } : {}),
     ...fields, counted: budgets.map(([name]) => name), ...(excluded ? { excluded } : {}),
     client: detectInputClient(), measurementVersion: MEASUREMENT_VERSION,
   });
@@ -170,36 +181,42 @@ function endWait(wait: OpenWait, kind: 'current' | 'left' | 'not current', ms: n
 function tryCurrent(wait: OpenWait): void {
   if (wait.done) return;
   const read = wait.drawnMs !== undefined || wait.noRead === true;
-  const first = wait.firstMs !== undefined || nothingToShow(wait.attempt) || (wait.change !== undefined && wait.change.outcome !== 'current');
-  if (!read || !first || rowsSettled.get(wait.sessionId) === false) return;
+  const first = wait.firstMs !== undefined || nothingToShow(wait.attempt);
+  if (!read || !first || !viewsSettled(wait)) return;
   endCurrent(wait);
+}
+
+/** The open's chat views (the ones inside its panel; every one of the chat when it has none) all say their rows stopped changing. */
+function viewsSettled(wait: OpenWait): boolean {
+  const panel = wait.attempt.panel;
+  for (const { settled, el } of rowsSettled.get(wait.sessionId)?.values() ?? []) {
+    const mine = !panel || typeof panel.contains !== 'function' || !el || panel.contains(el);
+    if (mine && !settled) return false;
+  }
+  return true;
 }
 
 /** Its history is current: the full read drawn after the first content and the rows still, or none needed. */
 function endCurrent(wait: OpenWait): void {
-  const { attempt } = wait;
-  // Home went behind another page before it was current: he left it there.
-  if (attempt.hiddenByPage === true || attempt.chatHiddenNow?.() === true) { endLeft(wait, 'away'); return; }
   const ms = Math.max(wait.firstMs ?? 0, wait.drawnMs ?? 0, wait.settledMs ?? 0);
-  const excluded = hiddenOpen(attempt) ? 'hidden'
-    : attempt.entry.endsWith(':visible') ? 'already-shown'
-      : attempt.viewportSeen !== true ? 'not-visible' : undefined;
   endWait(wait, 'current', wait.landedMs ?? ms, { currentMs: Math.round(ms), ...(wait.settledMs !== undefined ? { settledMs: wait.settledMs } : {}), ...readTimes(wait), ...(wait.change ?? {}), ...(wait.noRead ? { noRead: true } : {}) },
-    [[isPersonsOpen(attempt.entry) ? 'chatCurrent' : 'chatCurrentMount', ms]], excluded);
+    [[isPersonsOpen(wait.entry) ? 'chatCurrent' : 'chatCurrentMount', ms]], notCounted(wait));
 }
 
 /**
- * A chat's history view says whether its rows have stopped changing (true), still change (false),
- * or it is gone (null). An open waiting only on that is current at the frame after it, drawn.
+ * A chat's history view (`view`: one key per view, `el`: where it draws) says whether its rows
+ * have stopped changing (true), still change (false), or it is gone (null: its own say only). An
+ * open waiting only on that is current at the frame after its views all say so, drawn.
  */
-export function noteSessionRowsSettled(sessionId: string, settled: boolean | null): void {
-  if (settled === null) { rowsSettled.delete(sessionId); return; }
-  rowsSettled.set(sessionId, settled);
+export function noteSessionRowsSettled(sessionId: string, view: object, settled: boolean | null, el: Element | null = null): void {
+  const views = rowsSettled.get(sessionId) ?? new Map<object, { settled: boolean; el: Element | null }>();
+  if (settled === null) views.delete(view); else views.set(view, { settled, el });
+  if (views.size) rowsSettled.set(sessionId, views); else rowsSettled.delete(sessionId);
   const wait = waits.get(sessionId);
-  if (!settled || !wait || wait.done) return;
+  if (settled === false || !wait || wait.done) return;
   clientBudgets().afterPaint((at) => {
-    if (wait.done || rowsSettled.get(sessionId) === false) return;
-    wait.settledMs = Math.round(at - wait.attempt.at);
+    if (wait.done || !viewsSettled(wait)) return;
+    wait.settledMs = Math.round(at - wait.at);
     tryCurrent(wait);
   });
 }
@@ -239,7 +256,7 @@ function watchFullReads(): void {
  * again). Absent where the browser keeps no timing.
  */
 function readTimes(wait: OpenWait): Record<string, number> {
-  const at = wait.attempt.at;
+  const at = wait.at;
   if (wait.sentAt === undefined) return {};
   const out: Record<string, number> = { sentMs: Math.round(wait.sentAt - at) };
   const landed = wait.landedMs === undefined ? undefined : at + wait.landedMs;
@@ -253,28 +270,60 @@ function readTimes(wait: OpenWait): Record<string, number> {
   return out;
 }
 
-/** He left before its history was current: nothing shows the chat any more, or Home went away. */
-function endLeft(wait: OpenWait, phase: 'before-content' | 'before-current' | 'away'): void {
-  const { attempt } = wait;
-  const waited = performance.now() - attempt.at;
-  const person = isPersonsOpen(attempt.entry);
+/**
+ * He left before its history was current, timed to that moment: nothing shows the chat any more
+ * (before or after its first content), its page went behind another (`away`), the tab went to the
+ * background (`hidden`), or the page is going (`pagehide`: a reload, a closed tab).
+ */
+function endLeft(wait: OpenWait, phase: 'before-content' | 'before-current' | 'away' | 'hidden' | 'pagehide'): void {
+  const waited = performance.now() - wait.at;
+  const person = isPersonsOpen(wait.entry);
   const counted: Array<[WaitBudget, number]> = person ? [['chatLeft', waited]] : [];
   if (waited > CLIENT_BUDGETS.chatCurrent) counted.push([person ? 'chatCurrent' : 'chatCurrentMount', waited]);
-  // A chat never in the window (a column mounted behind another page, or off the strip) was no wait of his.
   // A page's own mount left within the budget is no one's wait: the row alone, saying so.
-  const excluded = hiddenOpen(attempt) ? 'hidden' : attempt.entry.endsWith(':visible') ? 'already-shown'
-    : attempt.viewportSeen !== true ? 'not-visible' : counted.length === 0 ? 'mount-left-in-budget' : undefined;
-  endWait(wait, 'left', waited, { waitedMs: Math.round(waited), phase, stages: { ...attempt.stages } }, counted, excluded);
+  const excluded = notCounted(wait, true) ?? (counted.length === 0 ? 'mount-left-in-budget' : undefined);
+  if (phase === 'away' || phase === 'hidden') leftUnfinished.set(wait.sessionId, { hadContent: wait.firstMs !== undefined });
+  endWait(wait, 'left', waited, { waitedMs: Math.round(waited), phase, stages: { ...wait.attempt.stages } }, counted, excluded);
+}
+
+/** The person went away (another page or tab) while the chat's open waited: it ends now, as left.
+ *  A page going (`away`) leaves it only once no panel of the chat is on a page that shows. */
+function wentAway(sessionId: string, phase: 'away' | 'hidden'): void {
+  const wait = waits.get(sessionId);
+  if (!wait || wait.done || wait.hidden) return;
+  if (phase === 'away' && [...(pagesOf.get(sessionId) ?? [])].some((page) => page.shown?.shown !== false)) return;
+  endLeft(wait, phase);
+}
+
+/** Back on the chat it left unfinished: a wait of the page's own (a restore) from now, the history still to come. */
+function cameBack(sessionId: string, panel: HTMLElement): void {
+  const left = leftUnfinished.get(sessionId);
+  if (!left || waits.get(sessionId)) return;
+  leftUnfinished.delete(sessionId);
+  const live = attempts.get(sessionId);
+  const attempt: OpenAttempt = live ?? {
+    at: performance.now(), entry: 'restore', id: ++sequence, stages: {}, panel,
+    chatHiddenNow: () => chatHiddenByPage(panel), emptyShown: () => !!panel.querySelector?.('.session-history-empty'),
+  };
+  const wait = startWait(sessionId, attempt, 'restore', true, performance.now());
+  wait.seen = panelInViewport(panel);
+  // A read already on its way is the one it waits for; with none, it is current once its rows are.
+  if ((readsInFlight.get(sessionId) ?? 0) > 0) wait.takesNextLanding = true; else wait.noRead = true;
+  // Its first content was shown before he left (or no open times one now): it is on screen again.
+  if (left.hadContent || !live) { wait.firstMs = 0; tryCurrent(wait); }
 }
 
 /** A full read for the wait landed (`change`); it is current once that is drawn and the first content is in. */
 function landWait(wait: OpenWait, change: OpenCurrentChange, afterCommit?: (then: () => void) => void): void {
   if (wait.done || wait.landedMs !== undefined) return;
-  wait.landedMs = Math.round(performance.now() - wait.attempt.at);
+  // A failure, or the last good copy (the host not reachable): not current. It waits for a read
+  // that works, for him to leave, or for the cap.
+  if (change.outcome !== 'current') { wait.failed = { outcome: change.outcome, reads: (wait.failed?.reads ?? 0) + 1 }; return; }
+  wait.landedMs = Math.round(performance.now() - wait.at);
   wait.change = change;
   const drawn = () => clientBudgets().afterPaint((at) => {
     if (wait.done) return;
-    wait.drawnMs = Math.round(at - wait.attempt.at);
+    wait.drawnMs = Math.round(at - wait.at);
     // No first content yet: the open's first-content end decides (with nothing to show, now).
     tryCurrent(wait);
   });
@@ -365,7 +414,11 @@ export function rowsChange(before: readonly ShownRow[], after: readonly ShownRow
 const FRAME_WATCH_MS = 10_000;
 let visibilityFlippedAt = 0;
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => { visibilityFlippedAt = performance.now(); });
+  document.addEventListener('visibilitychange', () => {
+    visibilityFlippedAt = performance.now();
+    // An open whose panel is not up yet is left too, as its panel's own listener does.
+    if (document.visibilityState === 'hidden') for (const sid of [...waits.keys()]) wentAway(sid, 'hidden');
+  });
 }
 
 function watchFrames(sessionId: string, attempt: OpenAttempt): void {
@@ -387,28 +440,39 @@ function watchFrames(sessionId: string, attempt: OpenAttempt): void {
 
 /** A wait that never became current in CURRENT_WAIT_MS: its sample is that much, unless no one could see it. */
 function endUnreached(wait: OpenWait): void {
-  const { attempt } = wait;
-  const excluded = hiddenOpen(attempt) ? 'hidden' : attempt.hiddenByPage === true ? 'away'
-    : attempt.entry.endsWith(':visible') ? 'already-shown' : attempt.viewportSeen !== true ? 'not-visible'
-      : !wait.bound && !wait.takesNextLanding ? 'no-read' : undefined;
+  const excluded = notCounted(wait) ?? (!wait.bound && !wait.takesNextLanding ? 'no-read' : undefined);
   endWait(wait, 'not current', CURRENT_WAIT_MS, { outcome: 'timeout' },
-    [[isPersonsOpen(attempt.entry) ? 'chatCurrent' : 'chatCurrentMount', CURRENT_WAIT_MS]], excluded);
+    [[isPersonsOpen(wait.entry) ? 'chatCurrent' : 'chatCurrentMount', CURRENT_WAIT_MS]], excluded);
+}
+
+/** A new wait for the chat's history to be current, from `at`, capped CURRENT_WAIT_MS after it. */
+function startWait(sessionId: string, attempt: OpenAttempt, entry: string, mountedAtOpen: boolean, at: number): OpenWait {
+  leftUnfinished.delete(sessionId);
+  const wait: OpenWait = { sessionId, id: attempt.wait ? ++sequence : attempt.id, at, entry, attempt, done: false,
+    hidden: document.visibilityState === 'hidden', seen: false, mountedAtOpen, bound: false, takesNextLanding: false };
+  attempt.wait = wait;
+  waits.set(sessionId, wait);
+  wait.timer = setTimeout(() => endUnreached(wait), Math.max(0, CURRENT_WAIT_MS - (performance.now() - at)));
+  // Its start, so a reader of the log can tell every open ends in one row.
+  log.debug('session-open', `wait ${sessionId} open ${wait.id}`, { sessionId, entry, at: Math.round(at) });
+  return wait;
 }
 
 function startAttempt(sessionId: string, entry: string, source?: OpenHistorySource, mountedAtOpen = false, at = performance.now()): OpenAttempt {
   clearTimeout(attempts.get(sessionId)?.timeout);
-  // The chat opened again before the last open's history was current: that wait is this one's now.
-  const before = waits.get(sessionId);
-  if (before && !before.done) endWait(before, 'not current', performance.now() - before.attempt.at, {}, [], 'reopened');
   sources.delete(sessionId);
   watchFullReads();
   const attempt: OpenAttempt = { at, entry, id: ++sequence, source, stages: {},
     hiddenDuringOpen: document.visibilityState === 'hidden' };
   attempts.set(sessionId, attempt);
-  const wait: OpenWait = { sessionId, attempt, done: false, mountedAtOpen, bound: false, takesNextLanding: false };
-  attempt.wait = wait;
-  waits.set(sessionId, wait);
-  wait.timer = setTimeout(() => endUnreached(wait), CURRENT_WAIT_MS);
+  // The chat opened again, or mounted again, before the last open's history was current: the same
+  // open goes on, its start and its kind kept (a reopen is no new shorter wait). Only a person's
+  // open of a chat the page itself was mounting is his own wait, from his click.
+  const before = waits.get(sessionId);
+  if (before && !before.done && (isPersonsOpen(before.entry) || !isPersonsOpen(entry))) { before.attempt = attempt; attempt.wait = before; } else {
+    if (before && !before.done) endWait(before, 'not current', performance.now() - before.at, {}, [], 'opened');
+    startWait(sessionId, attempt, entry, mountedAtOpen, at);
+  }
   watchFrames(sessionId, attempt);
   // The clock starts at the click even if no panel or metadata ever arrives.
   attempt.timeout = setTimeout(() => finishAttempt(sessionId, attempt, 'timeout'), MAX_OPEN_WAIT_MS);
@@ -417,7 +481,9 @@ function startAttempt(sessionId: string, entry: string, source?: OpenHistorySour
 
 /** Called before the UI changes, so the measurement includes mounting and request admission. */
 export function beginSessionOpen(sessionId: string, entry: string): void {
-  const at = openStartedAt(performance.now());
+  // The person's click or key being handled (the click budgets' start), which may be well before its
+  // handler runs on a busy page (2026-12-19, a fixture in Chromium: 36 to 198 ms); else now.
+  const at = eventStart(OPENING_EVENTS);
   const mounted = document.querySelector?.<HTMLElement>(`.session-panel[data-session-id="${CSS.escape(sessionId)}"]`);
   const alreadyVisible = !!mounted && hasVisibleSessionContent(mounted);
   startAttempt(sessionId, alreadyVisible ? `${entry}:visible` : entry,
@@ -529,13 +595,22 @@ export function hasVisibleSessionContent(panel: HTMLElement): boolean {
 }
 
 /** One structured record after a rendered frame, shared by every SessionPanel host. */
-export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine: () => string, mountAttempt = true): () => void {
+/** Whether the page the panel is on shows (RouteShownContext): another page in front of it is the person going away. */
+export interface OpenShownSignal { readonly shown: boolean; watch(fn: (shown: boolean) => void): () => void }
+
+export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine: () => string, mountAttempt = true, shown?: OpenShownSignal | null): () => void {
   let frame = 0;
   let probeTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let reported = 0;
   if (mountAttempt && !attempts.has(sessionId)) startAttempt(sessionId, 'mount');
   observers.set(sessionId, (observers.get(sessionId) ?? 0) + 1);
+  const page = { shown: shown ?? null };
+  const pages = pagesOf.get(sessionId) ?? new Set<{ shown: OpenShownSignal | null }>();
+  pages.add(page);
+  pagesOf.set(sessionId, pages);
+  // Mounted behind another page (Home while /org shows): no wait of his until he comes back to it.
+  if (shown && !shown.shown) wentAway(sessionId, 'away');
   const noteViewport = (attempt: OpenAttempt) => {
     const visible = panelInViewport(panel);
     if (attempt.outsideViewportAtAttach === undefined) attempt.outsideViewportAtAttach = !visible;
@@ -543,10 +618,11 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
       attempt.viewportSeen = true;
       attempt.viewportEnteredMs = Math.round(performance.now() - attempt.at);
     }
+    if (visible && attempt.wait && !attempt.wait.done) attempt.wait.seen = true;
   };
   const attachEngine = () => {
     const attempt = attempts.get(sessionId);
-    if (attempt) { attempt.engine = engine; attempt.settle = disconnect; attempt.chatHiddenNow = () => chatHiddenByPage(panel); attempt.emptyShown = () => !!panel.querySelector?.('.session-history-empty'); noteViewport(attempt); }
+    if (attempt) { attempt.engine = engine; attempt.settle = disconnect; attempt.panel = panel; attempt.chatHiddenNow = () => chatHiddenByPage(panel); attempt.emptyShown = () => !!panel.querySelector?.('.session-history-empty'); noteViewport(attempt); }
   };
   const report = (attempt: OpenAttempt) => {
     if (stopped || reported === attempt.id || attempts.get(sessionId) !== attempt) return;
@@ -604,15 +680,17 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
     }
   };
   window.addEventListener(OPEN_EVENT, onOpen);
+  // He went to another tab, or this page went behind another: an open still waiting for its
+  // history (past its first content too) was left then. Back on it: it waits again, as a restore.
+  const back = () => { if (document.visibilityState !== 'hidden' && (shown?.shown ?? true) && !chatHiddenByPage(panel)) cameBack(sessionId, panel); };
   const onVisibility = () => {
     const attempt = attempts.get(sessionId);
     if (attempt && document.visibilityState === 'hidden') attempt.hiddenDuringOpen = true;
-    // An open still waiting for its history, past its first content too, was hidden.
-    const wait = waits.get(sessionId);
-    if (wait && document.visibilityState === 'hidden') wait.attempt.hiddenDuringOpen = true;
+    if (document.visibilityState === 'hidden') wentAway(sessionId, 'hidden'); else back();
     check();
   };
   document.addEventListener('visibilitychange', onVisibility);
+  const unwatchShown = shown?.watch((on) => { if (!on) wentAway(sessionId, 'away'); else back(); });
   check();
   return () => {
     stopped = true;
@@ -629,6 +707,10 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
         clearTimeout(attempt.timeout);
         attempts.delete(sessionId);
         sources.delete(sessionId);
+        // No first content can come for it any more: the panel he opened it in is gone, even if
+        // another view of the chat stays.
+        const wait = attempt.wait;
+        if (wait && !wait.done && wait.attempt === attempt && wait.firstMs === undefined) endLeft(wait, 'before-content');
       });
     }
     const left = (observers.get(sessionId) ?? 1) - 1;
@@ -642,5 +724,11 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
     });
     window.removeEventListener(OPEN_EVENT, onOpen);
     document.removeEventListener('visibilitychange', onVisibility);
+    unwatchShown?.();
+    pages.delete(page);
+    if (!pages.size && pagesOf.get(sessionId) === pages) pagesOf.delete(sessionId);
   };
 }
+
+// A reload or a closed tab during a slow open: it is left, before the last report goes.
+beforeLastReport(() => { for (const wait of [...waits.values()]) if (!wait.done && !wait.hidden) endLeft(wait, 'pagehide'); });

@@ -23,7 +23,7 @@ const WIRING: Record<(typeof BUDGET_NAMES)[number], { file: string; has: RegExp[
   chatOpen: { file: 'utils/session-open-latency.ts', has: [/clientBudgets\(\)\.record\('chatOpen', performance\.now\(\) - attempt\.at\)/] },
   // The same start to the frame that drew the open's full read, after its first content; an open
   // left over the budget is its wait so far. A click's open, and the page's own mount or restore.
-  chatCurrent: { file: 'utils/session-open-latency.ts', has: [/\[\[isPersonsOpen\(attempt\.entry\) \? 'chatCurrent' : 'chatCurrentMount', ms\]\]/, /counted\.push\(\[person \? 'chatCurrent' : 'chatCurrentMount', waited\]\)/, /clientBudgets\(\)\.afterPaint\(\(at\) => \{/] },
+  chatCurrent: { file: 'utils/session-open-latency.ts', has: [/\[\[isPersonsOpen\(wait\.entry\) \? 'chatCurrent' : 'chatCurrentMount', ms\]\]/, /counted\.push\(\[person \? 'chatCurrent' : 'chatCurrentMount', waited\]\)/, /clientBudgets\(\)\.afterPaint\(\(at\) => \{/] },
   chatCurrentMount: { file: 'utils/session-open-latency.ts', has: [/'chatCurrent' : 'chatCurrentMount'/, /startAttempt\(sessionId, 'mount'\)/] },
   // An open nothing shows any more (its panel gone once the tick ends) before it was current.
   chatLeft: { file: 'utils/session-open-latency.ts', has: [/person \? \[\['chatLeft', waited\]\] : \[\]/, /if \(wait && !wait\.done\) endLeft\(wait, wait\.firstMs === undefined \? 'before-content' : 'before-current'\)/] },
@@ -70,10 +70,13 @@ describe('the speed budgets are wired', () => {
   it("an open is current when its chat's rows stop changing: the history view says so in its commits", () => {
     const view = read('components/sessions/SessionChatHistory.tsx');
     expect(view).toMatch(/const rowsSettled = !loading && !phase2Pending && heldRows <= 0 && !writtenUnread\.current;/);
-    expect(view).toMatch(/useLayoutEffect\(\(\) => \{ noteSessionRowsSettled\(sessionId, rowsSettled\); \}, \[sessionId, rowsSettled\]\);/);
-    expect(view).toMatch(/useLayoutEffect\(\(\) => \(\) => \{ noteSessionRowsSettled\(sessionId, null\); \}, \[sessionId\]\);/);
+    // Each view for itself, where it draws (a panel's reader pane is a second view of its chat).
+    expect(view).toMatch(/useLayoutEffect\(\(\) => \{ noteSessionRowsSettled\(sessionId, rowsView, rowsSettled, containerRef\.current\); \}, \[sessionId, rowsView, rowsSettled\]\);/);
+    expect(view).toMatch(/useLayoutEffect\(\(\) => \(\) => \{ noteSessionRowsSettled\(sessionId, rowsView, null\); \}, \[sessionId, rowsView\]\);/);
     // An open starts at the person's own click or key (it may have waited for the page).
-    expect(read('utils/session-open-latency.ts')).toMatch(/const at = openStartedAt\(performance\.now\(\)\);/);
+    expect(read('utils/session-open-latency.ts')).toMatch(/const at = eventStart\(OPENING_EVENTS\);/);
+    // An open left for another page is timed to that moment: the panel tells the measure its page.
+    expect(read('components/sessions/SessionPanel.tsx')).toMatch(/observeSessionOpen\(panel, sessionId, \(\) => openEngineRef\.current \?\? 'unknown', firstMount, shownSignal\)/);
   });
 
   it('the page reports them: boot starts the reporter with the logger as its sender', () => {
@@ -81,7 +84,8 @@ describe('the speed budgets are wired', () => {
     expect(read('main.tsx')).toMatch(/initClientBudgets\(\(budgets, how\) => sendBrowserReport\(\{ entries: \[\], budgets: \{ \.\.\.budgets, \.\.\.browserLogIdentity\(\) \} \}, how\)\)/);
     const reporter = read('utils/client-budgets.ts');
     expect(reporter).toMatch(/setInterval\(\(\) => b\.flush\('live'\), FLUSH_MS\)/);
-    expect(reporter).toMatch(/addEventListener\('pagehide', \(\) => b\.flush\('beacon'\)\)/);
+    // What still waits is counted first (a slow open left by a reload), then the last report goes.
+    expect(reporter).toMatch(/addEventListener\('pagehide', \(\) => \{\s*for \(const then of lastWords\)[^\n]*\n\s*b\.flush\('beacon'\);/);
     expect(reporter).toMatch(/const FLUSH_MS = 60_000/);
   });
 

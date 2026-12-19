@@ -75,7 +75,7 @@ const LONG_TIMERS: Record<string, { ms: number; why: string }> = {
   'SubscriptionLimitReadout.tsx': { ms: 3_600_000, why: 'the mark of a subscription limit looks at the server\'s clock again when its frame next changes, an hour on at most (useLimitClock); what it draws is held by the step that runs these timers (panel-actions.ts LONG_TIMER_RUNS)' },
   'client.ts': { ms: 60_000, why: 'how long a request of low priority may wait for a connection before it is given up (MAX_LOW_QUEUE_WAIT_MS): cleared when the request starts, and the rig answers every request at once' },
   'deadline-signal.ts deadlineSignal': { ms: 90_000, why: 'a request\'s own deadline (an abort of its signal): nothing hears it once the request is answered' },
-  'session-open-latency.ts startAttempt': { ms: 120_000, why: 'an open whose history never became current is ended after CURRENT_WAIT_MS (a `not current` row and a budget sample): it draws nothing' },
+  'session-open-latency.ts startWait': { ms: 120_000, why: 'an open whose history never became current is ended after CURRENT_WAIT_MS (a `not current` row and a budget sample): it draws nothing' },
 }
 
 /**

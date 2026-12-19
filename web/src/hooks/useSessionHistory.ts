@@ -863,7 +863,9 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
               }
             })
             .finally(() => {
-              if (!dropped()) { setLoading(false); setPhase2Pending(false); setFirstCheckPending(false); }
+              // Given way to IndexedDB's copy (or the open ended): this read speaks for no open.
+              if (dropped()) { current.drop(); return; }
+              setLoading(false); setPhase2Pending(false); setFirstCheckPending(false);
             });
       };
     };

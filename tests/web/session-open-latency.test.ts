@@ -15,8 +15,11 @@ const timing = vi.hoisted(() => {
   return held;
 });
 afterAll(() => { (globalThis as { PerformanceObserver?: unknown }).PerformanceObserver = timing.original; });
-vi.mock('../../web/src/utils/client-budgets', () => ({ clientBudgets: () => ({ record: budgetRecord,
-  afterPaint: (then: (at: number) => void) => { const run = () => then(performance.now()); if (paints.queue) paints.queue.push(run); else run(); } }) }));
+/** What runs before the page's last report (pagehide). */
+const lastWords = vi.hoisted(() => [] as Array<() => void>);
+vi.mock('../../web/src/utils/client-budgets', async (orig) => ({ ...(await orig<Record<string, unknown>>()), beforeLastReport: (then: () => void) => { lastWords.push(then); },
+  clientBudgets: () => ({ record: budgetRecord,
+    afterPaint: (then: (at: number) => void) => { const run = () => then(performance.now()); if (paints.queue) paints.queue.push(run); else run(); } }) }));
 import { beginSessionOpen, noteSessionOpenSource, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, sessionOpenCurrentRecorder, rowsChange, noteSessionRowsSettled } from '../../web/src/utils/session-open-latency';
 
 const stops: Array<() => void> = [];
@@ -326,12 +329,11 @@ describe('chat open measurement', () => {
     beginSessionOpen('metric-reopen', 'home-column');
     noteSessionOpenSource('metric-reopen', 'memory');
     h.paint(200); h.paint(216);
-    // Two first-content rows, one an open; the first open's wait for its history ends as reopened.
+    // Two first-content rows, one an open; the first open's wait for its history goes on (its start kept).
     const firsts = vi.mocked(log.info).mock.calls.filter(c => String(c[1]).startsWith('first content '));
     expect(firsts).toHaveLength(2);
     expect(firsts[1][2]).toMatchObject({ ms: 100, source: 'memory', cache: 'cached' });
-    expect(vi.mocked(log.info).mock.calls.filter(c => !String(c[1]).startsWith('first content ')).map(c => [String(c[1]).split(' ').slice(0, 2).join(' '), (c[2] as { excluded?: string }).excluded]))
-      .toEqual([['not current', 'reopened']]);
+    expect(vi.mocked(log.info).mock.calls.filter(c => !String(c[1]).startsWith('first content '))).toEqual([]);
   });
 });
 
@@ -388,9 +390,13 @@ describe('an offscreen panel revealed later', () => {
     // No frames while hidden.
     h.document.visibilityState = 'visible'; h.document.dispatchEvent(new Event('visibilitychange'));
     h.paint(5000); h.paint(5016);
-    expect(record()).toEqual([expect.objectContaining({
-      outcome: 'content', ms: 5016, outsideViewportAtAttach: true, viewportSeen: true, viewportEnteredMs: 5000, hiddenDuringOpen: true,
-    })]);
+    expect(record()).toEqual([
+      // Its wait for the history, never in the window when the tab went: no one's, and over; back
+      // on the tab, the chat waits again (a restore), current with its first content.
+      expect.objectContaining({ phase: 'hidden', excluded: 'not-visible', counted: [] }),
+      expect.objectContaining({ outcome: 'content', ms: 5016, outsideViewportAtAttach: true, viewportSeen: true, viewportEnteredMs: 5000, hiddenDuringOpen: true }),
+      expect.objectContaining({ entry: 'restore', noRead: true }),
+    ]);
   });
 
   it('never shown: a not-visible timeout, never a slow open', async () => {
@@ -448,7 +454,7 @@ describe('chat open: click to current', () => {
     expect(log.info).not.toHaveBeenCalled();
   });
 
-  it("a read started for an earlier open never speaks for a reopen; a recorder made with no open is silent", () => {
+  it("a reopen before the history was current is the same open: the read sent for it ends it, from its first start; a recorder made with no open is silent", () => {
     const h = harness();
     beginSessionOpen('metric-current-reopen', 'home-column');
     const old = sessionOpenCurrentRecorder('metric-current-reopen');
@@ -457,8 +463,11 @@ describe('chat open: click to current', () => {
     beginSessionOpen('metric-current-reopen', 'home-column');
     h.paint(200); h.paint(216);
     vi.mocked(log.info).mockClear();
+    h.paint(900);
     old({ rowsBefore: 1, rowsAfter: 2, keptRows: 1, outcome: 'current' });
-    expect(log.info).not.toHaveBeenCalled();
+    expect(vi.mocked(log.info).mock.calls.map(c => [String(c[1]).split(' ')[0], (c[2] as { currentMs?: number }).currentMs, (c[2] as { firstMs?: number }).firstMs]))
+      .toEqual([['current', 900, 116]]);
+    vi.mocked(log.info).mockClear();
     sessionOpenCurrentRecorder('metric-current-none')({ rowsBefore: 1, rowsAfter: 1, keptRows: 1, outcome: 'current' });
     expect(log.info).not.toHaveBeenCalled();
   });
@@ -655,28 +664,30 @@ describe('the chat-current budgets', () => {
     const flush = () => paints.queue!.splice(0).forEach(run => run());
     beginSessionOpen('cur-rows', 'home-column');
     stops.push(observeSessionOpen(h.panel, 'cur-rows', () => 'claude'));
-    noteSessionRowsSettled('cur-rows', false);
+    const view = {};
+    noteSessionRowsSettled('cur-rows', view, false);
     const read = sessionOpenCurrentRecorder('cur-rows');
     h.show(); h.paint(100); h.paint(116);
     h.paint(800); read(change); h.paint(816); flush();
     expect(samples('chatCurrent'), 'rows still growing').toEqual([]);
-    h.paint(2_000); noteSessionRowsSettled('cur-rows', true);
+    h.paint(2_000); noteSessionRowsSettled('cur-rows', view, true);
     h.paint(2_016); flush();
     expect(samples('chatCurrent')).toEqual([2_016]);
     expect(rows('current')).toEqual([expect.objectContaining({ ms: 800, drawnMs: 816, settledMs: 2_016, currentMs: 2_016 })]);
-    noteSessionRowsSettled('cur-rows', null);
+    noteSessionRowsSettled('cur-rows', view, null);
   });
 
   it('rows already still at the full read: current at its draw', () => {
     const h = harness();
     beginSessionOpen('cur-rows-still', 'home-column');
     stops.push(observeSessionOpen(h.panel, 'cur-rows-still', () => 'claude'));
-    noteSessionRowsSettled('cur-rows-still', true);
+    const view = {};
+    noteSessionRowsSettled('cur-rows-still', view, true);
     const read = sessionOpenCurrentRecorder('cur-rows-still');
     h.show(); h.paint(100); h.paint(116);
     h.paint(700); read(change);
     expect(samples('chatCurrent')).toEqual([700]);
-    noteSessionRowsSettled('cur-rows-still', null);
+    noteSessionRowsSettled('cur-rows-still', view, null);
   });
 
   it("the row says where the read's time went: handed to the queue, the browser's fetch start and its answer", () => {
@@ -696,17 +707,169 @@ describe('the chat-current budgets', () => {
     expect(rows('current')).toEqual([expect.objectContaining({ sentMs: 20, fetchStartMs: 420, requestStartMs: 470, responseEndMs: 760, fetches: 1, ms: 790 })]);
   });
 
-  it('a page hidden during the wait is no sample, and its row says why', () => {
+  it('another tab taken during the wait: left at that moment; back, the chat waits again as a restore', () => {
     const h = harness();
     beginSessionOpen('cur-hidden', 'home-column');
     stops.push(observeSessionOpen(h.panel, 'cur-hidden', () => 'claude'));
     const read = sessionOpenCurrentRecorder('cur-hidden');
     h.show(); h.paint(100); h.paint(116);
+    h.paint(1_500);
     h.document.visibilityState = 'hidden'; h.document.dispatchEvent(new Event('visibilitychange'));
+    h.paint(40_000);
     h.document.visibilityState = 'visible'; h.document.dispatchEvent(new Event('visibilitychange'));
-    h.paint(4_000); read(change);
+    h.paint(40_300); read(change);
+    expect(rows('left')).toEqual([expect.objectContaining({ phase: 'hidden', waitedMs: 1_500, counted: ['chatLeft', 'chatCurrent'] })]);
+    expect(rows('current')).toEqual([expect.objectContaining({ entry: 'restore', currentMs: 300, counted: ['chatCurrentMount'] })]);
+    expect(samples('chatCurrent')).toEqual([1_500]);
+    expect(samples('chatCurrentMount')).toEqual([300]);
+  });
+
+  it('an open begun on a hidden page is no sample, and its row says why', () => {
+    const h = harness();
+    h.document.visibilityState = 'hidden';
+    beginSessionOpen('cur-hidden-start', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'cur-hidden-start', () => 'claude'));
+    const read = sessionOpenCurrentRecorder('cur-hidden-start');
+    h.document.visibilityState = 'visible';
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(900); read(change);
     expect(rows('current')).toEqual([expect.objectContaining({ excluded: 'hidden', counted: [] })]);
     expect(samples('chatCurrent')).toEqual([]);
+  });
+});
+
+// The review of the chat-current clocks (2026-12-19): each way they wrote a wrong sample, alone.
+describe('the chat-current clocks stop where the person stopped waiting', () => {
+  const samples = (name: string) => budgetRecord.mock.calls.filter(([n]) => n === name).map(([, ms]) => Math.round(ms as number));
+  const rows = (kind: string) => vi.mocked(log.info).mock.calls
+    .filter(c => c[0] === 'session-open' && String(c[1]).startsWith(`${kind} `)).map(c => c[2] as Record<string, unknown>);
+  const change = { rowsBefore: 40, rowsAfter: 400, keptRows: 40, outcome: 'current' as const };
+  /** The page a panel is on (RouteShownContext): Home goes behind /org and comes back. */
+  const page = () => {
+    const fns = new Set<(on: boolean) => void>();
+    const sig = { shown: true, watch(fn: (on: boolean) => void) { fns.add(fn); return () => { fns.delete(fn); }; } };
+    return { sig, set(on: boolean) { sig.shown = on; fns.forEach(fn => fn(on)); } };
+  };
+
+  it('Home left for another page: the open ends then, as left; back, it waits again as a restore, never 30 s or 120 s', async () => {
+    const h = harness();
+    const home = page();
+    beginSessionOpen('rv-away', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'rv-away', () => 'claude', true, home.sig));
+    const read = sessionOpenCurrentRecorder('rv-away');
+    h.paint(16);
+    h.paint(400); home.set(false);
+    expect(rows('left')).toEqual([expect.objectContaining({ phase: 'away', waitedMs: 400, counted: ['chatLeft'] })]);
+    h.paint(8_000); read(change);
+    await vi.advanceTimersByTimeAsync(30_000);
+    h.paint(60_000); home.set(true);
+    h.show(); h.paint(60_100); h.paint(60_116);
+    await vi.advanceTimersByTimeAsync(130_000);
+    expect(samples('chatLeft')).toEqual([400]);
+    expect(samples('chatCurrent')).toEqual([]);
+    expect(rows('current')).toEqual([expect.objectContaining({ entry: 'restore', counted: ['chatCurrentMount'] })]);
+    expect(Math.max(...samples('chatCurrentMount'))).toBeLessThan(1_000);
+  });
+
+  it('two panels of one chat: the one he opened it in closed before its first content is left then, not 120 s later', async () => {
+    const h = harness();
+    const other = { ...h.panel } as HTMLElement;
+    stops.push(observeSessionOpen(other, 'rv-two', () => 'claude', false));
+    beginSessionOpen('rv-two', 'org-node');
+    const mine = observeSessionOpen(h.panel, 'rv-two', () => 'claude', false);
+    sessionOpenCurrentRecorder('rv-two');
+    h.paint(16); h.paint(700); mine(); await Promise.resolve(); await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(130_000);
+    expect(rows('left')).toEqual([expect.objectContaining({ phase: 'before-content', waitedMs: 700, counted: ['chatLeft'] })]);
+    expect(rows('not current')).toEqual([]);
+    expect(samples('chatCurrent')).toEqual([]);
+  });
+
+  it("rows still: each view of the chat says so for itself; a reader pane closing never speaks for the main view, a view on another page never holds it", () => {
+    const h = harness();
+    const main = {}; const reader = {}; const elsewhere = {};
+    const mainEl = {} as Element; const readerEl = {} as Element; const otherEl = {} as Element;
+    (h.panel as unknown as { contains: (el: unknown) => boolean }).contains = (el) => el === mainEl || el === readerEl;
+    beginSessionOpen('rv-views', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'rv-views', () => 'claude'));
+    noteSessionRowsSettled('rv-views', main, false, mainEl);
+    noteSessionRowsSettled('rv-views', reader, true, readerEl);
+    noteSessionRowsSettled('rv-views', elsewhere, false, otherEl);
+    const read = sessionOpenCurrentRecorder('rv-views');
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(800); read(change);
+    noteSessionRowsSettled('rv-views', reader, null);
+    h.paint(900);
+    expect(samples('chatCurrent'), 'the main view still grows').toEqual([]);
+    h.paint(1_500); noteSessionRowsSettled('rv-views', main, true, mainEl);
+    expect(samples('chatCurrent')).toEqual([1_500]);
+    noteSessionRowsSettled('rv-views', main, null);
+    noteSessionRowsSettled('rv-views', elsewhere, null);
+  });
+
+  it('opened again, or remounted, before its history was current: the same open goes on, from its first start and of its kind', () => {
+    const h = harness();
+    beginSessionOpen('rv-again', 'home-column');
+    const first = observeSessionOpen(h.panel, 'rv-again', () => 'claude');
+    const read = sessionOpenCurrentRecorder('rv-again');
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(2_000);
+    first(); stops.push(observeSessionOpen(h.panel, 'rv-again', () => 'claude', true));
+    beginSessionOpen('rv-again', 'home-column');
+    h.paint(2_100); h.paint(2_116);
+    h.paint(4_000); read(change);
+    expect(rows('current')).toEqual([expect.objectContaining({ entry: 'home-column', currentMs: 4_000, firstMs: 116, counted: ['chatCurrent'] })]);
+    expect(samples('chatCurrent')).toEqual([4_000]);
+    expect(samples('chatCurrentMount')).toEqual([]);
+    expect(rows('not current')).toEqual([]);
+  });
+
+  it('a full read that failed or brought the last good copy is not current: it waits for one that works, or the cap', async () => {
+    const h = harness();
+    beginSessionOpen('rv-fail', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'rv-fail', () => 'claude'));
+    const failed = sessionOpenCurrentRecorder('rv-fail');
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(300); failed({ ...change, outcome: 'error' });
+    expect(rows('current')).toEqual([]);
+    const retry = sessionOpenCurrentRecorder('rv-fail');
+    h.paint(2_000); retry(change);
+    expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 2_000, failedReads: 1, failedOutcome: 'error', counted: ['chatCurrent'] })]);
+    beginSessionOpen('rv-stale', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'rv-stale', () => 'claude'));
+    const stale = sessionOpenCurrentRecorder('rv-stale');
+    h.paint(2_100); h.paint(2_116);
+    stale({ ...change, outcome: 'stale' });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(rows('not current')).toEqual([expect.objectContaining({ sessionId: 'rv-stale', outcome: 'timeout', failedOutcome: 'stale', counted: ['chatCurrent'] })]);
+    expect(samples('chatCurrent')).toEqual([2_000, 120_000]);
+  });
+
+  it('a reload or a closed tab during a slow open: left then, before the last report goes', () => {
+    const h = harness();
+    beginSessionOpen('rv-reload', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'rv-reload', () => 'claude'));
+    h.paint(1_500);
+    lastWords.forEach(then => then());
+    expect(rows('left').filter(row => row.sessionId === 'rv-reload')).toEqual([expect.objectContaining({ phase: 'pagehide', waitedMs: 1_500, counted: ['chatLeft', 'chatCurrent'] })]);
+  });
+
+  it('the cap counts from the click, the sample never past it', async () => {
+    const h = harness();
+    h.paint(9_000);
+    vi.stubGlobal('event', { type: 'click', isTrusted: true, timeStamp: 1_000 });
+    beginSessionOpen('rv-cap', 'home-column');
+    vi.stubGlobal('event', undefined);
+    stops.push(observeSessionOpen(h.panel, 'rv-cap', () => 'claude'));
+    sessionOpenCurrentRecorder('rv-cap');
+    await vi.advanceTimersByTimeAsync(112_000);
+    expect(rows('not current')).toEqual([expect.objectContaining({ ms: 120_000, counted: ['chatCurrent'] })]);
+    expect(samples('chatCurrent')).toEqual([120_000]);
+  });
+
+  it('a full read given up for the stored copy speaks for no open: the hook drops it', () => {
+    const hook = fs.readFileSync('web/src/hooks/useSessionHistory.ts', 'utf8');
+    expect(hook).toMatch(/\.finally\(\(\) => \{\s*\/\/[^\n]*\n\s*if \(dropped\(\)\) \{ current\.drop\(\); return; \}/);
   });
 });
 
@@ -714,15 +877,19 @@ describe('the chat-current budgets', () => {
 // still waits"): a chatCurrent or chatCurrentMount sample, a chatLeft sample, or a row that says
 // why it is in neither. The one double: a person's open left after waiting over the budget is a
 // chatLeft sample and, its wait so far, a chatCurrent one (a page's own mount: chatCurrentMount).
+// No sample is longer than the person was there waiting: away (another page, another tab, the page
+// going) ends it.
 describe('every chat open ends in exactly one place, whatever happens (seeded sequences)', () => {
   const NAMES = new Set(['chatCurrent', 'chatCurrentMount', 'chatLeft']);
   const ENDS = /^(current|left|not current) (\S+) open (\d+)$/;
+  const STARTS = /^wait (\S+) open (\d+)$/;
 
   function rng(seed: number) {
     let a = seed >>> 0;
     return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
 
+  type Panel = { el: HTMLElement; shown: boolean; stop: () => void; views: Array<{ key: object; el: Element }> };
   function rig() {
     vi.useFakeTimers();
     const window = new EventTarget() as EventTarget & { setTimeout: typeof setTimeout };
@@ -748,34 +915,67 @@ describe('every chat open ends in exactly one place, whatever happens (seeded se
       disconnect() { mutations.delete(this.cb); }
     });
     vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
-    let away = false;
+    // The page signal: he goes to a page with no chat on it (both panels of a chat behind it), and back.
+    const fns = new Set<(on: boolean) => void>();
+    const home = { shown: true, watch(fn: (on: boolean) => void) { fns.add(fn); return () => { fns.delete(fn); }; } };
+    // When he stopped being there: Home behind another page, the tab hidden, the page going.
+    const absent: Array<[number, number]> = [];
+    let awayFrom: number | null = null;
+    let hiddenFrom: number | null = null;
     const box = { width: 300, height: 800, top: 100, bottom: 900, left: 0, right: 300 };
     const row = { width: 300, height: 80, top: 100, bottom: 180, left: 0, right: 300 };
-    const panels = new Map<string, { el: HTMLElement; shown: boolean; stop: () => void }>();
-    document.querySelector = (sel: string) => [...panels].find(([sid]) => sel.includes(`"${sid}"`))?.[1].el ?? null;
+    const panels = new Map<string, Panel>();
+    document.querySelector = (sel: string) => [...panels].find(([key]) => sel.includes(`"${key.split('@')[0]}"`))?.[1].el ?? null;
     paints.queue = [];
+    const make = (key: string): Panel => {
+      const p = { shown: false, stop: () => {}, views: [] } as unknown as Panel;
+      p.el = {
+        getBoundingClientRect: () => box, querySelector: () => null,
+        contains: (el: unknown) => p.views.some(v => v.el === el),
+        closest: (sel: string) => (!home.shown && sel === '.main-page-wrapper-hidden' ? {} : null),
+        querySelectorAll: (sel: string) => p.shown && sel.includes('> .markdown-body') ? [{ textContent: 'A row', getBoundingClientRect: () => row }] : [],
+      } as unknown as HTMLElement;
+      return p;
+    };
     return {
-      panels,
-      get away() { return away; },
-      setAway(v: boolean) { away = v; mutations.forEach(cb => cb()); },
-      mount(sid: string) {
-        const p = { shown: false, stop: () => {} } as { el: HTMLElement; shown: boolean; stop: () => void };
-        p.el = {
-          getBoundingClientRect: () => box, querySelector: () => null,
-          closest: (sel: string) => (away && sel === '.main-page-wrapper-hidden' ? {} : null),
-          querySelectorAll: (sel: string) => p.shown && sel.includes('> .markdown-body') ? [{ textContent: 'A row', getBoundingClientRect: () => row }] : [],
-        } as unknown as HTMLElement;
-        p.stop = observeSessionOpen(p.el, sid, () => 'claude');
-        panels.set(sid, p);
+      panels, absent,
+      get now() { return now; },
+      get away() { return !home.shown; },
+      setAway(v: boolean) {
+        if (v === !home.shown) return;
+        home.shown = !v;
+        if (v) awayFrom = now; else if (awayFrom !== null) { absent.push([awayFrom, now]); awayFrom = null; }
+        fns.forEach(fn => fn(!v)); mutations.forEach(cb => cb());
       },
-      show(sid: string) { const p = panels.get(sid); if (p) { p.shown = true; mutations.forEach(cb => cb()); } },
+      /** A panel of `sid` on a page (Home or /org), its main view and maybe a reader pane. */
+      mount(key: string, sid: string, mountAttempt = true) {
+        const p = make(key);
+        p.views.push({ key: {}, el: {} as Element });
+        p.stop = observeSessionOpen(p.el, sid, () => 'claude', mountAttempt, home);
+        panels.set(key, p);
+        return p;
+      },
+      remount(key: string, sid: string) {
+        const p = panels.get(key); if (!p) return;
+        p.stop(); p.stop = observeSessionOpen(p.el, sid, () => 'claude', true, home);
+      },
+      show(key: string) { const p = panels.get(key); if (p) { p.shown = true; mutations.forEach(cb => cb()); } },
       frame(ms: number) {
         now += ms;
         frames.splice(0).forEach(cb => cb(now));
         paints.queue!.splice(0).forEach(run => run());
       },
       async jump(ms: number) { now += ms; await vi.advanceTimersByTimeAsync(ms); },
-      setHidden(hidden: boolean) { document.visibilityState = hidden ? 'hidden' : 'visible'; document.dispatchEvent(new Event('visibilitychange')); },
+      setHidden(hidden: boolean) {
+        if (hidden === (document.visibilityState === 'hidden')) return;
+        if (hidden) hiddenFrom = now; else if (hiddenFrom !== null) { absent.push([hiddenFrom, now]); hiddenFrom = null; }
+        document.visibilityState = hidden ? 'hidden' : 'visible'; document.dispatchEvent(new Event('visibilitychange'));
+      },
+      pagehide() { absent.push([now, Infinity]); lastWords.forEach(then => then()); },
+      closeAbsences() {
+        if (awayFrom !== null) absent.push([awayFrom, Infinity]);
+        if (hiddenFrom !== null) absent.push([hiddenFrom, Infinity]);
+      },
     };
   }
 
@@ -786,67 +986,85 @@ describe('every chat open ends in exactly one place, whatever happens (seeded se
     const r = rig();
     const pick = rng(seed);
     const n = (k: number) => Math.floor(pick() * k);
-    const sids = [`fz${seed}-a`, `fz${seed}-b`, `fz${seed}-c`];
+    const sids = [`fz${seed}-a`, `fz${seed}-b`];
+    const keys = sids.flatMap(sid => [`${sid}@home`, `${sid}@org`]);
+    const sidOf = (key: string) => key.split('@')[0]!;
     let reads: Array<{ sid: string; read: ReturnType<typeof sessionOpenCurrentRecorder> }> = [];
     const commits: Array<() => void> = [];
-    const close = async (sid: string) => {
-      r.panels.get(sid)?.stop(); r.panels.delete(sid);
-      // The chat's history view goes with its panel.
-      noteSessionRowsSettled(sid, null);
-      // The hook's own cleanup drops the reads it sent.
-      for (const x of reads.filter(x => x.sid === sid)) x.read.drop();
-      reads = reads.filter(x => x.sid !== sid);
-      await Promise.resolve();
+    const close = async (key: string) => {
+      const p = r.panels.get(key); if (!p) return;
+      p.stop(); r.panels.delete(key);
+      // The panel's history views go with it.
+      for (const v of p.views) noteSessionRowsSettled(sidOf(key), v.key, null);
+      const sid = sidOf(key);
+      // The hook's own cleanup drops the reads it sent, once no panel of the chat is left.
+      if (![...r.panels.keys()].some(k => sidOf(k) === sid)) { for (const x of reads.filter(x => x.sid === sid)) x.read.drop(); reads = reads.filter(x => x.sid !== sid); }
+      await Promise.resolve(); await Promise.resolve();
     };
-    // The first and the last open of the run bound the open numbers it made: every one between is one of its opens.
-    const marker = async (sid: string) => { beginSessionOpen(sid, 'home-column'); r.mount(sid); await close(sid); };
-    await marker(`fz${seed}-first`);
-    for (let step = 0; step < 60; step++) {
-      const sid = sids[n(sids.length)]!;
-      const mounted = r.panels.has(sid);
-      switch (n(12)) {
-        case 0: case 1: // a click: a card, a node, the ask slot, again on the same chat
+    let paged = false;
+    for (let step = 0; step < 70 && !paged; step++) {
+      const key = keys[n(keys.length)]!;
+      const sid = sidOf(key);
+      const p = r.panels.get(key);
+      switch (n(16)) {
+        case 0: case 1: // a click: a card, a node, the ask slot, again on the same chat (on a page he sees)
+          if (r.away) break;
           beginSessionOpen(sid, ['home-column', 'org-node', 'ask-slot'][n(3)]!);
-          if (!mounted) r.mount(sid);
+          if (!p) r.mount(key, sid, false);
           break;
         case 2: // the page's own mount, or a restore
-          if (!mounted) { if (pick() < 0.5) beginSessionOpen(sid, 'restore'); r.mount(sid); }
+          if (!p) { if (pick() < 0.5) beginSessionOpen(sid, 'restore'); r.mount(key, sid); }
           break;
-        case 3: if (mounted) reads.push({ sid, read: sessionOpenCurrentRecorder(sid) }); break;
-        case 4: { // a read answers, its rows committed now or later
+        case 3: if (p) reads.push({ sid, read: sessionOpenCurrentRecorder(sid) }); break;
+        case 4: { // a read answers (or fails, or brings the last good copy), its rows committed now or later
           const x = reads.splice(n(reads.length + 1), 1)[0];
           const outcome = (['current', 'current', 'stale', 'error'] as const)[n(4)]!;
           if (x) x.read({ rowsBefore: 1, rowsAfter: 2, keptRows: 1, outcome }, pick() < 0.5 ? undefined : (then) => { commits.push(then); });
           break;
         }
-        case 5: commits.splice(0).forEach(then => then()); break;
-        case 6: r.show(sid); break;
-        case 7: r.frame(16 + n(900)); break;
-        case 8: if (mounted) await close(sid); break;
-        case 9: r.setAway(!r.away); break;
-        case 10: if (pick() < 0.5) r.setHidden(pick() < 0.5); else noteSessionRowsSettled(sid, mounted ? pick() < 0.6 : null); break;
+        case 5: { // a network read gives way to the stored copy: dropped, never answered
+          const x = reads.splice(n(reads.length + 1), 1)[0];
+          x?.read.drop();
+          break;
+        }
+        case 6: commits.splice(0).forEach(then => then()); break;
+        case 7: r.show(key); break;
+        case 8: r.frame(16 + n(900)); break;
+        case 9: if (p) await close(key); break;
+        case 10: r.setAway(!r.away); break;
+        case 11: r.setHidden(pick() < 0.5); break;
+        case 12: { // a view says whether its rows still change; a reader pane opens or closes
+          if (!p) break;
+          if (pick() < 0.3) {
+            if (p.views.length > 1) { const v = p.views.pop()!; noteSessionRowsSettled(sid, v.key, null); } else p.views.push({ key: {}, el: {} as Element });
+          } else { const v = p.views[n(p.views.length)]!; noteSessionRowsSettled(sid, v.key, pick() < 0.6, v.el); }
+          break;
+        }
+        case 13: if (p) r.remount(key, sid); break;
+        case 14: if (n(8) === 0) { r.pagehide(); paged = true; } else await r.jump(n(2_000)); break;
         default: await r.jump(n(4) === 0 ? 31_000 + n(100_000) : n(2_000));
       }
     }
-    for (const sid of [...r.panels.keys()]) await close(sid);
+    for (const key of [...r.panels.keys()]) await close(key);
     commits.splice(0).forEach(then => then());
     r.frame(16);
     await r.jump(130_000);
-    r.setHidden(false);
-    await marker(`fz${seed}-last`);
+    r.closeAbsences();
 
-    const ends = vi.mocked(log.info).mock.calls.filter(c => c[0] === 'session-open' && ENDS.test(String(c[1])));
-    const byOpen = new Map<number, Array<Record<string, unknown> & { kind: string }>>();
-    for (const [, message, data] of ends) {
-      const [, kind, , id] = ENDS.exec(String(message))!;
-      byOpen.set(Number(id), [...(byOpen.get(Number(id)) ?? []), { ...(data as Record<string, unknown>), kind: kind! }]);
+    const starts = new Map<number, { sid: string; at: number }>();
+    for (const [, message, data] of vi.mocked(log.debug).mock.calls) {
+      const m = STARTS.exec(String(message));
+      if (m) starts.set(Number(m[2]), { sid: m[1]!, at: (data as { at: number }).at });
     }
-    const first = Math.min(...byOpen.keys());
-    const last = Math.max(...byOpen.keys());
-    expect(ends.filter(c => String(c[1]).includes(`fz${seed}-first `)), 'the first marker').toHaveLength(1);
-    expect(ends.filter(c => String(c[1]).includes(`fz${seed}-last `)), 'the last marker').toHaveLength(1);
+    const byOpen = new Map<number, Array<Record<string, unknown> & { kind: string }>>();
+    for (const [, message, data] of vi.mocked(log.info).mock.calls) {
+      const m = ENDS.exec(String(message));
+      if (!m) continue;
+      byOpen.set(Number(m[3]), [...(byOpen.get(Number(m[3])) ?? []), { ...(data as Record<string, unknown>), kind: m[1]! }]);
+    }
+    for (const id of byOpen.keys()) expect(starts.has(id), `seed ${seed}: open ${id} ended, never started`).toBe(true);
     const expected: string[] = [];
-    for (let id = first; id <= last; id++) {
+    for (const [id, start] of starts) {
       const got = byOpen.get(id) ?? [];
       expect(got.map(e => e.kind), `seed ${seed}: open ${id} ends exactly once`).toHaveLength(1);
       const e = got[0]!;
@@ -859,6 +1077,12 @@ describe('every chat open ends in exactly one place, whatever happens (seeded se
         expect(e.waitedMs as number).toBeGreaterThan(1_000);
       }
       if (counted.includes('chatLeft')) expect(e.kind).toBe('left');
+      // No sample is longer than he was there: from its start, nothing took him away before it ended.
+      if (counted.length) {
+        const v = Math.round(e.kind === 'left' ? e.waitedMs as number : e.kind === 'current' ? e.currentMs as number : 120_000);
+        const gone = r.absent.find(([from, to]) => from < start.at + v - 1 && to > start.at);
+        expect(gone, `seed ${seed}: open ${id} (${e.kind} ${e.phase ?? ''}) counted ${v} ms from ${start.at}, he was away ${gone}`).toBeUndefined();
+      }
       expected.push(...counted);
       seen.add(`${e.kind}${e.phase ? ` ${e.phase}` : ''}: ${(e.excluded as string | undefined) ?? counted.join('+')}`);
     }
@@ -873,10 +1097,10 @@ describe('every chat open ends in exactly one place, whatever happens (seeded se
 
   it('over 300 seeds', async () => {
     for (let seed = 1; seed <= 300; seed++) await run(seed);
-    for (const end of ['current: chatCurrent', 'current: chatCurrentMount', 'current: hidden', 'current: not-visible',
+    for (const end of ['current: chatCurrent', 'current: chatCurrentMount', 'current: hidden', 'left away: not-visible',
       'left before-content: chatLeft', 'left before-content: chatLeft+chatCurrent', 'left before-current: chatLeft+chatCurrent',
-      'left before-current: chatCurrentMount', 'left away: chatLeft+chatCurrent', 'left before-content: mount-left-in-budget', 'not current: no-read',
-      'not current: reopened', 'not current: chatCurrent']) {
+      'left away: chatLeft', 'left away: chatLeft+chatCurrent', 'left hidden: chatLeft', 'left pagehide: chatLeft',
+      'left before-content: mount-left-in-budget', 'not current: no-read', 'not current: chatCurrentMount', 'not current: opened']) {
       expect([...seen], `no run ended an open as "${end}": ${[...seen].sort().join(" | ")}`).toContain(end);
     }
   });

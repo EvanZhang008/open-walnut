@@ -3935,9 +3935,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The chat-current clock (session-open-latency.ts): an open's history is current once its rows
   // stop changing, not at its full read: the read in, the window owing no rows (it grows a step a
   // frame after a read), and no written-reply read outstanding (each step reads its rows again).
+  // Said for this view alone (a panel's reader pane is a second view of its chat): where it draws
+  // tells which open's panel it is in.
   const rowsSettled = !loading && !phase2Pending && heldRows <= 0 && !writtenUnread.current;
-  useLayoutEffect(() => { noteSessionRowsSettled(sessionId, rowsSettled); }, [sessionId, rowsSettled]);
-  useLayoutEffect(() => () => { noteSessionRowsSettled(sessionId, null); }, [sessionId]);
+  const rowsView = useRef<object>({}).current;
+  useLayoutEffect(() => { noteSessionRowsSettled(sessionId, rowsView, rowsSettled, containerRef.current); }, [sessionId, rowsView, rowsSettled]);
+  useLayoutEffect(() => () => { noteSessionRowsSettled(sessionId, rowsView, null); }, [sessionId, rowsView]);
   // The raw read reads the rows the window draws (written-replies.tsx `drawnFrom`): its first row, told after the pass.
   const writtenFromId = useMemo(() => windowFromId(messages, hiddenCount), [messages, hiddenCount]);
   // Only while something reads (the hook answers null with both experiments off): no state, no extra pass.

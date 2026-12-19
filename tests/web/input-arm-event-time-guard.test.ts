@@ -100,7 +100,6 @@ describe('an event timeStamp is read as a time only on the page clock', () => {
   /** Every file in web/src that reads `.timeStamp` (comments left out), and how it stays on performance.now(). */
   const READERS: Record<string, string> = {
     'utils/input-time.ts': 'inputPressedAt itself: a stamp past now or not positive reads as now',
-    'utils/client-budgets.ts': 'eventStart: kept only when positive, not past now and under 10 s old',
     'utils/input-latency-monitor.ts': 'kept only when handled - stamp is 0 to 60 s',
     'components/sessions/SessionPanel.tsx': 'handed to traceInteraction, which keeps it only when not past now',
     'keyboard/KeyboardCommandsHost.tsx': 'handed to traceInteraction and clientBudgets().until, which keep it only when not past now',

@@ -844,14 +844,16 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const openEngineRef = useRef(session?.engine);
   const measuredMountRef = useRef<string | null>(null);
   openEngineRef.current = session?.engine;
+  // Whether this panel's page shows (an open left for another page is timed to that moment; its reads wait for it).
+  const shownSignal = useContext(RouteShownSignalContext);
   // Start the mount clock before passive history reads, including cache restoration.
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
     const firstMount = measuredMountRef.current !== sessionId;
     measuredMountRef.current = sessionId;
-    return observeSessionOpen(panel, sessionId, () => openEngineRef.current ?? 'unknown', firstMount);
-  }, [sessionId]);
+    return observeSessionOpen(panel, sessionId, () => openEngineRef.current ?? 'unknown', firstMount, shownSignal);
+  }, [sessionId, shownSignal]);
 
   const modeSwitchSession = useRef(settingsSessionId);
   modeSwitchSession.current = settingsSessionId;
@@ -872,7 +874,6 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // shown for its full read (SessionChatHistory reads the same, through the same request).
   // The page's shown signal, watched without a draw: the context's value would run this body for
   // every trip to another page and back, in every column of the hidden home page.
-  const shownSignal = useContext(RouteShownSignalContext);
   const {
     messages: historyMessages, loading: historyLoading,
     phase2Pending: historyPhase2Pending, olderHidden: historyOlderHidden,

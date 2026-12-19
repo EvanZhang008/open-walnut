@@ -27,6 +27,7 @@
 import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, type BudgetName, type BudgetReport } from '../../../src/core/usage-watch/client-budgets';
 import { log } from './log';
 import { frameCause, markFrameCause } from './frame-cause';
+import { inputPressedAt } from './input-time';
 
 const FLUSH_MS = 60_000;
 /** Cmd+N waits this long for its composer, then counts as never opened (dropped). */
@@ -293,13 +294,21 @@ export function clientBudgets(): ClientBudgets {
 
 /**
  * When the event being handled began, on the performance.now() clock: its own timeStamp (the key
- * or click may have waited for the page, and that wait counts), else now.
+ * or click may have waited for the page, and that wait counts; input-time.ts), else now; a stamp
+ * 10 s old or more is on another clock, no start. `of`: only a person's event of these types
+ * starts it (a chat's open), anything else is now.
  */
-export function eventStart(): number {
+export function eventStart(of?: ReadonlySet<string>): number {
   const now = performance.now();
-  const t = (globalThis as { event?: Event }).event?.timeStamp;
-  return typeof t === 'number' && t > 0 && t <= now && now - t < 10_000 ? t : now;
+  const e = (globalThis as { event?: Event }).event;
+  if (!e || (of && (e.isTrusted !== true || !of.has(e.type)))) return now;
+  const at = inputPressedAt(e, now);
+  return now - at < 10_000 ? at : now;
 }
+
+/** What must be counted before the page's last report goes (a measure still waiting is ended as left). */
+const lastWords: Array<() => void> = [];
+export function beforeLastReport(then: () => void): void { lastWords.push(then); }
 
 let installed = false;
 
@@ -313,5 +322,8 @@ export function initClientBudgets(send: BudgetSender): void {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') b.noteHidden(); });
   // pagehide, not beforeunload: WKWebView (the Mac app) never fires beforeunload. The write is
   // browser-logger.ts's sendBeacon (the sender main.tsx passes).
-  window.addEventListener('pagehide', () => b.flush('beacon'));
+  window.addEventListener('pagehide', () => {
+    for (const then of lastWords) { try { then(); } catch { /* the report goes all the same */ } }
+    b.flush('beacon');
+  });
 }
