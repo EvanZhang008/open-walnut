@@ -221,7 +221,9 @@ describe.skipIf(!BUN)('cli argv files: standalone daemon (bun)', () => {
     expect(valueOf(again, '--settings')).toBe(settingsFile)
     expect(valueOf(again, '--append-system-prompt-file')).toBe(promptFile)
     expect(valueOf(again, '--mcp-config')).toBe('/etc/walnut-mcp.json')
-    expect(fs.readdirSync(argvDir).sort()).toEqual([settingsFile, promptFile, mcpFile].map((f) => path.basename(f)).concat('hooks').sort())
+    // Beside the argv files: the hooks folder, and the registry's args files (registry-writer-core.ts
+    // registryArgsDir), written once per session, when the registry packs this session's inline args.
+    expect(fs.readdirSync(argvDir).filter((n) => n !== 'registry').sort()).toEqual([settingsFile, promptFile, mcpFile].map((f) => path.basename(f)).concat('hooks').sort())
   }, 180_000)
 
   it('a template start (hook-files-v1 texts beside the settings) runs the hooks from files and records the inline args', async () => {
