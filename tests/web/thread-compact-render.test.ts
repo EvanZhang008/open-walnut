@@ -66,11 +66,11 @@ const SAID = [
 ]
 const COMBINED = 'Fixed. The breaker tripped when the heater and the pump started together, not the thermostat.'
 const ref = (i: number) => ({ id: Q[i]!, at: at(`0${3 + i}:05`) })
-const msg = (i: number, handedTo?: string[]) => ({ id: Q[i]!, at: at(`0${3 + i}:00`), text: ASKED[i]!, via: 'chat', readsNothing: true, answer: { text: SAID[i]!, at: at(`0${3 + i}:05`), part: true, ...(handedTo ? { handedTo } : {}) } })
+const msg = (i: number, handedTo?: string[], said?: string) => ({ id: Q[i]!, at: at(`0${3 + i}:00`), text: ASKED[i]!, via: 'chat', readsNothing: true, answer: { text: said ?? SAID[i]!, at: at(`0${3 + i}:05`), part: true, ...(handedTo ? { handedTo } : {}) } })
 /** The greenhouse heater thread: his first `n` questions answered, none read, the first three combined (`'auto'`: by Walnut itself; `model` false or 'absent' (an older record without the field): the newest reply's own words stand in). */
-const heater = (n: number, compact: boolean | 'auto' = true, model: boolean | 'absent' = true, handed: Record<number, string[]> = {}) => ({
+const heater = (n: number, compact: boolean | 'auto' = true, model: boolean | 'absent' = true, handed: Record<number, string[]> = {}, said: Record<number, string> = {}) => ({
   id: TH, title: 'Greenhouse heater trips at night', titled: true, state: 'answered', createdAt: at('03:00'), updatedAt: at('07:45'),
-  messages: Array.from({ length: n }, (_, i) => msg(i, handed[i])),
+  messages: Array.from({ length: n }, (_, i) => msg(i, handed[i], said[i])),
   ...(compact ? { compact: { text: model === true ? COMBINED : SAID[2]!, parts: [ref(0), ref(1), ref(2)], at: at('08:00'), ...(model === 'absent' ? {} : { model }), ...(compact === 'auto' ? { by: 'agent', auto: true } : { by: 'human' }) } } : {}),
 }) as never
 
@@ -217,6 +217,32 @@ describe('the combined box on a thread card', () => {
     for (const said of SAID.slice(0, 3)) expect(words(box).split(said).length - 1).toBe(1)
     expect(all('[data-testid="org-thread-bubble"]').map((b) => b.getAttribute('data-message-id')).sort()).toEqual([Q[0], Q[1], Q[2]].sort())
     expect(all('[data-testid="org-thread-entry-handed"]').length).toBe(1)
+  })
+
+  // 2026-12-18, the replay on his data: a fallback card whose fold's first reply held the shown reply,
+  // then an older one (one reply filed whole under one message and in part under another).
+  it('the newest reply standing in, an older reply holding it too: the shown words once on the card', async () => {
+    await draw(heater(3, true, false, {}, { 1: `${SAID[2]}\n\n${SAID[1]}` }), ON)
+    const box = boxes()[0]!
+    expect(words(box.querySelector('[data-testid="org-thread-compact-words"]'))).toBe(SAID[2])
+    const fold = one('[data-testid="org-thread-compact-fold"]')!
+    expect(words(fold)).toBe('2 earlier replies')
+    await click(fold)
+    const parts = all('[data-testid="org-thread-compact-part"]')
+    expect(parts.map((p) => p.getAttribute('data-part'))).toEqual([Q[1], Q[0]])
+    expect(words(parts[0]!)).toContain(SAID[1])
+    expect(words(box).split(SAID[2]).length - 1).toBe(1)
+    expect(all('button').map(words).filter((w) => w.startsWith('Acknowledge'))).toEqual(['Acknowledge 3 replies'])
+  })
+  it('the newest reply standing in, every older reply only its words: no fold, every question above them', async () => {
+    // The older one handed the work on: its task is drawn with the words the box shows.
+    await draw(heater(3, true, false, { 1: ['task-fuse-box'] }, { 0: SAID[2]!, 1: SAID[2]! }), ON)
+    const box = boxes()[0]!
+    expect(one('[data-testid="org-thread-compact-fold"]')).toBeNull()
+    expect(Array.from(box.querySelectorAll('[data-testid="org-thread-entry-handed"]')).map((e) => e.getAttribute('data-task-ids'))).toEqual(['task-fuse-box'])
+    expect(words(box).split(SAID[2]).length - 1).toBe(1)
+    expect(all('[data-testid="org-thread-bubble"]').map((b) => b.getAttribute('data-message-id'))).toEqual([Q[0], Q[1], Q[2]])
+    expect(all('button').map(words).filter((w) => w.startsWith('Acknowledge'))).toEqual(['Acknowledge 3 replies'])
   })
 
   it('a later reply beside it: its own box after the combined one, the card\'s key counts four, the box its three', async () => {

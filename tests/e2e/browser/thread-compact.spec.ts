@@ -81,7 +81,7 @@ let releaseServer: RestoreServerFlags | undefined
 // Ids the server accepts: a prefix and hex digits only.
 const tid = (k: string) => `th-c0${k}`.padEnd(15, '0')
 const mid = (k: string, i: number) => `tm-c0${k}${i}`.padEnd(15, '0')
-const K = { heat: 'a1', menu: 'a2', later: 'a3', decide: 'a4', read: 'a5', auto: 'a6', still: 'a7', press: 'a8', twin: 'a9', fill1: 'b1', fill2: 'b2', fill3: 'b3', fill4: 'b4', fail: 'b5', light: 'b6', below: 'b7', newest: 'b8', anew: 'b9', follow: 'c1', stale: 'c2', apart: 'c3', belowMenu: 'c4', belowNarrow: 'c5' } as const
+const K = { heat: 'a1', menu: 'a2', later: 'a3', decide: 'a4', read: 'a5', auto: 'a6', still: 'a7', press: 'a8', twin: 'a9', fill1: 'b1', fill2: 'b2', fill3: 'b3', fill4: 'b4', fail: 'b5', light: 'b6', below: 'b7', newest: 'b8', anew: 'b9', follow: 'c1', stale: 'c2', apart: 'c3', belowMenu: 'c4', belowNarrow: 'c5', held: 'c6' } as const
 const ASKS = ['Why does the heater trip at night?', 'Is it the thermostat?', 'Is it fixed now?']
 const SAID = [
   'It trips at about 3 am. I think the old thermostat is at fault.',
@@ -170,6 +170,14 @@ test.beforeAll(async ({ request }) => {
     owing(K.press, 'Heater breaker', 24, record(K.press, 3, 24)),
     // The same thread without a record: what the server does with the same read, to compare.
     owing(K.twin, 'Heater breaker again', 26),
+    // A fallback record (no model's words: the newest reply's own) over three replies, the second of
+    // which holds the newest whole, then its own words (one reply filed whole under one message and in
+    // part under another).
+    (() => {
+      const t = thread(K.held, 'Heater and the shed', 3, 48)
+      t.messages[1]!.answer.text = `${SAID[2]}\n\n${SAID[1]}`
+      return { ...t, ...record(K.held, 3, 48, { text: SAID[2], model: false }) }
+    })(),
     filler(K.fill1, 'Seed trays one', 40), filler(K.fill2, 'Seed trays two', 41), filler(K.fill3, 'Seed trays three', 42), filler(K.fill4, 'Seed trays four', 43),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
@@ -1091,4 +1099,27 @@ test('a compact he undid stays apart: a newer record names only the other replie
   expect(sent[0]!.ack_answers).toEqual(others)
   expect(readIds(await stored(request, K.apart))).toEqual([mid(K.apart, 3), mid(K.apart, 4)])
   await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(2)
+})
+
+test('a fallback card whose older reply holds the newest one: the newest reply drawn once, the fold its own words', async ({ page }) => {
+  await openList(page)
+  const card = await openCard(page, tid(K.held))
+  await expect(combinedOf(card)).toHaveAttribute('data-combined', '3')
+  await expect(combinedOf(card).getByTestId('org-thread-compact-words')).toHaveText(SAID[2]!)
+  await expect(fold(card)).toHaveText(earlierLabel(2))
+  await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(3))
+  await page.mouse.move(0, 0)
+  await framesDrawn(page, 6)
+  await card.screenshot({ path: `${STILLS}/compact-held-closed-1280-light.png` })
+  await fold(card).click()
+  await expect(parts(card)).toHaveCount(2)
+  await expect(parts(card).nth(0)).toContainText(SAID[1]!)
+  await expect(parts(card).nth(0)).not.toContainText(SAID[2]!)
+  await expect(parts(card).nth(1)).toContainText(SAID[0]!)
+  // The newest reply once on the whole card.
+  const said = await combinedOf(card).innerText()
+  expect(said.split(SAID[2]!).length - 1).toBe(1)
+  await page.mouse.move(0, 0)
+  await framesDrawn(page, 6)
+  await card.screenshot({ path: `${STILLS}/compact-held-open-1280-light.png` })
 })

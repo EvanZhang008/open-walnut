@@ -32,7 +32,7 @@ import { ackAllNow, ackRepliesLabel } from '../../web/src/components/org/thread-
 import { NO_STAYS, stayAcked, stayBoxes, stayChose, staySnoozed, type AckStays } from '../../web/src/components/org/ack-stay'
 import {
   COMPACT_CHANGED_WORDS, COMPACT_FAILED_WORDS, COMPACT_NOTHING_WORDS, COMPACT_WORDS, UNDO_COMPACT_WORDS,
-  combinedLabel, compactFoldOf, earlierLabel, foldView, compactMenuOf, compactOwnKey, compactRunWords, latchNext, openWithFold, partAcked, partHead, partMessages, sameRecord,
+  combinedLabel, compactFoldOf, earlierLabel, foldView, withoutShown, compactMenuOf, compactOwnKey, compactRunWords, latchNext, openWithFold, partAcked, partHead, partMessages, sameRecord,
 } from '../../web/src/components/org/thread-compact-model'
 
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -259,6 +259,72 @@ describe('what the combined box says: combined only when the words are a model\'
     expect(earlierLabel(1)).toBe('1 earlier reply')
     expect(earlierLabel(5)).toBe('5 earlier replies')
   })
+  /** Four replies, the last three under a fallback record; `said`: answers written anew (made-up words). */
+  const shaped = (said: Record<number, string>) => {
+    const t = heater(4, { compact: record([ref(1), ref(2), ref(3)], { text: SAID[3]!, model: false }) }) as unknown as { messages: Array<{ answer: { text: string } }> }
+    for (const [i, text] of Object.entries(said)) t.messages[Number(i)]!.answer.text = text
+    ;(t as unknown as { compact: { text: string } }).compact.text = t.messages[3]!.answer.text
+    return foldOf(t as unknown as CompactThread)!
+  }
+  // 2026-12-18, the replay on his data: one reply filed whole under one of his messages and in part
+  // under another, so a reply in the fold held the shown reply, then an older one: drawn twice.
+  it('a reply in the fold that holds the shown reply and more: drawn without the shown words, counted once', () => {
+    const fold = shaped({ 2: `${SAID[3]}\n\n${SAID[2]}` })
+    const view = foldView(fold)
+    expect(view.words).toBe(SAID[3])
+    expect(view.label).toBe('2 earlier replies')
+    expect(keys(view.parts.map((p) => p.box))).toEqual([Q[2], Q[1]])
+    expect(view.parts.map((p) => p.text)).toEqual([SAID[2], SAID[1]])
+  })
+  it('a reply in the fold that is only the shown words: not in the fold, its question above them with the newest\'s', () => {
+    const fold = shaped({ 2: SAID[3]! })
+    const view = foldView(fold)
+    expect(view.label).toBe('1 earlier reply')
+    expect(keys(view.parts.map((p) => p.box))).toEqual([Q[1]])
+    expect(view.above.map((m) => m.id)).toEqual([Q[2], Q[3]])
+  })
+  it('the shown reply holds an older one whole (the other way round): that one is not drawn again', () => {
+    const fold = shaped({ 3: `${SAID[3]}\n\n${SAID[1]}` })
+    const view = foldView(fold)
+    expect(keys(view.parts.map((p) => p.box))).toEqual([Q[2]])
+    expect(view.label).toBe('1 earlier reply')
+  })
+  it('an older reply with no words is no shown reply: it stays in the fold', () => {
+    const view = foldView(shaped({ 2: '' }))
+    expect(keys(view.parts.map((p) => p.box))).toEqual([Q[2], Q[1]])
+  })
+  it('every reply but the newest is only its words: no fold at all', () => {
+    const view = foldView(shaped({ 1: SAID[3]!, 2: SAID[3]! }))
+    expect(view.parts).toEqual([])
+    expect(view.label).toBe('')
+    expect(view.above.map((m) => m.id)).toEqual([Q[1], Q[2], Q[3]])
+  })
+  it('the model\'s words: every reply whole in the fold, even one that holds the newest reply', () => {
+    const t = heater(4, { compact: record([ref(1), ref(2), ref(3)]) }) as unknown as { messages: Array<{ answer: { text: string } }> }
+    t.messages[2]!.answer.text = `${SAID[3]}\n\n${SAID[2]}`
+    const view = foldView(foldOf(t as unknown as CompactThread)!)
+    expect(view.label).toBe('3 replies combined')
+    expect(view.parts.map((p) => p.text)).toEqual([SAID[3], `${SAID[3]}\n\n${SAID[2]}`, SAID[1]])
+  })
+  const cut: Array<{ name: string; text: string; shown: string; out: string }> = [
+    { name: 'the same words', text: 'One.\n\nTwo.', shown: 'One.\n\nTwo.', out: '' },
+    { name: 'the same words, spaced and wrapped otherwise', text: 'One  is\nhere.', shown: 'One is here.', out: '' },
+    { name: 'shown first, then more', text: 'Shown.\n\nOlder.', shown: 'Shown.', out: 'Older.' },
+    { name: 'more, then shown', text: 'Older.\n\nShown.', shown: 'Shown.', out: 'Older.' },
+    { name: 'shown in the middle, two paragraphs', text: 'A.\n\nS1.\n\nS2.\n\nB.', shown: 'S1.\n\nS2.', out: 'A.\n\nB.' },
+    { name: 'only a sentence of a paragraph: its own words, kept', text: 'Shown. And more.', shown: 'Shown.', out: 'Shown. And more.' },
+    { name: 'the text a run of the shown words (the other way round): nothing else said', text: 'Older.', shown: 'Newer.\n\nOlder.', out: '' },
+    { name: 'the text not a run of the shown words: kept', text: 'Newer.\n\nOlder.', shown: 'Newer.\n\nX.\n\nOlder.', out: 'Newer.\n\nOlder.' },
+    { name: 'an empty reply stays empty (never the shown words)', text: '', shown: 'Shown.', out: '' },
+    { name: 'the next paragraph keeps its indent (code)', text: 'Shown.\n\n    const x = 1\n\n    const y = 2', shown: 'Shown.', out: '    const x = 1\n\n    const y = 2' },
+    { name: 'a list keeps its lines as written', text: '- one\n  - two\n\nShown.', shown: 'Shown.', out: '- one\n  - two' },
+    { name: 'Windows line ends', text: 'Shown.\r\n\r\nOlder.', shown: 'Shown.', out: 'Older.' },
+    { name: 'paragraphs not in a run: kept', text: 'S1.\n\nX.\n\nS2.', shown: 'S1.\n\nS2.', out: 'S1.\n\nX.\n\nS2.' },
+    { name: 'nothing shown: kept', text: 'Older.', shown: '', out: 'Older.' },
+    { name: 'non-ASCII words', text: '\u4f60\u597d\u3002\n\n\u65e7\u7684\u3002', shown: '\u4f60\u597d\u3002', out: '\u65e7\u7684\u3002' },
+  ]
+  it.each(cut)('withoutShown: $name', ({ text, shown, out }) => expect(withoutShown(text, shown)).toBe(out))
+
   // The class (2026-12-18: a card showing one reply said "6 replies combined"): on every record, the
   // box shows each reply once, between its words and its fold, and the fold's number counts what it
   // opens. "combined" only on a model's words.
@@ -266,6 +332,8 @@ describe('what the combined box says: combined only when the words are a model\'
   it.each(every)('$n replies, model $model: each reply drawn once, the fold\'s number what it opens', ({ n, model }) => {
     const fold = card(n, model)
     const view = foldView(fold)
+    // No paragraph of the shown words in the fold (the model's words show no reply).
+    if (model !== true) for (const p of view.parts) expect(withoutShown(p.text, view.words)).toBe(p.text)
     const inWords = fold.parts.filter((p) => p.text === view.words).map((p) => p.key)
     const drawn = [...inWords, ...keys(view.parts.map((p) => p.box))]
     expect([...drawn].sort()).toEqual(keys(fold.parts).sort())

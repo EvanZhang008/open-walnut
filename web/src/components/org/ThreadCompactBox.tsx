@@ -7,8 +7,9 @@
  *  - the record's words, drawn by the renderer every box's answer uses (files, links, pictures work);
  *  - a fold, closed at first, "3 replies combined": open, each reply whole, newest first, with who
  *    wrote it and when. Where the record's words are the newest reply's own (no model's words were
- *    taken), the box is that reply, and its fold says "2 earlier replies" and opens only those
- *    (foldView). Nothing inside the fold is a key: no Acknowledge, no field, no menu. Opening it
+ *    taken), the box is that reply, and its fold says "2 earlier replies" and opens only those,
+ *    each without the shown words; a reply that says nothing else is no reply of the fold, and with
+ *    none left there is no fold (foldView). Nothing inside the fold is a key: no Acknowledge, no field, no menu. Opening it
  *    marks nothing read. The fold names what it opens (aria-controls) only while that is drawn;
  *  - the newest reply's own Follow up field where the card's boxes draw theirs (`field`);
  *  - its time line, and at its end its own "Acknowledge n replies" only where the card's own key is
@@ -77,13 +78,13 @@ export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words
       {view.above.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
       <div className="org-thread-compact-words" data-testid="org-thread-compact-words">{words(newest, view.words)}</div>
       {/* The box is the newest reply itself: the tasks it handed to are drawn with it, not behind the fold. */}
-      {fold.standIn && newest.handedTo && <div className="org-thread-box-handed"><HandedTo ids={newest.handedTo} tasks={tasks} /></div>}
-      <DisclosureButton expanded={foldOpen} className="org-thread-toggle org-thread-compact-toggle" data-testid="org-thread-compact-fold" data-n={view.parts.length} data-stand-in={fold.standIn ? '' : undefined} aria-controls={foldOpen ? partsId : undefined} {...STAY_LIVE} onClick={() => setFoldOpen(!foldOpen)}>
+      {view.handedTo.length > 0 && <div className="org-thread-box-handed"><HandedTo ids={view.handedTo} tasks={tasks} /></div>}
+      {view.parts.length > 0 && <DisclosureButton expanded={foldOpen} className="org-thread-toggle org-thread-compact-toggle" data-testid="org-thread-compact-fold" data-n={view.parts.length} data-stand-in={fold.standIn ? '' : undefined} aria-controls={foldOpen ? partsId : undefined} {...STAY_LIVE} onClick={() => setFoldOpen(!foldOpen)}>
         {view.label}
-      </DisclosureButton>
-      {foldOpen && (
+      </DisclosureButton>}
+      {foldOpen && view.parts.length > 0 && (
         <ol id={partsId} className="org-thread-compact-parts" data-testid="org-thread-compact-parts">
-          {view.parts.map(({ box: p, asked }) => (
+          {view.parts.map(({ box: p, text, asked }) => (
             <li key={p.key} className="org-thread-compact-part" data-testid="org-thread-compact-part" data-part={p.ackId}>
               <div className="org-thread-box-label" data-testid="org-thread-compact-part-head" title={p.at ? fullTime(p.at) : undefined}>
                 {partHead(name, p.at ? clock(p.at, now) : '', p.key === fold.key)}
@@ -91,7 +92,7 @@ export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words
                 {p.ack && partAcked(stays, t.id, p.ack) && <span className="org-thread-compact-part-acked" data-testid="org-thread-compact-part-acked">{` · ${ACK_WORD}`}</span>}
               </div>
               {asked.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
-              {words(p, p.text ?? '')}
+              {words(p, text)}
               {p.handedTo && <div className="org-thread-box-handed"><HandedTo ids={p.handedTo} tasks={tasks} /></div>}
             </li>
           ))}

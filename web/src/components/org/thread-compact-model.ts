@@ -30,7 +30,7 @@
 import type { ViewMessage } from '@open-walnut/thread-view';
 import { COMPACT_HOLD_MIN, sameParts, type CompactPartRef, type CompactRefusal, type ThreadCompact } from '../../../../src/core/org/thread-compact';
 import { boxFollowed, boxGreyed, type AckStays } from './ack-stay';
-import type { CardBox } from './thread-card-boxes-model';
+import { flat, type CardBox } from './thread-card-boxes-model';
 
 /** The menu's two rows. English UI text. */
 export const COMPACT_WORDS = 'Compact replies';
@@ -101,30 +101,90 @@ export function compactFoldOf<M extends ViewMessage>(open: readonly CardBox<M>[]
   };
 }
 
-/** A reply inside the fold, with his messages drawn with it (none that are drawn above the box's words). */
-export interface FoldPart<M extends ViewMessage = ViewMessage> { box: CardBox<M>; asked: M[] }
+/** A reply inside the fold: its box, the words drawn for it, and his messages drawn with it (none that are drawn above the box's words). */
+export interface FoldPart<M extends ViewMessage = ViewMessage> { box: CardBox<M>; text: string; asked: M[] }
 
-/** What the combined box draws: his messages above its words, the words, the fold's words and the replies it opens. */
-export interface FoldView<M extends ViewMessage = ViewMessage> { above: M[]; words: string; label: string; parts: FoldPart<M>[] }
+/**
+ * What the combined box draws: his messages above its words, the words, the tasks handed on drawn with
+ * them, the fold's words ('' and no fold when it opens nothing) and the replies it opens.
+ */
+export interface FoldView<M extends ViewMessage = ViewMessage> { above: M[]; words: string; handedTo: string[]; label: string; parts: FoldPart<M>[] }
+
+/** A text's paragraphs (parted by blank lines): where each starts and ends in it, and its words with their runs of white space as one space. */
+function paragraphs(text: string): Array<{ from: number; to: number; flat: string }> {
+  const out: Array<{ from: number; to: number; flat: string }> = [];
+  const gap = /\r?\n[ \t]*\r?\n/g;
+  let from = 0;
+  for (let m = gap.exec(text); ; m = gap.exec(text)) {
+    const to = m ? m.index : text.length;
+    const f = flat(text.slice(from, to));
+    if (f) out.push({ from, to, flat: f });
+    if (!m) break;
+    from = m.index + m[0].length;
+  }
+  return out;
+}
+
+/** Where the paragraphs `want` stand as one run among `have`, or -1. */
+function runAt(have: ReadonlyArray<{ flat: string }>, want: readonly string[]): number {
+  for (let i = 0; want.length && i + want.length <= have.length; i++) if (want.every((w, k) => have[i + k]!.flat === w)) return i;
+  return -1;
+}
+
+/**
+ * A reply's words without the words the box shows (`shown`), as written (its own spacing, indents and
+ * line ends kept): the run of whole paragraphs that is `shown` taken out once; '' when it says nothing
+ * else (it is that run, or a run of `shown`'s paragraphs itself); `text` as it is otherwise (a sentence
+ * of it inside another paragraph is that reply's own words), and an empty one stays empty. Why: one
+ * reply of the node can be filed whole under one of his messages and in part under another (a reply
+ * to two of them), so a reply in the fold can hold the shown one and more, or be a part of it
+ * (2026-12-18, the replay on his data: a fold whose first reply held the shown reply, then an older
+ * one). Pure.
+ */
+export function withoutShown(text: string, shown: string): string {
+  const have = paragraphs(text);
+  const want = paragraphs(shown);
+  if (!have.length || !want.length) return text;
+  // All it says is inside the shown words.
+  if (runAt(want, have.map((x) => x.flat)) >= 0) return '';
+  const i = runAt(have, want.map((x) => x.flat));
+  if (i < 0) return text;
+  const before = text.slice(0, have[i]!.from).trimEnd();
+  // Only the blank lines between: the next paragraph's own indent is its words (code, a list).
+  const after = text.slice(have[i + want.length - 1]!.to).replace(/^(?:[ \t]*\r?\n)+/, '');
+  return before && after ? `${before}\n\n${after}` : before || after;
+}
 
 /**
  * The model's words: his oldest question above them, "n replies combined", every reply in the fold.
  * The newest reply's own words standing in: the box IS that reply, so it shows it as it is now, with
  * its own question above it, and the fold, "n earlier replies", opens only the replies before it,
  * each with its own question (2026-12-18: a card showing one reply said "6 replies combined" and its
- * fold showed that reply again). The newest is the reply the box stands in the place of (fold.key),
- * the one rule every part of the box reads. Pure.
+ * fold showed that reply again). No words of the box are drawn twice: a reply in the fold that holds
+ * the shown words is drawn without them, and one that says nothing else is no reply of the fold (its
+ * question goes above the words with the newest's, the tasks it handed on are drawn with them). `n`
+ * counts what the fold opens. The newest is the reply the box stands in the place of (fold.key), the
+ * one rule every part of the box reads. Pure.
  */
 export function foldView<M extends ViewMessage>(fold: CompactFold<M>): FoldView<M> {
   const newest = fold.parts.find((b) => b.key === fold.key)!;
-  const above = fold.standIn ? newest.messages : fold.lead;
-  const inside = fold.standIn ? fold.parts.filter((b) => b.key !== fold.key) : fold.parts;
-  return {
-    above,
-    words: fold.standIn ? (newest.text ?? fold.text) : fold.text,
-    label: fold.standIn ? earlierLabel(inside.length) : combinedLabel(inside.length),
-    parts: inside.map((box) => ({ box, asked: partMessages({ lead: above }, box) })),
-  };
+  if (!fold.standIn) {
+    const above = fold.lead;
+    return { above, words: fold.text, handedTo: [], label: combinedLabel(fold.parts.length), parts: fold.parts.map((box) => ({ box, text: box.text ?? '', asked: partMessages({ lead: above }, box) })) };
+  }
+  const words = newest.text ?? fold.text;
+  const others = fold.parts.filter((b) => b.key !== fold.key).map((box) => {
+    const own = box.text ?? '';
+    const text = withoutShown(own, words);
+    return { box, text, same: !!own.trim() && !text.trim() };
+  });
+  // A reply that says only the shown words: the box says it; its question is asked above them (oldest first).
+  const same = others.filter((x) => x.same).map((x) => x.box).reverse();
+  const above = [...same.flatMap((b) => b.messages), ...newest.messages];
+  const handedTo = [...new Set([...same, newest].flatMap((b) => b.handedTo ?? []))];
+  const inside = others.filter((x) => !x.same);
+  // Nothing left to open: no fold (its words would say "0 earlier replies").
+  return { above, words, handedTo, label: inside.length ? earlierLabel(inside.length) : '', parts: inside.map(({ box, text }) => ({ box, text, asked: partMessages({ lead: above }, box) })) };
 }
 
 /** The open boxes the card draws as boxes of their own: every one but the parts inside the fold (the newest part's place is the combined box's). */
