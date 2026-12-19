@@ -11,8 +11,8 @@
  * reads them once.
  *
  * Kept narrow, so that two replies stay two: the same holding state; the same session where both
- * say theirs; two parts dated by the same end, or the chat's whole reply and a part written at or
- * after it; the reply written after every one of the messages it covers; and one's paragraphs a run
+ * say theirs; two parts dated by the same end, or the chat's whole reply and a part dated by that
+ * turn's end (within SKEW_MS of it); the reply written after every one of the messages it covers; and one's paragraphs a run
  * inside the other's (the same words again in a later turn, "Done." twice, are two replies). Pure, and
  * read by the web too (no node-only import).
  */
@@ -38,10 +38,24 @@ export function runAt(have: ReadonlyArray<{ flat: string }>, want: readonly stri
   return -1;
 }
 
-/** `text` holds every paragraph of `inner` as one run (the same words count); never for empty words. */
-export function holdsWords(text: string, inner: string): boolean {
+/**
+ * `text` holds every paragraph of `inner` as one run (the same words count); never for empty words.
+ * `cut`: `inner` was cut short (ThreadAnswer.clipped: a part past REPLY_PART_MAX, reply-part-answers.ts,
+ * or an answer past THREAD_ANSWER_MAX with its end mark), so its last paragraph may stop mid-way: it
+ * matches a paragraph that starts with it.
+ */
+export function holdsWords(text: string, inner: string, cut = false): boolean {
   const want = paragraphsOf(inner).map((p) => p.flat);
-  return want.length > 0 && runAt(paragraphsOf(text), want) >= 0;
+  if (!want.length) return false;
+  const have = paragraphsOf(text);
+  if (!cut) return runAt(have, want) >= 0;
+  const head = want[want.length - 1]!.replace(/\u2026$/, '').trimEnd();
+  if (!head) return false;
+  const lead = want.slice(0, -1);
+  for (let i = 0; i + want.length <= have.length; i++) {
+    if (lead.every((w, k) => have[i + k]!.flat === w) && have[i + lead.length]!.flat.startsWith(head)) return true;
+  }
+  return false;
 }
 
 /** The fields of an answer this reads. */
@@ -53,6 +67,8 @@ export interface ReplyWords {
   sid?: string;
   from?: 'letter';
   handedTo?: string[];
+  /** Cut short where it was filed (holdsWords `cut`). */
+  clipped?: boolean;
 }
 
 /** Clocks of two hosts may differ by this much (thread-answer-write.ts ANSWER_CLOCK_SKEW_MS, not imported: that module reads this one's reader). */
@@ -70,13 +86,17 @@ export function oneReplyOf<A extends ReplyWords>(a: A | undefined, b: A | undefi
   if (a.sid && b.sid && a.sid !== b.sid) return null;
   const sameEnd = !!a.part && !!b.part && a.at === b.at;
   const [w, p] = a.part ? [b, a] : [a, b];
-  const wholeThenPart = !w.part && !!p.part && Date.parse(w.at) <= Date.parse(p.at) + SKEW_MS;
+  // The chat's whole reply is the turn's last row, the part dated by that same turn's end, seconds later:
+  // a part from minutes after it is a later turn's own reply (review r1 A1: a message queued while the
+  // first turn ran was answered "Done." by the next turn, and read as the first turn's words, read already).
+  const gap = Date.parse(p.at) - Date.parse(w.at);
+  const wholeThenPart = !w.part && !!p.part && gap >= -SKEW_MS && gap <= SKEW_MS;
   if (!sameEnd && !wholeThenPart) return null;
   // Written after every message it covers: an answer from before his newer message is an older reply.
   const first = Math.min(Date.parse(a.at), Date.parse(b.at));
   if (!(Date.parse(asked) <= first + SKEW_MS)) return null;
-  const aHolds = holdsWords(a.text, b.text);
-  const bHolds = holdsWords(b.text, a.text);
+  const aHolds = holdsWords(a.text, b.text, !!b.clipped);
+  const bHolds = holdsWords(b.text, a.text, !!a.clipped);
   if (!aHolds && !bHolds) return null;
   // The same words both ways: the later one (a part over the chat's whole reply), as the filing rule keeps it.
   const pick = aHolds && bHolds ? (b.at > a.at || (b.at === a.at && !!b.part) ? b : a) : aHolds ? a : b;

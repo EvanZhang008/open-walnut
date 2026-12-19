@@ -67,6 +67,8 @@ const SID = 'sess-roses-1'
 const PRUNE = 'Prune the roses back to three buds on each cane, this week before the frost.'
 const MULCH = 'Then mulch the beds with the bark from the shed, about two inches deep.'
 const WHOLE = `${PRUNE}\n\n${MULCH}`
+/** The reply's turn ends a second after its row (20 minutes ago): its part's time. */
+const TURN_END = at(20 - 1 / 60)
 const Q1 = { id: 'tm-0d1e2f3a4b11', text: 'What do the roses need this week?' }
 const Q2 = { id: 'tm-0d1e2f3a4b12', text: 'And the beds around them?' }
 
@@ -76,7 +78,7 @@ function thread(second: string, id = ID): Record<string, unknown> {
     id, title: 'Roses before the frost', titled: true, state: 'answered', createdAt: at(90), updatedAt: at(5), by: 'agent',
     messages: [
       { id: Q1.id, at: at(30), text: Q1.text, via: 'follow-up', answer: { text: WHOLE, at: at(20), msgId: 'msg-roses-1', sid: SID } },
-      { id: Q2.id, at: at(28), text: Q2.text, via: 'follow-up', answer: { text: second, at: at(19), part: true, sid: SID } },
+      { id: Q2.id, at: at(28), text: Q2.text, via: 'follow-up', answer: { text: second, at: TURN_END, part: true, sid: SID } },
     ],
   }
 }
@@ -123,7 +125,7 @@ const countsIn = (el: Element, words: string[]) => {
 }
 
 describe('the chat card of one reply filed under two of his messages', () => {
-  const PART_AT = at(19)
+  const PART_AT = TURN_END
   // Each case its own thread: the card's press is kept per card for the page's life (chatPresses).
   it.each([
     ['its split part under the second', MULCH, ID],

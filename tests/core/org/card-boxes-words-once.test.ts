@@ -35,6 +35,8 @@ const whole = (text: string, minAgo: number, extra: Partial<A> = {}): A => ({ te
 /** A line's part (reply-part-answers.ts): dated by the turn's end. */
 const part = (text: string, minAgo: number, extra: Partial<A> = {}): A => ({ text, at: at(minAgo), part: true, sid: 'sess-garden', ...extra }) as A
 
+/** The turn's end, a second after its last row (the chat's whole reply at 20 minutes ago): the part's time. */
+const END = 20 - 1 / 60
 const Q1 = 'tm-00000000a001'
 const Q2 = 'tm-00000000a002'
 const Q3 = 'tm-00000000a003'
@@ -71,17 +73,17 @@ interface Shape { name: string; messages: M[]; answered: string[]; words: string
 const SHAPES: Shape[] = [
   {
     name: 'whole under the first, its split part under the second',
-    messages: [ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, 10))],
+    messages: [ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, END))],
     answered: [Q1, Q2], words: WHOLE,
   },
   {
     name: 'its split part under the first, whole under the second (the other way round)',
-    messages: [ask(Q1, 30, 'What do the roses need?', part(PRUNE, 10)), ask(Q2, 28, 'And the beds?', whole(WHOLE, 20))],
+    messages: [ask(Q1, 30, 'What do the roses need?', part(PRUNE, END)), ask(Q2, 28, 'And the beds?', whole(WHOLE, 20))],
     answered: [Q1, Q2], words: WHOLE,
   },
   {
     name: 'whole under the first, the same words as a part under the second (no split part)',
-    messages: [ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(WHOLE, 10))],
+    messages: [ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(WHOLE, END))],
     answered: [Q1, Q2], words: WHOLE,
   },
   {
@@ -91,12 +93,17 @@ const SHAPES: Shape[] = [
   },
   {
     name: 'a message with no answer between the two',
-    messages: [ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q3, 29, 'ok'), ask(Q2, 28, 'And the beds?', part(MULCH, 10))],
+    messages: [ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q3, 29, 'ok'), ask(Q2, 28, 'And the beds?', part(MULCH, END))],
     answered: [Q1, Q2], words: WHOLE,
   },
   {
     name: 'the first one read already (behind Earlier), the part still unread',
-    messages: [ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20), { readAt: at(15) }), ask(Q2, 28, 'And the beds?', part(MULCH, 10))],
+    messages: [ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20), { readAt: at(15) }), ask(Q2, 28, 'And the beds?', part(MULCH, END))],
+    answered: [Q1, Q2], words: WHOLE,
+  },
+  {
+    name: 'its part cut short at the cap (clipped), its last paragraph stopping mid-way',
+    messages: [ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH.slice(0, 30), END, { clipped: true } as Partial<A>))],
     answered: [Q1, Q2], words: WHOLE,
   },
 ]
@@ -128,7 +135,7 @@ describe('one reply filed under two of his messages is drawn once', () => {
   })
 
   it('the handed-on tasks of either answer stay with the one box', () => {
-    const t = thread([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, 10, { handedTo: ['task-shed'] }))])
+    const t = thread([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, END, { handedTo: ['task-shed'] }))])
     const box = all(boxesOf(t)).find((x) => x.messages.some((m) => m.id === Q1))!
     expect(box.handedTo).toEqual(['task-shed'])
   })
@@ -143,15 +150,32 @@ describe('two replies stay two', () => {
     expect(kept([ask(Q1, 30, 'What do the roses need?', part(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, 10))])).toEqual([[Q1], [Q2]])
   })
   it('a whole reply written before his second message: two exchanges', () => {
-    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 25)), ask(Q2, 20, 'And the beds?', part(MULCH, 10))])).toEqual([[Q1], [Q2]])
+    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 25)), ask(Q2, 22, 'And the beds?', part(MULCH, 25 - 1 / 60))])).toEqual([[Q1], [Q2]])
   })
   it('words that do not hold each other: two exchanges', () => {
-    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(PRUNE, 20)), ask(Q2, 28, 'And the tree?', part(OTHER, 10))])).toEqual([[Q1], [Q2]])
+    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(PRUNE, 20)), ask(Q2, 28, 'And the tree?', part(OTHER, END))])).toEqual([[Q1], [Q2]])
   })
   it('a holding part beside a real answer: two exchanges', () => {
-    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, 10, { interim: true }))])).toEqual([[Q1], [Q2]])
+    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, END, { interim: true }))])).toEqual([[Q1], [Q2]])
+  })
+  // Review r1 A1: his two messages sent while the first turn still ran; that turn's whole reply under the
+  // first, read; the next turn answers the second, "Done." again, minutes later. Two replies, the second unread.
+  it('a later turn\'s own short reply to a message queued during the first turn: two exchanges, the second unread', () => {
+    const t = thread([
+      ask(Q1, 30, 'Prune the roses?', whole('Pruned the roses to three buds.\n\nDone.', 20), { readAt: at(15) }),
+      ask(Q2, 28, 'And the hose?', part('Done.', 5)),
+    ])
+    const xs = exchangesOf(t).filter((x) => x.messages.length)
+    expect(xs.map((x) => x.messages.map((m) => m.id))).toEqual([[Q1], [Q2]])
+    expect(xs.map((x) => x.known)).toEqual([true, false])
+  })
+  it('a whole reply and a part a turn\'s end apart by more than the clock skew: two exchanges', () => {
+    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, 18))])).toEqual([[Q1], [Q2]])
+  })
+  it('words that stop mid-way but were not cut (no clipped mark): two exchanges', () => {
+    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH.slice(0, 30), END))])).toEqual([[Q1], [Q2]])
   })
   it('two sessions: two exchanges', () => {
-    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, 10, { sid: 'sess-other' }))])).toEqual([[Q1], [Q2]])
+    expect(kept([ask(Q1, 30, 'What do the roses need?', whole(WHOLE, 20)), ask(Q2, 28, 'And the beds?', part(MULCH, END, { sid: 'sess-other' }))])).toEqual([[Q1], [Q2]])
   })
 })

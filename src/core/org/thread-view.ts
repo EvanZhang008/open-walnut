@@ -505,6 +505,9 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
       while (j < t.messages.length && joins(t.messages[j])) j++;
     }
     const messages = t.messages.slice(i, j);
+    // The message whose answer the exchange shows: one reply's words joined from a later message's
+    // answer (oneReplyOf may pick it) are read by that message's record, never the first's.
+    const owner = answer && answer !== first.answer ? messages.find((m) => sameAnswer(m.answer, answer)) ?? first : first;
     const later = !!answer && !!reactsFrom[j] && readAfter(answer, reactsFrom[j]);
     const read = messages.some((m) => !!answer && !!m.readAt && m.readAt >= seenFrom(answer));
     const marked = !t.reactedAt && !anyRead && knownThrough >= i
@@ -517,10 +520,10 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     // slot was filed as, which the node corrected since (a later reply's `replaces`, read only with
     // threads_reply_said in force: thread-answer-replaced.ts): history, nothing for him to read or acknowledge.
     // The record's reading, never the told one: this marks words read, and the fact must change nothing unread.
-    const replaced = !!answer && replyCardRead() && (holdReplaced(t, first) || answerReplacedInRequests(t, first));
+    const replaced = !!answer && replyCardRead() && (holdReplaced(t, owner) || answerReplacedInRequests(t, owner));
     // Holding words (threads_holding_ack) filed before the switch came on: read (heldBeforeSwitch).
     // Every later one is read by exactly the rules above, as an answer is.
-    const passed = !!answer && isInterim(first) && holdingAckRead() && heldBeforeSwitch(answer);
+    const passed = !!answer && isInterim(owner) && holdingAckRead() && heldBeforeSwitch(answer);
     // Holding words with real words (heldForHisAct): read only by his own act on their box, its read
     // mark (written only for such an act), his Acknowledge or close of the card; never by a later message
     // of his elsewhere (`later`) nor the node's known mark (`marked`).
