@@ -20,7 +20,7 @@ const lastWords = vi.hoisted(() => [] as Array<() => void>);
 vi.mock('../../web/src/utils/client-budgets', async (orig) => ({ ...(await orig<Record<string, unknown>>()), beforeLastReport: (then: () => void) => { lastWords.push(then); },
   clientBudgets: () => ({ record: budgetRecord,
     afterPaint: (then: (at: number) => void) => { const run = () => then(performance.now()); if (paints.queue) paints.queue.push(run); else run(); } }) }));
-import { beginSessionOpen, noteSessionOpenSource, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, sessionOpenCurrentRecorder, rowsChange, noteSessionRowsSettled } from '../../web/src/utils/session-open-latency';
+import { beginSessionOpen, noteSessionOpenSource, noteSessionReadHeld, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, sessionOpenCurrentRecorder, rowsChange, noteSessionRowsSettled } from '../../web/src/utils/session-open-latency';
 
 const stops: Array<() => void> = [];
 // A panel's cleanup ends its open in a microtask (a left row): it runs before the globals go.
@@ -841,7 +841,19 @@ describe('the chat-current clocks stop where the person stopped waiting', () => 
     h.paint(2_100); h.paint(2_116);
     stale({ ...change, outcome: 'stale' });
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(rows('not current')).toEqual([expect.objectContaining({ sessionId: 'rv-stale', outcome: 'timeout', failedOutcome: 'stale', counted: ['chatCurrent'] })]);
+    // Every read of it failed and none is on its way (a host that cannot be reached): no 120 s
+    // sample, the row says so with its reads.
+    expect(rows('not current')).toEqual([expect.objectContaining({ sessionId: 'rv-stale', outcome: 'read-failed', excluded: 'read-failed', failedOutcome: 'stale', failedReads: 1, counted: [] })]);
+    expect(samples('chatCurrent')).toEqual([2_000]);
+    // A read still on its way at the cap: a slow read, its sample the cap.
+    beginSessionOpen('rv-stale-more', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'rv-stale-more', () => 'claude'));
+    const first = sessionOpenCurrentRecorder('rv-stale-more');
+    h.paint(122_200); h.paint(122_216);
+    first({ ...change, outcome: 'error' });
+    sessionOpenCurrentRecorder('rv-stale-more');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(rows('not current').filter(row => row.sessionId === 'rv-stale-more')).toEqual([expect.objectContaining({ outcome: 'timeout', failedOutcome: 'error', counted: ['chatCurrent'] })]);
     expect(samples('chatCurrent')).toEqual([2_000, 120_000]);
   });
 
@@ -879,6 +891,109 @@ describe('the chat-current clocks stop where the person stopped waiting', () => 
 // chatLeft sample and, its wait so far, a chatCurrent one (a page's own mount: chatCurrentMount).
 // No sample is longer than the person was there waiting: away (another page, another tab, the page
 // going) ends it.
+describe('the chat-current clocks, second review: the held read, the owner, the host down, the mount cut short', () => {
+  const samples = (name: string) => budgetRecord.mock.calls.filter(([n]) => n === name).map(([, ms]) => Math.round(ms as number));
+  const rows = (kind: string) => vi.mocked(log.info).mock.calls
+    .filter(c => c[0] === 'session-open' && String(c[1]).startsWith(`${kind} `)).map(c => c[2] as Record<string, unknown>);
+  const change = { rowsBefore: 40, rowsAfter: 400, keptRows: 40, outcome: 'current' as const };
+  const page = (shown = true) => {
+    const fns = new Set<(on: boolean) => void>();
+    const sig = { shown, watch(fn: (on: boolean) => void) { fns.add(fn); return () => { fns.delete(fn); }; } };
+    return { sig, set(on: boolean) { sig.shown = on; fns.forEach(fn => fn(on)); } };
+  };
+
+  it('back on Home after leaving a chat past its first content: the restore waits for the read held while Home was away, never current at 0 ms', () => {
+    // The page signal moves in the show's commit; the held read goes a task later (whileShown afterCommit).
+    const h = harness();
+    const home = page();
+    beginSessionOpen('r2-held', 'home-column');
+    stops.push(observeSessionOpen(h.panel, 'r2-held', () => 'claude', true, home.sig));
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(400); home.set(false);
+    const release = noteSessionReadHeld('r2-held');
+    h.paint(5_000); home.set(true);
+    expect(rows('current'), 'its read is not sent yet').toEqual([]);
+    const read = sessionOpenCurrentRecorder('r2-held'); release();
+    h.paint(5_600); read(change);
+    expect(rows('current')).toEqual([expect.objectContaining({ entry: 'restore', ms: 600, counted: ['chatCurrentMount'] })]);
+    expect(samples('chatCurrentMount')).toEqual([600]);
+  });
+
+  it('a column mounted behind another page, its read held: on its first show the restore waits for that read, not its first content', () => {
+    const h = harness();
+    const home = page(false);
+    stops.push(observeSessionOpen(h.panel, 'r2-behind', () => 'claude', true, home.sig));
+    const release = noteSessionReadHeld('r2-behind');
+    h.paint(2_000); home.set(true);
+    h.show(); h.paint(2_100); h.paint(2_116);
+    expect(rows('current'), 'shown, its read not sent yet').toEqual([]);
+    const read = sessionOpenCurrentRecorder('r2-behind'); release();
+    h.paint(2_700); read(change);
+    expect(rows('current')).toEqual([expect.objectContaining({ entry: 'restore', ms: 700, counted: ['chatCurrentMount'] })]);
+  });
+
+  it('a show of Home and a tab return read no panel style when no open of its chat was left unfinished', () => {
+    const h = harness();
+    const home = page();
+    const styleReads = vi.fn(() => true);
+    (h.panel as unknown as { checkVisibility: () => boolean }).checkVisibility = styleReads;
+    stops.push(observeSessionOpen(h.panel, 'r2-style', () => 'claude', false, home.sig));
+    styleReads.mockClear();
+    home.set(false); home.set(true);
+    h.document.dispatchEvent(new Event('visibilitychange'));
+    expect(styleReads).not.toHaveBeenCalled();
+  });
+
+  it("a chat on two pages, opened on the one in front: that panel's rows decide, never the column behind it", () => {
+    const h = harness();
+    const org = page();
+    const home = page(false);
+    const orgEl = {} as Element; const homeEl = {} as Element;
+    const orgPanel = { ...h.panel, contains: (el: unknown) => el === orgEl } as unknown as HTMLElement;
+    // Home's column behind /org: hidden by the page (home-away.ts), its window paused.
+    const homePanel = { ...h.panel, contains: (el: unknown) => el === homeEl, checkVisibility: () => false } as unknown as HTMLElement;
+    stops.push(observeSessionOpen(orgPanel, 'r2-two', () => 'claude', false, org.sig));
+    stops.push(observeSessionOpen(homePanel, 'r2-two', () => 'claude', false, home.sig));
+    const orgView = {}; const homeView = {};
+    noteSessionRowsSettled('r2-two', orgView, false, orgEl);
+    noteSessionRowsSettled('r2-two', homeView, false, homeEl);
+    beginSessionOpen('r2-two', 'org-node');
+    const read = sessionOpenCurrentRecorder('r2-two');
+    h.show(); h.paint(100); h.paint(116);
+    h.paint(700); read(change);
+    h.paint(900); noteSessionRowsSettled('r2-two', orgView, true, orgEl);
+    expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 900, counted: ['chatCurrent'] })]);
+    noteSessionRowsSettled('r2-two', orgView, null);
+    noteSessionRowsSettled('r2-two', homeView, null);
+  });
+
+  it("the page's mount cut short by his click past its budget: its wait so far is its sample; within it, no one's", () => {
+    const h = harness();
+    stops.push(observeSessionOpen(h.panel, 'r2-cut', () => 'claude'));
+    h.paint(1_500); beginSessionOpen('r2-cut', 'home-column');
+    expect(rows('not current')).toEqual([expect.objectContaining({ entry: 'mount', outcome: 'opened', ms: 1_500, counted: ['chatCurrentMount'] })]);
+    expect(samples('chatCurrentMount')).toEqual([1_500]);
+    stops.push(observeSessionOpen(h.panel, 'r2-cut-soon', () => 'claude'));
+    h.paint(1_900); beginSessionOpen('r2-cut-soon', 'home-column');
+    expect(rows('not current').filter(row => row.sessionId === 'r2-cut-soon')).toEqual([expect.objectContaining({ entry: 'mount', excluded: 'opened', counted: [] })]);
+    expect(samples('chatCurrentMount')).toEqual([1_500]);
+  });
+
+  it('a chat he left and then closed is not waited for again when a panel of it shows later', async () => {
+    const h = harness();
+    const home = page();
+    beginSessionOpen('r2-closed', 'home-column');
+    const stop = observeSessionOpen(h.panel, 'r2-closed', () => 'claude', true, home.sig);
+    h.paint(16); h.paint(400); home.set(false);
+    expect(rows('left')).toEqual([expect.objectContaining({ sessionId: 'r2-closed', phase: 'away' })]);
+    stop(); await Promise.resolve(); await Promise.resolve();
+    home.set(true);
+    stops.push(observeSessionOpen(h.panel, 'r2-closed', () => 'claude', false, home.sig));
+    home.set(false); home.set(true);
+    expect(vi.mocked(log.debug).mock.calls.filter(c => String(c[1]).startsWith('wait r2-closed ')).length, 'only its first open').toBe(1);
+  });
+});
+
 describe('every chat open ends in exactly one place, whatever happens (seeded sequences)', () => {
   const NAMES = new Set(['chatCurrent', 'chatCurrentMount', 'chatLeft']);
   const ENDS = /^(current|left|not current) (\S+) open (\d+)$/;
@@ -1079,7 +1194,7 @@ describe('every chat open ends in exactly one place, whatever happens (seeded se
       if (counted.includes('chatLeft')) expect(e.kind).toBe('left');
       // No sample is longer than he was there: from its start, nothing took him away before it ended.
       if (counted.length) {
-        const v = Math.round(e.kind === 'left' ? e.waitedMs as number : e.kind === 'current' ? e.currentMs as number : 120_000);
+        const v = Math.round(e.kind === 'left' ? e.waitedMs as number : e.kind === 'current' ? e.currentMs as number : e.ms as number);
         const gone = r.absent.find(([from, to]) => from < start.at + v - 1 && to > start.at);
         expect(gone, `seed ${seed}: open ${id} (${e.kind} ${e.phase ?? ''}) counted ${v} ms from ${start.at}, he was away ${gone}`).toBeUndefined();
       }

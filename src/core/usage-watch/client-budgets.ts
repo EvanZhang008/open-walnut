@@ -18,7 +18,10 @@
  * rest still to come, and an open left before that had no sample (2026-12-19: every chatOpen sample
  * of two days under 1 s, while a third of the card clicks took over 1 s to be current). chatCurrent
  * ends where he stops waiting (web/src/utils/session-open-latency.ts); an open he left after
- * waiting over its budget is also its sample, the wait so far.
+ * waiting over its budget is also its sample, the wait so far. Unlike every other budget here, which
+ * drops a measure that a hidden page crosses, chatCurrent and chatLeft count another browser tab as
+ * leaving: the open ends then, timed to that moment, and coming back starts a new wait
+ * (chatCurrentMount).
  *
  * One table both sides read. The page measures each at its real start and end and aggregates a
  * window of them (web/src/utils/client-budgets.ts); the server reads its report

@@ -64,7 +64,9 @@ describe('the speed budgets are wired', () => {
     expect(hook).not.toMatch(/const current = sessionOpenCurrentRecorder\(sessionId\)/);
     expect(hook.match(/const current = sentFor\(\);/g)?.length).toBe(2);
     expect(hook).toMatch(/useLayoutEffect\(\(\) => \{\s*committedRowsRef\.current = messagesRef\.current;[\s\S]{0,200}\}, \[messages\]\);/);
-    expect(hook.match(/dropRecorders\(\);/g)?.length).toBe(2);
+    // The load's two cleanups, and the network load giving way to IndexedDB's copy (dropped then).
+    expect(hook.match(/dropRecorders\(\);/g)?.length).toBe(3);
+    expect(hook).toMatch(/networkDropped = true;\n(?:\s*\/\/[^\n]*\n)*\s*dropRecorders\(\);/);
   });
 
   it("an open is current when its chat's rows stop changing: the history view says so in its commits", () => {
