@@ -882,7 +882,7 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,
 `reply_thread_line`, `letters_as_threads`, `threads_one_card`, `threads_kept_by_walnut`,
-`brief_off`, `threads_each_question` (all in `src/core/experimental.ts`; "Every experiment on" turns on each one never set alone).
+`brief_off`, `threads_each_question` (all in `src/core/experimental.ts`; "Every experiment on" turns on each one never set alone). Settings lists none of the ones of Threads (`needsThreads`), only the switch named Threads; a choice for one is saved in config.yaml.
 
 The Threads plan of 2026-11-25 had parts that are each their own switch, one "Every experiment on"
 never turns on (`ownSwitchOnly`), so each is measured alone. Three are left: `threads_reply_tag`

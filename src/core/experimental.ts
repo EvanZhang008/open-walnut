@@ -218,8 +218,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads',
     name: 'Threads',
-    description: 'Threads file what you ask the CEO, a VP or a task one thread per subject, each with its own card beside the chat and on the Org page. They are still being built and change often. Off: nobody keeps Threads, the CEO and the VPs included; they keep their Brief and what needs you, and every other Threads experiment below stays off and hidden. Threads you already have stay on disk and come back when you turn this on. It reads as on where "Every experiment on" or any Threads experiment was already turned on.',
-    summary: 'Early preview: files what you ask as one thread per subject. Off, the threads you have are kept.',
+    description: 'Threads file what you ask the CEO, a VP or a task one thread per subject, each with its own card beside the chat and on the Org page. They are still being built and change often. Off: nobody keeps Threads, the CEO and the VPs included; they keep their Brief and what needs you, and every part of Threads stays off. Its parts have no switch of their own in Settings: while Threads is on, each follows a choice saved for it in config.yaml, else "Every experiment on", else its default. Threads you already have stay on disk and come back when you turn this on. It reads as on where "Every experiment on" or any Threads experiment was already turned on.',
+    summary: 'Early preview: your requests as cards, one per subject. Off: a plain chat, and your threads are kept.',
     default: false,
   },
   {

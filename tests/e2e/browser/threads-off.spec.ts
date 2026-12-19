@@ -3,8 +3,8 @@
  * that never chose them): what the page shows. The fixture stands for a Walnut with Threads on
  * (test-server.ts), so the test turns the switch off in Settings, in its own window's copy.
  *
- *  1. Settings, Experimental: Threads is one switch. Off, every other experiment of Threads leaves
- *     the list; on again they are back.
+ *  1. Settings, Experimental: Threads is one switch, on or off; no other experiment of Threads is
+ *     ever listed (2026-12-19: Settings keeps Threads to that one switch).
  *  2. The Org page with Threads off: a VP has Tasks and Brief, no Threads tab, no row of the list
  *     counts a thread, and nothing reads a node's threads.
  *  3. A Walnut that has threads on disk says where they went: one row, "Threads are off", whose
@@ -56,13 +56,21 @@ async function openExperimental(page: Page): Promise<void> {
   await expect(page.locator('#experimental-threads')).toBeVisible({ timeout: 30_000 })
 }
 
-/** The switches of Threads the list shows, the one named Threads aside. */
+/** The switches of Threads the list shows, the one named Threads aside: none, on or off. */
 const threadSwitches = (page: Page) => page.locator('[id^="experimental-"][id*="thread"]:not(#experimental-threads), #experimental-brief_off')
 
 async function setThreads(page: Page, on: boolean): Promise<void> {
   const toggle = page.locator('#experimental-threads')
   await toggle.scrollIntoViewIfNeeded()
-  if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click()
+  if ((await toggle.getAttribute('aria-checked')) !== String(on)) {
+    // The page knows only once it read the config back after the save (useExperimental.ts reads
+    // again on config:changed); the switch itself turns at once. No other row moves with it now,
+    // so wait for that read, or the next step's reads race the save.
+    const readBack = page.waitForResponse(async (res) => res.request().method() === 'GET' && /\/api\/config(\?|$)/.test(res.url())
+      && (await res.json().catch(() => null))?.config?.experimental?.threads === on, { timeout: 30_000 })
+    await toggle.click()
+    await readBack
+  }
   await expect(toggle).toHaveAttribute('aria-checked', String(on))
 }
 
@@ -104,10 +112,14 @@ test('Threads off: one switch in Settings, no Threads on the Org page, a row tha
     await expect(page.getByTestId('threads-off-note')).toHaveCount(0)
   })
 
-  await test.step('Settings: Threads is one switch, and off takes the other Threads experiments out of the list', async () => {
+  await test.step('Settings: Threads is one switch, with no other Threads experiment listed, on or off', async () => {
     await openExperimental(page)
     await expect(page.locator('#experimental-threads')).toHaveAttribute('aria-checked', 'true')
-    expect(await threadSwitches(page).count()).toBeGreaterThan(20)
+    await expect(threadSwitches(page)).toHaveCount(0)
+    // The switch says what it is in one line.
+    await expect(page.locator('#experimental')).toContainText('Early preview: your requests as cards, one per subject. Off: a plain chat, and your threads are kept.')
+    await page.locator('#experimental-threads').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await shot(page, 'settings-on')
     await setThreads(page, false)
     off = true
     await expect(threadSwitches(page)).toHaveCount(0)
@@ -164,12 +176,12 @@ test('Threads off: one switch in Settings, no Threads on the Org page, a row tha
 
   expect(threadReads, 'the page read a node\'s threads while they were off').toEqual([])
 
-  await test.step('on again: the VP\'s Threads are back with its thread, and the experiments are listed', async () => {
+  await test.step('on again: the VP\'s Threads are back with its thread, and Settings still lists one switch', async () => {
     off = false
     await openExperimental(page)
     await setThreads(page, true)
-    await expect(page.locator('#experimental-task_threads')).toBeVisible({ timeout: 30_000 })
-    expect(await threadSwitches(page).count()).toBeGreaterThan(20)
+    await expect(threadSwitches(page)).toHaveCount(0)
+    await expect(page.locator('#experimental-change_status')).toBeVisible()
     await openRow(page, rowKey(PROJECT))
     await page.getByTestId('org-top-threads').click()
     await expect(page.locator('[data-testid="org-thread"]', { hasText: THREAD_TITLE })).toBeVisible({ timeout: 30_000 })

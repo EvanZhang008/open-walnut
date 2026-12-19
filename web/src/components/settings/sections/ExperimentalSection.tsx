@@ -33,28 +33,38 @@ function HiddenPartsEngineRow() {
     control={<ToggleSwitch id="hidden-parts-engine" checked={on} onChange={(v) => setHiddenPartsEngine(v)} />} />;
 }
 
+/**
+ * The experiments Settings lists: Threads is ONE row (the switch named Threads), never its parts
+ * (2026-12-19, the owner: "keep the setting easy ... open thread or not"). Each part still reads as
+ * before (experimentalEnabled: its stored choice, Every experiment on), it only has no row here.
+ * tests/web/experimental-section-rows.test.ts.
+ */
+export const SETTINGS_EXPERIMENTS = EXPERIMENTAL_FEATURES.filter((feature) => !needsThreads(feature.id));
+
+/** The hover of "Every experiment on": what it turns on that has no row of its own. */
+const EVERY_EXPERIMENT_MORE = 'New experiments too. The parts of Threads have no switch here: while Threads is on, each one with no choice saved for it follows this one.';
+
 export function ExperimentalSection({ config, onSave }: { config: Config; onSave: OnSave }) {
   const save = useSerialSave(config, onSave);
   const write = (key: string, enabled: boolean) =>
     save((c) => {
       const next = { ...c.experimental, [key]: enabled };
-      // Threads read on only through another switch (Every experiment on, or one of their experiments)
-      // stay his choice when that switch goes off: written down, so they never leave without his word.
+      // Threads read on only through another switch stay his choice when that switch goes off: written
+      // down, so they never leave without his word. Here that switch is Every experiment on (the parts
+      // of Threads have no row); a part stored on by hand keeps them on until the Threads row is set.
       const pin = key !== THREADS_EXPERIMENT && threadsExperimentOn(c.experimental) && !threadsExperimentOn(next);
       return { experimental: pin ? { ...next, [THREADS_EXPERIMENT]: true } : next };
     }, { rowKey: `experimental.${key}` });
-  const threadsOn = threadsExperimentOn(config.experimental);
   return <SettingsSection id="experimental" title="Experimental">
     {/* A builder's switch in a small group of its own, so the experiments stay the page (2026-11-22 audit). */}
     <SettingsGroup heading="For people who build or test Walnut" data-testid="experimental-builders">
       <ExperimentalRow label="Every experiment on" flagKey={EVERY_EXPERIMENT}
         help="Turns on every experiment, new ones too, except ones you switch off below and ones that copy your data or move sessions."
+        more={EVERY_EXPERIMENT_MORE}
         value={everyExperimentOn(config.experimental)} save={write} />
     </SettingsGroup>
     <SettingsGroup>
-      {EXPERIMENTAL_FEATURES.flatMap((feature) => {
-        // An experiment of Threads does nothing while Threads are off (the switch named Threads): its row waits with them.
-        if (needsThreads(feature.id) && !threadsOn) return [];
+      {SETTINGS_EXPERIMENTS.flatMap((feature) => {
         const on = experimentalEnabled(config.experimental, feature.id);
         const row = <ExperimentalRow key={feature.id} label={feature.name}
           help={experimentSummary(feature)} more={experimentSummary(feature) === feature.description ? undefined : feature.description}
