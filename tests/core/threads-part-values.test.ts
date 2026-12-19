@@ -1,8 +1,10 @@
 /**
  * Threads on is one set (2026-12-19: Settings lists Threads as one switch). Each part of Threads
- * (needsThreads) with no choice saved reads THREADS_PART_VALUES while Threads are on by a person's
- * choice; "Every experiment on" and `ownSwitchOnly` no longer decide a part. Held here:
- *   - every part has its value, and the map names nothing else (a new experiment of Threads picks one);
+ * (needsThreads) declares `inThreadsSet` in the registry: true comes on with Threads while they are
+ * on by a person's choice ("Every experiment on" and `ownSwitchOnly` no longer decide it); false
+ * reads as before (a storage format, or one measured alone). Held here:
+ *   - every part declares it, and no other entry does (a new experiment of Threads picks one);
+ *   - the storage parts are out of the set;
  *   - the set equals what a config that ran every experiment read on 2026-12-19, so turning Settings
  *     into one switch moved nothing for it (the fixture below is that config's saved choices, by id);
  *   - a saved choice still wins, Threads off still turns every part off, the phone's flags follow;
@@ -10,15 +12,19 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  EXPERIMENTAL_FEATURES, THREADS_BY_RUN, THREADS_PART_VALUES, effectiveExperimentalFlags, experimentalEnabled, needsThreads,
-  type ExperimentalFeatureId, type ExperimentalFlags,
+  EXPERIMENTAL_FEATURES, THREADS_BY_RUN, effectiveExperimentalFlags, experimentalEnabled, keepsOwnSwitch, needsThreads,
+  type ExperimentalFlags,
 } from '../../src/core/experimental.js'
 
+type Feature = (typeof EXPERIMENTAL_FEATURES)[number]
 const PARTS = EXPERIMENTAL_FEATURES.filter((f) => needsThreads(f.id))
-const ownOnly = (f: (typeof EXPERIMENTAL_FEATURES)[number]) => 'ownSwitchOnly' in f && f.ownSwitchOnly === true
+const ownOnly = (f: Feature) => 'ownSwitchOnly' in f && f.ownSwitchOnly === true
+const inSet = (f: Feature) => 'inThreadsSet' in f && f.inThreadsSet === true
+/** The parts that change where or how threads are kept: never turned on by Threads alone. */
+const STORAGE = ['threads_sqlite', 'threads_requests', 'threads_search']
 
 /** The rule a part read by before the one set: its saved choice, else Every experiment on unless it keeps its own switch, else its default. */
-function ruleBefore(flags: ExperimentalFlags, f: (typeof EXPERIMENTAL_FEATURES)[number]): boolean {
+function ruleBefore(flags: ExperimentalFlags, f: Feature): boolean {
   if (typeof flags[f.id] === 'boolean') return flags[f.id]
   return (flags.every_experiment === true && !ownOnly(f)) || f.default
 }
@@ -43,12 +49,29 @@ const RAN_EVERYTHING: ExperimentalFlags = {
 }
 
 const read = (flags: ExperimentalFlags) => Object.fromEntries(PARTS.map((f) => [f.id, experimentalEnabled(flags, f.id)]))
+/** What Threads on by a person's choice reads, with nothing else saved: the set, and the rest as before. */
+const setUnder = (flags: ExperimentalFlags) => Object.fromEntries(PARTS.map((f) => [f.id, inSet(f) || ruleBefore(flags, f)]))
 
 describe('Threads on is one set of parts', () => {
-  it('every part of Threads has its value, and the map names nothing else', () => {
+  it('every part of Threads declares whether it comes with Threads, and no other entry does', () => {
     expect(PARTS.length).toBeGreaterThan(20)
-    expect(Object.keys(THREADS_PART_VALUES).sort()).toEqual(PARTS.map((f) => f.id).sort())
-    for (const v of Object.values(THREADS_PART_VALUES)) expect(typeof v).toBe('boolean')
+    for (const f of PARTS) expect('inThreadsSet' in f && typeof f.inThreadsSet === 'boolean', f.id).toBe(true)
+    expect(EXPERIMENTAL_FEATURES.filter((f) => !needsThreads(f.id) && 'inThreadsSet' in f).map((f) => f.id)).toEqual([])
+  })
+
+  it('the parts that change where or how threads are kept stay out of the set, and read as before', () => {
+    for (const id of STORAGE) {
+      const f = PARTS.find((p) => p.id === id)!
+      expect(inSet(f), id).toBe(false)
+      expect(experimentalEnabled({ threads: true }, f.id), id).toBe(false)
+      expect(experimentalEnabled({ every_experiment: true }, f.id), id).toBe(ruleBefore({ every_experiment: true }, f))
+      expect(experimentalEnabled({ threads: true, [id]: true }, f.id), id).toBe(true)
+    }
+  })
+
+  it('a part in the set has no switch of its own; one out of it may', () => {
+    for (const f of PARTS) if (inSet(f)) expect(keepsOwnSwitch(f.id), f.id).toBe(false)
+    for (const f of PARTS) if (!inSet(f)) expect(keepsOwnSwitch(f.id), f.id).toBe(ownOnly(f))
   })
 
   it('a config that ran every experiment reads each part as it did before the one set, its parts that keep their own switch included', () => {
@@ -56,20 +79,21 @@ describe('Threads on is one set of parts', () => {
     const before = Object.fromEntries(PARTS.map((f) => [f.id, ruleBefore(RAN_EVERYTHING, f)]))
     expect(read(RAN_EVERYTHING)).toEqual(before)
     // With nothing saved but Every experiment on, the set is that same reading.
-    expect(read({ every_experiment: true })).toEqual(before)
-    expect(read({ every_experiment: true })).toEqual(THREADS_PART_VALUES)
+    expect(read({ every_experiment: true })).toEqual(setUnder({ every_experiment: true }))
+    const unsaved = PARTS.filter((f) => RAN_EVERYTHING[f.id] === undefined)
+    for (const f of unsaved) expect(read({ every_experiment: true })[f.id], f.id).toBe(before[f.id])
   })
 
-  it('Threads chosen alone read the same set: Every experiment on and ownSwitchOnly no longer decide a part', () => {
-    expect(read({ threads: true })).toEqual(THREADS_PART_VALUES)
+  it('Threads chosen alone read the same set: Every experiment on and ownSwitchOnly no longer decide a part in it', () => {
+    expect(read({ threads: true })).toEqual(setUnder({ threads: true }))
+    for (const f of PARTS) if (inSet(f)) expect(read({ threads: true })[f.id], f.id).toBe(true)
     // An experiment of Threads saved on by hand turns Threads on, and the rest come as the set.
-    const byPart = read({ task_threads: true })
-    expect(byPart).toEqual({ ...THREADS_PART_VALUES, task_threads: true })
+    expect(read({ task_threads: true })).toEqual({ ...setUnder({}), task_threads: true })
   })
 
   it('a saved choice wins either way, a part that keeps its own switch included', () => {
-    const own = PARTS.find((f) => ownOnly(f) && THREADS_PART_VALUES[f.id] === true)!
-    const offInSet = PARTS.find((f) => THREADS_PART_VALUES[f.id] === false)!
+    const own = PARTS.find((f) => ownOnly(f) && inSet(f))!
+    const offInSet = PARTS.find((f) => !inSet(f))!
     expect(experimentalEnabled({ threads: true, [own.id]: false }, own.id)).toBe(false)
     expect(experimentalEnabled({ threads: true, [offInSet.id]: true }, offInSet.id)).toBe(true)
     expect(experimentalEnabled({ every_experiment: true, [own.id]: false }, own.id)).toBe(false)
@@ -84,7 +108,8 @@ describe('Threads on is one set of parts', () => {
 
   it('the flags every client reads (the phone) follow the set', () => {
     const out = effectiveExperimentalFlags({ threads: true })
-    for (const f of PARTS) expect(out[f.id], f.id).toBe(THREADS_PART_VALUES[f.id as ExperimentalFeatureId])
+    const want = setUnder({ threads: true })
+    for (const f of PARTS) expect(out[f.id], f.id).toBe(want[f.id])
   })
 
   it('Threads on by a test run alone (THREADS_BY_RUN) keep the rule from before for their parts', () => {

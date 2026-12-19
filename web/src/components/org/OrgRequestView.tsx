@@ -308,7 +308,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
           {tree && <RequestParentLine line={tree.parents.get(open.id)} from={startedFrom(open)} nav={tree.nav} />}
           {/* Walnut put it under a parent the screen does not draw now: why it stands alone with no Branch out. */}
-          {hidden && <p className="org-request-note" data-testid="org-request-placed-hidden" data-parent-id={hidden.id}>Walnut put this thread under {'\u201c'}{hidden.title}{'\u201d'}. It shows under it only while Walnut places threads under a parent, which is off in this Walnut{'\u2019'}s config.yaml; as a sub-thread it has no Branch out.</p>}
+          {hidden && <p className="org-request-note" data-testid="org-request-placed-hidden" data-parent-id={hidden.id}>Walnut put this thread under {'\u201c'}{hidden.title}{'\u201d'}. It shows under it only while Walnut places threads under a parent, which is turned off for this Walnut; as a sub-thread it has no Branch out.</p>}
           <p className="org-request-page-counts" data-testid="org-request-page-counts"><Counts text={pageCounts(entries)} /></p>
           {tree && <SubThreads branches={branches} nav={tree.nav} />}
           {isSnoozed && open.snoozed && <SnoozedUntil until={open.snoozed.until} now={now} />}

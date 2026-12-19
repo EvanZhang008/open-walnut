@@ -31,6 +31,7 @@
 import { log } from '../../logging/index.js';
 import { THREAD_SOURCE_LINE } from '../../lib/readback-kinds.js';
 import { experimentCache } from '../experimental-cache.js';
+import { EXPERIMENTAL_FEATURES } from '../experimental.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { readReplyIsCardOwn, replyIsCardOn } from './reply-is-card-switch.js';
 import { sharedAnswers } from './thread-view.js';
@@ -85,6 +86,8 @@ const flag = experimentCache(COMPACT_ID);
 /** The node decides first (thread-unseen-ask.ts): Walnut's own run leaves a batch it holds for the node (`asked`). */
 const askFirst = experimentCache(UNSEEN_ASK_ID);
 const boxes = experimentCache('threads_card_boxes');
+/** Threads as a whole: off, Compact is off with them, and the words say to turn Threads on. */
+const threadsWhole = experimentCache('threads');
 
 /**
  * Compact is in force: its experiment, and the card drawn as boxes with the reply as the card (the
@@ -98,19 +101,25 @@ export async function compactOn(): Promise<boolean> {
 
 /** The switches Compact needs beside its own, in the order they are named: the boxed card, the reply as the card and what that one needs. */
 export const COMPACT_NEEDS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter'] as const;
-/** A switch by its config.yaml key: the parts of Threads have no row in Settings (2026-12-19). */
-const switchKey = (id: string): string => `experimental.${id}: true`;
+/** A switch by its name and its config.yaml key: the parts of Threads have no row in Settings (2026-12-19). */
+const switchKey = (id: string): string => `"${EXPERIMENTAL_FEATURES.find((f) => f.id === id)?.name ?? id}" (experimental.${id}: true)`;
+
+/** Where Threads as a whole are turned on: the one row Settings keeps for them. */
+export const THREADS_OFF_WHY = 'Threads are off. Turn Threads on in Settings, Experimental.';
 
 /**
- * What is missing for Compact to be in force, in words for whoever asked; null when it is. It names
- * the switches that are off, each by its config.yaml key, never one that is already on.
+ * What is missing for Compact to be in force, in words for whoever asked (an agent: it may name
+ * the key); null when it is. Threads off: turn Threads on. Threads on: Compact and the switches it
+ * needs come with them, so one that is off was turned off for this Walnut; each is named by its
+ * config.yaml key, never one that is already on.
  */
 export async function compactOffWhy(): Promise<string | null> {
-  const [on, ...needs] = await Promise.all([flag.on(), boxes.on(), readReplyIsCardOwn(), replyTagOn(), oneMatterOn()]);
-  if (!on) return `Compact is off. Set ${switchKey(COMPACT_ID)} in config.yaml.`;
+  const [whole, on, ...needs] = await Promise.all([threadsWhole.on(), flag.on(), boxes.on(), readReplyIsCardOwn(), replyTagOn(), oneMatterOn()]);
+  if (!whole) return `Compact is off: ${THREADS_OFF_WHY}`;
+  if (!on) return `Compact is off: it is turned off for this Walnut. Set ${switchKey(COMPACT_ID)} in config.yaml to turn it on.`;
   const missing = COMPACT_NEEDS.filter((_id, i) => !needs[i]).map(switchKey);
   if (!missing.length) return null;
-  return `Compact needs ${missing.length === 1 ? 'one more switch' : `${missing.length} more switches`} in config.yaml: set ${missing.join(' and ')}.`;
+  return `Compact needs ${missing.length === 1 ? 'one more switch' : `${missing.length} more switches`}, turned off for this Walnut: set ${missing.join(' and ')} in config.yaml.`;
 }
 
 /**

@@ -274,6 +274,20 @@ export function withRunExperiments<T extends Config['experimental'] | undefined>
   return { ...flags, ...Object.fromEntries(unset.map((id) => [id, true])), ...byRun } as T;
 }
 
+/**
+ * What a write keeps of flags read through withRunExperiments: never the run's mark, nor the
+ * `threads: true` the mark says the run supplied (a Settings page sends back the whole map it read).
+ * Only what the run itself supplied is dropped: a choice of Threads made with no mark is kept.
+ */
+export function withoutRunMark<T>(flags: T): T {
+  if (!flags || typeof flags !== 'object' || Array.isArray(flags)) return flags;
+  const sent = flags as Record<string, unknown>;
+  if (!(THREADS_BY_RUN in sent)) return flags;
+  const { [THREADS_BY_RUN]: mark, ...rest } = sent;
+  if (mark === true && rest[THREADS_EXPERIMENT] === true) delete rest[THREADS_EXPERIMENT];
+  return rest as T;
+}
+
 /** Configs getConfig made up because config.yaml could not be read. */
 const fallbackConfigs = new WeakSet<object>();
 /** The ones of them made up because there is no config.yaml and no backup of one: a first run. */
@@ -416,6 +430,8 @@ export async function saveConfig(config: Config): Promise<void> {
     // box row; it is never persisted.
     const hosts = withoutCloudBoxHost(config.hosts);
     const toWrite = (hosts === config.hosts ? { ...config } : { ...config, hosts }) as Config;
+    // Nor a test run's own Threads (withRunExperiments).
+    if (toWrite.experimental) toWrite.experimental = withoutRunMark(toWrite.experimental);
     migrateLegacyCompanionKeep(toWrite as unknown as Record<string, unknown>);
     dropCopyOnlyConfigKeys(toWrite);
     await writeConfigWithBackup(dumpConfig(toWrite as unknown as Record<string, unknown>));
@@ -446,7 +462,9 @@ export async function updateConfig(partial: Partial<Config>, opts: ConfigWriteOp
     for (const [key, value] of Object.entries(partial)) {
       // A key only the config copy says is never written here (replication/copy-only-keys.ts).
       if (isCopyOnlyConfigKey(key)) continue;
-      if (value !== undefined) existing[key] = writeConfigSection(key, existing[key], value, opts);
+      // The flags a reader got from getConfig carry a test run's own Threads (withRunExperiments): never stored.
+      const sent = key === 'experimental' ? withoutRunMark(value) : value;
+      if (sent !== undefined) existing[key] = writeConfigSection(key, existing[key], sent, opts);
     }
     migrateLegacyCompanionKeep(existing);
     dropLegacyBucketBesideDestination(existing);

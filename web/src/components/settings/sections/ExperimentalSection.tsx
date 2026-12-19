@@ -5,7 +5,6 @@ import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { useOptimisticSetting } from '../inputs/useOptimisticSetting';
 import { useSerialSave, type OnSave } from './GeneralSection';
 import { setHiddenPartsEngine, useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
-import { useThreadsOn } from '@/hooks/useExperimental';
 
 /**
  * One switch: `key` is an experiment's id, or EVERY_EXPERIMENT for the switch over all of them.
@@ -24,12 +23,10 @@ function ExperimentalRow({ label, help, more, note, flagKey, value, save }: {
 }
 
 /**
- * Under the Threads row while the page reads Threads on (the page's own copy of the flags, the one
- * every view of Threads reads): its parts come with it as one set and have no row here.
+ * Under the Threads row while Threads read on, from the same config the switch beside it reads: its
+ * parts come with it as one set and have no row here.
  */
 function ThreadsPartsNote() {
-  const on = useThreadsOn();
-  if (!on) return null;
   return <p className="settings-row-help" data-testid="experimental-threads-parts">The parts of Threads have no switch here: each can still be set in config.yaml.</p>;
 }
 
@@ -47,8 +44,8 @@ function HiddenPartsEngineRow() {
 
 /**
  * The experiments Settings lists: Threads is ONE row (the switch named Threads), never its parts
- * (2026-12-19, the owner: "keep the setting easy ... open thread or not"). On, the parts are one set
- * (experimental.ts THREADS_PART_VALUES); a choice saved in config.yaml still wins.
+ * (2026-12-19, the owner: "keep the setting easy ... open thread or not"). On, the parts in the set
+ * come with it (experimental.ts `inThreadsSet`); a choice saved in config.yaml still wins.
  * tests/web/experimental-section-rows.test.ts.
  */
 export const SETTINGS_EXPERIMENTS = EXPERIMENTAL_FEATURES.filter((feature) => !needsThreads(feature.id));
@@ -68,7 +65,7 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
     {/* A builder's switch in a small group of its own, so the experiments stay the page (2026-11-22 audit). */}
     <SettingsGroup heading="For people who build or test Walnut" data-testid="experimental-builders">
       <ExperimentalRow label="Every experiment on" flagKey={EVERY_EXPERIMENT}
-        help="Turns on every experiment, new ones too, except ones you switch off below and ones that copy your data or move sessions."
+        help="Turns on every experiment below, new ones too, except ones you switch off and ones that copy your data or move sessions."
         value={everyExperimentOn(config.experimental)} save={write} />
     </SettingsGroup>
     <SettingsGroup>
@@ -77,7 +74,7 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
         const row = <ExperimentalRow key={feature.id} label={feature.name}
           help={experimentSummary(feature)} more={experimentSummary(feature) === feature.description ? undefined : feature.description}
           flagKey={feature.id} value={on} save={write}
-          note={feature.id === THREADS_EXPERIMENT ? <ThreadsPartsNote /> : undefined} />;
+          note={feature.id === THREADS_EXPERIMENT && on ? <ThreadsPartsNote /> : undefined} />;
         return feature.id === 'chat_hidden_parts' && on ? [row, <HiddenPartsEngineRow key="hidden-parts-engine" />] : [row];
       })}
     </SettingsGroup>

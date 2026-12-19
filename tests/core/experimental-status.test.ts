@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, GRADUATED_EXPERIMENTS, RETIRED_THREADS_EXPERIMENTS, THREADS_PART_VALUES, effectiveExperimentalFlags, experimentSummary, experimentalEnabled, keepsOwnSwitch, needsThreads, validExperimentalFlags } from '../../src/core/experimental.js';
+import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, GRADUATED_EXPERIMENTS, RETIRED_THREADS_EXPERIMENTS, effectiveExperimentalFlags, experimentSummary, experimentalEnabled, keepsOwnSwitch, needsThreads, validExperimentalFlags } from '../../src/core/experimental.js';
 import { HELP_MAX } from '../web/ui-words-scan.js';
 import { workerStatus } from '../../src/core/worker-status.js';
 import { childrenByParent, completeStatusFacts, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js';
@@ -24,11 +24,15 @@ function facts(tasks: Task[], enabled: boolean): StatusFacts {
 
 /**
  * What "Every experiment on" reads for an experiment never set alone: on, unless it keeps its own switch
- * (then its default). A part of Threads reads the one set instead (THREADS_PART_VALUES, 2026-12-19:
- * tests/core/threads-part-values.test.ts), since Settings lists Threads as one switch.
+ * (then its default). A part of Threads in the set comes on with the Threads that turns on (its
+ * registry `inThreadsSet`, 2026-12-19: tests/core/threads-part-values.test.ts); one out of it reads
+ * as any other experiment.
  */
-const underEvery = (f: (typeof EXPERIMENTAL_FEATURES)[number]): boolean =>
-  needsThreads(f.id) ? THREADS_PART_VALUES[f.id]! : !keepsOwnSwitch(f.id) || f.default;
+const underEvery = (f: (typeof EXPERIMENTAL_FEATURES)[number]): boolean => {
+  if (needsThreads(f.id) && 'inThreadsSet' in f && f.inThreadsSet === true) return true;
+  const own = 'ownSwitchOnly' in f && f.ownSwitchOnly === true;
+  return !own || f.default;
+};
 
 describe('experimental choices', () => {
   it('every registered experiment starts as its registry default and only a boolean overrides it', () => {
@@ -95,10 +99,10 @@ describe('experimental choices', () => {
     // Task lists showing rows only (2026-12-17): it changes how the lists he uses every day look, turned on by hand once walked on his data.
     // An agent opens a thread for his chat with one call (2026-12-18): it changes the rules every chat agent reads, turned on by hand once walked.
     // List or Tree on the Threads list (2026-12-18): it changes how his Threads look, turned on by hand once walked on his data.
-    expect(own.sort()).toEqual(['antigravity_engine', 'companion_owns_asks', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'needs_his_kinds_only', 'net_survives_restart', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'switchable_leader', 'task_list_cards_hidden', 'threads_ack_stays', 'threads_apart_own_card', 'threads_ask_is_needs', 'threads_benchmark', 'threads_box_input', 'threads_branch_keeps_parent', 'threads_card_boxes', 'threads_card_check', 'threads_card_full', 'threads_card_stream', 'threads_card_whole', 'threads_cards_tree', 'threads_close_motion', 'threads_close_settled', 'threads_compact', 'threads_compact_ask', 'threads_decision_one_card', 'threads_done_group', 'threads_done_has_result', 'threads_explicit_open', 'threads_feed_stable', 'threads_fold_by_state', 'threads_followup_joins', 'threads_hand_quoted', 'threads_holding_ack', 'threads_join_later', 'threads_layers', 'threads_layers_auto', 'threads_line_words_current', 'threads_matter_home', 'threads_one_id', 'threads_one_matter', 'threads_organize', 'threads_related', 'threads_reply_is_card', 'threads_reply_said', 'threads_reply_tag', 'threads_request_view', 'threads_settle_seen_own', 'threads_sweep', 'threads_work_ended_tell']);
+    // The parts of Threads in the Threads set (2026-12-19) come with Threads and keep no switch of
+    // their own; the three measured alone still do (tests/core/threads-part-values.test.ts).
+    expect(own.sort()).toEqual(['antigravity_engine', 'companion_owns_asks', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'needs_his_kinds_only', 'net_survives_restart', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'switchable_leader', 'task_list_cards_hidden', 'threads_one_id', 'threads_related', 'threads_request_view']);
     for (const id of own) {
-      // A part of Threads is no longer decided by its own switch rule: it reads the one Threads set.
-      if (needsThreads(id)) continue;
       // "Every experiment on" changes none of them: each stays at its own default (host_runs_sessions
       // graduated by its default, so it is on with or without it), and its own choice wins either way.
       const byDefault = EXPERIMENTAL_FEATURES.find((f) => f.id === id)!.default;

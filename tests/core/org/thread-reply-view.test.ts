@@ -122,7 +122,7 @@ describe('the switch is in force only with card lines and one matter on', () => 
       expect(replyIsCardNow(), JSON.stringify(flags)).toBe(own && tag && one)
       expect(replyIsCardIn(flags), JSON.stringify(flags)).toBe(own && tag && one)
     }
-    // "Every experiment on" turns Threads on as the one set (THREADS_PART_VALUES), the three of them in it.
+    // "Every experiment on" turns Threads on as the one set (inThreadsSet in the registryVALUES), the three of them in it.
     expect(replyIsCardIn({ every_experiment: true })).toBe(true)
     // A test run's own Threads keep the rule from before: each of the three keeps its own switch.
     expect(replyIsCardIn({ every_experiment: true, threads: true, [THREADS_BY_RUN]: true })).toBe(false)

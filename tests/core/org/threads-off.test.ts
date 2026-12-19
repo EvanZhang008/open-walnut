@@ -16,7 +16,7 @@ import {
 import {
   hearsAway, holdsAskThreads, keepsThreads, leaderThreadsOff, setThreadsOn, threadsLeader, threadsOnNow, threadsOnlyFor, threadsSwitchable,
 } from '../../../src/core/org/keeps-threads.js'
-import { withRunExperiments } from '../../../src/core/config-manager.js'
+import { withoutRunMark, withRunExperiments } from '../../../src/core/config-manager.js'
 
 const FAMILY = EXPERIMENTAL_FEATURES.map((f) => f.id).filter(needsThreads)
 
@@ -176,5 +176,15 @@ describe('WALNUT_EXPERIMENTS_ON (the test runs)', () => {
     expect(withRunExperiments({ threads: true })).toEqual({ threads: true, change_status: true })
     const chosen = { threads: false, change_status: false }
     expect(withRunExperiments(chosen)).toBe(chosen)
+  })
+
+  it('a write never stores the mark, nor the Threads the mark says the run supplied; a choice made with no mark is kept', () => {
+    // A Settings page sends back the whole map it read.
+    expect(withoutRunMark({ threads: true, [THREADS_BY_RUN]: true, change_status: true })).toEqual({ change_status: true })
+    // His own Threads off, written while the run's were on: kept, the mark dropped.
+    expect(withoutRunMark({ threads: false, [THREADS_BY_RUN]: true })).toEqual({ threads: false })
+    const own = { threads: true, change_status: true }
+    expect(withoutRunMark(own)).toBe(own)
+    expect(withoutRunMark(undefined)).toBeUndefined()
   })
 })

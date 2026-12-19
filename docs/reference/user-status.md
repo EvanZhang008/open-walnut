@@ -49,7 +49,7 @@ in a beta under development (his words: "U need to make irgth decision this is u
 write one setting where only his Touch ID was his, a new item of a request he had already approved. Cards asking
 him to approve a reply in his name showed a summary of it, not the words ("simplier and put tbe link wiht this").
 
-With the switch on (it needs `threads_card_whole`, and keeps its own switch), every door that hands him a card with
+With the switch on (it needs `threads_card_whole`, which comes with Threads, and it keeps its own switch), every door that hands him a card with
 a kind named runs two fast-model reads beside the gap read, on its cap: a thread moved to needs or opened waiting on
 him (a card line's decision too, a reword of one waiting on him), `task_report_set` with `ask_own`, and a decision
 letter. A Board choice names no kind and is not read. Not covered: a turn end's `FOR_USER_ASK_OWN` (its status

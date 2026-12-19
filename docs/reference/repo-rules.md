@@ -69,7 +69,9 @@ stays generic and works the same on every platform.
 
 New behavior that changes what users see by default ships behind an experimental flag.
 Add its id, name, description (a `summary` of at most 120 characters too when the description is longer) and default (`false`) to `src/core/experimental.ts`; Settings
-shows one switch per entry. Only an explicit choice enables it; its first switch, "Every experiment on" (`every_experiment`), is that choice for every experiment never set alone, new ones included. Keep today's behavior when
+shows one switch per entry, except the parts of Threads (`needsThreads`): they have no row, come with the one Threads
+switch, and each declares `inThreadsSet` (true: on with Threads; false: read as before, for a storage format or one
+measured alone; `tests/core/threads-part-values.test.ts`). Only an explicit choice enables it; its first switch, "Every experiment on" (`every_experiment`), is that choice for every experiment never set alone, new ones included. Keep today's behavior when
 the flag is off. When the experiment ends, remove its switch or change its registry default.
 Store overrides in `Config.experimental`, preserve unknown boolean flags for newer versions,
 and keep automated preference writes in the test run's own copy.

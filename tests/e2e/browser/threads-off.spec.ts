@@ -64,9 +64,9 @@ async function setThreads(page: Page, on: boolean): Promise<void> {
   await toggle.scrollIntoViewIfNeeded()
   if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', String(on))
-  // The switch turns at once; the page's own copy of the flags (the one every view of Threads reads)
-  // moves after the save is read back. The line under the row shows only while that copy reads
-  // Threads on: wait for it, or the next step's reads race the save.
+  // The switch turns at once; the config the page holds moves after the save is read back. The line
+  // under the row shows only while that config reads Threads on: wait for it, or the next step's
+  // reads race the save.
   await expect(page.getByTestId('experimental-threads-parts')).toHaveCount(on ? 1 : 0, { timeout: 30_000 })
 }
 

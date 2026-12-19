@@ -60,7 +60,7 @@ export async function serverTakes(cap: string): Promise<boolean> {
 
 /** What a Branch out says when the server cannot make the sub-thread: nothing was sent or moved. */
 export const BRANCH_SERVER_OLD = 'Not branched out: Walnut is updating. Try again in a minute.';
-export const BRANCH_LAYERS_OFF = 'Not branched out: sub-threads are off now in this Walnut\'s config.yaml. Nothing was moved.';
+export const BRANCH_LAYERS_OFF = 'Not branched out: sub-threads are turned off for this Walnut. Nothing was moved.';
 /** A config read that failed or timed out (a busy Mac, a dropped link): nothing is known, so nothing was sent. */
 export const BRANCH_UNCHECKED = 'Not branched out: Walnut could not be reached to check. Nothing was moved. Try again.';
 

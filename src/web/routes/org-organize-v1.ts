@@ -57,7 +57,7 @@ import { reopenOrganizeClose } from '../../core/org/organize/reopen.js'
 import { notOrganizeCloseWords } from '../../core/org/organize/closed-words.js'
 import { StaleRunError } from '../../core/org/organize/stale.action.js'
 import { OUTDATED_WITH_CLOSE, outdatedWhyOf } from '../../core/org/organize/outdated.js'
-import { ORGANIZE_OFF_WHY, organizeOn } from '../../core/org/organize/switch.js'
+import { organizeOffWhy, organizeOn } from '../../core/org/organize/switch.js'
 import type { OrganizeActionId } from '../../core/org/organize/types.js'
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
@@ -66,7 +66,7 @@ export const orgOrganizeV1Router = Router()
 
 async function ready(): Promise<void> {
   if (isFollower()) throw new RouteError(501, 'needs_leader', 'Threads are kept on the primary; this server holds no copy.')
-  if (!(await organizeOn())) throw new RouteError(409, 'organize_off', ORGANIZE_OFF_WHY)
+  if (!(await organizeOn())) throw new RouteError(409, 'organize_off', await organizeOffWhy())
 }
 
 /** The node a call names, as the threads routes resolve one (a task that keeps Threads, else their refusal). */

@@ -93,6 +93,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'A thread id written in a reply, a message, a thread card or a letter (th-..., or [words](thread:th-...)) is a link: a click opens the Threads view of the task that holds it, at that card, a closed one too. An id no thread has stays plain text and a click says so. Off: thread ids are plain text, as before.',
     summary: 'A thread id written in text is a link that opens that thread in its task\'s Threads view.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'router_tidies_noise_mail',
@@ -228,6 +229,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'Every task keeps Threads, not only the leads: what you ask a task is filed one thread per subject, and its session sees them. A task\'s rows also carry its lines: what it asks of you, does and waits on at once, each with its own state. Turn Threads off for one task in its menu.',
     summary: 'Every task keeps Threads, not only leads: what you ask a task is filed one thread per subject.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_modes',
@@ -235,6 +237,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'A Threads row in the session box\'s + menu sets how a task keeps your requests: Off (a plain chat, its threads kept for later), On (the chat with its threads beside it) or Threads only, where the session page is its threads: a list of them and the one you opened, the box files each message under its subject and the agent\'s answers update the threads instead of the chat.',
     summary: 'Pick Off, On or Threads only for a task\'s Threads from the + menu; Threads only turns its page into its threads.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'pure_leader',
@@ -246,9 +249,10 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_sqlite',
     name: 'Threads in a database',
-    description: 'Threads are kept in a database (org/threads.sqlite) instead of one file per task, so reading and changing one stays quick however many threads a task keeps. The first time it is on, the files are copied to a backup and moved in only when every thread reads back the same. Each task\'s threads file is still written within a minute of a change, so turning this off or going back to an older Walnut keeps every thread.',
+    description: 'Threads are kept in a database (org/threads.sqlite) instead of one file per task, so reading and changing one stays quick however many threads a task keeps. The first time it is on, the files are copied to a backup and moved in only when every thread reads back the same. Each task\'s threads file is still written within a minute of a change, so turning this off or going back to an older Walnut keeps every thread. It is not part of Threads when you turn them on, since it is a storage format, not a behaviour: it is set in config.yaml (experimental.threads_sqlite) or by "Every experiment on".',
     summary: 'Threads are kept in one database, so they stay quick however many a task has. Turning it off loses nothing.',
     default: false,
+    inThreadsSet: false,
   },
   {
     id: 'threads_pop_up',
@@ -256,6 +260,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'A thread of a task that waits on you also shows on the Threads of the tasks above it, its VP and Main: the same card, kept once by the task doing the work. Your reply on it at any level goes straight to that task, and the ones above get one line with their next message instead of a wake. Handing a thread over moves it instead of copying it.',
     summary: 'A thread that waits on you also shows on the leaders above its task, and your reply there goes to that task.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'action_needed_everywhere',
@@ -270,6 +275,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'A chat whose task keeps Threads (Main, a VP, a lead, or a task with Threads on) shows the first of its Threads above the chat, the same card as in Threads with its own reply box: "1 / 16" and the arrows step through every one, the ones that need you first. Hide it to one line that counts them; Show brings it back. Asks that are not threads yet, like a permission prompt, still show above it.',
     summary: 'A chat that keeps Threads shows the first one above the chat, with its own reply box and arrows to step through.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'org_leaders',
@@ -284,6 +290,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'In the chat of Main, a VP, a lead or a task with Threads, a small gray line under each message you send names the thread Walnut filed it under, and the same line under the answer names that thread and the task it is about. Click the line to open that thread. A message that arrived no longer says Delivered.',
     summary: 'A small gray line under each message names the thread it was filed under. Click it to open that thread.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'reply_turn_threads',
@@ -291,6 +298,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'With the thread line on, a reply whose turn wrote one of your threads (a new thread, a new summary, or a move to answered or needs) shows a line under it for each such thread, also when you did not start that turn. Click a line to open that thread.',
     summary: 'A reply shows a thread line for each thread its turn wrote, also in a turn you did not start.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'project_first_start',
@@ -312,6 +320,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'A decision letter from a task that keeps Threads also waits on you as a thread of that task, with the letter\'s buttons on its card. Answer it on the card or in the inbox: either one answers both. The Action needed strip and the counts show it once, as the thread. Letters already waiting get their thread when you turn this on.',
     summary: 'A decision letter also waits on you as a thread of its task. Answer it in either place and both are answered.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'quick_bar',
@@ -326,6 +335,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'A thread that waits on you is one card everywhere it shows: its choices are buttons you click (the recommended one first), your typed reply goes in its box, and it has no Acknowledge, which is for a thread that asks no choice. A task\'s own question lives on its thread instead of a second card, an open thread with an answer reads To read (Done is one you closed), and words you type on a decision letter\'s thread answer that letter, a short yes picking the option it recommends.',
     summary: 'A thread that waits on you is one card everywhere, with its choices as buttons and a box for your reply.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'ask_threads',
@@ -333,6 +343,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'When a task asks you something (a question at the end of its turn, or one it sets itself), the question lives on a thread of that task: the open thread it belongs to, or a new one Walnut opens for it, with the question as its title, the background and recommendation under it, and its choices as buttons. The task\'s row on Home, the lead\'s Tasks page and the strip above its chat show that thread\'s card in place of the task\'s own question card. A task with Threads off gets only these threads: nothing else of yours is filed, and it has no Threads view. Live prompts, approvals, letters and Board choices stay as they are, your phone keeps its buttons, and nothing new buzzes it. Off: a task\'s question is its own card, as before.',
     summary: 'A task\'s question for you lives on a thread of that task, which its row shows as one card.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'task_list_cards_hidden',
@@ -348,6 +359,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'Main, every VP and lead, and every task with Threads answer you in the chat first and stop writing a thread on each of your messages. At the end of each turn Walnut already asks the agent where its work stands; with this on, the same question asks where each open thread stands, and Walnut writes the answer as the thread\'s state, summary and title, and marks an answer known only when the agent says you reacted to it. The agent writes a thread itself only for a decision you must make, a close you asked for, or a merge, split or move.',
     summary: 'Agents answer you in the chat; Walnut writes each thread\'s state and summary from the agent\'s end-of-turn answer.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_each_question',
@@ -355,6 +367,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'Each question you ask an agent in its chat gets a thread of its own, even right after another message or on a subject another thread already holds, so you can follow every one. The agent titles it by what it asks and answers it there; neither the agent nor Walnut folds it into another thread (you still can). A remark that asks nothing still goes with the thread it follows.',
     summary: 'Each question you ask in a chat gets a thread of its own, never folded into another one.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_agent_files',
@@ -362,6 +375,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'Which thread a message you type in an agent\'s chat belongs to is decided by that agent alone (its reply\'s card lines, its thread updates and splits); Walnut only proposes. A message that names no thread gets a card of its own, however soon it follows your last one, until the agent places it. A bare "ok" or "thanks" goes to the agent\'s newest answer only when that is the one answer you have not reacted to yet. Walnut never puts a thread holding your words under a parent by its own reading, and a join remembered from a step that was not the agent\'s reply is dropped. Off: Walnut joins a message to the thread of the one before it within a few minutes, as before.',
     summary: 'Only the chat agent decides which thread your message joins; Walnut only proposes, and time decides nothing.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_chat_first',
@@ -369,85 +383,96 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'Acts only with "Only the agent files your messages" on too. A message you type in an agent\'s chat is chat: it gets a thread only when the agent\'s reply opens one for it or puts it on a thread it writes in that reply. A reply that writes one thread takes your messages of that turn onto it; a reply with no thread line leaves them in the chat, and the agent is reminded once which ones it left. Walnut no longer asks the agent to place each message, holds its turn, or judges where a message belongs. Main and every lead keep a record of your messages they have not answered yet, so their status and open items list what they owe you. Off: every chat message gets its own card, as before.',
     summary: 'A chat message gets a thread only when the agent opens one for it; else it stays chat.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_explicit_open',
     name: 'Agents open a thread with one call',
-    description: 'Acts only with "Your chat messages stay chat until the agent tracks them" on too. An agent opens a thread for what you said with one call that names its title, a one-line summary and a description, and Walnut answers with the new thread at once; your messages of that turn go on it. Walnut no longer offers a thread id beside each of your messages. Putting what you say next on an open thread stays part of the agent\'s reply. Every so many messages the agent gets the list of its open threads with their one-line summaries. Off: the agent opens a thread from its reply, on the id Walnut offered beside your message. "Every experiment on" does not turn this on: it changes the rules every agent reads, so it keeps its own switch.',
+    description: 'Acts only with "Your chat messages stay chat until the agent tracks them" on too. An agent opens a thread for what you said with one call that names its title, a one-line summary and a description, and Walnut answers with the new thread at once; your messages of that turn go on it. Walnut no longer offers a thread id beside each of your messages. Putting what you say next on an open thread stays part of the agent\'s reply. Every so many messages the agent gets the list of its open threads with their one-line summaries. Off: the agent opens a thread from its reply, on the id Walnut offered beside your message.',
     summary: 'An agent opens a thread with one call (title, one-line summary, description); no ids beside your messages.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_reply_tag',
     name: 'A reply is its thread\'s reply',
-    description: 'An agent that keeps Threads ends its chat reply to you with one hidden line naming the thread it answers, where it stands (working, waiting, answered, done, or a decision for you) and, when needed, its title or the thread it joins. That reply is then the thread\'s reply: Walnut writes the card from the line, checks it when the turn ends, sends a wrong or missing one back to the agent in the same turn, and no longer asks about that thread after the turn. Off: Walnut asks the agent about each thread after the turn, as before. "Every experiment on" does not turn this on: it changes what every agent writes in its replies, so it keeps its own switch.',
+    description: 'An agent that keeps Threads ends its chat reply to you with one hidden line naming the thread it answers, where it stands (working, waiting, answered, done, or a decision for you) and, when needed, its title or the thread it joins. That reply is then the thread\'s reply: Walnut writes the card from the line, checks it when the turn ends, sends a wrong or missing one back to the agent in the same turn, and no longer asks about that thread after the turn. Off: Walnut asks the agent about each thread after the turn, as before.',
     summary: 'An agent\'s chat reply carries one hidden line that makes it the thread\'s reply; Walnut writes the card from it.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_related',
     name: 'Related threads beside a new one',
-    description: 'When a message of yours opens a new thread, Walnut looks for up to five threads on the same subject, open or closed in the last week, on that agent\'s Threads and on the tasks above, below and beside it (by shared words, and by meaning where search by meaning is on and already running), and shows them to the agent beside your message, so it joins yours to the right one instead of keeping two. Off: only titles that share words are compared. "Every experiment on" does not turn this on: its effect is measured alone, so it keeps its own switch.',
+    description: 'When a message of yours opens a new thread, Walnut looks for up to five threads on the same subject, open or closed in the last week, on that agent\'s Threads and on the tasks above, below and beside it (by shared words, and by meaning where search by meaning is on and already running), and shows them to the agent beside your message, so it joins yours to the right one instead of keeping two. Off: only titles that share words are compared. "Every experiment on" does not turn this on: its effect is measured alone, so it keeps its own switch. It is not part of Threads when you turn them on, and is set alone in config.yaml (experimental.threads_related).',
     summary: 'A new thread comes with up to five related ones, so the agent joins it to the right one instead of keeping two.',
     default: false,
+    inThreadsSet: false,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_one_id',
     name: 'One thread across a hand-off',
-    description: 'When Main, a VP or a lead hands one of your requests to a task that keeps Threads, the thread goes to that task under the same id, and the one who handed it on shows that same card instead of keeping a second one. Off: the task opens a thread of its own and the two are matched by their titles. "Every experiment on" does not turn this on: its effect is measured alone, so it keeps its own switch.',
+    description: 'When Main, a VP or a lead hands one of your requests to a task that keeps Threads, the thread goes to that task under the same id, and the one who handed it on shows that same card instead of keeping a second one. Off: the task opens a thread of its own and the two are matched by their titles. "Every experiment on" does not turn this on: its effect is measured alone, so it keeps its own switch. It is not part of Threads when you turn them on, and is set alone in config.yaml (experimental.threads_one_id).',
     summary: 'A request handed to a task stays one thread with one id; its lead shows the same card, not a second one.',
     default: false,
+    inThreadsSet: false,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_hand_quoted',
     name: 'Work handed on with your words takes their thread',
-    description: 'When Main, a VP or a lead hands work to a task, names no thread, and the message it sends quotes one of your messages still waiting for its answer on its Threads, that thread goes with the work as if it had been named (with "One thread across a hand-off" on, to a task of its team that keeps Threads under the same id). It needs "Each question is its own thread" on and does nothing without it. A short reply such as "ok" never counts. Off: such a hand-off only lists the task on the thread, and only when one thread waits. "Every experiment on" does not turn this on: it moves your cards, and its effect is measured alone, so it keeps its own switch.',
+    description: 'When Main, a VP or a lead hands work to a task, names no thread, and the message it sends quotes one of your messages still waiting for its answer on its Threads, that thread goes with the work as if it had been named (with "One thread across a hand-off" on, to a task of its team that keeps Threads under the same id). It needs "Each question is its own thread" on and does nothing without it. A short reply such as "ok" never counts. Off: such a hand-off only lists the task on the thread, and only when one thread waits.',
     summary: 'Work a lead hands on quoting your waiting message takes that message\'s thread with it, as if the thread was named.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_benchmark',
     name: 'Threads benchmark',
-    description: 'A few times a day Walnut counts, for each agent that keeps Threads, what your messages of the day opened and what became of those threads: how many were merged into another within minutes, how many stayed, how many were split or closed and by whom (you in the list, an agent you asked, an agent on its own). Everything is counted from the threads themselves: no model reads them. It changes nothing and tells no agent anything: it keeps one row per agent and day, read with the thread_benchmark tool. Off: nothing is counted. "Every experiment on" does not turn this on: it writes a row for every agent on a schedule, so it keeps its own switch.',
+    description: 'A few times a day Walnut counts, for each agent that keeps Threads, what your messages of the day opened and what became of those threads: how many were merged into another within minutes, how many stayed, how many were split or closed and by whom (you in the list, an agent you asked, an agent on its own). Everything is counted from the threads themselves: no model reads them. It changes nothing and tells no agent anything: it keeps one row per agent and day, read with the thread_benchmark tool. Off: nothing is counted.',
     summary: 'Counts each day whether your messages opened too many or too few threads, from the threads alone, with no model.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_one_matter',
     name: 'One matter, one card',
-    description: 'Each message of yours that names no thread still opens a thread of its own for now, and the agent you talk to judges, in the reply that answers it, whether you are still on the subject of one of its open threads (a follow-up, an objection to its answer, a branch of the same question): then that reply joins it there, so one subject stays one card. A reply that neither joins it nor says why it is another subject is asked once; if it still does not, a small model reads it, and when it reads it as part of an open thread it only tells the agent which one, and the agent\'s next reply joins it or says why not: your message stays its own card until then, and if the agent never answers. A new subject keeps its own thread, and a decision waiting on you is never joined. Off: each question you ask stays its own thread until answered, as before. "Every experiment on" does not turn this on: it changes how your messages are filed, so it keeps its own switch.',
+    description: 'Each message of yours that names no thread still opens a thread of its own for now, and the agent you talk to judges, in the reply that answers it, whether you are still on the subject of one of its open threads (a follow-up, an objection to its answer, a branch of the same question): then that reply joins it there, so one subject stays one card. A reply that neither joins it nor says why it is another subject is asked once; if it still does not, a small model reads it, and when it reads it as part of an open thread it only tells the agent which one, and the agent\'s next reply joins it or says why not: your message stays its own card until then, and if the agent never answers. A new subject keeps its own thread, and a decision waiting on you is never joined. Off: each question you ask stays its own thread until answered, as before.',
     summary: 'The agent you talk to joins your follow-up to its thread in the reply that answers it; a new subject keeps its own card.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_card_whole',
     name: 'A card that asks you carries what it names',
-    description: 'Before an agent puts a question before you (a card on its Threads, a Needs you set by a call, a decision letter, a Board choice), a fast model reads exactly what the card will show and checks that everything it refers to is on it: the questions it asks you to answer one of, the list or options it names, a page with its path or link. When something is only in the agent\'s chat or the message that started its work, the agent is told what is missing and writes it on the card first. A card that went up unread (the model did not answer in time) is read again later by a small model, and its agent is told. The model can be wrong: an agent that checked its card hands it in again, and after two refusals in a row a card goes as written, reworded or not. "Every experiment on" does not turn this on: it changes what agents may put before you, so it keeps its own switch. Off: cards are checked by their words only, as before.',
+    description: 'Before an agent puts a question before you (a card on its Threads, a Needs you set by a call, a decision letter, a Board choice), a fast model reads exactly what the card will show and checks that everything it refers to is on it: the questions it asks you to answer one of, the list or options it names, a page with its path or link. When something is only in the agent\'s chat or the message that started its work, the agent is told what is missing and writes it on the card first. A card that went up unread (the model did not answer in time) is read again later by a small model, and its agent is told. The model can be wrong: an agent that checked its card hands it in again, and after two refusals in a row a card goes as written, reworded or not. Off: cards are checked by their words only, as before.',
     summary: 'A fast model checks that a card asking you carries what it names (the questions, the list), not only the agent\'s chat.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_card_full',
     name: 'Every card you read says what each thing it names is',
-    description: 'A card that comes into your sight is read the way you read it, alone, by a fast model: a card that asks you must carry in full what you are asked to approve or send (not only a path to it), name each person the decision turns on with who they are, say what each counted or bare id thing is, and leave no "he", "that one" or "1, 2, 3" you cannot place. A card that tells you a result is read the same way after its agent writes it: the card is written as given, and the agent is told what it leaves unsaid and asked to write the whole picture. The model can be wrong: an agent is told at most twice per card. "Every experiment on" does not turn this on: it changes what agents are asked to put before you, so it keeps its own switch. Off: cards are read as before.',
+    description: 'A card that comes into your sight is read the way you read it, alone, by a fast model: a card that asks you must carry in full what you are asked to approve or send (not only a path to it), name each person the decision turns on with who they are, say what each counted or bare id thing is, and leave no "he", "that one" or "1, 2, 3" you cannot place. A card that tells you a result is read the same way after its agent writes it: the card is written as given, and the agent is told what it leaves unsaid and asked to write the whole picture. The model can be wrong: an agent is told at most twice per card. Off: cards are read as before.',
     summary: 'A fast model reads each card you see alone; its agent is told what it leaves unsaid (who, which, what the count is).',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_ask_is_needs',
     name: 'A card that asks you says so',
-    description: 'While "Every card you read says what each thing it names is" is on, a card that tells you a result gets one more read of its own, which finds a card whose own words ask you to decide, approve, choose, confirm or give something its work waits on, though it is not in your Needs you. Its agent is told before its turn ends: when the decision is one of yours (an outward step, spending, credentials, permissions, a cloud delete, a hard-to-reverse step, a fact only you have, your own matter), it puts it before you as a decision with its options; otherwise it decides itself and says what it chose. An offer you may take or leave, a pointer to a decision on another card and a question quoted from someone are never told. The model can be wrong: an agent is told of an ask on one card at most twice, apart from what the card leaves unsaid. "Every experiment on" does not turn this on: it changes what agents are asked to put before you, so it keeps its own switch. Off: cards are read as before.',
+    description: 'While "Every card you read says what each thing it names is" is on, a card that tells you a result gets one more read of its own, which finds a card whose own words ask you to decide, approve, choose, confirm or give something its work waits on, though it is not in your Needs you. Its agent is told before its turn ends: when the decision is one of yours (an outward step, spending, credentials, permissions, a cloud delete, a hard-to-reverse step, a fact only you have, your own matter), it puts it before you as a decision with its options; otherwise it decides itself and says what it chose. An offer you may take or leave, a pointer to a decision on another card and a question quoted from someone are never told. The model can be wrong: an agent is told of an ask on one card at most twice, apart from what the card leaves unsaid. Off: cards are read as before.',
     summary: 'A card that asks you something its work waits on, outside your Needs you: its agent is told to ask you or decide.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
@@ -461,137 +486,154 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_reply_is_card',
     name: 'The reply is the card',
-    description: 'An agent answers you once: the reply you read in its chat is also the card of the thread it answers, whole (a table, a list and links included), so the chat and the card never say two different things, in Threads on and Threads only alike. The hidden line at the reply marks which thread it is for; a reply for several threads puts each line under its own part. Each card gets two titles: its subject, which stays as it was first named (your own rename, a split or a merge still change it), and one short line under it with what is newest. Walnut\'s question after the turn only updates that short line, and a reply about something else never replaces a card. It works only while "A reply is its thread\'s reply" and "One matter, one card" are on too. "Every experiment on" does not turn this on: it changes what every agent writes and what every card shows, so it keeps its own switch. Off: a card shows a summary the agent writes apart, as before.',
+    description: 'An agent answers you once: the reply you read in its chat is also the card of the thread it answers, whole (a table, a list and links included), so the chat and the card never say two different things, in Threads on and Threads only alike. The hidden line at the reply marks which thread it is for; a reply for several threads puts each line under its own part. Each card gets two titles: its subject, which stays as it was first named (your own rename, a split or a merge still change it), and one short line under it with what is newest. Walnut\'s question after the turn only updates that short line, and a reply about something else never replaces a card. It works only while "A reply is its thread\'s reply" and "One matter, one card" are on too. Off: a card shows a summary the agent writes apart, as before.',
     summary: 'The agent\'s reply in the chat is also its thread\'s card, whole, under the subject and one line of what is newest.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_card_stream',
     name: 'A card shows its reply as it is written',
-    description: 'An agent that keeps your Threads opens each thread\'s words with a hidden line naming the thread, and the card of that thread, beside the agent\'s chat (its Threads pane, Threads only, the card above the chat), shows those words as they are written, the way the chat does, marked as being written, until the finished card takes their place. Only the words between that opening line and the thread\'s own line are its card, so a reply about several threads never puts all of it on every card. It works only while "The reply is the card" is in force. "Every experiment on" does not turn this on: it changes what every agent writes, so it keeps its own switch. Off: a card waits for the whole reply, as before.',
+    description: 'An agent that keeps your Threads opens each thread\'s words with a hidden line naming the thread, and the card of that thread, beside the agent\'s chat (its Threads pane, Threads only, the card above the chat), shows those words as they are written, the way the chat does, marked as being written, until the finished card takes their place. Only the words between that opening line and the thread\'s own line are its card, so a reply about several threads never puts all of it on every card. It works only while "The reply is the card" is in force. Off: a card waits for the whole reply, as before.',
     summary: 'A thread\'s card beside the chat shows the agent\'s words as they are written, the way the chat does.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_card_check',
     name: 'A new card is checked against its matter',
-    description: 'When an agent opens a card for you, a small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card, its earlier result kept under the new question). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before. "Every experiment on" does not turn this on: a model\'s verdict decides whether a card is made, so it keeps its own switch.',
+    description: 'When an agent opens a card for you, a small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card, its earlier result kept under the new question). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before.',
     summary: 'A card an agent opens is first read against its matter\'s open cards; one on the same matter is written there instead.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_join_later',
     name: 'A join that waited on your decision is made once you decide',
-    description: 'When the agent you talk to joins a message of yours to the card of its subject while that card waits on your decision, the join is still refused (your chat words are never read as your answer), but Walnut remembers it and makes it by itself once that decision is over: you answered it, the agent settled it, or its letter or Board choice was answered for you. A card you can see never goes into one you cannot: then the join waits for the agent\'s answer. It is dropped when that card closes, is gone or was replaced by a newer question, when the agent later keeps your message apart saying why, when you follow up on your message\'s card yourself, when that card closes or joins another, or after 72 hours. Only the agent\'s own joins are remembered, never Walnut\'s. A decision letter or Board choice that ended no longer counts as waiting on you. Off: the refused join stays refused, and the two cards stay apart. "Every experiment on" does not turn this on: it merges your cards, so it keeps its own switch.',
+    description: 'When the agent you talk to joins a message of yours to the card of its subject while that card waits on your decision, the join is still refused (your chat words are never read as your answer), but Walnut remembers it and makes it by itself once that decision is over: you answered it, the agent settled it, or its letter or Board choice was answered for you. A card you can see never goes into one you cannot: then the join waits for the agent\'s answer. It is dropped when that card closes, is gone or was replaced by a newer question, when the agent later keeps your message apart saying why, when you follow up on your message\'s card yourself, when that card closes or joins another, or after 72 hours. Only the agent\'s own joins are remembered, never Walnut\'s. A decision letter or Board choice that ended no longer counts as waiting on you. Off: the refused join stays refused, and the two cards stay apart.',
     summary: 'A join refused because its card waited on your decision is made by Walnut once that decision is over.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_decision_one_card',
     name: 'A new decision on a card\'s matter shows as one card',
-    description: 'When an agent answers your message on a card and, in the same go, asks you another decision about that matter, the new decision still opens as its own card (a decision is never written over), but the answer it gave you is kept under the new question there, and the old card leaves your view instead of standing beside it with the same title. Your messages and their answers stay on the old card, and once you decide, Walnut joins the two. It works only with "A join that waited on your decision" on too; without it you get two cards, as before. The old card comes back into your view if the new card stops showing that answer before you decide: the agent closes it, replaces it or rewrites it, or it is gone. Off: two cards, as before; turning it off brings every card it took out of your view back, and they are no longer joined. "Every experiment on" does not turn this on: it takes cards out of your view, so it keeps its own switch.',
+    description: 'When an agent answers your message on a card and, in the same go, asks you another decision about that matter, the new decision still opens as its own card (a decision is never written over), but the answer it gave you is kept under the new question there, and the old card leaves your view instead of standing beside it with the same title. Your messages and their answers stay on the old card, and once you decide, Walnut joins the two. It works only with "A join that waited on your decision" on too; without it you get two cards, as before. The old card comes back into your view if the new card stops showing that answer before you decide: the agent closes it, replaces it or rewrites it, or it is gone. Off: two cards, as before; turning it off brings every card it took out of your view back, and they are no longer joined.',
     summary: 'A new decision about a card you were just answered on shows as one card, the answer kept under its question.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_line_words_current',
     name: 'A card shows where its work stands now, its fuller summary kept',
-    description: 'When a card holds something its agent wrote in full (a result you have not read yet, or the whole picture of work still running or waiting) and a later status line of that agent says where the work stands in other words, those words go on the card above it, which stays there whole under "Earlier on this card". When its words and the whole summary do not fit, a line that leaves the card\'s state as it is has its words left out, the summary kept; a line that moves the state has its words put on the card alone, as with this switch off. Either way the agent is told to write the card itself. The card stays in your view as before, and nothing buzzes your phone. The agent is also told about every other status line of its that wrote nothing (a card you acknowledged, a card waiting on your decision, words that say nothing on their own). Off: as before, a line\'s words replace the summary of a running card and are left out over a result you have not read. "Every experiment on" does not turn this on: it changes what your cards say, so it keeps its own switch.',
+    description: 'When a card holds something its agent wrote in full (a result you have not read yet, or the whole picture of work still running or waiting) and a later status line of that agent says where the work stands in other words, those words go on the card above it, which stays there whole under "Earlier on this card". When its words and the whole summary do not fit, a line that leaves the card\'s state as it is has its words left out, the summary kept; a line that moves the state has its words put on the card alone, as with this switch off. Either way the agent is told to write the card itself. The card stays in your view as before, and nothing buzzes your phone. The agent is also told about every other status line of its that wrote nothing (a card you acknowledged, a card waiting on your decision, words that say nothing on their own). Off: as before, a line\'s words replace the summary of a running card and are left out over a result you have not read.',
     summary: 'A card shows the newest word on its work, its fuller summary kept whole under it while both fit.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_close_settled',
     name: 'Threads with nothing left for you close',
-    description: 'A thread of yours closes by itself, reading "Answered in the chat", once its answer was the chat reply to your own message while you were there and you wrote again in that chat since, nothing on it waits on you (no decision, no question, no reply of yours unanswered, no work still running) and you do not watch or snooze it. An answer that came any other way (a summary written later, a team\'s result, an answer while you were away) still waits for you. A thread its agent marked done (finished, nothing for you to review) stops counting as waiting for you, and closes by itself a day after its newest answer, reading "Done, a day passed". Off: every thread waits for your click, as before. "Every experiment on" does not turn this on: it closes threads, so it keeps its own switch.',
+    description: 'A thread of yours closes by itself, reading "Answered in the chat", once its answer was the chat reply to your own message while you were there and you wrote again in that chat since, nothing on it waits on you (no decision, no question, no reply of yours unanswered, no work still running) and you do not watch or snooze it. An answer that came any other way (a summary written later, a team\'s result, an answer while you were away) still waits for you. A thread its agent marked done (finished, nothing for you to review) stops counting as waiting for you, and closes by itself a day after its newest answer, reading "Done, a day passed". Off: every thread waits for your click, as before.',
     summary: 'A thread you plainly read and moved on from closes by itself; a done one closes a day later.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_done_group',
     name: 'Done threads in a folded group',
-    description: 'With "Threads with nothing left for you close" on, a thread its agent marked done (nothing for you to review) leaves the main list for a Done group of its own, folded until you open it, above Closed; a thread whose result you still have to review reads "For your information". Off: a done thread stays in the main list, as before, until it closes. "Every experiment on" does not turn this on: it changes how your Threads look, so it keeps its own switch.',
+    description: 'With "Threads with nothing left for you close" on, a thread its agent marked done (nothing for you to review) leaves the main list for a Done group of its own, folded until you open it, above Closed; a thread whose result you still have to review reads "For your information". Off: a done thread stays in the main list, as before, until it closes.',
     summary: 'Done threads move to a folded Done group; results to look at read For your information.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_layers',
     name: 'Say which thread a thread belongs to',
-    description: 'Threads that branched out of one matter say so: every thread stays its own card in its own place, and a thread under another carries one quiet line, "Parent: <parent title>", the title a button to the parent\'s card (a folded group it sits in opens first; a parent that is only a name goes to another card under it). Nothing is nested and nothing else of the parent shows. An agent names the thread a new one branched from, and the card menu puts a thread under another ("Move under...") or takes it out. Counts and badges count threads. Off: no line, as before; the parents stay stored. "Every experiment on" does not turn this on: it changes how your Threads look, so it keeps its own switch.',
+    description: 'Threads that branched out of one matter say so: every thread stays its own card in its own place, and a thread under another carries one quiet line, "Parent: <parent title>", the title a button to the parent\'s card (a folded group it sits in opens first; a parent that is only a name goes to another card under it). Nothing is nested and nothing else of the parent shows. An agent names the thread a new one branched from, and the card menu puts a thread under another ("Move under...") or takes it out. Counts and badges count threads. Off: no line, as before; the parents stay stored.',
     summary: 'A thread under another says so in one quiet line; its parent title is a link. Nothing is nested.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_cards_tree',
     name: 'List or Tree on the Threads list',
-    description: 'With "Say which thread a thread belongs to" on, the bar at the top of the Threads list gets a List / Tree switch. Tree shows every thread of this task once, each sub-thread under its parent with its counts, and closed threads with no sub-thread folded under one Closed line; a row opens its card in the list. List is the cards, as before. It keeps its own switch: "Every experiment on" does not turn it on. Off: no switch, the list as before.',
+    description: 'With "Say which thread a thread belongs to" on, the bar at the top of the Threads list gets a List / Tree switch. Tree shows every thread of this task once, each sub-thread under its parent with its counts, and closed threads with no sub-thread folded under one Closed line; a row opens its card in the list. List is the cards, as before. Off: no switch, the list as before.',
     summary: 'A List / Tree switch on the Threads list: Tree shows each sub-thread under its parent.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_followup_joins',
     name: 'Your follow-ups join the card they are about',
-    description: 'With "Say which thread a thread belongs to" on, a chat message of yours that follows up on an open thread\'s matter becomes one more request on that card, never a sub-thread under it: when the agent would put the thread your message opened under an open thread, it joins that thread instead, and the agent is told once, with how to take it back out. Walnut\'s own reading never turns a sub-thread into a join: at most it hangs the thread under, which the agent\'s word that it is another matter takes back off. A sub-thread stays for a separate piece of work the agent names, under a card waiting on your decision (a join would read your words as your answer), and for cards you or an agent move later. Off: your follow-ups may hang under the card as sub-threads, as before. "Every experiment on" does not turn this on: it changes where your messages go, so it keeps its own switch.',
+    description: 'With "Say which thread a thread belongs to" on, a chat message of yours that follows up on an open thread\'s matter becomes one more request on that card, never a sub-thread under it: when the agent would put the thread your message opened under an open thread, it joins that thread instead, and the agent is told once, with how to take it back out. Walnut\'s own reading never turns a sub-thread into a join: at most it hangs the thread under, which the agent\'s word that it is another matter takes back off. A sub-thread stays for a separate piece of work the agent names, under a card waiting on your decision (a join would read your words as your answer), and for cards you or an agent move later. Off: your follow-ups may hang under the card as sub-threads, as before.',
     summary: 'A follow-up of yours on an open thread joins that card as one more request instead of a sub-thread.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_matter_home',
     name: 'Your message goes to the matter you are on',
-    description: 'With numbered requests and reply card lines on, a chat message of yours goes to the thread of the matter you are on, as one more numbered request there, instead of a thread of its own: a message that quotes a reply goes to that reply\'s thread, one sent right after your previous message goes where that one went (a question too). A card waiting on your decision never takes it that way. A question of yours is no longer kept apart until it is answered, and a new thread is never titled by the words you quoted. The agent moves a message out with one line when it is another matter. Off: each question opens its own thread, as before. "Every experiment on" does not turn this on: it changes where your messages go, so it keeps its own switch.',
+    description: 'With numbered requests and reply card lines on, a chat message of yours goes to the thread of the matter you are on, as one more numbered request there, instead of a thread of its own: a message that quotes a reply goes to that reply\'s thread, one sent right after your previous message goes where that one went (a question too). A card waiting on your decision never takes it that way. A question of yours is no longer kept apart until it is answered, and a new thread is never titled by the words you quoted. The agent moves a message out with one line when it is another matter. Off: each question opens its own thread, as before.',
     summary: 'A chat message of yours goes to the thread of the matter you are on, as one more request.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_branch_keeps_parent',
     name: 'A card with open work under it stays open',
-    description: 'With "Say which thread a thread belongs to" on, a card with an open sub-card under it (a separate piece of work the agent put under it) stays open while that work runs: Walnut does not close it by itself as settled or a day after its answer, and an agent closing it is told which sub-card is still open. When the agent puts a new sub-card under a card Walnut closed by itself within the last day, that card opens again with it. A card you closed yourself stays closed. Off: a card closes by itself whatever is open under it, and a sub-card put under a card Walnut closed leaves that card closed, as before. "Every experiment on" does not turn this on: it changes which cards close, so it keeps its own switch.',
+    description: 'With "Say which thread a thread belongs to" on, a card with an open sub-card under it (a separate piece of work the agent put under it) stays open while that work runs: Walnut does not close it by itself as settled or a day after its answer, and an agent closing it is told which sub-card is still open. When the agent puts a new sub-card under a card Walnut closed by itself within the last day, that card opens again with it. A card you closed yourself stays closed. Off: a card closes by itself whatever is open under it, and a sub-card put under a card Walnut closed leaves that card closed, as before.',
     summary: 'A card with an open sub-card under it stays open, and opens again for a new one.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_settle_seen_own',
     name: 'A card closes as read only for your words about it',
-    description: 'With "Threads with nothing left for you close" on, a card whose answer you were given in the chat closes by itself only once you wrote on that card or about it (a reply about it, an ok or thanks, a follow-up that builds on it), as its agent read your words. A thanks or a "got it" you write on an answered card is taken as your reaction, not a new request: the card stays answered, and closes once the reply of the agent to it adds nothing new. A bare ok or yes still asks the agent to go on. Words you wrote in the same chat about something else no longer count as your having read it, so its answer waits for you. Turn it on together with "A seen mark is checked against your words": a seen mark an agent writes then holds only for words about that card. A card its agent marked done still closes by itself a day after its newest answer, as before. Off: any later message of yours in that chat counts as your having read the answer, as before. "Every experiment on" does not turn this on: it changes which cards close, so it keeps its own switch.',
+    description: 'With "Threads with nothing left for you close" on, a card whose answer you were given in the chat closes by itself only once you wrote on that card or about it (a reply about it, an ok or thanks, a follow-up that builds on it), as its agent read your words. A thanks or a "got it" you write on an answered card is taken as your reaction, not a new request: the card stays answered, and closes once the reply of the agent to it adds nothing new. A bare ok or yes still asks the agent to go on. Words you wrote in the same chat about something else no longer count as your having read it, so its answer waits for you. Turn it on together with "A seen mark is checked against your words": a seen mark an agent writes then holds only for words about that card. A card its agent marked done still closes by itself a day after its newest answer, as before. Off: any later message of yours in that chat counts as your having read the answer, as before.',
     summary: 'A card closes as read only once you wrote on it or about it, not about something else.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_apart_own_card',
     name: 'A new subject right after your last message gets its own card',
-    description: 'A chat message of yours sent within minutes of your last one is filed on that one\'s card. When the agent\'s reply then says it is another matter (a card line for that card with a new title and a reason to keep it apart), your message moves to a card of its own with that title, under the thread the line names if it names one, and the reply\'s line, its answer and the chat\'s card all go there. A line that only repeats the card\'s title or reason moves nothing. Off: your message stays on the card it was filed on, as before. "Every experiment on" does not turn this on: it moves your messages between cards, so it keeps its own switch.',
+    description: 'A chat message of yours sent within minutes of your last one is filed on that one\'s card. When the agent\'s reply then says it is another matter (a card line for that card with a new title and a reason to keep it apart), your message moves to a card of its own with that title, under the thread the line names if it names one, and the reply\'s line, its answer and the chat\'s card all go there. A line that only repeats the card\'s title or reason moves nothing. Off: your message stays on the card it was filed on, as before.',
     summary: 'Your quick message on another subject leaves the card it was filed on when the agent says it is another matter.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_layers_auto',
     name: 'Walnut puts threads of one matter under one parent',
-    description: 'With "Say which thread a thread belongs to" on, Walnut\'s small model reads a thread when it opens and puts it under the open thread it came out of, and reads the threads you already have for ones of one matter, which it puts under the first one you asked or under a short name. A thread Walnut placed says so on its "Parent:" line and has a one-click "Take out"; a thread you take out is never placed by Walnut again, a thread an agent or you placed is never moved by it, and an agent\'s later word that a thread is another matter takes Walnut\'s placement off. When unsure it leaves threads apart, and a model that does not answer in time places nothing. Off: only agents and you put threads under a parent. "Every experiment on" does not turn this on: a model\'s reading changes your cards, so it keeps its own switch.',
+    description: 'With "Say which thread a thread belongs to" on, Walnut\'s small model reads a thread when it opens and puts it under the open thread it came out of, and reads the threads you already have for ones of one matter, which it puts under the first one you asked or under a short name. A thread Walnut placed says so on its "Parent:" line and has a one-click "Take out"; a thread you take out is never placed by Walnut again, a thread an agent or you placed is never moved by it, and an agent\'s later word that a thread is another matter takes Walnut\'s placement off. When unsure it leaves threads apart, and a model that does not answer in time places nothing. Off: only agents and you put threads under a parent.',
     summary: 'Walnut reads new and existing threads and puts the ones of one matter under one parent; one click takes one out.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_done_has_result',
     name: 'A Done card holds something for you',
-    description: 'When an agent\'s reply marks a thread answered or done with a summary, a small, cheap model reads that summary once, before the turn ends: a summary that only says the work was handed on, is covered by another card, only acknowledges, or asks you something goes back to the agent once, in the same turn, to give the thread its right state, merge it, ask you properly, or write the result. The model never hides or changes a card: the agent\'s next line is written as it gives it. Off: the lines are written as given. "Every experiment on" does not turn this on: it calls a model on every such reply, so it keeps its own switch.',
+    description: 'When an agent\'s reply marks a thread answered or done with a summary, a small, cheap model reads that summary once, before the turn ends: a summary that only says the work was handed on, is covered by another card, only acknowledges, or asks you something goes back to the agent once, in the same turn, to give the thread its right state, merge it, ask you properly, or write the result. The model never hides or changes a card: the agent\'s next line is written as it gives it. Off: the lines are written as given.',
     summary: 'A small model reads each answered or done summary once; one with nothing for you goes back to the agent.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
@@ -600,6 +642,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'A thread you handed to a task, and the thread of a task below, is drawn under Working while that task is working now, instead of under Waiting. It stays under Waiting when the task is parked, waiting on something outside or finished, when you snoozed it, when its decision is asked in a task, or when it was placed in Waiting after you acknowledged it. Counts of what needs you do not change. Off: every thread that was handed to a task stays under Waiting, as before.',
     summary: 'A thread whose task is working now is drawn under Working; only what really waits stays under Waiting.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_leave_at_once',
@@ -607,21 +650,24 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'When you send a Follow up on a thread card (typed or spoken), type your answer on a card that waits on you, click one of its choices, answer the question or letter it holds, Acknowledge it or Snooze it, the card leaves your view in the same moment, everywhere it shows, without waiting for the server. It leaves no "Moved to" line, as your Acknowledge never did. If the server refuses, the card comes back where it was with your words still in its box and the reason. It comes back by itself when there is news on it after your action, such as the answer to your Follow up. Off: a Follow up or an answer leaves only once the server has filed it, as before.',
     summary: 'A thread card you follow up, answer, acknowledge or snooze leaves your view at once, without waiting for the server.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_close_motion',
     name: 'A thread card fades and the cards below glide up as it leaves',
-    description: 'When a thread card leaves a list (you acknowledged, answered or snoozed it, the agent closed or merged it, or its state changed), it fades where it stands and the cards below it glide up into its place. Nothing is drawn over the card. One answer you acknowledge alone inside a card does the same inside the card. If the server refuses your action, or there is news on that thread, the card comes back as it was. The cards above it and the scroll never move. When the agent closes a card above the one under your pointer, the faded card keeps its place until your pointer leaves the list or you scroll, so the card you read stays still. After a close from the keyboard the focus goes to the nearest card you can see. A card above the chat or under a task row does the same. With the system\'s Reduce Motion on, it only fades, and nothing slides. With "An acknowledged card stays in place" on, a card first stays greyed for a few minutes, also one the agent moved, merged or closed while you looked (it says where it went). "Every experiment on" does not turn this on: its motion is judged alone, so it keeps its own switch. Off: a card is gone in one frame, as before.',
+    description: 'When a thread card leaves a list (you acknowledged, answered or snoozed it, the agent closed or merged it, or its state changed), it fades where it stands and the cards below it glide up into its place. Nothing is drawn over the card. One answer you acknowledge alone inside a card does the same inside the card. If the server refuses your action, or there is news on that thread, the card comes back as it was. The cards above it and the scroll never move. When the agent closes a card above the one under your pointer, the faded card keeps its place until your pointer leaves the list or you scroll, so the card you read stays still. After a close from the keyboard the focus goes to the nearest card you can see. A card above the chat or under a task row does the same. With the system\'s Reduce Motion on, it only fades, and nothing slides. With "An acknowledged card stays in place" on, a card first stays greyed for a few minutes, also one the agent moved, merged or closed while you looked (it says where it went). Off: a card is gone in one frame, as before.',
     summary: 'A thread card or answer that leaves fades where it stands, then the cards below glide up.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_ack_stays',
     name: 'An acknowledged card stays in place for a few minutes',
-    description: 'When you acknowledge a card in a Threads list, it stays where it is, greyed, its words still readable and "Acknowledged" at its foot, so nothing you read moves. Its group\'s head counts it out at once and shows a small ring with how many you acknowledged. Every further Acknowledge in that list starts that wait again (five minutes); when it runs out, every greyed card of the list leaves together, in one motion (a plain fade with "A thread card fades and the cards below glide up as it leaves" on). A card the agent moves to another group, merges or closes while you look stays in place the same way, saying where it went ("Moved to Needs you", a link to it there), so nothing vanishes under your eyes. Walnut saves each Acknowledge at once, as before, so your other screens and the agents see it straight away; leaving the list or reloading shows no greyed cards. A greyed card that gets news is drawn as a live card again. The card above a chat greys the same way; a task row\'s card keeps leaving as before. "Every experiment on" does not turn this on: it changes how every card leaves, so it keeps its own switch. Off: a card leaves the list as before.',
+    description: 'When you acknowledge a card in a Threads list, it stays where it is, greyed, its words still readable and "Acknowledged" at its foot, so nothing you read moves. Its group\'s head counts it out at once and shows a small ring with how many you acknowledged. Every further Acknowledge in that list starts that wait again (five minutes); when it runs out, every greyed card of the list leaves together, in one motion (a plain fade with "A thread card fades and the cards below glide up as it leaves" on). A card the agent moves to another group, merges or closes while you look stays in place the same way, saying where it went ("Moved to Needs you", a link to it there), so nothing vanishes under your eyes. Walnut saves each Acknowledge at once, as before, so your other screens and the agents see it straight away; leaving the list or reloading shows no greyed cards. A greyed card that gets news is drawn as a live card again. The card above a chat greys the same way; a task row\'s card keeps leaving as before. Off: a card leaves the list as before.',
     summary: 'An acknowledged card stays in place, greyed, for a few minutes after your last Acknowledge; then they leave together.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
@@ -630,37 +676,42 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'With "An acknowledged card stays in place for a few minutes" on, a greyed card gets a "Clear all" key beside its Undo: on the Threads list, on the card above a chat, and on an approval you answered. It lets every greyed card and box of that list go now, in the same one motion as when the wait runs out, instead of waiting the five minutes. The same key stands at the top of the Threads list too (and of the new Threads screen\'s list), "Clear all" with the number of greyed cards, beside the count of cards to acknowledge when that is on, for as long as anything there is greyed, so you need not find a greyed card first. A card whose press or Undo is still on its way stays until Walnut answers. Nothing is sent to Walnut (each one was saved when you pressed it), and no other list changes. A greyed box inside a card has no key of its own (a narrow list has no room for it), nor has a card its task closed, which keeps Reopen: Clear all on another card lets those go too. On the cards of the new Threads screen it shows only where it fits: on the "replies acknowledged" line and on a decision you can no longer change. Off: greyed cards leave only when the wait runs out.',
     summary: 'A "Clear all" key at the top of the Threads list and on its greyed cards lets them go now, without the wait.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_compact',
     name: 'Several replies you have not seen on one thread become one card',
-    description: 'When a thread holds three or more replies you have not acknowledged, Walnut combines them into one reply: where it stands now first, then what changed on the way, newest first. Under it, a fold shows each original reply whole with its time, and one key acknowledges them all. You can also ask for it from two replies. Combining marks nothing read: the combined reply stays unread until you acknowledge it, a reply that comes later stays a reply of its own, a reply that asks your decision is never folded in, and Undo puts the replies back as they were. The words are written by the small model from a prompt, and Walnut checks them: when a path, a link or a number of the newest reply is missing, or the words hold one that no reply gave, the newest reply is shown instead. Needs four other switches to be on: "A thread card is a stack of boxes, one per follow-up", "The reply is the card", "A reply is its thread\'s reply" and "One matter, one card". "Every experiment on" does not turn this on: it changes what a card with several replies shows, so it keeps its own switch. Off: every reply is its own box, as before.',
+    description: 'When a thread holds three or more replies you have not acknowledged, Walnut combines them into one reply: where it stands now first, then what changed on the way, newest first. Under it, a fold shows each original reply whole with its time, and one key acknowledges them all. You can also ask for it from two replies. Combining marks nothing read: the combined reply stays unread until you acknowledge it, a reply that comes later stays a reply of its own, a reply that asks your decision is never folded in, and Undo puts the replies back as they were. The words are written by the small model from a prompt, and Walnut checks them: when a path, a link or a number of the newest reply is missing, or the words hold one that no reply gave, the newest reply is shown instead. Needs four other switches to be on: "A thread card is a stack of boxes, one per follow-up", "The reply is the card", "A reply is its thread\'s reply" and "One matter, one card". Off: every reply is its own box, as before.',
     summary: 'Three or more unread replies on one thread are combined into one reply; nothing is marked read, and Undo puts them back.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_compact_ask',
     name: 'The agent decides first how its unread replies are shown',
-    description: 'When a thread holds three or more replies you have not acknowledged, the agent that wrote them is told once, in the note that reminds it of its threads, and decides how you read them: the newest reply alone, one reply it combines itself, or each reply apart. The newest alone and a combined reply are shown as Compact shows them, with every original reply in a fold under it; nothing is marked read either way, and Undo still puts the replies back. Once the agent was asked, Walnut never combines those replies by itself: with no answer they stay as they are, until the agent answers or you press Compact. Replies of an agent that was never asked and cannot be (its task complete, its session stopped, no session) are combined by Compact as before. A thread that waits on your decision is never named. Needs "Several replies you have not seen on one thread become one card" and its switches. "Every experiment on" does not turn this on: it sends agents a note that starts a turn, so it keeps its own switch. Off: Compact combines the replies by itself, as before.',
+    description: 'When a thread holds three or more replies you have not acknowledged, the agent that wrote them is told once, in the note that reminds it of its threads, and decides how you read them: the newest reply alone, one reply it combines itself, or each reply apart. The newest alone and a combined reply are shown as Compact shows them, with every original reply in a fold under it; nothing is marked read either way, and Undo still puts the replies back. Once the agent was asked, Walnut never combines those replies by itself: with no answer they stay as they are, until the agent answers or you press Compact. Replies of an agent that was never asked and cannot be (its task complete, its session stopped, no session) are combined by Compact as before. A thread that waits on your decision is never named. Needs "Several replies you have not seen on one thread become one card" and its switches. Off: Compact combines the replies by itself, as before.',
     summary: 'Three or more unread replies on a thread: its agent picks the newest alone, one combined reply, or each apart.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_organize',
     name: 'Organize the Threads view: compact, merge, close and refresh from one key',
-    description: 'Adds an Organize key at the top of a Threads view with four actions you run one by one or all four in order: combine replies you have not seen under one question into one card, propose one card for two threads that tell one subject twice (nothing merges until you apply it), close threads whose every reply you have seen and that wait on no one, and ask each agent to bring cards that have not moved in 3 days up to date or flag them Outdated. Each action has a prompt you can read and change. Whatever the prompt says, the server never marks anything as seen, never closes a thread that holds words you have not seen, and never merges a thread that waits on your decision. The request to agents goes out only at the last step and is sent once. It keeps its own switch: "Every experiment on" does not turn it on. Off: no Organize key, and its routes refuse.',
+    description: 'Adds an Organize key at the top of a Threads view with four actions you run one by one or all four in order: combine replies you have not seen under one question into one card, propose one card for two threads that tell one subject twice (nothing merges until you apply it), close threads whose every reply you have seen and that wait on no one, and ask each agent to bring cards that have not moved in 3 days up to date or flag them Outdated. Each action has a prompt you can read and change. Whatever the prompt says, the server never marks anything as seen, never closes a thread that holds words you have not seen, and never merges a thread that waits on your decision. The request to agents goes out only at the last step and is sent once. Off: no Organize key, and its routes refuse.',
     summary: 'An Organize key on a Threads view: compact, merge, close and refresh, each from a prompt you can read and change.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_work_ended_tell',
     name: 'An agent hears when the work of one of its threads ended',
-    description: 'When a task a thread is with completes, or a change of that task is merged, closed or finishes deploying, after the thread was last written, the agent that keeps the thread is told once, on the next pass of the thread reminder (every 5 minutes), in a notice of its own: one line per ended work, naming the thread and what ended, to close the thread or bring it up to date in one line. It never waits for the note about overdue threads. A decision waiting on you, a thread you put aside and a card the agent does not word itself are never named. A change\'s end is read only while "Change status in link tags" is on (it reads the changes); a task completing needs nothing else. Off: nothing tells the agent, and nothing else finds such a thread. "Every experiment on" does not turn this on: it sends agents a note that starts a turn, so it keeps its own switch.',
+    description: 'When a task a thread is with completes, or a change of that task is merged, closed or finishes deploying, after the thread was last written, the agent that keeps the thread is told once, on the next pass of the thread reminder (every 5 minutes), in a notice of its own: one line per ended work, naming the thread and what ended, to close the thread or bring it up to date in one line. It never waits for the note about overdue threads. A decision waiting on you, a thread you put aside and a card the agent does not word itself are never named. A change\'s end is read only while "Change status in link tags" is on (it reads the changes); a task completing needs nothing else. Off: nothing tells the agent, and nothing else finds such a thread.',
     summary: 'An agent is told on the next pass, in a notice of its own, when the work of one of its threads ended.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
@@ -669,6 +720,7 @@ export const EXPERIMENTAL_FEATURES = [
   description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',
   summary: 'Acknowledging a thread whose work is still open moves it to Known instead of closing it, until that work ends.',
   default: false,
+  inThreadsSet: true,
 },
   {
     id: 'topics',
@@ -683,6 +735,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'The Brief is gone from Main, every VP and every lead: their Threads, grouped by state (Needs you, To read, Working, Waiting, Done), take its place, and their agents are no longer asked to write one. A choice a Board asks you waits on you as a thread of the leader that keeps that Board, its options as buttons: answer it there or on the Board, either one answers both. A Board card\'s status comes from its task\'s threads. Briefs already written are kept.',
     summary: 'Main, VPs and leads show their Threads in place of the Brief. Briefs already written are kept.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'work_survives_restart',
@@ -897,16 +950,18 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'threads_fold_by_state',
     name: 'Thread cards and groups fold, quiet ones start folded',
     summary: 'Needs you and For your information start open; other cards and groups start folded, Pending triage last.',
-    description: 'Every thread card in a Threads list folds to one line with its close key and opens again with Show, whatever its state. A card starts open when it needs you, is yours to review, waits in Pending triage or has an approval waiting on it; a card that reads Working, Waiting, Acknowledged, Done or Closed starts as one line, a Waiting or Working card with a reply you have not read too, its line showing the newest words and an unread dot. Your own Show or fold on a card wins and is kept until the card changes its word or asks something new, which brings back the default. The groups of a Threads list fold the same way: Needs you and For your information come first and start open, Watching and the other groups follow folded, and Pending triage comes last, folded too, a message you send opening it for that visit; every group folds and opens by its head and keeps your choice, and a folded head shows its count and an unread dot when something in it is for you. The top of a chat keeps its own fold. "Every experiment on" does not turn this on: it changes how every card first shows, judged alone, so it keeps its own switch. Off: a card is drawn whole until you fold it, and the groups keep their order and folds, as before.',
+    description: 'Every thread card in a Threads list folds to one line with its close key and opens again with Show, whatever its state. A card starts open when it needs you, is yours to review, waits in Pending triage or has an approval waiting on it; a card that reads Working, Waiting, Acknowledged, Done or Closed starts as one line, a Waiting or Working card with a reply you have not read too, its line showing the newest words and an unread dot. Your own Show or fold on a card wins and is kept until the card changes its word or asks something new, which brings back the default. The groups of a Threads list fold the same way: Needs you and For your information come first and start open, Watching and the other groups follow folded, and Pending triage comes last, folded too, a message you send opening it for that visit; every group folds and opens by its head and keeps your choice, and a folded head shows its count and an unread dot when something in it is for you. The top of a chat keeps its own fold. Off: a card is drawn whole until you fold it, and the groups keep their order and folds, as before.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_feed_stable',
     name: 'Threads lists keep still, new cards go last',
     summary: 'A card keeps its place in its group and a new one goes last; one that would push what you see waits at a dot.',
-    description: 'Inside each group of a Threads list a card keeps its place: a card that enters the group (a new thread, or one whose state moved it there) goes last, and new words or a new answer on a card never move it. The server keeps when each card entered its group on each list (a card of a task below too), and an update to the card never changes it, so the order is the same after a reload, after a restart and on every screen. Whatever changes above them, the cards you see stay where they are on screen, wherever your pointer is, at the very top of the list too, after a reconnect and on a touch screen; your own scroll is never held back. A card that would land among the cards you see waits behind a small red dot at its place, in the middle of the list; click the dot or press Enter on it to show it there. It also lands when its place scrolls out of view or you come back to the window. A new card for you that lands above what you see puts a red dot at the top edge of the list, which takes you to it. A card being written is no longer lifted to the top. "Every experiment on" does not turn this on: it changes the order of every Threads list, judged alone, so it keeps its own switch. Off: the newest change first, and the list holds still only while your pointer or focus is on it, as before.',
+    description: 'Inside each group of a Threads list a card keeps its place: a card that enters the group (a new thread, or one whose state moved it there) goes last, and new words or a new answer on a card never move it. The server keeps when each card entered its group on each list (a card of a task below too), and an update to the card never changes it, so the order is the same after a reload, after a restart and on every screen. Whatever changes above them, the cards you see stay where they are on screen, wherever your pointer is, at the very top of the list too, after a reconnect and on a touch screen; your own scroll is never held back. A card that would land among the cards you see waits behind a small red dot at its place, in the middle of the list; click the dot or press Enter on it to show it there. It also lands when its place scrolls out of view or you come back to the window. A new card for you that lands above what you see puts a red dot at the top edge of the list, which takes you to it. A card being written is no longer lifted to the top. Off: the newest change first, and the list holds still only while your pointer or focus is on it, as before.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
@@ -927,24 +982,27 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'threads_card_boxes',
     name: 'A thread card is a stack of boxes, one per follow-up',
     summary: 'Each follow-up of yours is its own box: your words as a chat bubble, its answer under it, its own Acknowledge.',
-    description: 'An open thread card keeps its header and its Follow up box, and between them shows one box per follow-up of yours on a light grey ground, oldest first: your words as the chat\'s own grey bubble on the right (a click shows that message in the chat), the answer whole under it, its time, its own Acknowledge for a real answer and a small menu with Show in chat and Split out. A follow-up with no answer yet says so; holding words ("still looking") carry no Acknowledge and count as seen once the card was on your screen long enough to read them. A decision is the first box, with its buttons. What you acknowledged goes behind one "Earlier" line; nothing is numbered, folded or scrolls inside. Needs the reply as the card (threads_reply_is_card). "Every experiment on" does not turn this on: it changes how every card reads, so it keeps its own switch. Off: the card as before.',
+    description: 'An open thread card keeps its header and its Follow up box, and between them shows one box per follow-up of yours on a light grey ground, oldest first: your words as the chat\'s own grey bubble on the right (a click shows that message in the chat), the answer whole under it, its time, its own Acknowledge for a real answer and a small menu with Show in chat and Split out. A follow-up with no answer yet says so; holding words ("still looking") carry no Acknowledge and count as seen once the card was on your screen long enough to read them. A decision is the first box, with its buttons. What you acknowledged goes behind one "Earlier" line; nothing is numbered, folded or scrolls inside. Needs the reply as the card (threads_reply_is_card). Off: the card as before.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_box_input',
     name: 'Each box of a thread card has its own Follow up field',
     summary: 'Every live box of a card gets a slim Follow up field: what you type there follows up that box alone.',
-    description: 'On a card drawn as boxes (threads_card_boxes), every live box gets a slim one-line Follow up field in its foot, and the card\'s single field at the bottom goes. What you send from a box is filed in the thread as before, names the box it follows, reads only that box (as its own Acknowledge would), and tells the node which question it follows. The box you wrote in reads "Followed up" and stays greyed like an acknowledged box; your new question shows as a new box at the bottom. Words are kept per box until sent. A card waiting on your decision has them too: what you send from a box is your question about it, never the decision\'s answer, and the decision and its options stay. "Every experiment on" does not turn this on: it changes what a card reads as read and what agents are told, so it keeps its own switch. Off: one Follow up field per card, as before.',
+    description: 'On a card drawn as boxes (threads_card_boxes), every live box gets a slim one-line Follow up field in its foot, and the card\'s single field at the bottom goes. What you send from a box is filed in the thread as before, names the box it follows, reads only that box (as its own Acknowledge would), and tells the node which question it follows. The box you wrote in reads "Followed up" and stays greyed like an acknowledged box; your new question shows as a new box at the bottom. Words are kept per box until sent. A card waiting on your decision has them too: what you send from a box is your question about it, never the decision\'s answer, and the decision and its options stay. Off: one Follow up field per card, as before.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
     id: 'threads_holding_ack',
     name: 'A reply that is still working gets its own Acknowledge',
     summary: 'A long reply that ends with still working is yours to read: its box gets an Acknowledge and its time line.',
-    description: 'On a card drawn as boxes (threads_card_boxes, with the reply as the card), a reply that answers you at length but ends saying the work goes on is shown like an answer: its box has an Acknowledge and its own Follow up field, the card is with the results to look at, and its time line says "Still working" (or "Still waiting"; a reply that handed your question to a task keeps its "Waiting for the result from" line). Your Acknowledge, or a follow-up you send after it, reads those words; the card then goes to Working or Waiting until the final answer, which comes back to you as a new answer. A short "on it" line changes nothing. Replies of this kind from before this switch, or that you already went past on the card, count as read. "Every experiment on" does not turn this on: it changes what a card asks you to read, so it keeps its own switch. Off: such a reply reads "No answer yet" with no Acknowledge, as before.',
+    description: 'On a card drawn as boxes (threads_card_boxes, with the reply as the card), a reply that answers you at length but ends saying the work goes on is shown like an answer: its box has an Acknowledge and its own Follow up field, the card is with the results to look at, and its time line says "Still working" (or "Still waiting"; a reply that handed your question to a task keeps its "Waiting for the result from" line). Your Acknowledge, or a follow-up you send after it, reads those words; the card then goes to Working or Waiting until the final answer, which comes back to you as a new answer. A short "on it" line changes nothing. Replies of this kind from before this switch, or that you already went past on the card, count as read. Off: such a reply reads "No answer yet" with no Acknowledge, as before.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
@@ -953,6 +1011,7 @@ export const EXPERIMENTAL_FEATURES = [
     summary: 'On the Threads list, a card with a reply you have not read always has an Acknowledge, whatever its state.',
     description: 'On the Threads list, every card that shows words for you that you have not read offers an Acknowledge, whatever the thread\'s state: Working, Waiting, acknowledged, answered, waiting on your decision, or closed by its agent. Each reply keeps its own Acknowledge where it has one; a card whose unread words have none gets one Acknowledge of its own that reads exactly those words. It only marks them read: it never closes the thread and never changes its state, and a decision is still answered only by its choices. The card greys in place with Undo, as any Acknowledge does, and leaves For your information once nothing on it is unread. A card in For your information starts open, so its Acknowledge is never behind a folded line. Off: as before, a card still at work or closed can have words for you with no Acknowledge.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_choice_reads_box',
@@ -960,20 +1019,23 @@ export const EXPERIMENTAL_FEATURES = [
     summary: 'A choice or a typed answer on a decision reads the decision box alone; every other box keeps its Acknowledge.',
     description: 'On a card waiting on your decision, an option you click or an answer you type in the decision\'s own field answers the decision and reads only the box the decision is drawn from. Every other box you have not acknowledged (the first post, answers to earlier questions, an update) stays unread, keeps its own Acknowledge after the greyed stay, and keeps the card with what you still have to read. Choices made before the switch went on keep what they read. Off: your choice reads everything that came before it on the card, as before.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_requests',
     name: 'Threads keep numbered requests and replies',
-    description: 'Each thread gets a number (T12), each request in it (your message, or the first post an agent, cron job or trigger opened it with) a number on its agent that never changes (#57), and every reply of the agent is kept under the request it answers with a name that never changes (A1, A2; the next round of the same thread B1, B2). What you act on (an Acknowledge, a reply in a box, a choice, a close) is kept on those replies, and each request has one status (Needs you, For your information, In progress, Done) from one rule. Threads written before are numbered at their next change. Nothing on screen changes yet: this is the storage the new Threads screen reads. Off: nothing new is written; what was written is kept and ignored.',
+    description: 'Each thread gets a number (T12), each request in it (your message, or the first post an agent, cron job or trigger opened it with) a number on its agent that never changes (#57), and every reply of the agent is kept under the request it answers with a name that never changes (A1, A2; the next round of the same thread B1, B2). What you act on (an Acknowledge, a reply in a box, a choice, a close) is kept on those replies, and each request has one status (Needs you, For your information, In progress, Done) from one rule. Threads written before are numbered at their next change. Nothing on screen changes yet: this is the storage the new Threads screen reads. Off: nothing new is written; what was written is kept and ignored. It is not part of Threads when you turn them on, since it numbers and rewrites the threads on disk: it is set in config.yaml (experimental.threads_requests) or by "Every experiment on".',
     summary: 'Threads keep numbered requests and named replies underneath; nothing on screen changes yet.',
     default: false,
+    inThreadsSet: false,
   },
   {
     id: 'threads_reply_said',
     name: 'An agent says what each reply is and which request it answers',
-    description: 'With numbered requests on (threads_requests), the line an agent ends its reply with can say what the reply is (news while the work goes on, or the result) and which of your earlier requests it answers or corrects, so a reply is kept under the request it is for and with the kind the agent gave it, instead of one Walnut guesses from its length and its time. What a reply is drawn as follows from that. Needs the reply as the card (threads_reply_is_card): without it this does nothing. "Every experiment on" does not turn this on: it changes what every agent writes, so it keeps its own switch. Off: kinds and places are guessed as before, and a line that says them is refused in the words it was before this switch.',
+    description: 'With numbered requests on (threads_requests), the line an agent ends its reply with can say what the reply is (news while the work goes on, or the result) and which of your earlier requests it answers or corrects, so a reply is kept under the request it is for and with the kind the agent gave it, instead of one Walnut guesses from its length and its time. What a reply is drawn as follows from that. Needs the reply as the card (threads_reply_is_card): without it this does nothing. Off: kinds and places are guessed as before, and a line that says them is refused in the words it was before this switch.',
     summary: 'An agent says what each reply is and which request it answers; Walnut no longer guesses.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
@@ -982,6 +1044,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; nothing is marked as read for you. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in For your information. Off: a node closes a thread only after you reacted to it, as before.',
     summary: 'A node closes its own finished thread with a one-line reason; it goes to Done without your click.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_complete_task_closes',
@@ -989,6 +1052,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'A thread on the Threads of a task that has been complete for a day, answered, with nothing written on it for a day, closes by itself, saying "Closed by Walnut: Its task was completed." Like every close it shows in your Done group for a day, then in the folded Archived group; it is not marked as read for you and is kept while you have not read it. A thread that waits on your decision, holds a question of yours without its answer or a reply of yours on its way, that you watch or snoozed, or that lists a task still open stays. Main, the VPs and other org nodes are never such a task. Reopen it, or write on it, and it does not close this way again for the same completion. Off: these cards wait for your Acknowledge, as before.',
     summary: 'A completed task\'s answered threads close a day after: Done for a day, then Archived, kept while unread.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_request_readable',
@@ -996,6 +1060,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'When a request of yours on a thread is long, or written in another language than your reply language, Walnut writes a short title and a one to three sentence summary of it in your reply language, about 20 seconds after your last line on it. Your words stay as you typed them and every agent reads them as typed; the version is only for reading. It keeps every negation, number, condition and how strongly you wished something, and adds nothing: every number of yours must be in it and a second read must find it faithful, or nothing is kept. At most 200 a day, on the small background model. Needs "Threads keep numbered requests and replies". Nothing on screen changes yet: the new Threads screen shows it. Off: none is made; what was made is kept and ignored.',
     summary: 'A short title and summary of your long or other-language requests, in your reply language.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_one_matter_open',
@@ -1003,20 +1068,23 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'When an agent, a cron job or a trigger opens a thread about something an open thread of its task already names (the same code review, pull request, ticket, letter or task), Walnut writes its words on that open thread as its update instead of opening a second one, and tells the agent which thread took them. A thread waiting on your decision takes nothing: beside one, the new thread opens as before. An agent never makes one thread a sub-thread of another about the same thing. A reply written before your question is never filed as its answer. Your own new threads are never joined. Off: threads open as before.',
     summary: 'An agent\'s new thread about something already open is written on the open thread instead.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'threads_search',
     name: 'Search finds threads',
-    description: 'Every request in your threads (your words, the replies under it, the thread title, the agent that keeps it, its status and times) goes into a search index of its own on this machine, so every other search ranks exactly as before. Search finds it by its words the moment it is filed and by meaning once it is indexed for meaning, closed and done threads too, marked as such. The search on Home gains a Threads filter and the phone search a Threads group; a row opens the thread. An agent\'s Threads view gets a search field too (always shown on a computer; found threads show as their cards, best match first). Off: no thread is indexed, searched or shown, and the thread index is deleted.',
+    description: 'Every request in your threads (your words, the replies under it, the thread title, the agent that keeps it, its status and times) goes into a search index of its own on this machine, so every other search ranks exactly as before. Search finds it by its words the moment it is filed and by meaning once it is indexed for meaning, closed and done threads too, marked as such. The search on Home gains a Threads filter and the phone search a Threads group; a row opens the thread. An agent\'s Threads view gets a search field too (always shown on a computer; found threads show as their cards, best match first). Off: no thread is indexed, searched or shown, and the thread index is deleted. It is not part of Threads when you turn them on, since it builds an index on disk and reads your threads with a model: it is set in config.yaml (experimental.threads_search) or by "Every experiment on".',
     summary: 'Search finds your threads by words at once and by meaning once indexed; a Threads group opens them.',
     default: false,
+    inThreadsSet: false,
   },
   {
     id: 'threads_request_view',
     name: 'The new Threads screen: requests grouped by status, replies as named cards',
-    description: 'Threads lists each request (your message, or the first post of an agent, cron job or trigger) in its own status group: Needs you, For your information, In progress, Done, under its thread\'s title, so one thread can stand in several groups. Under each request come the agent\'s replies as cards named A1, A2 (B1 for the next round), each with its own Acknowledge and Reply, and your words shown whole with their pictures and their readable version. "OK, understood" makes no card. Whatever you press greys the card in place, and it leaves only when the stay ends; unread replies left for two hours fold into one card A(1,2,3), and a corrected answer shows the new one with the old one under Earlier. A thread\'s title opens the whole thread in order. Needs "Threads keep numbered requests and replies". "Every experiment on" does not turn this on: it changes the whole Threads screen, so it keeps its own switch. Off: Threads shows the cards as before.',
+    description: 'Threads lists each request (your message, or the first post of an agent, cron job or trigger) in its own status group: Needs you, For your information, In progress, Done, under its thread\'s title, so one thread can stand in several groups. Under each request come the agent\'s replies as cards named A1, A2 (B1 for the next round), each with its own Acknowledge and Reply, and your words shown whole with their pictures and their readable version. "OK, understood" makes no card. Whatever you press greys the card in place, and it leaves only when the stay ends; unread replies left for two hours fold into one card A(1,2,3), and a corrected answer shows the new one with the old one under Earlier. A thread\'s title opens the whole thread in order. Needs "Threads keep numbered requests and replies". "Every experiment on" does not turn this on: it changes the whole Threads screen, so it keeps its own switch. It is not part of Threads when you turn them on, and is set alone in config.yaml (experimental.threads_request_view). Off: Threads shows the cards as before.',
     summary: 'Threads lists each request by its status, with its replies as named cards under it.',
     default: false,
+    inThreadsSet: false,
     ownSwitchOnly: true,
   },
   {
@@ -1025,6 +1093,7 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'On the Threads cards and the thread cards in the chat, each conversation (your message with its replies, or the first post an agent opened the thread with) shows its own status: Needs you, For your information, In progress or Done. The card\'s head shows the thread\'s status, taken from its conversations: the most urgent one wins. Needs "Threads keep numbered requests and replies": a thread written without them shows its status as before. Off: the cards show their status as before.',
     summary: 'Each conversation shows its own status; the thread shows the most urgent of them.',
     default: false,
+    inThreadsSet: true,
   },
   {
   id: 'phone_plugin_apps',
@@ -1081,6 +1150,7 @@ export const EXPERIMENTAL_FEATURES = [
     summary: 'In a task\'s chat, the part of a reply that answers a thread is drawn as that thread\'s card.',
     description: 'In the chat of a task that keeps Threads, the part of an agent\'s reply that answers one thread is drawn as that thread\'s card: its title, its parent and its state on top, the words as the chat draws them, and Acknowledge under them, the same as on the Threads list. Everything else in the reply stays as it is. It is a mode of the + menu\'s Threads row, On, as cards, picked per task; On alone draws the chat as before. Off: the chat draws every reply as before.',
     default: false,
+    inThreadsSet: true,
   },
   {
     id: 'companion_owns_asks',
@@ -1119,8 +1189,9 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'threads_sweep',
     name: 'Sweep the Threads view: one key to the next card you have not seen',
     summary: 'A key at the top of the Threads view counts the cards you have not seen and goes to the next; Enter acknowledges it.',
-    description: 'The Threads view gets a bar at its top that counts the cards with words you have not seen ("3 to acknowledge"). Pressing it goes to the next of them, in the order the list draws them, opening its group when it is folded; Enter acknowledges that card and goes to the next, and on a card that waits on your decision the number keys pick an option. When none is left the bar says "All seen". The decisions still open stand beside it as a key of their own ("2 decisions open"), which goes to the next card that waits on your decision, where the number keys pick an option. Cards that were already unread when you turned this on are not in the count: they are one quiet line ("18 older cards not marked") with "Acknowledge all before" and that day, which marks them seen in this view or in every Threads view in one act, closes nothing, leaves every decision yours to decide, and can be taken back with one Undo for 15 minutes. "Every experiment on" does not turn this on: it adds a bar and keys to every Threads view, so it keeps its own switch. Off: the Threads view as before.',
+    description: 'The Threads view gets a bar at its top that counts the cards with words you have not seen ("3 to acknowledge"). Pressing it goes to the next of them, in the order the list draws them, opening its group when it is folded; Enter acknowledges that card and goes to the next, and on a card that waits on your decision the number keys pick an option. When none is left the bar says "All seen". The decisions still open stand beside it as a key of their own ("2 decisions open"), which goes to the next card that waits on your decision, where the number keys pick an option. Cards that were already unread when you turned this on are not in the count: they are one quiet line ("18 older cards not marked") with "Acknowledge all before" and that day, which marks them seen in this view or in every Threads view in one act, closes nothing, leaves every decision yours to decide, and can be taken back with one Undo for 15 minutes. Off: the Threads view as before.',
     default: false,
+    inThreadsSet: true,
     ownSwitchOnly: true,
   },
   {
@@ -1169,35 +1240,6 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
 
 export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'];
 
-/**
- * What each part of Threads reads while Threads are on by a person's choice and the part has no
- * choice saved of its own (2026-12-19: Settings lists Threads as one switch, so "Threads on" is one
- * whole set, the one the owner ran that day). "Every experiment on" and `ownSwitchOnly` no longer
- * decide a part; a saved choice (config.yaml `experimental.<id>`) still wins. A new experiment of
- * Threads picks its value here: tests/core/threads-part-values.test.ts fails on one with none.
- */
-export const THREADS_PART_VALUES: Readonly<Partial<Record<ExperimentalFeatureId, boolean>>> = {
-  thread_id_links: true, task_threads: true, threads_modes: true, threads_sqlite: true, threads_pop_up: true,
-  top_thread: true, reply_thread_line: true, reply_turn_threads: true, letters_as_threads: true,
-  threads_one_card: true, ask_threads: true, threads_kept_by_walnut: true, threads_each_question: true,
-  threads_agent_files: true, threads_chat_first: true, threads_explicit_open: true, threads_reply_tag: true,
-  threads_related: false, threads_one_id: false, threads_hand_quoted: true, threads_benchmark: true,
-  threads_one_matter: true, threads_card_whole: true, threads_card_full: true, threads_ask_is_needs: true,
-  threads_reply_is_card: true, threads_card_stream: true, threads_card_check: true, threads_join_later: true,
-  threads_decision_one_card: true, threads_line_words_current: true, threads_close_settled: true,
-  threads_done_group: true, threads_layers: true, threads_cards_tree: true, threads_followup_joins: true,
-  threads_matter_home: true, threads_branch_keeps_parent: true, threads_settle_seen_own: true,
-  threads_apart_own_card: true, threads_layers_auto: true, threads_done_has_result: true,
-  threads_working_by_task: true, threads_leave_at_once: true, threads_close_motion: true,
-  threads_ack_stays: true, threads_ack_clear: true, threads_compact: true, threads_compact_ask: true,
-  threads_organize: true, threads_work_ended_tell: true, ack_means_known: true, brief_off: true,
-  threads_fold_by_state: true, threads_feed_stable: true, threads_card_boxes: true, threads_box_input: true,
-  threads_holding_ack: true, threads_ack_every_card: true, threads_choice_reads_box: true,
-  threads_requests: true, threads_reply_said: true, threads_node_closes_finished: true,
-  threads_complete_task_closes: true, threads_request_readable: true, threads_one_matter_open: true,
-  threads_search: true, threads_request_view: false, threads_conversation_status: true,
-  threads_chat_cards: true, threads_sweep: true,
-};
 /** Unknown boolean flags stay on disk for newer versions, but have no effect here. */
 export type ExperimentalFlags = Record<string, boolean>;
 
@@ -1222,12 +1264,23 @@ const FEATURE_BY_ID: ReadonlyMap<string, (typeof EXPERIMENTAL_FEATURES)[number]>
 const ownSwitchOnly = (feature: (typeof EXPERIMENTAL_FEATURES)[number]) => 'ownSwitchOnly' in feature && feature.ownSwitchOnly === true;
 
 /**
+ * A part of Threads that comes on with Threads (`inThreadsSet: true` in the registry, 2026-12-19:
+ * Settings lists Threads as one switch, so turning Threads on turns on the whole set). A part out of
+ * the set (`inThreadsSet: false`: a storage format, or one measured alone) reads as before.
+ * tests/core/threads-part-values.test.ts holds that every part of Threads says which it is.
+ */
+const inThreadsSet = (feature: (typeof EXPERIMENTAL_FEATURES)[number]) => 'inThreadsSet' in feature && feature.inThreadsSet === true;
+
+/**
  * An experiment "Every experiment on" never turns on (`ownSwitchOnly` in the registry): one that
  * copies or downloads all of the user's data, or changes which machine leads. A person who
  * turned every experiment on to try new screens did not ask for that; its own switch does.
+ * A part in the Threads set has no switch of its own: it comes with Threads, whatever its
+ * `ownSwitchOnly` (read only by a test run's own Threads, THREADS_BY_RUN).
  */
 export function keepsOwnSwitch(id: ExperimentalFeatureId): boolean {
-  return ownSwitchOnly(FEATURE_BY_ID.get(id)!);
+  const feature = FEATURE_BY_ID.get(id)!;
+  return ownSwitchOnly(feature) && !(needsThreads(id) && inThreadsSet(feature));
 }
 
 /**
@@ -1314,11 +1367,12 @@ const threadsByRunOnly = (flags: ExperimentalFlags | undefined): boolean => flag
 
 export function experimentalEnabled(flags: ExperimentalFlags | undefined, id: ExperimentalFeatureId): boolean {
   if (id === THREADS_EXPERIMENT) return threadsExperimentOn(flags);
-  if (needsThreads(id) && !threadsExperimentOn(flags)) return false;
+  const part = needsThreads(id);
+  if (part && !threadsExperimentOn(flags)) return false;
   const feature = FEATURE_BY_ID.get(id)!;
   if (typeof flags?.[id] === 'boolean') return flags[id];
-  // A part of Threads, with Threads on by a person's choice: the one set (THREADS_PART_VALUES).
-  if (needsThreads(id) && !threadsByRunOnly(flags)) return THREADS_PART_VALUES[id] ?? feature.default;
+  // A part in the Threads set, with Threads on by a person's choice: on with them (inThreadsSet).
+  if (part && inThreadsSet(feature) && !threadsByRunOnly(flags)) return true;
   return (everyExperimentOn(flags) && !ownSwitchOnly(feature)) || feature.default;
 }
 
