@@ -30,7 +30,8 @@
 import type { ViewMessage } from '@open-walnut/thread-view';
 import { COMPACT_HOLD_MIN, sameParts, type CompactPartRef, type CompactRefusal, type ThreadCompact } from '../../../../src/core/org/thread-compact';
 import { boxFollowed, boxGreyed, type AckStays } from './ack-stay';
-import { flat, type CardBox } from './thread-card-boxes-model';
+import type { CardBox } from './thread-card-boxes-model';
+import { paragraphsOf as paragraphs, runAt } from '../../../../src/core/org/one-reply';
 
 /** The menu's two rows. English UI text. */
 export const COMPACT_WORDS = 'Compact replies';
@@ -109,27 +110,6 @@ export interface FoldPart<M extends ViewMessage = ViewMessage> { box: CardBox<M>
  * them, the fold's words ('' and no fold when it opens nothing) and the replies it opens.
  */
 export interface FoldView<M extends ViewMessage = ViewMessage> { above: M[]; words: string; handedTo: string[]; label: string; parts: FoldPart<M>[] }
-
-/** A text's paragraphs (parted by blank lines): where each starts and ends in it, and its words with their runs of white space as one space. */
-function paragraphs(text: string): Array<{ from: number; to: number; flat: string }> {
-  const out: Array<{ from: number; to: number; flat: string }> = [];
-  const gap = /\r?\n[ \t]*\r?\n/g;
-  let from = 0;
-  for (let m = gap.exec(text); ; m = gap.exec(text)) {
-    const to = m ? m.index : text.length;
-    const f = flat(text.slice(from, to));
-    if (f) out.push({ from, to, flat: f });
-    if (!m) break;
-    from = m.index + m[0].length;
-  }
-  return out;
-}
-
-/** Where the paragraphs `want` stand as one run among `have`, or -1. */
-function runAt(have: ReadonlyArray<{ flat: string }>, want: readonly string[]): number {
-  for (let i = 0; want.length && i + want.length <= have.length; i++) if (want.every((w, k) => have[i + k]!.flat === w)) return i;
-  return -1;
-}
 
 /**
  * A reply's words without the words the box shows (`shown`), as written (its own spacing, indents and

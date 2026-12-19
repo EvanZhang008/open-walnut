@@ -1,0 +1,154 @@
+/**
+ * The chat card of a reply draws its words once (2026-12-19, the user of a card that drew its newest
+ * reply twice: "why it is 6 repliy?", "only one"). One reply that answered two of his messages, filed
+ * whole under one of them (the chat's read) and in part under the other (the line's part): rendered with
+ * real React on a DOM (sessions/chat-thread-card.tsx), the card draws its words once, and its Acknowledge
+ * reads every box that holds them, so none of those words is left open on the thread's card. Before the
+ * fix the press read only the part's box, and the whole reply stayed open there under his other message:
+ * the same words drawn again. The core rule is thread-view.ts exchangesOf (one-reply.ts oneReplyOf);
+ * tests/core/org/card-boxes-words-once.test.ts walks its shapes over the box model.
+ * Invented garden data.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.hoisted(() => {
+  class StorageShim {
+    #m = new Map<string, string>()
+    getItem(k: string) { return this.#m.has(k) ? this.#m.get(k)! : null }
+    setItem(k: string, v: string) { this.#m.set(k, String(v)) }
+    removeItem(k: string) { this.#m.delete(k) }
+    clear() { this.#m.clear() }
+    key(i: number) { return [...this.#m.keys()][i] ?? null }
+    get length() { return this.#m.size }
+  }
+  const g = globalThis as unknown as Record<string, unknown>
+  Object.defineProperty(g, 'Storage', { value: StorageShim, configurable: true, writable: true })
+  Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
+})
+const hold = vi.hoisted(() => ({ threads: [] as unknown[], writes: [] as Array<{ id: string; patch: unknown }> }))
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_o, k) => (k === 'sendRpc' ? () => new Promise(() => {}) : () => () => {}) }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k],
+  experimentOnAt: (k: string) => (flags[k] ? '2026-12-01T00:00:00.000Z' : undefined),
+}))
+const plain = (text: string) => String(text ?? '').split(/\n\s*\n/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`).join('')
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
+vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
+vi.mock('../../web/src/components/org/useOrgThreads', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useOrgThreads: () => ({ threads: hold.threads, error: null, split: async () => true, heard: () => {}, update: async (id: string, patch: unknown) => { hold.writes.push({ id, patch }); return true } }),
+}))
+vi.mock('../../web/src/hooks/useSessionSend', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useSessionSend: () => ({ send: async () => true }) }))
+
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-thread-card')
+const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
+const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
+const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
+const { ackAnswerOn } = await import('../../src/core/org/thread-answer-ack')
+const { boxesOfCard } = await import('../../src/core/org/thread-card-boxes')
+const { cardView } = await import('../../src/core/org/thread-view')
+
+const NOW = Date.parse('2026-12-19T12:00:00.000Z')
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+const ID = 'th-0d1e2f3a4b01'
+const TASK = 'task-roses-1'
+const SID = 'sess-roses-1'
+const PRUNE = 'Prune the roses back to three buds on each cane, this week before the frost.'
+const MULCH = 'Then mulch the beds with the bark from the shed, about two inches deep.'
+const WHOLE = `${PRUNE}\n\n${MULCH}`
+const Q1 = { id: 'tm-0d1e2f3a4b11', text: 'What do the roses need this week?' }
+const Q2 = { id: 'tm-0d1e2f3a4b12', text: 'And the beds around them?' }
+
+/** One reply to both: whole under the first (the chat's read), its split part under the second (the line's). */
+function thread(second: string, id = ID): Record<string, unknown> {
+  return {
+    id, title: 'Roses before the frost', titled: true, state: 'answered', createdAt: at(90), updatedAt: at(5), by: 'agent',
+    messages: [
+      { id: Q1.id, at: at(30), text: Q1.text, via: 'follow-up', answer: { text: WHOLE, at: at(20), msgId: 'msg-roses-1', sid: SID } },
+      { id: Q2.id, at: at(28), text: Q2.text, via: 'follow-up', answer: { text: second, at: at(19), part: true, sid: SID } },
+    ],
+  }
+}
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  for (const k of ['Element', 'HTMLElement', 'Node', 'Event', 'KeyboardEvent', 'MouseEvent', 'FocusEvent']) if (!(k in g)) g[k] = (dom.window as unknown as Record<string, unknown>)[k]
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
+  g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+})
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  for (const k of Object.keys(flags)) delete flags[k]
+  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+    threads_one_card: true, threads_chat_cards: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true, threads_reply_is_card: true,
+  })
+})
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  document.body.innerHTML = ''
+  hold.threads = []
+  hold.writes = []
+  localStorage.clear()
+  vi.useRealTimers()
+})
+
+/** How often each of `words` stands in the drawn text, its spaces folded. */
+const countsIn = (el: Element, words: string[]) => {
+  const text = (el.textContent ?? '').replace(/\s+/g, ' ')
+  return words.map((w) => text.split(w).length - 1)
+}
+
+describe('the chat card of one reply filed under two of his messages', () => {
+  const PART_AT = at(19)
+  // Each case its own thread: the card's press is kept per card for the page's life (chatPresses).
+  it.each([
+    ['its split part under the second', MULCH, ID],
+    ['the same words as a part under the second (no split)', WHOLE, 'th-0d1e2f3a4b02'],
+  ])('%s: its words drawn once, and its Acknowledge leaves none of them open on the thread\'s card', async (_name, second, id) => {
+    const t = thread(second, id)
+    hold.threads = [t]
+    // The reply row (the chat's whole reply) and its line's part for this thread, filed at the turn's end.
+    const piece = { kind: 'card' as const, thread: id, text: second, closed: true }
+    const card = createElement(ChatThreadCard, { piece, rowAt: at(20), rowId: 'msg-roses-1', rowThreads: [{ id, turnAt: PART_AT }], rowStreaming: false, scope: 'card-0', streaming: false, md: {} })
+    const value = { chat: TASK, showOwn: () => {}, replyField: ChatCardReplyRow }
+    await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ReplyThreadContext.Provider, { value }, card))) })
+    const cards = Array.from(host.querySelectorAll('[data-testid="chat-thread-card"]'))
+    expect(cards.length).toBe(1)
+    expect(countsIn(cards[0]!, [PRUNE, MULCH]).every((n) => n <= 1), host.innerHTML.slice(0, 4000)).toBe(true)
+    const ack = host.querySelector('[data-testid="chat-thread-card-ack"]')
+    expect(ack, 'the card draws its Acknowledge').not.toBeNull()
+    await act(async () => { ack!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+    const sent = hold.writes.flatMap((w) => ((w.patch as { ack_answers?: Array<{ id: string; at: string }> }).ack_answers ?? []))
+    expect(sent.length, `the press sent no ack_answers: ${JSON.stringify(hold.writes)}`).toBeGreaterThan(0)
+    // The server reads the press as it reads any (ackAnswerOn by message and time): what the card drew is read.
+    let cur = t as unknown as Parameters<typeof ackAnswerOn>[0]
+    for (const s of sent) { const r = ackAnswerOn(cur, s.id, at(1), new Set(), s.at); if (r.ok) cur = { ...cur, messages: r.messages } }
+    const left = boxesOfCard(cur as never, cardView(cur, new Set(), { reply: true }), new Set(), false, NOW).open
+    // No box of the thread's card is left open with the words the chat card's press read.
+    expect(left.filter((b) => (b.text ?? '').includes(MULCH)).map((b) => b.key)).toEqual([])
+  })
+})
