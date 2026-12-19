@@ -469,8 +469,10 @@ function escapedOnly(message: string): PreparedHintedSend {
  * file stat'd once, however many of its readers ask (getConfig, every experiment switch's on(), the
  * letter language, each readThreads). Outside a scope each of them opened config.yaml again, one
  * after another, on every send; on a host where every open waits, the person's send waited for all
- * of them. The scope ends when the prepare answers: `commit()` runs in its caller's context, and the
- * next send reads the files afresh.
+ * of them. Called at the top level (a send route), the scope ends when the prepare answers: `commit()`
+ * and the thread filing it hands on run after that, and the next send reads the files afresh. Called
+ * inside a scope that is still live (the reply sweep, thread-reply.ts; the follow pass,
+ * thread-follow.ts), the prepare joins that outer scope, and its commit runs in it too, as before.
  */
 export function prepareHintedSend(
   sessionId: string,
