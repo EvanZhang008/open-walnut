@@ -40,8 +40,9 @@ describe('takeoverPlace', () => {
 
   it('a lead (a VP is one) or router: the directory its session runs in is never the task\'s folder; a folder the switch asked for is (2026-12-19 reviews)', () => {
     for (const org_role of ['lead', 'router'] as const) {
-      // A move: the node runs in its private task directory (org-own-folder.ts), no folder of the task to record.
-      expect(takeoverPlace({ org_role }, { move: true, to: to() }, '__local__', 'cloud', '/srv/tasks/t1')).toEqual({});
+      // A move: the node runs in its private task directory (org-own-folder.ts), no folder of the task to
+      // record; the host it runs on now is recorded apart (Task.node_place).
+      expect(takeoverPlace({ org_role }, { move: true, to: to() }, '__local__', 'cloud', '/srv/tasks/t1')).toEqual({ node_place: { host: 'cloud' } });
       // A folder change on the same host: task.cwd takes it, with its host, for the subtasks to inherit.
       expect(takeoverPlace({ org_role }, { to: to('/work/folder-c') }, '__local__', '__local__', '/home/me/tasks/t1')).toEqual({ cwd: '/work/folder-c', cwd_place: { host: '__local__', cwd: '/work/folder-c' }, cwd_missing: null });
       // A move that names a folder records that folder on the new host.

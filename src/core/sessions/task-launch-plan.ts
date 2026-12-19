@@ -83,7 +83,12 @@ export async function resolveTaskLaunchReadOnly(task: Task, params: SessionStart
     if (yields) cwd = undefined;
     else pair = undefined;
   }
-  const requestedHost = wsPlace ? wsPlace.host : params.host ?? (pair ? pair.host : (cwd ? recordHost : undefined) ?? metadata?.default_host);
+  // A VP, lead or router runs in its own task directory on the host it last ran on (Task.node_place:
+  // a move, its starts), not where its folder is, unless the start names a host or a person its folder.
+  const { nodeHostNow } = await import('./folder-host.js');
+  const nodeHost = !wsPlace && !params.workspace && params.host === undefined && !(params.cwd !== undefined && params.cwdChosen)
+    ? await nodeHostNow(task) : undefined;
+  const requestedHost = wsPlace ? wsPlace.host : params.host ?? nodeHost ?? (pair ? pair.host : (cwd ? recordHost : undefined) ?? metadata?.default_host);
   let host = requestedHost === '__local__' || requestedHost === 'local' ? '' : requestedHost;
   // The folder defaults a project keeps for a host are read by the row's name; the start itself runs here.
   const rowHost = host;

@@ -46,17 +46,54 @@ interface FileText { file: string; text: string }
 /** The files of the scan: their code-only text, functions and imports, by repo path. */
 let files: Map<string, { text: string; fns: Map<string, FnBody>; imports: Map<string, { file: string; name: string }> }> | null = null;
 
+/**
+ * What a scan looks for: a top-level key of the task patch, and the helpers whose spread writes it.
+ * The folder (`cwd`) by default; tests/core/leader/switch/task-host-writers-guard.test.ts reads the
+ * task fields that carry a host the same way.
+ */
+interface Target { key: string; helpers: ReadonlySet<string> }
+const CWD: Target = { key: 'cwd', helpers: new Set(['folderRecord', 'takeoverPlace']) };
+/** The helpers the scan knows by name (their spreads write task fields). */
+const HELPER_RE = /^(folderRecord|takeoverPlace|nodeRecord)\s*\(/;
+let target: Target = CWD;
+
 /** Every folder write in src/. */
 export function cwdWrites(): CwdWrite[] {
-  const all = walk(SRC).map((f) => ({ file: path.relative(ROOT, f), text: codeOnly(fs.readFileSync(f, 'utf8')) }));
-  return withFiles(all, () => all.flatMap((f) => scan(f.file, f.text)));
+  return fieldWrites(CWD);
 }
 
 /** The folder writes of one file's text (`file` is its path from the repo root). */
 export function cwdWritesIn(file: string, raw: string): CwdWrite[] {
-  const one = { file, text: codeOnly(raw) };
-  return withFiles([one], () => scan(one.file, one.text));
+  return fieldWritesIn(CWD, file, raw);
 }
+
+/** Every write of the task field `key` in src/ (`helpers`: the helpers whose spread writes it). `hosted` reads as for a folder. */
+export function taskFieldWrites(key: string, helpers: string[] = []): CwdWrite[] {
+  return fieldWrites({ key, helpers: new Set(helpers) });
+}
+
+/** The same, of one file's text. */
+export function taskFieldWritesIn(key: string, file: string, raw: string, helpers: string[] = []): CwdWrite[] {
+  return fieldWritesIn({ key, helpers: new Set(helpers) }, file, raw);
+}
+
+function fieldWrites(t: Target): CwdWrite[] {
+  const all = walk(SRC).map((f) => ({ file: path.relative(ROOT, f), text: codeOnly(fs.readFileSync(f, 'utf8')) }));
+  return withTarget(t, () => withFiles(all, () => all.flatMap((f) => scan(f.file, f.text))));
+}
+
+function fieldWritesIn(t: Target, file: string, raw: string): CwdWrite[] {
+  const one = { file, text: codeOnly(raw) };
+  return withTarget(t, () => withFiles([one], () => scan(one.file, one.text)));
+}
+
+function withTarget<T>(t: Target, run: () => T): T {
+  const was = target;
+  target = t;
+  try { return run(); } finally { target = was; }
+}
+
+const writesTarget = (shape: PatchShape): boolean => shape.keys.has(target.key) || shape.helpers.some((h) => target.helpers.has(h.name));
 
 function withFiles<T>(list: FileText[], run: () => T): T {
   files = new Map(list.map((f) => [f.file, { text: f.text, fns: indexFunctions(f), imports: indexImports(f) }]));
@@ -89,7 +126,7 @@ function scan(file: string, text: string): CwdWrite[] {
     // The patch as the call names it: an object literal, an updater's result, a conditional spread.
     const shape = patchShape(args);
     // A bulk write's rows are a level down (`[{ ... }]`, `{ id, patch: { ... } }`): each its own write.
-    if (!writer.endsWith('Bulk') && (shape.keys.has('cwd') || shape.helpers.length)) found(file, m.index!, writer, hostedShape(shape));
+    if (!writer.endsWith('Bulk') && writesTarget(shape)) found(file, m.index!, writer, hostedShape(shape));
     if (writer.endsWith('Bulk')) for (const o of objectOpens(text, open + 1, end)) objectAt(file, text, o, writer, found);
     // Arguments built elsewhere: a variable, a helper's result, a spread of either. An update's
     // first argument is the task's id.
@@ -110,7 +147,7 @@ function scan(file: string, text: string): CwdWrite[] {
   }
 
   // A task row's field set directly (task-manager's own writes): its place set beside it.
-  if (file.endsWith('src/core/task-manager.ts')) {
+  if (target === CWD && file.endsWith('src/core/task-manager.ts')) {
     for (const m of text.matchAll(ASSIGN)) {
       const line = lineAt(text, m.index!);
       // updateTask's folder branch: the place is decided in the same block, a few lines on.
@@ -184,9 +221,9 @@ function evalExpr(file: string, text: string, s: number, e: number, writer: stri
   const head = expr.match(/^([A-Za-z_$][\w$]*)(\s*\()?/);
   if (!head || KEYWORDS.has(head[1])) return;
   const name = head[1];
-  if (head[2] && (name === 'folderRecord' || name === 'takeoverPlace')) {
-    // In a spread of the call's own patch, its shape counted it already.
-    if (counted === 'all') return;
+  if (head[2] && HELPER_RE.test(`${name}(`)) {
+    // In a spread of the call's own patch, its shape counted it already; a helper of another field is none.
+    if (counted === 'all' || !target.helpers.has(name)) return;
     const open = s + head[0].length - 1;
     found(file, s, writer, name === 'takeoverPlace' || namesHost(text.slice(open + 1, closing(text, open))));
     return;
@@ -320,7 +357,7 @@ function objectOpens(text: string, from: number, to: number): number[] {
 /** One object's own write of a folder, or null when it writes none. */
 function objectWrite(obj: string): { hosted: boolean } | null {
   const shape = patchShape(obj);
-  if (!shape.keys.has('cwd') && !shape.helpers.length) return null;
+  if (!writesTarget(shape)) return null;
   return { hosted: hostedShape(shape) };
 }
 
@@ -513,7 +550,7 @@ function patchShape(args: string): PatchShape {
     const spread = /\.\.\.\s*$/.test(args.slice(Math.max(0, i - 6), i));
     if (/[\w$]/.test(args[i - 1] ?? ' ') || (!spread && args[i - 1] === '.')) continue;
     // A helper spread into this object: `...folderRecord(` here, or anywhere in a spread's parens.
-    const helper = args.slice(i).match(/^(folderRecord|takeoverPlace)\s*\(/);
+    const helper = args.slice(i).match(HELPER_RE);
     if (helper && (top === 'spread' || (top === 'obj' && spread))) {
       const open = i + helper[0].length - 1;
       helpers.push({ name: helper[1], args: args.slice(open + 1, closing(args, open)) });

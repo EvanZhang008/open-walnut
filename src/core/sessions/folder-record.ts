@@ -1,5 +1,6 @@
 /**
- * A task's folder and the host it lives on (Task.cwd_place): the one writer, and the one reader.
+ * A task's folder and the host it lives on (Task.cwd_place): the one writer, and the one reader;
+ * and where an own-folder org node itself runs (Task.node_place: nodeRecord, recordedNodeHost).
  * Every addTask / updateTask / updateTaskRaw that sets `cwd` spreads folderRecord, or names
  * `cwd_place` itself; tests/core/sessions/task-cwd-host-guard.test.ts fails on a write that does
  * neither. Every reader of the host goes through recordedFolderHost (the server's wrapper with the
@@ -58,6 +59,35 @@ export function recordedFolderHost(
   const place = task.cwd_place;
   if (!task.cwd || !place || typeof place !== 'object' || typeof place.cwd !== 'string' || typeof place.host !== 'string') return undefined;
   if (trimDir(place.cwd) !== trimDir(task.cwd)) return undefined;
+  const host = hostKey(place.host);
+  if (host === LOCAL) return !opts.here || typeof place.machine !== 'string' || place.machine === opts.here ? host : undefined;
+  return !opts.usable || opts.usable(host) ? host : undefined;
+}
+
+/**
+ * Task.node_place: where a VP, lead or router node itself runs (its own task directory on that
+ * host, org-own-folder.ts), apart from `cwd`, the folder its subtasks inherit. `machine` as for a
+ * FolderPlace. Written on a move and on its starts; read only for such a node, never inherited.
+ */
+export interface NodePlace { host: string; machine?: string }
+
+/** `{ node_place }` for a task write: the node runs on `host` ('__local__' for this machine). */
+export function nodeRecord(host: string): { node_place: NodePlace } {
+  return { node_place: { host: hostKey(host) } };
+}
+
+/**
+ * The host an own-folder node (org_role lead or router: a VP is a lead) runs on, or undefined when
+ * not known: no place recorded, not such a node, a host `usable` says is gone, or this machine's
+ * name written on another machine (the same rules as recordedFolderHost).
+ */
+export function recordedNodeHost(
+  task: { org_role?: string; node_place?: NodePlace | null },
+  opts: { usable?: (host: string) => boolean; here?: string } = {},
+): string | undefined {
+  const place = task.node_place;
+  if (task.org_role !== 'lead' && task.org_role !== 'router') return undefined;
+  if (!place || typeof place !== 'object' || typeof place.host !== 'string') return undefined;
   const host = hostKey(place.host);
   if (host === LOCAL) return !opts.here || typeof place.machine !== 'string' || place.machine === opts.here ? host : undefined;
   return !opts.usable || opts.usable(host) ? host : undefined;

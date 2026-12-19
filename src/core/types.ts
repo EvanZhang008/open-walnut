@@ -1323,6 +1323,17 @@ export interface Task {
    * still read as the recorded host's.
    */
   cwd_place?: import('./sessions/folder-record.js').FolderPlace;
+  /**
+   * Where a VP, lead or router node itself runs (org-own-folder.ts runsInOwnFolder): its own task
+   * directory on this host ('__local__' stamped with the machine that wrote it, as cwd_place is).
+   * Apart from `cwd`, which stays the folder its subtasks inherit. Written on a move
+   * (engine-switch-place.ts takeoverPlace) and on its starts; its next start that names no host
+   * runs there (task-launch-plan.ts, the console's Start). Read only through recordedNodeHost
+   * (sessions/folder-record.ts): a host Settings removed or turned off is not known. Never inherited.
+   * Swapped at a leader switch (leader/switch/task-host-fields.ts). Payload blob, local-only; an
+   * older Walnut ignores it and starts the node on its folder's host, as before.
+   */
+  node_place?: import('./sessions/folder-record.js').NodePlace;
   /** Set by the cwd rename detector / turn-end check when task.cwd no longer exists on disk.
    *  UI surfaces a warning; cleared when cwd is updated to a valid path. */
   cwd_missing?: boolean;

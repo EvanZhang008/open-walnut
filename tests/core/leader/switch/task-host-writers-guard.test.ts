@@ -1,0 +1,112 @@
+/**
+ * Ratchet: every writer of a task field that carries a host (src/core/leader/switch/task-host-fields.ts)
+ * is known, as every writer of the task's folder is (tests/core/sessions/task-cwd-host-guard.test.ts).
+ * Each names hosts by the leader's names ('__local__' for its own machine), the names the leader
+ * switch swaps (task-hosts.ts); a new writer fails here until it is checked to name hosts that way,
+ * and a new host field fails the type ratchet (task-host-fields-ratchet.test.ts) until it is swapped.
+ * The scan is tests/helpers/task-cwd-writes.ts: the task writers' patches, the variables and helpers
+ * they are built from, spreads of takeoverPlace and nodeRecord.
+ */
+import { describe, expect, it } from 'vitest'
+import { taskFieldWrites, taskFieldWritesIn } from '../../../helpers/task-cwd-writes'
+import { TASK_HOST_FIELDS } from '../../../../src/core/leader/switch/task-host-fields.js'
+
+/** The helpers whose spread writes a field (engine-switch-place.ts takeoverPlace, folder-record.ts nodeRecord). */
+const HELPERS: Record<string, string[]> = { node_place: ['takeoverPlace', 'nodeRecord'], workspace: ['takeoverPlace'] }
+
+/** Every writer today of each task field that holds a host, by file and call (the folder's are in its own guard). */
+const KNOWN: Record<string, string[]> = {
+  node_place: [
+    'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/sessions/quick-start.ts updateTaskRaw',
+    'src/core/sessions/task-start.ts updateTaskRaw via nodePlace',
+  ],
+  workspace: [
+    'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/workspaces/manager.ts updateTaskRaw',
+    'src/core/workspaces/manager.ts updateTaskRaw',
+  ],
+  last_start: [
+    'src/core/routines/run-start-deps.ts updateTaskRaw',
+    'src/core/sessions/start-queue.ts updateTaskRaw',
+    'src/core/sessions/start-queue.ts updateTaskRaw',
+    'src/core/sessions/task-start.ts updateTaskRaw',
+    'src/core/sessions/task-start.ts updateTaskRaw',
+    'src/core/sessions/task-start.ts updateTaskRaw',
+  ],
+  start_queue: [
+    'src/core/routines/run-start-deps.ts updateTaskRaw',
+    'src/core/routines/run-start-deps.ts updateTaskRaw',
+    'src/core/sessions/mac-resume-hold.ts updateTaskRaw',
+    'src/core/sessions/start-queue.ts updateTaskRaw',
+    'src/core/sessions/start-queue.ts updateTaskRaw',
+    'src/core/sessions/start-queue.ts updateTaskRaw',
+    'src/core/sessions/start-queue.ts updateTaskRaw',
+    'src/core/sessions/task-start.ts updateTaskRaw',
+  ],
+  engine_switch: [
+    'src/core/sessions/engine-switch-records.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-restart.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+  ],
+  engine_fallback: [
+    'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
+    'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/sessions/quick-start.ts updateTaskRaw via notes',
+    'src/core/sessions/task-start.ts updateTaskRaw',
+    'src/web/routes/engines.ts updateTaskRaw',
+  ],
+  routine_start: [
+    'src/core/routines/run-start-deps.ts updateTaskRaw',
+    'src/core/routines/run-start-deps.ts updateTaskRaw',
+    'src/core/routines/run-start-deps.ts updateTaskRaw',
+    'src/core/routines/run-start-deps.ts updateTaskRaw',
+    'src/core/sessions/start-queue.ts updateTaskRaw via patch via droppedRoutine()',
+  ],
+  program_owner: [
+    'src/web/routes/api-v1.ts const createInput',
+  ],
+  // Written by an older version's Claude to Claude transfer only: read now, never written.
+  transfer: [
+  ],
+}
+
+describe('every write of a task field that carries a host is known', () => {
+  it('the list covers each host field\'s task key (the folder\'s has its own guard)', () => {
+    const tops = [...new Set(TASK_HOST_FIELDS.map((f) => f.at.split('.')[0]))].filter((k) => k !== 'cwd_place').sort()
+    expect(Object.keys(KNOWN).sort()).toEqual(tops)
+  })
+
+  for (const [key, known] of Object.entries(KNOWN)) {
+    it(`finds exactly the known writers of ${key}`, { timeout: 120_000 }, () => {
+      expect(taskFieldWrites(key, HELPERS[key]).map((w) => `${w.file} ${w.fn}`).sort()).toEqual([...known].sort())
+    })
+  }
+
+  it('catches a planted writer, through a variable or a helper too', () => {
+    const planted = (key: string, code: string) => taskFieldWritesIn(key, 'src/core/planted.ts', code, HELPERS[key])
+    expect(planted('last_start', "await updateTaskRaw(id, { last_start: { id: 'x', at, state: 'starting', host } })")).toHaveLength(1)
+    expect(planted('start_queue', 'const patch = { start_queue: entry };\nawait updateTaskRaw(id, patch);')).toHaveLength(1)
+    expect(planted('node_place', "await updateTaskRaw(id, { ...nodeRecord('cloud') })")).toHaveLength(1)
+    expect(planted('workspace', 'await updateTaskRaw(id, (cur) => ({ ...takeoverPlace(cur, state, a, b) }))')).toHaveLength(1)
+    // Another field's write is no write of this one.
+    expect(planted('engine_switch', "await updateTaskRaw(id, { last_start: null, note: 'engine_switch' })")).toEqual([])
+  })
+})

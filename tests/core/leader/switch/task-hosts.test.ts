@@ -183,6 +183,45 @@ describe('moveTaskHosts', () => {
     expect(recordedFolderHost(row, { here: 'id-a' })).toBe('__local__')
   })
 
+  it('every host field of the row follows the same rule (task-host-fields.ts)', () => {
+    const home = path.join(root, 'home')
+    const row = (local: string, b: string) => ({
+      cwd: '/home/a/repo', cwd_place: { host: local, cwd: '/home/a/repo' },
+      node_place: { host: b },
+      workspace: { host: b, root: '/srv/b/ws', left: { to_host: local, at: 'x' }, pending_start: { caller_job: { plugin: 'p', job: 'j', host: local }, caller_program: { label: 'l', host: b, key_hash: 'h' } } },
+      last_start: { id: 's', at: 'x', state: 'started', host: local },
+      start_queue: { at: 'x', parent_id: 'p', caller_sid: 's', host: b, params: { host: local }, routine: { host: '' }, caller_program: { label: 'l', host: local, key_hash: 'h' } },
+      routine_start: { launch: { host: b } },
+      engine_switch: { id: 'e', state: 'done', at: 'x', from_session_id: 's', from_host: local, to: { engine: 'claude', host: b } },
+      engine_fallback: { from: 'claude', to: 'codex', at: 'x' },
+      program_owner: { label: 'l', host: local, key_hash: 'h', at: 'x' },
+      transfer: { id: 't', stage: { host: b, path: '/x' } },
+      // Named like a host, naming no machine: untouched.
+      result_report: { at: 'x', not_done: [], host: 'local' },
+      status_report: { source_host: 'local' },
+    })
+    writeTasks(home, [['all', row('__local__', 'machine-b')], ['tag', { start_queue: { host: '@gpu', params: { host: '@gpu' }, wait_for_host: true } }]])
+    const r = moveTaskHosts(home, 's1', { oldMachine: 'machine-a', newMachine: 'machine-b' })
+    expect(r).toEqual({ toOldMachine: 10, toOwnDaemon: 7, alreadyDone: false })
+    const got = readTasks(home)['all'] as Payload
+    const want = row('machine-a', '__local__') as Payload
+    // The fallback note named no host (this machine): the old machine's now.
+    ;(want.engine_fallback as Record<string, unknown>).host = 'machine-a'
+    ;((want.start_queue as Record<string, unknown>).routine as Record<string, unknown>).host = 'machine-a'
+    expect(got).toEqual(want)
+    // A `@tag` selector names no one machine.
+    expect(readTasks(home)['tag']).toEqual({ start_queue: { host: '@gpu', params: { host: '@gpu' }, wait_for_host: true } })
+  })
+
+  it('a record an earlier version wrote (fields named by their object) still finishes the switch', () => {
+    const home = path.join(root, 'home')
+    writeTasks(home, [['own', at('/home/a/repo', '__local__')]])
+    fs.mkdirSync(path.dirname(taskHostsFile(home, 's1')), { recursive: true })
+    fs.writeFileSync(taskHostsFile(home, 's1'), JSON.stringify({ v: 1, oldMachine: 'machine-a', newMachine: null, toOld: [{ id: 'own', field: 'cwd_place' }], toLocal: [], at: 'x' }))
+    expect(moveTaskHosts(home, 's1', { oldMachine: 'machine-a' })).toEqual({ toOldMachine: 1, toOwnDaemon: 0, alreadyDone: false })
+    expect(hostsOf(home)['own']).toEqual({ folder: 'machine-a' })
+  })
+
   it('without the new machine\'s key only the old leader\'s places move', () => {
     const home = path.join(root, 'home')
     writeTasks(home, FLEET)

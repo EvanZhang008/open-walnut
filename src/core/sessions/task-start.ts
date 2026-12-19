@@ -26,6 +26,7 @@ import { isLaunchReady } from '../workspaces/decisions.js';
 import { cliHostOf } from './session-row-owner.js';
 import { clause } from '../../utils/format.js';
 import { folderHostNow } from './folder-host.js';
+import { nodeRecord } from './folder-record.js';
 
 export interface SessionStartParams {
   taskIdPrefix: string;
@@ -713,8 +714,11 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       const { validateInboxStartBoundary } = await import('../human-inbox/item-execution.js');
       await validateInboxStartBoundary(task.id, params.startAttemptId);
     }
+    // A VP, lead or router runs where this start puts it: its next start that names no host goes there too.
+    const { runsInOwnFolder } = await import('./org-own-folder.js');
+    const nodePlace = runsInOwnFolder(task) ? nodeRecord(launch.host || '__local__') : {};
     const claimed = await withInboxStartAuthorization(task.id, params.startAttemptId, () => updateTaskRaw(task.id, {
-      last_start: attempt, launch_source: launchSource, ...(params.queuedAt ? { start_queue: null as never } : {}), }, {
+      last_start: attempt, launch_source: launchSource, ...nodePlace, ...(params.queuedAt ? { start_queue: null as never } : {}), }, {
       source: 'task-start', shouldUpdate: (current) => current.last_start?.id === task.last_start?.id
         && (!params.queuedAt || current.start_queue?.at === params.queuedAt)
         && (!params.startAttemptId || stableJson(current.last_start) === stableJson(task.last_start)

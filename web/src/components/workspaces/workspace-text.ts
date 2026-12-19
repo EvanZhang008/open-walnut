@@ -3,7 +3,7 @@
  * so a state reads the same everywhere.
  */
 import type { TaskWorkspace } from '../../../../src/core/workspaces/types';
-import { recordedFolderHost, type FolderPlace } from '../../../../src/core/sessions/folder-record';
+import { recordedFolderHost, recordedNodeHost, type FolderPlace, type NodePlace } from '../../../../src/core/sessions/folder-record';
 
 export type { TaskWorkspace };
 
@@ -35,10 +35,14 @@ export function isWorkspaceStartPlace(ws: TaskWorkspace | undefined): boolean {
  * the task records no folder.
  */
 export function taskStartPlace(
-  task: { cwd?: string; cwd_place?: FolderPlace; workspace?: TaskWorkspace },
+  task: { cwd?: string; cwd_place?: FolderPlace; workspace?: TaskWorkspace; org_role?: string; node_place?: NodePlace },
 ): { cwd?: string; host: string | null } {
   const ws = workspaceOf(task);
   if (isWorkspaceStartPlace(ws)) return { cwd: ws!.cwd, host: remoteHost(ws!.host) };
+  // A VP, lead or router runs in its own task directory on the host it last ran on (Task.node_place),
+  // whatever host its folder is on: the server puts it in that directory there.
+  const node = recordedNodeHost(task);
+  if (node) return { ...(task.cwd ? { cwd: task.cwd } : {}), host: remoteHost(node) };
   if (!task.cwd) return { host: null };
   return { cwd: task.cwd, host: remoteHost(recordedFolderHost(task)) };
 }

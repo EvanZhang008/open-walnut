@@ -17,7 +17,8 @@
  *   place then).
  * - An engine switch in the same place writes no folder. A VP or lead runs in its own task
  *   directory while its task.cwd is the folder its subtasks inherit (org-own-folder.ts): a switch
- *   records only a folder it asked for (`to.cwd`), never the directory its session runs in.
+ *   records only a folder it asked for (`to.cwd`), never the directory its session runs in; a move
+ *   records the host it runs on now (Task.node_place), where its next fresh start goes.
  * - The task's isolated workspace on the host it ran on is left when the task no longer runs
  *   in it (a move, or another folder outside it): kept as a record (its cleanup still sees it),
  *   and no start, placement or prompt reads it (workspaces/launch.ts).
@@ -25,7 +26,7 @@
 import type { EngineSwitchState, Task, TaskRawPatch } from '../types.js';
 import { insideRoot, isLaunchReady } from '../workspaces/decisions.js';
 import { normalizeHost } from '../transfer/planner.js';
-import { folderRecord } from './folder-record.js';
+import { folderRecord, nodeRecord } from './folder-record.js';
 import { runsInOwnFolder } from './org-own-folder.js';
 
 /** The workspace the task leaves with this switch, or undefined (`fromHost`: where the old session ran). */
@@ -54,6 +55,8 @@ export function takeoverPlace(cur: Pick<Task, 'workspace' | 'org_role'>, state: 
   const inKept = !left && !!folder && isLaunchReady(ws) && !ws.left && normalizeHost(ws.host) === normalizeHost(toHost) && insideRoot(ws.root ?? ws.cwd, folder);
   return {
     ...(folder && !inKept ? { ...folderRecord(folder, toHost), cwd_missing: null } : {}),
+    // Such a node runs on the host it moved to: its next start that names no host goes there.
+    ...(state.move && runsInOwnFolder(cur) ? nodeRecord(toHost) : {}),
     // A start it held, or a resume it owed after a remake, would run there: they go with the task, not to it.
     ...(left ? { workspace: { ...left, pending_start: undefined, remade: left.remade ? { ...left.remade, resume: false } : undefined, left: { to_host: toHost, at: new Date().toISOString() } } } : {}),
   };

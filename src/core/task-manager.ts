@@ -10755,6 +10755,11 @@ function prepareRawUpdate(
     else if (!('cwd_place' in safeUpdates) && next !== task.cwd) safeUpdates.cwd_place = null;
   }
   if (safeUpdates.cwd_place && typeof safeUpdates.cwd_place === 'object') safeUpdates.cwd_place = placeOf(safeUpdates.cwd_place as FolderPlace);
+  // Where an own-folder node runs (Task.node_place): normalized and stamped as a folder place is.
+  if (safeUpdates.node_place && typeof safeUpdates.node_place === 'object') {
+    const { cwd: _none, ...place } = placeOf({ ...(safeUpdates.node_place as FolderPlace), cwd: '' });
+    safeUpdates.node_place = place;
+  }
   if (safeUpdates.priority !== undefined) {
     safeUpdates.priority = sanitizePriority(safeUpdates.priority as string);
   }

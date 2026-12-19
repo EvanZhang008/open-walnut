@@ -655,6 +655,9 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
         const made = await ensureTaskDirOnHost(updatedTask.id, host);
         if ('error' in made) throw new QuickStartError(`Task ${updatedTask.id} could not make its task directory (${made.error}).`, made.status);
         cwd = made.path;
+        // The node runs on this host now (Task.node_place): its next start that names no host goes here.
+        const { nodeRecord } = await import('./folder-record.js');
+        updatedTask = (await updateTaskRaw(updatedTask.id, nodeRecord(host || '__local__'), { source })).task ?? updatedTask;
       } else if (own?.kind === 'person') {
         cwdByPerson = cwd;
       }

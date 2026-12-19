@@ -1,24 +1,24 @@
 /**
- * Where a task's recorded folder and its isolated workspace live, after a switch between machines
- * (promote.ts, run before the path rewrite, beside the checks' hosts: check-hosts.ts, and the
- * sessions' hosts: session-hosts.ts).
+ * Every machine a task row names, after a switch between machines (promote.ts, run before the path
+ * rewrite, beside the checks' hosts: check-hosts.ts, and the sessions' hosts: session-hosts.ts).
  *
- * A task names the host of its folder (Task.cwd_place.host, sessions/folder-record.ts) and of its
- * workspace (Task.workspace.host) by key; no key ('', 'local' or `__local__`) is the leader's own
- * machine. Those folders are that machine's files, and they do not move with the leader. So in the
- * promoted home:
+ * A task names machines by host key: its folder's (Task.cwd_place.host, sessions/folder-record.ts),
+ * its workspace's (Task.workspace.host), where a VP, lead or router itself runs (node_place), and
+ * the hosts of its starts, queued start, engine switch and the rest (task-host-fields.ts lists them
+ * all; its ratchet reads the Task type). '', 'local' or `__local__` is the leader's own machine, and
+ * what they name does not move with the leader. So in the promoted home:
  *
  *   - a place on the old leader's own machine names the old machine's host row (`oldMachine`): the
  *     old machine is a host of the new leader now, and the folder is still there;
  *   - a place that names the new machine's own row (`newMachine`) is `__local__`: that machine
  *     leads now.
  *
- * Any other host is another machine's and stays. A folder in the old DATA home stays `__local__`:
+ * Any other host (a `@tag` selector too) is another machine's and stays. A folder in the old DATA home stays `__local__`:
  * the data home moves with the leader and the path rewrite makes it the new home's (home-path-rules.ts
  * `task-home-places`; an Ask's folder is the data home). Without the old machine's host key nothing
  * moves, and with one key for both machines there is nothing to swap.
  *
- * A folder's `__local__` names the machine that wrote it (Task.cwd_place.machine, task-manager.ts
+ * A folder's `__local__` (and a node's) names the machine that wrote it (Task.cwd_place.machine, task-manager.ts
  * placeOf), so a switch an older Walnut made, which moves no host, leaves it not known rather than
  * this machine's (folder-record.ts recordedFolderHost). This step keeps that true: a place it moves
  * to the old machine's row loses the stamp, and one that is `__local__` after it (moved here, or a
@@ -26,7 +26,7 @@
  * Which `__local__` folders are the old machine's goes by the same stamp: one this machine wrote
  * (left by an older Walnut's switch the other way) stays `__local__`; one the old leader wrote, or
  * one with no stamp, moves to its row; one a third machine wrote is left as it is (not known).
- * A workspace's host carries no such stamp: its readers take `workspace.host` as written.
+ * The other host fields carry no such stamp: their readers take them as written.
  *
  * Run once per switch: the swap is not its own inverse. The places it moves are written down first
  * (`local/leader-switch/task-hosts-<switch>.json`), then changed, then the record is marked done, so a
@@ -37,14 +37,16 @@ import path from 'node:path'
 import Database from '../../../lib/sqlite.js'
 import { writeAtomic } from './home-paths.js'
 import { homeSpellings, relInHome } from './home-sessions.js'
+import { fieldId, TASK_HOST_FIELDS, type TaskHostField } from './task-host-fields.js'
 
 /** The store this step changes (a database the path rewrite already rewrites: its size is not compared, its rows are kept). */
 export const TASK_HOSTS_FILE = path.join('tasks', 'tasks.sqlite')
 const LOCAL = '__local__'
 
-/** The host fields of a task's payload this step swaps, by their JSON path. */
-const FIELDS = { cwd_place: '$.cwd_place.host', workspace: '$.workspace.host' } as const
-type Field = keyof typeof FIELDS
+/** The host fields this step swaps, by id; a record an earlier version wrote names two by their object. */
+const FIELDS = new Map<string, TaskHostField>(TASK_HOST_FIELDS.map((f) => [fieldId(f), f]))
+const LEGACY_IDS: Record<string, string> = { cwd_place: 'cwd_place.host', workspace: 'workspace.host' }
+const fieldOf = (id: string): TaskHostField | undefined => FIELDS.get(LEGACY_IDS[id] ?? id)
 
 export interface TaskHostsMove {
   /** The old leader machine's host row, as the new leader's config names it in hosts. */
@@ -71,7 +73,7 @@ export interface TaskHostsHooks {
   afterWrite?: () => void
 }
 
-interface Move { id: string; field: Field }
+interface Move { id: string; field: string }
 interface TaskHostsRecord {
   v: 1
   oldMachine: string
@@ -104,11 +106,11 @@ export function taskHostsMarked(home: string, switchId: string): boolean {
 
 const isLocalHost = (host: unknown): boolean => host === '' || host === 'local' || host === LOCAL
 
-type Payload = { cwd_place?: { host?: unknown; cwd?: unknown } | null; workspace?: { host?: unknown; root?: unknown; cwd?: unknown } | null }
-
-/** The folder each field's host is the host of (a workspace's root, else its folder). */
-function folderOf(p: Payload, field: Field): unknown {
-  return field === 'cwd_place' ? p.cwd_place?.cwd : p.workspace?.root ?? p.workspace?.cwd
+/** The object at `at` (a dotted path) in a payload, when it is one. */
+function objectAt(p: unknown, at: string): Record<string, unknown> | undefined {
+  let v: unknown = p
+  for (const k of at.split('.')) v = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>)[k] : undefined
+  return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : undefined
 }
 
 export function moveTaskHosts(home: string, switchId: string, move: TaskHostsMove, hooks: TaskHostsHooks = {}): TaskHostsResult {
@@ -126,32 +128,37 @@ export function moveTaskHosts(home: string, switchId: string, move: TaskHostsMov
     if (!record) {
       // The places as the copy holds them, read once: the swap below is decided from this, never from the store as a kill left it.
       const spellings = move.homeFrom ? homeSpellings(move.homeFrom) : []
-      const rows = db.prepare("SELECT id, payload FROM tasks WHERE payload IS NOT NULL AND (instr(payload, '\"cwd_place\"') > 0 OR instr(payload, '\"workspace\"') > 0)").all() as Array<{ id: string; payload: string }>
+      // Only rows that can hold a host field (each field's top object is named in the payload).
+      const tops = [...new Set(TASK_HOST_FIELDS.map((f) => f.at.split('.')[0]))]
+      const rows = db.prepare(`SELECT id, payload FROM tasks WHERE payload IS NOT NULL AND (${tops.map(() => 'instr(payload, ?) > 0').join(' OR ')})`).all(...tops.map((t) => `"${t}"`)) as Array<{ id: string; payload: string }>
       const toOld: Move[] = []
       const toLocal: Move[] = []
       const keepLocal: Move[] = []
       for (const r of rows) {
-        let p: Payload
-        try { p = JSON.parse(r.payload) as Payload } catch { continue }
-        for (const field of Object.keys(FIELDS) as Field[]) {
-          const at = p[field]
-          if (!at || typeof at !== 'object' || typeof at.host !== 'string') continue
-          if (isLocalHost(at.host)) {
-            // Which machine wrote this '__local__' (a folder's stamp; a workspace has none): an older
+        let p: unknown
+        try { p = JSON.parse(r.payload) } catch { continue }
+        for (const f of TASK_HOST_FIELDS) {
+          const field = fieldId(f)
+          const at = objectAt(p, f.at)
+          if (!at) continue
+          const host = at[f.key] === undefined && f.absentIsLocal ? LOCAL : at[f.key]
+          if (typeof host !== 'string') continue
+          if (isLocalHost(host)) {
+            // Which machine wrote this '__local__' (a stamped field's; the others have none): an older
             // Walnut's switch moves no host, so it may name this machine already, or a third one.
-            const machine = field === 'cwd_place' ? (at as { machine?: unknown }).machine : undefined
+            const machine = f.stamped ? at.machine : undefined
             if (typeof machine === 'string' && move.here && machine === move.here) {
               keepLocal.push({ id: r.id, field })
               continue
             }
             if (typeof machine === 'string' && move.oldMachineId && machine !== move.oldMachineId) continue
-            const dir = folderOf(p, field)
+            const dir = f.folder?.(at)
             if (spellings.length && typeof dir === 'string' && relInHome(dir, spellings) !== null) {
-              if (field === 'cwd_place') keepLocal.push({ id: r.id, field })
+              if (f.stamped) keepLocal.push({ id: r.id, field })
               continue
             }
             toOld.push({ id: r.id, field })
-          } else if (newMachine && at.host === newMachine) {
+          } else if (newMachine && host === newMachine) {
             toLocal.push({ id: r.id, field })
           }
         }
@@ -161,12 +168,13 @@ export function moveTaskHosts(home: string, switchId: string, move: TaskHostsMov
       writeAtomic(recordFile, `${JSON.stringify(record, null, 2)}\n`)
     }
     hooks.afterRecord?.()
-    const at = (m: Move) => FIELDS[m.field].replace(/\.host$/, '')
+    // JSON paths from the field table only (never from the record's text): a field it does not know is skipped.
+    const at = (m: Move) => `$.${fieldOf(m.field)!.at}`
     const where = (m: Move) => `WHERE id = ? AND json_valid(payload) AND json_type(payload, '${at(m)}') = 'object'`
-    const set = (m: Move, host: string) => db.prepare(`UPDATE tasks SET payload = json_set(payload, '${FIELDS[m.field]}', ?) ${where(m)}`).run(host, m.id)
-    // A folder's stamp of the machine that wrote its `__local__` (a workspace has none).
+    const set = (m: Move, host: string) => { if (fieldOf(m.field)) db.prepare(`UPDATE tasks SET payload = json_set(payload, '${at(m)}.${fieldOf(m.field)!.key}', ?) ${where(m)}`).run(host, m.id) }
+    // A stamped field's mark of the machine that wrote its `__local__`.
     const stamp = (m: Move, machine: string | null) => {
-      if (m.field !== 'cwd_place') return
+      if (!fieldOf(m.field)?.stamped) return
       if (machine) db.prepare(`UPDATE tasks SET payload = json_set(payload, '${at(m)}.machine', ?) ${where(m)}`).run(machine, m.id)
       else db.prepare(`UPDATE tasks SET payload = json_remove(payload, '${at(m)}.machine') ${where(m)}`).run(m.id)
     }
