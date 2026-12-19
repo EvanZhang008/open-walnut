@@ -154,7 +154,8 @@ type HostCallRequest = Pick<Request, 'method' | 'path' | 'headers'> & { body?: u
 
 /**
  * What a busy call's resends share, for counting it once: a read of a job, that job (the same caller
- * reading it again is the same wait asked again, whatever new op id each read came with); else its
+ * reading it again at once is the same wait asked again, whatever new op id each read came with;
+ * busy-count.ts READ_KEEP_MS counts it again each minute it stays refused); else its
  * op id, else the run or copy id its caller gave it. host_exec's line keeps a relayed refused
  * call's turn for its resend under the same id (host-exec-line.ts). 2026-12-19 04:30Z: one task's
  * loop read one clouddev job 34 times in 7 s, each refused at the job's full waits and each counted

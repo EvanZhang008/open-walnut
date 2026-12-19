@@ -4089,7 +4089,7 @@ export class DaemonConnection {
         const conn = current()
         const refs = !!withoutRefs && conn.hasCapability(START_ARG_REFS_CAPABILITY) && conn.hasCapability(HOOK_FILES_CAPABILITY)
         // A try after the first holds on the daemon only what is left of the caller's time (paramsAfter).
-        const params = paramsAfter(withoutRefs && !refs ? withoutRefs : traced, spent)
+        const params = paramsAfter(cmd, withoutRefs && !refs ? withoutRefs : traced, spent)
         // A daemon from before hook files takes a session's hooks in one argv string, which they no longer
         // fit: no session starts there, and the need starts its update past the gap (hook-files.ts). A link
         // whose hello got no answer (this machine's own daemon or a direct URL under load, which go on

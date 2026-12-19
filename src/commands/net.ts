@@ -45,7 +45,7 @@ async function daemonDir(): Promise<string> {
 export async function daemonRpc(cmd: string, params: Record<string, unknown> = {}, timeoutMs = 30_000, atPort?: number): Promise<Record<string, unknown>> {
   let refusedAt = 0
   return resendThroughSwap(cmd, {
-    once: (budget, spent) => daemonRpcOnce(cmd, paramsAfter(params, spent), budget, atPort),
+    once: (budget, spent) => daemonRpcOnce(cmd, paramsAfter(cmd, params, spent), budget, atPort),
     // Each try reads the port anew and opens its own socket: one that never opened sent nothing.
     failure: (err) => ((err as { unopened?: boolean }).unopened ? 'no-link' : null),
     swapUnderway: () => Date.now() - refusedAt < DRAIN_SWAP_WINDOW_MS,

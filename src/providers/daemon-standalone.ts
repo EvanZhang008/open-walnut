@@ -21,6 +21,7 @@ import { installSignalAudit } from './daemon-signal-audit.js'
  *   Daemon → Client: { id, ok, ...data } or { ev, ...data }
  */
 
+import { setMaxListeners } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -2049,6 +2050,8 @@ const wasCut = (ws: ServerWebSocket<WsData>, id: unknown): boolean => typeof id 
  */
 function cutReply(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>, refusal: Error): void {
   sendAnswer(ws, id, cutAnswer(cmd, refusal))
+  // Its caller reads again elsewhere: a wait it held here ends now, never holding its job's place.
+  readsAsked.get(ws)?.get(id)?.abort()
   let ids = cutReplyIds.get(ws)
   if (!ids) cutReplyIds.set(ws, ids = new Set())
   ids.add(id)
@@ -6900,11 +6903,35 @@ const { turnSnapshots } = transcripts
 type WsOf = ServerWebSocket<WsData>
 /** Each socket's close as a signal, made on its first ask and fired by handleDisconnect. */
 const socketGone = new WeakMap<object, AbortController>()
-function socketGoneSignal(ws: object | undefined): AbortSignal | undefined {
-  if (!ws) return undefined
+function socketGoneSignal(ws: object): AbortSignal {
   let gone = socketGone.get(ws)
-  if (!gone) { gone = new AbortController(); socketGone.set(ws, gone) }
+  if (!gone) {
+    gone = new AbortController()
+    // One per socket, a listener per read waiting on it (WAITS_PER_HOST and more): no leak warning.
+    try { setMaxListeners(0, gone.signal) } catch { /* a runtime without it warns at most */ }
+    socketGone.set(ws, gone)
+  }
   return gone.signal
+}
+/** The reads each socket has open, by command id: the drain's cut of one ends its wait (cutReply). */
+const readsAsked = new WeakMap<object, Map<number, AbortController>>()
+/** Run `read` with a signal that ends when its socket closes or the drain cuts it. */
+async function readAskedOn<T>(ws: object | undefined, cmd: Record<string, unknown>, read: (gone: AbortSignal | undefined) => Promise<T>): Promise<T> {
+  if (!ws) return read(undefined)
+  const asked = new AbortController()
+  const sock = socketGoneSignal(ws)
+  const off = () => asked.abort()
+  if (sock.aborted) asked.abort()
+  else sock.addEventListener('abort', off, { once: true })
+  const id = typeof cmd.id === 'number' ? cmd.id : null
+  let open = readsAsked.get(ws)
+  if (id !== null) { if (!open) readsAsked.set(ws, open = new Map()); open.set(id, asked) }
+  try {
+    return await read(asked.signal)
+  } finally {
+    sock.removeEventListener('abort', off)
+    if (id !== null && open?.get(id) === asked) open.delete(id)
+  }
 }
 /** A host-local core's command (transferAnswer): its result, or `{error, code}`; `tracked` work rides the drain. */
 function hostLocal(name: string, work: (cmd: Record<string, unknown>, from: WsOf) => Promise<unknown>, tracked = false): AnswerFn<WsOf> {
@@ -6921,8 +6948,8 @@ const hostCommandAnswers: Answers<WsOf> = {
   // can, so only the trusted walnut socket asks, after the server checked the
   // user's grant.
   'exec.run': hostLocal('exec.run', (cmd) => hostExec.run(cmd)),
-  // A read's wait ends when the socket it came on closes (its asker is gone): host-exec-core.ts read.
-  'exec.read': hostLocal('exec.read', (cmd, from) => hostExec.read(cmd, socketGoneSignal(from))),
+  // A read's wait ends when its asker is gone (its socket closed, or the drain cut it): host-exec-core.ts read.
+  'exec.read': hostLocal('exec.read', (cmd, from) => readAskedOn(from, cmd, (gone) => hostExec.read(cmd, gone))),
   'exec.kill': hostLocal('exec.kill', (cmd) => hostExec.kill(cmd)),
   'exec.list': hostLocal('exec.list', (cmd) => hostExec.list(cmd)),
   // A plugin's short script (host-script-v1, host-script-core.ts): the same rule as exec.*.

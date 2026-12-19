@@ -105,6 +105,8 @@ export const WAITS_PER_JOB = 4
  * lines and all of them queue in the one matcher (2026-11-05 review: only the per-job cap held).
  */
 export const WAITS_PER_HOST = 32
+/** A waiting read's name its asker gives it (`readId`), so it can cancel that wait. */
+const READ_ID_RE = /^[A-Za-z0-9_-]{4,64}$/
 /** A job's id: the caller may choose it (`hx-<uuid>`), so a call whose answer was lost can still read the run. */
 export const JOB_ID_RE = /^hx-[A-Za-z0-9_-]{4,64}$/
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
@@ -228,6 +230,8 @@ export function createHostExec(deps: HostExecDeps) {
   const jobs = new Map<string, Job>()
   // Reads waiting on a wait_for now, over every job (WAITS_PER_HOST).
   let hostWaits = 0
+  // Each waiting read its asker named (`readId`), by task: a `cancel` of it ends its wait (read).
+  const waitingReads = new Map<string, AbortController>()
   // Ids of runs past their id check and not in `jobs` yet (the look a wait_for takes before the run
   // sits between), each settled once its run is recorded or refused: a second run with the same id
   // at once is refused, never started beside it, and a read or stop of that id waits for it.
@@ -951,8 +955,29 @@ export function createHostExec(deps: HostExecDeps) {
    * WAITS_PER_JOB for nobody. 2026-12-19 04:32Z: the Mac's link to clouddev dropped under three
    * waits on one job; they held their places for up to a minute more, and the same callers' reads
    * after the reconnect were refused busy 86 times (alarm host.busy{cap=host-side}).
+   * `readId` names a read that waits, so its asker can end that wait while its socket stays open:
+   * a later read of the same task with `cancel: <readId>` ends it first (its caller hung up). An
+   * older host ignores both fields: the cancel is then a plain read, the wait runs to its end.
    */
-  async function read(req: { jobId?: unknown; taskId?: unknown; offset?: unknown; maxBytes?: unknown; afterBytes?: unknown; wait?: unknown; until?: unknown; scanFrom?: unknown; by?: unknown }, gone?: AbortSignal): Promise<(JobView & { output: string; offset: number; nextOffset: number; waitedFor?: WaitedFor }) | ExecError> {
+  async function read(req: { jobId?: unknown; taskId?: unknown; offset?: unknown; maxBytes?: unknown; afterBytes?: unknown; wait?: unknown; until?: unknown; scanFrom?: unknown; by?: unknown; readId?: unknown; cancel?: unknown }, gone?: AbortSignal): Promise<(JobView & { output: string; offset: number; nextOffset: number; waitedFor?: WaitedFor }) | ExecError> {
+    const taskKey = typeof req.taskId === 'string' ? req.taskId : ''
+    if (typeof req.cancel === 'string' && req.cancel) waitingReads.get(`${taskKey}\u0000${req.cancel}`)?.abort()
+    // This read's own end: its socket closed, or its asker cancelled it.
+    const asked = new AbortController()
+    const fromSocket = () => asked.abort()
+    if (gone?.aborted) asked.abort()
+    else gone?.addEventListener('abort', fromSocket, { once: true })
+    const readKey = typeof req.readId === 'string' && req.readId && READ_ID_RE.test(req.readId) ? `${taskKey}\u0000${req.readId}` : null
+    if (readKey && !waitingReads.has(readKey) && waitingReads.size < MAX_JOBS * WAITS_PER_JOB) waitingReads.set(readKey, asked)
+    try {
+      return await readAsked(req, asked.signal)
+    } finally {
+      gone?.removeEventListener('abort', fromSocket)
+      if (readKey && waitingReads.get(readKey) === asked) waitingReads.delete(readKey)
+    }
+  }
+
+  async function readAsked(req: Parameters<typeof read>[0], gone: AbortSignal): Promise<Awaited<ReturnType<typeof read>>> {
     // A run of this id still starting (a same-id call refused job_exists reads it next): it, once recorded.
     // A detached run an earlier daemon left is adopted first, so it never reads as ended meanwhile.
     // `by` is ms from now (the server's read gives up soon after); adoptedFirst takes a time.
@@ -968,33 +993,33 @@ export function createHostExec(deps: HostExecDeps) {
     const offset = typeof req.offset === 'number' && req.offset >= 0 ? Math.min(req.offset, await logSize(j.logFile)) : null
     let waitedFor: WaitedFor | undefined
     if (req.until !== undefined) {
+      // Its asker gone already (socket closed, cancelled): one look with no wait, never a place.
+      const holds = !gone.aborted
       // Each wait reads the log and asks the matcher on its own: a few at once per job is plenty.
-      if (j.waits >= WAITS_PER_JOB) return bad(`${WAITS_PER_JOB} waits on job ${j.id} already run; let one end (or read it with no wait_for) before starting another`, 'busy')
-      if (hostWaits >= WAITS_PER_HOST) return bad(`${WAITS_PER_HOST} waits already run on this host's jobs; let one end (or read with no wait_for) before starting another`, 'busy')
+      if (holds && j.waits >= WAITS_PER_JOB) return bad(`${WAITS_PER_JOB} waits on job ${j.id} already run; let one end (or read it with no wait_for) before starting another`, 'busy')
+      if (holds && hostWaits >= WAITS_PER_HOST) return bad(`${WAITS_PER_HOST} waits already run on this host's jobs; let one end (or read with no wait_for) before starting another`, 'busy')
       const from = typeof req.scanFrom === 'number' && req.scanFrom >= 0 ? req.scanFrom : offset ?? 0
       // What is left of `by` after the adoption and the start this read waited for.
-      const by = byAt !== undefined ? Math.max(0, byAt - now()) : undefined
-      j.waits += 1
-      hostWaits += 1
+      const by = !holds ? 0 : byAt !== undefined ? Math.max(0, byAt - now()) : undefined
+      if (holds) { j.waits += 1; hostWaits += 1 }
       let w: Awaited<ReturnType<typeof waitOnJob>>
       try {
         w = await waitOnJob(req.until, {
           logFile: j.logFile, cwd: j.cwd, home: deps.home, taskDir: j.taskDir, from, before: j.before, jobId: j.id,
           ended: () => j.endedAt !== null,
           onEnd: (wake) => { j.waiters.push(wake); return () => { const i = j.waiters.indexOf(wake); if (i !== -1) j.waiters.splice(i, 1) } },
-          ...(gone ? { gone } : {}),
-        }, matcher, wait, by)
+          gone,
+        }, matcher, holds ? wait : 0, by)
       } finally {
-        j.waits -= 1
-        hostWaits -= 1
+        if (holds) { j.waits -= 1; hostWaits -= 1 }
       }
       if ('ok' in w) return bad(w.error, w.code)
       waitedFor = w
-    } else if (wait && j.endedAt === null && !gone?.aborted) {
+    } else if (wait && j.endedAt === null && !gone.aborted) {
       await new Promise<void>((resolve) => {
         const wake = () => {
           clearTimeout(t)
-          gone?.removeEventListener('abort', wake)
+          gone.removeEventListener('abort', wake)
           const i = j.waiters.indexOf(wake)
           if (i !== -1) j.waiters.splice(i, 1)
           resolve()
@@ -1002,7 +1027,7 @@ export function createHostExec(deps: HostExecDeps) {
         const t = setTimeout(wake, wait)
         t.unref?.()
         j.waiters.push(wake)
-        gone?.addEventListener('abort', wake, { once: true })
+        gone.addEventListener('abort', wake, { once: true })
       })
     }
     const max = typeof req.maxBytes === 'number' && req.maxBytes > 0 ? Math.min(req.maxBytes, OUTPUT_MAX_BYTES) : OUTPUT_MAX_BYTES

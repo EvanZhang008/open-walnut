@@ -157,7 +157,34 @@ describe('a caller that stopped waiting', () => {
     }
     const r = await waitOnJob(conn as never, 'clouddev', local, 'hx-gone-0001', { output: 'ready' }, { since: Date.now(), within: 10_000, gone: gone.signal })
     expect(r.reply.running).toBe(true)
-    expect(reads).toBe(2)
+    // The one it held is cancelled on the host as well (a read of its own, no wait), then no more.
+    await vi.waitFor(() => expect(reads).toBe(3))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(reads).toBe(3)
+  })
+
+  it('the read the host holds when the caller leaves is cancelled there by its readId', async () => {
+    const gone = new AbortController()
+    const sent: Array<Record<string, unknown>> = []
+    let release: () => void = () => {}
+    const conn = {
+      hasCapability: () => true,
+      send: async (_cmd: string, params: Record<string, unknown>) => {
+        sent.push(params)
+        if (params.cancel) { release(); return { ok: true, running: true, output: '', offset: 0, nextOffset: 0 } }
+        // The held read answers once the host is told to end it.
+        await new Promise<void>((r) => { release = r })
+        return { ok: true, running: true, output: '', offset: 0, nextOffset: 0, waitedFor: { matched: null, ms: 1, scanned: 0 } }
+      },
+    }
+    const waiting = waitOnJob(conn as never, 'clouddev', local, 'hx-gone-0002', { output: 'ready' }, { since: Date.now(), within: 30_000, gone: gone.signal })
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    gone.abort()
+    await waiting
+    expect(typeof sent[0]!.readId).toBe('string')
+    expect(sent[1]).toMatchObject({ jobId: 'hx-gone-0002', cancel: sent[0]!.readId })
+    expect(sent[1]!.until).toBeUndefined()
+    expect(sent).toHaveLength(2)
   })
 })
 

@@ -94,10 +94,16 @@ export interface SwapLink<R> {
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
- * The fields of a command that say how long the daemon may hold it, counted from when it arrives
- * (exec.read's `wait` and `by`, mcp.call's and mcp.result's `wait`).
+ * Each command's fields that say how long the daemon may hold it, in ms from when it arrives
+ * (host-exec-core.ts read, host-mcp-core.ts tools, call and result). A command not here holds
+ * nothing a resend must shorten.
  */
-export const HELD_FOR_FIELDS = ['wait', 'by'] as const
+export const HELD_FOR_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  'exec.read': ['wait', 'by'],
+  'mcp.tools': ['wait'],
+  'mcp.call': ['wait'],
+  'mcp.result': ['wait'],
+}
 
 /**
  * A command sent again `spentMs` after its first try: what it may hold, less what the wait for the
@@ -107,11 +113,12 @@ export const HELD_FOR_FIELDS = ['wait', 'by'] as const
  * server's reads of them ended before they did, and the same callers' next reads were refused
  * busy (that job's 4 waits held) until 04:30:26 (alarm host.busy{cap=host-side}).
  */
-export function paramsAfter<P extends Record<string, unknown>>(params: P, spentMs: number): P {
+export function paramsAfter<P extends Record<string, unknown>>(cmd: string, params: P, spentMs: number): P {
   // Every caller of resendThroughSwap sends its tries through this: tests/providers/daemon-drain-resend-guard.test.ts.
-  if (!(spentMs > 0)) return params
+  const fields = Object.hasOwn(HELD_FOR_FIELDS, cmd) ? HELD_FOR_FIELDS[cmd]! : []
+  if (!(spentMs > 0) || fields.length === 0) return params
   let out: P | null = null
-  for (const f of HELD_FOR_FIELDS) {
+  for (const f of fields) {
     const v = params[f]
     if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
     out ??= { ...params }

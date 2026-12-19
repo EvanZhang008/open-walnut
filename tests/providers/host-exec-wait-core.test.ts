@@ -269,11 +269,35 @@ describe('exec.read and exec.run until on the host core', () => {
     await core.kill({ jobId: 'hx-wait-core-gone' })
   }, 30_000)
 
+  it('a read its asker named (readId) ends at once when the same task cancels it; another task cannot', async () => {
+    // The HTTP caller hung up while the socket stayed open: the server cancels the read it left.
+    await core.run({ jobId: 'hx-wait-core-cancel', taskId: 't-1', command: 'sleep 30', cwd: root, background: true })
+    const t0 = Date.now()
+    const held = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 25_000, until: { output: 'never' }, readId: 'rd-one' })
+    const plain = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 25_000, readId: 'rd-two' })
+    await new Promise((r) => setTimeout(r, 300))
+    // Another task's cancel names no read of its own: nothing ends (its read of the job is refused).
+    await core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-2', cancel: 'rd-one' }).catch(() => {})
+    let settled = false
+    void held.then(() => { settled = true })
+    await new Promise((r) => setTimeout(r, 600))
+    expect(settled).toBe(false)
+    await core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', cancel: 'rd-one' })
+    await core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', cancel: 'rd-two' })
+    expect((await held).waitedFor).toMatchObject({ matched: null })
+    expect(await plain).toMatchObject({ running: true })
+    expect(Date.now() - t0).toBeLessThan(10_000)
+    await core.kill({ jobId: 'hx-wait-core-cancel' })
+  }, 30_000)
+
   it('the Walnut server hands each exec.read the close of the socket it came on (the wiring the test above relies on)', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../src/providers/daemon-standalone.ts'), 'utf8')
-    expect(src).toMatch(/'exec\.read': hostLocal\('exec\.read', \(cmd, from\) => hostExec\.read\(cmd, socketGoneSignal\(from\)\)\)/)
+    expect(src).toMatch(/'exec\.read': hostLocal\('exec\.read', \(cmd, from\) => readAskedOn\(from, cmd, \(gone\) => hostExec\.read\(cmd, gone\)\)\)/)
     const disconnect = src.slice(src.indexOf('function handleDisconnect('), src.indexOf('function handleDisconnect(') + 2_000)
     expect(disconnect).toMatch(/socketGone\.get\(ws\)\?\.abort\(\)/)
+    // A read the drain cut is asked again elsewhere: its wait here ends.
+    const cut = src.slice(src.indexOf('function cutReply('), src.indexOf('function cutReply(') + 600)
+    expect(cut).toMatch(/readsAsked\.get\(ws\)\?\.get\(id\)\?\.abort\(\)/)
   })
 
   it('a read answers by its `by` (ms from when it arrived), whatever wait it asked for', async () => {

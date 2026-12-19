@@ -20,6 +20,7 @@ import { stripAnsi } from '../../providers/host-exec-matcher.js'
 import { HOST_WAIT_MAX_MS, HostExecError, REPLY_MARGIN_MS, budgetLeft, daemonError, hostName, neverStartedOf, readJob, redact, type Caller, type HostLink } from './host-exec.js'
 import { isReadStop } from './host-exec-grant.js'
 import { clause } from '../../utils/format.js'
+import { randomUUID } from 'node:crypto'
 
 export const WAIT_CAPABILITY = 'host-exec-wait-v1'
 const KILL_GRACE_MS = 3_000
@@ -86,8 +87,9 @@ export interface WaitOpts {
   /** The run as host_exec started it: a failed read then ends the wait with this instead of failing the call. */
   started?: Record<string, unknown>
   /**
-   * Aborts when the caller stopped waiting (its HTTP answer closed unsent): no read goes to the host
-   * after that, so the host's places for waits on this job (WAITS_PER_JOB) are not held for nobody.
+   * Aborts when the caller stopped waiting (its HTTP answer closed unsent): the read the host holds
+   * is cancelled (cancelOnGone) and no read goes after it, so the host's places for waits on this
+   * job (WAITS_PER_JOB) are not held for nobody.
    */
   gone?: AbortSignal
 }
@@ -110,6 +112,24 @@ export function mergeLong(seen: WaitedFor['long'], next: NonNullable<WaitedFor['
   return { lines: seen.lines + next.lines - again, at: seen.at, last: next.last ?? next.at }
 }
 
+/** How long the host has to answer a cancel of a read its caller left (it does no wait). */
+const CANCEL_MS = 5_000
+
+/**
+ * A read that waits on the host, ended there as soon as its caller stops waiting (`gone`): the
+ * `readId` it goes out with, and `off` once its answer came. The host's socket stays open when an
+ * HTTP caller hangs up, so without the cancel its wait held its place in that job's WAITS_PER_JOB
+ * for up to a minute for nobody (2026-12-19 review of the host.busy{cap=host-side} fix). An older
+ * host ignores `readId` and `cancel`: the cancel is a plain read and the wait runs to its end.
+ */
+export function cancelOnGone(conn: Conn, host: string, taskId: string, jobId: string, gone: AbortSignal | undefined): { readId?: string; off(): void } {
+  if (!gone) return { off: () => {} }
+  const readId = `rd-${randomUUID()}`
+  const cancel = () => { void readJob(conn, host, taskId, { jobId, taskId, cancel: readId }, CANCEL_MS).catch(() => {}) }
+  gone.addEventListener('abort', cancel, { once: true })
+  return { readId, off: () => gone.removeEventListener('abort', cancel) }
+}
+
 /** Wait on a job until wait_for holds, it ends, or `within` runs out: the last read and what the wait saw. */
 export async function waitOnJob(conn: Conn, host: string, caller: Caller, jobId: string, waitFor: WaitFor, opts: WaitOpts): Promise<{ reply: Record<string, unknown>; waitedFor: WaitedFor }> {
   const t0 = Date.now()
@@ -124,7 +144,13 @@ export async function waitOnJob(conn: Conn, host: string, caller: Caller, jobId:
   const read = async (params: Record<string, unknown>, wait: number): Promise<Record<string, unknown>> => {
     // Sized by `within`, which readOn already cut by the host's answer margin; the host answers by `by` itself.
     const timeout = wait + Math.min(REPLY_MARGIN_MS, Math.max(2_000, budgetLeft(caller, opts.since) - wait))
-    const r = await readJob(conn, host, caller.taskId, { ...params, by: timeout - READ_RETURN_MS }, timeout)
+    const asked = wait > 0 ? cancelOnGone(conn, host, caller.taskId, jobId, opts.gone) : { off: () => {} } as { readId?: string; off(): void }
+    let r: Record<string, unknown>
+    try {
+      r = await readJob(conn, host, caller.taskId, { ...params, by: timeout - READ_RETURN_MS, ...(asked.readId ? { readId: asked.readId } : {}) }, timeout)
+    } finally {
+      asked.off()
+    }
     if (!r.ok) throw daemonError(r, 'the host could not read the job')
     last = r
     return r
@@ -139,7 +165,8 @@ export async function waitOnJob(conn: Conn, host: string, caller: Caller, jobId:
     // Each read goes on testing the output where the one before got to.
     let scanFrom: number | undefined = opts.scanFrom
     for (let first = true; ; first = false) {
-      const wait = Math.min(left(), HOST_WAIT_MAX_MS)
+      // A caller gone before this read: one look with no wait, for the answer nobody reads.
+      const wait = opts.gone?.aborted ? 0 : Math.min(left(), HOST_WAIT_MAX_MS)
       const r = await read({ ...base, until: waitFor, wait, ...(scanFrom !== undefined ? { scanFrom } : {}) }, wait)
       // The host read from where it could (an offset past the log's end is its end): every read after reads from there too.
       if (base.offset !== undefined && typeof r.offset === 'number' && r.offset < base.offset) base.offset = r.offset

@@ -197,27 +197,40 @@ describe('a command sent again holds on the next daemon only what is left of its
     expect(spent[0]).toBe(0)
     expect(spent[1]).toBeGreaterThanOrEqual(250)
     const p = { jobId: 'hx-1', wait: 60_000, by: 61_000, offset: 5 }
-    expect(paramsAfter(p, 0)).toBe(p)
-    expect(paramsAfter(p, 20_000)).toEqual({ jobId: 'hx-1', wait: 40_000, by: 41_000, offset: 5 })
-    expect(paramsAfter(p, 90_000)).toMatchObject({ wait: 1, by: 1 })
-    expect(paramsAfter({ wait: 0 }, 5_000)).toEqual({ wait: 0 })
+    expect(paramsAfter('exec.read', p, 0)).toBe(p)
+    expect(paramsAfter('exec.read', p, 20_000)).toEqual({ jobId: 'hx-1', wait: 40_000, by: 41_000, offset: 5 })
+    expect(paramsAfter('exec.read', p, 90_000)).toMatchObject({ wait: 1, by: 1 })
+    expect(paramsAfter('exec.read', { wait: 0 }, 5_000)).toEqual({ wait: 0 })
+    expect(paramsAfter('mcp.result', { callId: 'c', wait: 30_000, by: 9 }, 10_000)).toEqual({ callId: 'c', wait: 20_000, by: 9 })
+    // A command that holds nothing keeps its fields as they are, whatever they mean.
+    expect(paramsAfter('fs.read', p, 20_000)).toBe(p)
     expect(p).toEqual({ jobId: 'hx-1', wait: 60_000, by: 61_000, offset: 5 })
   })
 
-  it('every caller of the resend loop sends its tries through paramsAfter (the class)', () => {
-    const callers: string[] = []
+  it('every call of the resend loop sends its tries through paramsAfter, or says why it holds nothing (the class)', () => {
+    // Each call site, not each file: a second call in a file that already uses it must too.
+    const SITE = /\b(?:resendThroughSwap|throughSwap|swaps\.request)\(/g
+    const sites: string[] = []
     const walk = (d: string): void => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name)
-        if (e.isDirectory()) walk(p)
-        else if (p.endsWith('.ts') && !p.endsWith('daemon-drain-resend.ts')) {
-          const text = fs.readFileSync(p, 'utf8')
-          if (/resendThroughSwap\(|swaps\.request\(/.test(text)) callers.push(path.relative(REPO, p))
+        if (e.isDirectory()) { walk(p); continue }
+        if (!p.endsWith('.ts') || p.endsWith('daemon-drain-resend.ts')) continue
+        const text = fs.readFileSync(p, 'utf8')
+        for (const m of text.matchAll(SITE)) {
+          const lineStart = text.lastIndexOf('\n', m.index!) + 1
+          const line = text.slice(lineStart, text.indexOf('\n', m.index!))
+          if (/^\s*(?:export\s+)?(?:async\s+)?function\s/.test(line) || /^\s*(?:\/\/|\*)/.test(line)) continue
+          const rel = `${path.relative(REPO, p)}:${text.slice(0, m.index!).split('\n').length}`
+          sites.push(rel)
+          const before = text.slice(Math.max(0, lineStart - 300), lineStart)
+          const after = text.slice(m.index!, m.index! + 700)
+          expect(/paramsAfter\(/.test(after) || /resend-holds: (?:none|passed on):/.test(before.split('\n').slice(-2).join('\n')), `${rel} resends a command without paramsAfter (or a resend-holds comment saying why)`).toBe(true)
         }
       }
     }
     walk(path.join(REPO, 'src'))
-    expect(callers.length).toBeGreaterThanOrEqual(5)
-    for (const rel of callers) expect(read(rel), `${rel} resends a command without paramsAfter`).toMatch(/paramsAfter\(/)
+    expect(sites.length).toBeGreaterThanOrEqual(8)
   })
+
 })

@@ -1071,6 +1071,7 @@ const bridgeDrainSeenAt = new Map<string, number>()
 function throughSwap(hostAlias: string, cmd: string, timeoutMs: number, once: (budget: number, spent: number) => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
   // A bridge still listed while its socket closes is no link to send on (its 'close' has not run yet).
   const open = () => { const conn = bridges.get(hostAlias); return !!conn && (conn.ws.readyState === undefined || conn.ws.readyState === 1) }
+  // resend-holds: passed on: each caller of throughSwap sends its params through paramsAfter.
   return resendThroughSwap(cmd, {
     once,
     failure: (err) => (err instanceof BridgeOfflineError ? 'no-link' : err instanceof BridgeLostError ? 'lost' : null),
@@ -1088,7 +1089,7 @@ export function bridgeRequest(
   params: Record<string, unknown> = {},
   timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<Record<string, unknown>> {
-  return throughSwap(hostAlias, cmd, timeoutMs, (budget, spent) => bridgeRequestOnce(hostAlias, cmd, paramsAfter(params, spent), budget))
+  return throughSwap(hostAlias, cmd, timeoutMs, (budget, spent) => bridgeRequestOnce(hostAlias, cmd, paramsAfter(cmd, params, spent), budget))
 }
 
 function bridgeRequestOnce(
@@ -1119,6 +1120,7 @@ export function bridgeRequestPrepared(
   encodedParams: string,
   timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<Record<string, unknown>> {
+  // resend-holds: none: a prepared `send`, which holds nothing on the daemon (HELD_FOR_FIELDS).
   return throughSwap(hostAlias, cmd, timeoutMs, (budget) => bridgeRequestPreparedOnce(hostAlias, cmd, encodedParams, budget))
 }
 

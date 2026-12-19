@@ -100,6 +100,14 @@ describe('host.busy: refused calls counted', () => {
     expect(busyFor('clouddev', 'host-side')).toBe(3)
   })
 
+  it('B8: a reader refused minute after minute is a cap that stays full: each minute counts again, so a starved reader still rings', () => {
+    const t0 = Date.UTC(2026, 11, 19, 4, 0, 0)
+    const id = 'read\u0000sid-a\u0000hx-1'
+    for (let s = 0; s < 60 * 60; s += 5) countBusyCall('clouddev', 'host-side', id, t0 + s * 1_000)
+    // An hour of it: 60 counts, past the alarm's 30 an hour.
+    expect(busyFor('clouddev', 'host-side')).toBe(60)
+  })
+
   it('B4: every busy a host call answers in src/core/hosts names its cap, and only the refusal mark counts it (the class)', () => {
     const dir = join(ROOT, 'src/core/hosts')
     let sites = 0

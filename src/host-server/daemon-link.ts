@@ -160,6 +160,7 @@ export function swapResender(now: () => number, linked: () => boolean): {
   const key = `host-server-link:${++linkSeq}`
   let drainSeenAt = 0
   return {
+    // resend-holds: passed on: each caller of request sends its params through paramsAfter.
     request: (cmd, once, timeoutMs) => resendThroughSwap(cmd, {
       once: async (budget, spent) => {
         const reply = await once(budget, spent)
@@ -386,7 +387,7 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
     // swap left without a link, is sent again once the next daemon is followed.
     request: (cmd, params = {}, timeoutMs) => swaps.request(cmd, async (budget, spent) => {
       if (!linked() || !ws) throw notSent(new Error('not linked to the Walnut server'))
-      return call(ws, cmd, paramsAfter(params, spent), budget)
+      return call(ws, cmd, paramsAfter(cmd, params, spent), budget)
     }, timeoutMs ?? CALL_TIMEOUT_MS),
     report: (body) => {
       if (state !== 'following' || !ws || ws.readyState !== WebSocket.OPEN) return

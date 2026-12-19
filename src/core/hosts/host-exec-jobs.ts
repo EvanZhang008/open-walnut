@@ -177,11 +177,11 @@ export async function readHostJob(params: { host: string; job_id: string; offset
   notOthersRun(String(params.job_id), caller)
   // One caller read of a job the host does not hold is one record for the stale-read watch, however
   // often the hold looked again (host-exec-stale-reads.ts).
-  const gone = (err: unknown): never => {
+  const noteGoneJob = (err: unknown): never => {
     if (err instanceof HostExecError && err.code === 'unknown_job') noteJobRead({ sid: caller.sid, taskId: caller.taskId, host, jobId: String(params.job_id), state: 'gone' })
     throw err
   }
-  return finalIfUnknown(caller, host, String(params.job_id), () => readOnceKnown(params, caller, callerSid, host, waitFor, t0).catch(gone))
+  return finalIfUnknown(caller, host, String(params.job_id), () => readOnceKnown(params, caller, callerSid, host, waitFor, t0).catch(noteGoneJob))
 }
 
 /** How often a read that waits looks again for a job the host does not hold yet, and for how long at most. */
@@ -206,6 +206,8 @@ async function readOnceKnown(params: { job_id: string; offset?: number; limit?: 
       return await readOn(again ? { ...params, wait_ms: Math.max(0, t0 + asked - Date.now()) } : params, caller, callerSid, host, waitFor, t0)
     } catch (err) {
       if (!(err instanceof HostExecError && err.code === 'unknown_job')) throw err
+      // Its caller left: no more looks for it.
+      if (params.gone?.aborted) throw err
       // One the host says never started is no run: what Walnut wrote down of it goes, and no hold helps it.
       if (neverStartedOf(err.data) !== undefined) {
         await forgetNeverStarted(String(params.job_id), { taskId: caller.taskId, host }, askedAt)
@@ -255,10 +257,12 @@ async function readOn(params: { job_id: string; offset?: number; limit?: number;
     const out = await jobAnswer(host, params.job_id, reply, { fromOffset })
     return { ...out, ...held(out, waitedFor), waitedFor: await waits.shownWait(reply, out, waitedFor, waits.readAtOf(conn, host, caller, params.job_id, t0)) }
   }
+  // A held read its caller leaves ends on the host too (cancelOnGone).
+  const onHost = wait ? waits.cancelOnGone(conn, host, caller.taskId, params.job_id, params.gone) : { off: () => {} } as { readId?: string; off(): void }
   const reply = await readJob(conn, host, caller.taskId, {
     jobId: params.job_id, taskId: caller.taskId, ...(fromOffset ? { offset: params.offset } : {}), ...(wait ? { wait } : {}),
-    ...(fromOffset ? shownReadBytes(params.answer_max, params.limit) : {}),
-  }, wait + Math.min(REPLY_MARGIN_MS, Math.max(margin, budgetLeft(caller, t0) - wait)))
+    ...(fromOffset ? shownReadBytes(params.answer_max, params.limit) : {}), ...(onHost.readId ? { readId: onHost.readId } : {}),
+  }, wait + Math.min(REPLY_MARGIN_MS, Math.max(margin, budgetLeft(caller, t0) - wait))).finally(() => onHost.off())
   seen(reply)
   if (!reply.ok) throw daemonError(reply, 'the host could not read the job')
   const out = await jobAnswer(host, params.job_id, reply, { fromOffset })

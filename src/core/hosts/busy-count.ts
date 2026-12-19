@@ -27,6 +27,12 @@ export const HOST_BUSY_METRIC = 'host.busy'
 export const HOST_BUSY_PACED_METRIC = 'host.busy.paced'
 
 const KEEP_MS = 60 * 60_000
+/**
+ * A caller's reads of one job (`read\0...`, handled-failure.ts busyCallId) are one call for this
+ * long: a loop asking again at once is one wait, but a read refused minute after minute is a cap
+ * that stays full, and each minute counts (review 2026-12-19: an hour hid a starved reader).
+ */
+const READ_KEEP_MS = 60_000
 const MAX = 4_000
 const counted = new Map<string, number>()
 
@@ -35,7 +41,7 @@ export function countBusyCall(host: string, cap: string, callId?: string, now = 
   if (callId) {
     const key = `${host}\u0000${cap}\u0000${paced ? 'paced\u0000' : ''}${callId}`
     const at = counted.get(key)
-    if (at !== undefined && now - at < KEEP_MS) return
+    if (at !== undefined && now - at < (callId.startsWith('read\u0000') ? READ_KEEP_MS : KEEP_MS)) return
     counted.delete(key)
     counted.set(key, now)
     while (counted.size > MAX) counted.delete(counted.keys().next().value!)
