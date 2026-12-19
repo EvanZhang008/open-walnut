@@ -13,9 +13,15 @@
  * field of it, follows an if on a field of it that returns, or its patch reads it. A read that
  * only checks the row exists is not a judgement.
  *
+ * A read is seen through its wrappers: await, parentheses, `!`, `as`, and a .catch, .then or
+ * .finally on it (`const r = await getSessionByClaudeId(sid).catch(() => null)`).
+ *
  * What it cannot see: a record read elsewhere and passed in (a parameter, a store view, a list
  * read), a write through another call (batchUpdateSessionRecords, a helper that writes for its
- * caller), a sid spelled two ways, and a judgement made in another function.
+ * caller), a sid spelled two ways, and a judgement made in another function. A record passed in as
+ * a parameter (claude-code-session.ts attachToExisting's stale prompt clear and its daemon prompt
+ * persist, healStaleWatermark) is held by behaviour tests instead:
+ * tests/providers/session-row-write-races.test.ts.
  *
  * LISTED: the known members, `file#function(sid)` with how many writes and what each judges. The
  * list may only shrink: a new member fails here, and so does an entry that no longer matches.
@@ -29,6 +35,11 @@ const ROOT = path.resolve(import.meta.dirname, '../..')
 
 /** Known members left as they are, each with what its read judges. */
 const LISTED: Record<string, { writes: number; why: string }> = {
+  'src/core/routines/run-start-deps.ts#failSession(sessionId)': { writes: 1, why: 'a routine start that did not come up: judges the start verdict outside the lock, then writes the session failed' },
+  'src/core/sessions/adopt-search-session.ts#claimSession(args.sessionId)': { writes: 1, why: 'adopts an orphaned AI search session: judges it has no task outside the lock, then links it to this one' },
+  'src/providers/acp-session.ts#persistProviderConfig(sid)': { writes: 1, why: 'merges the changed provider config into the acpConfig read outside the lock' },
+  'src/providers/acp-session.ts#forgetChosenMode(this.trackingId())': { writes: 1, why: 'judges the acpConfig read outside the lock holds a mode, then writes it without the mode' },
+  'src/providers/acp-session.ts#followEngineDefaultModel(this.trackingId())': { writes: 1, why: 'judges no model was picked (acpConfig.model) outside the lock, then moves the session to the engine default model' },
   'src/core/offline-handover.ts#applyRecord(record.sid)': { writes: 1, why: 'replays an offline stop: judges the row\'s stopRequest (same id, or a newer one) outside the lock, then writes its own' },
   'src/core/session-hooks/builtins.ts#askAndApplyTitle(sessionId)': { writes: 1, why: 'judges the title is still the launch placeholder outside the lock, then writes the AI title' },
   'src/core/session-tracker.ts#handSeedToHost(sid)': { writes: 1, why: 'judges host and judge outside the lock, then moves the seed to its host' },
@@ -102,8 +113,8 @@ function readThenWriteSites(file: string, text: string): Map<string, number> {
         if (m.getStart(sf) >= at) return
         if (ts.isCallExpression(m) && READS.has(calleeName(m) ?? '') && sidOf(m.arguments[0]) === sid) {
           reads.push(m)
-          let p = m.parent
-          while (ts.isAwaitExpression(p) || ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isNonNullExpression(p)) p = p.parent
+          // Bound through its wrappers: `await getSessionByClaudeId(sid).catch(() => null)` is the read too.
+          const p = outerOf(m)
           if (ts.isVariableDeclaration(p) && ts.isIdentifier(p.name)) names.add(p.name.text)
         }
         ts.forEachChild(m, look)
@@ -183,6 +194,8 @@ describe('a session row write judged on a read outside its section', () => {
     expect(sites(`if (!(await getSessionByClaudeId(sid))?.startRefused) return\nawait updateSessionRecord(sid, { startRefused: undefined })`)).toEqual(['src/x.ts#f(sid)'])
     // A merge of the read into the patch (the old mount mark), inside a closure of the function.
     expect(sites(`void later(async () => { const r = await getSessionByClaudeId(sid); await updateSessionRecord(sid, { m: { ...(r?.m ?? {}), w: 1 } }) })`)).toEqual(['src/x.ts#f(sid)'])
+    // A read bound through .catch is the read.
+    expect(sites(`const r = await getSessionByClaudeId(sid).catch(() => undefined)\nif (r?.a === undefined) return\nawait updateSessionRecord(sid, { a: 1 })`)).toEqual(['src/x.ts#f(sid)'])
     // Not members: only whether the row exists; another sid; the conditional write.
     expect(sites(`if (!(await getSessionByClaudeId(sid).catch(() => null))) return\nawait updateSessionRecord(sid, { a: 1 })`)).toEqual([])
     expect(sites(`const r = await getSessionByClaudeId(other)\nif (r?.a) await updateSessionRecord(sid, { a: 1 })`)).toEqual([])
