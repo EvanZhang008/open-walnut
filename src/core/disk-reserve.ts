@@ -5,7 +5,7 @@
  * scripts/lib/disk-floor.sh (a recording, a heavy test): one floor, never a second.
  *
  * Why (2026-12-19 on the maintainer's Mac): free space fell by 4 to 12 GB in 17 stretches of about
- * 40 minutes, down to 21.2 GB, and each stretch ended when a Walnut temporary writer ended: a
+ * 40 minutes, down to 21.2 GB, and most stretches ended when a Walnut temporary writer ended: a
  * restore drill's 12.9 GB copy, test servers on copies of the data dir (one of them left running
  * for 68 minutes), a deploy's stage. Each was checked for room on its own, or not at all, and none
  * knew the others were writing at the same time.
@@ -20,11 +20,16 @@
  *   <pid> <need bytes> <free bytes at its start> <volume id> <started ms> <label>
  * read by disk-floor.sh too. What a writer still holds back from the others is its need minus what
  * the disk lost since it started (never below 0): exact with one writer, an estimate with several.
+ * Writers on another volume are not counted (two APFS volumes of one container share their free
+ * space but not their id: today every writer here writes to the user's temp and state folders).
+ * A line's process must still run and must not have started after the line (a pid reused); a
+ * folder lock (.lock) is held over the read of the others' lines and the write of a new one.
  *
  * GITHUB_ACTIONS=true (a CI runner nobody works on): no floor, as in disk-floor.sh.
  * Ratchet: tests/core/disk-reserve-ratchet.test.ts (every temporary folder in src/ is either known
  * small or reserves through this module).
  */
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -69,8 +74,24 @@ function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
 }
 
-/** A writer's line older than this is not counted, whatever its pid says (a pid reused). */
+/** When process `pid` started (ms), or null when ps cannot say. */
+function processStartMs(pid: number): Promise<number | null> {
+  return new Promise((resolve) => {
+    execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { timeout: 3_000, env: { ...process.env, LC_ALL: 'C' } }, (err, out) => {
+      const t = err ? NaN : Date.parse(String(out).trim().replace(/\s+/g, ' '));
+      resolve(Number.isFinite(t) ? t : null);
+    });
+  });
+}
+
+/** A writer's line older than this is not counted, whatever its pid says. */
 const STALE_MS = 24 * 3600 * 1000;
+/**
+ * A line is written by its process (or handed to one already running), so a process that started
+ * later than its line holds the pid of a writer that is gone (a pid reused). Slack for lstart's
+ * whole seconds and a clock step.
+ */
+const START_SLACK_MS = 60_000;
 
 /** The running writers' lines (a dead writer's line is removed). */
 export async function readReservations(dir = reserveDir()): Promise<Reservation[]> {
@@ -85,10 +106,34 @@ export async function readReservations(dir = reserveDir()): Promise<Reservation[
     const [pid, need, start, dev, at, ...label] = line.split('\t');
     const r: Reservation = { pid: Number(pid), needBytes: Number(need), startFreeBytes: Number(start), dev: Number(dev), startedMs: Number(at), label: label.join(' '), file };
     if (![r.needBytes, r.startFreeBytes, r.dev, r.startedMs].every(Number.isFinite)) continue;
-    if (!alive(r.pid) || Date.now() - r.startedMs > STALE_MS) { await fsp.rm(file, { force: true }).catch(() => {}); continue }
+    let gone = !alive(r.pid) || Date.now() - r.startedMs > STALE_MS;
+    if (!gone) { const began = await processStartMs(r.pid); gone = began !== null && began > r.startedMs + START_SLACK_MS }
+    if (gone) { await fsp.rm(file, { force: true }).catch(() => {}); continue }
     out.push(r);
   }
   return out;
+}
+
+/** A lock older than this was left by a process killed while it held it. */
+const LOCK_STALE_MS = 60_000;
+/**
+ * Runs `fn` holding the ledger's lock (a folder, as disk-floor.sh takes it), so two writers that
+ * start together do not both read the room the other is about to take. A lock that cannot be had
+ * within a few seconds is not waited for: the start goes on without it.
+ */
+async function withLedgerLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const lock = path.join(dir, '.lock');
+  await fsp.mkdir(dir, { recursive: true }).catch(() => {});
+  let held = false;
+  for (let i = 0; i < 60 && !held; i++) {
+    try { await fsp.mkdir(lock); held = true; break } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') break;
+      const st = await fsp.stat(lock).catch(() => null);
+      if (st && Date.now() - st.mtimeMs > LOCK_STALE_MS) { await fsp.rm(lock, { recursive: true, force: true }).catch(() => {}); continue }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+  try { return await fn() } finally { if (held) await fsp.rm(lock, { recursive: true, force: true }).catch(() => {}) }
 }
 
 /** What writer `r` may still write: its need minus what the disk lost since it started. */
@@ -154,23 +199,25 @@ export async function reserveDisk(opts: ReserveOptions): Promise<ReserveResult> 
   if (!dev) { try { dev = (await fsp.stat(path.dirname(opts.path))).dev } catch { /* no volume id: counted with every writer */ } }
   const need = Math.max(0, Math.round(opts.needBytes));
   const stopReason = () => diskStopReason(opts.path, opts.label, readFree);
-  if (free !== null) {
-    const others = (await readReservations(dir)).filter((r) => !dev || !r.dev || r.dev === dev);
-    const held = others.reduce((n, r) => n + outstandingBytes(r, free), 0);
-    if (free - held < startFloorBytes() + need) {
-      const busy = others.length
-        ? `, and ${others.map((r) => r.label).join(', ')} ${others.length === 1 ? 'holds' : 'hold'} ${gb(held)} of it for what ${others.length === 1 ? 'it has' : 'they have'} yet to write`
-        : '';
-      return { ok: false, reason: `${opts.label} did not start: this disk has ${gb(free)} free${busy}, and a run needs ${gb(startFloorBytes())} plus the ${gb(need)} it writes; free space, or run it again once the others end` };
-    }
-  }
-  await fsp.mkdir(dir, { recursive: true }).catch(() => {});
   const pid = opts.pid ?? process.pid;
   const file = path.join(dir, `${pid}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.res`);
   const lineFor = (p: number) => [p, need, free ?? 0, dev, Date.now(), opts.label.replace(/[\t\n]/g, ' ')].join('\t');
-  const line = lineFor(pid);
-  // A ledger that cannot be written refuses nothing: this writer is only not seen by the others.
-  await fsp.writeFile(file, line + '\n').catch(() => {});
+  const refused = await withLedgerLock(dir, async (): Promise<string | null> => {
+    if (free !== null) {
+      const others = (await readReservations(dir)).filter((r) => !dev || !r.dev || r.dev === dev);
+      const held = others.reduce((n, r) => n + outstandingBytes(r, free), 0);
+      if (free - held < startFloorBytes() + need) {
+        const busy = others.length
+          ? `, and ${others.map((r) => r.label).join(', ')} ${others.length === 1 ? 'holds' : 'hold'} ${gb(held)} of it for what ${others.length === 1 ? 'it has' : 'they have'} yet to write`
+          : '';
+        return `${opts.label} did not start: this disk has ${gb(free)} free${busy}, and a run needs ${gb(startFloorBytes())} plus the ${gb(need)} it writes; free space, or run it again once the others end`;
+      }
+    }
+    // A ledger that cannot be written refuses nothing: this writer is only not seen by the others.
+    await fsp.writeFile(file, lineFor(pid) + '\n').catch(() => {});
+    return null;
+  });
+  if (refused) return { ok: false, reason: refused };
   let released = false;
   const release = async () => { if (released) return; released = true; await fsp.rm(file, { force: true }).catch(() => {}) };
   // A process that ends without calling release (an exit on a signal handler's path) takes its line

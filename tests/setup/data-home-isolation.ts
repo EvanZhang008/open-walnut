@@ -20,6 +20,10 @@ if (dataHome) {
   fs.rmSync(dataHome, { recursive: true, force: true })
   fs.mkdirSync(dataHome, { recursive: true })
   process.env.OPEN_WALNUT_HOME = dataHome
+  // The disk floor's ledger of running heavy writers (src/core/disk-reserve.ts and
+  // scripts/lib/disk-floor.sh): this worker's own, never the machine's, where a real deploy's or
+  // drill's line would refuse a test's writer and a test's line would hold a real one back.
+  if (!process.env.WALNUT_DISK_RESERVE_DIR) process.env.WALNUT_DISK_RESERVE_DIR = `${dataHome}/.disk-floor-ledger`
   // Gone with the worker; global-setup's sweep reclaims the rest by dead pid.
   process.on('exit', () => {
     try { fs.rmSync(dataHome, { recursive: true, force: true }) } catch { /* best effort */ }

@@ -91,6 +91,24 @@ describe('a heavy temporary writer reserves its room under the disk floor', () =
     expect((await reserve(4, 'writer B')).ok).toBe(true)
   })
 
+  it('a line whose pid now names a process that started after it (a pid reused) holds nothing', async () => {
+    free = 8 * GiB
+    const later = otherWriter()
+    fs.mkdirSync(ledger, { recursive: true })
+    // Written ten minutes ago by a writer that is gone; its pid is the live process started just now.
+    fs.writeFileSync(path.join(ledger, `${later}.x.res`), [later, 4 * GiB, 8 * GiB, 0, Date.now() - 10 * 60_000, 'a drill killed long ago'].join('\t') + '\n')
+    expect(await readReservations(ledger)).toEqual([])
+    expect((await reserve(4, 'writer B')).ok).toBe(true)
+  })
+
+  it('writers that start together take turns: of four that each fit alone, only the one that fits with the others goes', async () => {
+    free = 9 * GiB
+    const kidsPids = [otherWriter(), otherWriter(), otherWriter(), otherWriter()]
+    const got = await Promise.all(kidsPids.map((pid, i) => reserve(4, `writer ${i}`, { pid })))
+    expect(got.filter((g) => g.ok)).toHaveLength(1)
+    expect(await readReservations(ledger)).toHaveLength(1)
+  })
+
   it('a launcher hands its line to the server it started: it outlives the launcher, and goes with the server', async () => {
     free = 10 * GiB
     const a = await reserve(5, 'a test server')
@@ -145,6 +163,18 @@ describe('the shell wrapper and Walnut read one ledger', () => {
     expect((await reserve(4, 'the restore drill')).ok).toBe(true)
   })
 
+  it('disk-floor.sh skips a line whose pid now names a later process, and a dead one', () => {
+    const freeFile = path.join(root, 'free-mib')
+    fs.writeFileSync(freeFile, String(10 * 1024))
+    fs.mkdirSync(ledger, { recursive: true })
+    const later = otherWriter()
+    fs.writeFileSync(path.join(ledger, `${later}.x.res`), [later, 5 * GiB, 10 * GiB, 0, Date.now() - 10 * 60_000, 'a drill killed long ago'].join('\t') + '\n')
+    fs.writeFileSync(path.join(ledger, '999999.y.res'), [999999, 5 * GiB, 10 * GiB, 0, Date.now(), 'a dead writer'].join('\t') + '\n')
+    const r = sh(['--check', '--need-gb', '5', '--label', 'a recording', '--path', root], { DISK_FLOOR_FREE_MIB_FILE: freeFile })
+    expect(r.status, r.stderr).toBe(0)
+    expect(fs.readdirSync(ledger).filter((n) => n.endsWith('.res'))).toEqual([])
+  })
+
   it("disk-floor.sh refuses a start that Walnut's running writer leaves no room for, and names it", async () => {
     free = 12 * GiB
     const a = await reserve(5, 'the restore drill')
@@ -184,14 +214,19 @@ describe('a deploy holds its room and is never held back', () => {
 })
 
 describe("a test server's expected writes", () => {
-  it('are the indexes it builds again from the snapshot plus its run, and a real copy where the volume cannot clone', () => {
+  it('are the indexes it builds again from the snapshot plus its run, and the copy itself where the volume cannot clone', () => {
+    const MiB = 1024 * 1024
     const home = path.join(root, 'home')
-    fs.mkdirSync(home)
-    fs.writeFileSync(path.join(home, 'search.sqlite'), Buffer.alloc(3 * 1024 * 1024))
-    fs.writeFileSync(path.join(home, 'search.sqlite-wal'), Buffer.alloc(1024 * 1024))
-    fs.writeFileSync(path.join(home, 'notes-index.sqlite'), Buffer.alloc(2 * 1024 * 1024))
-    fs.writeFileSync(path.join(home, 'tasks.sqlite'), Buffer.alloc(5 * 1024 * 1024))   // cloned, not rebuilt
-    expect(ephemeralNeedBytes(home, { clone: true })).toBe(6 * 1024 * 1024 + EPHEMERAL_RUN_BYTES)
-    expect(ephemeralNeedBytes(home, { clone: false })).toBe(6 * 1024 * 1024 + EPHEMERAL_RUN_BYTES + 2048 * 1024 * 1024)
+    fs.mkdirSync(path.join(home, 'cache'), { recursive: true })
+    fs.mkdirSync(path.join(home, 'notes'))
+    fs.writeFileSync(path.join(home, 'search.sqlite'), Buffer.alloc(3 * MiB))
+    fs.writeFileSync(path.join(home, 'search.sqlite-wal'), Buffer.alloc(MiB))
+    fs.writeFileSync(path.join(home, 'notes-index.sqlite'), Buffer.alloc(2 * MiB))
+    // A follower's search index: in cache/, which the snapshot leaves out, so rebuilt too.
+    fs.writeFileSync(path.join(home, 'cache', 'search-replica.sqlite'), Buffer.alloc(4 * MiB))
+    fs.writeFileSync(path.join(home, 'tasks.sqlite'), Buffer.alloc(5 * MiB))   // a store: cloned, or written whole
+    fs.writeFileSync(path.join(home, 'notes', 'a.md'), Buffer.alloc(MiB))       // the tree: cloned, or copied
+    expect(ephemeralNeedBytes(home, { clone: true })).toBe(10 * MiB + EPHEMERAL_RUN_BYTES)
+    expect(ephemeralNeedBytes(home, { clone: false })).toBe(10 * MiB + EPHEMERAL_RUN_BYTES + MiB + 5 * MiB)
   })
 })

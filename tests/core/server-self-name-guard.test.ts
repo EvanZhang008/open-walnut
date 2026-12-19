@@ -18,6 +18,7 @@ import { classifyDeliveryFailure } from '../../src/providers/delivery-failure.js
 const ROOT = path.resolve(__dirname, '../..');
 
 const KNOWN: Record<string, { count: number; why: string }> = {
+  'src/commands/ephemeral-disk.ts': { count: 2, why: 'the web --ephemeral launcher\'s refusal for room and its server\'s stop for it: the Demo starts through `walnut demo`, never this launcher' },
   'src/core/server-self-name.ts': { count: 1, why: 'the helper itself: "this test server" only when not the Demo' },
   'src/core/leader/switch/doors.ts': { count: 1, why: 'a closed account door\'s refusal, said only on a copy of the data (accountIsolationReason): the Demo and the sandbox keep their doors open (--_own-accounts)' },
   'src/core/net/companion-request.ts': { count: 1, why: 'an IS_DEMO branch: the Demo reads "not in the Demo"' },

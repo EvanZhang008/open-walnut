@@ -124,17 +124,44 @@ group_mib() {
 res_dir=${WALNUT_DISK_RESERVE_DIR:-${HOME:-/tmp}/.local/state/walnut-disk-floor}
 res_file=
 vol_id() { stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null || echo 0; }  # GNU first: its -f is the file system
+# Process $1 still is the writer of a line written at epoch $2: it runs (another user's process
+# answers kill -0 with EPERM, so ps decides), and it did not start after the line (a pid reused).
+proc_holds() {
+  local s t
+  kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1 || return 1
+  s=$(LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')
+  [ -n "$s" ] || return 0
+  t=$(LC_ALL=C date -d "$s" +%s 2>/dev/null || LC_ALL=C date -j -f '%a %b %e %T %Y' "$s" +%s 2>/dev/null) || return 0
+  num "$t" || return 0
+  [ "$t" -le $(( $2 + 60 )) ]
+}
+# The ledger's lock, a folder (as src/core/disk-reserve.ts takes it): held over the read of the
+# others' lines and the write of this run's, so two runs that start together do not both see the
+# room the other is about to take. One left for a minute is a killed run's; a lock not had within
+# about 3 s is not waited for.
+lock_held=
+ledger_lock() {
+  local i=0
+  mkdir -p "$res_dir" 2>/dev/null || return 0
+  while [ $i -lt 60 ]; do
+    if mkdir "$res_dir/.lock" 2>/dev/null; then lock_held=1; return 0; fi
+    if [ -n "$(find "$res_dir/.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$res_dir/.lock"; continue; fi
+    sleep 0.05; i=$((i + 1))
+  done
+}
+ledger_unlock() { [ -z "$lock_held" ] || rmdir "$res_dir/.lock" 2>/dev/null; lock_held=; }
 # What the other running writers on this volume have yet to write, into held (MiB; $1 = free MiB
 # now), and their labels into held_by.
 held=0 held_by=
 held_mib() {
-  local f p need start dev at label o lost n=0 me now; me=$(vol_id "$dir"); now=$(date +%s); held_by=
+  local f p need start dev at label o lost n=0 me= now=; held=0; held_by=
   for f in "$res_dir"/*.res; do
     [ -f "$f" ] || continue
+    [ -n "$now" ] || { me=$(vol_id "$dir"); now=$(date +%s); }
     p= need= start= dev= at= label=
     IFS=$'\t' read -r p need start dev at label < "$f" 2>/dev/null || [ -n "$p" ] || continue
     num "$p" && num "$need" && num "$start" && num "${at:-x}" || continue
-    if ! kill -0 "$p" 2>/dev/null || [ $(( now - at / 1000 )) -gt 86400 ]; then rm -f "$f"; continue; fi
+    if ! proc_holds "$p" $(( at / 1000 )) || [ $(( now - at / 1000 )) -gt 86400 ]; then rm -f "$f"; continue; fi
     [ "$me" = 0 ] || [ "${dev:-0}" = 0 ] || [ "$dev" = "$me" ] || continue
     lost=$(( start / 1048576 - $1 )); [ "$lost" -gt 0 ] || lost=0
     o=$(( need / 1048576 - lost ))
@@ -174,8 +201,10 @@ if ! num "$f"; then
   # No reading (no df): nothing is refused on a guess, and the watch below keeps trying.
   echo "disk-floor: warning: cannot read the free space of $dir; $label runs with no disk floor until a reading comes" >&2; warned=1
 else
+  [ -n "$check" ] || [ "$need" -le 0 ] || ledger_lock
   held_mib "$f"
   if [ $((f - held)) -lt $((start_gb * 1024)) ]; then
+    ledger_unlock
     if [ "$held" -gt 0 ]; then
       say "$label did not start: this disk has $(gib "$f") GiB free, and the runs still writing ($held_by) hold $(gib "$held") GiB of it for what they have yet to write, which leaves $(gib $((f - held))) GiB, under the $start_gb GiB it needs to start ($((start_gb - need)) GiB floor and $need GiB for this run); run it again once they end, or free space"
     else
@@ -190,6 +219,7 @@ if [ "$need" -gt 0 ] && mkdir -p "$res_dir" 2>/dev/null; then
   res_file="$res_dir/$$.$RANDOM$RANDOM.res"
   res_line $$ "$f" > "$res_file" 2>/dev/null || res_file=
 fi
+ledger_unlock
 
 pid= reaped= guard=
 # The group once it exists, else the pid itself (before perl's setpgrp has run there is no group

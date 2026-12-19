@@ -49,6 +49,11 @@ const SMALL: Record<string, { calls: number; why: string }> = {
 
 /** A file that reserves before it writes: it calls the floor's reserve, directly or through its writer's own. */
 const RESERVES = /\breserve(Disk|EphemeralDisk)\s*\(/
+/** The files that reserve, with how many temporary folders each makes: a new folder there is judged too. */
+const RESERVING: Record<string, number> = {
+  'src/core/backup/restore-drill.ts': 1,
+  'src/commands/web-ephemeral.ts': 1,
+}
 
 const CALL = /\bmkdtemp(Sync)?\s*\(/g
 
@@ -91,7 +96,11 @@ describe('every temporary folder of Walnut is small or reserves its room under t
       const text = fs.readFileSync(path.join(ROOT, f), 'utf8')
       const n = mkdtempCalls(text)
       if (n === 0) continue
-      if (RESERVES.test(text)) continue
+      if (RESERVES.test(text)) {
+        if (RESERVING[f] === undefined) bad.push(`${f}: reserves under the disk floor and makes ${n} temporary folder(s): list it in RESERVING with that count`)
+        else if (n !== RESERVING[f]) bad.push(`${f}: makes ${n} temporary folders, RESERVING lists ${RESERVING[f]}: the new one reserves its own room, or the count is updated`)
+        continue
+      }
       seen.add(f)
       const known = SMALL[f]
       if (!known) bad.push(`${f}: makes ${n} temporary folder(s) and reserves no room under the disk floor (src/core/disk-reserve.ts reserveDisk); a writer that may write gigabytes reserves first, one that stays small is listed in SMALL with why`)
@@ -102,7 +111,7 @@ describe('every temporary folder of Walnut is small or reserves its room under t
   })
 
   it('the known heavy writers reserve: the restore drill and the test server on a copy of the data', () => {
-    for (const f of ['src/core/backup/restore-drill.ts', 'src/commands/web-ephemeral.ts']) {
+    for (const f of Object.keys(RESERVING)) {
       const text = fs.readFileSync(path.join(ROOT, f), 'utf8')
       expect(mkdtempCalls(text), f).toBeGreaterThan(0)
       expect(RESERVES.test(text), `${f} reserves its room`).toBe(true)

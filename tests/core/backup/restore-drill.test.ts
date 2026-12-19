@@ -369,8 +369,9 @@ describe('the drill is never what fills the disk', () => {
     let reads = 0;
     const falling = async () => (++reads <= 2 ? free : 1 * GiB);
     const cut = await drill(plainCfg, { freeBytes: falling });
-    expect(cut.ok).toBe(false);
-    expect(check(cut, 'restore')).toMatchObject({ ok: false, problems: [expect.stringMatching(/was stopped: the disk fell to 1\.0 GiB free while it ran/)] });
+    // Not a broken backup: the drill could not run (the schedule tries again in a day), no check failed.
+    expect(cut).toMatchObject({ ok: false, error: expect.stringMatching(/^The drill stopped before it finished restoring: .*was stopped: the disk fell to 1\.0 GiB free while it ran/) });
+    expect(cut.checks).toEqual([]);
     expect(await drillFolders()).toEqual([]);
     expect((await fsp.readdir(path.join(root, 'disk-reserve'))).filter((n) => n.endsWith('.res'))).toEqual([]);
   }, 120_000);

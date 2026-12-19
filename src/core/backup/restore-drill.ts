@@ -267,8 +267,16 @@ export async function runRestoreDrill(opts: DrillOptions): Promise<DrillResult> 
       stopped ??= await reservation.stopReason();
       stopIfLow();
       const r = await restoreRepoSnapshot(store, raw, target, { snapshotId: snapshot.id, onProgress: stopIfLow });
+      // The restore wrote what it holds: the checks and the boot that follow write little.
+      clearInterval(watch);
       result.checks.push({ id: 'restore', ok: true, detail: `${r.restoredFiles} files, ${r.restoredBytes} bytes restored into a temporary folder; every chunk checked as it was read` });
     } catch (err) {
+      // Stopped for room: the drill could not run, which says nothing of the backup (a failed
+      // check would tell the user the backup is broken, and wait a week to try again).
+      if (stopped) {
+        result.error = `The drill stopped before it finished restoring: ${stopped}.`;
+        return finish();
+      }
       result.checks.push({ id: 'restore', ok: false, detail: 'The backup did not restore', problems: [message(err)] });
       result.checks.push({ id: 'boot', ok: null, detail: 'Not run: the backup did not restore, so there was no copy to boot' });
       return finish();

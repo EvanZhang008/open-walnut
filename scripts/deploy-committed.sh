@@ -160,7 +160,7 @@ fi
 # minutes of a restart). Its line in the disk floor's ledger (scripts/lib/disk-floor.sh --hold)
 # keeps a restore drill or a test server on a copy of the data from starting into that room. It
 # never holds a deploy back, and the line goes once this script has ended.
-bash "$(dirname "$DQ_SCRIPT")/lib/disk-floor.sh" --hold --need-gb "${WALNUT_DEPLOY_HOLD_GB:-3}" --pid $$ --label "a deploy of ${SHA:0:9}" >/dev/null 2>&1 || true
+[[ "${WALNUT_DEVPROD_DRY_RUN:-0}" == "1" ]] || bash "$(dirname "$DQ_SCRIPT")/lib/disk-floor.sh" --hold --need-gb "${WALNUT_DEPLOY_HOLD_GB:-3}" --pid $$ --label "a deploy of ${SHA:0:9}" >/dev/null 2>&1 || true
 
 BUILD="${TMPDIR:-/tmp}"
 # A rehearsal (scripts/dev-prod.sh) writes everything into the dir it is given,
