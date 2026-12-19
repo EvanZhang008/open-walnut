@@ -17,10 +17,13 @@
  *              decision. It is named by its newest reply: a later reply makes a new batch.
  *   told       once per batch (`unseenTold`, its own mark), on the first pass that finds the node
  *              between turns, and never again within UNSEEN_ANSWER_MS of the last ask on the thread;
- *              a mark still pending is tried again after the retry gap, within UNSEEN_ANSWER_MS.
+ *              a mark still pending (a send not confirmed) is tried again each time the retry gap passed.
  *   no answer  Walnut's own Compact leaves the batch alone (askHolds), however long the node takes:
  *              the replies stay as they are until the node answers or he presses Compact himself.
  *              (2026-12-18: the timed fallback that combined them after 15 or 30 minutes was removed.)
+ *              A batch the node was asked about is held whether or not a pass could tell the node
+ *              now; one never asked about is held only while a pass will ask (thread-recheck.ts
+ *              nodeWillBeAsked), else Compact by itself combines it as before.
  *
  * Pure but for the switches the boxes read.
  */
@@ -33,7 +36,7 @@ import { cutEnd } from '../text-cut.js';
 export const UNSEEN_ASK_ID = 'threads_compact_ask';
 /** The fewest unread replies on one thread that make the node be asked: the same as Compact by itself. */
 export const UNSEEN_ASK_MIN = COMPACT_AUTO_MIN;
-/** The gap between two asks on one thread, and how long a pending ask is tried again. */
+/** The gap between two asks on one thread. */
 export const UNSEEN_ANSWER_MS = 15 * 60_000;
 
 /**
@@ -71,24 +74,28 @@ const sinceMs = (iso: string | undefined, now: number): number => now - Date.par
 
 /**
  * The batch the node is asked about now, or null: once per batch, never within UNSEEN_ANSWER_MS of
- * the last ask. A mark still pending is tried again after `retryMs`, while it is under
- * UNSEEN_ANSWER_MS old; past that it is not tried again, and the replies stay as they are.
+ * the last ask. A mark still pending (a send not confirmed) is tried again once `retryMs` passed
+ * since the last try, however old it is: Walnut's own Compact holds the batch meanwhile, so a retry
+ * that stopped would leave it held without the node ever being asked.
  */
 export function unseenAskDue(t: AskThread, node: string, shared: ReadonlySet<string>, now: number, retryMs: number): UnseenBatch | null {
   const b = unseenBatchOf(t, node, shared, now);
   if (!b) return null;
   const told = t.unseenTold;
-  if (told?.pending && told.batch === b.batch) { const since = sinceMs(told.at, now); return since >= retryMs && since < UNSEEN_ANSWER_MS ? b : null; }
+  if (told?.pending && told.batch === b.batch) { const since = sinceMs(told.at, now); return since >= retryMs ? b : null; }
   if (told?.batch === b.batch || (told && sinceMs(told.at, now) < UNSEEN_ANSWER_MS)) return null;
   return b;
 }
 
 /**
- * Walnut's own Compact leaves this thread's batch to its node: always, asked or not yet, with no
- * time limit. Only the node's answer or his own Compact combines it.
+ * Walnut's own Compact leaves this thread's batch to its node, with no time limit: a batch the node
+ * was asked about (its `unseenTold` names this batch, pending or sent) always, and one not asked
+ * about yet only while a pass will ask (`willAsk`, thread-recheck.ts nodeWillBeAsked). Only the
+ * node's answer or his own Compact combines a held batch. Pure.
  */
-export function askHolds(t: AskThread, node: string, shared: ReadonlySet<string>, now: number): boolean {
-  return !!unseenBatchOf(t, node, shared, now);
+export function askHolds(t: AskThread, node: string, shared: ReadonlySet<string>, now: number, willAsk: boolean): boolean {
+  const b = unseenBatchOf(t, node, shared, now);
+  return !!b && (willAsk || t.unseenTold?.batch === b.batch);
 }
 
 /** The mark of a batch asked about at `at` (ISO): pending before the send, confirmed after it. */

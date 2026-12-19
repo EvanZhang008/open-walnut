@@ -196,7 +196,7 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
   const said = org ? '' : spokenPart(spoken, shownTitle);
   if (!listed.length) return org || !newLine ? '' : `\n${said ? `${said}\n` : ''}${newLine.replace(/\.$/, '')}${words}. What needs the user's decision stays on FOR_USER_ASK, never a thread line.`;
   const parts = [
-    ...(listed.length ? [`This task's open threads (one per subject the user follows here): ${listed.join('; ')}.`] : []),
+    `This task's open threads (one per subject the user follows here): ${listed.join('; ')}.`,
     ...(said ? [said] : []),
     (replyIsCardNow() ? (explicitOpenNow() ? TLDR_LINE_FORMAT : LATEST_LINE_FORMAT) : `One line per thread, which Walnut writes as its state and the summary on his card: FOR_USER_THREAD: <ref> | <working | waiting | answered | done> | <where it stands for him, latest first, readable alone by someone who never saw this chat: the result or the question itself (name the task by its title and where it stands, never only that it was given, sent or told), then at most one sentence of background; a proof's path or URL when there is one>`) + `${words}.`
       + withDoneKinds(` working: you are on it now; waiting: a team or something outside has it (both hidden from him); answered: the result he asked for is in (shown to him); done: finished, or nothing left for him. ${CARD_KEEPS_LINE}`, settleNow()),
@@ -379,7 +379,7 @@ export { lineWords, patchForLine, planThreadWrites } from './status-thread-line.
 export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[]; said?: SaidRefusal[]; made?: OwnWritesOut['made'] }, op?: TurnBound, said?: readonly SaidLine[]): Promise<string[]> {
   // One subject is one thread (org/thread-same-subject.ts): a new subject whose title repeats an open
   // thread of the task is that thread's line; one of another task's opens nothing (that task keeps it).
-  // One matter, one card (threads_card_check): a new subject the thread check's model reads as an
+  // One matter, one card (threads_card_check): a new subject a small model reads as an
   // open card's matter still opens as given (a wrong "same" must cost him nothing); the node is told
   // which card it read, and merges them itself.
   // threads_explicit_open: an answer's new subject opens nothing, whatever it says (a brake: thread_create alone opens one).

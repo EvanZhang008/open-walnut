@@ -159,9 +159,18 @@ describe('the Threads benchmark', () => {
   })
 
   it('asks no model however the day changes, and a day is final once its late merges had time to land', async () => {
+    // A row an older release wrote (a model's read of the day, the retired thread check's day): kept as written when it is counted again.
+    const today = new Date().toISOString().slice(0, 10)
+    const raw = JSON.parse(await fs.readFile(benchFilePath(), 'utf-8'))
+    expect(raw.days[today]?.[lead], 'today\'s row').toBeTruthy()
+    raw.days[today][lead] = { ...raw.days[today][lead], read: { repeats: 1, reasons: ['two timetable threads'] }, audit: { found: 2, repeat: 1, fixed: 0 } }
+    await fs.writeFile(benchFilePath(), JSON.stringify(raw))
     await fileThreadMessage(lead, { text: 'add a lamp to the east pier', via: 'chat', at: new Date().toISOString() })
     const changed = await noModel(() => benchNode(lead))
     expect(changed.ran).toBe(true)
+    const again = changed.rows.find((r) => r.date === today)?.row
+    expect(again?.read).toEqual({ repeats: 1, reasons: ['two timetable threads'] })
+    expect(again?.audit).toEqual({ found: 2, repeat: 1, fixed: 0 })
     expect(summed(changed.rows.map((r) => r.row)).messages).toBe(8)
     expect(changed.rows[0].row.final).toBeUndefined()
     // Two days on, today's row is final: no wait for a read that never comes.

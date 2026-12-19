@@ -120,7 +120,7 @@ describe('a merge that carries a composed card', () => {
   it('a merge without carry keeps the kept card and its mark as they are: still its own write', () => {
     setLineWordsCurrent(true)
     const { f, plain, composed } = pair()
-    const t = mergeThreads(f, plain, composed, 'agent', at(20)).thread
+    const t = mergeThreads(f, plain, composed, 'agent', at(20), { carry: false }).thread
     expect(t.reply).toBe(`${WORDS}\n\n${HEAD} ${RESULT}`)
     expect(t.wordsOver).toEqual(of(f, composed).wordsOver)
   })

@@ -11,7 +11,8 @@
  * is in a turn the line waits, unmarked, and goes on the first pass that finds it between turns (an
  * overdue thread's line still goes meanwhile); a thread with a message of his left unanswered is told
  * of the end as owed (his answer first, no close), and later by the reply clock's own line; one the
- * reply clock names in the same pass is still told of the end, in its own notice.
+ * reply clock names in the same pass is still told of the end, in its own notice. A pass that sends
+ * that notice sends the lead nothing else: its overdue note goes on the next pass.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs/promises';
@@ -241,6 +242,34 @@ describe('a thread whose child task completed', () => {
     expect(after.find((t) => t.id === late)!.recheck?.pending).toBeUndefined();
   });
 
+  // One note, one turn per pass: a pass that sends the notice of ended work sends that lead nothing
+  // else, and the overdue thread it does not name waits, unmarked, for the next pass.
+  it('a pass that sends the notice of ended work sends nothing else; the overdue note goes on the next pass', async () => {
+    await flag(true);
+    const lead = await newLead();
+    const late = (await fileThreadMessage(lead.id, { text: 'did the tomatoes get staked?', via: 'chat', at: ago(90) })).thread.id;
+    const { thread, endedAt } = await handedAndDone('Net the plum trees', { lead });
+    // The count says the same: the notice alone, the overdue thread left over for the next pass.
+    const { countThreadNotes } = await import('../../src/core/org/thread-note-count.js');
+    expect((await countThreadNotes(endedAt + 6 * MIN)).nodes.find((x) => x.node === lead.id)).toMatchObject({ overdue: 1, named: { overdue: 0, lines: 0, alone: 1 }, leftOver: 1, wakes: true });
+    expect(await runThreadRecheck(endedAt + 6 * MIN)).toContain(lead.id);
+    const first = await notes(lead);
+    expect(first).toHaveLength(1);
+    const notice = first[0].message.split('<system-reminder>')[0];
+    expect(notice).toContain('outcome="thread-work-ended"');
+    expect(notice).not.toContain(late);
+    expect((await readThreads(lead.id)).threads.find((t) => t.id === late)!.recheck).toBeUndefined();
+    // The next pass: the overdue note, which leaves out the thread already told of its end.
+    expect(await runThreadRecheck(endedAt + 11 * MIN)).toContain(lead.id);
+    const both = await notes(lead);
+    expect(both).toHaveLength(2);
+    const overdue = both[1].message.split('<system-reminder>')[0];
+    expect(overdue).toContain('outcome="threads-overdue"');
+    expect(overdue).toContain(`- ${late} `);
+    expect(overdue).not.toContain(thread);
+    expect((await readThreads(lead.id)).threads.find((t) => t.id === late)!.recheck).toMatchObject({ why: 'reply' });
+  });
+
   it('a thread with a message of his left unanswered is told of the end as owed: his answer first, never a close', async () => {
     await flag(true);
     const { lead, thread, endedAt } = await handedAndDone('Dig the potato trench', { unanswered: true });
@@ -275,7 +304,7 @@ describe('a thread whose child task completed', () => {
 
   // Until 2026-12-18 the end was a line of the overdue note: a thread the reply clock named there for
   // an answer it owed him kept that overdue line alone, and its end was marked told without a word.
-  it('a thread the reply clock names in the same pass is still told of its end, at once, in its own notice', async () => {
+  it('a thread the reply clock names in the same pass is still told of its end on that pass, in its own notice', async () => {
     await flag(true);
     const { lead, thread, child, endedAt } = await handedAndDone('Lime the brassica bed', { unanswered: true });
     // The first pass after the end comes when his message has also waited past the reply clock.

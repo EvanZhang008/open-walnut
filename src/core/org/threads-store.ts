@@ -836,7 +836,7 @@ export type OpenChecksOpts = {
  * post and summary alone (thread-summary-content.ts); Walnut's own opens (a letter, a topic) do not.
  * No open is refused for resembling another thread by its words (2026-11-29, thread-same-subject.ts):
  * the door's answer lists the node's other open threads instead (threads-held.ts). With
- * threads_card_check on, the thread check's model reads it against the open cards of its matter
+ * threads_card_check on, a small model reads it against the open cards of its matter
  * first, and only its verdict refuses (thread-one-matter-check.ts).
  */
 export async function openNodeThread(taskId: string, asked: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: OpenChecksOpts = {}): Promise<OrgThread> {

@@ -128,12 +128,11 @@ describe('two questions one reply answered become one thread', () => {
     expect(thread(one.file, s.hinge).was).toEqual([d.thread.id, s.order])
   })
 
-  it('a second run changes nothing, with or without the file before', () => {
+  it('a second run changes nothing', () => {
     const s = three()
     const lined = lines(s)
     const one = mergeOneReply(answers(s, lined), at(105), lined)
     expect(mergeOneReply(one.file, at(106), one.file).file).toBe(one.file)
-    expect(mergeOneReply(one.file, at(106)).file).toBe(one.file)
   })
 })
 
@@ -205,7 +204,7 @@ describe('which cards join', () => {
     const lined = answered(split.file, split.thread.id, 'Paint order: primer, then gloss', 210)
     expect(lined.threads.filter((t) => t.state === 'answered' && !t.reply)).toHaveLength(2)
     none(lined, split.file, 'in the write that marks it')
-    expect(mergeOneReply(lined, at(211)).merged).toEqual([])
+    expect(mergeOneReply(lined, at(211), { ...lined, threads: [] }).merged).toEqual([])
     // The mark is kept when the file is read back, and a value that is no time is dropped.
     expect(normalizeThreads(JSON.parse(JSON.stringify(lined)), NODE).threads.find((t) => t.id === split.thread.id)!.splitOut).toBe(at(200))
     const odd = { ...lined, threads: lined.threads.map((t) => (t.id === split.thread.id ? { ...t, splitOut: 7 } : t)) }
@@ -219,19 +218,18 @@ describe('which cards join', () => {
     none(setAnswers(lined, new Map([[s.hingeMsg, reply(R_BOTH, 102)], [s.orderMsg, reply(R_BOTH, 140)]])).file, lined, 'another time')
   })
 
-  it('cards that stood side by side before the write stay as they are; with no file before, they join (the thread check)', () => {
+  it('cards that stood side by side before the write stay as they are; cards new to the write join', () => {
     const { s, f } = ready()
     // A write that only touches something else: a title on the first card.
     const other = line(f, s.paint, { title: 'Shed door paint' }, 130)
     expect(mergeOneReply(other, at(131), f).merged).toEqual([])
-    expect(mergeOneReply(other, at(131)).merged).toEqual([{ into: s.hinge, from: [s.order] }])
+    expect(mergeOneReply(other, at(131), { ...f, threads: [] }).merged).toEqual([{ into: s.hinge, from: [s.order] }])
   })
 
   it('nothing with the switch off', () => {
     const { before, f } = ready()
     setEachQuestion(false)
     expect(mergeOneReply(f, at(105), before)).toEqual({ file: f, merged: [] })
-    expect(mergeOneReply(f, at(105)).file).toBe(f)
   })
 })
 

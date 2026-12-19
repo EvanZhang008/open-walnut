@@ -386,7 +386,8 @@ async function tellNotes(taskId: string, sid: string, notes: readonly Note[]): P
   }
 }
 
-async function deliverySession(taskId: string): Promise<string | undefined> {
+/** The session a note to a card's writer goes into now: its delivery session (its queue rows keep their ids when it is replaced). */
+export async function deliverySession(taskId: string): Promise<string | undefined> {
   const [{ getSessionsForTask }, { pickDeliverySession }] = await Promise.all([import('../session-tracker.js'), import('../routines/session-target.js')]);
   return pickDeliverySession(await getSessionsForTask(taskId))?.claudeSessionId ?? undefined;
 }

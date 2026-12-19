@@ -172,9 +172,11 @@ describe('a note a merge adds never makes a summary he read unread again', () =>
 
 describe('a merge never cuts words he has not read', () => {
   const kept = (n: number, o: Partial<OrgThread> = {}) => card('th-b0b0b0b0b0b1', { reply: LONG('Kept result', n), replyAt: at(10), reply_by: BY, ...o })
-  it('two unread results too long for one card: Walnut\'s merge is refused, naming both lengths', () => {
+  it('two unread results too long for one card: Walnut\'s and a node\'s merge are refused, naming both lengths', () => {
     const from = card('th-a0a0a0a0a0a1', { reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
-    expect(() => merge(from, kept(900), 'agent', { carry: true })).toThrow(`carries ${from.reply!.length} characters and th-b0b0b0b0b0b1 ${kept(900).reply!.length}, more than one card holds whole (2000)`)
+    for (const [by, opts] of [['agent', { carry: true }], [BY, {}]] as const) {
+      expect(() => merge(from, kept(900), by, opts)).toThrow(`carries ${from.reply!.length} characters and th-b0b0b0b0b0b1 ${kept(900).reply!.length}, more than one card holds whole (2000)`)
+    }
   })
   it('the same with the moving card\'s first post newer and long (two cards the node opened)', () => {
     const from = card('th-a0a0a0a0a0a3', { opener: { ...POST, text: LONG('Moving first post', 1700), at: at(20) } })

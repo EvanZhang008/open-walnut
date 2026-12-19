@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import {
-  EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, THREADS_EXPERIMENT, effectiveExperimentalFlags, experimentalEnabled,
+  EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, RETIRED_THREADS_EXPERIMENTS, THREADS_EXPERIMENT, effectiveExperimentalFlags, experimentalEnabled,
   needsThreads, threadsExperimentOn, type ExperimentalFeatureId,
 } from '../../../src/core/experimental.js'
 import {
@@ -40,6 +40,18 @@ describe('the experiment threads', () => {
   it('a config that already chose Threads reads on: Every experiment on, or any Threads experiment by hand', () => {
     expect(experimentalEnabled({ [EVERY_EXPERIMENT]: true }, 'threads')).toBe(true)
     for (const id of FAMILY) expect(experimentalEnabled({ [id]: true }, 'threads'), id).toBe(true)
+  })
+
+  it('a config whose only Threads experiment turned on is a retired one still chose Threads', () => {
+    expect(RETIRED_THREADS_EXPERIMENTS).toHaveLength(10)
+    for (const id of RETIRED_THREADS_EXPERIMENTS) {
+      expect(EXPERIMENTAL_FEATURES.some((f) => f.id === id), `${id} is retired, not registered`).toBe(false)
+      expect(threadsExperimentOn({ [id]: true }), id).toBe(true)
+      expect(experimentalEnabled({ [id]: true }, 'threads'), id).toBe(true)
+      // Turned off, or with his own choice of threads, it says nothing.
+      expect(threadsExperimentOn({ [id]: false }), id).toBe(false)
+      expect(threadsExperimentOn({ [id]: true, threads: false }), id).toBe(false)
+    }
   })
 
   it('the user\'s own choice wins either way', () => {

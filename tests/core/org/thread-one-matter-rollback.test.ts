@@ -41,9 +41,10 @@ const judgedBy = async (file: string): Promise<Record<string, unknown>> => {
 }
 
 describe('back to the build before, from a store the new code wrote', () => {
-  it('the new reader keeps every field it wrote', () => {
+  it('the new reader keeps every field it still reads; the second read of the retired Walnut merging is dropped', () => {
     const j = normalizeAudit(written()).nodes['node-garden']!.judged[KEY]!
-    expect(j).toMatchObject({ verdict: 'same', by: 'made', second: { verdict: 'keep' }, apart: { sig: 'either-1' }, outcome: { code: 'kept_apart' } })
+    expect(j).toMatchObject({ verdict: 'same', by: 'made', apart: { sig: 'either-1' }, outcome: { code: 'kept_apart' } })
+    expect(j).not.toHaveProperty('second')
   })
 
   const release = releaseModule('src/core/org/thread-audit-store.ts', 'apart.sig', undefined, ['src/core/org/thread-dup-words.ts'])

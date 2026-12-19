@@ -1435,7 +1435,6 @@ async function readHistoryWindow(
     const window = Math.min(maxTailBytes, DaemonFileReader.maxReadBytes());
     // Read as BYTES (the reader joins a read of the same window already in flight): the
     // window's first byte is kept as a file offset, which a decoded string cannot give.
-    // The switch is in the key (cacheKey): a window kept with it on never answers it off.
     const key = opts.parseOpts ? null : `${cacheKey(sessionId, host)}|${window}`;
     const at = { mtimeMs: st.mtimeMs, size: st.size, ...(st.epoch !== undefined ? { epoch: st.epoch } : {}) };
     const read = await readTailWindowRead(key, reader, statPath, at, window,

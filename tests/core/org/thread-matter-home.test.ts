@@ -189,7 +189,7 @@ describe('each question: filed as today, its merge holds step aside (option A, 2
     expect(b.thread.id).not.toBe(a.thread.id)
     const said = { text: 'March under glass, a finger deep.', at: at(60) }
     const f = { ...b.file, threads: b.file.threads.map((t) => ({ ...t, state: 'answered' as const, messages: t.messages.map((m) => ({ ...m, answer: said })) })) }
-    const r = mergeOneReply(f, at(61))
+    const r = mergeOneReply(f, at(61), b.file)
     expect(r.merged).toEqual([{ into: a.thread.id, from: [b.thread.id] }])
   })
 })

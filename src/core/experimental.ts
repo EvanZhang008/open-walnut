@@ -421,7 +421,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_one_matter',
     name: 'One matter, one card',
-    description: 'Each message of yours that names no thread still opens a thread of its own for now, and the agent you talk to judges, in the reply that answers it, whether you are still on the subject of one of its open threads (a follow-up, an objection to its answer, a branch of the same question): then that reply joins it there, so one subject stays one card. A reply that neither joins it nor says why it is another subject is asked once; if it still does not, the thread check reads it, and when it reads it as part of an open thread it only tells the agent which one, and the agent\'s next reply joins it or says why not: your message stays its own card until then, and if the agent never answers. A new subject keeps its own thread, and a decision waiting on you is never joined. Off: each question you ask stays its own thread until answered, as before. "Every experiment on" does not turn this on: it changes how your messages are filed, so it keeps its own switch.',
+    description: 'Each message of yours that names no thread still opens a thread of its own for now, and the agent you talk to judges, in the reply that answers it, whether you are still on the subject of one of its open threads (a follow-up, an objection to its answer, a branch of the same question): then that reply joins it there, so one subject stays one card. A reply that neither joins it nor says why it is another subject is asked once; if it still does not, a small model reads it, and when it reads it as part of an open thread it only tells the agent which one, and the agent\'s next reply joins it or says why not: your message stays its own card until then, and if the agent never answers. A new subject keeps its own thread, and a decision waiting on you is never joined. Off: each question you ask stays its own thread until answered, as before. "Every experiment on" does not turn this on: it changes how your messages are filed, so it keeps its own switch.',
     summary: 'The agent you talk to joins your follow-up to its thread in the reply that answers it; a new subject keeps its own card.',
     default: false,
     ownSwitchOnly: true,
@@ -429,7 +429,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_card_whole',
     name: 'A card that asks you carries what it names',
-    description: 'Before an agent puts a question before you (a card on its Threads, a Needs you set by a call, a decision letter, a Board choice), a fast model reads exactly what the card will show and checks that everything it refers to is on it: the questions it asks you to answer one of, the list or options it names, a page with its path or link. When something is only in the agent\'s chat or the message that started its work, the agent is told what is missing and writes it on the card first. The thread check tells an agent about such a card already up. The model can be wrong: an agent that checked its card hands it in again, and after two refusals in a row a card goes as written, reworded or not. "Every experiment on" does not turn this on: it changes what agents may put before you, so it keeps its own switch. Off: cards are checked by their words only, as before.',
+    description: 'Before an agent puts a question before you (a card on its Threads, a Needs you set by a call, a decision letter, a Board choice), a fast model reads exactly what the card will show and checks that everything it refers to is on it: the questions it asks you to answer one of, the list or options it names, a page with its path or link. When something is only in the agent\'s chat or the message that started its work, the agent is told what is missing and writes it on the card first. A card that went up unread (the model did not answer in time) is read again later by a small model, and its agent is told. The model can be wrong: an agent that checked its card hands it in again, and after two refusals in a row a card goes as written, reworded or not. "Every experiment on" does not turn this on: it changes what agents may put before you, so it keeps its own switch. Off: cards are checked by their words only, as before.',
     summary: 'A fast model checks that a card asking you carries what it names (the questions, the list), not only the agent\'s chat.',
     default: false,
     ownSwitchOnly: true,
@@ -477,7 +477,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_card_check',
     name: 'A new card is checked against its matter',
-    description: 'When an agent opens a card for you, the thread check\'s small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card, its earlier result kept under the new question). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before. "Every experiment on" does not turn this on: a model\'s verdict decides whether a card is made, so it keeps its own switch.',
+    description: 'When an agent opens a card for you, a small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card, its earlier result kept under the new question). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before. "Every experiment on" does not turn this on: a model\'s verdict decides whether a card is made, so it keeps its own switch.',
     summary: 'A card an agent opens is first read against its matter\'s open cards; one on the same matter is written there instead.',
     default: false,
     ownSwitchOnly: true,
@@ -485,7 +485,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_join_later',
     name: 'A join that waited on your decision is made once you decide',
-    description: 'When the agent you talk to joins a message of yours to the card of its subject while that card waits on your decision, the join is still refused (your chat words are never read as your answer), but Walnut remembers it and makes it by itself once that decision is over: you answered it, the agent settled it, or its letter or Board choice was answered for you. A card you can see never goes into one you cannot: then the join waits for the agent\'s answer. It is dropped when that card closes, is gone or was replaced by a newer question, when the agent later keeps your message apart saying why, when you follow up on your message\'s card yourself, when that card closes or joins another, or after 72 hours. Only the agent\'s own joins are remembered, never Walnut\'s. A decision letter or Board choice that ended no longer counts as waiting on you. Off: the refused join stays refused, and the two cards stay apart until the thread check reads them. "Every experiment on" does not turn this on: it merges your cards, so it keeps its own switch.',
+    description: 'When the agent you talk to joins a message of yours to the card of its subject while that card waits on your decision, the join is still refused (your chat words are never read as your answer), but Walnut remembers it and makes it by itself once that decision is over: you answered it, the agent settled it, or its letter or Board choice was answered for you. A card you can see never goes into one you cannot: then the join waits for the agent\'s answer. It is dropped when that card closes, is gone or was replaced by a newer question, when the agent later keeps your message apart saying why, when you follow up on your message\'s card yourself, when that card closes or joins another, or after 72 hours. Only the agent\'s own joins are remembered, never Walnut\'s. A decision letter or Board choice that ended no longer counts as waiting on you. Off: the refused join stays refused, and the two cards stay apart. "Every experiment on" does not turn this on: it merges your cards, so it keeps its own switch.',
     summary: 'A join refused because its card waited on your decision is made by Walnut once that decision is over.',
     default: false,
     ownSwitchOnly: true,
@@ -642,7 +642,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_compact_ask',
     name: 'The agent decides first how its unread replies are shown',
-    description: 'When a thread holds three or more replies you have not acknowledged, the agent that wrote them is told once, in the note that reminds it of its threads, and decides how you read them: the newest reply alone, one reply it combines itself, or each reply apart. The newest alone and a combined reply are shown as Compact shows them, with every original reply in a fold under it; nothing is marked read either way, and Undo still puts the replies back. Walnut never combines those replies by itself while this is on: with no answer they stay as they are, until the agent answers or you press Compact. A thread that waits on your decision is never named. Needs "Several replies you have not seen on one thread become one card" and its switches. "Every experiment on" does not turn this on: it sends agents a note that starts a turn, so it keeps its own switch. Off: Compact combines the replies by itself, as before.',
+    description: 'When a thread holds three or more replies you have not acknowledged, the agent that wrote them is told once, in the note that reminds it of its threads, and decides how you read them: the newest reply alone, one reply it combines itself, or each reply apart. The newest alone and a combined reply are shown as Compact shows them, with every original reply in a fold under it; nothing is marked read either way, and Undo still puts the replies back. Once the agent was asked, Walnut never combines those replies by itself: with no answer they stay as they are, until the agent answers or you press Compact. Replies of an agent that was never asked and cannot be (its task complete, its session stopped, no session) are combined by Compact as before. A thread that waits on your decision is never named. Needs "Several replies you have not seen on one thread become one card" and its switches. "Every experiment on" does not turn this on: it sends agents a note that starts a turn, so it keeps its own switch. Off: Compact combines the replies by itself, as before.',
     summary: 'Three or more unread replies on a thread: its agent picks the newest alone, one combined reply, or each apart.',
     default: false,
     ownSwitchOnly: true,
@@ -658,8 +658,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_work_ended_tell',
     name: 'An agent hears when the work of one of its threads ended',
-    description: 'When a task a thread is with completes, or a change of that task is merged, closed or finishes deploying, after the thread was last written, the agent that keeps the thread is told once, at once, in a notice of its own: one line per ended work, naming the thread and what ended, to close the thread or bring it up to date in one line. It never waits for the note about overdue threads. A decision waiting on you, a thread you put aside and a card the agent does not word itself are never named. A change\'s end is read only while "Change status in link tags" is on (it reads the changes); a task completing needs nothing else. Off: nothing tells the agent, and only the thread check finds such a thread, hours later. "Every experiment on" does not turn this on: it sends agents a note that starts a turn, so it keeps its own switch.',
-    summary: 'An agent is told at once, in a notice of its own, when the work of one of its threads ended.',
+    description: 'When a task a thread is with completes, or a change of that task is merged, closed or finishes deploying, after the thread was last written, the agent that keeps the thread is told once, on the next pass of the thread reminder (every 5 minutes), in a notice of its own: one line per ended work, naming the thread and what ended, to close the thread or bring it up to date in one line. It never waits for the note about overdue threads. A decision waiting on you, a thread you put aside and a card the agent does not word itself are never named. A change\'s end is read only while "Change status in link tags" is on (it reads the changes); a task completing needs nothing else. Off: nothing tells the agent, and nothing else finds such a thread. "Every experiment on" does not turn this on: it sends agents a note that starts a turn, so it keeps its own switch.',
+    summary: 'An agent is told on the next pass, in a notice of its own, when the work of one of its threads ended.',
     default: false,
     ownSwitchOnly: true,
   },
@@ -1155,6 +1155,18 @@ export const EXPERIMENTAL_FEATURES = [
  */
 export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'follower_on_every_host'];
 
+/**
+ * Experiments of Threads that were removed (2026-12-18, the simpler Threads design): the behavior of
+ * each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
+ * as an unknown flag and does nothing, but one turned on still says its config chose Threads
+ * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
+ * phone or page that reads one by id stops applying its rule.
+ */
+export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
+  'threads_audit', 'threads_auto_merge', 'threads_merge_lossless', 'threads_card_reasons', 'threads_seen_check',
+  'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
+];
+
 export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'];
 /** Unknown boolean flags stay on disk for newer versions, but have no effect here. */
 export type ExperimentalFlags = Record<string, boolean>;
@@ -1219,7 +1231,8 @@ export function needsThreads(id: string): boolean {
   return id !== THREADS_EXPERIMENT && (id.includes('thread') || THREADS_EXPERIMENTS_BY_NAME_ONLY.has(id));
 }
 
-const THREADS_EXPERIMENT_IDS: readonly string[] = EXPERIMENTAL_FEATURES.map((f) => f.id).filter(needsThreads);
+/** Every id whose choice says a config chose Threads: the registered experiments of Threads, and the retired ones. */
+const THREADS_EXPERIMENT_IDS: readonly string[] = [...EXPERIMENTAL_FEATURES.map((f) => f.id).filter(needsThreads), ...RETIRED_THREADS_EXPERIMENTS];
 
 /**
  * Experiments this run reads as on where nobody chose: WALNUT_EXPERIMENTS_ON, ids separated by
@@ -1242,7 +1255,8 @@ const threadsOnBy = new WeakMap<ExperimentalFlags, boolean>();
 /**
  * Whether Threads are on. The user's own choice of `threads` wins. Never chosen, they are on for a
  * config that already chose Threads before this switch existed: "Every experiment on", or any
- * Threads experiment turned on by hand. Anyone else's are off.
+ * Threads experiment turned on by hand, a retired one included (RETIRED_THREADS_EXPERIMENTS).
+ * Anyone else's are off.
  */
 export function threadsExperimentOn(flags: ExperimentalFlags | undefined): boolean {
   if (!flags) return false;
@@ -1267,7 +1281,8 @@ export function experimentalEnabled(flags: ExperimentalFlags | undefined, id: Ex
 
 /**
  * What a client that only reads `flags[id] === true` (the phone) should see: every stored boolean
- * as it is, each registered experiment as `experimentalEnabled` reads it, and each graduated one on.
+ * as it is, each registered experiment as `experimentalEnabled` reads it, each graduated one on and
+ * each retired one off.
  */
 export function effectiveExperimentalFlags(flags: ExperimentalFlags | undefined): ExperimentalFlags {
   const out: ExperimentalFlags = {};
@@ -1275,6 +1290,8 @@ export function effectiveExperimentalFlags(flags: ExperimentalFlags | undefined)
   for (const feature of EXPERIMENTAL_FEATURES) out[feature.id] = experimentalEnabled(flags, feature.id);
   // A switch that ended on is on for every client, whatever an old choice on disk says.
   for (const id of GRADUATED_EXPERIMENTS) out[id] = true;
+  // A removed switch is off for every client, whatever an old choice on disk says.
+  for (const id of RETIRED_THREADS_EXPERIMENTS) out[id] = false;
   return out;
 }
 

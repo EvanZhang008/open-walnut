@@ -1,7 +1,8 @@
 /**
- * What the pair store remembers (src/core/org/thread-audit-store.ts): days past 60, judged pairs past
- * 30 days (or past the newest 300 of a node) and nodes not checked in 60 days are dropped. An older
- * file reads as before, and the previous release reads a file this one wrote. Pure, plus one locked
+ * What the pair store remembers (src/core/org/thread-audit-store.ts): days past 60 and judged pairs
+ * past 30 days (or past the newest 300 of a node) are dropped; a node is never dropped by age. An
+ * older file reads as before (the fields only the retired thread check read are dropped, nothing
+ * still read is lost), and the previous release reads a file this one wrote. Pure, plus one locked
  * write through a temp home.
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -9,26 +10,22 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-audit-store'))
 
-import type { AuditFinding } from '../../../src/core/org/thread-audit-rules.js'
 import {
   DAYS_KEPT, JUDGED_MAX, dayOf, emptyNode, normalizeAudit, readAudit, trimAudit, updateAudit, type AuditFile, type JudgedPair,
 } from '../../../src/core/org/thread-audit-store.js'
 
 const NOW = Date.parse('2026-11-25T12:00:00Z')
 const DAY = 24 * 3_600_000
-const f = (kind: AuditFinding['kind'], id: string): AuditFinding => ({ kind, key: `${kind}:${id}`, thread: { id, title: 'Fence', state: 'answered', taskId: 'n1' }, why: 'test' })
 const empty = (): AuditFile => normalizeAudit(null)
 
 describe('the day rows', () => {
 
-  it('keeps 60 days: older days, judged pairs past 30 days and nodes not checked in 60 days go', () => {
-    const old = new Date(NOW - (DAYS_KEPT + 1) * DAY).toISOString()
+  it('keeps 60 days: older days and judged pairs past 30 days go', () => {
     const file: AuditFile = {
       version: 1,
       days: { [dayOf(NOW - DAYS_KEPT * DAY)]: {}, [dayOf(NOW - (DAYS_KEPT - 1) * DAY)]: {}, [dayOf(NOW)]: {} },
       nodes: {
-        gone: { ...emptyNode(), lastPassAt: old },
-        kept: { ...emptyNode(), lastPassAt: new Date(NOW).toISOString(), judged: {
+        kept: { ...emptyNode(), judged: {
           'repeat:a+b': { verdict: 'same', sig: 's', at: new Date(NOW - 15 * DAY).toISOString() },
           'repeat:c+d': { verdict: 'different', sig: 's', at: new Date(NOW - 13 * DAY).toISOString() },
           'repeat:e+f': { verdict: 'same', sig: 's', at: new Date(NOW - 31 * DAY).toISOString() },
@@ -37,14 +34,35 @@ describe('the day rows', () => {
     }
     const t = trimAudit(file, NOW)
     expect(Object.keys(t.days).sort()).toEqual([dayOf(NOW - (DAYS_KEPT - 1) * DAY), dayOf(NOW)])
-    expect(Object.keys(t.nodes)).toEqual(['kept'])
     expect(Object.keys(t.nodes.kept.judged).sort()).toEqual(['repeat:a+b', 'repeat:c+d'])
+  })
+
+  // Nothing stamps lastPassAt since the thread check was retired: a node it last read long ago keeps its records.
+  it('a node with an old lastPassAt keeps its Organize, judged, whole and told records', () => {
+    const young = new Date(NOW - DAY).toISOString()
+    const raw = { version: 1, days: {}, nodes: { n1: {
+      lastPassAt: new Date(NOW - (DAYS_KEPT + 30) * DAY).toISOString(),
+      told: { 'repeat:th-a1+th-b1': { kind: 'repeat', at: young, on: ['th-a1'] } },
+      judged: { 'repeat:th-a1+th-b1': { verdict: 'different', sig: 's1', at: young, apart: { sig: 'e1', at: young, by: 'task:n1', reason: 'two gates, one on each side' } } },
+      whole: { 'th-c1': { sig: 'w1', at: young, missing: 'the price list' } },
+      organize: { proposals: [{ a: 'th-a1', b: 'th-b1' }] },
+      proposal: { sig: 'p1', at: young, pairs: [['th-a1', 'th-b1']] },
+    } } }
+    const t = trimAudit(normalizeAudit(JSON.parse(JSON.stringify(raw))), NOW)
+    const n = t.nodes.n1
+    expect(n).toBeTruthy()
+    expect(n.told).toEqual(raw.nodes.n1.told)
+    expect(n.judged).toEqual(raw.nodes.n1.judged)
+    expect(n.whole).toEqual(raw.nodes.n1.whole)
+    expect(n.organize).toEqual(raw.nodes.n1.organize)
+    expect(n.proposal).toEqual(raw.nodes.n1.proposal)
+    expect(n).not.toHaveProperty('lastPassAt')
   })
 
   it('keeps the newest JUDGED_MAX pairs of a node', () => {
     const judged: Record<string, JudgedPair> = {}
     for (let i = 0; i < JUDGED_MAX + 5; i++) judged[`repeat:a${i}+b${i}`] = { verdict: 'different', sig: 's', at: new Date(NOW - i * 60_000).toISOString() }
-    const t = trimAudit({ version: 1, days: {}, nodes: { n: { ...emptyNode(), lastPassAt: new Date(NOW).toISOString(), judged } } }, NOW)
+    const t = trimAudit({ version: 1, days: {}, nodes: { n: { ...emptyNode(), judged } } }, NOW)
     const kept = Object.keys(t.nodes.n.judged)
     expect(kept).toHaveLength(JUDGED_MAX)
     expect(kept).toContain('repeat:a0+b0')
@@ -57,7 +75,7 @@ describe('the day rows', () => {
 
   it('a node under the cap notes nothing dropped, and an older file without the note reads as nothing dropped', () => {
     const judged: Record<string, JudgedPair> = { 'repeat:a+b': { verdict: 'same', sig: 's', at: new Date(NOW).toISOString() } }
-    const t = trimAudit({ version: 1, days: {}, nodes: { n: { ...emptyNode(), lastPassAt: new Date(NOW).toISOString(), judged } } }, NOW)
+    const t = trimAudit({ version: 1, days: {}, nodes: { n: { ...emptyNode(), judged } } }, NOW)
     expect(t.nodes.n.judgedDroppedAt).toBeUndefined()
     expect(normalizeAudit({ nodes: { n: { told: {}, judged: {} } } }).nodes.n.judgedDroppedAt).toBeUndefined()
     expect(normalizeAudit({ nodes: { n: { told: {}, judged: {}, judgedDroppedAt: 'not a time' } } }).nodes.n.judgedDroppedAt).toBeUndefined()
@@ -95,7 +113,6 @@ describe('the record across releases', () => {
   const newer: JudgedPair = {
     verdict: 'same', sig: 's1', at: new Date(NOW - DAY).toISOString(), reason: 'one gate latch',
     cards: [card('th-a1'), card('th-b1')], by: 'meaning',
-    second: { verdict: 'merge', sig: 's1', at: new Date(NOW - DAY).toISOString(), reason: 'nothing lost' },
     outcome: { how: 'merged', at: new Date(NOW - DAY).toISOString(), by: 'walnut', into: 'th-b1' },
   }
 
@@ -143,26 +160,24 @@ describe('the record across releases', () => {
     expect(prev.nodes.n1.proposal.sig).toBe('p1')
   })
 
-  it('the retired thread check\'s notes on their way (sent, a riding note\'s findings, again) in an older file survive a round trip through the previous release', () => {
-    const prevNormalize = (raw: any) => {
-      const obj = (v: unknown): Record<string, any> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : {})
-      const nodes: Record<string, any> = {}
-      for (const [id, n] of Object.entries(obj(raw?.nodes))) nodes[id] = { ...n, told: obj(n?.told), judged: obj(n?.judged) }
-      return { version: 1, nodes, days: obj(raw?.days) }
-    }
-    const finding = f('unasked', 'th-a7')
-    const node = { ...emptyNode(), sent: [{ sid: 's1', qm: 'qm-1', at: new Date(NOW).toISOString(), findings: [finding] }], ride: { sid: 's1', keys: [finding.key], token: 't1', findings: [finding] }, again: [finding.key] }
-    const written = { ...empty(), nodes: { n1: node } }
-    const prev = prevNormalize(JSON.parse(JSON.stringify(written)))
-    // The previous release reads its own ride fields as before, and writes the new ones back untouched.
-    expect(prev.nodes.n1.ride).toMatchObject({ sid: 's1', keys: [finding.key], token: 't1' })
-    const back = normalizeAudit(JSON.parse(JSON.stringify(prev))).nodes.n1
-    expect(back.sent).toEqual(node.sent)
-    expect(back.ride).toEqual(node.ride)
-    expect(back.again).toEqual(node.again)
-    // A malformed note is left out, a malformed finding of a kept note too.
-    const bad = normalizeAudit({ version: 1, days: {}, nodes: { n1: { told: {}, judged: {}, sent: [{ sid: 1 }, { sid: 's', qm: 'q', at: 'a', findings: [{ kind: 'nope' }, finding] }], again: [3, 'k'] } } }).nodes.n1
-    expect(bad.sent).toEqual([{ sid: 's', qm: 'q', at: 'a', findings: [finding] }])
-    expect(bad.again).toEqual(['k'])
+  it('an older file with the retired thread check\'s fields reads without error: those are dropped, what is still read stays', () => {
+    const at = new Date(NOW).toISOString()
+    const finding = { kind: 'unasked', key: 'unasked:th-a7', thread: { id: 'th-a7', title: 'Fence', state: 'answered', taskId: 'n1' }, why: 'test' }
+    const older = { version: 1, days: { [dayOf(NOW)]: { n1: { passes: 2, found: { repeat: 1 }, reported: {}, fixed: {}, calls: 3, callMs: 900 } } }, nodes: { n1: {
+      lastPassAt: at, wokeAt: at,
+      sent: [{ sid: 's1', qm: 'qm-1', at, findings: [finding] }], ride: { sid: 's1', keys: [finding.key], token: 't1', findings: [finding] }, again: [finding.key],
+      told: { [finding.key]: { kind: 'unasked', at } },
+      judged: { 'repeat:th-a1+th-b1': { ...newer, second: { verdict: 'merge', sig: 's1', at, reason: 'nothing lost' } } },
+      whole: { 'th-c1': { sig: 'w1', at } },
+      organize: { applied: [] },
+    } } }
+    const n = normalizeAudit(JSON.parse(JSON.stringify(older))).nodes.n1
+    for (const gone of ['lastPassAt', 'wokeAt', 'sent', 'ride', 'again']) expect(n, gone).not.toHaveProperty(gone)
+    expect(n.judged['repeat:th-a1+th-b1']).toEqual(newer)
+    expect(n.told).toEqual(older.nodes.n1.told)
+    expect(n.whole).toEqual(older.nodes.n1.whole)
+    expect(n.organize).toEqual({ applied: [] })
+    // An older day's counts stay as they were written; a new day gets only the Done check's.
+    expect(normalizeAudit(JSON.parse(JSON.stringify(older))).days[dayOf(NOW)].n1).toMatchObject({ passes: 2, calls: 3 })
   })
 })

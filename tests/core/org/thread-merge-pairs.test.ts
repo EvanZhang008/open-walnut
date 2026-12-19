@@ -89,7 +89,8 @@ describe('every generated pair: the kept card keeps every word, and an unread re
               continue
             }
             checked++
-            const carries = fo || opts.carry === true
+            // Every merge but his own carries the moving card's words; two cards the node opened always do.
+            const carries = fo || opts.carry === true || !hisOwn
             // Words he has read, and progress, may be cut with a mark, and in his own merge any words may; never an unread result.
             const mayCut = (c: OrgThread) => hisOwn || !unreadResult(c)
             // Rule 1: the kept card's summary and first post are never dropped, whoever merges.

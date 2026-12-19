@@ -210,7 +210,7 @@ export function doneCardsToRead(taskId: string, threads: readonly ThreadLike[], 
 /**
  * What one read came to: a line with a verdict is read once; one with none counts a try when a call was made. Logs each
  * line (`late`: its verdict came after the Stop check stopped waiting, or with no Stop check;
- * `timedOut`: no answer by the cap) and counts the read on the thread check's day row. Answers the
+ * `timedOut`: no answer by the cap) and counts the read on the node's day row of the pair store (thread-audit-store.ts). Answers the
  * verdicts that ask the node. Never throws.
  */
 export function noteDoneRead(taskId: string, cards: readonly DoneCard[], keys: ReadonlyMap<string, string>, r: Awaited<ReturnType<typeof judgeDoneCards>>, late: boolean): Map<string, DoneVerdict> {

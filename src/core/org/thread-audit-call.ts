@@ -35,7 +35,7 @@ import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
 import type { UsageSource } from '../usage/types.js';
 
 /** The usage source of these reads (an older release also sent the thread check's notes under it). */
-export const THREAD_AUDIT_SOURCE = 'thread-audit';
+const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 

@@ -135,7 +135,7 @@ function stopListening(): void {
   soon.clear();
 }
 
-/** Start it (web/server.ts, beside the thread check). */
+/** Start it (web/server.ts). */
 export function startThreadCompactAuto(opts: { ephemeral?: boolean } = {}): { stop: () => void } {
   const asked = process.env.WALNUT_THREAD_COMPACT_AUTO;
   if (asked === '0' || (opts.ephemeral && asked !== '1')) return { stop: () => {} };

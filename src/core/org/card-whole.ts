@@ -28,7 +28,7 @@
  * reached two; seven refusals, all wrong, and the decision did not reach the user). A card is the
  * thing it is on (cardKey: the door and its thread, task, sender or choice), not its text. A door
  * that runs inside a store lock asks no model
- * (wholeUnderLock). The thread check finds the cards already up (thread-audit-whole.ts) with the
+ * (wholeUnderLock). A card that went through unread is read again later (card-owed.ts) with the
  * same function. Guard: tests/core/org/ask-clarity-doors.test.ts.
  */
 import { createHash } from 'node:crypto';
@@ -216,7 +216,7 @@ export function wholeSig(face: CardFace, rules?: string): string {
  *             MISSING is never kept as a verdict (the model can be wrong): the card handed in again,
  *             reworded or not, is read again, and once it was refused LET_THROUGH_AFTER times in a
  *             row its hand-ins go as written, logged, until REFUSED_ROW_MS after the last refusal,
- *             so no writer is ever stuck; the thread check's `offcard` finding still tells its node.
+ *             so no writer is ever stuck.
  *             A hand-in every read lets through ends the row (the door, cardNotWholeRefusal).
  */
 const whole = new Map<string, number>();
@@ -271,7 +271,7 @@ export function dropRefusal(key: string, now = Date.now()): void {
 /** Test seam: forget every kept verdict, read and refusal. */
 export function clearWholeVerdicts(): void { whole.clear(); inflight.clear(); refused.clear(); }
 
-/** The experiment threads_card_whole (experimental.ts): off, no door reads a card and the thread check finds no `offcard`. */
+/** The experiment threads_card_whole (experimental.ts): off, no door reads a card. */
 const flag = experimentCache('threads_card_whole');
 export const cardWholeOn = flag.on;
 
@@ -436,7 +436,7 @@ function placesOf(face: CardFace, opts: Pick<CardPlaces, 'opening'>): CardPlaces
 /**
  * Under a store lock no model is asked: the card as written there is compared with the one read
  * outside it (`judged`, its signature). Changed meanwhile (another write in between) and not known
- * whole, it goes as written, logged; the thread check reads it later. Never throws.
+ * whole, it goes as written, logged. Never throws.
  */
 export function wholeUnderLock(face: CardFace, judged: string, taskId: string, ref: string): void {
   const sig = wholeSig(face);

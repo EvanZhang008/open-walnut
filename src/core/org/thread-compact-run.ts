@@ -176,14 +176,16 @@ export function compactRunCounts(threads: readonly OrgThread[], now: number, min
  * is read: `text` null for the newest reply's own words (a node's "latest"), else a node's own combined
  * words, checked against the replies (compactWordsMiss: words that drop a fact of the newest reply or
  * name one no reply gave are refused, skipped as `words` with the `miss`, and nothing is written). With experiment threads_compact_ask on, Walnut's own run (`auto`) leaves
- * every batch its node decides on (thread-unseen-ask.ts askHolds) as `asked`, however long the node takes.
+ * every batch its node decides on (thread-unseen-ask.ts askHolds: one it was asked about, or one a pass
+ * will ask about) as `asked`, however long the node takes.
  * Never throws for one thread: a thread that cannot be written is skipped.
  */
 export async function compactNode(taskId: string, opts: { min: number; by: ThreadWriter; only?: string; own?: boolean; auto?: boolean; prompt?: string; now?: number; guard?: CompactGuard; words?: { text: string | null } }): Promise<CompactRun> {
   const now = opts.now ?? Date.now();
   const own = !!opts.own && !!opts.only;
-  // Only for a node a reminder's pass can tell; any other node gets the run by itself as before.
-  const holdsForNode = opts.auto && await askFirst.on() && await import('./thread-recheck.js').then((m) => m.nodeTellable(taskId));
+  // A batch the node was asked about is held on any node; one not asked yet only where a pass will ask.
+  const askFirstOn = !!opts.auto && await askFirst.on();
+  const willAsk = askFirstOn && await import('./thread-recheck.js').then((m) => m.nodeWillBeAsked(taskId));
   // A node's own words go over a combined reply Walnut made by itself (one made before it was asked, or with the switch off).
   const overAuto = !!opts.words && !!opts.only;
   const store = await import('./threads-store.js');
@@ -205,7 +207,7 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
       if (opts.only || (why !== 'closed' && (why !== 'few' || unread.length >= 2))) out.skipped.push({ thread: t.id, why });
       continue;
     }
-    if (holdsForNode && askHolds(t, taskId, shared, now)) { out.skipped.push({ thread: t.id, why: 'asked' }); continue; }
+    if (askFirstOn && askHolds(t, taskId, shared, now, willAsk)) { out.skipped.push({ thread: t.id, why: 'asked' }); continue; }
     todo.push({ thread: t, parts: plan.parts });
   }
   const system = opts.prompt?.trim() || COMPACT_PROMPT_DEFAULT;

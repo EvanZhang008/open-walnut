@@ -91,14 +91,14 @@ describe('two cards answered by one reply join as on main; a description a line 
     setEachQuestion(true)
     for (const on of [true, false]) {
       replyIsCard(on)
-      expect(mergeOneReply(file(null), at(6)).merged, String(on)).toEqual([{ into: 'th-111111111111', from: ['th-222222222222'] }])
+      expect(mergeOneReply(file(null), at(6), { ...file(null), threads: [] }).merged, String(on)).toEqual([{ into: 'th-111111111111', from: ['th-222222222222'] }])
     }
   })
 
   it('a description its line wrote, even the whole reply on both, or a part each: two cards', () => {
     setEachQuestion(true); replyIsCard()
-    expect(mergeOneReply(file(() => ANSWER), at(6)).merged).toEqual([])
-    expect(mergeOneReply(file((n) => `Part ${n} of the reply.`), at(6)).merged).toEqual([])
+    expect(mergeOneReply(file(() => ANSWER), at(6), { ...file(() => ANSWER), threads: [] }).merged).toEqual([])
+    expect(mergeOneReply(file((n) => `Part ${n} of the reply.`), at(6), { ...file(null), threads: [] }).merged).toEqual([])
   })
 })
 

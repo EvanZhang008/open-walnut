@@ -4,11 +4,13 @@
  *           thread-one-matter-check.ts, and the Organize key, organize/): both cards as they were,
  *           what nominated the pair, the verdict and reason, and whether the node kept it apart;
  *           kept JUDGED_KEPT_MS, at most JUDGED_MAX a node. And the node's last proposal by meaning
- *           (thread-audit-meaning.ts) and the Organize key's records. Fields the retired thread check
- *           wrote (told, ride, sent, wokeAt, whole, lastPassAt, again) are still read, never written.
+ *           (thread-audit-meaning.ts), the Organize key's records, and the cards the retired thread
+ *           check marked told or whole (`told`, `whole`: still read). The fields only that check
+ *           read (ride, sent, again, wokeAt, lastPassAt, a pair's second read) are dropped when an
+ *           older file is read, so the next write leaves them out.
  *   days    per day (UTC) and per node: the reads of answered or done lines at a turn's end
  *           (done-has-result.ts: `done` per class, `doneMs`), and the older days' thread-check
- *           counts as they were written. Kept DAYS_KEPT days.
+ *           counts as they were written (no new day gets them). Kept DAYS_KEPT days.
  * A lost file only means verdicts asked again and a day's counts gone.
  *
  * The file is written at most once every AUDIT_WRITE_GAP_MS and when the server stops: a change
@@ -24,7 +26,7 @@ import { createSpacedWrites } from '../../utils/spaced-writes.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { log } from '../../logging/index.js';
 import { readJsonFileShaped } from '../../utils/json-kept.js';
-import { AUDIT_KINDS, type AuditCard, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
+import { type AuditCard, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, type DupHow, type DupReason, type DupSource } from './thread-dup-words.js';
 import type { MeaningProposal } from './thread-audit-meaning.js';
 import type { OrganizeMerges } from './organize/merge-record.js';
@@ -38,37 +40,23 @@ export const JUDGED_MAX = 300;
 
 export type KindCounts = Record<AuditKind, number>;
 export interface DayCounts {
-  passes: number; found: KindCounts; reported: KindCounts; fixed: KindCounts; calls: number; callMs: number;
+  /** Older days only: the retired thread check's counts, as they were written. */
+  passes?: number; found?: KindCounts; reported?: KindCounts; fixed?: KindCounts; calls?: number; callMs?: number;
   /** Lines read by the Done check, per class it gave (result, handed, ...; none: no answer), and the reads' milliseconds. */
   done?: Record<string, number>; doneMs?: number;
   /** Of those reads: verdicts that came after the Stop check stopped waiting (told at the turn's end), and reads with no answer by their cap. */
   doneLate?: number; doneTimedOut?: number;
 }
 export interface NodeAudit {
-  lastPassAt?: string;
-  /** `on`: a repeat's thread ids that are the node's own (a merge removes one from its file). */
+  /** What the retired thread check told the node, by finding key. `on`: a repeat's thread ids that are the node's own. */
   told: Record<string, { kind: AuditKind; at: string; on?: string[] }>;
   judged: Record<string, JudgedPair>;
-  /**
-   * The last note of the retired thread check that rode the node's next message: its session, the
-   * findings it held and its own token. Read from older files only.
-   */
-  ride?: { sid: string; keys: string[]; token?: string; findings?: AuditFinding[] };
-  /**
-   * The retired thread check's notes sent into the node's session, newest last: each one's row and
-   * findings. Read from older files only.
-   */
-  sent?: SentNote[];
-  /** Keys of findings the retired thread check took back between passes. Read from older files only. */
-  again?: string[];
   /** Its last proposal by meaning (thread-audit-meaning.ts): no new call while its cards read the same. */
   proposal?: MeaningProposal;
   /** The Organize key's merge proposals for this node and the pairs he kept apart (organize/merge-record.ts; read with validMerges). An older release keeps it as it is. */
   organize?: OrganizeMerges;
   /** Per card waiting on him: whether it carries what it refers to, kept by its signature (thread-audit-whole.ts). */
   whole?: Record<string, WholeMark>;
-  /** When the retired thread check last sent a note into the node's session. Read from older files only. */
-  wokeAt?: string;
   /**
    * When the newest judged pair the JUDGED_MAX cap dropped was judged (trimAudit). Absent (an older
    * file): nothing dropped.
@@ -90,8 +78,6 @@ export interface JudgedPair {
   cards?: [AuditCard, AuditCard];
   /** What nominated the pair. */
   by?: DupSource;
-  /** The second read of a pair judged the same, written by the retired Walnut merging: read from older files only. */
-  second?: { verdict: 'merge' | 'keep'; sig: string; at: string; reason?: string };
   outcome?: DupOutcome;
   /**
    * The node opened the second card apart on purpose after the check refused it (thread_create's
@@ -101,22 +87,21 @@ export interface JudgedPair {
   apart?: { sig: string; at: string; by: string; reason: string };
 }
 
-/** A note of the check on its way into a session: its session, its queue row and what it tells. */
-export interface SentNote { sid: string; qm: string; at: string; findings: AuditFinding[] }
-
 /** What came of a judged pair, and when: one card now (by Walnut or by the node, `into`), told to the node, or left, with why. */
 export interface DupOutcome { how: DupHow; at: string; by?: 'walnut' | 'node'; into?: string; code?: DupReason; detail?: string }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isCard = (c: unknown): c is AuditCard => !!c && typeof c === 'object' && isStr((c as AuditCard).id) && isStr((c as AuditCard).taskId);
 
-/** A judged pair as read: a malformed record field is left out, the verdict and anything unknown kept. Pure. */
+/**
+ * A judged pair as read: a malformed record field is left out, the verdict and anything unknown kept,
+ * but the second read the retired Walnut merging wrote (`second`), which nothing reads. Pure.
+ */
 function normalizeJudged(raw: unknown): JudgedPair | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const j = { ...(raw as JudgedPair) };
+  const { second: _second, ...j } = raw as JudgedPair & { second?: unknown };
   if (!Array.isArray(j.cards) || j.cards.length !== 2 || !j.cards.every(isCard)) delete j.cards;
   if (j.by !== undefined && !(DUP_SOURCES as readonly string[]).includes(j.by)) delete j.by;
-  if (j.second !== undefined && !(j.second && (j.second.verdict === 'merge' || j.second.verdict === 'keep') && isStr(j.second.sig))) delete j.second;
   const o = j.outcome;
   if (o !== undefined && !(o && (DUP_HOWS as readonly string[]).includes(o.how) && isStr(o.at) && (o.code === undefined || (DUP_REASONS as readonly string[]).includes(o.code)))) delete j.outcome;
   if (j.apart !== undefined && !(j.apart && isStr(j.apart.sig) && isStr(j.apart.at) && isStr(j.apart.by) && isStr(j.apart.reason))) delete j.apart;
@@ -130,32 +115,6 @@ function normalizeProposal(raw: unknown): MeaningProposal | undefined {
   return { sig: p.sig, at: p.at, pairs: p.pairs.filter((x): x is [string, string] => Array.isArray(x) && x.length === 2 && isStr(x[0]) && isStr(x[1])) };
 }
 
-/** A finding as kept with a note: its kind, key and card(s) well formed, or null. Pure. */
-function normalizeFinding(raw: unknown): AuditFinding | null {
-  const f = raw as AuditFinding | null;
-  if (!f || typeof f !== 'object' || !(AUDIT_KINDS as readonly string[]).includes(f.kind) || !isStr(f.key) || !isCard(f.thread) || !isStr(f.why)) return null;
-  if (f.other !== undefined && !isCard(f.other)) return null;
-  return f;
-}
-const findingsOf = (raw: unknown): AuditFinding[] => (Array.isArray(raw) ? raw.map(normalizeFinding).filter((f): f is AuditFinding => !!f) : []);
-
-/** The notes sent into the session as read (a malformed one left out), or none. Pure. */
-function normalizeSent(raw: unknown): SentNote[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const out = raw.filter((s: SentNote | null) => !!s && isStr(s.sid) && isStr(s.qm) && isStr(s.at))
-    .map((s: SentNote) => ({ sid: s.sid, qm: s.qm, at: s.at, findings: findingsOf(s.findings) }));
-  return out.length ? out : undefined;
-}
-
-/** The riding note as read: its findings kept only when well formed (an older file has none). Pure. */
-function normalizeRide(raw: unknown): NodeAudit['ride'] {
-  const r = raw as NodeAudit['ride'];
-  if (!r || !isStr(r.sid) || !Array.isArray(r.keys)) return undefined;
-  const { findings, ...rest } = r;
-  const kept = findingsOf(findings);
-  return { ...rest, keys: r.keys.filter(isStr), ...(kept.length ? { findings: kept } : {}) };
-}
-
 /** The node kept this pair apart on purpose and both cards still read as they did then (`eitherSig`: sha1 of pairSigEither). Pure. */
 export function keptApart(j: Pick<JudgedPair, 'apart'> | undefined, eitherSig: string): boolean {
   return !!j?.apart && j.apart.sig === eitherSig;
@@ -164,27 +123,28 @@ export interface AuditFile { version: 1; nodes: Record<string, NodeAudit>; days:
 
 export const auditFilePath = (): string => path.join(WALNUT_HOME, 'org', 'thread-audit.json');
 const emptyFile = (): AuditFile => ({ version: 1, nodes: {}, days: {} });
-export const zeroKinds = (): KindCounts => Object.fromEntries(AUDIT_KINDS.map((k) => [k, 0])) as KindCounts;
-const zeroDay = (): DayCounts => ({ passes: 0, found: zeroKinds(), reported: zeroKinds(), fixed: zeroKinds(), calls: 0, callMs: 0 });
 export const emptyNode = (): NodeAudit => ({ told: {}, judged: {} });
 
-/** A stored file as read: anything missing or malformed reads as empty. Pure. */
+/** The fields of a node only the retired thread check read: dropped on read, so a write leaves them out. */
+type RetiredNodeFields = { lastPassAt?: unknown; ride?: unknown; sent?: unknown; again?: unknown; wokeAt?: unknown };
+
+/** A stored file as read: anything missing or malformed reads as empty; anything unknown is kept as it is. Pure. */
 export function normalizeAudit(raw: unknown): AuditFile {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<AuditFile>;
   const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, T> : {});
   const nodes: Record<string, NodeAudit> = {};
-  for (const [id, n] of Object.entries(obj<Partial<NodeAudit>>(r.nodes))) {
+  for (const [id, n] of Object.entries(obj<Partial<NodeAudit> & RetiredNodeFields>(r.nodes))) {
     const judged: Record<string, JudgedPair> = {};
     for (const [key, j] of Object.entries(obj<unknown>(n?.judged))) { const v = normalizeJudged(j); if (v) judged[key] = v; }
-    const { proposal: rawProposal, judgedDroppedAt: rawDropped, whole: rawWhole, sent: rawSent, ride: rawRide, again: rawAgain, ...rest } = n ?? {};
-    const again = Array.isArray(rawAgain) ? rawAgain.filter(isStr) : [];
-    const sent = normalizeSent(rawSent);
-    const ride = normalizeRide(rawRide);
+    const {
+      proposal: rawProposal, judgedDroppedAt: rawDropped, whole: rawWhole,
+      lastPassAt: _lastPassAt, ride: _ride, sent: _sent, again: _again, wokeAt: _wokeAt, ...rest
+    } = n ?? {};
     const proposal = normalizeProposal(rawProposal);
     const dropped = isStr(rawDropped) && !Number.isNaN(Date.parse(rawDropped)) ? rawDropped : undefined;
     const whole: Record<string, WholeMark> = {};
     for (const [key, m] of Object.entries(obj<unknown>(rawWhole))) { const v = normalizeWholeMark(m); if (v) whole[key] = v; }
-    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(sent ? { sent } : {}), ...(ride ? { ride } : {}), ...(again.length ? { again } : {}), ...(proposal ? { proposal } : {}), ...(dropped ? { judgedDroppedAt: dropped } : {}), ...(Object.keys(whole).length ? { whole } : {}) };
+    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(proposal ? { proposal } : {}), ...(dropped ? { judgedDroppedAt: dropped } : {}), ...(Object.keys(whole).length ? { whole } : {}) };
   }
   return { version: 1, nodes, days: obj(r.days) };
 }
@@ -192,15 +152,16 @@ export function normalizeAudit(raw: unknown): AuditFile {
 export const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
 
 /**
- * Drops days past DAYS_KEPT, judged pairs past JUDGED_KEPT_MS (and past the newest JUDGED_MAX, noting
- * when the newest of those was judged: judgedDroppedAt) and nodes not checked in DAYS_KEPT days. Pure.
+ * Drops days past DAYS_KEPT and judged pairs past JUDGED_KEPT_MS (and past the newest JUDGED_MAX,
+ * noting when the newest of those was judged: judgedDroppedAt). A node is never dropped by age:
+ * nothing stamps when it was last read since the thread check was retired, and its Organize and
+ * card records are its own. Pure.
  */
 export function trimAudit(file: AuditFile, now: number): AuditFile {
   const oldestDay = dayOf(now - (DAYS_KEPT - 1) * DAY_MS);
   const days = Object.fromEntries(Object.entries(file.days).filter(([d]) => d >= oldestDay));
   const nodes: Record<string, NodeAudit> = {};
   for (const [id, n] of Object.entries(file.nodes)) {
-    if (n.lastPassAt && now - Date.parse(n.lastPassAt) > DAYS_KEPT * DAY_MS) continue;
     // Kept as his record; a verdict that old is asked again.
     const young = Object.entries(n.judged)
       .filter(([, j]) => now - Date.parse(j.at) < JUDGED_KEPT_MS)
@@ -219,7 +180,7 @@ interface DoneRead { kinds: readonly string[]; ms: number; late?: boolean; timed
 
 /** `row` with one more read of the Done check counted. Pure. */
 function withDoneRead(row: DayCounts | undefined, r: DoneRead): DayCounts {
-  const base: DayCounts = { ...zeroDay(), ...row };
+  const base: DayCounts = { ...row };
   const done = { ...base.done };
   for (const k of r.kinds) done[k] = (done[k] ?? 0) + 1;
   const next: DayCounts = { ...base, done, doneMs: (base.doneMs ?? 0) + r.ms };
@@ -261,7 +222,7 @@ function withDoneReads(file: AuditFile, reads: ReadonlyMap<string, readonly Done
   for (const [key, list] of reads) {
     const day = key.slice(0, 10);
     const taskId = key.slice(10);
-    days[day] = { ...days[day], [taskId]: list.reduce<DayCounts>(withDoneRead, { ...zeroDay(), ...days[day]?.[taskId] }) };
+    days[day] = { ...days[day], [taskId]: list.reduce<DayCounts>(withDoneRead, { ...days[day]?.[taskId] }) };
   }
   return { ...file, days };
 }

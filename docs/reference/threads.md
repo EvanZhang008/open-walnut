@@ -884,19 +884,19 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
 `reply_thread_line`, `letters_as_threads`, `threads_one_card`, `threads_kept_by_walnut`,
 `brief_off`, `threads_each_question` (all in `src/core/experimental.ts`; "Every experiment on" turns on each one never set alone).
 
-The Threads plan of 2026-11-25, five parts, each its own switch that "Every experiment on" never
-turns on (`ownSwitchOnly`), so each is measured alone: `threads_reply_tag` (the chat reply carries
-one hidden line and is the thread's reply), `threads_related` (a new thread comes with up to five
-related ones), `threads_one_id` (a hand-off keeps one thread id), and the thread check
-`threads_audit` (removed on 2026-12-18 with `threads_auto_merge`; below, under threads_audit). One
-more, measured alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
+The Threads plan of 2026-11-25 had parts that are each their own switch, one "Every experiment on"
+never turns on (`ownSwitchOnly`), so each is measured alone. Three are left: `threads_reply_tag`
+(the chat reply carries one hidden line and is the thread's reply), `threads_related` (a new thread
+comes with up to five related ones) and `threads_one_id` (a hand-off keeps one thread id); the
+thread check `threads_audit` was removed on 2026-12-18 with `threads_auto_merge` (below, under
+threads_audit). More, measured alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
 `threads_close_settled` (a thread with nothing left for him closes by itself; below), and
 `threads_done_group` (finished threads in their own folded group; below, under threads_close_settled).
 `threads_working_by_task` (2026-12-03: a thread whose task is working is Working, not Waiting; below).
 `threads_one_matter` (2026-11-30, its own switch too): the reply that answers his message joins it
 to the thread of its subject (below). Two more, each its own switch for the same reason:
 `threads_card_check` (a card a node opens is checked against the cards of its matter as it is made;
-its twin `threads_merge_lossless` was removed on 2026-12-18).
+its twin `threads_merge_lossless` was removed on 2026-12-18, its carry kept for everyone).
 `threads_join_later` (2026-12-01, its own switch too): a join refused because its card waited on
 his decision is made by Walnut once that decision is over (below, under threads_one_matter).
 `threads_decision_one_card` (2026-12-01, its own switch too): a new decision about a card he was
@@ -1001,8 +1001,8 @@ Model: `web/src/components/org/ack-stay.ts` (its read side: `ack-stay-draw.ts`);
 `threads_holding_ack` (2026-12-08, its own switch too; in force only with `threads_card_boxes` and
 the reply as the card): holding words he can read are his first response to acknowledge (below).
 `threads_card_whole` (2026-11-30, its own switch too): a card that asks him carries what it names,
-read by a fast model at every door and by the thread check (`offcard`; the row of 11-30 under
-"Known problems and their state").
+read by a fast model at every door, and read again later when that read had no answer in time
+(`card-owed.ts`; the row of 11-30 under "Known problems and their state").
 
 ### ask_threads: a task's question is a thread
 
@@ -1658,11 +1658,11 @@ word for word. Pinned by `tests/core/org/thread-one-matter-rollback.test.ts` (wi
 A small model read each node's open threads every few hours (repeats, unasked decisions, cards that
 refer to what they do not show, stale and thin cards) and told the node; with `threads_auto_merge`
 Walnut merged a pair a second read called one matter, with `threads_merge_lossless` without that
-second read, and `threads_dup_record` listed the judged pairs under Threads. All four were removed on
+second read, and `threads_dup_record` listed the judged pairs under Threads. All four switches were removed on
 2026-12-18 with their routes (`/api/v1/thread-audit`, `/api/v1/tasks/:id/threads/duplicates`) and
 the op `thread_audit`: a node's agent keeps its own cards, and a merge happens only when it or he
-makes one. A merge by a node or by him carries the moving card's summary only when the caller asks
-for it (`MergeOptions.carry`), as with the switch off. What the check wrote in
+makes one. The carry of `threads_merge_lossless` stays for everyone: every merge but his own carries
+the moving card's summary; his own carries it only when the caller asks (`MergeOptions.carry`). What the check wrote in
 `org/thread-audit.json` is still read and never written; the same file keeps the card check's
 judged pairs, the Organize key's records and the Done check's day counts.
 
@@ -1746,8 +1746,8 @@ thread" and the status question offered the merge. On, "Every experiment on" inc
   threads as news on neither (`sharedAnswers`), so neither has a card. They are made one thread in
   the write that leaves them so: the node's lines (`writeOwnThreads`) and the answers read from its
   chat (`setThreadAnswers`), whichever comes second, each judged against the file before the write,
-  so cards that already stood side by side are not touched by a write about something else; the
-  thread check joins what any other write left (a node's own op). The oldest question's thread
+  so cards that already stood side by side are not touched by a write about something else; what
+  any other write left (a node's own op) stays two cards. The oldest question's thread
   keeps, reads answered, is titled by every question it holds and keeps the other's id (`was`).
   Never joined: a card with its own summary (it shows that, and on his data each of the 25 open
   groups of threads sharing a reply has one per card), one he read, acknowledged, reacted to or put
@@ -1998,8 +1998,8 @@ of 2026-11-30, word for word):
 
 Off, the doors are as before, with three differences that stay: a merged record keeps `opened` and
 `apart` (an older version spreads and ignores them), the `one matter: placed` row of a session's or
-his own join is written by the store (so his own merges are logged too), and a node's merge that is
-not his own carries no summary unless its caller asks (below).
+his own join is written by the store (so his own merges are logged too), and every merge that is
+not his own carries the moving card's summary (below).
 
 | Door | With `threads_layers` on | Where |
 |---|---|---|
@@ -2027,9 +2027,11 @@ adds "put here by Walnut" and a one-click Take out on that line. The parent's ow
 its branches. Detail: `org-and-inbox.md`, "Threads under a parent".
 
 A parent merged into its own branch leaves no branch out of its layer: that branch is the parent now
-and the other branches hang under it (`thread-layers.ts` `branchesAfterMerge`). A merge carries the
-moving card's summary (newer first, the other as the earlier note: `threads-model.ts` `mergeThreads`)
-only when its caller asks (`MergeOptions.carry`: a join of a follow-up, a card the node opened). A result
+and the other branches hang under it (`thread-layers.ts` `branchesAfterMerge`). Every merge that is
+not his own carries the moving card's summary (newer first, the other as the earlier note:
+`threads-model.ts` `mergeThreads`; what `threads_merge_lossless` did, kept for everyone when that
+switch was removed on 2026-12-18). His own is his hand or a merge he asked for (`user_words`, a
+merge line's `words`), and carries only when its caller asks (`MergeOptions.carry`). A result
 he already acknowledged (his Acknowledge, or marked known since it was written) never goes above the
 kept card's own summary: it is the earlier note under it, and the summary of a kept card that has none
 (a merge drops no result). A merged record keeps who
@@ -2540,7 +2542,7 @@ way a message hint keeps its override. An empty save, or one equal to the defaul
 default; at most 4,000 characters. What the server adds after the prompt (the cards are data, the
 shape of the answer) is not his to change, so an edited prompt cannot break the read.
 
-**Merge** proposals are kept in the thread check's own store (`thread-audit-store.ts`, the node's
+**Merge** proposals are kept in the pair store (`thread-audit-store.ts`, the node's
 `organize` record). Apply runs the store's merge with the moving card's summary carried, after the
 pair is checked again and the merge is run dry under the node's lock. Apply takes any pair of the
 node's threads the same check and the three rules allow, a stored proposal or not (a session may
@@ -2554,7 +2556,7 @@ own threads are proposed: a pair across two nodes moves a thread before the merg
 **The stale request** is the only thing Organize sends, and only `action: 'stale'` sends it: one
 Walnut notification per agent (source `organize-stale`, outcome `threads-stale`), after the turn in
 progress. It goes out once. What was sent is kept with the node's Organize record
-(`organize/stale-record.ts`, in the thread check's store) and written to disk before the first
+(`organize/stale-record.ts`, in the pair store) and written to disk before the first
 request leaves, so a restart in the middle sends nothing again: per card (the task that owns it, its
 thread), a card asked within the hour is not asked again, whichever node the press was on (a press
 on a node, then on a node below it); per run id of the node, the same id again answers that press's
@@ -2601,8 +2603,8 @@ Tests: `tests/core/org/organize-guards.test.ts`, `tests/core/org/organize-action
 leave the same requests), `tests/e2e/thread-organize.test.ts`.
 ### threads_work_ended_tell: a thread's owner hears when its work ended
 
-When the work a thread is with ends, the node whose Threads hold it is told once, at once, in a
-notice of its own (`thread-work-ended-notice.ts`: one line per ended work, which thread and what
+When the work a thread is with ends, the node whose Threads hold it is told once, on the next pass
+of the thread reminder, in a notice of its own (`thread-work-ended-notice.ts`: one line per ended work, which thread and what
 ended, then the threads' usual ending; outcome `thread-work-ended`, sent by the thread reminder's
 pass under its source), to close the thread or bring it up to date in one line. It never waits for
 the note of overdue threads and is never a line inside it (until 2026-12-18 it was, and a thread
@@ -2638,15 +2640,17 @@ Its own switch, off by default, never turned on by "Every experiment on"; off, n
 
 The line says "close it now" only when every task the thread is with has ended. With a task still
 open (a change merged while its task runs on), or with no task, it asks for one line on what ended
-and what still runs. The notice names at most 8 threads; more wait for the next pass. It goes
-before the overdue note of the same pass, and a thread it names leaves that note, its overdue
-stretch recorded as woken with it: a thread that also owes him an answer is told of the end in the
-`owed` form, his answer first. While the node's session is in a turn of its own (running only for
+and what still runs. The notice names at most 8 threads; more wait for the next pass. A pass that
+sends it sends that node nothing else (one note, one turn): the overdue note and the other lines
+wait, unmarked, for the next pass. A thread it names has its overdue stretch recorded as woken with
+it (unless the node's own work carries that quiet thread on), so the next note leaves it out: a
+thread that also owes him an answer is told of the end in the `owed` form, his answer first. A
+notice not delivered leaves the overdue note of that pass as it was. While the node's session is in a turn of its own (running only for
 background work is no turn), the notice waits, unmarked, for the first pass that finds it between
 turns: that turn is often the one the same event started, and it writes its threads at its end.
 The lines that are not overdue ones are a table, `NOTE_REASONS` in `thread-recheck.ts`: one entry
-per reason with its switch, its due rule, its line and its mark; `alone` sends a reason's lines in a
-notice of their own.
+per reason with its switch, its due rule, its line and its mark; a reason with `alone` builds the
+notice its lines go in by itself, and the others give the overdue note a head line and an `about`.
 
 Three tables keep the class whole, each read by `tests/core/org/thread-work-ended.test.ts`:
 `PHASE_ENDS_WORK` places every task phase, `REVIEW_STATE_ENDS_WORK` every review state of a
@@ -2669,10 +2673,10 @@ knows whether the newest reply says where it stands (`src/core/org/thread-unseen
 | Rule | What it means | Where |
 |---|---|---|
 | The batch | The replies a run of Compact by itself would combine now (`compactPlan`, `COMPACT_AUTO_MIN`), on an open thread of the node's own that does not wait on his decision. Named by its newest reply | `unseenBatchOf` |
-| Told once | A line of the thread reminder's note (`NOTE_REASONS.unseen`), once per batch (`unseenTold` on the thread), never again within 15 minutes of the last ask; in a turn, the line waits as every such line does, for the first pass that finds the node between turns however long that takes; a send not confirmed is tried again within 15 minutes of the first try, then left | `unseenAskDue` |
+| Told once | A line of the thread reminder's note (`NOTE_REASONS.unseen`), once per batch (`unseenTold` on the thread), never again within 15 minutes of the last ask; in a turn, the line waits as every such line does, for the first pass that finds the node between turns however long that takes; a send not confirmed is tried again on each pass once the retry gap (10 minutes) passed, until one is confirmed | `unseenAskDue` |
 | The line | The thread, the count, the newest reply's age, and how each reply opens (oldest first, the newest 6, 90 characters each), so the agent judges whether they are steps of one piece of work or different things. The head names `latest` last and only for steps the newest moved past: a node that did not have the replies in mind (a long session, or a QA thread seeded in the store) read only a count, and a real session picked `latest` for three different matters (2026-12-17). With the openings, out of the node's mind, Sonnet 5.5 and Opus 5.5 picked `latest` for different matters in 0 of 20 runs and for steps of one piece of work in 10 of 10 (made-up threads) | `unseenLine`, `UNSEEN_HEAD` |
 | The answer | The op `thread_compact { thread, keep, text? }` (the Compact route, `POST /api/v1/org/threads-compact/run { node, thread, keep }`): `latest` (the newest reply's own words), `combined` with `text` (the agent's words, checked against the replies; words that leave out a fact of the newest reply, or name one no reply gave, are refused with those facts and nothing is written, so the agent sends them again fixed), `apart` (the memory of an Undo: no run combines them). Walnut answers its permission ask itself, as it does `thread_update`'s; through the generic `api` op the same call asked the person, and Claude Code's auto mode refused it in one run of four, leaving the node waiting on an approval. Every op a reminder names is held to that (`tests/core/org/note-ops-answered.test.ts`). The readback hook leaves its numbers and causes to the route (`factsChecked` in `src/lib/user-text-ops.ts`), which checks them at their source, the replies: the hook refused 3 of 4 combined answers for numbers the note itself quoted (2026-12-17), and held 10 of 80 for causes the replies gave, once for a date ("due to arrive"), while a cause with no "because" went by it (2026-12-18). The route refuses a cause no reply or the title gave (`causesNoReplyGave` in `src/core/org/thread-compact-causes.ts`): each cause word ("because", "due to", "reason", "cause", "which is why", and the Chinese ones) with its own clause, read word by word, so a cause followed by something else in its sentence still passes; a cause must also share a word with a reply's own sentence that gives a cause, so facts the replies gave are not tied into a cause none of them gave (2026-12-18: "the holes come from slugs" out of replies on holes, rain and slugs). It reads words, not meaning: a cause told the wrong way round, or in a word for it no reply used, is not told apart. A done word or a decision in its text is still held as in any report. A line "Source: this thread's replies; not checked by me" that a node still writes (`THREAD_SOURCE_LINE` in `src/lib/readback-kinds.ts`) is taken off the words he reads (`withoutThreadSourceLine`): 2026-12-17 such a line stayed on his card | `ops/thread-compact.ts`, `org-threads-compact-v1.ts`, `keepApart` |
-| No answer | Walnut does nothing by itself: Compact by itself skips the thread as `asked` however long the agent takes, and the replies stay as they are until the agent answers or he presses Compact. Until 2026-12-18 the reminder's pass handed the batch to Compact by itself after 15 minutes (30 after the newest reply when the agent could not be told); that timed fallback was removed, and `tests/core/org/thread-unseen-ask.test.ts` fails if it comes back. A node no pass can tell (complete, a plugin's, a stopped team, no session) is never held: Compact by itself runs there as before | `askHolds`, `nodeTellable` |
+| No answer | Walnut does nothing by itself: Compact by itself skips the thread as `asked` however long the agent takes, and the replies stay as they are until the agent answers or he presses Compact. Until 2026-12-18 the reminder's pass handed the batch to Compact by itself after 15 minutes (30 after the newest reply when the agent could not be told); that timed fallback was removed, and `tests/core/org/thread-unseen-ask.test.ts` fails if it comes back. A batch the agent was asked about stays held even when no pass could tell its node now. One never asked about is held only while a pass will ask: not on an ephemeral server, not with `WALNUT_THREAD_RECHECK=0`, not while the org is off, and not on a node the pass skips (complete, a plugin's, a stopped team, no session the user did not stop); there Compact by itself runs as before | `askHolds`, `nodeWillBeAsked`, `recheckPassesRun` |
 | Late or overlapping | A `latest` or `combined` after Walnut combined by itself (before the ask, or with the switch off then) goes over that record; `apart` never takes off a combined reply he asked for (`skipped: his`). A thread that owes him an answer gets its overdue line, and the ask waits unmarked for a later pass | `withoutAutoRecord`, `keepApart`, `coveredByOverdue` |
 | Nothing read | Every answer is a Compact record or its Undo memory: no read mark, the originals in the fold | Compact's rules above |
 
@@ -2713,7 +2717,7 @@ a busy node's closed threads reach back a few days only).
 | Hard: closes | Threads closed that day by who closed them: `himself` (in the list), `asked` (an agent quoting words of his that ask for a close: `closed.quoted` keeps the message and where the quote is in it, never the words, since 2026-12-17; the word rule `thread-close-ask.ts` `asksToClose` reads the sentences the quote is in, and takes a question, a negation or work he asks for ("remove the debug flag") as no request; one message that closes several threads counts on each), `his_word` (an agent quoting a plain reaction of his, or on his Acknowledge, or an older close on his words), `walnut` (settled), `node` (an agent on its own), `reacted` | `closeClass` |
 | Hard: merges | The merges made that day by him in the list (`hisMerges`) and by an agent or Walnut (`agentMerges`): whether he cleans up himself | `dayCounts` |
 | Soft: frustration | `upsetWords`: his messages of the day the reflection's word list picks (candidates, with false hits such as a plain "why does X work"). No model reads them | `reflection/signals.ts` |
-| Beside them | What the thread check found that day, and his complaints the reflection kept from that node's chat (a lower bound: a pain keeps 5 quotes) | `thread-audit-store.ts`, `reflection/pains.ts` |
+| Beside them | His complaints the reflection kept from that node's chat (a lower bound: a pain keeps 5 quotes) | `reflection/pains.ts` |
 
 The verdict of a day (`dayVerdict`) is one word: `too_many` when 40% or more of the threads his
 messages opened that day were merged away, `too_few` when messages were split out of their threads
@@ -2721,7 +2725,8 @@ for a fifth of the day's threads, `mixed` for both, `reasonable` for neither, `q
 messages. No model reads anything: every number comes from the node's own threads (until
 2026-12-18 a small model also read each day for repeats, threads holding several matters and his
 upset messages; that read was removed, and a row written before then may still carry its `read`,
-kept as written and counted in nothing). It only measures: it changes no thread and tells no node
+and one written while the thread check ran its `audit`: kept as written when the row is counted
+again, and counted in nothing). It only measures: it changes no thread and tells no node
 anything (so it runs with the org off too). The row holds numbers and ids only; the file stays in
 his Walnut home. `merged` counts every merge, the ones
 made within minutes too, which he may not have seen on his list: `mergedFast` says how many. Read it with `GET /api/v1/thread-benchmark`

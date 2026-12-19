@@ -24,7 +24,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-au
 import { noteDoneRead, type DoneCard } from '../../../src/core/org/done-has-result.js'
 import {
   AUDIT_WRITE_GAP_MS, DONE_FLUSH_MS, _forgetDoneReadsForTesting, auditFilePath, dayOf, emptyNode, flushAuditWrites, flushDoneReads, noteDoneReads, readAudit,
-  updateAudit, zeroKinds, type AuditFile, type DayCounts,
+  updateAudit, type AuditFile, type DayCounts,
 } from '../../../src/core/org/thread-audit-store.js'
 
 const NOW = Date.now()
@@ -49,7 +49,7 @@ const totals = async (task?: string) => {
 const pass = (node: string, calls = 0, callMs = 0) => (cur: AuditFile): AuditFile => {
   const day = dayOf(NOW)
   const row = cur.days[day]?.[node]
-  const next: DayCounts = { found: zeroKinds(), reported: zeroKinds(), fixed: zeroKinds(), ...row, passes: (row?.passes ?? 0) + 1, calls: (row?.calls ?? 0) + calls, callMs: (row?.callMs ?? 0) + callMs }
+  const next: DayCounts = { ...row, passes: (row?.passes ?? 0) + 1, calls: (row?.calls ?? 0) + calls, callMs: (row?.callMs ?? 0) + callMs }
   return { ...cur, days: { ...cur.days, [day]: { ...cur.days[day], [node]: next } } }
 }
 
@@ -242,13 +242,15 @@ describe('the file\'s changes between writes (2026-12-10)', () => {
   it('a change made to the file from outside while changes wait is kept: the write applies them to the file as it is then', async () => {
     await updateAudit(pass('nB', 3))
     const outside = onDisk()
-    outside.nodes.nC = { ...emptyNode(), wokeAt: 'written by another hand' }
+    // A field this release does not know: kept as it is, whoever wrote it.
+    const mark = (n: unknown) => (n as { note?: string } | undefined)?.note
+    outside.nodes.nC = { ...emptyNode(), note: 'written by another hand' } as never
     fs.writeFileSync(auditFilePath(), JSON.stringify(outside))
     // Read at once with what waits here on top of it.
-    await vi.waitFor(async () => expect((await readAudit()).nodes.nC?.wokeAt).toBe('written by another hand'))
+    await vi.waitFor(async () => expect(mark((await readAudit()).nodes.nC)).toBe('written by another hand'))
     expect(await totals('nB')).toMatchObject({ passes: 1, calls: 3 })
     await flushAuditWrites()
-    expect(onDisk().nodes.nC?.wokeAt).toBe('written by another hand')
+    expect(mark(onDisk().nodes.nC)).toBe('written by another hand')
     expect(onDisk().days[dayOf(NOW)].nB).toMatchObject({ passes: 1, calls: 3 })
     expect(await totals('nB')).toMatchObject({ passes: 1, calls: 3 })
   })

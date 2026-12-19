@@ -19,9 +19,12 @@ const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'node
 describe('Walnut\'s merge carries the moving card\'s summary', () => {
   const into = card('th-m1', { reply: 'The vents open again.', replyAt: at(5 * H) })
   const from = card('th-m2', { reply: 'The vent motor is under warranty until May.', replyAt: at(2 * H), messages: [{ id: 'tm-m2', at: at(3 * H), text: 'Is the motor under warranty?', via: 'chat', answer: { text: 'Yes, until May.', at: at(2 * H) } }] as OrgThread['messages'] })
-  it('today (no carry) the moving card\'s summary is lost', () => {
-    const r = mergeThreads(file([into, from]), 'th-m2', 'th-m1', 'agent', at(0))
+  it('a caller that asks for no carry loses the moving card\'s summary; unset, a merge that is not his own carries it', () => {
+    const r = mergeThreads(file([into, from]), 'th-m2', 'th-m1', 'agent', at(0), { carry: false })
     expect(r.thread.reply).toBe('The vents open again.')
+    expect(mergeThreads(file([into, from]), 'th-m2', 'th-m1', 'agent', at(0)).thread.reply).toBe('The vent motor is under warranty until May.\n\n**Earlier on this card:** The vents open again.')
+    // His own merge carries nothing unless asked.
+    expect(mergeThreads(file([into, from]), 'th-m2', 'th-m1', 'human', at(0)).thread.reply).toBe('The vents open again.')
   })
   it('with carry the newer summary is on top, the older under it, at the newer one\'s time', () => {
     const r = mergeThreads(file([into, from]), 'th-m2', 'th-m1', 'agent', at(0), { carry: true })

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, GRADUATED_EXPERIMENTS, effectiveExperimentalFlags, experimentSummary, experimentalEnabled, keepsOwnSwitch, validExperimentalFlags } from '../../src/core/experimental.js';
+import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, GRADUATED_EXPERIMENTS, RETIRED_THREADS_EXPERIMENTS, effectiveExperimentalFlags, experimentSummary, experimentalEnabled, keepsOwnSwitch, validExperimentalFlags } from '../../src/core/experimental.js';
 import { HELP_MAX } from '../web/ui-words-scan.js';
 import { workerStatus } from '../../src/core/worker-status.js';
 import { childrenByParent, completeStatusFacts, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js';
@@ -121,6 +121,17 @@ describe('experimental choices', () => {
     for (const id of GRADUATED_EXPERIMENTS) expect(none[id]).toBe(true);
     // An ended experiment's old stored false stays in the file but reads on.
     expect(effectiveExperimentalFlags({ follower_on_every_host: false }).follower_on_every_host).toBe(true);
+  });
+
+  it('a retired experiment reads off for every client, whatever an old choice on disk says, and the file keeps it', () => {
+    const stored = Object.fromEntries(RETIRED_THREADS_EXPERIMENTS.map((id) => [id, true]));
+    const out = effectiveExperimentalFlags({ ...stored, [EVERY_EXPERIMENT]: true });
+    for (const id of RETIRED_THREADS_EXPERIMENTS) {
+      expect(out[id], id).toBe(false);
+      expect(effectiveExperimentalFlags(undefined)[id], id).toBe(false);
+    }
+    // The stored choice is only read, never rewritten.
+    expect(stored.threads_audit).toBe(true);
   });
 });
 

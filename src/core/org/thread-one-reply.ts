@@ -71,8 +71,8 @@ export function titledForAll(file: ThreadsFile, all: ReadonlyArray<Pick<OrgThrea
 /**
  * Whether Walnut, as its own writer, may merge `from` into `into`: never a pair the node kept apart
  * (either side's `apart.from` names the other), and never a thread on either side carrying an `apart`
- * the node or he wrote (a word that it is a subject of its own; the thread check's own `different`,
- * by 'agent', holds only for its pair). Every Walnut merge of his threads asks it
+ * the node or he wrote (a word that it is a subject of its own; an `apart` by 'agent', a model's
+ * `different`, holds only for its pair). Every Walnut merge of his threads asks it
  * (tests/core/org/thread-followup-joins-doors-guard.test.ts). Pure.
  */
 export function walnutMayMerge(from: Pick<OrgThread, 'id' | 'apart'>, into: Pick<OrgThread, 'id' | 'apart'>): boolean {
@@ -107,11 +107,10 @@ export interface OneReplyMerge { into: string; from: string[] }
  * The file with every group of cards that say one reply made one thread. `since`: the file as it was
  * before this write; only a group one of whose cards did not say that reply there is merged (a card
  * that came to say it in this write: its answer landed, or it turned answered), so a write that only
- * touches cards already side by side leaves them as they are. Without `since` every group is merged.
- * A thread that refuses the merge is left as it was.
+ * touches cards already side by side leaves them as they are. A thread that refuses the merge is left as it was.
  * Nothing changes with the switch off. Pure but for the switch.
  */
-export function mergeOneReply(file: ThreadsFile, at: string, since?: ThreadsFile): { file: ThreadsFile; merged: OneReplyMerge[] } {
+export function mergeOneReply(file: ThreadsFile, at: string, since: ThreadsFile): { file: ThreadsFile; merged: OneReplyMerge[] } {
   const none = { file, merged: [] as OneReplyMerge[] };
   // The filing's switch: with threads_matter_home too, each question is still its own card, so one reply's cards still become one.
   if (!eachQuestionFilingNow()) return none;
@@ -122,11 +121,11 @@ export function mergeOneReply(file: ThreadsFile, at: string, since?: ThreadsFile
     const g = groups.get(s.key);
     if (g) g.push(s); else groups.set(s.key, [s]);
   }
-  const saidBefore = since ? new Map(since.threads.map((t) => [t.id, saysReply(t)?.key])) : null;
+  const saidBefore = new Map(since.threads.map((t) => [t.id, saysReply(t)?.key]));
   let next = file;
   const merged: OneReplyMerge[] = [];
   for (const g of groups.values()) {
-    if (g.length < 2 || (saidBefore && g.every((s) => saidBefore.get(s.thread.id) === s.key))) continue;
+    if (g.length < 2 || g.every((s) => saidBefore.get(s.thread.id) === s.key)) continue;
     const [into, ...rest] = [...g].sort((a, b) => a.question.at.localeCompare(b.question.at));
     const from: SaysReply[] = [];
     for (const s of rest) {

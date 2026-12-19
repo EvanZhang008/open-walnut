@@ -2666,8 +2666,10 @@ export interface MergeOptions {
   /**
    * The moving card's summary is carried onto the kept card, one card's words on top and the other's
    * under them as an earlier note (thread-merge-carry.ts, the one rule), so the merge takes no result
-   * out of his sight. Unset: only a caller that asks carries it. Two cards the node opened always
-   * carry, whoever merges (their words are the node's own posts, never his).
+   * out of his sight. Unset: every merge but his own carries it (a node's merge line or merge_into, a
+   * join made later: 2026-12-02, 7 of 10 node merges of a card with a summary lost it); his own is his
+   * hand or a merge he asked for (`userWords`). Two cards the node opened always carry, whoever merges
+   * (their words are the node's own posts, never his).
    */
   carry?: boolean;
   /** A try of the merge the other way, so a refusal names it only when it goes (thread-merge-way.ts): it tries no further way. */
@@ -2742,7 +2744,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // The words the kept card carries (thread-merge-carry.ts). A moving card the node opened means both
   // were (refused above otherwise): those always carry, as since 2026-11-23. His words are always kept (messages).
   const hisOwn = by === 'human' || !!opts.userWords;
-  const carry = from.opener || opts.carry ? mergeCarryOf(from, into) : null;
+  const carry = from.opener || (opts.carry ?? !hisOwn) ? mergeCarryOf(from, into) : null;
   const carried = carry ? carriedSummaryOf(from, into, carry) : null;
   // Words he has not read are never cut by a merge he did not make: both do not fit on one card.
   if (carried?.cutUnread && !hisOwn) {

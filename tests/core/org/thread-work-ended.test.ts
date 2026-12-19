@@ -93,7 +93,7 @@ describe('every member of each class is placed', () => {
       }
     }
     expect(constants.size).toBeGreaterThan(30)
-    expect(constants.get('thread-recheck')).toBe('THREAD_RECHECK_SOURCE in src/core/sessions/reminder-rows.ts')
+    expect(constants.get('thread-recheck')).toBe('THREAD_RECHECK_SOURCE in src/core/org/thread-recheck.ts')
     expect(constants.get('walnut-notify')).toBe('NOTICE_SOURCE in src/core/sessions/subtask-notices.ts')
 
     const inCode = new Set([...QUEUE_HINT_SOURCES, ...interrupting, ...constants.keys()])

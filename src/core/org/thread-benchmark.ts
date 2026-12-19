@@ -4,16 +4,15 @@
  * a thread makes a mess). Every BENCH_EVERY_MS each node that keeps Threads is counted once, one
  * node at a time: what his messages of today and of yesterday opened and what became of those
  * threads (thread-benchmark-rules.ts: merged away and by whom, kept, split, closed and by whom).
- * Beside them the row keeps what the thread check found that day (thread-audit-store.ts) and his
- * complaints the reflection kept from that node's chat (pains.ts). No model reads anything: every
+ * Beside them the row keeps his complaints the reflection kept from that node's chat (pains.ts). A
+ * row counted again keeps what an older release wrote on it (`read`, `audit`) as written. No model reads anything: every
  * number is counted from the node's own threads (2026-12-18: the model's read of the day was
  * removed; tests/core/org/thread-benchmark-no-model-guard.test.ts keeps it out).
  * One row per node and day (thread-benchmark-store.ts), read with GET /api/v1/thread-benchmark and
  * the op thread_benchmark; `run` counts one node now.
  *
  * It only measures: it changes no thread and tells no node anything, so it runs with the org off too
- * (a task with Threads on keeps them without an org; the thread check stops there because its notes
- * go to nodes). A day is counted again until SETTLE_MS after it ended (a thread opened late in the
+ * (a task with Threads on keeps them without an org). A day is counted again until SETTLE_MS after it ended (a thread opened late in the
  * day is merged minutes later), then it is final. A node's first count also fills the BACKFILL_DAYS
  * before, and a count after days with none (the server was off) fills those days (`backfilled`).
  * Leader only, never on an ephemeral server, the switch read at every pass (off stops it with no
@@ -160,7 +159,7 @@ async function countNode(taskId: string, opts: BenchOpts): Promise<BenchResult> 
     const chat = await (await import('./thread-chat-kept.js')).readChatKept(taskId);
     if (!threads.length && !chat.length) return idle(taskId, 'no_threads');
     const today = dayOf(now);
-    const [file, audit] = await Promise.all([readBench(), (await import('./thread-audit-store.js')).readAudit()]);
+    const file = await readBench();
     // Its first count, or one after days with none: the days before yesterday too, from what its threads still hold.
     const dates = nodeDates(file, taskId, now);
     const complaints = opts.complaints ?? await complaintsByDay(all, dates);
@@ -175,16 +174,15 @@ async function countNode(taskId: string, opts: BenchOpts): Promise<BenchResult> 
       const backfilled = i >= 2;
       // Final once the day's late merges had time to land.
       const final = now >= dayWindow(date).to + SETTLE_MS;
-      const found = audit.days[date]?.[taskId]?.found;
-      const fixed = audit.days[date]?.[taskId]?.fixed;
-      const sum = (r: Record<string, number> | undefined): number => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
       const said = complaints.get(complaintKey(date, taskId));
       rows.push({
         date,
         row: {
           at, counts,
           ...(date === today ? { open: openNow(threads, now) } : prev?.open ? { open: prev.open } : {}),
-          ...(found ? { audit: { found: sum(found), repeat: found.repeat ?? 0, fixed: sum(fixed) } } : {}),
+          // What an older release wrote on the row (a model's read, the retired thread check's day): kept as written.
+          ...(prev?.read ? { read: prev.read } : {}),
+          ...(prev?.audit ? { audit: prev.audit } : {}),
           ...(said ? { complaints: said } : {}),
           verdict: dayVerdict(counts),
           ...(final ? { final: true } : {}),

@@ -72,12 +72,18 @@ describe('every reason of the note', () => {
     }
   })
 
-  it.each(entries)('%s has a due rule, a line, a mark, and words for the head and the envelope', (_name, reason) => {
+  it.each(entries)('%s has a due rule, a line, a mark, and its own notice or words for the note\'s head and envelope', (_name, reason) => {
     expect(typeof reason.due).toBe('function')
     expect(typeof reason.line).toBe('function')
     expect(typeof reason.mark).toBe('function')
-    expect(reason.head.trim().length).toBeGreaterThan(20)
-    expect(reason.about.trim().length).toBeGreaterThan(10)
+    // A reason that goes alone builds its notice; any other gives the overdue note a head line and an `about`.
+    if ('alone' in reason) {
+      expect(typeof reason.alone).toBe('function')
+      expect('head' in reason || 'about' in reason).toBe(false)
+    } else {
+      expect(reason.head.trim().length).toBeGreaterThan(20)
+      expect(reason.about.trim().length).toBeGreaterThan(10)
+    }
     // Its due rule answers null for a thread it does not name, so the note is unchanged for it.
     expect(reason.due(unanswered('th-water00001', 'Water the seedlings'), ctx([]))).toBeNull()
   })
@@ -253,7 +259,7 @@ describe('the note', () => {
   // 2026-12-18: an end was a line inside this note, so it went only as the note did and a thread the
   // reply clock named for an answer it owed had its end marked told, never said. It is its own notice now.
   it('an ended line never goes in the overdue note: its reason goes alone, in a notice of its own', () => {
-    expect(NOTE_REASONS.ended.alone).toBe(true)
+    expect(typeof NOTE_REASONS.ended.alone).toBe('function')
     expect('alone' in NOTE_REASONS.unseen).toBe(false)
     const unseen: NoteLine = { thread: unanswered('th-water00002', 'Thin the carrots'), reason: 'unseen', fact: {}, text: '- th-water00002 unseen' }
     const split = splitAlone([line(1), unseen, line(2)])

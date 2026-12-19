@@ -1,13 +1,13 @@
 /**
  * What the Threads benchmark (thread-benchmark.ts) keeps, in `WALNUT_HOME/org/thread-benchmark.json`:
  * per UTC day and per node one row: the day's counts (thread-benchmark-rules.ts), the node's open
- * threads when the row was written, what the thread check found that day, his complaints the
- * reflection kept from that node's chat, and the verdict. Kept DAYS_KEPT days: a closed thread is
+ * threads when the row was written, his complaints the reflection kept from that node's chat, and
+ * the verdict. Kept DAYS_KEPT days: a closed thread is
  * deleted a week after its close, so the row is the only record of an older day.
  *
  * A row holds numbers only (a row written before 2026-12-18 may also hold `read`, a small model's
- * read of that day, with thread and message ids and its short reasons: kept as written, counted in
- * nothing); the file stays in his own Walnut home. A lost file only loses the days
+ * read of that day, with thread and message ids and its short reasons, and `audit`, the retired
+ * thread check's day: kept as written, a recount too, counted in nothing); the file stays in his own Walnut home. A lost file only loses the days
  * already past (the last days are counted again from the threads). Written once per pass of the
  * clock (one write for every node it counted) and by a run-now, never on a read; of two writes of
  * one row the one counted later stays (withRows).
@@ -29,7 +29,7 @@ export interface BenchRow {
   open?: OpenNow;
   /** Older rows only: the small model's read of the day, written before 2026-12-18 when the benchmark still asked one. Kept as written, counted in nothing. */
   read?: Record<string, unknown>;
-  /** The thread check's day (thread-audit-store.ts): everything it found, the repeats among them, what it saw fixed. */
+  /** Older rows only: the retired thread check's day (everything it found, the repeats among them, what it saw fixed). Kept as written, counted in nothing. */
   audit?: { found: number; repeat: number; fixed: number };
   /** His complaints of that day in this node's chat that the reflection kept (pains.ts: at most 5 quotes a pain, so a lower bound). */
   complaints?: number;

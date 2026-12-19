@@ -1,6 +1,6 @@
 /**
  * The work a thread is with ended (experiment `threads_work_ended_tell`): the rule. The node whose
- * Threads hold the thread is told once per end, at once in a notice of its own (thread-recheck.ts
+ * Threads hold the thread is told once per end, on the next pass, in a notice of its own (thread-recheck.ts
  * NOTE_REASONS `ended`, thread-work-ended-notice.ts), never inside the note of overdue threads, to
  * close the thread or bring it up to date in one line. Before this, a thread that named a finished
  * task stayed as it was written until a periodic check found it, and nothing read a merged or
@@ -246,7 +246,7 @@ export const WORK_END_EVENTS: Readonly<Record<string, { is: WorkEndEvent; why: s
   'brief-refresh': { is: 'none', why: 'Walnut asks a node for its Brief' },
   'choice-recheck': { is: 'none', why: 'Walnut asks a Board owner to confirm a choice' },
   'thread-recheck': { is: 'none', why: 'the thread reminder\'s own notes: the overdue note, and the notice that carries this rule\'s line' },
-  'thread-audit': { is: 'none', why: 'the thread check\'s findings' },
+  'thread-audit': { is: 'none', why: 'older queued rows only: the retired thread check\'s findings' },
   'card-check': { is: 'none', why: 'a card\'s writer told what its card leaves out' },
   'held-notes': { is: 'none', why: 'notes that asked for no reply, handed over late: each was placed when it was sent' },
   'org-reflection': { is: 'none', why: 'a correction or a tidy note of the org\'s reflection' },

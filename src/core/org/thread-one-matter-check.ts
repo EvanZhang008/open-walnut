@@ -195,7 +195,6 @@ export async function sameMatter(taskId: string, card: NewCard, opts: { tree?: r
   }
 }
 
-
 /** A separate_reason that lets a card open beside one its check named. */
 export const apartReason = (r: unknown): string | null => (typeof r === 'string' && r.trim().length >= SEPARATE_REASON_MIN ? r.trim() : null);
 

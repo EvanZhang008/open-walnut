@@ -1,7 +1,7 @@
 /**
  * The notice of a thread whose work ended (experiment `threads_work_ended_tell`, the rule in
  * thread-work-ended.ts): its own notice, sent by the first pass of the thread reminder that finds
- * the end (thread-recheck.ts runThreadRecheck), never a line inside the overdue note. One line per
+ * the end (thread-recheck.ts runThreadRecheck), alone on that pass, never a line inside the overdue note. One line per
  * ended work (thread-recheck.ts endedLine: which thread, what ended, what to do), then the ending
  * every thread note has (THREADS_WRITE_END). An overdue line never stands in for it: a thread that
  * also owes him an answer is told of the end with that answer first (the line's `owed` form), and

@@ -208,7 +208,7 @@ describe('a message a time brought never waits', () => {
     ['a re-check of a Board choice', buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Walnut: re-check', note: 'is the choice on your Board still needed' }, body: 'choice' }), 'choice-recheck'],
     ['a follow-up Walnut set', buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Walnut: follow-up', note: 'the follow-up Walnut set' }, body: 'you said you would' }), 'promise-alarm'],
     ['a status check', buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Walnut: status check', note: 'your park waits on nothing outside' }, body: 'x' }), constOf('src/core/task-wait-until.ts', 'WAIT_UNTIL_SEND_SOURCE')],
-    ['threads past their time', notice('threads-overdue'), constOf('src/core/sessions/reminder-rows.ts', 'THREAD_RECHECK_SOURCE')],
+    ['threads past their time', notice('threads-overdue'), constOf('src/core/org/thread-recheck.ts', 'THREAD_RECHECK_SOURCE')],
     ['a pull request watch', buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Walnut: pull request watch' }, body: 'checks failed' }), 'pr-watch'],
     ['a change watch', buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Walnut: change watch' }, body: 'build 42 failed' }), 'change-watch'],
   ];

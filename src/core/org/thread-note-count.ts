@@ -11,8 +11,10 @@
  * goes on); else only the reasons that are on now.
  *
  * Where it differs from the pass, and which way:
- *   - the lines of the reasons beside the overdue clock (`due`, `named.lines`, `held`) are the
- *     pass's own (the same functions), so they are what the pass names;
+ *   - the lines of the reasons beside the overdue clock (`due`, `named.lines`, `named.alone`, `held`)
+ *     are the pass's own (the same functions), so they are what the pass names; a node with a line of
+ *     a notice of its own (a work end) gets that notice alone on this pass, and its overdue lines and
+ *     the other lines wait for the next one (`leftOver`);
  *   - the overdue count leaves out a hand-off the pass would first read as settled
  *     (thread-handed-settle.ts settleHandedHolds writes it): a node with such a row says
  *     `unsettled`, and its overdue count can be LOW by those threads;
@@ -95,18 +97,21 @@ export async function countThreadNotes(nowMs = Date.now(), opts: { every?: boole
     const target: NoteTarget = !session ? 'none' : personStopped(session) ? 'stopped' : await inTurnNow(session) ? 'in_turn' : 'between_turns';
     const reachable = target === 'between_turns' || target === 'in_turn';
     // As the pass does: lines beside the overdue ones wait while the node is in a turn, and a work
-    // end goes in a notice of its own, whose threads leave the overdue note.
+    // end goes in a notice of its own which, sent, goes alone on its pass: the overdue note and the
+    // other lines wait for the next pass, and only the overdue stretch of its own threads is woken.
     const between = target === 'between_turns';
     const { alone, aloneLeft, rest } = splitAlone(extra);
-    const sendable = between ? rest : [];
     const sentAlone = between ? alone : [];
-    const toldAlone = new Set(sentAlone.map((l) => l.thread.id));
-    const left = overdue.filter((d) => !toldAlone.has(d.thread.id));
-    const { lines, shown } = noteNames(left, sendable);
-    const wakes = reachable && (shown.length > 0 || lines.length > 0 || sentAlone.length > 0);
+    const aloneOnly = sentAlone.length > 0;
+    const sendable = between && !aloneOnly ? rest : [];
+    const { lines, shown } = noteNames(aloneOnly ? [] : overdue, sendable);
+    const wakes = reachable && (shown.length > 0 || lines.length > 0 || aloneOnly);
     const held = target === 'in_turn' ? extra.length : 0;
     const inLines = new Set(lines.map((l) => l.thread.id));
-    const leftOver = wakes ? (sendable.length - lines.length) + (between ? aloneLeft : 0) + (left.filter((d) => !inLines.has(d.thread.id)).length - shown.length) : 0;
+    const toldAlone = new Set(sentAlone.map((l) => l.thread.id));
+    const leftOver = !wakes ? 0 : aloneOnly
+      ? rest.length + aloneLeft + overdue.filter((d) => !toldAlone.has(d.thread.id)).length
+      : (sendable.length - lines.length) + (overdue.filter((d) => !inLines.has(d.thread.id)).length - shown.length);
     const due: Partial<Record<NoteReasonName, number>> = {};
     for (const l of extra) due[l.reason] = (due[l.reason] ?? 0) + 1;
     out.nodes.push({ node: node.id, overdue: overdue.length, due, named: { overdue: wakes ? shown.length : 0, lines: wakes ? lines.length : 0, alone: wakes ? sentAlone.length : 0 }, held, leftOver, target, wakes, unsettled });

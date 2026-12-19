@@ -26,7 +26,8 @@ export async function heldReplyCandidate(sessionId: string | undefined): Promise
  * reply's msgId when the Stop call came (heldReplyCandidate); another reply last by now takes
  * nothing. Never throws.
  */
-export async function sendReplyBackLive(sessionId: string, expected?: string, source = 'reply-language-stop'): Promise<{ msgIds: string[]; dropped: number }> {
+export async function sendReplyBackLive(sessionId: string, expected?: string): Promise<{ msgIds: string[]; dropped: number }> {
+  const source = 'reply-language-stop'
   try {
     const { sessionStreamBuffer } = await import('../../web/session-stream-buffer.js')
     const out = sessionStreamBuffer.dropSentBackReply(sessionId, expected)

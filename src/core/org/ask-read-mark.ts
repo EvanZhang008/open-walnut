@@ -7,7 +7,7 @@
  *
  *   whole    read at its door or later: carries what it refers to (`full`: under threads_card_full's
  *            stricter rules, which a plain read never stands in for);
- *   missing  read later, or by the thread check: refers to what it does not carry, its writer told
+ *   missing  read later (card-owed.ts): refers to what it does not carry, its writer told
  *            (`told`) once, by whichever reader told it first;
  *   through  let through after LET_THROUGH_AFTER refusals in a row: its writer insisted, that stands;
  *   unread   written where no model may be called (a test run, background AI off, a leader switch's
