@@ -22,7 +22,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseHTML } from 'linkedom'
-import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createElement, act, useLayoutEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 const tailRead = vi.fn()
@@ -50,11 +50,22 @@ const served = (rows: Row[], written = (m: Row) => `Bed ${m.msgId!.slice(4)} is 
 /** Each chat on its own root, by its key (the session's id unless two chats of it are open); what each hook answered last. */
 const roots = new Map<string, { render: (n: unknown) => void; unmount: () => void }>()
 const out = new Map<string, Replies | null>()
+/** Run once in the layout effects of the first commit that draws this session (after the hook's own). */
+let onCommitOf: { sid: string; run: () => void } | null = null
 function Harness({ sid, rows, k }: { sid: string; rows: Row[]; k: string }) {
   // The chat's window drawn whole (its first row): the open's own window is the other file's.
   out.set(k, useWrittenReplies(sid, rows, 'Claude Code', true, { sid, id: windowFromId(rows, 0) }))
+  useLayoutEffect(() => {
+    if (onCommitOf?.sid !== sid) return
+    const { run } = onCommitOf
+    onCommitOf = null
+    run()
+  })
   return null
 }
+// The page's own task queue (React's scheduler took it when it loaded), never the fake clock's.
+const realImmediate = setImmediate
+const tasks = async (n: number) => { for (let i = 0; i < n; i++) await new Promise<void>((go) => realImmediate(go)) }
 async function advance(ms: number) {
   for (let left = ms; left > 0; left -= 50) await act(async () => { await vi.advanceTimersByTimeAsync(Math.min(50, left)) })
 }
@@ -89,6 +100,7 @@ beforeEach(() => {
   pageRead.mockReset()
   __resetWrittenRepliesForTesting()
   out.clear()
+  onCommitOf = null
 })
 afterEach(async () => {
   for (const sid of [...roots.keys()]) await close(sid)
@@ -218,6 +230,38 @@ describe("what a chat's raw read keeps for the next chat of the session", () => 
     expect(out.get('first-again')!.byId.get('msg_2')).toBe('Bed 2 is weeded.')
     await open(beds[1]!, chat(0, 3), 0, 'second-again')
     expect(out.get('second-again')!.byId.size).toBe(0)
+  })
+
+  // Review of a7694eb70a: a settle took the entry the last commit drew, and its own session from
+  // the read it answered. A switch drawn outside a click (a transition) commits, and its cleanup,
+  // which aborts the read, runs in a later task: an answer landing between them settled the old
+  // session's read under the new session's entry, and the new chat drew it as its own.
+  it("a read of the session the chat showed before, answered after the commit that shows another and before its cleanup, settles nothing there", async () => {
+    let answerOrchard: (() => void) | null = null
+    tailRead.mockImplementation((sid: string, o: { tail: number }) => {
+      if (sid === 's-orchard') {
+        const answer = { messages: served(chat(0, 10).slice(-o.tail), (m) => `Orchard row ${m.msgId!.slice(4)} is pruned.`) }
+        return new Promise((go) => { answerOrchard = () => go(answer) })
+      }
+      return Promise.resolve({ messages: served(chat(0, 10).slice(-o.tail)) })
+    })
+    await open('s-orchard', chat(0, 10), 400, 'chat')
+    expect(answerOrchard, "the orchard's read is on its way").not.toBeNull()
+    // The meadow drawn outside act: its commit is one task of React's scheduler, its passive
+    // effects (the orchard read's abort among them) the next one. The orchard's answer comes in the
+    // commit's layout effects, so its settle runs in the microtasks between the two.
+    onCommitOf = { sid: 's-meadow', run: () => answerOrchard!() }
+    const g = globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
+    g.IS_REACT_ACT_ENVIRONMENT = false
+    try {
+      roots.get('chat')!.render(createElement(Harness, { sid: 's-meadow', rows: chat(0, 10), k: 'chat' }))
+      await tasks(20)
+    } finally { g.IS_REACT_ACT_ENVIRONMENT = true }
+    expect(onCommitOf, 'the meadow committed and the orchard was answered in it').toBeNull()
+    await advance(2000)
+    const meadow = out.get('chat')!
+    expect(tailRead.mock.calls.some(([sid]) => sid === 's-meadow'), 'the meadow reads its own rows').toBe(true)
+    expect(meadow.byId.get('msg_5'), "the meadow's own words, never the orchard's").toBe('Bed 5 is weeded.')
   })
 
   it("the session caches' drop and their reset for tests forget the kept reads too", () => {

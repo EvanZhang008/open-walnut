@@ -253,7 +253,10 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     // An answer settles only the rows it covered (settledBy); the others stay to be read.
     const settle = (want: WrittenRead, ids: readonly string[], got: ReadRows, floor?: string) => {
       const at = drawn.current;
-      if (!at.entry) return;
+      // The chat drew another session since this read was asked (its cleanup, which aborts it, runs
+      // after that commit: a switch inside a transition leaves a few ms between them): it settles
+      // nothing, never this read's rows under the other session's entry, nor its generation.
+      if (!at.entry || at.entry.sid !== sessionId) return;
       const before = read.current.entry === at.entry ? read.current : { marks: at.seedMarks, floor: at.entry.seed?.floor };
       const marks = marksAfter(before.marks, want, ids);
       read.current = { entry: at.entry, marks, floor: floor ?? before.floor };
