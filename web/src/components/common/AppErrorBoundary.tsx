@@ -1,5 +1,6 @@
 import { errorText } from '@/utils/error-text';
 import { Component, createRef, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { bootGuard } from '@/utils/boot-guard';
 import { healCaughtError, resetUiStateAndReload } from '@/utils/crash-recovery';
 import { buildCrashReport, fetchServerEnrichment } from '@/utils/crash-report';
 import { copyTextRobust } from '@/utils/clipboard';
@@ -18,6 +19,12 @@ import { copyTextRobust } from '@/utils/clipboard';
  *
  * Everything here renders with INLINE STYLES only — the app's CSS may not
  * have loaded when this screen appears.
+ *
+ * A file of the app that did not load (a lazy screen's code lost for good, past the reloads made
+ * for it) is caught here too, and is not a render crash: it gets its own screen (LostFileScreen),
+ * which says what happened and offers Reload, and never the reset of the saved layout. That reset
+ * cannot bring a file back, and what it clears is the person's (utils/crash-recovery.ts
+ * healCaughtError keeps the automatic heal away from a lost file for the same reason).
  */
 interface State {
   error: Error | null;
@@ -29,6 +36,43 @@ interface State {
 }
 
 const btnStyle: CSSProperties = { padding: '6px 14px', cursor: 'pointer' };
+
+/**
+ * The root boundary's screen for a file of the app that did not load. The words and the look of
+ * the start's own failure screen (boot-guard-inline.ts `show`): the theme read as index.html reads
+ * it, since the stylesheets may be what is missing. One action, Reload.
+ */
+function LostFileScreen() {
+  const theme = document.documentElement.getAttribute('data-theme');
+  const dark = theme ? theme === 'dark' : !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  // A finger's height on a touch screen.
+  const touch = !!window.matchMedia?.('(pointer: coarse)').matches;
+  return (
+    <div
+      data-testid="app-file-lost"
+      role="alert"
+      style={{
+        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100dvh', gap: 10, padding: 24,
+        boxSizing: 'border-box', textAlign: 'center', fontFamily: '-apple-system, BlinkMacSystemFont, system-ui, sans-serif', fontSize: 15, lineHeight: '20px',
+        background: dark ? '#000' : '#fff', color: dark ? '#f2f2f7' : '#1c1c1e',
+      }}
+    >
+      <div style={{ fontWeight: 600 }}>Part of the app did not download.</div>
+      {/* Muted, at 4.5:1 or more on its background. */}
+      <div style={{ color: dark ? '#8e8e93' : '#6e6e73', maxWidth: 440 }}>Check the connection, then reload.</div>
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        style={{
+          marginTop: 8, height: touch ? 44 : 34, padding: '4px 16px', border: 0, borderRadius: 9999, fontFamily: 'inherit', fontSize: 13, fontWeight: 500,
+          lineHeight: '20px', cursor: 'pointer', color: 'inherit', background: dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.07)',
+        }}
+      >
+        Reload
+      </button>
+    </div>
+  );
+}
 
 export class AppErrorBoundary extends Component<{ children: ReactNode }, State> {
   state: State = { error: null, componentStack: null, healing: false, report: null, showReport: false, copied: false };
@@ -112,6 +156,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
       );
     }
     if (this.state.error) {
+      if (bootGuard().isLoadError(this.state.error)) return <LostFileScreen />;
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100dvh', gap: 12, padding: 16, fontFamily: 'system-ui, sans-serif' }}>
           <div style={{ fontSize: 15, fontWeight: 600 }}>Something went wrong rendering the page.</div>
