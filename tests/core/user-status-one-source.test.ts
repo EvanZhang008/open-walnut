@@ -128,7 +128,7 @@ describe('one writer', () => {
  * a copy for a reader and stores nothing.
  */
 const USER_STATUS_SITES: Record<string, { n: number; kind: 'writer' | 'view'; why: string }> = {
-  'src/core/user-status-sync.ts': { n: 3, kind: 'writer', why: 'the one pass, behind bootPolicy(user-status) in syncUserStatuses; and a pass-local copy' },
+  'src/core/user-status-sync.ts': { n: 4, kind: 'writer', why: 'the one pass, behind bootPolicy(user-status) in syncUserStatuses (its row-at-a-time write and its chunked write); and a pass-local copy' },
   'src/core/phase.ts': { n: 1, kind: 'writer', why: 'the Done stamp of a completion, inside the task write' },
   'src/core/task-manager.ts': { n: 2, kind: 'writer', why: 'the Done stamp and its clear on reopen, inside the task write' },
   'src/replica/away-status.ts': { n: 1, kind: 'view', why: "a host replica's reader: the status derived now, never stored" },

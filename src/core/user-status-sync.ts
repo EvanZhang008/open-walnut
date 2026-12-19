@@ -80,6 +80,14 @@ const DEBOUNCE_MS = 1_500;
 const FAST_MS = 25;
 /** A pass slower than this is logged with where its time went (walnut-logs.sh, `user-status: slow pass`). */
 const SLOW_PASS_MS = 1_000;
+/**
+ * The most statuses one write of a pass stores (task-manager.ts updateTasksRaw: one write lock, one
+ * transaction). One write per changed task, each waiting on the lock and the files the cross-process
+ * lock makes, was most of a slow pass's write time on a busy machine. Each chunk's transaction holds
+ * the loop for all its rows: kept under half the loop budget (src/core/sqlite-loop-budget.ts) on a
+ * board of a real user's size (tests/core/loop-sqlite-budget.test.ts).
+ */
+export const STATUS_WRITE_CHUNK = 25;
 /** Event sources whose task writes are a hand's, not a session's turn (the fast lane). */
 const FAST_SOURCES: ReadonlySet<string> = new Set(['api', 'org-threads']);
 const SWEEP_MS = 60_000;
@@ -201,6 +209,8 @@ export interface StatusFacts {
   /** Every task's matter (ask-matter.ts) and the asks shown now, for a fold across teams by matter. */
   matter?: MatterIndex;
   shownAsks?: readonly Task[];
+  /** Task id -> the tasks whose status as the pass began folds under it (board-status-facts.ts sameAskFollowers). */
+  sameAskFollowers?: ReadonlyMap<string, readonly string[]>;
   /** The user's login command words (config ssh_login_hint), and the live sign-in state (readFoldEvidence). */
   loginWords?: string[];
   signIn?: SignInState;
@@ -1095,6 +1105,7 @@ export function completeStatusFacts(facts: StatusFacts, everything: readonly Tas
   facts.relativeAsks = relativeAsksOver(overlay.size ? (t) => mates(t).map(seen) : mates, replyTagNow() ? (t) => threadRelatives(t, facts.holderThreads?.get(t.id)) : undefined);
   facts.matter = board.matter;
   facts.shownAsks = overlay.size ? board.shownAsks.map(seen) : board.shownAsks;
+  facts.sameAskFollowers = board.sameAskFollowers;
   facts.openWorkers = board.openWorkers;
   facts.workersAtWork = board.workersAtWork;
   facts.teamStopped = board.teamStopped;
@@ -1587,18 +1598,69 @@ function noteIfNothingWakes(task: Task, input: UserStatusInput, facts: StatusFac
   void noteNothingWakes(task.id, sid, report, () => nothingWakesNow(task, input, workEndedMs, Date.now(), sessions));
 }
 
+/**
+ * Who folds under a task (same-ask.ts) as the pass sees it at each write: the board's index as the pass
+ * began (board-status-facts.ts sameAskFollowers), with each status this pass wrote onto its copy (the
+ * experiment on) moved to where it now points. The same tasks a walk of every task in the pass would
+ * find at that write, without the walk per written status.
+ */
+function sameAskFollowersOf(facts: StatusFacts): { of: (holder: string) => string[]; moved: (id: string, next: UserStatus) => void } {
+  const base = facts.sameAskFollowers ?? new Map<string, readonly string[]>();
+  const moved = new Map<string, string | undefined>();
+  return {
+    of: (holder) => {
+      const listed = base.get(holder) ?? [];
+      if (!moved.size) return [...listed];
+      return [...listed.filter((id) => !moved.has(id)), ...[...moved].flatMap(([id, to]) => (to === holder ? [id] : []))];
+    },
+    moved: (id, next) => { moved.set(id, next.sameAsk?.id); },
+  };
+}
+
 async function derivePass(
   pass: number, ids: ReadonlySet<string> | null, nowMs: number, follow: (id: string) => void,
   /** The later passes this one left a task to. */
   leftTo: Set<number>,
 ): Promise<number> {
-  const { updateTaskRaw } = await import('./task-manager.js');
+  const { updateTaskRaw, updateTasksRaw } = await import('./task-manager.js');
   const inputs = await readPass(ids);
   if (!inputs) return 0;
-  const { everything, targets, facts, childrenOf, ms: { t0, t1, t2, t2b, t3 } } = inputs;
+  const { targets, facts, childrenOf, ms: { t0, t1, t2, t2b, t3 } } = inputs;
   let changed = 0;
   const toClose: { task: Task; status: UserStatus }[] = [];
   const ordered = facts.followWorkers ? childrenFirst(targets, childrenOf) : targets;
+  // Completed while its facts were read: it reads Done, and the write would announce it again. A later
+  // pass that claimed it while this write waited for the lock has derived it from newer facts.
+  const shouldUpdate = (taskId: string) => (cur: Readonly<Task>) => cur.phase !== 'COMPLETE' && cur.status !== 'done' && (derivedBy.get(taskId) ?? 0) <= pass;
+  // A later pass claimed it while this write waited (shouldUpdate refused it): that pass writes it, and
+  // this one returns only once it has, like a task it skipped.
+  const leftIfClaimed = (taskId: string) => { const claimed = derivedBy.get(taskId) ?? 0; if (claimed > pass) leftTo.add(claimed); };
+  const skipped = (taskId: string, err: unknown) => log.task.debug('user-status: write skipped', { taskId, error: errText(err) });
+  const followers = sameAskFollowersOf(facts);
+  /** A written status's follow-ups, in the pass's order, each right after its own write's events. */
+  const written = (task: Task, prior: UserStatus | undefined, next: UserStatus) => {
+    changed += 1;
+    ownerThreadsChanged(task.id, follow);
+    // Its ask, newly shown, goes on its thread when no thread holds it yet (org/thread-report-ask.ts).
+    // ask_threads: one that stopped asking too, so the thread opened for it closes (org/ask-threads.ts).
+    if (next.state === 'needs' || next.actions?.length || (askThreadsNow() && prior?.state === 'needs' && !task.org_role)) {
+      void import('./org/thread-report-ask.js').then((m) => m.keepAskOnThread({ ...task, user_status: next })).catch(() => {});
+    }
+    // Its leader carries its questions (rollUpAsks): re-derived in the next pass, one level each.
+    if (task.parent_task_id) follow(task.parent_task_id);
+    // The tasks whose same ask waits on it (same-ask.ts) read its new status in the next pass.
+    for (const id of followers.of(task.id)) follow(id);
+    // A teammate folded under another whose ask was just answered there is told once.
+    if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
+      void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});
+    }
+    // Into Needs you: the line `walnut-logs.sh flips` pairs with the phase moves.
+    if (next.state === 'needs' && prior?.state !== 'needs') {
+      log.task.info('user-status: now needs you', { taskId: task.id, source: next.source });
+    }
+  };
+  /** The statuses to write once the whole pass is derived (the experiment off: no task of it reads another's write). */
+  const toWrite: { task: Task; next: UserStatus }[] = [];
   for (const task of ordered) {
     const { input, status: next, own } = statusOf(task, facts, childrenOf, nowMs);
     const settlesAt = handBackSettlesAt(task, next, nowMs, !!input.hasSession);
@@ -1618,42 +1680,34 @@ async function derivePass(
       recheckAt(task.id, settlesAt);
       continue;
     }
+    if (!facts.followWorkers) { toWrite.push({ task, next }); continue; }
+    // With the experiment on, a parent later in this pass reads the status its worker was given: each
+    // write is accepted or refused before the next task is derived, one row at a time.
     if (holdWrite) await holdWrite(task.id, pass);
-    const res = await updateTaskRaw(task.id, { user_status: next }, {
-      emitEvent: true, source: OWN_SOURCE,
-      // Completed while its facts were read: it reads Done, and the write would announce it again.
-      shouldUpdate: (cur) => cur.phase !== 'COMPLETE' && cur.status !== 'done' && (derivedBy.get(task.id) ?? 0) <= pass,
-    }).catch((err) => {
-      log.task.debug('user-status: write skipped', { taskId: task.id, error: errText(err) });
-      return { changed: false };
-    });
-    // A later pass claimed it while this write waited for the lock (shouldUpdate refused it): that
-    // pass writes it, and this one returns only once it has, like a task it skipped.
-    const claimed = derivedBy.get(task.id) ?? 0;
-    if (claimed > pass) leftTo.add(claimed);
+    const res = await updateTaskRaw(task.id, { user_status: next }, { emitEvent: true, source: OWN_SOURCE, shouldUpdate: shouldUpdate(task.id) })
+      .catch((err) => { skipped(task.id, err); return { changed: false }; });
+    leftIfClaimed(task.id);
     if (res.changed) {
       const prior = task.user_status;
-      // With the experiment on, a parent later in this pass reads the accepted child status.
-      if (facts.followWorkers) task.user_status = next;
-      changed += 1;
-      ownerThreadsChanged(task.id, follow);
-      // Its ask, newly shown, goes on its thread when no thread holds it yet (org/thread-report-ask.ts).
-      // ask_threads: one that stopped asking too, so the thread opened for it closes (org/ask-threads.ts).
-      if (next.state === 'needs' || next.actions?.length || (askThreadsNow() && prior?.state === 'needs' && !task.org_role)) {
-        void import('./org/thread-report-ask.js').then((m) => m.keepAskOnThread({ ...task, user_status: next })).catch(() => {});
-      }
-      // Its leader carries its questions (rollUpAsks): re-derived in the next pass, one level each.
-      if (task.parent_task_id) follow(task.parent_task_id);
-      // The tasks whose same ask waits on it (same-ask.ts) read its new status in the next pass.
-      for (const t of everything.values()) if (t.user_status?.sameAsk?.id === task.id) follow(t.id);
-      // A teammate folded under another whose ask was just answered there is told once.
-      if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
-        void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});
-      }
-      // Into Needs you: the line `walnut-logs.sh flips` pairs with the phase moves.
-      if (next.state === 'needs' && prior?.state !== 'needs') {
-        log.task.info('user-status: now needs you', { taskId: task.id, source: next.source });
-      }
+      task.user_status = next;
+      followers.moved(task.id, next);
+      written(task, prior, next);
+    }
+  }
+  // The experiment off: in chunks, one write lock and one transaction each (task-manager.ts updateTasksRaw),
+  // in the pass's order, each written row's follow-ups right after its own events.
+  for (let i = 0; i < toWrite.length; i += STATUS_WRITE_CHUNK) {
+    const chunk = toWrite.slice(i, i + STATUS_WRITE_CHUNK);
+    if (holdWrite) for (const { task } of chunk) await holdWrite(task.id, pass);
+    const outcomes = await updateTasksRaw(
+      chunk.map(({ task, next }) => ({ id: task.id, patch: { user_status: next }, shouldUpdate: shouldUpdate(task.id) })),
+      { emitEvent: true, source: OWN_SOURCE },
+      (_row, at) => written(chunk[at]!.task, chunk[at]!.task.user_status, chunk[at]!.next),
+    ).catch((err) => { for (const { task } of chunk) skipped(task.id, err); return null; });
+    for (const [at, { task }] of chunk.entries()) {
+      const outcome = outcomes?.[at];
+      if (outcome && !outcome.changed && outcome.error !== undefined) skipped(task.id, outcome.error);
+      leftIfClaimed(task.id);
     }
   }
   // After the pass, never inside it: a close is a phase write that marks the task again.
