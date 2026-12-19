@@ -493,6 +493,12 @@ test.describe('Org page', () => {
     const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
     const asker = await createTask(request, made, { title: `Voice mic ask ${STAMP}`, project })
     await startSession(request, `${fixtureRoot}/projects/walnut`, asker, `Voice mic ask ready ${STAMP}`)
+    // A person's mark is the ask only while no move of the phase is newer than it
+    // (src/core/sessions/person-needs.ts), and the session moves the phase when its turn starts and
+    // again when it ends: a mark written before those reads "only to look at" and the rail folds
+    // its card away. So the task is marked once its turn has handed it back.
+    await expect.poll(async () => ((await (await request.get(`/api/tasks/${asker}`)).json()) as { task?: { phase?: string } }).task?.phase,
+      { message: 'the turn handed the task back', timeout: 60_000 }).toBe('NEED_ACTION')
     const res = await request.patch(`/api/tasks/${asker}`, { data: { phase: 'NEED_ACTION' } })
     expect(res.ok(), await res.text()).toBe(true)
     const seen = await stubDictation(page)
