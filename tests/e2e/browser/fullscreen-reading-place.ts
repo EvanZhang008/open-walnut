@@ -24,10 +24,10 @@ import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { idle, openHeavyHome } from './home-to-org-commit-reads'
 
 /** px the distance to the end may move over one round (a row laid out again a few px off). */
-const SLACK = 4
+export const SLACK = 4
 const ROUNDS = 3
 /** The longest the spec waits for a pass to show rows out, or for the page to be quiet after one. */
-const PASS_WAIT_MS = 20_000
+export const PASS_WAIT_MS = 20_000
 /**
  * Frames a running pass can go with no row out: a batch is out for two frames and the next goes out
  * in the frame after the one that brought it back, and the spec's frame callback runs before or
@@ -39,9 +39,9 @@ const PASS_GAP_FRAMES = 3
  * change's pass starts (0.4 s after the width stops changing; 0.5 s after the last press, with
  * release-offscreen-layers.ts's coming wait for presses), so a pass still to come is not missed.
  */
-const QUIET_MS = 1_000
+export const QUIET_MS = 1_000
 
-const gapOf = (history: Locator) => history.evaluate((h) => Math.round(h.scrollHeight - h.clientHeight - h.scrollTop))
+export const gapOf = (history: Locator) => history.evaluate((h) => Math.round(h.scrollHeight - h.clientHeight - h.scrollTop))
 
 /** What the page saw of the passes around the exit's press (rowsOutThenWatch). */
 interface Seen {
@@ -113,6 +113,48 @@ const passThenQuiet = (page: Page) => page.evaluate(([waitMs, quietMs]) => new P
   setTimeout(tick, 0)
 }), [PASS_WAIT_MS, QUIET_MS] as const)
 
+/** When the review column's cards first showed after the enter's press: in ms and frames from it. */
+export interface CardsSeen { cards: number; firstMs: number; firstFrame: number; lastMs: number; lastFrame: number }
+
+/**
+ * In the page: from the next press (the enter's) to the one after it (the exit's), the first time each
+ * review card (ThreadReviewSidebar.tsx) is in `history`, in ms and frames from that press. The
+ * reach back that draws the rows of the earlier questions runs once the line anchor is done with the
+ * width (useLineAnchor `settled`): this is what that costs the cards, read beside trunk's.
+ */
+export const watchCards = (history: Locator) => history.evaluate((h) => {
+  const w = window as unknown as { __readingPlaceCards?: Array<{ ms: number; frame: number }> }
+  const seen: Array<{ ms: number; frame: number }> = []
+  w.__readingPlaceCards = seen
+  document.addEventListener('pointerdown', () => {
+    const t0 = performance.now()
+    const keys = new Set<string>()
+    let frame = 0
+    let on = true
+    const look = () => {
+      for (const card of h.querySelectorAll<HTMLElement>('.thread-review-card')) {
+        const key = card.dataset.threadKey ?? ''
+        if (keys.has(key)) continue
+        keys.add(key)
+        seen.push({ ms: Math.round(performance.now() - t0), frame })
+      }
+    }
+    const tick = () => { frame++; look(); if (on && frame < 600) requestAnimationFrame(tick) }
+    const cards = new MutationObserver(look)
+    cards.observe(h, { subtree: true, childList: true })
+    requestAnimationFrame(tick)
+    document.addEventListener('pointerdown', () => { on = false; cards.disconnect() }, { capture: true, once: true })
+  }, { capture: true, once: true })
+})
+
+export const cardsSeen = (page: Page) => page.evaluate((): CardsSeen | null => {
+  const seen = (window as unknown as { __readingPlaceCards?: Array<{ ms: number; frame: number }> }).__readingPlaceCards ?? []
+  if (seen.length === 0) return null
+  const first = seen[0]!
+  const last = seen[seen.length - 1]!
+  return { cards: seen.length, firstMs: first.ms, firstFrame: first.frame, lastMs: last.ms, lastFrame: last.frame }
+})
+
 /**
  * The guard, defined in the spec file that calls this: fullscreen-reading-place.spec.ts in the engine
  * of the project that runs it (CI's: Chromium), fullscreen-reading-place.webkit.spec.ts in WebKit
@@ -137,6 +179,7 @@ export function defineReadingPlaceTest(): void {
       await idle(page)
       for (let round = 1; round <= ROUNDS; round++) {
         const before = await gapOf(history)
+        await watchCards(history)
         await expand.click()
         await expect(panel).toHaveClass(/open-walnut-fullscreen/)
         if (webkit) {
@@ -154,7 +197,9 @@ export function defineReadingPlaceTest(): void {
         }
         await idle(page)
         const after = await gapOf(history)
+        const cards = await cardsSeen(page)
         console.log(`READING-PLACE ${browserName} ${start} round ${round}: ${before} -> ${after}${press ? `, exit press ${press.frame - press.lastOut} frame(s) after rows out, out at it: ${press.outAtPress}` : ''}${settle ? `, quiet after: ${settle.quiet}` : ''}`)
+        console.log(`READING-PLACE-CARDS ${browserName} ${start} round ${round}: ${cards ? `${cards.cards} cards, first ${cards.firstMs} ms (${cards.firstFrame} frames), last ${cards.lastMs} ms (${cards.lastFrame} frames) after the enter's press` : 'no card shown'}`)
         expect(Math.abs(after - before), `round ${round}: px the place moved from the end (${before} -> ${after})`).toBeLessThanOrEqual(SLACK)
       }
     })
