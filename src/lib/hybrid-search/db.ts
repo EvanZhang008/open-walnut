@@ -17,7 +17,7 @@
  *   meta     version stamps; mismatch forces a rebuild
  *   replica_tag  on an index fed from another index (replica.ts): the source's
  *            stamp for each doc as it arrived; empty on a source index
- *   spelling_fix  each word's stored-typo verdict for its hour (stored-typos.ts
+ *   spelling_fix  each word's stored-typo verdict and when it was written (stored-typos.ts
  *            spellingCorrections), so a restart does not look every word up again
  *
  * The FTS tokenizer is unicode61 with `tokenchars '-_.'` so the orig stream's

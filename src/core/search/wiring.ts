@@ -27,6 +27,7 @@ import {
   type Doc,
   type DocChangeListener,
   type EmbedderConfig,
+  type IndexWriteCounts,
   type MissingVecCursor,
   type SearchIndex,
 } from '../../lib/hybrid-search/index.js';
@@ -258,6 +259,27 @@ registerSampleNote('searchRescore', () => {
   const s = handle?.rescoreStats();
   return s ? `ok=${s.ok} suspended=${s.suspended} disposed=${s.disposed} unavailable=${s.unavailable} timeout=${s.timeout} failed=${s.failed}` : '';
 });
+// What the index's writes did since the last sample, per kind: changed/touched/same/removed (touched:
+// only its time moved, five pages; same: nothing written), and the spelling verdict rows written.
+// 2026-12-19: search.sqlite wrote 163 to 309 MB an hour and nothing said which writes.
+registerSampleNote('searchWrites', () => searchWritesSince());
+let writesMark: { of: SearchIndex | null; counts: IndexWriteCounts | null } = { of: null, counts: null };
+/** The writes since the last call, as `kind=changed/touched/same/removed ... fixRows=n`. */
+export function searchWritesSince(): string {
+  if (!handle) return '';
+  const now = handle.writeCounts();
+  const was = writesMark.of === handle ? writesMark.counts : null;
+  writesMark = { of: handle, counts: now };
+  const parts: string[] = [];
+  for (const [kind, c] of Object.entries(now.kinds)) {
+    const p = was?.kinds[kind];
+    const d = [c.changed - (p?.changed ?? 0), c.touched - (p?.touched ?? 0), c.same - (p?.same ?? 0), c.removed - (p?.removed ?? 0)];
+    if (d.some((n) => n > 0)) parts.push(`${kind}=${d.join('/')}`);
+  }
+  const rows = now.spellingRows - (was?.spellingRows ?? 0);
+  if (rows > 0) parts.push(`fixRows=${rows}`);
+  return parts.join(' ');
+}
 /** The handle was opened with an embedder. Without one a pass "drains" at once
  *  (nothing can be embedded), so its floor proves nothing and is never saved. */
 let handleEmbeds = false;

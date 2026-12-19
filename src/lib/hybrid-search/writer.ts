@@ -73,6 +73,8 @@ export interface UpsertResult {
   docId: number;
   /** False when the content hash matched and only (at most) updated_at moved. */
   changed: boolean;
+  /** True when the content matched and only updated_at was written (five index pages). */
+  touched?: boolean;
   /** Vectors a content change kept because their passage text did not change. */
   reusedVectors?: number;
 }
@@ -316,6 +318,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     if (existing && existing.hash === hash) {
       if (existing.updated_at !== doc.updatedAt) {
         touchUpdatedAt.run(doc.updatedAt, existing.id);
+        return { docId: existing.id, changed: false, touched: true };
       }
       return { docId: existing.id, changed: false };
     }

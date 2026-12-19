@@ -236,4 +236,76 @@ describe('stored typos', () => {
     // Nothing of it was kept: the next call reads again and names the fix.
     expect((await index.spellingCorrections(text)).fixes).toEqual(['quorvane']);
   });
+  // 2026-12-19: every task he wrote in, updated past its verdicts' hour, wrote all its words' rows
+  // back unchanged (74 rows, 124 KB of WAL a task). A verdict found the same is not written again.
+  describe('a verdict looked at again past its hour', () => {
+    const text = 'the quorvade step and the permisson for ledger';
+    const rowsOf = (index: SearchIndex) => index.db.prepare('SELECT word, fix, rare, at FROM spelling_fix ORDER BY word').all() as Array<{ word: string; at: number }>;
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('is judged again, names the same fixes and writes no row when it came out the same', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const { index } = fileIndex();
+      expect((await index.spellingCorrections(text)).fixes.sort()).toEqual(['permission', 'quorvane']);
+      const rows = rowsOf(index);
+      const saved = index.writeCounts().spellingRows;
+      expect(saved).toBe(rows.length);
+      vi.setSystemTime(Date.now() + 2 * 3_600_000);
+      const reads = _vocabReadsForTesting();
+      const again = await index.spellingCorrections(text);
+      expect(again.fixes.sort()).toEqual(['permission', 'quorvane']);
+      // Looked at again (its hour passed), each judged word counted as progress...
+      expect(_vocabReadsForTesting()).toBeGreaterThan(reads);
+      expect(again.learned).toBeGreaterThan(0);
+      // ...and not one row written back.
+      expect(index.writeCounts().spellingRows).toBe(saved);
+      expect(rowsOf(index)).toEqual(rows);
+    });
+
+    it('writes the verdict that changed, and re-writes a same one once its row is half a day old', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const { index } = fileIndex();
+      await index.spellingCorrections('the blorvex step');
+      expect((await index.spellingCorrections('the blorvex step')).fixes).toEqual([]);
+      const saved = index.writeCounts().spellingRows;
+      // The vocabulary learns its right spelling: past the hour, its new verdict is written.
+      holding(index, 'blorvax', 12);
+      vi.setSystemTime(Date.now() + 2 * 3_600_000);
+      expect((await index.spellingCorrections('the blorvex step')).fixes).toEqual(['blorvax']);
+      expect(index.writeCounts().spellingRows).toBe(saved + 1);
+      const fixRow = () => (index.db.prepare("SELECT fix, at FROM spelling_fix WHERE word = 'blorvex'").get() as { fix: string; at: number });
+      expect(fixRow().fix).toBe('blorvax');
+      // Confirmed every hour after: its row is written again once it is 12 hours old, so a restart keeps it.
+      const writtenAt = fixRow().at;
+      const step = 61 * 60_000;
+      for (let h = 1; h <= 12; h++) {
+        vi.setSystemTime(writtenAt + h * step);
+        expect((await index.spellingCorrections('the blorvex step')).fixes).toEqual(['blorvax']);
+        expect(fixRow().at).toBe(h < 12 ? writtenAt : writtenAt + 12 * step);
+      }
+    });
+
+    it('a restart past the hour judges its words again and writes back none that came out the same', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const { index: first, file } = fileIndex();
+      expect((await first.spellingCorrections(text)).fixes.sort()).toEqual(['permission', 'quorvane']);
+      const rows = rowsOf(first);
+      first.close();
+      vi.setSystemTime(Date.now() + 2 * 3_600_000);
+      const again = createSearchIndex({ dbPath: file, kinds: { task: { weight: 1 } } });
+      opened.push(again);
+      const reads = _vocabReadsForTesting();
+      expect((await again.spellingCorrections(text)).fixes.sort()).toEqual(['permission', 'quorvane']);
+      expect(_vocabReadsForTesting()).toBeGreaterThan(reads);
+      expect(again.writeCounts().spellingRows).toBe(0);
+      expect(rowsOf(again)).toEqual(rows);
+      // A day on, the rows no text looked at since are dropped at the next start.
+      again.close();
+      vi.setSystemTime(Date.now() + 24 * 3_600_000);
+      const later = createSearchIndex({ dbPath: file, kinds: { task: { weight: 1 } } });
+      opened.push(later);
+      expect((await later.spellingCorrections('ledger')).fixes).toEqual([]);
+      expect(rowsOf(later).map((r) => r.word)).toEqual(['ledger']);
+    });
+  });
 });

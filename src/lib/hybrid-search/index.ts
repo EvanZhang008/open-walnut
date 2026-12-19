@@ -65,7 +65,7 @@ import {
   W_RECENCY,
   type KeywordHit,
 } from './query.js';
-import { forgetSpellingCorrections, spellingCorrections } from './stored-typos.js';
+import { forgetSpellingCorrections, spellingCorrections, spellingRowsSaved } from './stored-typos.js';
 import { keptReader, readFallback, ReaderClosedError } from '../sqlite-read-worker.js';
 import { searchReader as createSearchReader, SearchWorkerError } from './search-reader.js';
 import { isSqliteBusy } from '../sqlite.js';
@@ -355,9 +355,28 @@ export const SEARCH_WORKER_LOG_GAP_MS = 10_000;
  *  not the payload. */
 const LOGGED_QUERY_CHARS = 80;
 
+/** What one kind's upserts and removes did since the index opened. */
+export interface KindWriteCounts {
+  /** Its text changed: the doc row, its FTS row and its vectors were written. */
+  changed: number;
+  /** Only its time moved: the doc row's updated_at (five index pages). */
+  touched: number;
+  /** Nothing moved: nothing written. */
+  same: number;
+  removed: number;
+}
+
+export interface IndexWriteCounts {
+  kinds: Record<string, KindWriteCounts>;
+  /** Spelling verdict rows written (stored-typos.ts spelling_fix). */
+  spellingRows: number;
+}
+
 export interface SearchIndex {
   upsert(doc: Doc): UpsertResult;
   remove(kind: string, ref: string): boolean;
+  /** Each kind's writes since the open, by what they wrote (the memory sample names them). */
+  writeCounts(): IndexWriteCounts;
   search(query: string, options?: SearchOptions): ScoredHit[];
   /** Async variant: keyword lanes + semantic rescore over the candidates when
    *  an embedder is configured. Degrades to the keyword order on deadline /
@@ -926,9 +945,31 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   let slowSuppressed = 0;
   let slowSuppressedMaxMs = 0;
 
+  const kindCounts = new Map<string, KindWriteCounts>();
+  const countOf = (kind: string): KindWriteCounts => {
+    let c = kindCounts.get(kind);
+    if (!c) { c = { changed: 0, touched: 0, same: 0, removed: 0 }; kindCounts.set(kind, c); }
+    return c;
+  };
+
   const index: SearchIndex = {
-    upsert: (doc) => writer.upsert(doc),
-    remove: (kind, ref) => writer.remove(kind, ref),
+    upsert: (doc) => {
+      const res = writer.upsert(doc);
+      const c = countOf(doc.kind);
+      if (res.changed) c.changed++;
+      else if (res.touched) c.touched++;
+      else c.same++;
+      return res;
+    },
+    remove: (kind, ref) => {
+      const gone = writer.remove(kind, ref);
+      if (gone) countOf(kind).removed++;
+      return gone;
+    },
+    writeCounts: () => ({
+      kinds: Object.fromEntries([...kindCounts].map(([k, v]) => [k, { ...v }])),
+      spellingRows: spellingRowsSaved(db),
+    }),
     search: (query, searchOptions = {}) => {
       const hits = runKeyword(query, searchOptions, searchOptions.limit);
       return hits.map((h) => toScored(h, embedder ? 'skipped' : 'disabled'));
