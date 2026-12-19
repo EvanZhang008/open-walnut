@@ -191,6 +191,8 @@ export class RemoteJudgedSession {
    * runs, so no status commit here waits for it.
    */
   noteTurnVerdictWrite(): void {}
+  /** This session's status commits before a turn's end (ClaudeCodeSession statusCommitsBefore): none here, the host commits them. */
+  statusCommitsBefore(): Promise<void> | undefined { return undefined }
   /** The stale-build sweep (core/sessions/stale-build-sweep.ts): the host's own runner sweeps the processes it runs. */
   async restartStaleWalnutServer(): Promise<boolean> { return false }
   /** A dead snapshot's hand-back wait (start-recovery.ts): the host judges its own process's unread first line. */

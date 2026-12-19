@@ -21,12 +21,13 @@ import { EventNames } from '../../src/core/event-bus.js'
 import { markSnapshotCovered, setSnapshotModeForTests } from '../../src/core/session-snapshot-gate.js'
 import { settleBackgroundWork } from '../helpers/background-work.js'
 import { holdWriteLock } from '../helpers/session-write-lock-holder.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import type { SessionRecord } from '../../src/core/types.js'
 import {
-  connectWs, gated, isInitCommit, isSendCommit, recordNeedActionEvents, sendAndTurn, startedSession, useSendTurnServer, watchBus,
+  connectWs, gated, isInitCommit, isSendCommit, recordNeedActionEvents, recordRowWrites, recordStatusEvents, sendAndTurn, startedSession, useSendTurnServer, watchBus,
 } from '../helpers/send-turn-writes.js'
 
-useSendTurnServer(['send-writes-race', 'send-writes-race-mode', 'send-writes-next-turn', 'send-writes-race-error'])
+useSendTurnServer(['send-writes-race', 'send-writes-race-mode', 'send-writes-next-turn', 'send-writes-race-error', 'send-writes-own-commits'])
 
 describe('a write that comes in while the runner\'s turn-end write waits for the lock', () => {
   /**
@@ -74,7 +75,10 @@ describe('a write that comes in while the runner\'s turn-end write waits for the
       ...(opts.fails ? { status: 'error' as const } : {}),
       beforeEnd: async () => {
         // Once the send's own status commit and the turn's init status commit landed (each writes
-        // the session's status and activity of then).
+        // the session's status and activity of then). The race staged here is a writer that comes
+        // after the runner's write was queued: with the session's own commits landed the runner's
+        // write queues at once. Still queued, they and the runner's write land first, in their
+        // order (the last test), and a staged activity must come after them to be the newest.
         await vi.waitFor(() => expect(sendCommit && initCommit).not.toBeNull(), { timeout: 10_000, interval: 5 })
         await sendCommit
         await initCommit
@@ -135,5 +139,58 @@ describe('a write that comes in while the runner\'s turn-end write waits for the
     expect([row.activity ?? null, row.mode]).toEqual([null, 'plan'])
     // Its event carries the row its write left.
     expect(needAction.map((e) => [e.process_status, e.activity])).toEqual([[row.process_status, null]])
+  }, 60_000)
+
+  it('the turn\'s own status commits still waiting for the lock when it ends land before the runner\'s write', async () => {
+    // The session's status commits run one after another (each enqueues its write once the one
+    // before it landed), and the runner's turn-end write went straight to the lock: with the lock
+    // held, an older mid-turn commit waiting behind another landed after the runner's idle, and
+    // the turn-end commit, which yields every field changed since that write, kept it. The row
+    // stayed 'running' with the turn's activity, and so did the last status event (review of
+    // b2f690c30c..e7c86a79af, finding 1; trunk healed it by writing last, unconditionally).
+    setSnapshotModeForTests('shadow')
+    const ws = await connectWs()
+    const sessionId = await startedSession(ws, 'send-writes-own-commits')
+    await tracker.listSessions()
+    const events = recordStatusEvents(sessionId)
+    const { writes } = recordRowWrites(sessionId)
+    const live = sessionRunner.findSessionByClaudeId(sessionId) as unknown as { _activity?: string; emitStatusChanged(phase: string): void }
+
+    let holder: { release: () => Promise<void> } | null = null
+    let released: Promise<void> | null = null
+    watchBus(`test-own-commits-${sessionId}`, EventNames.SESSION_RESULT, (d) => {
+      if (d.sessionId !== sessionId || released) return
+      // After the result's handlers queued their writes (the runner's included).
+      released = new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => holder!.release())
+    })
+    const { gate, message } = gated('own-commits')
+    await sendAndTurn(ws, sessionId, message, {
+      gate,
+      beforeEnd: async () => {
+        // Once the send's own status commit and the turn's init status commit landed: the init's
+        // handler awaits writes before its commit, so held at the lock it would commit after the
+        // turn's end with the state of then, a late write (trunk's too) that hides what this tests.
+        await vi.waitFor(() => expect(writes.find(isSendCommit) && writes.find(isInitCommit)).toBeDefined(), { timeout: 10_000, interval: 5 })
+        await writes.find(isSendCommit)!.done
+        await writes.find(isInitCommit)!.done
+        holder = await holdWriteLock(sessionDb.SESSION_DB_PATH)
+        // Two of the turn's own status commits while another process holds the lock: the first
+        // waits for it, the second (a plan's 'plan complete', claude-code-session.ts ExitPlanMode)
+        // waits behind the first on the session's commit chain. Called on the session itself: the
+        // stream lines that make such commits (a compaction, a plan, the turn's init) cannot be held
+        // at the lock in a fixed order.
+        live.emitStatusChanged('IN_PROGRESS')
+        live._activity = 'plan complete'
+        live.emitStatusChanged('IN_PROGRESS')
+      },
+    })
+    expect(released).not.toBeNull()
+    await released
+    await settleBackgroundWork()
+
+    const row = (await tracker.getSessionByClaudeId(sessionId))!
+    expect([row.process_status, row.activity ?? null]).toEqual(['idle', null])
+    // The last status event says what the row says.
+    expect(events.at(-1)).toMatchObject({ phase: 'NEED_ACTION', process_status: 'idle', activity: null })
   }, 60_000)
 })

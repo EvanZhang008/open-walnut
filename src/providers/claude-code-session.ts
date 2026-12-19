@@ -1846,6 +1846,10 @@ export class ClaudeCodeSession {
    *  while the result is emitted: that turn's NEED_ACTION status commit waits for it and writes
    *  only when the row does not already hold its values (noteTurnVerdictWrite). */
   private _turnVerdictWrite: { gen: number; write: Promise<SessionRecord> } | null = null
+  /** This session's status commits issued before turn `gen`'s NEED_ACTION status commit, as one
+   *  promise (the _statusCommit chain then): the runner's turn-end write starts once they landed
+   *  (statusCommitsBefore). */
+  private _turnEndCommitsBefore: { gen: number; landed: Promise<void> } | null = null
   /** Record fields saved off the stream in this synchronous stretch, written together (patchRecordLater). */
   private _laterPatch: { sid: string; patch: Partial<SessionRecord> } | null = null
   /** Model ID from JSONL assistant messages (e.g. "claude-opus-4-6"). */
@@ -11329,6 +11333,18 @@ export class ClaudeCodeSession {
     if (gen === this._turnGen) this._turnVerdictWrite = { gen, write }
   }
 
+  /**
+   * This session's own status commits issued before turn `gen`'s NEED_ACTION status commit, landed
+   * (undefined: that commit is not issued, or for another turn). The runner's turn-end write waits
+   * for them: each commit enqueues its write only once the one before it landed, while the runner's
+   * write went straight to the lock, so with the lock held an older mid-turn commit (the turn's
+   * init, a compaction, a plan's 'plan complete') landed after the runner's idle, and the turn-end
+   * commit, which yields to fields changed since that write, kept it: the row stayed running.
+   */
+  statusCommitsBefore(gen: number | undefined): Promise<void> | undefined {
+    return gen !== undefined && this._turnEndCommitsBefore?.gen === gen ? this._turnEndCommitsBefore.landed : undefined
+  }
+
   private emitStatusChanged(phase: TaskPhase, errorMessage?: string, stamp?: {
     status_reason: StatusReason
     status_changed_by: StatusChangedBy
@@ -11377,6 +11393,8 @@ export class ClaudeCodeSession {
       errorMessage,
       ...(stamp ? { ...stamp, last_status_change: new Date().toISOString() } : {}),
     }
+    // The runner's turn-end write of this turn starts after the commits before this one (statusCommitsBefore).
+    if (opts?.afterTurnVerdict) this._turnEndCommitsBefore = { gen, landed: this._statusCommit }
     // Kept (keepStoreWork): the last commit of a session nobody stops still writes after its test ends.
     const commit = keepStoreWork(this._statusCommit.then(async () => {
       const {
@@ -14553,7 +14571,11 @@ export class SessionRunner {
             const liveStatus = acpSession ? 'idle' : (cliSession?.processStatus ?? 'stopped')
             const turnStatus = isError && !(workContinues && liveStatus === 'running') ? 'error' : liveStatus
 
-            const verdict = trackerLater(({ updateSessionRecord }) => {
+            // After this session's own status commits issued before the turn's end (statusCommitsBefore),
+            // so the write and the turn-end commit that decides on it come last, as when that commit
+            // wrote last; a commit issued after the turn's end (the CLI's exit) still comes after both.
+            const before = result ? cliSession?.statusCommitsBefore(result.turnGen) : undefined
+            const verdict = keepStoreWork((before ?? Promise.resolve()).then(() => trackerLater(({ updateSessionRecord }) => {
               // The CLI may exit between this result and the write: its quiet exit already wrote
               // 'stopped', and this turn's 'idle' or 'running' (background work, an armed wakeup)
               // landing after it described the dead CLI as live again. Its own status since then wins.
@@ -14569,7 +14591,7 @@ export class SessionRunner {
                   : (status === 'idle' ? 'turn_completed' : 'normal_completion'),
                 status_changed_by: 'session-runner',
               })
-            })
+            })))
             // The same turn's status commit waits for this write and skips its own when the row
             // then holds its values (ClaudeCodeSession.noteTurnVerdictWrite).
             if (result) cliSession?.noteTurnVerdictWrite(result.turnGen, verdict)
