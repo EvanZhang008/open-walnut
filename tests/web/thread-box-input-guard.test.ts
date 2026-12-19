@@ -1,6 +1,7 @@
 /**
- * Each live box of a boxed card has its own Follow up field, and what he types there follows up that
- * box alone (experiment threads_box_input). Two classes, read from the source (comments and strings
+ * A boxed card's one Follow up field is drawn in a box (its newest live one; none beside a decision box,
+ * whose own field is the card's one: 2026-12-19), and what he types there follows up that box alone
+ * (experiment threads_box_input). Two classes, read from the source (comments and strings
  * blanked through tests/helpers/source-literals.ts, so prose never reads as code):
  *
  *  1. Every kind of box (BOX_KINDS) says whether a live box of it draws its own field (BOX_INPUT:
@@ -106,9 +107,10 @@ describe('every kind of box says whether a live box of it draws its own field', 
     }
     const view = codeAlone(read('web/src/components/org/thread-card-boxes.tsx'))
     const row = view.slice(view.indexOf('function CardBoxRow'), view.indexOf('const NO_BOXES'))
-    // The row draws the field it is given; only its ground gives it, by that rule over the boxes as drawn.
+    // The row draws the field it is given; only its ground gives it, by the card's one-field rule (inputBoxes,
+    // which applies drawsBoxField) over the boxes as drawn.
     expect(row).toMatch(/\{follow && <BoxField /)
-    expect(view).toMatch(/const fieldBoxes = follow \? drawn\.filter\(\(b\) => drawsBoxField\(b\)\) : \[\];/)
+    expect(view).toMatch(/const fieldBoxes = follow \? inputBoxes\(\{ decision, open: drawn \}\) : \[\];/)
     expect(view.match(/follow && !earlier && fields\.has\(b\.key\)/g), 'the box row and the combined box: given a field by that rule alone').toHaveLength(2)
     // The card is told whether any box drew one, for the boxes it gave (`of`): OrgThreads.tsx keeps its own field exactly when none did.
     expect(view).toMatch(/useLayoutEffect\(\(\) => \{ drew\?\.\(\{ of, drew: any \}\); \}, \[drew, of, any\]\);/)

@@ -84,7 +84,7 @@ export function splitItemsOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'message
 export const BOX_INPUT: Record<BoxKind, true | string> = {
   answer: true, holding: true, waiting: true, update: true, opener: true,
   // The decision box draws the decision's own field with its choices ("Reply to this decision...",
-  // thread-decision-box.tsx), never a Follow up field; each follow-up box draws its own (inputBoxes).
+  // thread-decision-box.tsx), never a Follow up field; it is then the card's one field (inputBoxes).
   decision: 'the decision box draws the decision\'s own field with its choices (thread-decision-box.tsx), never a Follow up field',
 };
 
@@ -100,12 +100,17 @@ export function drawsBoxField<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' 
 }
 
 /**
- * The live boxes that draw their own Follow up field, oldest first (drawsBoxField over `open`), on a
- * card that waits on his decision too (2026-12-07: he could not reply to the newest answer where it
- * was; the decision box itself draws none: BOX_INPUT). None: the card keeps its own field. Pure.
+ * The box of a card that draws the card's one Follow up field, as a list of at most one (2026-12-19,
+ * the user: exactly one usable reply place per card; QA measured a needs card drawing an answer box's
+ * field and the decision's both). A card with a decision box: none, the decision's own field takes his
+ * words (his reply there answers or asks about the decision; BOX_INPUT). Else the newest live box that
+ * takes one (drawsBoxField, newestBox), where his reply to the newest answer goes (2026-12-07). None:
+ * the card keeps its own field. Pure.
  */
 export function inputBoxes<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): CardBox<M>[] {
-  return b.open.filter((x) => drawsBoxField(x));
+  if (b.decision) return [];
+  const one = newestBox(b.open.filter((x) => drawsBoxField(x)));
+  return one ? [one] : [];
 }
 
 /**
@@ -120,9 +125,9 @@ export function newestBox<B extends { at: string } & OpenerShape>(xs: readonly B
   return head && last && head !== last && opensThread(head) && !!head.at && head.at > last.at ? head : last;
 }
 
-/** The box the card's one field's words go into, once: the decision's own field on a card waiting on his decision (C3), else the newest input box (newestBox). Pure. */
+/** The box the card's one field's words go into, once: the decision's own field on a card waiting on his decision (C3), else the one input box (inputBoxes). Pure. */
 export function cardDraftBox<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): string | null {
-  return b.decision ? b.decision.key : newestBox(inputBoxes(b))?.key ?? null;
+  return b.decision ? b.decision.key : inputBoxes(b)[0]?.key ?? null;
 }
 
 /**

@@ -364,10 +364,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const everyAckKey = everySeen && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack-every" onClick={() => void leave.patch(ackAnswersPatch(everySeen))}>{everySeen.length > 1 ? `Acknowledge all \u00b7 ${everySeen.length}` : 'Acknowledge'}</button>;
   // The answer being written in none of the rows drawn (asked, held, acknowledged): one live row of its own, where its words go (F1).
   const liveOwn = !!live && !liveInRows(boxed ? [boxes.decision, ...boxes.open, ...boxes.earlier] : drawn ? [...entries, ...holding] : bodyDesc && !asked && !held && !known ? [bodyDesc] : []);
-  // Each live box its own Follow up field (threads_box_input): then the card draws none of its own.
+  // The card's one Follow up field in a box (threads_box_input; none beside a decision box, inputBoxes): then the card draws none of its own.
   // By the thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
   const boxInput = useExperimental('threads_box_input') && boxed && takesBoxInput(t) && !!onFollowUp;
-  // Which boxes draw one is the boxes' own rule over what they draw (drawsBoxField); they tell the card
+  // Which box draws it is the boxes' own rule over what they draw (inputBoxes); they tell the card
   // whether any did, so it keeps its own field exactly when none did. Their word holds for the boxes it
   // was told of (`of`, the input boxes by the one rule, inputBoxes); boxes changed since (news) are decided
   // by that rule in the same render, never by the word of the boxes before: a commit with the card's

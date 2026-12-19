@@ -57,22 +57,23 @@ const boxesOf = (t: OrgThread, decision = false) => {
 }
 const box = (kind: CardBox['kind'], extra: Partial<CardBox> = {}): CardBox => ({ key: `k-${kind}`, ackId: `k-${kind}`, kind, messages: [], at: iso(0), ack: null, ...extra })
 
-describe('which boxes draw their own field', () => {
-  it('every live box of a card that waits on no decision: its answers, its waiting questions, the node\'s own boxes', () => {
+describe('which box draws the card\'s one field (2026-12-19: exactly one usable reply place per card)', () => {
+  it('a card that waits on no decision: its newest live box, of any kind that takes one', () => {
     const b = boxesOf(BREAD)
     expect(b.open.map((x) => x.kind)).toEqual(['answer', 'answer'])
-    expect(inputBoxes(b).map((x) => x.key)).toEqual(['tm-aaaaaaaaaaa1', 'tm-aaaaaaaaaaa2'])
-    const all = BOX_KINDS.filter((k) => k !== 'decision').map((k) => box(k))
-    expect(inputBoxes({ decision: null, open: all }).map((x) => x.kind)).toEqual(['answer', 'holding', 'waiting', 'update', 'opener'])
+    expect(inputBoxes(b).map((x) => x.key)).toEqual(['tm-aaaaaaaaaaa2'])
+    for (const k of BOX_KINDS.filter((x) => x !== 'decision')) {
+      expect(inputBoxes({ decision: null, open: [box('answer', { key: 'k-older', at: iso(-1) }), box(k)] }).map((x) => x.key), k).toEqual([`k-${k}`])
+    }
   })
-  it('none behind Earlier; on a card waiting on his decision every follow-up box draws one, the decision box none (its answer row answers it)', () => {
+  it('none behind Earlier; on a card waiting on his decision no box draws one: the decision\'s own field is the card\'s one', () => {
     const read = { ...BREAD, messages: BREAD.messages.map((m) => ({ ...m, readAt: iso(0) })) } as OrgThread
     const b = boxesOf(read)
     expect(b.open).toEqual([])
     expect(b.earlier.length).toBe(2)
     expect(inputBoxes(b)).toEqual([])
-    // 2026-12-07: he could not reply to the newest answer of a decision card where it was.
-    expect(inputBoxes({ decision: box('decision'), open: [box('answer'), box('waiting')] }).map((x) => x.kind)).toEqual(['answer', 'waiting'])
+    // 2026-12-19, QA: a needs card drew an answer box's field and the decision's both; his reply in the decision's answers or asks about it.
+    for (const open of [[box('answer')], [box('waiting')], [box('update')], [box('answer'), box('waiting')]]) expect(inputBoxes({ decision: box('decision'), open })).toEqual([])
     expect(typeof BOX_INPUT.decision).toBe('string')
   })
 })

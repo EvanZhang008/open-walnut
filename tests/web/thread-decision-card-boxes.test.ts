@@ -11,14 +11,14 @@
  *   in the same place; the decision is a box of its own, by when it was asked: after the boxes he
  *   had, before the follow-ups he typed after it (boxesInTimeOrder; 2026-12-08, round 2, B3).
  * - A decision box with no words of its own takes the card's summary (decisionTakesSummary, C4).
- * - Every live box draws its own Follow up field (inputBoxes), the decision's own field aside.
+ * - The card has one field (inputBoxes, 2026-12-19): on a decision card the decision's own, no box's.
  * - His bubble shows his words, never the frame a click on the card's answer field wrote around
  *   them (cardAnswerWordsOn).
  * - A word of his typed in one box keeps the held ask (repliedSinceAsk): his question about that
  *   box, the decision still his.
  *
  * Fails when a follow-up's answer is drawn flat again, when a box changes on the move into needs,
- * when the decision box goes above the boxes he had, when a box of a decision card loses its field,
+ * when the decision box goes above the boxes he had, when a box of a decision card draws a field,
  * or when the frame shows in his bubble.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -60,9 +60,9 @@ describe('turning into a decision changes no box (shape Z)', () => {
   // Read in each test: the reads-nothing switch is set before the tests, after collection.
   const before = () => drawn(boxesOf(review, false))
 
-  it('in review: the update and the answer are two boxes, each with its Acknowledge and a field', () => {
+  it('in review: the update and the answer are two boxes, each with its Acknowledge, the card\'s one field in the newest', () => {
     expect(before().open.map((x) => [x.kind, x.text, x.ack])).toEqual([['update', UPDATE, true], ['answer', TOMATO, true]])
-    expect(inputBoxes(boxesOf(review, false)).map((x) => x.kind)).toEqual(['update', 'answer'])
+    expect(inputBoxes(boxesOf(review, false)).map((x) => x.kind)).toEqual(['answer'])
   })
 
   it('the node asks with a thread line later: the same two boxes in the same order, the decision a box of its own last', () => {
@@ -79,7 +79,8 @@ describe('turning into a decision changes no box (shape Z)', () => {
     expect(order(later).slice(-2)).toEqual(['decision', 'answer'])
     expect(boxesInTimeOrder(later).at(-1)?.messages[0]?.id).toBe('tm-0000000000z2')
     // Both keep their own Follow up field.
-    expect(inputBoxes(b).map((x) => x.kind)).toEqual(['update', 'answer'])
+    // The card's one field is the decision's own now (2026-12-19): no box draws one beside it.
+    expect(inputBoxes(b)).toEqual([])
   })
 
   it('the task asks (a held ask): the stored thread draws the same boxes, the decision last by its place\'s time, and the summary is not drawn again', () => {
@@ -91,7 +92,7 @@ describe('turning into a decision changes no box (shape Z)', () => {
     expect(drawn(b).open).toEqual(before().open)
     expect(b.decision?.at).toBe(at(3))
     expect(order(b)).toEqual(['update', 'answer', 'decision'])
-    expect(inputBoxes(b).map((x) => x.kind)).toEqual(['update', 'answer'])
+    expect(inputBoxes(b)).toEqual([])
   })
 
   it('a decision written with its words keeps them as the decision box, as before', () => {
@@ -120,11 +121,11 @@ describe('a card holding its task\'s ask with two follow-ups typed in its decisi
     expect(heldReplyHost(y, exchangesOf(y))?.messages.map((m) => m.id)).toEqual(['tm-0000000000y1'])
   })
 
-  it('read answers go behind Earlier, the unread one is a box with its Acknowledge and its own field; the decision after it', () => {
+  it('read answers go behind Earlier, the unread one is a box with its Acknowledge; the decision after it holds the card\'s one field', () => {
     const b = boxesOf(storedOfHeld({ ...y, reportAsk: { id: 'as-2', at: at(4) } } as T), 'after')
     expect(drawn(b).open.map((x) => [x.kind, x.text, x.ack])).toEqual([['answer', BEANS, true]])
     expect(drawn(b).earlier).toEqual(['tm-0000000000y1'])
-    expect(inputBoxes(b).map((x) => x.ackId)).toEqual(['tm-0000000000y2'])
+    expect(inputBoxes(b)).toEqual([])
     expect(order(b)).toEqual(['answer', 'decision'])
   })
 
@@ -155,12 +156,12 @@ describe('a thread\'s own decision with a follow-up typed in its description box
     known: { through: 'tm-00000000v4a0', at: at(30) },
     messages: [old(1), old(2), old(3), old(4), { id: 'tm-00000000v5a0', at: at(10), text: 'Do the deep ones fit the shelf?', via: 'follow-up', inBox: true, re: 'description', readsNothing: true, notLive: true, answer: { text: 'Yes: the deep trays are 7 cm and the shelf takes 9.', at: at(5), part: true } } as M],
   } as T
-  it('the decision box first, then his follow-up\'s box with its field; the old exchanges behind Earlier', () => {
+  it('the decision box first, then his follow-up\'s box (the decision holds the card\'s one field); the old exchanges behind Earlier', () => {
     const b = boxesOf(v, true)
     expect(drawn(b).decision).toEqual({ kind: 'decision', text: DESC })
     expect(drawn(b).open.map((x) => [x.kind, x.ackId])).toEqual([['answer', 'tm-00000000v5a0']])
     expect(drawn(b).earlier).toHaveLength(4)
-    expect(inputBoxes(b).map((x) => x.ackId)).toEqual(['tm-00000000v5a0'])
+    expect(inputBoxes(b)).toEqual([])
     // Asked before his follow-up: the decision box first, his follow-up after it.
     expect(order(b)).toEqual(['decision', 'answer'])
   })

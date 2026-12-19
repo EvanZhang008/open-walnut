@@ -77,7 +77,7 @@ import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
-import { boxFootOf, drawsBoxField, openerFirst, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, inputBoxes, openerFirst, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { boxFieldDrawn, cardDraftKey, carryCardDraft, moveBoxDraftToCard } from './thread-box-draft';
@@ -122,7 +122,7 @@ function labelOf(b: Box, t: OrgThread, name: string, from: string | null): strin
 
 /**
  * The boxes' own Follow up fields (threads_box_input): where the words go, and whose session they reach.
- * `drew`: told after each drawing whether any box drew its field (drawsBoxField over the boxes as drawn),
+ * `drew`: told after each drawing whether any box drew its field (inputBoxes over the boxes as drawn),
  * with `of`, the card's word for the boxes it gave (so a word for boxes gone by is none); `null` once the
  * boxes are gone. The card keeps its own field exactly when none did (OrgThreads.tsx).
  */
@@ -134,7 +134,7 @@ interface BoxProps {
   earlier: boolean; chatSid: string | null;
   /** Its conversation's own status (threads_conversation_status), in its head row; none: no word. */
   status?: RequestStatus | null;
-  /** Its own Follow up field, given only to a box that draws one (drawsBoxField, applied by its ground); `carry`: the card's newest such box. */
+  /** Its own Follow up field, given only to the box that draws the card's one (inputBoxes, applied by its ground); `carry`: that box. */
   follow?: BoxFollow & { carry: boolean };
 }
 
@@ -304,7 +304,7 @@ interface CardBoxesProps {
   compact?: { onShowAll: () => void };
   /** The session his messages went to, where Show in chat looks first. */
   chatSid?: string | null;
-  /** Each live box draws its own Follow up field (threads_box_input), a card waiting on his decision's too. */
+  /** The card's one Follow up field drawn in a box (threads_box_input): the newest live one; none beside a decision box (inputBoxes). */
   follow?: BoxFollow;
   /** Drawn in a Threads list (OrgThreads.tsx `inList`): his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts). */
   holds?: boolean;
@@ -415,15 +415,16 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const lastDrawn = useRef<Box[] | null>(null);
   const drawn = holdAbove(inTime, holds && !compact ? heldAboveOf(stay, inTime, lastDrawn.current, decision?.key) : null);
   lastDrawn.current = drawn;
-  // The boxes that draw their own field: the one rule (drawsBoxField) over the boxes as drawn, so the
-  // card is told exactly what is on the screen. The card's one field's words go into the newest of
-  // them, on a decision card into the decision's own field (C3).
-  const fieldBoxes = follow ? drawn.filter((b) => drawsBoxField(b)) : [];
+  // The box that draws the card's one field: the one rule (inputBoxes) over the boxes as drawn, so the
+  // card is told exactly what is on the screen. On a card with a decision box none does: the decision's
+  // own field is the card's one (2026-12-19), and its words go there (C3).
+  const fieldBoxes = follow ? inputBoxes({ decision, open: drawn }) : [];
   const fields = new Set(fieldBoxes.map((b) => b.key));
   const newestField = follow ? cardDraftBox({ decision: boxes.decision, open: fieldBoxes }) : null;
   const drew = follow?.drew;
   const of = follow?.of ?? '';
-  const any = fields.size > 0;
+  // The decision box's own field counts as the boxes' field: the card then draws none of its own.
+  const any = fields.size > 0 || (!!decision && !!parts?.controls);
   useLayoutEffect(() => { drew?.({ of, drew: any }); }, [drew, of, any]);
   useLayoutEffect(() => (drew ? () => drew(null) : undefined), [drew]);
   // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind

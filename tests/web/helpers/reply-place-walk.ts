@@ -43,6 +43,16 @@ export const SHAPES: Record<string, { thread: Record<string, unknown>; asks?: bo
   closed: { thread: { state: 'answered', closed: { at: at(1), by: 'node', why: 'done' }, messages: [answered] } },
   needs: { thread: { ...needs, ask: ASK, options: OPTIONS, messages: [answered] } },
   needsNoDecision: { thread: { ...needs, reply: 'Shall I order more bark?', replyIs: 'reply', replyAt: at(10), messages: [answered] } },
+  // A decision beside each other box mix (2026-12-19, QA: a needs card drew an answer box's field and the
+  // decision's both): an answer he has not read, his question still waiting, the node's update, two answers.
+  // The decision is asked after the summary was written (askedAfterSummary), so it is a box apart.
+  needsAnswer: { thread: { ...needs, ask: ASK, options: OPTIONS, reply: 'Five centimetres, clear of the stems.', replyIs: 'reply', replyAt: at(27), messages: [answered] } },
+  needsWaiting: { thread: { ...needs, ask: ASK, options: OPTIONS, messages: [mine('tm-0c1d2e3f4a0a', 20, 'Is the bark here yet?')] } },
+  needsUpdate: { thread: { ...needs, ask: ASK, options: OPTIONS, reply: 'The bark is delivered and spread.', replyIs: 'reply', replyAt: at(15), messages: [mine('tm-0c1d2e3f4a0b', 30, 'Thanks')] } },
+  needsSeveral: { thread: { ...needs, ask: ASK, options: OPTIONS, reply: 'Three centimetres under the hedge.', replyIs: 'reply', replyAt: at(27), messages: [
+    mine('tm-0c1d2e3f4a0c', 40, 'How thick a layer?', { text: 'Five centimetres, clear of the stems.' }),
+    mine('tm-0c1d2e3f4a0d', 30, 'And for the hedge?', { text: 'Three centimetres under the hedge.' }),
+  ] } },
   // A thread holding its task's ask stands in needs, its own state kept in `was` (core/org/thread-report-ask.ts withHeldAsk).
   held: { thread: { ...needs, heldAsk: { id: ASK_ID, ask: ASK, was: 'answered' }, messages: [answered] }, asks: true },
   behind: { thread: { ...needs, heldAsk: { id: ASK_ID, ask: ASK, was: 'working' }, messages: [answered] } },
@@ -122,7 +132,8 @@ export function placesIn(card: Element) {
     ...(card.querySelector('[data-testid="org-thread-history"]') ? ['earlier'] : []),
   ]
   return {
-    drew, perBox, boxFields: perBox.reduce((a, b) => a + b, 0), own: cardFields.length + answers.length + reopen, follow,
+    // `fields`: every field he can type in on the card, a box's, the decision's and the card's own alike.
+    drew, perBox, boxFields: perBox.reduce((a, b) => a + b, 0), own: cardFields.length + answers.length + reopen, follow, fields: fieldsIn(card).length,
     kinds: boxes.map((b) => b.getAttribute('data-kind') ?? '').concat(card.querySelector('[data-kind="decision"]') ? ['decision'] : []),
     decision: !!card.querySelector('[data-kind="decision"]'),
   }
@@ -137,6 +148,8 @@ export type Places = ReturnType<typeof placesIn>
  */
 export function wrongOf(p: Places, heldByChoice = false): string | null {
   if (p.perBox.some((n) => n > 1)) return `a box with ${Math.max(...p.perBox)} fields`
+  // Exactly one usable reply place per card (2026-12-19, the user): one field, whatever its boxes are.
+  if (p.fields > 1) return `${p.fields} fields to type in`
   if (p.own > 1) return `${p.own} places of the card's own`
   if (p.own === 0 && p.boxFields === 0 && !heldByChoice) return 'no place to reply'
   if (p.follow > 0 && p.boxFields > 0) return 'the card\'s Follow up beside a box\'s field'

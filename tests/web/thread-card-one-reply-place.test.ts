@@ -85,7 +85,7 @@ const { answersTakeCard } = await import('../../web/src/components/org/thread-le
 const { boxDraftKey, cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { readDraft, writeDraft } = await import('../../web/src/utils/drafts')
 
-const { ID, NOW, SHAPES, BELOW, at, baseThread, inside, owner, placesIn, wrongOf, HIDES_WHOLE, SHOWS_WHOLE, HIDES_BOX } = await import('./helpers/reply-place-walk')
+const { ID, NOW, SHAPES, BELOW, at, baseThread, fieldsIn, inside, owner, placesIn, wrongOf, HIDES_WHOLE, SHOWS_WHOLE, HIDES_BOX } = await import('./helpers/reply-place-walk')
 
 /** Each way a surface draws a card. */
 // `greyed`: greyed whole in its stay, as his Acknowledge leaves it (the `known` shape is the card after the stay);
@@ -234,6 +234,23 @@ describe('every thread card has one place to reply', () => {
       }
     }
     expect(wrong).toEqual([])
+  })
+
+  // 2026-12-19, QA on a needs card: an answer box's Follow up field and the decision's field both drew.
+  // Every box mix has ONE field he can type in: beside a decision box the decision's own, else the newest box's.
+  it.each([
+    ['needsAnswer', 'answer', true], ['needsWaiting', 'waiting', true], ['needsUpdate', 'update', true], ['needsSeveral', 'answer', true],
+    ['answer', 'answer', false], ['several', 'answer', false], ['twoAnswers', 'answer', false],
+  ] as const)('one field on a card of %s: a %s box, decision %s', async (shape, kind, decision) => {
+    Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), { threads_one_card: true, ask_threads: true, threads_choice_reads_box: true }, EXTRAS.many, Object.fromEntries(SWITCHES.map((k) => [k, true])))
+    await draw(shape, 'list')
+    const p = placesOf()!
+    expect(p.kinds, 'the mix is drawn').toContain(kind)
+    expect(p.decision).toBe(decision)
+    expect(p.fields, JSON.stringify(p)).toBe(1)
+    const field = fieldsIn(host.querySelector('[data-testid="org-thread"]')!)[0]!
+    if (decision) expect(field.closest('[data-kind="decision"] [data-testid="org-thread-decision-answer"]'), 'the decision\'s answer area holds it').toBeTruthy()
+    else expect(field.closest('[data-testid="org-thread-entry"]'), 'the newest box holds it').toBe(inside(host, '[data-testid="org-thread-boxes"] > ol.org-thread-boxes > [data-testid="org-thread-entry"]').at(-1))
   })
 
   // The chat card itself and a task's own Threads pane are rendered in thread-card-one-reply-place-surfaces.test.ts.
