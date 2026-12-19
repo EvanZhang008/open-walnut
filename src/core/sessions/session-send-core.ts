@@ -1504,15 +1504,23 @@ async function replyOnce(
     throw new SendError('not_request_target',
       `request ${id} was not addressed to this session`, 403);
   }
+  // A request that carries another one (hands_on) is answered for that one's asker: the answer
+  // goes straight there, and the asker in between reads one line (reply-handoff.ts).
+  const { onwardAnswer, wentPastLine } = await import('./reply-handoff.js');
+  const onward = await onwardAnswer(request, caller.record.claudeSessionId);
   // Asked by the parent, which has completed since: refused before anything
   // else (its session is usually stopped by then), and the ask is withdrawn.
-  try {
-    const { getSessionByClaudeId } = await import('../session-tracker.js');
-    const asker = await getSessionByClaudeId(request.fromSessionId).catch(() => undefined);
-    await refuseSendToCompleteParent(caller, asker?.taskId);
-  } catch (err) {
-    if (request.status === 'pending') await withdrawRequest(id).catch(() => null);
-    throw err;
+  // Not when the answer goes up past it to an asker still there: the closed
+  // parent hears nothing but a line riding its next message (reply-handoff.ts).
+  if (!onward) {
+    try {
+      const { getSessionByClaudeId } = await import('../session-tracker.js');
+      const asker = await getSessionByClaudeId(request.fromSessionId).catch(() => undefined);
+      await refuseSendToCompleteParent(caller, asker?.taskId);
+    } catch (err) {
+      if (request.status === 'pending') await withdrawRequest(id).catch(() => null);
+      throw err;
+    }
   }
 
   // Resolve the asker BEFORE settling: a gone asker means there is nowhere to
@@ -1524,10 +1532,6 @@ async function replyOnce(
   // the request any more (see reply-routing.ts for the incident). The common case
   // — an asker that is still live — resolves to itself, unchanged.
   const { resolveReplyDestination, logReplyReroute } = await import('./reply-routing.js');
-  // A request that carries another one (hands_on) is answered for that one's asker: the answer
-  // goes straight there, and the asker in between reads one line (reply-handoff.ts).
-  const { onwardAnswer, wentPastLine } = await import('./reply-handoff.js');
-  const onward = await onwardAnswer(request, caller.record.claudeSessionId);
   const destination = onward?.destination ?? await resolveReplyDestination(request.fromSessionId, {
     // Never route the answer back into the session that is answering.
     exclude: [caller.record.claudeSessionId],

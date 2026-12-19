@@ -9,16 +9,26 @@
  * requests settle, and the lead hears one line saying where it went.
  *
  * It goes past the lead only when that is plainly what the lead meant: the request it answers
- * carries exactly one open request (pending or overdue), and that request has no other carrier
+ * carries exactly one request with no answer yet (awaitsAnswer), and that request has no other carrier
  * (two workers each doing half of it, one answered already or not, means the lead combines).
  * A task answering the carried request itself settles the ask that handed it on the same way
- * (`directCarriers`). A worker whose lead's task is complete is refused before any of this
- * (refuseSendToCompleteParent), so nothing goes up past a closed lead. The same
+ * (`directCarriers`). A worker whose lead's task is complete is refused (refuseSendToCompleteParent)
+ * unless its answer goes up past that lead to an asker still there. The same
  * holds up a chain (Main to a lead to a worker to a helper), at most MAX_CHAIN steps. When the
- * outermost asker is gone, or its task is complete, nothing goes past: the lead gets the answer
- * as before.
+ * outermost asker is gone, or its task is complete, the answer goes to the outermost asker that
+ * still reads (the lead, when none past it does).
+ *
+ * A request settled WITHOUT an answer still waits for one (session-request-status.ts: a turn
+ * end's or a close's notice, overdue), so the chain passes it and the answer settles it late.
+ * 2026-12-18: a lead closed its task while its worker held four requests of two askers
+ * handed on; the close's notice settled each, the worker's answer four hours
+ * later stopped at the lead, and the explanation the first asker was promised was lost. A withdrawn
+ * request was taken back while its asker carries on (a team stop), but its asker is nobody when
+ * that asker's task closed (subtask-notices.ts quietCompletedParent): the chain passes those, and
+ * the worker's answer to its closed lead goes past it (session-send-core.ts replyOnce).
  */
 import type { SessionRequest } from '../session-requests.js';
+import { REPLY_TO_STATUS } from '../session-request-status.js';
 import type { ReplyDestination } from './reply-routing.js';
 
 /** The longest chain followed: a task's subtasks sit at most 3 levels deep. */
@@ -29,18 +39,30 @@ export type Who = { title?: string | null; taskId?: string | null };
 export const named = (w: Who, fallback: string): string =>
   w.title ? `"${w.title}"${w.taskId ? ` (${w.taskId})` : ''}` : (w.taskId ?? fallback);
 
-const open = (r: SessionRequest | undefined): r is SessionRequest => !!r && (r.status === 'pending' || r.status === 'expired');
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * Whether `r` still waits for an answer an answer up a chain gives it: it has none yet (by the one
+ * status table, so a new status must say it), and it was not taken back. `closed`: the asker
+ * sessions whose task is complete, whose withdrawn requests nobody took back. Pure.
+ */
+export function awaitsAnswer(r: SessionRequest | undefined, closed: ReadonlySet<string> = NONE): r is SessionRequest {
+  if (!r) return false;
+  const to = (REPLY_TO_STATUS as Record<string, string>)[r.status];
+  if (to === undefined || to === 'answered') return false;
+  return r.status !== 'withdrawn' || closed.has(r.fromSessionId);
+}
 
 /**
  * The requests an answer to `answered` also answers, nearest first, outermost last; empty when
- * it answers only itself. Pure.
+ * it answers only itself. `closed` as awaitsAnswer's. Pure.
  */
-export function answerChain(answered: SessionRequest, rows: readonly SessionRequest[]): SessionRequest[] {
+export function answerChain(answered: SessionRequest, rows: readonly SessionRequest[], closed: ReadonlySet<string> = NONE): SessionRequest[] {
   const byId = new Map(rows.map((r) => [r.id, r] as const));
   const out: SessionRequest[] = [];
   let cur = answered;
   for (let i = 0; i < MAX_CHAIN; i++) {
-    const carried = (cur.carries ?? []).map((id) => byId.get(id)).filter(open);
+    const carried = (cur.carries ?? []).map((id) => byId.get(id)).filter((r) => awaitsAnswer(r, closed));
     if (carried.length !== 1) break;
     const up = carried[0]!;
     if (out.some((r) => r.id === up.id) || up.id === answered.id) break;
@@ -61,23 +83,56 @@ export interface OnwardAnswer {
   destination: ReplyDestination;
 }
 
+/**
+ * The askers, among the withdrawn requests up `answered`'s chain (itself included), whose task is
+ * complete: nobody took those back, the asker closed (awaitsAnswer).
+ */
+async function closedAskersUp(answered: SessionRequest, rows: readonly SessionRequest[]): Promise<Set<string>> {
+  const byId = new Map(rows.map((r) => [r.id, r] as const));
+  const withdrawn = new Map<string, SessionRequest>();
+  let level: SessionRequest[] = [answered];
+  for (let i = 0; i <= MAX_CHAIN && level.length; i++) {
+    for (const r of level) if (r.status === 'withdrawn') withdrawn.set(r.id, r);
+    level = level.flatMap((r) => (r.carries ?? []).map((id) => byId.get(id)).filter((x): x is SessionRequest => !!x && !withdrawn.has(x.id) && x.id !== answered.id));
+  }
+  const closed = new Set<string>();
+  if (!withdrawn.size) return closed;
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const taskOf = new Map<string, string>();
+  for (const sid of new Set([...withdrawn.values()].map((r) => r.fromSessionId))) {
+    const taskId = (await getSessionByClaudeId(sid).catch(() => undefined))?.taskId;
+    if (taskId) taskOf.set(sid, taskId);
+  }
+  const { listTasksByIds } = await import('../task-manager.js');
+  const tasks = await listTasksByIds([...new Set(taskOf.values())]).catch(() => []);
+  const done = new Set(tasks.filter((t) => t.phase === 'COMPLETE').map((t) => t.id));
+  for (const [sid, taskId] of taskOf) if (done.has(taskId)) closed.add(sid);
+  return closed;
+}
+
 /** Where an answer to `answered` goes past its own asker, or null to deliver as before. Never throws. */
 export async function onwardAnswer(answered: SessionRequest, replierSessionId: string): Promise<OnwardAnswer | null> {
   try {
-    if (!open(answered) || !answered.carries?.length) return null;
+    if (!answered.carries?.length) return null;
     const { listAllSessionRequests } = await import('../session-requests.js');
-    const chain = answerChain(answered, await listAllSessionRequests());
-    const final = chain[chain.length - 1];
-    if (!final) return null;
+    const rows = await listAllSessionRequests();
+    const closed = await closedAskersUp(answered, rows);
+    if (!awaitsAnswer(answered, closed)) return null;
+    const chain = answerChain(answered, rows, closed);
     const { resolveReplyDestination } = await import('./reply-routing.js');
-    const dest = await resolveReplyDestination(final.fromSessionId, { exclude: [replierSessionId] });
-    if (!dest) return null;
-    if (dest.session.taskId) {
-      const { listTasksByIds } = await import('../task-manager.js');
-      const [task] = await listTasksByIds([dest.session.taskId]);
-      if (!task || task.phase === 'COMPLETE') return null;
+    const { listTasksByIds } = await import('../task-manager.js');
+    // The outermost asker that still reads it: one gone or closed passes the answer to the next one in.
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const final = chain[i]!;
+      const dest = await resolveReplyDestination(final.fromSessionId, { exclude: [replierSessionId] });
+      if (!dest) continue;
+      if (dest.session.taskId) {
+        const [task] = await listTasksByIds([dest.session.taskId]);
+        if (!task || task.phase === 'COMPLETE') continue;
+      }
+      return { chain: chain.slice(0, i + 1), final, destination: dest };
     }
-    return { chain, final, destination: dest };
+    return null;
   } catch {
     return null;
   }
@@ -93,7 +148,7 @@ export function directCarriers(answered: SessionRequest, callerTaskId: string | 
   return (answered.carriedBy ?? [])
     .filter((c) => c.taskId === callerTaskId)
     .map((c) => byId.get(c.id))
-    .filter((r): r is SessionRequest => open(r) && r.toTaskId === callerTaskId);
+    .filter((r): r is SessionRequest => awaitsAnswer(r) && r.toTaskId === callerTaskId);
 }
 
 /** The one line an asker the answer went past reads. */

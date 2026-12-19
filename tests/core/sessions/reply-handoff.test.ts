@@ -4,8 +4,9 @@
  * tests/core/session-send-core.test.ts.
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_CHAIN, answerChain, directCarriers, wentPastLine } from '../../../src/core/sessions/reply-handoff.js';
-import type { SessionRequest } from '../../../src/core/session-requests.js';
+import { MAX_CHAIN, answerChain, awaitsAnswer, directCarriers, wentPastLine } from '../../../src/core/sessions/reply-handoff.js';
+import { REPLY_TO_STATUS } from '../../../src/core/session-request-status.js';
+import type { SessionRequest, SessionRequestStatus } from '../../../src/core/session-requests.js';
 
 const row = (id: string, o: Partial<SessionRequest> = {}): SessionRequest => ({
   id, fromSessionId: `from-${id}`, toSessionId: `to-${id}`, status: 'pending',
@@ -35,7 +36,8 @@ describe('answerChain', () => {
     const two = row('t', { carries: ['a', 'z'] });
     expect(answerChain(two, [row('a'), row('z'), two])).toEqual([]);
     expect(answerChain(b, [{ ...a, carriedBy: [{ id: 'b' }], status: 'replied' }, b])).toEqual([]);
-    expect(answerChain(b, [{ ...a, carriedBy: [{ id: 'b' }], status: 'notified' }, b])).toEqual([]);
+    // Settled by a turn end's or a close's notice, without an answer: it still waits for one.
+    expect(answerChain(b, [{ ...a, carriedBy: [{ id: 'b' }], status: 'notified' }, b]).map((r) => r.id)).toEqual(['a']);
     expect(answerChain(b, [{ ...a, carriedBy: [{ id: 'b' }], status: 'expired' }, b]).map((r) => r.id)).toEqual(['a']);
   });
 
@@ -46,6 +48,39 @@ describe('answerChain', () => {
     const p = row('p', { carries: ['q'], carriedBy: [{ id: 'q' }] });
     const q = row('q', { carries: ['p'], carriedBy: [{ id: 'p' }] });
     expect(answerChain(p, [p, q]).map((r) => r.id)).toEqual(['q']);
+  });
+});
+
+/**
+ * The class guard (2026-12-18: an ask in between settled by its target's close stopped the
+ * innermost answer from reaching the first asker). Every status a request can be in says, by the
+ * one table (REPLY_TO_STATUS), whether an answer up a chain passes it: one with no answer yet does,
+ * as the answered row, a step in between and the outermost; one answered already never does. A new
+ * status joins the table, and so this list, with no edit here.
+ */
+describe('every status: an answer up a chain passes a request that has none yet', () => {
+  const statuses = Object.keys(REPLY_TO_STATUS) as SessionRequestStatus[];
+  const passes = (s: SessionRequestStatus, closed: boolean) => REPLY_TO_STATUS[s] !== 'answered' && (s !== 'withdrawn' || closed);
+
+  it.each(statuses.flatMap((s) => [[s, false], [s, true]] as const))('%s (asker closed: %s)', (status, isClosed) => {
+    const closed = new Set(isClosed ? ['from-a', 'from-b', 'from-c'] : []);
+    const a = row('a', { carriedBy: [{ id: 'b' }] });
+    const b = row('b', { carries: ['a'], carriedBy: [{ id: 'c' }] });
+    const c = row('c', { carries: ['b'] });
+    const expected = passes(status, isClosed);
+    expect(awaitsAnswer({ ...c, status }, closed)).toBe(expected);
+    // In between.
+    expect(answerChain(c, [a, { ...b, status }, c], closed).map((r) => r.id)).toEqual(expected ? ['b', 'a'] : []);
+    // The outermost.
+    expect(answerChain(c, [{ ...a, status }, b, c], closed).map((r) => r.id)).toEqual(expected ? ['b', 'a'] : ['b']);
+  });
+
+  it('a withdrawn request is passed only when its asker closed: one taken back while its asker carries on stops the answer there', () => {
+    const a = row('a', { carriedBy: [{ id: 'b' }] });
+    const b = row('b', { carries: ['a'], status: 'withdrawn' });
+    expect(awaitsAnswer(b)).toBe(false);
+    expect(awaitsAnswer(b, new Set(['from-b']))).toBe(true);
+    expect(answerChain(b, [a, b], new Set(['from-b'])).map((r) => r.id)).toEqual(['a']);
   });
 });
 

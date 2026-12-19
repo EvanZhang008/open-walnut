@@ -1479,6 +1479,56 @@ describe('performSessionSend — an answer to a handed-on request goes to the or
     expect(row?.lateFrom).toBe('expired');
   });
 
+  /**
+   * 2026-12-18: Main asked a lead (a), the lead handed it to a worker (b), the worker handed it to
+   * a helper (c). The worker closed its task, so its close's notice settled b; the helper's answer
+   * four hours later stopped at the worker, and Main's request ran out. A request settled without
+   * an answer still waits for one: the answer goes past it to Main.
+   */
+  it('an ask in between that a turn end or a close settled without an answer still passes the answer on', async () => {
+    const { a, b } = await chain();
+    const { createSessionRequest } = await import('../../src/core/session-requests.js');
+    const c = await createSessionRequest({ fromSessionId: WORKER, fromTaskId: 'task-worker', toSessionId: HELPER, toTaskId: 'task-helper', text: 'run the count', handsOn: [b.id] });
+    await settleNotified(b.id, 'completed');
+    expect((await getSessionRequest(b.id))?.status).toBe('notified');
+    const result = await performSessionSend({ text: 'Done: 412 rows.', inReplyTo: c.id, callerSid: HELPER });
+    expect(dispatched().sid).toBe(MAIN);
+    expect(result.answeredFor).toEqual([b.id, a.id]);
+    expect((await getSessionRequest(a.id))?.status).toBe('replied');
+    expect((await getSessionRequest(b.id))?.lateFrom).toBe('notified');
+    expect((await getSessionRequest(c.id))?.status).toBe('replied');
+    const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
+    for (const sid of [WORKER, LEAD]) pendingStatusNote(sid)?.markTold();
+  });
+
+  it('a worker whose lead closed after handing the request on answers past the closed lead, not into a refusal', async () => {
+    const { a, b } = await chain();
+    const { withdrawRequest } = await import('../../src/core/session-requests.js');
+    // The lead's close: its notice settles Main's request, and its own ask to its subtask is withdrawn (quietCompletedParent).
+    tasks = tasks.map((t) => (t.id === 'task-lead' ? { ...t, phase: 'COMPLETE' } : t));
+    await settleNotified(a.id, 'completed');
+    await withdrawRequest(b.id);
+    const result = await performSessionSend({ text: 'Done: 412 rows.', inReplyTo: b.id, callerSid: WORKER });
+    expect(dispatched().sid).toBe(MAIN);
+    expect(result.answeredFor).toEqual([a.id]);
+    expect((await getSessionRequest(a.id))?.lateFrom).toBe('notified');
+    expect((await getSessionRequest(b.id))?.lateFrom).toBe('withdrawn');
+    // The closed lead was never woken: only a line riding its next message.
+    expect(sendMessageToSession).toHaveBeenCalledTimes(1);
+    const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
+    pendingStatusNote(LEAD)?.markTold();
+  });
+
+  it('a hand-off the lead took back while it carries on (withdrawn, the lead still open) answers the lead, not Main', async () => {
+    const { a, b } = await chain();
+    const { withdrawRequest } = await import('../../src/core/session-requests.js');
+    await withdrawRequest(b.id);
+    const result = await performSessionSend({ text: 'Done: 412 rows.', inReplyTo: b.id, callerSid: WORKER });
+    expect(dispatched().sid).toBe(LEAD);
+    expect(result.answeredFor).toBeUndefined();
+    expect((await getSessionRequest(a.id))?.status).toBe('pending');
+  });
+
   it('the second of two workers answering after the first: still a part, still the lead\'s to combine', async () => {
     const { a, b } = await chain();
     const { createSessionRequest } = await import('../../src/core/session-requests.js');
