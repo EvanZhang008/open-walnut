@@ -55,7 +55,7 @@ export const SPACER_BOXES = [
   '.first-use-in-tasks .first-use-setup',
   '.first-use-in-tasks ~ .home-navigation-scroll',
   '.notes-editor-content',
-  '.notes-split-view:not(.notes-has-active) > .notes-editor-pane',
+  '.notes-split-view:not(.notes-has-active) > .notes-editor-pane > .notes-editor-body',
   '.plugin-native-app',
 ] as const;
 

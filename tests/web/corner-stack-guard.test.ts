@@ -297,6 +297,7 @@ describe('one corner for every notice', () => {
     const documents: Record<string, { scroller: string; why: string }> = {
       '.global-notes-body .global-notes-editor-inline .tiptap': { scroller: '.global-notes-body', why: "the scratchpad's note" },
       '.first-use-in-tasks .first-use-setup::after': { scroller: '.first-use-in-tasks', why: "the welcome card's end, out of flow so the card's own size never changes" },
+      '.notes-split-view:not(.notes-has-active) > .notes-editor-pane > .notes-editor-body::after': { scroller: '.notes-editor-pane', why: "the empty Notes pane's start page end, out of flow so the body's size never changes (it was the pane's own spacer, whose top: 100% is the pane's visible end)" },
     };
     expect(uses.filter(({ r }) => !(r.selector in documents) && !subjects(r.selector).every((sub) => scrollers.has(sub))).map(({ r }) => `${r.file}:${r.line} ${r.selector}`)).toEqual([]);
     // And keeps its scrollbar's gutter: a list that starts to scroll when the room comes would
