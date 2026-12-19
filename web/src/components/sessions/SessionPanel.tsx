@@ -4227,7 +4227,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                         so the view it leaves goes at once. Unkeyed, React kept the old view mounted under
                         display:none beside the loading bar, and its bar's keys (the dock's Terminal key) were
                         in the page twice (2026-12-19, terminal-multi.spec.ts; guard:
-                        tests/web/suspense-fallback-keyed.test.ts). */}
+                        tests/web/suspense-stale-copy-guard.test.ts). */}
                     <Suspense fallback={activeView && activeView !== 'terminal' ? <TaskViewWaiting view={activeView} waitsFor="code" barRightSlot={dockBarSlot} /> : null} key={activeView ?? ''}>
                     {activeView === 'changed' && (
                       <SessionChangedTab sessionId={sessionId} sessionCwd={session?.cwd} sessionHost={session?.host} onSelectCode={handleSelectCode} onComment={handleDiffComment} barRightSlot={dockBarSlot} onOpenFile={handleFileOpen} />

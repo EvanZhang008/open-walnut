@@ -11,14 +11,17 @@
  *
  * The class: a `<textarea data-no-draft="autosave">`, a box that writes its words somewhere
  * itself instead of the draft store. The scan cannot tell its saved words from typed ones, so
- * each one either carries `data-walnut-saved={...}` (bound to "what I show is what I saved") or is
- * listed below with why counting it is right. A new one fails here until someone decides.
+ * each one either carries `data-walnut-saved={...}` bound to "what I show is what I saved" (a
+ * literal such as `{true}` would hide typed words for good) or is listed below with why counting
+ * it is right. A new one fails here until someone decides.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseHTML } from 'linkedom';
 import { listUnsavedWork } from '../../web/src/utils/unsaved-work';
+import { files } from './helpers/source-reading';
+import { boundExpression, openingTags, topLevelProps } from './jsx-scan';
 
 const WEB_SRC = path.resolve(__dirname, '../../web/src');
 
@@ -29,35 +32,12 @@ const STILL_COUNTED: Record<string, string> = {
   'apps/mail/compose/ComposerPanel.tsx': 'a mail body being written; its draft is the mail store\'s, which this scan does not read',
 };
 
-function tsxFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) out.push(...tsxFiles(full));
-    else if (name.endsWith('.tsx')) out.push(full);
-  }
-  return out;
-}
-
-/** Every `<textarea ...>` opening tag in a file (up to its `>` outside braces). */
-function textareaTags(src: string): string[] {
-  const out: string[] = [];
-  const start = /<textarea\b/g;
-  let m: RegExpExecArray | null;
-  while ((m = start.exec(src))) {
-    let i = m.index + '<textarea'.length;
-    for (let depth = 0, quote = ''; i < src.length; i++) {
-      const c = src[i];
-      // A quoted attribute value outside braces may hold a `>` (placeholder="a > b").
-      if (quote) { if (c === quote) quote = ''; continue; }
-      if (depth === 0 && (c === '"' || c === "'")) { quote = c; continue; }
-      if (c === '{') depth++;
-      else if (c === '}') depth--;
-      else if (c === '>' && depth === 0) break;
-    }
-    out.push(src.slice(m.index, i + 1));
-  }
-  return out;
+/** Each `<textarea data-no-draft="autosave">` in a source, and whether it marks its saved words. */
+function autosaveBoxes(src: string): Array<{ tag: string; marked: boolean }> {
+  return openingTags(src, 'textarea', true).flatMap((tag) => {
+    const props = topLevelProps(tag);
+    return props.get('data-no-draft') === '"autosave"' ? [{ tag, marked: boundExpression(props.get('data-walnut-saved')) }] : [];
+  });
 }
 
 function list(html: string, activeSelector?: string) {
@@ -81,17 +61,37 @@ describe('a box that saves itself is not unsent text while it shows what it save
   it('every autosave text box in web/src says when its words are saved, or is listed with why it counts', () => {
     const unmarked: string[] = [];
     const listed = new Set<string>();
-    for (const file of tsxFiles(WEB_SRC)) {
+    for (const file of files(WEB_SRC).filter((f) => f.endsWith('.tsx'))) {
       const rel = path.relative(WEB_SRC, file);
-      for (const tag of textareaTags(readFileSync(file, 'utf8'))) {
-        // The mark is bound to state (an expression): a constant one would hide typed words for good.
-        if (!/data-no-draft="autosave"/.test(tag) || /\bdata-walnut-saved=\{/.test(tag)) continue;
+      for (const box of autosaveBoxes(readFileSync(file, 'utf8'))) {
+        if (box.marked) continue;
         if (STILL_COUNTED[rel]) listed.add(rel);
         else unmarked.push(rel);
       }
     }
-    expect(unmarked, 'mark the box with data-walnut-saved while it shows what it saved (utils/unsaved-work.ts SAVED_BOX), or list it in STILL_COUNTED with why').toEqual([]);
+    expect(unmarked, 'mark the box with data-walnut-saved={<what it shows is what it saved>} (utils/unsaved-work.ts SAVED_BOX), or list it in STILL_COUNTED with why').toEqual([]);
     // A listed file that no longer has such a box leaves the list.
     expect([...listed].sort()).toEqual(Object.keys(STILL_COUNTED).sort());
+  });
+
+  it('the scan reads a tag with a comment in it, and a mark that binds no state does not count', () => {
+    // A comment between the props, with an apostrophe and a `>`, ends neither the tag nor the scan.
+    const boxes = autosaveBoxes(`<textarea data-no-draft="autosave"
+        // The task's own title > words nobody typed
+        /* it's saved */ data-walnut-saved={draft === title ? '' : undefined}
+        value={draft}
+      />
+      <p>It's after the box</p>
+      <textarea data-no-draft="autosave" value={body} />`);
+    expect(boxes.map((b) => b.marked)).toEqual([true, false]);
+    expect(boxes[0]!.tag).toMatch(/value=\{draft\}\s*\/>$/);
+    // The real phone title box, whose comment has an apostrophe: its tag ends at its own `/>`.
+    const phone = autosaveBoxes(readFileSync(path.join(WEB_SRC, 'components/tasks/PhoneTaskDetailHead.tsx'), 'utf8'));
+    expect(phone.map((b) => b.marked)).toEqual([true]);
+    expect(phone[0]!.tag).not.toContain('</MicField>');
+    for (const constant of ['""', '{true}', '{false}', "{''}", '{"yes"}', '{1}', '{undefined}', '']) {
+      const tag = `<textarea data-no-draft="autosave" data-walnut-saved${constant ? `=${constant}` : ''} />`;
+      expect(autosaveBoxes(tag).map((b) => b.marked), tag).toEqual([false]);
+    }
   });
 });

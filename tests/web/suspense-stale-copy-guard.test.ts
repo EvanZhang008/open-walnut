@@ -14,25 +14,19 @@
  *
  * The class, found in source: a `<Suspense>` whose fallback is handed a control slot (a prop
  * named `...Slot`, the bar's keys) and whose children switch between views (two or more
- * `{cond && ...}` branches). Each one must carry a `key`, so a switch starts a new boundary
- * instead of hiding the old view beside the fallback. A boundary with one child that never
- * switches (the terminal's) is not in the class: nothing it leaves behind is a different view.
+ * `{cond && ...}` branches). Each one must carry a `key` of its own bound to what picks the view
+ * (a key inside the fallback is the fallback's; a constant key never changes), so a switch starts
+ * a new boundary instead of hiding the old view beside the fallback. A boundary with one child
+ * that never switches (the terminal's) is not in the class: nothing it leaves behind is a
+ * different view.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { files } from './helpers/source-reading';
+import { boundExpression, openingTagEnd, topLevelProps } from './jsx-scan';
 
 const WEB_SRC = path.resolve(__dirname, '../../web/src');
-
-function tsxFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) out.push(...tsxFiles(full));
-    else if (name.endsWith('.tsx')) out.push(full);
-  }
-  return out;
-}
 
 interface SuspenseBlock { line: number; open: string; body: string }
 
@@ -42,14 +36,7 @@ function suspenseBlocks(src: string): SuspenseBlock[] {
   const start = /<Suspense\b/g;
   let m: RegExpExecArray | null;
   while ((m = start.exec(src))) {
-    // The opening tag ends at the first `>` outside braces (a fallback holds JSX of its own).
-    let i = m.index + '<Suspense'.length;
-    for (let depth = 0; i < src.length; i++) {
-      const c = src[i];
-      if (c === '{') depth++;
-      else if (c === '}') depth--;
-      else if (c === '>' && depth === 0) break;
-    }
+    const i = openingTagEnd(src, m.index + '<Suspense'.length, true);
     const open = src.slice(m.index, i + 1);
     if (open.endsWith('/>')) continue;
     const tags = /<Suspense\b|<\/Suspense>/g;
@@ -65,17 +52,18 @@ function suspenseBlocks(src: string): SuspenseBlock[] {
 }
 
 /** The fallback draws controls the view's own bar draws too. */
-const handsASlot = (open: string) => /\bfallback=\{[\s\S]*\b\w+Slot=\{/.test(open);
+const handsASlot = (open: string) => /\b\w+Slot=\{/.test(topLevelProps(open).get('fallback') ?? '');
 /** Its children are views picked by a condition: two or more `{cond && ...}` branches. */
 const switchesViews = (body: string) => (body.match(/^\s*\{[^{}\n]*&&\s*(\(|<)/gm) ?? []).length >= 2;
-const keyed = (open: string) => /^<Suspense\b[^]*?\skey=\{/.test(open);
+/** The boundary's own key, bound to something that changes. */
+const keyed = (open: string) => boundExpression(topLevelProps(open).get('key'));
 
 function staleCopyMembers(src: string): SuspenseBlock[] {
   return suspenseBlocks(src).filter((b) => handsASlot(b.open) && switchesViews(b.body));
 }
 
 describe('a view Suspense hid is never a second copy', () => {
-  const members = tsxFiles(WEB_SRC).flatMap((file) =>
+  const members = files(WEB_SRC).filter((f) => f.endsWith('.tsx')).flatMap((file) =>
     staleCopyMembers(readFileSync(file, 'utf8')).map((b) => ({ ...b, where: `${path.relative(WEB_SRC, file)}:${b.line}` })));
 
   it('finds the session panel views boundary (the scan itself works)', () => {
@@ -107,5 +95,25 @@ describe('a view Suspense hid is never a second copy', () => {
     const found = staleCopyMembers(fixture);
     expect(found.map((b) => b.line)).toEqual([2, 6]);
     expect(found.map((b) => keyed(b.open))).toEqual([false, true]);
+  });
+
+  it('only the boundary\'s own key bound to state counts: not one inside the fallback, not a constant', () => {
+    const slotted = (props: string) => `<Suspense ${props}>`;
+    expect(keyed(slotted('fallback={<Waiting key={view} barRightSlot={slot} />}'))).toBe(false);
+    expect(keyed(slotted('fallback={view ? <Waiting key={view} barRightSlot={slot} /> : null}'))).toBe(false);
+    for (const constant of ['key="views"', "key={'views'}", 'key={"views"}', 'key={`views`}', 'key={1}', 'key={true}', 'key={null}']) {
+      expect(keyed(slotted(`${constant} fallback={<Waiting barRightSlot={slot} />}`)), constant).toBe(false);
+    }
+    expect(keyed(slotted('fallback={<Waiting barRightSlot={slot} />} key={activeView ?? \'\'}'))).toBe(true);
+    expect(keyed(slotted('key={`view-${view}`} fallback={<Waiting barRightSlot={slot} />}'))).toBe(true);
+    // A comment between the props, apostrophe and `>` included, neither ends the tag nor hides a prop.
+    const commented = staleCopyMembers(`<Suspense
+        // The view's own key > a constant one
+        fallback={<Waiting barRightSlot={slot} />}
+        key={view}>
+        {view === 'a' && <A />}
+        {view === 'b' && <B />}
+      </Suspense>`);
+    expect(commented.map((b) => keyed(b.open))).toEqual([true]);
   });
 });
