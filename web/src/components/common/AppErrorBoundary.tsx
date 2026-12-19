@@ -38,19 +38,21 @@ interface State {
 const btnStyle: CSSProperties = { padding: '6px 14px', cursor: 'pointer' };
 
 /**
- * The root boundary's screen for a file of the app that did not load. The words and the look of
- * the start's own failure screen (boot-guard-inline.ts `show`): the theme read as index.html reads
- * it, since the stylesheets may be what is missing. One action, Reload.
+ * The root boundary's screen for a file of the app that did not load. A page, as the crash screen
+ * below is, with the words and the ground of the start's own failure screen (boot-guard-inline.ts
+ * `show`): the theme read as index.html reads it, since a stylesheet may be what is missing. One
+ * action, Reload, the main key of the button family (styles/buttons.css); where that stylesheet is
+ * the lost file it is the browser's own button, and reloads all the same.
  */
 function LostFileScreen() {
   const theme = document.documentElement.getAttribute('data-theme');
   const dark = theme ? theme === 'dark' : !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-  // A finger's height on a touch screen.
+  // A finger's height on a touch screen: the family draws its 44 px only inside the app's shell,
+  // which is not around this screen.
   const touch = !!window.matchMedia?.('(pointer: coarse)').matches;
   return (
     <div
       data-testid="app-file-lost"
-      role="alert"
       style={{
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100dvh', gap: 10, padding: 24,
         boxSizing: 'border-box', textAlign: 'center', fontFamily: '-apple-system, BlinkMacSystemFont, system-ui, sans-serif', fontSize: 15, lineHeight: '20px',
@@ -60,14 +62,7 @@ function LostFileScreen() {
       <div style={{ fontWeight: 600 }}>Part of the app did not download.</div>
       {/* Muted, at 4.5:1 or more on its background. */}
       <div style={{ color: dark ? '#8e8e93' : '#6e6e73', maxWidth: 440 }}>Check the connection, then reload.</div>
-      <button
-        type="button"
-        onClick={() => window.location.reload()}
-        style={{
-          marginTop: 8, height: touch ? 44 : 34, padding: '4px 16px', border: 0, borderRadius: 9999, fontFamily: 'inherit', fontSize: 13, fontWeight: 500,
-          lineHeight: '20px', cursor: 'pointer', color: 'inherit', background: dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.07)',
-        }}
-      >
+      <button type="button" className="btn btn-primary" onClick={() => window.location.reload()} style={{ marginTop: 8, minHeight: touch ? 44 : undefined }}>
         Reload
       </button>
     </div>

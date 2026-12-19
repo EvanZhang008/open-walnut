@@ -126,11 +126,12 @@ describe('the root boundary, mounted', () => {
       const host = await mount(lostScreen(error))
       const screen = host.querySelector('[data-testid="app-file-lost"]')
       expect(screen, 'the lost file screen').not.toBeNull()
-      expect(screen!.getAttribute('role')).toBe('alert')
       expect(host.textContent).toContain('Part of the app did not download.')
       expect(host.textContent).toContain('Check the connection, then reload.')
-      // One action. The reset of the saved layout is not offered for a file that did not load.
+      // One action, the main key of the button family. The reset of the saved layout is not
+      // offered for a file that did not load.
       expect(buttons(host)).toEqual(['Reload'])
+      expect(host.querySelector('button')!.className).toBe('btn btn-primary')
       expect(host.textContent).not.toContain(CRASH_WORDS)
       expect(host.textContent).not.toContain(RESET)
       // One comparison, so a red shows all of what was done to the person's state.
