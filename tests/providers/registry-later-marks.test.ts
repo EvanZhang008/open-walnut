@@ -50,7 +50,8 @@ function writer(sessions: Map<string, RegistrySessionLike>) {
   return { w, waits, noted, fire }
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 30))
+/** One turn of the loop: a write the writer kicks starts in a microtask, so by then stats().async counts it. */
+const turn = () => new Promise((r) => setImmediate(r))
 
 describe('registry marks (requestLater)', () => {
   it('a hundred finished turns of 14 sessions write 0 bytes until the wait ends, then one write with the newest marks', async () => {
@@ -59,14 +60,16 @@ describe('registry marks (requestLater)', () => {
     const { w, noted, fire, waits } = writer(sessions)
     await w.durable()
     const base = noted.length
-    for (let turn = 1; turn <= 100; turn++) {
-      const s = sessions.get(`s${turn % 14}`)!
-      s.stderrAtLastResult = turn * 1000
+    const started = w.stats().async
+    for (let n = 1; n <= 100; n++) {
+      const s = sessions.get(`s${n % 14}`)!
+      s.stderrAtLastResult = n * 1000
       w.requestLater()
-      if (turn % 10 === 0) await settle()
+      if (n % 10 === 0) await turn()
     }
-    await settle()
-    // The guard: no byte for the marks while they wait.
+    await turn()
+    // The guard: no write, and no byte, for the marks while they wait.
+    expect(w.stats().async).toBe(started)
     expect(noted.length - base).toBe(0)
     expect(waits.filter((x) => !x.cancelled)).toHaveLength(1)
     fire()
@@ -88,8 +91,10 @@ describe('registry marks (requestLater)', () => {
     await w.durable()
     expect(marksOnDisk()).toEqual({ a: 42, b: undefined })
     const after = noted.length
+    const started = w.stats().async
     fire()
-    await settle()
+    await turn()
+    expect(w.stats().async).toBe(started)
     expect(noted.length).toBe(after)
     expect(after - base).toBe(1)
   })
@@ -114,7 +119,7 @@ describe('registry marks (requestLater)', () => {
     await w.durable()
     const before = w.stats().async
     w.requestLater()
-    await settle()
+    await turn()
     expect(w.stats().async).toBe(before)
     expect(w.stats().later).toBe(1)
   })
