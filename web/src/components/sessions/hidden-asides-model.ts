@@ -86,15 +86,18 @@ function tallyOf(text: string): Map<string, number> {
 }
 const tallyText = (tally: Iterable<[string, number]>): string => [...tally].map(([name, n]) => (n > 1 ? `${name} \u00d7${n}` : name)).join(', ');
 
+/** The lines of a count in groups by whether the model sees them: each group's names and how many of each. */
+type ReachGroups = Map<ModelReach, Map<string, number>>;
+const groupCount = (group: Map<string, number> | undefined): number => [...(group?.values() ?? [])].reduce((n, c) => n + c, 0);
+
 /**
- * The text after a count of state lines: its names, grouped by whether the model sees them (what
- * it sees first). A line the parse kept is told by its own fields (a hook's output is sent or not
- * by the moment its hook ran), one it only counted by its name.
+ * A count of state lines, grouped. A line the parse kept is told by its own fields (a hook's
+ * output is sent or not by the moment its hook ran), one it only counted by its name.
  */
-function stateLinesByReach(a: HistoryAside): string {
+function stateLinesByReach(a: HistoryAside): ReachGroups {
   const kept = new Map<string, AsideLineDetail[]>();
   for (const d of a.lines ?? []) kept.set(d.name, [...(kept.get(d.name) ?? []), d]);
-  const groups = new Map<ModelReach, Map<string, number>>();
+  const groups: ReachGroups = new Map();
   const add = (reach: ModelReach, name: string, n: number) => {
     const group = groups.get(reach) ?? new Map<string, number>();
     groups.set(reach, group.set(name, (group.get(name) ?? 0) + n));
@@ -108,16 +111,29 @@ function stateLinesByReach(a: HistoryAside): string {
     }
     if (left > 0) add(stateLineReach(name), name, left);
   }
-  return REACH_ORDER.flatMap((reach) => { const group = groups.get(reach); return group ? [`${REACH_WORDS[reach].short}: ${tallyText(group)}`] : []; }).join(' \u00b7 ');
+  return groups;
+}
+
+/**
+ * The text after a count of state lines. How many of them the model sees stands first: a narrow
+ * chat cuts this text short, and the count is what a reader looks for (2026-12-18, a column
+ * 440 px wide showed "seen by the model: attachme..."). Then the names, group by group.
+ */
+function stateLinesText(groups: ReachGroups): string {
+  if (!groups.size) return '';
+  const unknown = groupCount(groups.get('unknown'));
+  const sees = `model sees ${groupCount(groups.get('seen')) || 'none'}${unknown ? `, ${unknown} not known` : ''}`;
+  return [sees, ...REACH_ORDER.flatMap((reach) => { const group = groups.get(reach); return group ? [`${REACH_WORDS[reach].short}: ${tallyText(group)}`] : []; })].join(' \u00b7 ');
 }
 
 /**
  * What a count of state lines opens to: each line the parse kept, under the heading of its group
  * (the lines the model sees, then the ones it does not, then the ones not known), then how many
- * it only counted. None when the parse kept no line's fields (an older parse, or a host not yet
+ * it only counted. A heading counts its whole group, and says how many of them are shown when
+ * not all are. None when the parse kept no line's fields (an older parse, or a host not yet
  * updated): the count stays a plain line.
  */
-function stateLineItems(a: HistoryAside, engine: string): readonly AsideEntry[] | null {
+function stateLineItems(a: HistoryAside, engine: string, groups: ReachGroups): readonly AsideEntry[] | null {
   if (!a.lines?.length) return null;
   const shown = a.lines.slice(0, STATE_LINES_SHOWN_MAX);
   const rest = (a.count ?? 1) - shown.reduce((n, d) => n + (d.count ?? 1), 0);
@@ -132,10 +148,11 @@ function stateLineItems(a: HistoryAside, engine: string): readonly AsideEntry[] 
   const grouped = REACH_ORDER.flatMap((reach): AsideEntry[] => {
     const lines = shown.filter((d) => stateLineReach(d.name, d.text) === reach);
     if (!lines.length) return [];
-    const count = lines.reduce((n, d) => n + (d.count ?? 1), 0);
-    return [{ heading: `${REACH_WORDS[reach].heading} (${count})`, reach }, ...lines.map((d) => stateLineItem(d, wordsOnce(d)))];
+    const here = lines.reduce((n, d) => n + (d.count ?? 1), 0);
+    const all = groupCount(groups.get(reach));
+    return [{ heading: `${REACH_WORDS[reach].heading} (${all > here ? `${all}, ${here} shown` : here})`, reach }, ...lines.map((d) => stateLineItem(d, wordsOnce(d)))];
   });
-  return [...grouped, ...(rest > 0 ? [`${plural(rest, 'more line')}: named above, not shown`] : [])];
+  return [...grouped, ...(rest > 0 ? [`${plural(rest, 'more line')}, in the groups named above`] : [])];
 }
 
 /**
@@ -161,7 +178,8 @@ export function asideLine(a: HistoryAside, engine: string): AsideLine {
   // The engine's bookkeeping lines at this place: named and counted in the text, opening to what each holds.
   if (a.kind === 'lines') {
     const runner = a.lines?.some((d) => isRunnerLine(d.name, d.text));
-    return line(plural(a.count ?? 1, 'bookkeeping line'), stateLinesByReach(a), stateLineItems(a, engine), runner ? linesAboutWithRunner(engine) : undefined);
+    const groups = stateLinesByReach(a);
+    return line(plural(a.count ?? 1, 'bookkeeping line'), stateLinesText(groups), stateLineItems(a, engine, groups), runner ? linesAboutWithRunner(engine) : undefined);
   }
   // Past the server's cap on one row: counted, not kept.
   if (a.kind === 'more') return line(`${plural(a.count ?? 1, 'more line')} not kept`, undefined, null);

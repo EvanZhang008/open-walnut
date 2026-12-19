@@ -28,11 +28,11 @@ export type ModelReach = 'seen' | 'unseen' | 'unknown';
 /** The order the groups stand in: what the model sees first, as that is what a reader looks for. */
 export const REACH_ORDER: readonly ModelReach[] = ['seen', 'unseen', 'unknown'];
 
-/** A line's reach in a few words after its name, and as the heading of its group in a fold. */
+/** A line's reach in a few words after its name, before its group's names on a closed fold, and as the heading of its group in an open one. */
 export const REACH_WORDS: Record<ModelReach, { tag: string; short: string; heading: string }> = {
   // The two that matter differ at their first word, so a glance down a column of lines tells them apart.
-  seen: { tag: 'seen by the model', short: 'seen by the model', heading: 'Seen by the model' },
-  unseen: { tag: 'not seen by the model', short: 'not seen by the model', heading: 'Not seen by the model' },
+  seen: { tag: 'seen by the model', short: 'seen', heading: 'Seen by the model' },
+  unseen: { tag: 'not seen by the model', short: 'not seen', heading: 'Not seen by the model' },
   unknown: { tag: 'not known if the model sees it', short: 'not known', heading: 'Not known whether the model sees these' },
 };
 

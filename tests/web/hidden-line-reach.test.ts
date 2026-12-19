@@ -1,5 +1,5 @@
 /**
- * Every hidden line a chat shows says whether the seen by the model
+ * Every hidden line a chat shows says whether the model sees it
  * (web/src/components/sessions/hidden-line-reach.ts, experiment chat_hidden_parts).
  *
  * 2026-12-18, the user, on a fold that read "Claude Code: 3 bookkeeping lines ·
@@ -52,7 +52,7 @@ describe('the lines of the user\'s screenshot are told apart', () => {
       ],
     }, E)
     expect(fold.label).toBe('Claude Code: 3 bookkeeping lines')
-    expect(fold.detail).toBe('seen by the model: attachment:output_style · not seen by the model: api-request-blob, api-request')
+    expect(fold.detail).toBe('model sees 1 · seen: attachment:output_style · not seen: api-request-blob, api-request')
     expect(fold.reach).toBeUndefined()
     expect(fold.items!.map((i) => (typeof i === 'string' ? i : 'heading' in i ? `# ${i.heading}` : i.name))).toEqual([
       '# Seen by the model (1)', 'attachment:output_style',
@@ -112,7 +112,7 @@ describe('every kind of bookkeeping line has a reach', () => {
     expect(stateLineReach('queue-operation:later')).toBe('unseen')
     expect(stateLineReach('constructor')).toBe('unknown')
     const fold = asideLine({ who: 'engine', kind: 'lines', text: 'type-of-a-later-version, mode', count: 2, lines: [{ name: 'type-of-a-later-version', text: '{}' }, { name: 'mode', text: '{"mode":"normal"}' }] }, E)
-    expect(fold.detail).toBe('not seen by the model: mode · not known: type-of-a-later-version')
+    expect(fold.detail).toBe('model sees none, 1 not known · not seen: mode · not known: type-of-a-later-version')
     expect(fold.items!.filter((i) => typeof i !== 'string' && 'heading' in i)).toEqual([
       { heading: 'Not seen by the model (1)', reach: 'unseen' },
       { heading: 'Not known whether the model sees these (1)', reach: 'unknown' },
@@ -123,9 +123,9 @@ describe('every kind of bookkeeping line has a reach', () => {
     // Two hook outputs kept (one of each kind) and one more only counted: three groups, each with its own count.
     const hook = (event: string) => ({ name: 'attachment:hook_success', text: `{"attachment":{"type":"hook_success","hookEvent":"${event}","content":"ok"}}` })
     const fold = asideLine({ who: 'engine', kind: 'lines', text: 'attachment:hook_success ×3, last-prompt ×2', count: 5, lines: [hook('SessionStart'), hook('PostToolUse'), { name: 'last-prompt', text: '{"leafUuid":"u"}' }] }, E)
-    expect(fold.detail).toBe('seen by the model: attachment:hook_success · not seen by the model: attachment:hook_success, last-prompt ×2 · not known: attachment:hook_success')
+    expect(fold.detail).toBe('model sees 1, 1 not known · seen: attachment:hook_success · not seen: attachment:hook_success, last-prompt ×2 · not known: attachment:hook_success')
     // No line's fields kept (an older parse): still grouped, by name alone.
-    expect(asideLine({ who: 'engine', kind: 'lines', text: 'attachment:output_style ×2, last-prompt', count: 3 }, E).detail).toBe('seen by the model: attachment:output_style ×2 · not seen by the model: last-prompt')
+    expect(asideLine({ who: 'engine', kind: 'lines', text: 'attachment:output_style ×2, last-prompt', count: 3 }, E).detail).toBe('model sees 2 · seen: attachment:output_style ×2 · not seen: last-prompt')
   })
 })
 

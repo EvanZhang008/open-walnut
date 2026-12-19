@@ -11,8 +11,8 @@
  * translated: the bookkeeping lines too, with a setting that picks everything or only Walnut's,
  * everything by default. Every line also says whether the model sees it (hidden-line-reach.ts;
  * 2026-12-18, the user, translated: "categorize them: which ones the model sees and which it does
- * not"): a line of its own in a few words after it, a count of bookkeeping lines by its names in
- * groups. Nothing with the experiment off.
+ * not"): a line of its own in a few words after it, a count of bookkeeping lines by how many of
+ * them the model sees and then its names in groups. Nothing with the experiment off.
  */
 import { Fragment, useMemo } from 'react';
 import { HiddenMarks } from './hidden-card-lines';

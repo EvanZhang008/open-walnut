@@ -16,13 +16,13 @@ const asideLine = (a: HistoryAside) => asideLineOf(a, E)
 const asideLines = (rows: Parameters<typeof asideLinesOf>[0], opts: { after: boolean; engine: boolean }) => asideLinesOf(rows, { ...opts, engineName: E })
 /** What a line of the engine's bookkeeping opens to: its name, what it is, its fields. */
 const item = (name: string, text?: string, as = name.replace(/ \u00d7\d+$/, '')) => ({ name, words: stateLineWords(as, E, text), ...(text === undefined ? {} : { text }) })
-/** The heading of a group in a fold of bookkeeping lines: whether the model sees the `n` lines under it. */
-const heading = (reach: ModelReach, n: number) => ({ heading: `${REACH_WORDS[reach].heading} (${n})`, reach })
+/** The heading of a group in a fold of bookkeeping lines: whether the model sees its `n` lines, and how many of them are `shown` when not all are. */
+const heading = (reach: ModelReach, n: number, shown?: number) => ({ heading: `${REACH_WORDS[reach].heading} (${shown === undefined ? n : `${n}, ${shown} shown`})`, reach })
 
 const note: HistoryAside = { who: 'walnut', kind: 'note', text: '[Walnut note for you only: the user never sees it] Write it again.' }
 const lines: HistoryAside = { who: 'engine', kind: 'lines', text: 'attachment:output_style ×2, last-prompt, api-request-blob', count: 4 }
-/** `lines` as the text after its count: what the model sees first. */
-const BY_REACH = 'seen by the model: attachment:output_style \u00d72 \u00b7 not seen by the model: last-prompt, api-request-blob'
+/** `lines` as the text after its count: how many the model sees, then the names in groups, what it sees first. */
+const BY_REACH = 'model sees 2 \u00b7 seen: attachment:output_style \u00d72 \u00b7 not seen: last-prompt, api-request-blob'
 const duration: HistoryAside = { who: 'engine', kind: 'system:turn_duration', text: '{"subtype":"turn_duration","durationMs":136000}', after: true }
 const hooks: HistoryAside = { who: 'engine', kind: 'system:stop_hook_summary', text: '{"subtype":"stop_hook_summary","hookCount":2,"hookInfos":[{"command":"check"}]}' }
 
@@ -59,7 +59,7 @@ describe('asideLine', () => {
         item('api-request-blob', '[not kept: 1,501 characters]'),
         item('atis-latch', '{"atis":""}'),
         // Counted by the parse past what it kept.
-        '1 more line: named above, not shown',
+        '1 more line, in the groups named above',
       ],
     })
   })
@@ -70,7 +70,7 @@ describe('asideLine', () => {
     // One heading (they are all of one group), the lines, then the count of the rest.
     expect(items).toHaveLength(STATE_LINES_SHOWN_MAX + 2)
     expect(items[0]).toEqual(heading('unseen', STATE_LINES_SHOWN_MAX))
-    expect(items.at(-1)).toBe('5 more lines: named above, not shown')
+    expect(items.at(-1)).toBe('5 more lines, in the groups named above')
   })
 
   it('a system line is named by its subtype, with what it measured', () => {
@@ -131,18 +131,18 @@ describe('asideLines', () => {
     const step = (id: string, text: string, count?: number) => ({ id, asides: [{ who: 'engine' as const, kind: 'lines', text, ...(count ? { count } : {}) }] })
     const run = [step('s-1', 'api-request-blob \u00d72, last-prompt', 3), step('s-2', 'api-request-blob \u00d72', 2), step('s-3', 'atis-latch')]
     expect(asideLines(run, { after: false, engine: true })).toEqual([
-      { at: 's-1:0', who: 'engine', kind: 'lines', label: 'Claude Code: 6 bookkeeping lines', detail: 'not seen by the model: api-request-blob \u00d74, last-prompt, atis-latch' },
+      { at: 's-1:0', who: 'engine', kind: 'lines', label: 'Claude Code: 6 bookkeeping lines', detail: 'model sees none \u00b7 not seen: api-request-blob \u00d74, last-prompt, atis-latch' },
     ])
     // Their kept lines follow each other; the same line again right after is counted with it.
     const kept = (id: string, name: string, n: number) => ({ id, asides: [{ who: 'engine' as const, kind: 'lines', text: name, lines: Array.from({ length: n }, () => ({ name, text: '{}' })) , ...(n > 1 ? { count: n } : {}) }] })
     const [joined] = asideLines([kept('s-1', 'mode', 1), kept('s-2', 'mode', 1), kept('s-3', 'last-prompt', 1)], { after: false, engine: true })
-    expect(joined).toMatchObject({ label: 'Claude Code: 3 bookkeeping lines', detail: 'not seen by the model: mode \u00d72, last-prompt', items: [heading('unseen', 3), item('mode \u00d72', '{}'), item('last-prompt', '{}')] })
+    expect(joined).toMatchObject({ label: 'Claude Code: 3 bookkeeping lines', detail: 'model sees none \u00b7 not seen: mode \u00d72, last-prompt', items: [heading('unseen', 3), item('mode \u00d72', '{}'), item('last-prompt', '{}')] })
     // One of them from a parse that kept no line's fields: the joined count opens to the other's, and counts the rest.
     // What a kind is, is said once in a fold: on the first line of its name.
     const [twice] = asideLines([kept('s-1', 'mode', 1), kept('s-2', 'last-prompt', 1), { id: 's-3', asides: [{ who: 'engine' as const, kind: 'lines', text: 'mode', lines: [{ name: 'mode', text: '{"mode":"plan"}' }] }] }], { after: false, engine: true })
     expect(twice!.items).toEqual([heading('unseen', 3), item('mode', '{}'), item('last-prompt', '{}'), { name: 'mode', text: '{"mode":"plan"}' }])
     const [mixed] = asideLines([kept('s-1', 'mode', 1), step('s-2', 'atis-latch \u00d72', 2)], { after: false, engine: true })
-    expect(mixed).toMatchObject({ label: 'Claude Code: 3 bookkeeping lines', detail: 'not seen by the model: mode, atis-latch \u00d72', items: [heading('unseen', 1), item('mode', '{}'), '2 more lines: named above, not shown'] })
+    expect(mixed).toMatchObject({ label: 'Claude Code: 3 bookkeeping lines', detail: 'model sees none \u00b7 not seen: mode, atis-latch \u00d72', items: [heading('unseen', 3, 1), item('mode', '{}'), '2 more lines, in the groups named above'] })
     // Another line between them keeps them apart, in the order written.
     const apart = [step('s-1', 'last-prompt'), { id: 's-2', asides: [note, { who: 'engine' as const, kind: 'lines', text: 'atis-latch' }] }]
     expect(asideLines(apart, { after: false, engine: true }).map((l) => l.label)).toEqual(['Claude Code: 1 bookkeeping line', 'Walnut: note for the agent only', 'Claude Code: 1 bookkeeping line'])
