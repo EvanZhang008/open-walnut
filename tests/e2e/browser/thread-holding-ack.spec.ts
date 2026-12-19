@@ -671,9 +671,9 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
     expect(await lineOf([])).toBe(off)
   } finally { await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: !!threadsOnly }) }
 
-  const page = await context.newPage()
-  const rail = await openOrg(page, LOOKS[0]!)
-  const card = await openByDefault(cardIn(groupIn(rail, 'read'), T.pair))
+  let page = await context.newPage()
+  let rail = await openOrg(page, LOOKS[0]!)
+  let card = await openByDefault(cardIn(groupIn(rail, 'read'), T.pair))
   await expect(boxOf(card, M.y2).getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(boxOf(card, M.y1)).toHaveCount(0)
   // a. His message is drawn once, Earlier folded or open.
@@ -685,8 +685,15 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
   await expect(card.getByTestId('org-thread-earlier-boxes')).toBeVisible()
   expect(await words(), 'Earlier open: his message once').toBe(1)
   expect(await copies()).toBeLessThanOrEqual(1)
-  await card.getByTestId('org-thread-history').click()
+  // The formal card's Load earlier opens one way, as a chat's does (thread-card-boxes.tsx): the list opened
+  // again draws Earlier folded, so his press below starts from the folded card.
+  await page.close()
+  page = await context.newPage()
+  rail = await openOrg(page, LOOKS[0]!)
+  card = await openByDefault(cardIn(groupIn(rail, 'read'), T.pair))
+  await expect(boxOf(card, M.y2).getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(card.getByTestId('org-thread-earlier-boxes')).toHaveCount(0)
+  expect(await words(), 'opened again: behind Earlier, not drawn').toBe(0)
   await still(card, 'pair-before-press-1440-light')
 
   // c. From the frame before his press to the end of the stay: the card's height and the next row's top, every frame.
