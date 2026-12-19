@@ -83,9 +83,12 @@ export async function prepareKeptFolder(from: string, to: string, what: KeptWhat
     if (st && uid !== null && st.uid !== uid) return to
     // A save that lands in the scratch dir after the move read it makes the folder non-empty, so no
     // link is made: the move runs once more, then the link is tried again (two passes at most).
+    // A file that did not move is not tried again by the second pass: it failed for a reason of its
+    // own (no free name, a copy that failed), and the next round says so again.
     let moved = 0
+    const stuck = new Set<string>()
     for (let pass = 0; pass < MAX_PASSES; pass++) {
-      moved += await moveFolderFiles(from, to, opts.now?.() ?? Date.now())
+      moved += await moveFolderFiles(from, to, opts.now?.() ?? Date.now(), stuck)
       await opts.afterPass?.(pass)
       if ((await linkOldPlace(from, to, 'dir', opts)) !== 'not-empty') break
     }
@@ -149,12 +152,13 @@ export async function prepareKeptFile(from: string, to: string, onClash: 'append
  * how many files. A file or folder that fails is logged with its name and the error, every round,
  * stays where it is, and the move goes on with the next one.
  */
-async function moveFolderFiles(from: string, to: string, now: number): Promise<number> {
+async function moveFolderFiles(from: string, to: string, now: number, stuck: Set<string> = new Set()): Promise<number> {
   const st = await fsp.lstat(from).catch(() => null)
   if (!st || !st.isDirectory()) return 0
   let moved = 0
   for (const entry of await fsp.readdir(from, { withFileTypes: true })) {
     const src = path.join(from, entry.name)
+    if (stuck.has(src)) continue
     try {
       if (entry.isFile()) {
         // A dot file written a moment ago may be a writer's own temp file in flight (it links it into
@@ -166,12 +170,13 @@ async function moveFolderFiles(from: string, to: string, now: number): Promise<n
         const sub = path.join(to, entry.name)
         const srcSt = await fsp.stat(src)
         await fsp.mkdir(sub, { recursive: true, mode: 0o700 })
-        moved += await moveFolderFiles(src, sub, now)
+        moved += await moveFolderFiles(src, sub, now, stuck)
         // The folder keeps its time (moving files in renewed it): the prune ages a bundle by it.
         await fsp.utimes(sub, srcSt.atime, srcSt.mtime).catch(() => {})
         await fsp.rmdir(src).catch(() => {}) // something other than files is left in it
       }
     } catch (err) {
+      stuck.add(src)
       log.web.warn('kept folder: a file did not move, it stays where it is and the move goes on', { file: src, to, error: String(err) })
     }
   }
