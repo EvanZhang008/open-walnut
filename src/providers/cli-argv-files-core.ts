@@ -319,6 +319,15 @@ export function createCliArgvFiles(deps: CliArgvFilesDeps) {
     for (var i = 0; i < liveArgs.length; i++) {
       var a = liveArgs[i]
       if (!a) continue
+      // A recorded argv that already names its files (the argv a CLI runs, as a registry an args
+      // file went missing for keeps it): each file it names stays.
+      for (var t = 0; t < a.length; t++) {
+        var tok = String(a[t])
+        var at = tok.indexOf(deps.dir + '/')
+        if (at < 0) continue
+        var rest = tok.slice(at + deps.dir.length + 1)
+        if (rest.indexOf('/') < 0) keep[rest] = true
+      }
       var items = plan(inlineArgs(a))
       for (var j = 0; j < items.length; j++) {
         var base = items[j].file.slice(items[j].file.lastIndexOf('/') + 1)

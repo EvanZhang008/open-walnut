@@ -44,8 +44,9 @@
  *     runtime then quotes a little older stderr, or replays a few more bytes of cron metadata.
  *   - Each live CLI's inline command line rides a file of its own (`packArgs`, the args files):
  *     the entry's `args` is the argv the CLI runs (its content values as the files it read them
- *     from, cli-argv-files-core.ts) and `argsFile` names `sessions-args/<sha>.json` beside the
- *     registry, which holds the inline args the process manager keeps. Written once per session
+ *     from, cli-argv-files-core.ts) and `argsFile` names `<sha>.json` in the args dir (the argv
+ *     files' `registry/` subdir: an older sweep never removes a directory, a temp cleaner of the
+ *     registry's own dir never sees it), which holds the inline args the process manager keeps. Written once per session
  *     (content-addressed, fsynced, never rewritten) beside the first registry write that carries
  *     the args, which still carries them inline; every write after the file landed carries only
  *     the small entry, and a registry never names an args file that is not on disk. Why (2026-12-19): the
@@ -117,6 +118,8 @@ export interface RegistryWriterDeps {
    * content value rode a file, or a file the CLI read is not there). Asked once per args array.
    */
   packArgs?: (args: string[]) => PackedArgs | null
+  /** Where the args files live (registryArgsDir of the argv files' dir); required with packArgs. */
+  argsDir?: string
 }
 
 /** A session's args as the registry stores them (RegistryWriterDeps.packArgs). */
@@ -128,9 +131,9 @@ export interface PackedArgs {
   text: string
 }
 
-/** The args files' folder beside a registry file. */
-export function registryArgsDir(registryDir: string): string {
-  return registryDir + '/sessions-args'
+/** The args files' folder: a subdir of the CLI argv files' dir (cli-argv-files-core.ts deps.dir). */
+export function registryArgsDir(argvDir: string): string {
+  return argvDir + '/registry'
 }
 
 export interface RegistryWriter {
@@ -162,7 +165,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     return { cancel() { clearTimeout(t as unknown as ReturnType<typeof setTimeout>) } }
   }
   const noteWrite = deps.noteWrite || function () {}
-  const argsDir = registryArgsDir(deps.dirname(file))
+  const argsDir = deps.argsDir || registryArgsDir(deps.dirname(file) + '/argv')
   /** packArgs's answer per args array (a session's args never change in place). */
   const packed = new WeakMap<string[], PackedArgs | null>()
   /** Args files known to be on disk, and the ones the inventory needs that are not yet. */
@@ -173,7 +176,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
   let argsWriting = false
   let lastArgsSweep = 0
   function packOf(args: string[]): PackedArgs | null {
-    if (!deps.packArgs || !Array.isArray(args)) return null
+    if (!deps.packArgs || !deps.argsDir || !Array.isArray(args)) return null
     if (packed.has(args)) return packed.get(args) as PackedArgs | null
     let p: PackedArgs | null = null
     try { p = deps.packArgs(args) } catch { p = null }
@@ -190,7 +193,10 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
         const target = argsDir + '/' + name
         try {
           // Content-addressed: a file of this name holds this text already (another runtime wrote it).
+          // Touched, so the sweep's age counts from this use.
           await fsp.stat(target)
+          const at = new Date(deps.now())
+          await fsp.utimes(target, at, at).catch(() => {})
         } catch {
           try {
             await fsp.mkdir(argsDir, { recursive: true, mode: 0o700 })
@@ -198,6 +204,9 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
             const fh = await fsp.open(part, 'w', 0o600)
             try { await fh.writeFile(text); await fh.sync() } finally { await fh.close().catch(() => {}) }
             await fsp.rename(part, target)
+            // The name is on disk before a registry names it: a power loss never leaves one pointing at nothing.
+            const dirFh = await fsp.open(argsDir, 'r')
+            try { await dirFh.sync() } catch { /* a filesystem that refuses a directory fsync */ } finally { await dirFh.close().catch(() => {}) }
             noteWrite(target, Buffer.byteLength(text))
           } catch (err) {
             deps.log('warn', 'registry args file not written; the session stays inline in the registry', { name, error: (err as Error)?.message || String(err) })
@@ -218,12 +227,12 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
   }
   const ARGS_SWEEP_EVERY_MS = 60 * 60_000
   const ARGS_KEEP_MS = 24 * 60 * 60_000
-  /** Args files no inventory named for a day go (a rollback's registry names none of them). */
+  /** Args files this process never knew and no one used for a day go (a rollback's registry names none of them). */
   async function sweepArgsFiles(): Promise<void> {
     let names: string[] = []
     try { names = await fsp.readdir(argsDir) } catch { return }
     for (const name of names) {
-      if (argsNamed.has(name) || argsPending.has(name)) continue
+      if (argsNamed.has(name) || argsPending.has(name) || argsOnDisk.has(name) || !name.endsWith('.json')) continue
       try {
         const st = await fsp.stat(argsDir + '/' + name)
         if (deps.now() - st.mtimeMs < ARGS_KEEP_MS) continue

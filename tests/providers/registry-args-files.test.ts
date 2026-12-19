@@ -54,12 +54,14 @@ function writer(sessions: Map<string, RegistrySessionLike>) {
     fs, dirname: path.dirname, file, sessions, now: () => Date.now(), strict: () => false, log: () => {},
     armDeadline: armFilePoolDeadline,
     packArgs: (args) => argv.registryPack(args),
-    noteWrite: (f, n) => { const k = path.basename(path.dirname(f)) === 'sessions-args' ? 'args' : 'registry'; bytes.set(k, [...(bytes.get(k) ?? []), n]) },
+    argsDir: argsDir(),
+    noteWrite: (f, n) => { const k = path.dirname(f) === argsDir() ? 'args' : 'registry'; bytes.set(k, [...(bytes.get(k) ?? []), n]) },
   })
   return { w, bytes }
 }
 
-const argsFiles = () => { try { return fs.readdirSync(registryArgsDir(dir)).filter((n) => n.endsWith('.json')) } catch { return [] } }
+const argsDir = () => registryArgsDir(path.join(dir, 'streams', 'argv'))
+const argsFiles = () => { try { return fs.readdirSync(argsDir()).filter((n) => n.endsWith('.json')) } catch { return [] } }
 
 describe('registry args files', () => {
   it('N changes of one session write bytes bounded by the small entries, never the inline args again', async () => {
@@ -71,7 +73,8 @@ describe('registry args files', () => {
     const inlineSize = fs.statSync(file).size
     expect(inlineSize).toBeGreaterThan(14 * 280_000)
     await vi.waitFor(() => expect(argsFiles()).toHaveLength(14))
-    await w.durable()
+    // Each file is named once the writer knows it is on disk (it asks for that write itself).
+    await vi.waitFor(async () => { await w.durable(); expect(fs.statSync(file).size).toBeLessThan(14 * 4096) })
     const packedSize = fs.statSync(file).size
     expect(packedSize).toBeLessThan(14 * 4096)
     const argsWritten = bytes.get('args')!.length
@@ -97,7 +100,7 @@ describe('registry args files', () => {
     const { w } = writer(sessions)
     await w.durable()
     await vi.waitFor(() => expect(argsFiles()).toHaveLength(2))
-    await w.durable()
+    await vi.waitFor(async () => { await w.durable(); expect(Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).sessions).every((e) => typeof (e as { argsFile?: unknown }).argsFile === 'string')).toBe(true) })
     const data = JSON.parse(fs.readFileSync(file, 'utf8'))
     // What an older reader asks of it: version 1, a sessions object, every field it knew.
     expect(data.version).toBe(1)
@@ -122,7 +125,7 @@ describe('registry args files', () => {
       const old = new Map<string, RegistrySessionLike>([['a', spawn(301)], ['b', spawn(302)], ['c', spawn(303)]])
       const oldText = JSON.stringify({ version: 1, sessions: Object.fromEntries([...old].map(([sid, s]) => [sid, { ...s, state: undefined, spawnedAt: '2026-12-19T00:00:00.000Z', parented: false }])) })
       fs.writeFileSync(ctx.registryFile, oldText)
-      const regDir = path.dirname(ctx.registryFile)
+      const coreArgsDir = registryArgsDir(path.join(ctx.deps.streamsDir, 'argv'))
       const core = createDaemonCore({ ...ctx.deps, packRegistryArgs: (args: string[]) => argv.registryPack(args) })
       const read = core.readRegistry()
       expect(Object.keys(read).sort()).toEqual(['a', 'b', 'c'])
@@ -130,11 +133,11 @@ describe('registry args files', () => {
       // It goes on with those sessions (adopted), and its writes move the inline args to args files.
       const { w } = (() => {
         const sessions = new Map<string, RegistrySessionLike>([...old])
-        return { w: createRegistryWriter({ fs, dirname: path.dirname, file: ctx.registryFile, sessions, now: () => Date.now(), strict: () => false, log: () => {}, armDeadline: armFilePoolDeadline, packArgs: (args) => argv.registryPack(args) }) }
+        return { w: createRegistryWriter({ fs, dirname: path.dirname, file: ctx.registryFile, sessions, now: () => Date.now(), strict: () => false, log: () => {}, armDeadline: armFilePoolDeadline, packArgs: (args) => argv.registryPack(args), argsDir: coreArgsDir }) }
       })()
       await w.durable()
-      await vi.waitFor(() => expect(fs.readdirSync(registryArgsDir(regDir)).filter((n) => n.endsWith('.json'))).toHaveLength(3))
-      await w.durable()
+      await vi.waitFor(() => expect(fs.readdirSync(coreArgsDir).filter((n) => n.endsWith('.json'))).toHaveLength(3))
+      await vi.waitFor(async () => { await w.durable(); expect(Object.values(JSON.parse(fs.readFileSync(ctx.registryFile, 'utf8')).sessions).every((e) => typeof (e as { argsFile?: unknown }).argsFile === 'string')).toBe(true) })
       const written = JSON.parse(fs.readFileSync(ctx.registryFile, 'utf8'))
       for (const sid of ['a', 'b', 'c']) expect(typeof written.sessions[sid].argsFile).toBe('string')
       // The next start of the new process manager (a restart) gets every session with its inline args.
@@ -159,9 +162,9 @@ describe('registry args files', () => {
   it('an args file that is gone or not args never loses the session: it keeps the argv its CLI runs', async () => {
     const ctx = await buildDeps()
     try {
-      const regDir = path.dirname(ctx.registryFile)
-      fs.mkdirSync(registryArgsDir(regDir), { recursive: true })
-      fs.writeFileSync(path.join(registryArgsDir(regDir), `${'b'.repeat(32)}.json`), '{"v":1,"args":[1,2]}')
+      const coreArgsDir = registryArgsDir(path.join(ctx.deps.streamsDir, 'argv'))
+      fs.mkdirSync(coreArgsDir, { recursive: true })
+      fs.writeFileSync(path.join(coreArgsDir, `${'b'.repeat(32)}.json`), '{"v":1,"args":[1,2]}')
       const runs = ['claude', '-p', '--settings', '/argv/x.json']
       fs.writeFileSync(ctx.registryFile, JSON.stringify({ version: 1, sessions: {
         gone: { pid: 1, startTime: '1', args: runs, argsFile: `${'a'.repeat(32)}.json` },
@@ -175,6 +178,33 @@ describe('registry args files', () => {
     } finally {
       await ctx.cleanup()
     }
+  })
+
+  it('the args files\' sweep removes a day-old file nobody names, and keeps one a session uses again (touched)', async () => {
+    const reused = spawn(501)
+    const pack = argv.registryPack(reused.args!)!
+    fs.mkdirSync(argsDir(), { recursive: true })
+    const old = new Date(Date.now() - 3 * 24 * 3600_000)
+    fs.writeFileSync(path.join(argsDir(), pack.name), pack.text)
+    fs.utimesSync(path.join(argsDir(), pack.name), old, old)
+    const stale = `${'c'.repeat(32)}.json`
+    fs.writeFileSync(path.join(argsDir(), stale), '{"v":1,"args":["claude"]}')
+    fs.utimesSync(path.join(argsDir(), stale), old, old)
+    const { w } = writer(new Map([['a', reused], ['b', spawn(502)]]))
+    await w.durable()
+    await vi.waitFor(() => expect(argsFiles().sort()).toEqual([pack.name, argv.registryPack(spawn(502).args!)!.name].sort()))
+    expect(Date.now() - fs.statSync(path.join(argsDir(), pack.name)).mtimeMs).toBeLessThan(3600_000)
+    await vi.waitFor(async () => { await w.durable(); expect(JSON.parse(fs.readFileSync(file, 'utf8')).sessions.a.argsFile).toBe(pack.name) })
+  })
+
+  it('the argv files\' sweep keeps the files a recorded argv names as paths (a session that kept the argv its CLI runs)', () => {
+    const s = spawn(601)
+    const runs = argv.registryPack(s.args!)!.spawned
+    const names = argv.spawnedForms(s.args!).files
+    const old = new Date(Date.now() - 3 * 24 * 3600_000)
+    for (const n of names) fs.utimesSync(path.join(dir, 'streams', 'argv', n), old, old)
+    argv.sweep([runs], [])
+    for (const n of names) expect(fs.existsSync(path.join(dir, 'streams', 'argv', n))).toBe(true)
   })
 
   it('a session whose content files are not on disk (its spawn ran it inline) stays inline', async () => {

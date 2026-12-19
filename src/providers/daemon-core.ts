@@ -841,6 +841,9 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       && clock() - session.spawnTs < fifoBootHoldMaxMs
   }
 
+  /** The registry's args files: beside the CLI argv files (streams/argv/registry). */
+  function registryArgsDirOf(): string { return registryArgsDir(pathJoin(streamsDir, 'argv')) }
+
   function readRegistry(): Record<string, RegistryEntry> {
     try {
       const raw = fs.readFileSync(registryFile, 'utf-8')
@@ -863,7 +866,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
           delete entry.argsFile
           if (!/^[0-9a-f]{32}\.json$/.test(name)) continue
           try {
-            const kept = JSON.parse(fs.readFileSync(pathJoin(registryArgsDir(dirname(registryFile)), name), 'utf-8')) as { v?: number; args?: unknown }
+            const kept = JSON.parse(fs.readFileSync(pathJoin(registryArgsDirOf(), name), 'utf-8')) as { v?: number; args?: unknown }
             if (kept && kept.v === 1 && Array.isArray(kept.args) && kept.args.every((a) => typeof a === 'string')) {
               entry.args = kept.args as string[]
               onDisk.push(name)
@@ -902,6 +905,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     laterMs: deps.registryLaterMs,
     noteWrite: deps.noteDiskWrite,
     packArgs: deps.packRegistryArgs,
+    argsDir: registryArgsDirOf(),
     armDeadline: deps.poolProbeMs ? (o) => armFilePoolDeadline({ ...o, probeMs: deps.poolProbeMs }) : armFilePoolDeadline,
   })
   /**
