@@ -36,6 +36,12 @@
  * runtime with BUN_BE_BUN=1): slow there and fast in perl means opens by programs like this one were held
  * at that moment, not this server's pool alone; fast in both points back at this server.
  *
+ * 12-19 13:33Z a 6.5 s hold while that child's open took 204 ms (perl 108 ms): the slow opens were this
+ * server's own. One open in a new process is not 14 at once, though, so the same child then makes
+ * SELF_MANY opens of the directory together through its own pool (`selfManyMs`): slow there means
+ * opens held up by running many at once in one process; fast means something this server's process
+ * carries that a new one does not.
+ *
  * 12-14 23:45Z the outside open took 257 ms and its run 6.2 s: the whole machine was slow, not this
  * server alone. So the capture also takes the machine's state in that second (`machine`): on macOS a
  * two-sample `top` (CPU split, memory used and compressed, swap-ins and swap-outs during the sample,
@@ -146,8 +152,11 @@ function run(bin: string, args: string[], killSignal: NodeJS.Signals = 'SIGTERM'
  */
 export interface PoolCapture { pool: PoolView; fifos: string[]; opened: string[]; outside?: OutsideOpen; self?: OutsideOpen; machine?: MachineView }
 
-/** `openMs`: the open as timed inside the other process (null when it printed no time); `runMs`: its whole run. */
-export interface OutsideOpen { openMs: number | null; runMs: number }
+/**
+ * `openMs`: the open as timed inside the other process (null when it printed no time); `runMs`: its whole
+ * run; `manyMs` (selfOpen only): SELF_MANY opens at once in that process, timed there.
+ */
+export interface OutsideOpen { openMs: number | null; runMs: number; manyMs?: number }
 
 const OUTSIDE_OPEN = 'my $t = time; opendir(my $d, $ARGV[0]) or exit 1; printf("%.1f\\n", (time - $t) * 1000)';
 
@@ -161,8 +170,11 @@ export async function outsideOpen(dir: string, perl = '/usr/bin/perl'): Promise<
   return { openMs: Number.isFinite(openMs) ? openMs : null, runMs };
 }
 
-// The same open as OUTSIDE_OPEN, in this server's own runtime (bun or node: both take -e and the path last).
-const SELF_OPEN = 'const fs = require("fs"); const t = performance.now(); fs.closeSync(fs.openSync(process.argv[process.argv.length - 1], "r")); console.log((performance.now() - t).toFixed(1))';
+/** How many opens the child makes at once: the pool threads seen in the kernel's open in every hold so far. */
+export const SELF_MANY = 14;
+// The same open as OUTSIDE_OPEN, in this server's own runtime (bun or node: both take -e and the path last),
+// printed first; then SELF_MANY async opens together, printed on the next line once all returned.
+const SELF_OPEN = `const fs = require("fs"); const p = process.argv[process.argv.length - 1]; let t = performance.now(); fs.closeSync(fs.openSync(p, "r")); console.log((performance.now() - t).toFixed(1)); t = performance.now(); Promise.all(Array.from({ length: ${SELF_MANY} }, () => fs.promises.open(p, "r").then((h) => h.close()))).then(() => console.log((performance.now() - t).toFixed(1)))`;
 
 /**
  * Times an open of `dir` by this server's own executable in a child process (see the header):
@@ -171,11 +183,12 @@ const SELF_OPEN = 'const fs = require("fs"); const t = performance.now(); fs.clo
  */
 export async function selfOpen(dir: string, exe = process.execPath): Promise<OutsideOpen | null> {
   const start = performance.now();
-  const out = (await run(exe, ['-e', SELF_OPEN, dir], 'SIGTERM', { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.tmpdir(), BUN_BE_BUN: '1' })).trim().split('\n').pop() ?? '';
+  const lines = (await run(exe, ['-e', SELF_OPEN, dir], 'SIGTERM', { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.tmpdir(), BUN_BE_BUN: '1' })).trim().split('\n').filter((l) => /^\d+(\.\d+)?$/.test(l.trim()));
   const runMs = Math.round(performance.now() - start);
-  if (!out) return runMs >= CAPTURE_TIMEOUT_MS ? { openMs: null, runMs } : null;
-  const openMs = Number(out);
-  return Number.isFinite(openMs) ? { openMs, runMs } : null;
+  if (!lines.length) return runMs >= CAPTURE_TIMEOUT_MS ? { openMs: null, runMs } : null;
+  const openMs = Number(lines[0]);
+  const manyMs = lines.length > 1 ? Number(lines[1]) : NaN;
+  return { openMs, runMs, ...(Number.isFinite(manyMs) ? { manyMs } : {}) };
 }
 
 /** The machine in the second of a hold: what was busy and whether memory was swapping. */
@@ -378,7 +391,7 @@ export function startFilePoolWatch(opts: FilePoolWatchOptions): FilePoolWatch {
       const seen = pending ? await pending : null;
       log.web.warn('file pool held', {
         probeMs: ms, heldSinceStart: held,
-        ...(seen ? { poolThreads: seen.pool.threads, poolBusy: seen.pool.busy, poolLeaves: seen.pool.leaves, fifos: seen.fifos, opened: seen.opened, ...(seen.outside ? { outsideOpenMs: seen.outside.openMs, outsideRunMs: seen.outside.runMs } : {}), ...(seen.self ? { selfOpenMs: seen.self.openMs, selfRunMs: seen.self.runMs } : {}), ...(seen.machine ? { machine: seen.machine } : {}) } : { captured: false }),
+        ...(seen ? { poolThreads: seen.pool.threads, poolBusy: seen.pool.busy, poolLeaves: seen.pool.leaves, fifos: seen.fifos, opened: seen.opened, ...(seen.outside ? { outsideOpenMs: seen.outside.openMs, outsideRunMs: seen.outside.runMs } : {}), ...(seen.self ? { selfOpenMs: seen.self.openMs, selfRunMs: seen.self.runMs, ...(seen.self.manyMs !== undefined ? { selfManyMs: seen.self.manyMs } : {}) } : {}), ...(seen.machine ? { machine: seen.machine } : {}) } : { captured: false }),
       });
     } finally {
       probing = false;

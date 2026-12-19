@@ -125,17 +125,19 @@ describe('startFilePoolWatch', () => {
 });
 
 describe('selfOpen', () => {
-  it('times an open of a real directory in a child of this runtime, as the held line carries it', async () => {
+  it('times an open of a real directory in a child of this runtime, then SELF_MANY at once, as the held line carries them', async () => {
     const got = await selfOpen(os.tmpdir());
     expect(got, 'the runtime printed no time').not.toBeNull();
     expect(got!.openMs).toBeGreaterThanOrEqual(0);
     expect(got!.runMs).toBeGreaterThanOrEqual(got!.openMs!);
+    expect(got!.manyMs, 'the child timed no opens at once').toBeGreaterThanOrEqual(0);
+    expect(got!.runMs).toBeGreaterThanOrEqual(got!.manyMs!);
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => undefined);
     const captureFn = async (): Promise<PoolCapture> => ({ pool: { threads: 18, busy: 14, leaves: [] }, fifos: [], opened: [], outside: { openMs: 62, runMs: 3637 }, self: got! });
     const watch = startFilePoolWatch({ probePath: '/', everyMs: 3_600_000, heldMs: 200, statFn: () => new Promise((r) => setTimeout(r, 400)), captureFn });
     await watch.probeOnce();
     watch.stop();
-    expect(warn.mock.calls.find((c) => c[0] === 'file pool held')?.[1]).toMatchObject({ outsideOpenMs: 62, selfOpenMs: got!.openMs, selfRunMs: got!.runMs });
+    expect(warn.mock.calls.find((c) => c[0] === 'file pool held')?.[1]).toMatchObject({ outsideOpenMs: 62, selfOpenMs: got!.openMs, selfRunMs: got!.runMs, selfManyMs: got!.manyMs });
   }, 30_000);
 
   it('a missing executable or directory gives no time', async () => {
