@@ -35,7 +35,6 @@ const ROOT = path.resolve(import.meta.dirname, '../..')
 
 /** Known members left as they are, each with what its read judges. */
 const LISTED: Record<string, { writes: number; why: string }> = {
-  'src/core/routines/run-start-deps.ts#failSession(sessionId)': { writes: 1, why: 'a routine start that did not come up: judges the start verdict outside the lock, then writes the session failed' },
   'src/core/sessions/adopt-search-session.ts#claimSession(args.sessionId)': { writes: 1, why: 'adopts an orphaned AI search session: judges it has no task outside the lock, then links it to this one' },
   'src/providers/acp-session.ts#persistProviderConfig(sid)': { writes: 1, why: 'merges the changed provider config into the acpConfig read outside the lock' },
   'src/providers/acp-session.ts#forgetChosenMode(this.trackingId())': { writes: 1, why: 'judges the acpConfig read outside the lock holds a mode, then writes it without the mode' },

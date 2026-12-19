@@ -243,15 +243,14 @@ export function defaultRunStartDeps(): RunStartDeps {
       return result.changed;
     },
     async failSession(sessionId, reason) {
-      const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
-      const rec = await getSessionByClaudeId(sessionId).catch(() => null);
-      // It came up after all: that record is a real session, not ours to mark.
+      const { updateSessionRecordConditionally } = await import('../session-tracker.js');
       const { startVerdictOf } = await import('./run-start.js');
-      if (!rec || startVerdictOf(rec).kind === 'started') return;
-      await updateSessionRecord(sessionId, {
+      // It came up after all: that record is a real session, not ours to mark. Judged in the write's
+      // own section, so a start whose pid or status still waits for the lock lands first and stays.
+      await updateSessionRecordConditionally(sessionId, {
         process_status: 'error', status_reason: 'api_error', status_changed_by: 'session-runner',
         errorMessage: reason.slice(0, 500),
-      }).catch(() => {});
+      }, (rec) => startVerdictOf(rec).kind !== 'started', { judgeStub: true }).catch(() => {});
     },
     async hostServing(host) {
       const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js');
