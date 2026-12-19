@@ -10,7 +10,8 @@
  * A test proves what the bound meant another way (tests/helpers/wall-clock-bound.ts says
  * how; tests/helpers/wall-clock-cures.ts has the helpers): the wrong path outlasts the test,
  * the result names the path taken, the work is counted (tests/helpers/work-count.ts), or it is
- * compared with a pass a cure timed on the same machine. Two spans the test timed itself, one
+ * compared with a pass a cure timed on the same machine. Only a file with something a span is made
+ * of is read line by line (mayHoldBound), and a check counts how many are, so the scan stays cheap. Two spans the test timed itself, one
  * after the other, are no such pass (2026-12-18). A line whose clock is fake, or whose span lies
  * inside the one it is bounded by, says so (`// wall-clock-ok: <why>`).
  */
@@ -18,7 +19,7 @@ import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { importedTimers, spanHelpers, wallClockBounds } from '../helpers/wall-clock-bound.js'
+import { hasUpperBound, importedTimers, mayHoldBound, spanHelpers, wallClockBounds } from '../helpers/wall-clock-bound.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const SELF = 'tests/core/wall-clock-bound-ratchet.test.ts'
@@ -28,22 +29,40 @@ function testFiles(): string[] {
     .split('\0').filter((f) => /\.(test|spec)\.(m?[jt]sx?)$/.test(f) && f !== SELF)
 }
 
-/** The helpers returning a span that the file an import names defines (`../helpers/timing.js`), read once each. */
+/** The helpers returning a span that the file an import names defines (`../helpers/timing.js`), looked up once each. */
 const helperCache = new Map<string, ReadonlySet<string>>()
 function helpersOf(fromFile: string, spec: string): ReadonlySet<string> {
   const base = path.resolve(ROOT, path.dirname(fromFile), spec).replace(/\.(m?js|jsx)$/, '')
-  const file = ['.ts', '.tsx', '.mts', '.js', '.mjs', '/index.ts'].map((ext) => base + ext).find((f) => existsSync(f))
-  if (!file) return new Set()
-  if (!helperCache.has(file)) helperCache.set(file, spanHelpers(readFileSync(file, 'utf8')))
-  return helperCache.get(file)!
+  let known = helperCache.get(base)
+  if (!known) {
+    const file = ['.ts', '.tsx', '.mts', '.js', '.mjs', '/index.ts'].map((ext) => base + ext).find((f) => existsSync(f))
+    known = file ? spanHelpers(readFileSync(file, 'utf8')) : new Set<string>()
+    helperCache.set(base, known)
+  }
+  return known
 }
 
-/** Every bound `file` holds, with the span helpers it imports known. */
-function boundsIn(file: string): string[] {
+/** A clock read, by its text: how many files the full read could have to look at. */
+const READS_CLOCK = /\b(?:Date|performance)\.now\(\)|process\.hrtime|workClockMs\(\)|threadCpuMs\(\)/
+
+interface FileScan { bounds: string[]; readInFull: boolean; readsClock: boolean }
+
+/** Every bound `file` holds, with the span helpers it imports known, and whether it was read line by line. */
+function scanOf(file: string): FileScan {
   const src = readFileSync(path.join(ROOT, file), 'utf8')
-  const timers = importedTimers(src, (spec) => helpersOf(file, spec))
-  return wallClockBounds(src, { timers }).map((b) => `${file}:${b.line}: ${b.text}`)
+  // The span helpers it imports matter only to a file with an upper bound (most import many modules).
+  const timers = hasUpperBound(src) ? importedTimers(src, (spec) => helpersOf(file, spec)) : new Set<string>()
+  const readInFull = mayHoldBound(src, timers)
+  const bounds = readInFull ? wallClockBounds(src, { timers }).map((b) => `${file}:${b.line}: ${b.text}`) : []
+  return { bounds, readInFull, readsClock: READS_CLOCK.test(src) }
 }
+
+/** The scan in parts, so no one test reads every file (they share the helper cache above); each part once. */
+const PARTS = 4
+let files: string[] | undefined
+const parts: FileScan[][] = []
+const scanPart = (k: number) => (parts[k] ??= (files ??= testFiles()).filter((_, i) => i % PARTS === k).map(scanOf))
+const scanAll = () => Array.from({ length: PARTS }, (_, k) => scanPart(k)).flat()
 
 describe('no test holds wall clock under a fixed number', () => {
   it('the check sees each form, and none of the cures', () => {
@@ -193,6 +212,23 @@ describe('no test holds wall clock under a fixed number', () => {
     expect(seen('const t0 = Date.now()\nconst inner = stopwatch()\nexpect(inner.ms()).toBeLessThanOrEqual(Date.now() - t0 + 1) // wall-clock-ok: a span inside one timed around it')).toEqual([])
   })
 
+  it('reads line by line only a file that has something a span is made of', () => {
+    // With no clock read in the file: a field the code under test measured, stamps it made, a loop
+    // delay histogram, a cure's pass, a span helper imported, each in the bound's own lines.
+    expect(mayHoldBound('expect(r.waitedFor.ms).toBeLessThan(1_500)')).toBe(true)
+    expect(mayHoldBound('expect(\n  st.reportedAt - st.since,\n  "quick",\n).toBeLessThan(5_000)')).toBe(true)
+    expect(mayHoldBound('expect(fire.atMs - slot).toBeLessThan(50)')).toBe(true)
+    expect(mayHoldBound('const h = monitorEventLoopDelay({})\nexpect(h.max / 1e6).toBeLessThan(50)')).toBe(true)
+    expect(mayHoldBound('expect(await timePerCall(fn)).toBeLessThan(5)')).toBe(true)
+    expect(mayHoldBound('expect(best(big)).toBeLessThan(100)', new Set(['best']))).toBe(true)
+    expect(mayHoldBound('expect(errored.durationMs as number).toBeLessThan(5_000)')).toBe(true)
+    expect(mayHoldBound('const t0 = Date.now()\nexpect(calls.length).toBeLessThan(3)')).toBe(true)
+    // Nothing a span is made of, or no upper bound at all.
+    expect(mayHoldBound('expect(calls.length).toBeLessThan(3)\nexpect(r.status).toBe(200)')).toBe(false)
+    expect(mayHoldBound('const took = Date.now() - t0\nexpect(took).toBeGreaterThan(5)')).toBe(false)
+    expect(mayHoldBound('const ms = 5 // ms of slack\nexpect(list.length).toBeLessThan(4)')).toBe(false)
+  })
+
   it('every monitorEventLoopDelay() is one object under bun, so no histogram can be another\'s control', async () => {
     const { monitorEventLoopDelay } = await import('node:perf_hooks')
     // Node gives each call its own histogram; bun (1.4.4) one shared object. The check above flags
@@ -200,8 +236,20 @@ describe('no test holds wall clock under a fixed number', () => {
     if (process.versions.bun) expect(monitorEventLoopDelay({ resolution: 5 })).toBe(monitorEventLoopDelay({ resolution: 5 }))
   })
 
-  it('no test file holds one', () => {
-    const found = testFiles().flatMap(boundsIn)
-    expect(found, 'prove what the bound means without a number of milliseconds (tests/helpers/wall-clock-bound.ts)').toEqual([])
+  for (let k = 0; k < PARTS; k++) {
+    it(`no test file holds one (part ${k + 1} of ${PARTS})`, () => {
+      const found = scanPart(k).flatMap((f) => f.bounds)
+      expect(found, 'prove what the bound means without a number of milliseconds (tests/helpers/wall-clock-bound.ts)').toEqual([])
+    })
+  }
+
+  it('reads line by line fewer files than read a clock, so the scan stays cheap as the suite grows', () => {
+    // The scan's cost is the files read line by line (mayHoldBound lets them through). 2026-12-18: a read
+    // of every one of the 10,012 took 7 to 19 s on a loaded host, against vitest's 15 s; 1,309 now, of
+    // 2,834 that read a clock. Counted, not timed, so a busy machine cannot tip it.
+    const files = scanAll()
+    const readInFull = files.filter((f) => f.readInFull).length
+    expect(readInFull).toBeGreaterThan(0)
+    expect(readInFull).toBeLessThan(files.filter((f) => f.readsClock).length)
   })
 })

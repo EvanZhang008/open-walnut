@@ -9,11 +9,10 @@ import { describe, it, expect } from 'vitest';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findBlockRepeat, removeBlockRepeat, blockRepeatLength, type BlockRepeat } from '../../src/lib/audio-block-repeat.js';
+import { findBlockRepeat, removeBlockRepeat, blockRepeatLength, blockRepeatSamplesLookedAt, type BlockRepeat } from '../../src/lib/audio-block-repeat.js';
 import { shortenLongSilences, hasSound } from '../../src/core/stt/long-silence.js';
 import { repairWav, repairWavFile } from '../../src/core/stt/wav-repair.js';
 import { speechLike, rng, repeatBlocks as repeated } from '../helpers/speech-pcm.js';
-import { countIndexReads } from '../helpers/work-count.js';
 
 const RATE = 16000;
 const BLOCK = 160;
@@ -108,15 +107,21 @@ describe('findBlockRepeat', () => {
   });
 
   it('costs about as much as a few passes over a five minute take, not a search over every pair', () => {
-    const long = repeated(speechLike(150, 9), 2);
-    // The samples it reads, counted (the same on a busy machine): 2.49 a sample on 2026-12-18, a few
-    // passes; a search over every pair of blocks reads each block once for every other one.
-    const counted = countIndexReads(long);
-    const r = findBlockRepeat(counted.value, RATE);
-    expect((r as BlockRepeat).factor).toBe(2);
-    expect(counted.reads()).toBeGreaterThan(long.length);
-    expect(counted.reads()).toBeLessThan(4 * long.length);
-  }, 120_000);
+    // The samples it looks at, counted (the same on a busy machine). It scores a bounded number of
+    // blocks, so a take twice as long costs about the same; a search over every pair of blocks would
+    // cost four times as much, and a pass per block twice.
+    const lookedAt = (seconds: number) => {
+      const take = repeated(speechLike(seconds, 9), 2);
+      const before = blockRepeatSamplesLookedAt();
+      expect((findBlockRepeat(take, RATE) as BlockRepeat).factor).toBe(2);
+      return { samples: take.length, lookedAt: blockRepeatSamplesLookedAt() - before };
+    };
+    const half = lookedAt(75);
+    const five = lookedAt(150);
+    // 2026-12-18: 9.70M and 10.27M samples looked at, 2.14 a sample of the five minute take.
+    expect(five.lookedAt).toBeLessThan(4 * five.samples);
+    expect(five.lookedAt).toBeLessThan(1.5 * half.lookedAt);
+  });
 
   it('removeBlockRepeat keeps Int16 samples Int16', () => {
     const rec = toPcm(repeated(speechLike(4, 11), 2));

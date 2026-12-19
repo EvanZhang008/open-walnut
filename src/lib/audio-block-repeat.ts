@@ -53,7 +53,15 @@ const TIME_BINS = 8;
 /** Stretches that must each repeat at the found phase (at most; each at least 1 s of input). */
 const CHECK_SLICES = 8;
 
+/** Samples this module's scans have looked at since it loaded: a test counts the work with it, the
+ *  same on any machine, where a pass timed against another is not. */
+let samplesLookedAt = 0;
+export function blockRepeatSamplesLookedAt(): number {
+  return samplesLookedAt;
+}
+
 function corr(s: ArrayLike<number>, a: number, b: number, n: number): number | null {
+  samplesLookedAt += 2 * n;
   let sa = 0, sb = 0, sab = 0;
   for (let i = 0; i < n; i++) {
     const x = s[a + i], y = s[b + i];
@@ -78,6 +86,7 @@ function loudGroups(s: ArrayLike<number>, group: number, from = 0, to = s.length
   const perBin = Math.ceil(want / bins);
   const scored: Array<Array<{ at: number; e: number }>> = Array.from({ length: bins }, () => []);
   for (let g = 0; g < count; g += stride) {
+    samplesLookedAt += Math.ceil(group / 4);
     const at = (first + g) * group;
     let e = 0;
     for (let i = 0; i < group; i += 4) e += s[at + i] * s[at + i];

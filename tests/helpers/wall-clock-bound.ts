@@ -44,6 +44,9 @@
  */
 const CLOCK_READ = String.raw`(?:Date\.now\(\)|performance\.now\(\)|process\.hrtime(?:\.bigint)?\([^)]*\)|new Date\(\)\.getTime\(\)|workClockMs\(\)|threadCpuMs\(\))`
 const CLOCK_READ_RE = new RegExp(CLOCK_READ)
+/** Whether `text` may hold a clock read, by substring alone: the cheap test before a clock regex runs on it. */
+const mayReadClock = (text: string) => text.includes('now()') || text.includes('hrtime') || text.includes('getTime()')
+  || text.includes('ClockMs()') || text.includes('CpuMs()')
 const CLOCK_READ_ALL = new RegExp(CLOCK_READ, 'g')
 const STAMP_EXPR = new RegExp(String.raw`^(?:await\s+)?${CLOCK_READ}(?:\s*[+-]\s*[\w.]+)*$`)
 /** `printedAt = performance.now()`: a stamp set by assignment alone. */
@@ -58,6 +61,40 @@ const STAMP = String.raw`[\w.[\]]*(?:[a-z]At|[a-z]AtMs|\bt\d|\bstarted|\bsince|\
 const STAMP_DELTA = new RegExp(String.raw`(?:^|[\s(])${STAMP}\s*-\s*${STAMP}\b`)
 /** A name the code under test or the test gives a measured span. */
 const SPAN_FIELD = /^(?:ms|silentFor|elapsed|elapsedMs|took|tookMs|duration|durationMs|waited|waitedMs|wallMs|latencyMs|dt|holdMs|maxLateMs|lateMs|openMs|maxGap|gapMs|ageMs|lagMs|roundTripMs|worstPingMs)$/
+/** Such a name ending a subject (`r.waitedFor.ms)`, `durationMs as number)`, `took <`): what the prefilter looks for. */
+const SPAN_FIELD_SUBJECT = new RegExp(String.raw`\b(?:${SPAN_FIELD.source.slice(4, -2)})\b(?:\(\))?[\s!)]*(?:as\s[^\n,)]*)?[),<]`)
+/** A superset of STAMP_DELTA that starts at a stamp's ending (`startedAt -`), not at every word. */
+const STAMP_DELTA_LOOSE = /(?:[a-z]At(?:Ms)?|\bt\d|\bstarted|\bsince|\bend(?:ed)?|\bstart)[\]!)]*(?:\s+as\s+[\w.<>|[\]]+)?\s*-\s*\(?[\w.[\]]*(?:[a-z]At(?:Ms)?|\bt\d|\bstarted|\bsince|\bend(?:ed)?|\bstart)\b/
+/** A stamp field subtracted (`fire.atMs - slot`, `now - st.at`). */
+const AT_FIELD_DELTA = /\.(?:at|atMs)\b[\]!)]*\s*-|-\s*\(?[\w$.[\]]+\.(?:at|atMs)\b/
+/** What makes a span with no clock read in the file: a loop delay histogram or a cure's own pass. */
+const SPAN_WORDS = ['monitorEventLoopDelay', 'timeBase', 'timePerCall', 'timeOnProcess']
+
+/**
+ * Whether `src` may hold a bound at all, by a few tests of its whole text: an upper bound, and
+ * something a span is made of (a clock read, a span helper it imports, a field the code under test
+ * measured, two stamps or a stamp field subtracted, a loop delay histogram, a cure's pass). Every
+ * span the line-by-line read finds is made of one of these, so a file without any holds none; most
+ * test files have none (2026-12-18: the read of all of them took 7 to 19 s on a loaded host).
+ */
+/** Whether `src` holds an upper bound at all: with none it holds no wall-clock bound, whatever it imports. */
+export const hasUpperBound = (src: string): boolean => ANY_BOUND.test(src)
+
+export function mayHoldBound(src: string, timers: ReadonlySet<string> = new Set()): boolean {
+  if (!ANY_BOUND.test(src)) return false
+  if (timers.size > 0 || mayReadClock(src) || SPAN_WORDS.some((w) => src.includes(w))) return true
+  // No clock read here: a span can only be a field the code under test measured or stamps it made,
+  // and the read below takes a bound's subject and limit from its own line and the four above it.
+  const lines = src.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (!line.includes('toBeLessThan') && !(line.includes('<') && BOOLEAN_BOUND.test(line))) continue
+    const around = lines.slice(Math.max(0, i - 4), i + 1).join('\n')
+    if (SPAN_FIELD_SUBJECT.test(around) || STAMP_DELTA_LOOSE.test(around) || AT_FIELD_DELTA.test(around)) return true
+  }
+  return false
+}
+
 /** `const took = Date.now() - t0`, `took = Math.round(performance.now() - t0)`. */
 const MEASURED_ASSIGN = new RegExp(String.raw`(?:\b(?:const|let|var)\s+|^\s*)(\w+)\s*=\s*[^;=]*?${CLOCK_READ}\s*-\s*[\w.[\]]+`)
 /** `const base = await timeBase(...)`: a pass timed on this machine, which a bound may name. */
@@ -183,11 +220,18 @@ function helpersIn(src: string): { name: string; body: string; block: boolean }[
  */
 export function spanHelpers(src: string, timers: ReadonlySet<string> = new Set()): Set<string> {
   const found = new Set<string>()
-  const helpers = helpersIn(noStringsIn(noComments(src))).filter((h) => !CURES.has(h.name))
+  // A helper's span is a clock read of its own or a span helper's: a file with neither has no helper.
+  if (timers.size === 0 && !CLOCK_READ_RE.test(src)) return found
+  const all = helpersIn(noStringsIn(noComments(src))).filter((h) => !CURES.has(h.name))
+  // Only a helper that reads a clock itself, or calls a helper already known to return a span, can
+  // return one: the others are tried only once such a helper is known (most modules have none).
+  const clocked = new Set(all.filter((h) => mayReadClock(h.body) && CLOCK_READ_RE.test(h.body)))
   for (let grew = true; grew;) {
     grew = false
-    for (const h of helpers) {
-      if (!found.has(h.name) && returnsSpan(h.body, h.block, new Set([...timers, ...found]))) { found.add(h.name); grew = true }
+    const known = new Set([...timers, ...found])
+    for (const h of all) {
+      if (found.has(h.name) || (!clocked.has(h) && !(known.size > 0 && callsOneOf(h.body, known)))) continue
+      if (returnsSpan(h.body, h.block, known)) { found.add(h.name); known.add(h.name); grew = true }
     }
   }
   return found
@@ -263,7 +307,7 @@ export function importedTimers(src: string, helpersOf: (from: string) => Readonl
 
 /** Every line of `src` that holds elapsed wall clock under a fixed number. */
 export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallClockBound[] {
-  if (!ANY_BOUND.test(src)) return []
+  if (!mayHoldBound(src, ctx.timers)) return []
   // Helpers that return a span: this file's own, and those it imports from another file (importedTimers).
   const imported = ctx.timers ?? new Set<string>()
   const timers = spanHelpers(src, imported)
@@ -274,9 +318,10 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   const bases = new Set<string>()
   const assigns: [string, string][] = []
   for (const line of lines) {
-    const m = MEASURED_ASSIGN.exec(line)
+    if (!line.includes('=')) continue
+    const m = mayReadClock(line) ? MEASURED_ASSIGN.exec(line) : null
     if (m) measured.add(m[1])
-    const b = BASE_ASSIGN.exec(line)
+    const b = line.includes('(') ? BASE_ASSIGN.exec(line) : null
     if (b) bases.add(b[1])
     const a = ANY_ASSIGN.exec(line)
     // `const { took, base } = await growth(...)`: each name it binds.
@@ -291,7 +336,7 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   // `witnessHoldMs(...)` or `routes(name).length * 500` is a fixed number by another name.
   const RUN_CALL_RE = /(?<![\w.$])(?:[A-Za-z_$][\w$]*\.)*(?:timeBase|timePerCall|slowerBy|growth|(?:time|timed|measure|bench|reference)[A-Z_$][\w$]*)\(/
   // A helper found to return a span is a span timed here whatever its name (`function timeIt()`), not such a pass.
-  const RUN_CALL = { test: (expr: string) => RUN_CALL_RE.test(expr.replace(CALL, (call, n: string) => (timers.has(n) ? 'span(' : call))) }
+  const RUN_CALL = { test: (expr: string) => RUN_CALL_RE.test(timers.size ? expr.replace(CALL, (call, n: string) => (timers.has(n) ? 'span(' : call)) : expr) }
   // A stamp: a clock read kept by name (`const t0 = Date.now()`). Two stamps subtracted are a span.
   const stamps = new Set<string>()
   // What a cure or a call named for timing returned: a pass a bound may name (`cured`). What
@@ -302,20 +347,20 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   const spanCure = (n: string) => SPAN_CURES.has(n)
   for (const [name, expr] of assigns) {
     // A run: a call, or an async block the test times (`const aloneMs = (async () => { ... })()`).
-    if (RUN_CALL.test(expr.replace(CLOCK_READ_ALL, '')) || /^\(\s*async\b/.test(expr)) {
+    if (expr.includes('(') && (RUN_CALL.test(expr.replace(CLOCK_READ_ALL, '')) || /^\(\s*async\b/.test(expr))) {
       bases.add(name)
       cured.add(name)
       if (callsOneOf(expr, SPAN_CURES) && arithmetic(expr, spanCure)) curedSpans.add(name)
     }
     // A stamp is a clock read alone, or moved by an offset (`Date.now() + 5_000`); a value worked out
     // from one (`(endsAt - Date.now()) / span`, a fraction) is not.
-    else if (STAMP_EXPR.test(expr.trim().replace(/;$/, ''))) stamps.add(name)
+    else if (mayReadClock(expr) && STAMP_EXPR.test(expr.trim().replace(/;$/, ''))) stamps.add(name)
   }
   // A stamp set later by assignment alone (`printedAt = performance.now()` in a callback).
-  for (const line of lines) for (const m of line.matchAll(STAMP_SET)) stamps.add(m[1])
+  for (const line of lines) if (mayReadClock(line)) for (const m of line.matchAll(STAMP_SET)) stamps.add(m[1])
   // Two stamps subtracted make a span timed here (`const work = printedAt - startedAt`).
-  for (const [name, expr] of assigns) {
-    if ([...expr.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))) {
+  if (stamps.size > 0) for (const [name, expr] of assigns) {
+    if (expr.includes('-') && [...expr.matchAll(/([A-Za-z_$][\w$]*)\s*-\s*([A-Za-z_$][\w$]*)/g)].some(([, x, y]) => stamps.has(x) && stamps.has(y))) {
       bases.add(name)
       if (arithmetic(expr, isTimer)) measured.add(name)
     }
@@ -325,7 +370,8 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   const later: [string, string][] = []
   const pushedInto: [string, string][] = []
   for (const line of lines) {
-    const bare = noStringsIn(line)
+    if (!line.includes('=')) continue
+    const bare = /['"`]/.test(line) ? noStringsIn(line) : line
     for (const m of bare.matchAll(SET_STATEMENT)) {
       if (CLOCK_DELTA.test(m[2]) && arithmetic(m[2].replace(/[\s}]+$/, ''), isTimer)) measured.add(m[1])
       later.push([m[1], m[2].replace(/[\s};]+$/, '')])
@@ -337,6 +383,7 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   // (`Math.max(...batchMs)`, `pct(times, 0.99)`); and an event-loop delay histogram
   // (`monitorEventLoopDelay`), whose max or mean is wall clock between two turns of the loop.
   for (const line of lines) {
+    if (!line.includes('.push(')) continue
     for (const m of line.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\.push\(/g)) {
       const arg = argAt(line, m.index + m[0].length) ?? ''
       pushedInto.push([m[1], arg])
@@ -376,7 +423,7 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
   for (let grew = true; grew;) {
     grew = false
     for (const [name, expr] of assigns) {
-      if (!bases.has(name) && namesIn(expr).some(timed)) { bases.add(name); grew = true }
+      if (!bases.has(name) && (measured.size > 0 || bases.size > 0) && namesIn(expr).some(timed)) { bases.add(name); grew = true }
       if (!measured.has(name) && !cured.has(name) && madeOfSpans(expr)) { measured.add(name); grew = true }
       const copy = measured.size > 0 && !measured.has(name) ? LIST_COPY.exec(expr.trim()) : null
       if (copy && measured.has(copy[1] ?? copy[2])) { measured.add(name); grew = true }
@@ -425,9 +472,9 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
 
   const out: WallClockBound[] = []
   lines.forEach((text, i) => {
-    if (WALL_CLOCK_OK.test(text)) return
+    if (text.includes('wall-clock-ok') && WALL_CLOCK_OK.test(text)) return
     let hit = false
-    const upper = UPPER.exec(text)
+    const upper = text.includes('toBeLessThan') ? UPPER.exec(text) : null
     if (upper) {
       // A multi-line expect: join the matcher's line with the lines above it up to its `expect(`.
       let joined = text
@@ -440,7 +487,7 @@ export function wallClockBounds(src: string, ctx: WallClockContext = {}): WallCl
       const subject = plain(noStrings(subjectBefore(joined, at)))
       hit = (isSpan(subject) && isBound(bound === null ? null : plain(noStrings(bound)))) || readsLoopDelay(subject) || (bound !== null && readsLoopDelay(bound))
     }
-    const asBoolean = BOOLEAN_BOUND.exec(text)
+    const asBoolean = text.includes('<') ? BOOLEAN_BOUND.exec(text) : null
     if (!hit && asBoolean) hit = isSpan(plain(asBoolean[1].trim())) && isBound(plain(asBoolean[2].trim()))
     if (hit) out.push({ line: i + 1, text: text.trim() })
   })
