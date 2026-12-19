@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
-import { HELD_WAKE_MS, NO_DESCRIPTION, heldIdentity, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
+import { HELD_WAKE_MS, NO_DESCRIPTION, heldChangedSince, heldIdentity, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { heldWakeDue, heldWakeMessage } from '../../../src/core/org/threads-held-wake.js'
 import { setAgentFiles, setChatFirst, setExplicitOpen } from '../../../src/core/org/thread-agent-files-switch.js'
 import type { SessionHintState } from '../../../src/core/types.js'
@@ -45,6 +45,13 @@ describe('the open-thread list four hours on', () => {
     expect(heldWakeDue(quiet, NODE, NOW, new Map())).toBe(false)
     on(false)
     expect(heldWakeDue(hints(HELD_WAKE_MS), NODE, NOW, new Map())).toBe(false)
+  })
+  it('wakes only for a list changed through someone else since it was told; an unreadable told hash never wakes', () => {
+    on(true)
+    const told = heldIdentity(s(), undefined, undefined)!
+    expect(heldChangedSince(s(), told, ago(HELD_WAKE_MS))).toBe(false)
+    expect(heldChangedSince(heldStateOf(NODE, [thread(1), thread(2), thread(3)], [], NOW), told, ago(HELD_WAKE_MS))).toBe(true)
+    expect(heldChangedSince(s(), 'x', ago(HELD_WAKE_MS))).toBe(false)
   })
   it('the note says how long and asks only for what changed', () => {
     const m = heldWakeMessage(4)
@@ -101,12 +108,14 @@ describe('the pass that wakes a node', () => {
         for (const list of Object.values(sessions)) for (const r of list) if (r.claudeSessionId === sid && sid !== 's-listless') r.hintState = { sends: 13, told: { 'threads-held': { send: 13, hash: 'y', at: new Date(NOW).toISOString() } } }
       },
     }))
-    vi.doMock('../../../src/core/org/threads-held.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/org/threads-held.js')>()), threadsHeldFor: async (t: { id: string }) => (heldOpen.has(t.id) ? { node: t.id, own: [{}], below: [] } : null) }))
+    // n-same's list is as it was told: nothing changed through someone else, so it is not woken.
+    heldOpen.add('n-same')
+    vi.doMock('../../../src/core/org/threads-held.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/org/threads-held.js')>()), threadsHeldFor: async (t: { id: string }) => (heldOpen.has(t.id) ? { node: t.id, own: [{ id: 'th-0a1d000000aa', title: 'Seed tray', state: 'working', updatedAt: ago(1) }], below: [], closedDay: 0, openedBy: t.id === 'n-same' ? { 'th-0a1d000000aa': `task:${t.id}` } : {}, endedBy: {}, endedAt: {} } : null) }))
     const sw = await import('../../../src/core/org/thread-agent-files-switch.js')
     sw.setAgentFiles(true); sw.setChatFirst(true); sw.setExplicitOpen(true)
     const wake = await import('../../../src/core/org/threads-held-wake.js')
-    const four = hints(HELD_WAKE_MS).hintState
-    for (const [id, more] of [['n-due', {}], ['n-stopped', { stoppedByHim: true }], ['n-turn', { inTurn: true }], ['n-none', {}], ['n-listless', {}]] as const) {
+    const four = { ...hints(HELD_WAKE_MS).hintState, told: { 'threads-held': { send: 11, hash: 'held:|', at: ago(HELD_WAKE_MS) } } }
+    for (const [id, more] of [['n-due', {}], ['n-stopped', { stoppedByHim: true }], ['n-turn', { inTurn: true }], ['n-none', {}], ['n-listless', {}], ['n-same', {}]] as const) {
       sessions[id] = [{ claudeSessionId: id.replace('n-', 's-'), hintState: structuredClone(four), ...more }]
     }
     const nodes = Object.keys(sessions).map((id) => ({ id })) as never

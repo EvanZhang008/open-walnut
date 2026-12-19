@@ -230,6 +230,15 @@ export function changedByOthers(told: Told, s: ThreadsHeldState, toldAt?: string
 }
 
 /**
+ * Whether the list told as `toldHash` at `toldAt` changed through someone else since (changedByOthers):
+ * false when that hash cannot be read, so an old or odd hash never wakes a node (threads-held-wake.ts). Pure.
+ */
+export function heldChangedSince(s: ThreadsHeldState, toldHash: string | undefined, toldAt?: string): boolean {
+  const told = parseKey(toldHash);
+  return !!told && changedByOthers(told, s, toldAt);
+}
+
+/**
  * The hint's identity (its `on_change` compares it): the ids it holds now when they changed through
  * someone else since the list it was told and that list went out at least HELD_MIN_GAP messages ago;
  * else what it was told, so its own writes and a change right after the list say nothing. Null with
