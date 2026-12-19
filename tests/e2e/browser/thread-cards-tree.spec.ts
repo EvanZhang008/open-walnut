@@ -7,8 +7,10 @@
  *  - the bar holds List / Tree beside the list's other keys, List picked; the cards as before;
  *  - Tree: the cards give way to the tree, each sub-thread under its parent, a named parent with its
  *    sub-threads, a closed thread with a sub-thread still at the top, every row with its counts;
+ *  - the threads of a task below that came up here (threads_pop_up) under the task's name, and a
+ *    thread moved away under "Moved or merged": every card of the list has a row;
  *  - a row opens its card: back to List, that card in view and marked; a named parent's row opens its
- *    first sub-thread's card;
+ *    first sub-thread's card; a task below's and a moved one's open theirs;
  *  - the pick is kept: a reload comes back on the Tree;
  *  - twenty quick switches in a row (a fuzz of his clicks) end on what was last picked, no page error;
  *  - the switch off (or threads_layers off): no List / Tree, the cards drawn whatever was kept.
@@ -20,6 +22,8 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { cardBefore, holdSweepMoment } from './thread-sweep-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -39,6 +43,12 @@ const DESKS = 'th-00000000c002'
 const TOUR = 'th-00000000d100'
 const ROUTE = 'th-00000000d101'
 const PLAIN = 'th-00000000d001'
+/** Two threads answered in 2020, before the sweep's moment held at 2021 (thread-sweep-helpers.ts): its "older" line is drawn under its count. */
+const OLD = ['th-00000000f001', 'th-00000000f002']
+/** The threads of a task below that come up to the lead (threads_pop_up): two waiting on him. */
+const BELOW = ['th-00000000b101', 'th-00000000b102']
+/** A thread moved to another task: the list's Closed draws its card with its "Moved to" line. */
+const MOVED = 'th-00000000f101'
 
 function threadsFile(lead: string) {
   const t0 = Date.now() - 3 * 60 * 60_000
@@ -61,7 +71,21 @@ function threadsFile(lead: string) {
     thread(ROUTE, 'Which route for the second day', 'answered', 95, under(TOUR)),
     ...Array.from({ length: 12 }, (_, i) => thread(`th-00000000e${(i + 1).toString(16).padStart(3, '0')}`, `Order batch ${i + 1}: confirm the delivery window`, 'answered', 10 + i)),
     thread(PLAIN, 'Rename the phone tab', 'answered', 55),
+    // With a result for him (answered), so they stand in an open group the sweep counts.
+    ...OLD.map((id, i) => ({ ...cardBefore(STAMP, id, `Archive the ${i ? 'winter' : 'autumn'} photos`), state: 'answered' })),
+    thread(MOVED, 'Reprint the price list', 'answered', 60, { movedTo: { task: 'task-price-list', title: 'Price list reprint', at: at(61), by: 'agent' }, closed: { how: 'dropped', at: at(61), by: 'agent' } }),
   ] }
+}
+
+/** The task below's own threads file: two threads waiting on him (what comes up to its leader). */
+function belowFile(child: string) {
+  const t0 = Date.now() - 2 * 60 * 60_000
+  const at = (min: number) => new Date(t0 + min * 60_000).toISOString()
+  const thread = (id: string, title: string, state: string, min: number) => ({
+    id, title, titled: true, state, reply: `${title}: where it stands now.`, createdAt: at(0), updatedAt: at(min),
+    messages: [{ id: id.replace('th-', 'tm-'), at: at(min - 1), text: `${title}?`, via: 'chat', ...(state === 'answered' ? { answer: { at: at(min), text: `${title}: the answer is in.` } } : {}) }],
+  })
+  return { version: 1, taskId: child, threads: [thread(BELOW[0]!, 'Which paper weight for the cover', 'needs', 30), thread(BELOW[1]!, 'Which of the two printer quotes', 'needs', 20)] }
 }
 
 async function send<T>(request: APIRequestContext, url: string, data: unknown): Promise<T> {
@@ -77,8 +101,16 @@ async function seedLead(request: APIRequestContext, project: string): Promise<st
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify(threadsFile(lead)))
+  // A task below with Threads on and threads of its own: they come up to the lead's list as cards.
+  const child = (await send<{ task: { id: string } }>(request, '/api/tasks', { title: `Paper supply ${STAMP}`, project, source: 'local', parent_task_id: lead })).task.id
+  made.push(child)
+  const on = await request.patch(`/api/tasks/${child}`, { data: { threads_on: true } })
+  expect(on.ok(), await on.text()).toBe(true)
+  fs.writeFileSync(`${walnutHome}/org/threads/${child}.json`, JSON.stringify(belowFile(child)))
+  children.push(child)
   return lead
 }
+const children: string[] = []
 
 async function openLead(page: Page, project: string): Promise<void> {
   const detail = page.getByTestId('org-detail')
@@ -111,15 +143,24 @@ const HIS = { every_experiment: true, threads_close_settled: true, threads_done_
 const PROJECTS = { wide: `Tree wide ${STAMP}`, narrow: `Tree narrow ${STAMP}`, phone: `Tree phone ${STAMP}` }
 const leads = { wide: '', narrow: '', phone: '' }
 
+let release: RestoreServerFlags | undefined
+let releaseMoment: ((later: APIRequestContext) => Promise<void>) | undefined
 test.beforeAll(async ({ request }) => {
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  // The server's switches: a task below's threads come up to its leader (thread-popup.ts), and the sweep is on, held with every spec that needs them.
+  release = await holdServerFlags(request, walnutHome, { threads_pop_up: true, threads_sweep: true })
+  // The moment the sweep came on, held at 2021 as every sweep spec holds it: the threads answered in 2020 are older.
+  releaseMoment = await holdSweepMoment(request, walnutHome)
   leads.wide = await seedLead(request, PROJECTS.wide)
   leads.narrow = await seedLead(request, PROJECTS.narrow)
   leads.phone = await seedLead(request, PROJECTS.phone)
 })
 
 test.afterAll(async ({ request }) => {
+  await release?.(request)
+  await releaseMoment?.(request)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
-  for (const lead of Object.values(leads)) if (lead) fs.rmSync(`${walnutHome}/org/threads/${lead}.json`, { force: true })
+  for (const id of [...Object.values(leads), ...children]) if (id) fs.rmSync(`${walnutHome}/org/threads/${id}.json`, { force: true })
   for (const id of made) {
     for (let i = 0; i < 10; i++) {
       const res = await request.delete(`/api/tasks/${id}?force=true`)
@@ -139,6 +180,8 @@ async function walk(page: Page, project: string): Promise<void> {
   await expect(treeKey(page)).toBeVisible()
   expect(String(await pressed(listKey(page)))).toBe('true')
   await expect(card(page, P_KIDS[0])).toBeVisible()
+  // The task below's threads came up: the list draws a card for each.
+  for (const id of BELOW) await expect(card(page, id)).toBeAttached({ timeout: 30_000 })
   await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
   // The keys stay on one row, inside the pane.
   const bar = (await page.getByTestId('thread-list-bar-keys').boundingBox())!
@@ -162,7 +205,12 @@ async function walk(page: Page, project: string): Promise<void> {
   // Nothing under the row's line stands beside the keys: the sweep's lines start below them.
   const under = await page.locator('.thread-sweep > :not(.thread-sweep-top)').first().boundingBox({ timeout: 2000 }).catch(() => null)
   const keysBottom = Math.max(...tops.map(([, bottom]) => bottom))
-  if (under) expect(under.y >= keysBottom - 1, 'the sweep\'s lines start below the keys').toBe(true)
+  if (under) expect.soft(under.y >= keysBottom - 1, 'the sweep\'s lines start below the keys').toBe(true)
+  // The "older cards not marked" line (two threads answered in 2020) is drawn, and starts below the keys.
+  const olderLine = page.getByTestId('thread-sweep-older')
+  await expect(olderLine).toBeVisible()
+  const ol = (await olderLine.boundingBox())!
+  expect.soft(ol.y >= keysBottom - 1, 'the older line starts below the keys').toBe(true)
   // The decisions key on the count's line ("1 decision open": the fixture has a thread waiting on him, so
   // it is always drawn here) never stands beside the keys: it is clear of their box, and on a phone, where
   // it wraps, it starts below them.
@@ -195,6 +243,16 @@ async function walk(page: Page, project: string): Promise<void> {
   // A closed thread with a sub-thread stays at the top with it; a top thread's row has its counts.
   await expect(row(page, TOUR).locator(`[data-testid="org-request-tree-row"][data-thread-id="${ROUTE}"]`)).toBeVisible()
   await expect(row(page, PLAIN).getByTestId('org-request-tree-counts')).not.toBeEmpty()
+  // The threads of the task below that the list draws as cards are in the Tree too, under the task's name.
+  const below = page.getByTestId('org-threads-tree-below')
+  await expect(below).toBeVisible()
+  await expect(below.getByTestId('org-threads-tree-task')).toHaveCount(1)
+  for (const id of BELOW) await expect(below.locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)).toBeVisible()
+  // Each part in the middle of the screen, clear of the bar kept at the list's top (sticky), for its picture.
+  await below.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await shot(page, 'tree-below')
+  await page.getByTestId('org-threads-tree-other').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await shot(page, 'tree-other')
   await shot(page, 'tree')
 
   // A row opens its card: back to List, the card in view and marked.
@@ -203,6 +261,27 @@ async function walk(page: Page, project: string): Promise<void> {
   await expect(card(page, P_KIDS[2])).toHaveAttribute('data-focused', 'true')
   await expect(card(page, P_KIDS[2])).toBeInViewport()
   expect(String(await pressed(listKey(page)))).toBe('true')
+
+  // A row of the task below opens its card in the list, brought into view from wherever the list stood.
+  await page.getByTestId('org-threads').evaluate((el) => { let s: HTMLElement | null = el; while (s && s.scrollHeight <= s.clientHeight) s = s.parentElement; s?.scrollTo({ top: s.scrollHeight }) })
+  await expect(card(page, BELOW[1]!)).not.toBeInViewport()
+  await treeKey(page).click()
+  await row(page, BELOW[1]!).getByTestId('org-request-tree-open').first().click()
+  // Its card is brought into view. (A task below's card, PoppedThreadCard.tsx, draws no focus mark for any
+  // jump to it, a chat's thread line's either: only the place is checked here.)
+  await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
+  await expect(card(page, BELOW[1]!)).toBeInViewport()
+
+  // A thread moved away (drawn in the list's folded Closed) has its row under "Moved or merged", which opens its card.
+  await treeKey(page).click()
+  const other = page.getByTestId('org-threads-tree-other')
+  await expect(other.locator(`[data-testid="org-request-tree-row"][data-thread-id="${MOVED}"]`)).toBeVisible()
+  await expect(other.getByTestId('org-request-tree-counts')).toHaveText('Closed')
+  await other.getByTestId('org-request-tree-open').first().click()
+  await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
+  await expect(card(page, MOVED)).toHaveAttribute('data-focused', 'true')
+  await expect(card(page, MOVED)).toBeInViewport()
+  await expect(card(page, MOVED).getByTestId('org-thread-moved-to')).toBeVisible()
 
   // A named parent's row opens its first sub-thread's card.
   await treeKey(page).click()

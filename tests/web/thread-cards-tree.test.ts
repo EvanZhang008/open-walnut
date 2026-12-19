@@ -1,46 +1,92 @@
 /**
- * The card a row of the Threads list's Tree opens (web/src/components/org/thread-cards-tree.tsx
- * rowCard): a thread's own card, a sub-thread's own, a named parent's (no card of its own) its first
- * sub-thread's, and none for an id the tree does not hold. Made-up threads only.
+ * What the Threads list's Tree holds and where its rows go (web/src/components/org/thread-cards-tree-model.ts).
+ *
+ * The guard of the class: the Tree is a second look at the list's cards, and the list draws every
+ * record of the node's read (each open one in a group, each closed one under Closed, a merged one as
+ * its line), so every record has a row in the Tree. 2026-12-19 a walk found the threads of tasks below
+ * that came up in a node's list drawn as cards there and missing from the Tree (the new screen's tree
+ * leaves them out); a review then found the moved and merged ones the list's Closed draws missing too.
+ * `missingFromTree` reads every record of the read, so a new kind the Tree leaves out fails here,
+ * whatever its fields. Made-up threads only.
  */
 import { describe, it, expect } from 'vitest'
-import { rowCard } from '../../web/src/components/org/thread-cards-tree'
-import { threadTree, type TreeNode } from '../../web/src/components/org/request-view-tree-model'
+import { NO_ROWS, belowGroups, cardsTreeRows, missingFromTree, openBelow, rowCard } from '../../web/src/components/org/thread-cards-tree-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString()
-function thread(id: string, title: string, min: number, branchOf?: { id: string; name?: string }): OrgThread {
+function thread(id: string, title: string, min: number, extra: Record<string, unknown> = {}): OrgThread {
   return {
     id, title, state: 'answered', createdAt: at(min), updatedAt: at(min + 1),
     messages: [{ id: `m-${id}`, at: at(min), text: `${title}?`, via: 'chat' }],
-    ...(branchOf ? { branchOf: { ...branchOf, by: 'node', at: at(0), via: 'said' } } : {}),
+    ...extra,
   } as unknown as OrgThread
 }
+const under = (id: string, name?: string) => ({ branchOf: { id, ...(name ? { name } : {}), by: 'node', at: at(0), via: 'said' } })
+const from = (task: string, title: string) => ({ owner: { task_id: task, title } })
 
-describe('rowCard', () => {
-  const all = [
-    thread('th-aaaaaa000001', 'Release the catalogue', 1),
-    thread('th-aaaaaa000002', 'Pick the cover', 2, { id: 'th-aaaaaa000001' }),
-    thread('th-aaaaaa000003', 'Book the van', 3, { id: 'tp-abcdef123456', name: 'Office move' }),
-    thread('th-aaaaaa000004', 'Measure the desks', 4, { id: 'tp-abcdef123456', name: 'Office move' }),
-    thread('th-aaaaaa000005', 'Rename the tab', 5),
-  ]
-  const tree: TreeNode[] = threadTree(all, true)
+const all = [
+  thread('th-aaaaaa000001', 'Release the catalogue', 1),
+  thread('th-aaaaaa000002', 'Pick the cover', 2, under('th-aaaaaa000001')),
+  thread('th-aaaaaa000003', 'Book the van', 3, under('tp-abcdef123456', 'Office move')),
+  thread('th-aaaaaa000004', 'Measure the desks', 4, under('tp-abcdef123456', 'Office move')),
+  thread('th-aaaaaa000005', 'Rename the tab', 5, { closed: { how: 'acked', at: at(6), by: 'human' } }),
+  // Threads of two tasks below that came up here, one of them closed.
+  thread('th-bbbbbb000001', 'Order the paper', 7, from('task-paper', 'Paper supply')),
+  thread('th-bbbbbb000002', 'Check the invoice', 8, { ...from('task-paper', 'Paper supply'), closed: { how: 'acked', at: at(9), by: 'human' } }),
+  thread('th-bbbbbb000003', 'Fix the printer', 9, from('task-printer', 'Printer repair')),
+  // The rest the new screen's tree leaves out: a merged copy, a moved copy, a record with no words yet.
+  thread('th-cccccc000001', 'Merged away', 10, { mergedInto: 'th-aaaaaa000001', closed: { how: 'dropped', at: at(10), by: 'agent' } }),
+  thread('th-cccccc000002', 'Moved away', 11, { movedTo: { task: 'task-elsewhere', title: 'Elsewhere', at: at(11), by: 'agent' }, closed: { how: 'dropped', at: at(11), by: 'agent' } }),
+  { ...thread('th-cccccc000003', 'Empty', 12), messages: [] } as unknown as OrgThread,
+]
+const rows = cardsTreeRows(all, true)
 
-  it('a thread opens its own card', () => {
-    expect(rowCard(tree, 'th-aaaaaa000001')).toBe('th-aaaaaa000001')
-    expect(rowCard(tree, 'th-aaaaaa000005')).toBe('th-aaaaaa000005')
+describe('the Tree holds every thread the list draws as a card', () => {
+  it('none is missing', () => {
+    expect(missingFromTree(all, rows).map((t) => t.id)).toEqual([])
   })
-  it('a sub-thread opens its own card', () => {
-    expect(rowCard(tree, 'th-aaaaaa000002')).toBe('th-aaaaaa000002')
-    expect(rowCard(tree, 'th-aaaaaa000004')).toBe('th-aaaaaa000004')
+  it('the threads of tasks below are under their task, the open before the closed', () => {
+    // Paper supply's closed invoice (closed at minute 9) is as new as the printer's last words (minute 9): the
+    // closed thread counts, and the tie goes by id, so Paper supply leads.
+    expect(belowGroups(all).map((g) => [g.title, g.threads.map((t) => t.id)])).toEqual([
+      ['Paper supply', ['th-bbbbbb000001', 'th-bbbbbb000002']],
+      ['Printer repair', ['th-bbbbbb000003']],
+    ])
+  })
+  it('a merged or moved copy and a record with no words are under Moved or merged, newest first', () => {
+    expect(rows.other.map((t) => t.id)).toEqual(['th-cccccc000003', 'th-cccccc000002', 'th-cccccc000001'])
+  })
+  it('a task is placed by its newest change, closed threads too, and named as its newest thread names it', () => {
+    const renamed = [
+      thread('th-dddddd000001', 'Order toner', 1, from('task-ink', 'Ink')),
+      thread('th-dddddd000002', 'Return the cartridge', 30, { ...from('task-ink', 'Ink and toner'), closed: { how: 'acked', at: at(31), by: 'human' } }),
+      thread('th-dddddd000003', 'Book the courier', 20, from('task-post', 'Post room')),
+    ]
+    expect(belowGroups(renamed).map((g) => [g.title, g.threads.map((t) => t.id)])).toEqual([
+      ['Ink and toner', ['th-dddddd000001', 'th-dddddd000002']],
+      ['Post room', ['th-dddddd000003']],
+    ])
+  })
+  it('an open thread below is seen, so the own tree says no "No open threads"', () => {
+    expect(openBelow(rows)).toBe(true)
+    expect(openBelow(cardsTreeRows(all.filter((t) => !t.owner || t.closed), true))).toBe(false)
+  })
+  it('the guard sees a thread left out', () => {
+    expect(missingFromTree(all, { ...rows, below: [] }).map((t) => t.id).sort()).toEqual(['th-bbbbbb000001', 'th-bbbbbb000002', 'th-bbbbbb000003'])
+    expect(missingFromTree(all, { ...rows, other: [] }).map((t) => t.id).sort()).toEqual(['th-cccccc000001', 'th-cccccc000002', 'th-cccccc000003'])
+  })
+})
+
+describe('rowCard: the card a row opens', () => {
+  it('a thread, a sub-thread, a thread of a task below and a moved one open their own card', () => {
+    for (const id of ['th-aaaaaa000001', 'th-aaaaaa000002', 'th-aaaaaa000004', 'th-bbbbbb000002', 'th-cccccc000002']) expect(rowCard(rows, id)).toBe(id)
   })
   it('a named parent opens its first (oldest) sub-thread', () => {
-    expect(tree.some((n) => n.id === 'tp-abcdef123456' && !n.t)).toBe(true)
-    expect(rowCard(tree, 'tp-abcdef123456')).toBe('th-aaaaaa000003')
+    expect(rows.tree.some((n) => n.id === 'tp-abcdef123456' && !n.t)).toBe(true)
+    expect(rowCard(rows, 'tp-abcdef123456')).toBe('th-aaaaaa000003')
   })
-  it('an id not in the tree opens nothing', () => {
-    expect(rowCard(tree, 'th-aaaaaa000009')).toBeNull()
-    expect(rowCard([], 'th-aaaaaa000001')).toBeNull()
+  it('an id not in the Tree opens nothing', () => {
+    expect(rowCard(rows, 'th-aaaaaa000009')).toBeNull()
+    expect(rowCard(NO_ROWS, 'th-aaaaaa000001')).toBeNull()
   })
 })

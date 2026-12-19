@@ -118,9 +118,10 @@ export function NamedParentPage({ n, nav, onBack }: { n: TreeNode; nav: TreeNav;
 /**
  * The whole tree: each top-level thread and its branches, each a whole row (its title and counts) that
  * opens it. A closed thread with no branch is folded under one "Closed" line at the end (as the
- * list's Done is), so the tree holds every thread of the node and says so.
+ * list's Done is), so the tree holds every thread of the node and says so. `noOpenLine` false: no
+ * "No open threads" line when none is open (the cards' Tree draws open threads of tasks below it).
  */
-export function RequestTree({ tree, nav, node }: { tree: readonly TreeNode[]; nav: TreeNav; node: string }) {
+export function RequestTree({ tree, nav, node, noOpenLine = true }: { tree: readonly TreeNode[]; nav: TreeNav; node: string; noOpenLine?: boolean }) {
   const [closedOpen, setClosedOpen] = usePageViewOf(REQUEST_VIEW_PAGE, 'tree-closed', node, false, isFlag);
   if (!tree.length) return <EmptyState size="section" title="No threads yet" testId="org-request-tree-empty" />;
   const row = (n: TreeNode, depth: number) => (
@@ -136,7 +137,7 @@ export function RequestTree({ tree, nav, node }: { tree: readonly TreeNode[]; na
   const closed = tree.filter(closedAlone);
   return (
     <>
-      {shown.length > 0 ? <ul className="org-request-tree" data-testid="org-request-tree">{shown.map((n) => row(n, 0))}</ul> : <EmptyState size="row" title="No open threads" testId="org-request-tree-empty" />}
+      {shown.length > 0 ? <ul className="org-request-tree" data-testid="org-request-tree">{shown.map((n) => row(n, 0))}</ul> : noOpenLine && <EmptyState size="row" title="No open threads" testId="org-request-tree-empty" />}
       {closed.length > 0 && (
         <div className="org-request-tree-closed" data-testid="org-request-tree-closed">
           <DisclosureButton expanded={closedOpen} data-testid="org-request-tree-closed-toggle" trailing={<span className="org-request-count">{closed.length} {closed.length === 1 ? 'thread' : 'threads'}</span>} onClick={() => setClosedOpen((v) => !v)}>Closed</DisclosureButton>
