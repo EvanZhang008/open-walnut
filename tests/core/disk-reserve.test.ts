@@ -5,7 +5,7 @@
  * launcher hands its line to keeps it; the shell wrapper (scripts/lib/disk-floor.sh) and the
  * TypeScript side read one ledger; a running writer is told to stop under the stop floor.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -44,6 +44,15 @@ function otherWriter(): number {
   const k = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
   kids.push(k)
   return k.pid!
+}
+
+/** Ends the other writers and waits until each is gone. */
+async function endWriters(): Promise<void> {
+  await Promise.all(kids.splice(0).map((k) => new Promise((done) => {
+    if (k.exitCode !== null || k.signalCode !== null) return done(null)
+    k.once('exit', done)
+    k.kill('SIGKILL')
+  })))
 }
 
 const reserve = (needGb: number, label: string, extra: { pid?: number } = {}) =>
@@ -118,8 +127,7 @@ describe('a heavy temporary writer reserves its room under the disk floor', () =
     await a.reservation.handTo(server)
     const lines = await readReservations(ledger)
     expect(lines.map((l) => [l.pid, l.needBytes, l.label])).toEqual([[server, 5 * GiB, 'a test server']])
-    kids.splice(0).forEach((k) => k.kill('SIGKILL'))
-    await new Promise((r) => setTimeout(r, 200))
+    await endWriters()
     expect(await readReservations(ledger)).toEqual([])
   })
 
@@ -152,8 +160,7 @@ describe('the shell wrapper and Walnut read one ledger', () => {
       stdio: 'ignore', env: { ...process.env, WALNUT_DISK_RESERVE_DIR: ledger, DISK_FLOOR_FREE_MIB_FILE: freeFile, DISK_FLOOR_START_GB: '4', DISK_FLOOR_STOP_GB: '2', DISK_FLOOR_MEM_GB: '0' },
     })
     kids.push(run)
-    const deadline = Date.now() + 10_000
-    while ((await readReservations(ledger)).length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+    await vi.waitFor(async () => expect(await readReservations(ledger)).toHaveLength(1), { timeout: 10_000, interval: 50 })
     const [line] = await readReservations(ledger)
     expect(line).toMatchObject({ pid: run.pid, needBytes: 5 * GiB, startFreeBytes: 12 * GiB, label: 'a recording' })
     expect(await reserve(4, 'the restore drill')).toMatchObject({ ok: false, reason: expect.stringMatching(/a recording holds 5\.0 GiB/) })
@@ -199,8 +206,7 @@ describe('a deploy holds its room and is never held back', () => {
     expect(r.status).toBe(0)
     expect((await readReservations(ledger)).map((l) => [l.pid, l.needBytes, l.label])).toEqual([[deploy, 3 * GiB, 'a deploy of abc']])
     expect(await reserve(3, 'a test server')).toMatchObject({ ok: false, reason: expect.stringMatching(/a deploy of abc holds 3\.0 GiB/) })
-    kids.splice(0).forEach((k) => k.kill('SIGKILL'))
-    await new Promise((res) => setTimeout(res, 200))
+    await endWriters()
     expect((await reserve(3, 'a test server')).ok).toBe(true)
   })
 

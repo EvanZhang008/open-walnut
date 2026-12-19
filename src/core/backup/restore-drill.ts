@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { freeBytesAt, reserveDisk, type DiskReservation } from '../disk-reserve.js';
+import { clause } from '../../utils/format.js';
 import { pidAlive } from '../self-update/install-lock.js';
 import { backupWriterId, withBackupLock } from './local-state.js';
 import { atomicWriteSameDir } from '../bounded-memory-backup.js';
@@ -241,7 +242,7 @@ export async function runRestoreDrill(opts: DrillOptions): Promise<DrillResult> 
   }
   const room = await reserveDisk({ path: tmpRoot, needBytes: snapshot.totalBytes + DRILL_BOOT_BYTES, label: `The restore drill (a ${gb(snapshot.totalBytes)} backup)`, freeBytes: readFree, ...(opts.reserveDir ? { dir: opts.reserveDir } : {}) });
   if (!room.ok) {
-    result.error = `Not enough free disk space for the drill: ${room.reason}. Or run it with TMPDIR set to a folder on a larger disk.`;
+    result.error = `Not enough free disk space for the drill: ${clause(room.reason)}. Or run it with TMPDIR set to a folder on a larger disk.`;
     return finish();
   }
   const reservation: DiskReservation = room.reservation;
@@ -274,7 +275,7 @@ export async function runRestoreDrill(opts: DrillOptions): Promise<DrillResult> 
       // Stopped for room: the drill could not run, which says nothing of the backup (a failed
       // check would tell the user the backup is broken, and wait a week to try again).
       if (stopped) {
-        result.error = `The drill stopped before it finished restoring: ${stopped}.`;
+        result.error = `The drill stopped before it finished restoring: ${clause(stopped)}.`;
         return finish();
       }
       result.checks.push({ id: 'restore', ok: false, detail: 'The backup did not restore', problems: [message(err)] });

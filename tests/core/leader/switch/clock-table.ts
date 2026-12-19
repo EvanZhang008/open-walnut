@@ -22,6 +22,8 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/replica/slice-source.ts': [['not-server', 'the slice refresh of a host\'s Walnut service that keeps no copy (WALNUT_COPIES=none): reads the leader over the follower link, never a leader\'s server']],
   'src/replica/plugin-backends.ts': [['not-server', 'a host replica re-reads its machine\'s handed-over home for the plugin backends its leader placed there (capability plugin-backends): a host replica\'s server, never a leader\'s']],
   'src/binary/service-lead-ready.ts': [['none', 'Poll (52) only reads the launcher\'s ready file.']],
+  'src/commands/ephemeral-disk.ts': [['not-server', 'An ephemeral test server reads the free space every 30 s against the disk floor and ends itself under it (its own temp data home), not the leader server of a real home.']],
+  'src/core/backup/restore-drill.ts': [['none', 'While a restore drill restores, every 5 s it reads the free space where its temp folder is (statfs) against the disk floor; it writes nothing, and the timer ends with the restore.']],
   'src/commands/ephemeral-owner.ts': [['not-server', 'Ephemeral test server (commands/web-ephemeral.ts, its own temp data home), not the leader server of a real home.']],
   'src/commands/logs.ts': [['not-server', 'CLI command `walnut logs --follow` (own process).']],
   'src/commands/web-ephemeral.ts': [['not-server', 'Ephemeral test server launcher and its server (own temp data home), not the leader server of a real home.']],

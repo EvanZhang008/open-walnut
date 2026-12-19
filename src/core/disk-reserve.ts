@@ -34,6 +34,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from '../lib/spawn-off-thread.js';
+import { noteDiskWrite } from './observability/disk-writes.js';
 
 const GiB = 1024 ** 3;
 
@@ -214,7 +215,8 @@ export async function reserveDisk(opts: ReserveOptions): Promise<ReserveResult> 
       }
     }
     // A ledger that cannot be written refuses nothing: this writer is only not seen by the others.
-    await fsp.writeFile(file, lineFor(pid) + '\n').catch(() => {});
+    const text = lineFor(pid) + '\n';
+    await fsp.writeFile(file, text).then(() => noteDiskWrite(file, text.length)).catch(() => {});
     return null;
   });
   if (refused) return { ok: false, reason: refused };
@@ -226,7 +228,8 @@ export async function reserveDisk(opts: ReserveOptions): Promise<ReserveResult> 
   process.once('exit', onExit);
   const handTo = async (p: number) => {
     process.off('exit', onExit);
-    await fsp.writeFile(file + '.tmp', lineFor(p) + '\n').then(() => fsp.rename(file + '.tmp', file)).catch(() => {});
+    const text = lineFor(p) + '\n';
+    await fsp.writeFile(file + '.tmp', text).then(() => { noteDiskWrite(file, text.length); return fsp.rename(file + '.tmp', file) }).catch(() => {});
   };
   return { ok: true, reservation: { stopReason, handTo, release: async () => { process.off('exit', onExit); await release() } } };
 }
