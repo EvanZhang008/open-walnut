@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   keepSentFolder, repairSentFolder, repairSentFolderWithin, resetSentFilesStateForTest, withRepairedFolder,
-  type SentPlaces,
+  REPAIR_PAUSE_MS, type SentPlaces,
 } from '../../src/core/kept-sent-files.js'
 
 const P1 = '1797284033839-8bc79881ce34.jpg'
@@ -71,6 +71,35 @@ describe('the repair of the link', () => {
     expect(keep).toHaveBeenCalledTimes(1)
     await repairSentFolder('images', { at, keep, force: true })
     expect(keep).toHaveBeenCalledTimes(2)
+  })
+
+  it('attempts that leave the folder as it was come further and further apart, and a repair that works brings the short pause back', async () => {
+    let t = 1_000_000
+    const now = () => t
+    const keep = vi.fn(async () => at.scratch) // an attempt that fixes nothing: the scratch path stays missing
+    const tryAt = async (ms: number) => { t += ms; await repairSentFolder('images', { at, keep, now }) }
+    await tryAt(0)
+    expect(keep).toHaveBeenCalledTimes(1)
+    // The first attempt failed: the next one waits four pauses, not one.
+    await tryAt(REPAIR_PAUSE_MS + 1)
+    expect(keep).toHaveBeenCalledTimes(1)
+    await tryAt(3 * REPAIR_PAUSE_MS)
+    expect(keep).toHaveBeenCalledTimes(2)
+    // And sixteen after the second.
+    await tryAt(4 * REPAIR_PAUSE_MS + 1)
+    expect(keep).toHaveBeenCalledTimes(2)
+    await tryAt(12 * REPAIR_PAUSE_MS)
+    expect(keep).toHaveBeenCalledTimes(3)
+    // A repair that works: the link lives, and a break after it is repaired after the short pause again.
+    const real = counting()
+    t += 100 * 60 * 60 * 1000
+    await repairSentFolder('images', { at, keep: real, now })
+    expect(await isLink(at.scratch)).toBe(true)
+    await fsp.unlink(at.scratch)
+    t += REPAIR_PAUSE_MS + 1
+    await repairSentFolder('images', { at, keep: real, now })
+    expect(real).toHaveBeenCalledTimes(2)
+    expect(await isLink(at.scratch)).toBe(true)
   })
 
   it('ten pictures missing at once share one repair, and each looks again after it', async () => {

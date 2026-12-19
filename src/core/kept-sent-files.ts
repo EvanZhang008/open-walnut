@@ -55,7 +55,9 @@ export const START_DEADLINE_MS = 15_000
 const UPKEEP_EVERY_MS = 6 * 60 * 60 * 1000
 /** How often a link that is gone is looked for between route calls. */
 export const LINK_CHECK_EVERY_MS = 5 * 60 * 1000
-const REPAIR_PAUSE_MS = 30 * 1000
+/** The pause after a repair attempt; four times longer after each attempt that left the folder not a live link, up to the upkeep's own pace. */
+export const REPAIR_PAUSE_MS = 30 * 1000
+const REPAIR_PAUSE_MAX_MS = UPKEEP_EVERY_MS
 
 export interface SentPlaces { scratch: string; kept: string }
 
@@ -174,7 +176,7 @@ export async function keepSentFolders(opts: SentDeps & { deadlineMs?: number } =
   return late
 }
 
-interface RepairState { inflight: Promise<void> | null; inflightForced: boolean; last: number }
+interface RepairState { inflight: Promise<void> | null; inflightForced: boolean; last: number; pause: number }
 const repairs = new Map<string, RepairState>()
 
 export interface RepairOptions {
@@ -183,28 +185,35 @@ export interface RepairOptions {
   keep?: SentDeps['keep']
   /** The pause after a repair does not hold this one back (a writer whose save just failed). */
   force?: boolean
+  /** The clock (a test's). */
+  now?: () => number
 }
 
 /**
  * Make the link again when the folder's scratch path is gone, points at nothing, or is a real dir.
  * One repair at a time per folder: every caller that comes while it runs awaits the same one and
  * then looks for its file again. The 30 s pause starts when a repair is really attempted, not when
- * the link is found intact. A forced caller (a writer whose save just failed) never joins a run
+ * the link is found intact, and grows while attempts leave the folder as it was. A forced caller (a writer whose save just failed) never joins a run
  * that may have returned on the pause: it gets a real attempt, after the one in flight. Never rejects.
  */
 export function repairSentFolder(kind: SentKind, opts: RepairOptions = {}): Promise<void> {
   const places = opts.at ?? ownPlaces(kind)
   if (!places || samePath(places.scratch, places.kept)) return Promise.resolve()
   let state = repairs.get(places.scratch)
-  if (!state) repairs.set(places.scratch, (state = { inflight: null, inflightForced: false, last: 0 }))
+  if (!state) repairs.set(places.scratch, (state = { inflight: null, inflightForced: false, last: 0, pause: REPAIR_PAUSE_MS }))
   const st = state
   if (st.inflight && (!opts.force || st.inflightForced)) return st.inflight
   const after = st.inflight ?? Promise.resolve()
   const run: Promise<void> = after.then(async () => {
-    if (await storeIsLive(places)) return
-    if (!opts.force && Date.now() - st.last < REPAIR_PAUSE_MS) return
-    st.last = Date.now()
+    if (await storeIsLive(places)) { st.pause = REPAIR_PAUSE_MS; return }
+    const now = opts.now ?? Date.now
+    if (!opts.force && now() - st.last < st.pause) return
+    st.last = now()
     await (opts.keep ?? keepSentFolder)(kind, places)
+    // A folder the attempt left as it was (a file that cannot move, a full disk, another account's
+    // dir) is not moved again on every check or save: each such attempt waits four times longer,
+    // up to the upkeep's own 6 h, so one stuck file is not a rescan and a warning every 5 minutes.
+    st.pause = (await storeIsLive(places)) ? REPAIR_PAUSE_MS : Math.min(st.pause * 4, REPAIR_PAUSE_MAX_MS)
   }).catch((err) => { log.web.warn('kept sent files: a repair failed', { kind, error: String(err) }) })
     .finally(() => { if (st.inflight === run) { st.inflight = null; st.inflightForced = false } })
   st.inflight = run

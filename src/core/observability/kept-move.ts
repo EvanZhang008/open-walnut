@@ -163,7 +163,9 @@ async function moveFolderFiles(from: string, to: string, now: number, stuck: Set
       if (entry.isFile()) {
         // A dot file written a moment ago may be a writer's own temp file in flight (it links it into
         // place and removes it): never taken from under it. An older one moves like any other file.
-        if (entry.name.startsWith('.') && now - (await fsp.stat(src)).mtimeMs < DOT_FILE_GRACE_MS) continue
+        // (One dated in the future is no writer's of this moment: it moves, or the folder would never become a link.)
+        const age = entry.name.startsWith('.') ? now - (await fsp.stat(src)).mtimeMs : DOT_FILE_GRACE_MS
+        if (age >= 0 && age < DOT_FILE_GRACE_MS) continue
         await moveOne(src, to, entry.name)
         moved++
       } else if (entry.isDirectory()) {
