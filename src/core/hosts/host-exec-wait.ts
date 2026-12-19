@@ -126,7 +126,8 @@ export function cancelOnGone(conn: Conn, host: string, taskId: string, jobId: st
   if (!gone) return { off: () => {} }
   const readId = `rd-${randomUUID()}`
   // A look at one byte: the answer only carries the cancel there.
-  const cancel = () => { void readJob(conn, host, taskId, { jobId, taskId, cancel: readId, maxBytes: 1 }, CANCEL_MS).catch(() => {}) }
+  // Nobody waits for its answer: a revoke or a host away ends it quietly (isReadStop(err) or any other).
+  const cancel = () => { void readJob(conn, host, taskId, { jobId, taskId, cancel: readId, maxBytes: 1 }, CANCEL_MS).catch((err) => { if (isReadStop(err)) return }) }
   gone.addEventListener('abort', cancel, { once: true })
   return { readId, off: () => gone.removeEventListener('abort', cancel) }
 }

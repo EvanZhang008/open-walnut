@@ -545,6 +545,7 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/providers/host-exec-probe.test.ts", sleep: "await new Promise((r) => setTimeout(r, 50))", reason: "negative: the table looks never connect to the one-client server" },
   { file: "tests/providers/host-exec-twins-e2e.test.ts", sleep: "await new Promise((r) => setTimeout(r, 100))", reason: "time under test: a hello 100 ms into the runaway pattern still answers within 1 s" },
   { file: "tests/providers/host-exec-wait-core.test.ts", sleep: "await new Promise((r) => setTimeout(r, 500))", reason: "negative: no second shell of the same job id writes its line" },
+  { file: "tests/providers/host-exec-wait-core.test.ts", sleep: "await new Promise((r) => setTimeout(r, 600))", reason: "negative: another task's cancel ends no read of this task" },
   { file: "tests/providers/host-exec-wait.test.ts", sleep: "await new Promise((r) => setTimeout(r, 5))", reason: "time under test: the two hung looks are past their deadline on the wall clock (a timer may fire a ms early)" },
   { file: "tests/providers/host-exec-wait.test.ts", sleep: "await new Promise((r) => setTimeout(r, 300))", reason: "time under test: the quick wait starts 300 ms into the long one, while that one tests in the matcher" },
   { file: "tests/providers/host-exec-watch.test.ts", sleep: "await new Promise((r) => setTimeout(r, 150))", reason: "negative: no snapshot after unwatch (the timer stopped)" },

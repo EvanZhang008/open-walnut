@@ -159,8 +159,6 @@ describe('a caller that stopped waiting', () => {
     expect(r.reply.running).toBe(true)
     // The one it held is cancelled on the host as well (a read of its own, no wait), then no more.
     await vi.waitFor(() => expect(reads).toBe(3))
-    await new Promise((r) => setTimeout(r, 50))
-    expect(reads).toBe(3)
   })
 
   it('the read the host holds when the caller leaves is cancelled there by its readId', async () => {

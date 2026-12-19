@@ -225,15 +225,23 @@ describe('the Walnut server wires it', () => {
   it('a cut read is answered once: its own answer, when it comes, goes nowhere (on a follower socket it would go out unscoped)', () => {
     const fn = (name: string) => { const at = src.indexOf(`\nfunction ${name}(`); return src.slice(at, src.indexOf('\n}\n', at) + 2) }
     const sent: Array<Record<string, unknown>> = []
+    const readsAsked = new WeakMap<object, Map<number, AbortController>>()
     const env = {
-      cutReplyIds: new WeakMap(), safeSend: (_ws: unknown, text: string) => { sent.push(JSON.parse(text)) },
+      cutReplyIds: new WeakMap(), readsAsked, safeSend: (_ws: unknown, text: string) => { sent.push(JSON.parse(text)) },
       fail: (error: string, data?: Record<string, unknown>, level?: string) => ({ ok: false, error, data, level }),
     }
     const text = `const wasCut = ${src.match(/const wasCut = ([^\n]+)/)![1]}\n${fn('sendFrame')}\n${fn('cutAnswer')}\n${fn('cutReply')}\nfunction sendAnswer(ws, id, answer) { sendFrame(ws, { id, ok: answer.ok, error: answer.error, ...(answer.data ?? {}) }) }\nreturn { sendFrame, cutReply };`
     const run = compileExtracted<{ sendFrame: (ws: unknown, frame: Record<string, unknown>) => void; cutReply: (ws: unknown, id: number, cmd: Record<string, unknown>, e: Error) => void }>(text, env)
     const ws = { data: { origin: 'follower' } }
     const other = { data: {} }
+    // A wait the cut read held (an exec.read with wait_for) ends: its caller reads again elsewhere,
+    // and the job's place (WAITS_PER_JOB) is not held for nobody. Another read on the socket waits on.
+    const held = new AbortController()
+    const otherRead = new AbortController()
+    readsAsked.set(ws, new Map([[7, held], [9, otherRead]]))
     run.cutReply(ws, 7, { cmd: 'fs.grep' }, new Error('Daemon is shutting down; retry after reconnecting'))
+    expect(held.signal.aborted).toBe(true)
+    expect(otherRead.signal.aborted).toBe(false)
     run.sendFrame(ws, { id: 7, ok: true, matches: ['another Walnut\'s file'] })
     run.sendFrame(ws, { id: 8, ok: true })
     run.sendFrame(other, { id: 7, ok: true })

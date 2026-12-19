@@ -141,6 +141,8 @@ function compileHandle(source: string, environment: Record<string, unknown>): (w
     hostExec: { resumableJob: () => false },
     // A read the shutdown cut is answered once (daemon-standalone.ts cutReply).
     cutReplyIds: new WeakMap(),
+    // ...and its wait, if it held one, ends (readsAsked).
+    readsAsked: new WeakMap(),
     wasCut: () => false,
     ...environment,
   }

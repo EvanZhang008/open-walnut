@@ -240,41 +240,36 @@ describe('exec.read and exec.run until on the host core', () => {
     await core.kill({ jobId: 'hx-wait-core-cap' })
   }, 20_000)
 
+  // Each wait below asks for 60 s, past the test's own 30 s: a wait that does not end by its asker fails the test.
   it('a wait whose asker is gone (its socket closed) ends at once and gives its place back: the next read of the job is not refused busy', async () => {
     // 2026-12-19 04:32Z: the Mac's link to clouddev dropped under waits on one job; they held that
     // job's 4 places for up to a minute more, and the same callers' reads after the reconnect were
     // refused busy 86 times (alarm host.busy{cap=host-side}). Every kind of read that waits ends.
     await core.run({ jobId: 'hx-wait-core-gone', taskId: 't-1', command: 'sleep 30', cwd: root, background: true })
     const sockets = Array.from({ length: 4 }, () => new AbortController())
-    const t0 = Date.now()
-    const waits = sockets.map((s) => core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 25_000, until: { output: 'never' } }, s.signal))
+    const waits = sockets.map((s) => core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 60_000, until: { output: 'never' } }, s.signal))
     const plain = new AbortController()
-    const plainRead = core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 25_000 }, plain.signal)
+    const plainRead = core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 60_000 }, plain.signal)
     await new Promise((r) => setImmediate(r))
     await expect(core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 100, until: { output: 'never' } })).rejects.toMatchObject({ code: 'busy' })
     for (const s of sockets) s.abort()
     plain.abort()
     for (const w of await Promise.all(waits)) expect(w.waitedFor).toMatchObject({ matched: null })
     expect(await plainRead).toMatchObject({ running: true })
-    // Within a look or two (WAIT_CHECK_MS), never the 25 s each asked for.
-    expect(Date.now() - t0).toBeLessThan(10_000)
     expect((await core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 100, until: { output: 'never' } })).waitedFor).toMatchObject({ matched: null })
     // An asker gone before its read arrived waits for nothing.
     const before = new AbortController()
     before.abort()
-    const t1 = Date.now()
-    await core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 25_000, until: { output: 'never' } }, before.signal)
-    await core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 25_000 }, before.signal)
-    expect(Date.now() - t1).toBeLessThan(10_000)
+    await core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 60_000, until: { output: 'never' } }, before.signal)
+    await core.read({ jobId: 'hx-wait-core-gone', taskId: 't-1', wait: 60_000 }, before.signal)
     await core.kill({ jobId: 'hx-wait-core-gone' })
   }, 30_000)
 
   it('a read its asker named (readId) ends at once when the same task cancels it; another task cannot', async () => {
     // The HTTP caller hung up while the socket stayed open: the server cancels the read it left.
     await core.run({ jobId: 'hx-wait-core-cancel', taskId: 't-1', command: 'sleep 30', cwd: root, background: true })
-    const t0 = Date.now()
-    const held = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 25_000, until: { output: 'never' }, readId: 'rd-one' })
-    const plain = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 25_000, readId: 'rd-two' })
+    const held = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 60_000, until: { output: 'never' }, readId: 'rd-one' })
+    const plain = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 60_000, readId: 'rd-two' })
     await new Promise((r) => setTimeout(r, 300))
     // Another task's cancel names no read of its own: nothing ends (its read of the job is refused).
     await core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-2', cancel: 'rd-one' }).catch(() => {})
@@ -286,18 +281,13 @@ describe('exec.read and exec.run until on the host core', () => {
     await core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', cancel: 'rd-two' })
     expect((await held).waitedFor).toMatchObject({ matched: null })
     expect(await plain).toMatchObject({ running: true })
-    expect(Date.now() - t0).toBeLessThan(10_000)
     // The same read sent again under its readId (a resend through a swap): the one before ends, and
     // a cancel then ends the one that took its name.
-    const t1 = Date.now()
-    const first = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 25_000, until: { output: 'never' }, readId: 'rd-again' })
-    await new Promise((r) => setTimeout(r, 200))
-    const again = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 25_000, until: { output: 'never' }, readId: 'rd-again' })
+    const first = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 60_000, until: { output: 'never' }, readId: 'rd-again' })
+    const again = core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', wait: 60_000, until: { output: 'never' }, readId: 'rd-again' })
     expect((await first).waitedFor).toMatchObject({ matched: null })
-    await new Promise((r) => setTimeout(r, 200))
     await core.read({ jobId: 'hx-wait-core-cancel', taskId: 't-1', cancel: 'rd-again' })
     expect((await again).waitedFor).toMatchObject({ matched: null })
-    expect(Date.now() - t1).toBeLessThan(10_000)
     await core.kill({ jobId: 'hx-wait-core-cancel' })
   }, 30_000)
 
@@ -313,10 +303,8 @@ describe('exec.read and exec.run until on the host core', () => {
 
   it('a read answers by its `by` (ms from when it arrived), whatever wait it asked for', async () => {
     await core.run({ jobId: 'hx-wait-core-by', taskId: 't-1', command: 'sleep 30', cwd: root, background: true })
-    const t0 = Date.now()
-    const r = await core.read({ jobId: 'hx-wait-core-by', taskId: 't-1', wait: 20_000, by: 1_500, until: { output: 'never' } })
+    const r = await core.read({ jobId: 'hx-wait-core-by', taskId: 't-1', wait: 60_000, by: 1_500, until: { output: 'never' } })
     expect(r.waitedFor).toMatchObject({ matched: null })
-    expect(Date.now() - t0).toBeLessThan(8_000)
     await core.kill({ jobId: 'hx-wait-core-by' })
   }, 30_000)
 
