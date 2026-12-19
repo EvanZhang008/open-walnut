@@ -50,7 +50,7 @@ describe('every top-level home name is judged', () => {
     }
     for (const d of DATA_HOME_DIRS) {
       expect(names.has(d), d).toBe(true)
-      expect(dataByName(`/w/x/.open-walnut-copy/${d}/a`), d).not.toBeNull()
+      expect(dataByName(`/w/x/.open-walnut-x/${d}/a`), d).not.toBeNull()
     }
     for (const t of DATA_HOME_TAILS) expect(dataByName(`/w/x/${t}`), t).not.toBeNull()
     for (const s of storeFileNames()) {

@@ -18,7 +18,7 @@
  *   - a session transcript or stream (JSON lines with a session id), whatever its name;
  *   - an archive (tar, tar.gz, zip) holding any of the above, by its entry names, and an archive
  *     whose names cannot be read (another compression, nested, corrupt, too slow).
- * The way to test or walk on the user's data is a test server on a copy that stays on their
+ * The way to test or walk on the user's data is a walk on a copy that stays on their
  * machine; elsewhere, made-up data made where the test runs.
  *
  * Limits: a large SQLite store whose schema pages moved past the first megabyte is known only by its
@@ -31,6 +31,7 @@ import { homeEntries, COPY_SUFFIX } from '../home-manifest/index.js'
 import { CONVERSATION_STORES } from '../../providers/conversation-stores.js'
 import { archiveKind, gunzipHead, isOpaque, scanArchiveNames } from './archive-names.js'
 import { HostExecError } from './host-exec.js'
+import { clause } from '../../utils/format.js'
 
 /** The host alias of the machine the Walnut server runs on, where the user's data lives. */
 const DATA_HOST = '__local__'
@@ -41,6 +42,7 @@ const DATA_HOST = '__local__'
  * is a manifest path (tests/core/hosts/user-data-copy-ratchet.test.ts judges every top-level entry).
  */
 export const DATA_HOME_FILES: readonly string[] = [
+  // The pre-SQLite session store of a data home (not a session daemon's registry of that name).
   'sessions.json', 'session-message-queue.json', 'session-saved-messages.json', 'session-requests.json',
   'hint-registry-since.json', 'session-audit.jsonl', 'chat-history.json', 'notifications.json', 'cron-jobs.json',
   'host-exec-grants.json', 'subagent-runs.json', 'subagents-open.json', 'subtask-notices-held.json',
@@ -55,7 +57,7 @@ export const DATA_HOME_TAILS: readonly string[] = ['tasks/tasks.json', 'memory/U
 
 /**
  * A folder that is a Walnut home or a copy of one, by its name: `.open-walnut` and its siblings
- * (`.open-walnut-host`, a hand copy `.open-walnut-copy`; never `.open-walnut-worktrees`, code), an
+ * (the host server's `.open-walnut-host`, a copy made by hand beside it; never `.open-walnut-worktrees`, code), an
  * ephemeral or snapshot copy, and the names agents gave data copies (12-15 and 12-19 sweeps).
  */
 const HOME_FOLDER = /^(\.open-walnut(?!-worktrees$)[^/]*|open-walnut-(eph|snapshot)[^/]*|datacopy|data-copy|data_copy)$/i
@@ -65,7 +67,7 @@ const STORE_PATTERNS = CONVERSATION_STORES.map((s) => ({ id: s.id, re: new RegEx
 
 /** Tables only Walnut's stores create (sessions, threads, tasks, search, notes, mail, places, health, usage). */
 export const WALNUT_STORE_TABLES: readonly string[] = [
-  'session_prompts', 'session_turn_ends', 'session_host_lines', 'session_store_versions', 'session_migrations',
+  'session_turn_ends', 'session_host_lines', 'session_store_versions', 'session_migrations',
   'thread_messages', 'thread_nodes', 'task_row_changes', 'task_remote_links', 'task_project_tombstones',
   'doc_vec', 'replica_tag', 'spelling_fix', 'attachment_text', 'notes_fts', 'mail_sort_labels', 'message_tasks',
   'mail_group_summaries', 'router_items', 'place_labels', 'sleep_ready', 'series_chunks', 'usage_rollup_origin',
@@ -287,8 +289,8 @@ export async function refuseUserDataCopy(fromHost: string, from: string, toHost:
   const why = fromHost === DATA_HOST ? await localVerdict(from) : dataByName(from)
   if (!why) return
   throw new HostExecError(
-    `host_copy never takes the user's Walnut data or a copy of it to another machine: ${fromHost}:${from} is ${why}. Nothing was copied. `
-    + 'Their data stays on the machine Walnut runs on. To test or walk on it, run the test server there on a copy that stays there and bring back '
+    `host_copy never takes the user's Walnut data or a copy of it to another machine: ${fromHost}:${from} is ${clause(why)}. Nothing was copied. `
+    + 'Their data stays on the machine Walnut runs on. To test or walk on it, run the walk there on a copy that stays there and bring back '
     + `only results that show none of it; to test on ${toHost}, make the data up there.`,
     403, 'user_data_copy', { path: from, reason: why },
   )

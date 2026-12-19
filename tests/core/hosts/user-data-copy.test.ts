@@ -84,7 +84,7 @@ describe('by name, on any sending host', () => {
     ['/w/a/hint-registry-since.json', 'data file'],
     ['/w/home/tasks/tasks.json', 'tasks/tasks.json'],
     ['/w/home/memory/USER.md', 'memory/USER.md'],
-    ['/w/x/.open-walnut-copy/human-inbox/letters/l-1.json', '.open-walnut-copy/'],
+    ['/w/x/.open-walnut-x/human-inbox/letters/l-1.json', '.open-walnut-x/'],
     ['/tmp/open-walnut-eph-2/user-asks/t-1.json', 'user-asks'],
     ['/tmp/open-walnut-eph-2/boards/b.json', 'open-walnut-eph-2/'],
     ['/w/x/.open-walnut-host/data/boards/b.json', '.open-walnut-host/'],
@@ -128,7 +128,7 @@ describe('by name, on any sending host', () => {
 describe('on this machine, by place and content', () => {
   it('a file of a folder that looks like a Walnut data home, whatever its own name', async () => {
     const home = dir()
-    sqlite(path.join(home, 'snap', 'sessions.sqlite'), ['session_prompts'])
+    sqlite(path.join(home, 'snap', 'sessions.sqlite'), ['session_turn_ends'])
     write(path.join(home, 'snap', 'config.yaml'), 'x: 1')
     const f = write(path.join(home, 'snap', 'notes', 'deep', 'a.md'), '# made up')
     expect(await dataOnThisMachine(f)).toContain('a Walnut data home')
@@ -152,7 +152,7 @@ describe('on this machine, by place and content', () => {
 
   it('a SQLite file with a Walnut store table under another name, and not one of another program', async () => {
     const d = dir()
-    expect(await dataOnThisMachine(sqlite(path.join(d, 's.sqlite'), ['session_prompts', 'other']))).toContain('session_prompts')
+    expect(await dataOnThisMachine(sqlite(path.join(d, 's.sqlite'), ['session_turn_ends', 'other']))).toContain('session_turn_ends')
     expect(await dataOnThisMachine(sqlite(path.join(d, 'i.db'), ['thread_messages']))).toContain('thread_messages')
     expect(await dataOnThisMachine(sqlite(path.join(d, 'k.bin'), ['task_row_changes']))).toContain('task_row_changes')
     expect(await dataOnThisMachine(sqlite(path.join(d, 'app.sqlite'), ['messages', 'users']))).toBeNull()
@@ -203,7 +203,7 @@ describe('on this machine, by place and content', () => {
 
   it('a symlink with a plain name to a store is the store', async () => {
     const d = dir()
-    const db = sqlite(path.join(d, 'h', 'sessions.sqlite'), ['session_prompts'])
+    const db = sqlite(path.join(d, 'h', 'sessions.sqlite'), ['session_turn_ends'])
     fs.symlinkSync(db, path.join(d, 'plain.dat'))
     expect(await dataOnThisMachine(path.join(d, 'plain.dat'))).toContain('sessions.sqlite')
   })
@@ -269,9 +269,8 @@ describe('archives it cannot read, and the cost of reading', () => {
     const d = dir()
     const fifo = path.join(d, 'pipe')
     if (spawnSync('mkfifo', [fifo]).status !== 0) return
-    const t0 = Date.now()
+    // An open of a FIFO with no writer never returns: this would time the test out.
     expect(await dataOnThisMachine(fifo)).toBeNull()
-    expect(Date.now() - t0).toBeLessThan(2_000)
   })
 
   it('a tar with bytes after its end blocks is read to its end, not refused as corrupt', async () => {

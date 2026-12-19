@@ -41,6 +41,7 @@ const RESOLVER = 'src/providers/session-registry-path.ts'
 const OTHER_FILES_OF_THAT_NAME: Record<string, string> = {
   [RESOLVER]: 'the resolver: the one place the registry is named',
   'src/lib/daemon-dir.ts': 'a marker name a daemon leaves in a runtime dir it used (lstat only, never read as a registry)',
+  'src/core/hosts/user-data-copy.ts': "a data home's pre-SQLite session store, a name host_copy refuses to carry off the machine (never read)",
   'scripts/lib/daemon-dir.sh': 'the shell copy of that marker list (src/lib/daemon-dir.ts)',
   'scripts/run-live-daemon-tests.sh': 'clears the registry of the daemon programs (mode start) the live tests run in the two default runtime dirs',
   'src/constants.ts': 'the server\'s pre-SQLite session store in its data home',
