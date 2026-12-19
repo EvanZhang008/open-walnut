@@ -153,7 +153,8 @@ async function walk(page: Page, project: string): Promise<void> {
   for (const m of mids) expect(Math.abs(m - mids[0]!), 'the keys share one middle line').toBeLessThan(2)
   // The sweep's count key at the row's left stands on the same line.
   const count = await page.getByTestId('thread-sweep-key').boundingBox()
-  if (count) expect(Math.abs(count.y + count.height / 2 - mids[0]!), 'the count key shares the keys\' middle line').toBeLessThan(2)
+  // Soft from here: one layout run reports every rule of the row it breaks, not only the first.
+  if (count) expect.soft(Math.abs(count.y + count.height / 2 - mids[0]!), 'the count key shares the keys\' middle line').toBeLessThan(2)
   const seg = (await treeKey(page).boundingBox())!
   const phone = (page.viewportSize()?.width ?? 1440) < 768
   if (phone) expect(seg.height >= 44, 'a phone draws the segment 44 px tall').toBe(true)
@@ -162,6 +163,16 @@ async function walk(page: Page, project: string): Promise<void> {
   const under = await page.locator('.thread-sweep > :not(.thread-sweep-top)').first().boundingBox({ timeout: 2000 }).catch(() => null)
   const keysBottom = Math.max(...tops.map(([, bottom]) => bottom))
   if (under) expect(under.y >= keysBottom - 1, 'the sweep\'s lines start below the keys').toBe(true)
+  // The decisions key on the count's line ("1 decision open": the fixture has a thread waiting on him, so
+  // it is always drawn here) never stands beside the keys: it is clear of their box, and on a phone, where
+  // it wraps, it starts below them.
+  const decisions = page.getByTestId('thread-sweep-open')
+  await expect(decisions).toBeVisible()
+  const d = (await decisions.boundingBox())!
+  const keys = (await page.getByTestId('thread-list-bar-keys').boundingBox())!
+  const clear = d.x + d.width <= keys.x + 1 || d.y >= keys.y + keys.height - 1 || d.y + d.height <= keys.y + 1
+  expect.soft(clear, 'the decisions key is clear of the keys').toBe(true)
+  if (phone) expect.soft(d.y >= keysBottom - 1, 'on a phone the decisions key starts below the keys').toBe(true)
   // A tap 20 px above or below the middle of Tree still lands on it (44 px each way on a phone).
   if (phone) {
     for (const dy of [-20, 20]) {
