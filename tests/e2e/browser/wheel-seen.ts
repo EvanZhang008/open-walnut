@@ -10,6 +10,10 @@ import { expect, type Locator, type Page } from '@playwright/test'
  * only 22 s, the fold still open). tests/web/wheel-before-clock-guard.test.ts keeps specs on this.
  *
  * A place read after the wheel waits for the same thing: see wheelOver.
+ *
+ * So does held data let go after the wheel (a route a spec holds until `release()`): its rows can land
+ * before the page heard the wheel, and the chat follows them to the end (first-open-wheel-before-rows,
+ * main CI 2026-12-19). tests/web/wheel-before-release-guard.test.ts keeps specs on this.
  */
 export async function wheelSeenByPage(page: Page, deltaX: number, deltaY: number): Promise<void> {
   const before = await wheelsSeen(page)
