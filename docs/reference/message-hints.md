@@ -200,7 +200,8 @@ closed in the last 24 hours; no summaries, the node reads one with `thread_get`
 (`src/core/org/threads-held.ts`; 2026-11-29, the user, paraphrased: the node must know which threads
 it holds, like a todo list it is reminded of, so it judges a new subject itself). With
 threads_explicit_open it is due on any message 4 hours after the last list (counted from that list,
-never from the last word), a node with open threads that sends nothing in that time is woken once by
+never from the last word), a node with open threads that got a message after that list but sends
+nothing in that time is woken once by
 the re-check pass to get it (`src/core/org/threads-held-wake.ts`), and each row says how many replies
 he has not read (2026-12-18, his design page); an own thread with no description is marked
 `[no description]` and the list asks the node to write each (2026-12-19). A change the node

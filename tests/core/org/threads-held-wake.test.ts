@@ -40,6 +40,9 @@ describe('the open-thread list four hours on', () => {
     expect(heldWakeDue(hints(HELD_WAKE_MS), NODE, NOW, new Map([[NODE, NOW - 60_000]]))).toBe(false)
     expect(heldWakeDue(hints(HELD_WAKE_MS - 60_000), NODE, NOW, new Map())).toBe(false)
     expect(heldWakeDue({ hintState: { sends: 0, told: {} } }, NODE, NOW, new Map())).toBe(false)
+    // No message after the list: it holds that list already, never woken (2026-12-19: 193 wakes of 108 mostly idle nodes in six hours).
+    const quiet = hints(HELD_WAKE_MS * 100); quiet.hintState.sends = 11
+    expect(heldWakeDue(quiet, NODE, NOW, new Map())).toBe(false)
     on(false)
     expect(heldWakeDue(hints(HELD_WAKE_MS), NODE, NOW, new Map())).toBe(false)
   })
@@ -111,6 +114,8 @@ describe('the pass that wakes a node', () => {
     expect(sent.sort()).toEqual(['s-due', 's-listless'])
     // Next pass: the woken one was told the list now; the listless one is not woken again.
     expect(await wake.runHeldWake(nodes, NOW + 60_000)).toEqual([])
+    // Four hours on with no message since the list: the woken one holds it and is not woken again.
+    expect(await wake.runHeldWake(nodes, NOW + HELD_WAKE_MS + 60_000)).toEqual([])
     sw.setAgentFiles(false); sw.setChatFirst(false); sw.setExplicitOpen(false)
     vi.doUnmock('../../../src/core/config-manager.js'); vi.doUnmock('../../../src/core/session-tracker.js'); vi.doUnmock('../../../src/core/routines/session-target.js'); vi.doUnmock('../../../src/core/org/thread-recheck.js'); vi.doUnmock('../../../src/core/org/threads-held.js')
   })

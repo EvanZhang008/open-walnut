@@ -1,10 +1,14 @@
 /**
  * threads_explicit_open: a node with open threads that was last given its open-thread list HELD_WAKE_MS
- * ago (threads-held.ts) and has sent nothing since is woken once with a note, which carries the list
+ * ago (threads-held.ts), that got at least one message after that list, and has sent nothing since is woken
+ * once with a note, which carries the list
  * (the hint's identity reads it as due: threads-held.ts heldIdentity). 2026-12-18, his design page
  * ("every 10 messages, or 4 hours from the last list ... with open threads, wake the AI to give it once,
  * at a little more cost"): counted from the last list, never from the last word, so a few words now and
- * then never put it off. Run by the re-check pass (thread-recheck.ts runThreadRecheck), so it shares its
+ * then never put it off. A node that got no message since its last list already holds that list and is
+ * never woken: 2026-12-19, the first day live woke 108 nodes 193 times in six hours, most idle for days
+ * (their last list 28 to 442 hours old), each wake a full read of its context, again every 4 hours (his
+ * words: "at a little more cost"). Run by the re-check pass (thread-recheck.ts runThreadRecheck), so it shares its
  * limits: primary only, never on an ephemeral server, not while the org is off, never a node whose team
  * or session the user stopped, never into a turn that runs. Never throws.
  */
@@ -28,10 +32,12 @@ export function heldWakeMessage(hours: number): string {
   });
 }
 
-/** Whether `node`'s delivery session is due a wake: told the list HELD_WAKE_MS ago, not woken since. Pure but for the switch. */
+/** Whether `node`'s delivery session is due a wake: told the list HELD_WAKE_MS ago, a message came after it, not woken since. Pure but for the switch. */
 export function heldWakeDue(session: Pick<SessionRecord, 'hintState'> | undefined, nodeId: string, nowMs: number, woke: ReadonlyMap<string, number> = wokeAt): boolean {
   const told = session?.hintState?.told?.['threads-held'];
   if (!told || !heldStale(told.at, nowMs)) return false;
+  // Nothing came after the list (its send is the last one): the node holds it as it is, so a wake would only re-read its context.
+  if ((session?.hintState?.sends ?? 0) <= told.send) return false;
   const last = woke.get(nodeId);
   return last === undefined || nowMs - last >= HELD_WAKE_MS;
 }

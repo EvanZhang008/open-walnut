@@ -86,7 +86,7 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   trigger_undelivered: 'a fire of the session\'s own trigger keeps failing to reach its task (Walnut keeps trying): only its owner can see why the task takes no message',
   fire_budget_held: 'the session\'s own trigger is holding fires back on its daily budget: only its owner can raise the budget or slow the check',
   'threads-overdue': 'threads wait on this node\'s decision past their time',
-  'threads-held': 'threads_explicit_open: its open-thread list is 4 hours old and it has open threads (his design page: wake it to give the list)',
+  'threads-held': 'threads_explicit_open: its open-thread list is 4 hours old, a message came after it and it has open threads (his design page: wake it to give the list)',
   'threads-audit': 'the thread check found two cards on one subject, or a decision for him outside his Needs you: what he sees is wrong until the node fixes it',
   'threads-stale': 'the user asked for stale cards to be brought up to date: their agent updates each or flags it outdated',
   'card-line-late': 'a decision line of the node\'s last reply was refused after its status question: he does not see the decision until the node gives the line again',
