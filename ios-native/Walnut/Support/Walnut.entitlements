@@ -27,6 +27,13 @@
   the vault's ciphertext and is also the Keychain access group for the vault key
   (behind Face ID), the Secret Key and the device token copy the extension fetches
   with. The App ID needs the AutoFill Credential Provider and App Groups capabilities.
+
+  Time Sensitive notifications: a push whose aps interruption-level is time-sensitive (the Mac's
+  low battery notice, src/core/battery-alert.ts; an approval a script waits on) breaks through a
+  Focus the person allows it in only when the app has this capability; without it iOS shows it as
+  an ordinary notification, silenced by Do Not Disturb (2026-12-19: two battery notices at 22% and
+  9% reached the phone and nobody heard them). The App ID needs the Time Sensitive Notifications
+  capability for a device build to provision.
 -->
 <plist version="1.0">
 <dict>
@@ -39,6 +46,8 @@
 	<key>com.apple.developer.healthkit.background-delivery</key>
 	<true/>
 	<key>com.apple.developer.authentication-services.autofill-credential-provider</key>
+	<true/>
+	<key>com.apple.developer.usernotifications.time-sensitive</key>
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
