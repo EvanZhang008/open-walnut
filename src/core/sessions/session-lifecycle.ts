@@ -1100,9 +1100,12 @@ async function connectSessionHostForRetry(record: SessionRecord): Promise<void> 
  *   (4) never initialized OR conversation never persisted → archive + new session.
  */
 export async function retrySession(sessionId: string): Promise<RetryResult> {
-  const { getSessionByClaudeId, updateSessionRecord, emitSessionStatusChanged } = await import('../session-tracker.js');
+  const { getSessionByClaudeId, updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
   if (!record) throw new SessionControlError('Session not found', 404);
+  // Each write below is judged again in its own section: a run that started while Retry checked the
+  // host and the process (a send's resume, a rescue) is left as it is, never relabelled or replaced.
+  const stillRetryable = (current: SessionRecord): boolean => current.process_status === 'error' || current.process_status === 'stopped';
 
   if (record.process_status !== 'error' && record.process_status !== 'stopped') {
     throw new SessionControlError(`Session is ${record.process_status}, not retryable`, 400);
@@ -1148,7 +1151,7 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
       for (const parked of pendingMsgs.filter((m) => m.status === 'parked')) {
         await unparkMessage(sessionId, parked.id);
       }
-      const updated = await updateSessionRecord(sessionId, {
+      const updated = await updateSessionRecordConditionally(sessionId, {
         process_status: turnRunning ? 'running' : 'idle',
         errorMessage: undefined,
         errorKind: undefined,
@@ -1156,10 +1159,10 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
         last_status_change: new Date().toISOString(),
         status_reason: 'retry_reconnect',
         status_changed_by: 'user',
-      } as Record<string, unknown> as Partial<SessionRecord>);
-      emitSessionStatusChanged(updated, {}, ['*']);
+      } as Record<string, unknown> as Partial<SessionRecord>, stillRetryable, { judgeStub: true });
+      if (updated) emitSessionStatusChanged(updated, {}, ['*']);
       log.session.info('session retry: reconnected (process alive)', {
-        sessionId, taskId: record.taskId, turnRunning, pending: pendingMsgs.length,
+        sessionId, taskId: record.taskId, turnRunning, pending: pendingMsgs.length, ...(updated ? {} : { runsAgain: true }),
       });
       if (pendingMsgs.length > 0) {
         bus.emit(EventNames.SESSION_SEND, { sessionId, taskId: record.taskId, message: '' }, ['session-runner'], { source: 'retry' });
@@ -1208,7 +1211,7 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
       // intentional-terminal in session-snapshot-apply, so the death snapshot
       // that follows — which only re-labels the same corpse — is skipped
       // instead of flipping the row back to red.
-      const relabelled = await updateSessionRecord(sessionId, {
+      const relabelled = await updateSessionRecordConditionally(sessionId, {
         process_status: 'stopped',
         errorMessage: undefined,
         errorKind: undefined,
@@ -1216,7 +1219,11 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
         last_status_change: new Date().toISOString(),
         status_reason: 'retry_reconnect',
         status_changed_by: 'user',
-      } as Record<string, unknown> as Partial<SessionRecord>);
+      } as Record<string, unknown> as Partial<SessionRecord>, stillRetryable, { judgeStub: true });
+      if (!relabelled) {
+        log.session.info('session retry: the session runs again; left as it is', { sessionId, taskId: record.taskId });
+        return { status: 'reconnected', sessionId };
+      }
       emitSessionStatusChanged(relabelled, {}, ['*']);
       log.session.info('session retry: reconnected — conversation preserved, no message sent', {
         sessionId, taskId: record.taskId, host: record.host ?? '__local__',
@@ -1245,6 +1252,16 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
   }
   if (!task) throw new SessionControlError('Associated task not found', 404);
 
+  // Archived and detached, not deleted: the row stays as the task's history
+  // (legacy_session_ids). Before anything else changes: a session that runs again is not replaced.
+  const archived = await updateSessionRecordConditionally(sessionId, {
+    archived: true,
+    archive_reason: conversationLost ? 'conversation_never_persisted' : 'retry',
+  }, stillRetryable, { judgeStub: true });
+  if (!archived) {
+    throw new SessionControlError('This session started again while Retry ran; nothing was replaced', 409, { code: 'session_runs_again' });
+  }
+
   // One session per task (one-session-per-task.ts): a session that never held a
   // conversation is replaced by the new start; it is detached (kept as the
   // task's history) once its pending queue is read below.
@@ -1272,12 +1289,6 @@ export async function retrySession(sessionId: string): Promise<RetryResult> {
     }
   } catch { /* history may be unavailable */ }
 
-  // Archived and detached, not deleted: the row stays as the task's history
-  // (legacy_session_ids).
-  await updateSessionRecord(sessionId, {
-    archived: true,
-    archive_reason: conversationLost ? 'conversation_never_persisted' : 'retry',
-  });
   const { detachTaskSession } = await import('./task-session-claim.js');
   await detachTaskSession(task.id, sessionId, conversationLost ? 'retry: conversation never persisted' : 'retry: failed before init');
 

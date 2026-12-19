@@ -30,6 +30,8 @@ const stub = vi.hoisted(() => ({
   jsonlPath: '/fake/projects/x/conv.jsonl' as string | null,
   /** Every sendMessageToSession call, recorded at the call site. */
   sendCalls: [] as unknown[][],
+  /** Runs inside the liveness check, after Retry read the row: a write that lands in Retry's window. */
+  onLiveness: null as null | (() => Promise<void>),
 }))
 
 vi.mock('../../src/core/session-file-reader.js', async (importOriginal) => ({
@@ -37,7 +39,7 @@ vi.mock('../../src/core/session-file-reader.js', async (importOriginal) => ({
   findLocalJsonlPath: async () => stub.jsonlPath,
 }))
 vi.mock('../../src/utils/session-liveness.js', () => ({
-  isSessionProcessAlive: async () => stub.alive,
+  isSessionProcessAlive: async () => { await stub.onLiveness?.(); return stub.alive },
 }))
 
 // Partial mock: everything real EXCEPT that every sendMessageToSession call is
@@ -103,6 +105,7 @@ beforeEach(async () => {
   stub.sendCalls.length = 0
   stub.alive = false
   stub.jsonlPath = '/fake/projects/x/conv.jsonl'
+  stub.onLiveness = null
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
 })
@@ -116,6 +119,51 @@ afterEach(async () => {
   _resetSessionTrackerForTesting()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('retrySession — a run that starts while Retry checks the process', () => {
+  // A send's resume (or a rescue) writes the session running after Retry read it as error and
+  // before Retry writes: the run is left as it is.
+  const runsAgain = (sid: string) => async () => {
+    await updateSessionRecord(sid, { process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner', pid: 4242 } as never)
+  }
+
+  it('dead process, resumable conversation: the run is not relabelled stopped', async () => {
+    const sid = 'retry-rc-runs-again-dead'
+    await createSessionRecord(sid, 'task-rc-again1', 'proj', CWD, { initialProcessStatus: 'error' })
+    stub.onLiveness = runsAgain(sid)
+    const res = await retrySession(sid)
+    expect(res).toMatchObject({ status: 'reconnected', sessionId: sid })
+    expect(await getSessionByClaudeId(sid)).toMatchObject({ process_status: 'running', pid: 4242, status_reason: 'message_sent' })
+  })
+
+  it('live process: a turn that started is not written idle', async () => {
+    const sid = 'retry-rc-runs-again-alive'
+    await createSessionRecord(sid, 'task-rc-again2', 'proj', CWD, { initialProcessStatus: 'error' })
+    stub.alive = true
+    stub.onLiveness = runsAgain(sid)
+    await retrySession(sid)
+    expect(await getSessionByClaudeId(sid)).toMatchObject({ process_status: 'running', pid: 4242, status_reason: 'message_sent' })
+  })
+
+  it('conversation never persisted: the session that runs again is not archived or replaced', async () => {
+    const sid = 'retry-rc-runs-again-fresh'
+    const { addTask } = await import('../../src/core/task-manager.js')
+    const { task } = await addTask({ title: 'Retry a run that came back', project: 'proj' })
+    await createSessionRecord(sid, task.id, 'proj', CWD, { initialProcessStatus: 'error' })
+    stub.jsonlPath = null
+    stub.onLiveness = runsAgain(sid)
+    const cap = captureLaunchEvents()
+    try {
+      await expect(retrySession(sid)).rejects.toMatchObject({ statusCode: 409, extra: { code: 'session_runs_again' } })
+      expect(cap.events).toHaveLength(0)
+    } finally {
+      cap.stop()
+    }
+    const rec = await getSessionByClaudeId(sid)
+    expect(rec).toMatchObject({ process_status: 'running', pid: 4242 })
+    expect(rec?.archived).not.toBe(true)
+  })
 })
 
 describe('retrySession — dead process, resumable conversation, EMPTY queue', () => {
