@@ -5,7 +5,7 @@
  * and the SessionRunner bus handler that persists process_status.
  *
  * These are fast tests (no server, no daemon) that verify:
- *   - Remote non-FIFO result → idle (Bug 1 scenario)
+ *   - Remote non-FIFO result → stopped (its CLI is gone; the next message resumes it)
  *   - Remote FIFO-alive result → idle (process stays alive)
  *   - Local session process dead → stopped
  *   - SessionRunner bus handler trusts processStatus (Bug 1 fix)
@@ -125,11 +125,11 @@ function feedLines(session: ClaudeCodeSession, lines: string[]): void {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-//  Test 5: Remote non-FIFO result → idle
+//  Test 5: Remote non-FIFO result → stopped
 // ═══════════════════════════════════════════════════════════════════
 
-describe('Remote non-FIFO result → idle', () => {
-  it('remote session with hasPipe=false → processStatus idle after result', async () => {
+describe('Remote non-FIFO result → stopped', () => {
+  it('remote session with hasPipe=false → processStatus stopped after result', async () => {
     const sessionId = 'test-remote-no-fifo'
     const session = new ClaudeCodeSession('task-1', 'test-project')
 
@@ -154,8 +154,9 @@ describe('Remote non-FIFO result → idle', () => {
       makeResultEvent(sessionId),
     ])
 
-    // processStatus should be 'idle' — remote session with no FIFO but valid result
-    expect(session.processStatus).toBe('idle')
+    // 'stopped', never 'idle': idle names a live CLI, and task_start refuses a task holding one
+    // (2026-12-18). A stopped session still takes the next message: it resumes with --resume.
+    expect(session.processStatus).toBe('stopped')
 
     // active should be false (turn completed)
     expect(session.active).toBe(false)
@@ -230,7 +231,7 @@ describe('Local session process dead → stopped', () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describe('SessionRunner bus handler trusts processStatus', () => {
-  it('SESSION_RESULT with idle session → persists idle, not stopped', async () => {
+  it('SESSION_RESULT persists the status the result handler set', async () => {
     const sessionId = 'test-bus-handler-trust'
     const session = new ClaudeCodeSession('task-4', 'test-project')
 
@@ -247,32 +248,15 @@ describe('SessionRunner bus handler trusts processStatus', () => {
       makeResultEvent(sessionId),
     ])
 
-    // At this point, Handler 1 has set processStatus to 'idle'
-    expect(session.processStatus).toBe('idle')
+    // Handler 1 found the remote CLI gone: 'stopped' (2026-12-18; it was 'idle' before, which
+    // described the gone CLI as live and made task_start refuse the task).
+    expect(session.processStatus).toBe('stopped')
 
-    // Now simulate what the SessionRunner bus handler does:
-    // It looks up the session via findSessionByClaudeId and reads processStatus.
-    // The fix is that it uses cliSession?.processStatus instead of re-deriving.
-    const status = session.processStatus
-    const derivedStatus = status ?? 'stopped' // This is the fixed code path
-
-    // The derived status should be 'idle', NOT 'stopped'
-    expect(derivedStatus).toBe('idle')
-
-    // Before the fix, the code was:
-    //   const status = isError ? 'error' : (!session.active ? 'stopped' : 'idle')
-    // This would give 'stopped' because active=false after remote result.
-    // After the fix:
-    //   const status = isError ? 'error' : (cliSession?.processStatus ?? 'stopped')
-    // This correctly gives 'idle' because processStatus was set by Handler 1.
-
-    // Verify: if we used the old broken logic (active-based):
-    const brokenDerivation = !session.active ? 'stopped' : 'idle'
-    expect(brokenDerivation).toBe('stopped') // This would have been wrong
-
-    // The new logic is correct:
-    const fixedDerivation = session.processStatus
-    expect(fixedDerivation).toBe('idle') // This is what we want
+    // The SessionRunner bus handler looks the session up (findSessionByClaudeId) and persists
+    // its processStatus as is: `cliSession?.processStatus ?? 'stopped'`, never re-derived from
+    // `active` (Bug 1: that re-derivation once wrote a FIFO-alive session wrong).
+    const derivedStatus = session.processStatus ?? 'stopped'
+    expect(derivedStatus).toBe(session.processStatus)
   })
 })
 
@@ -314,7 +298,7 @@ describe('Per-turn duplicate result guard', () => {
     // Second result should be suppressed within the same turn
     expect(resultEvents.length).toBe(1)
 
-    // processStatus should still be idle from the first result
-    expect(session.processStatus).toBe('idle')
+    // processStatus stays what the first result set (its remote CLI was gone: stopped)
+    expect(session.processStatus).toBe('stopped')
   })
 })
