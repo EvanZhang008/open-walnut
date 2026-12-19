@@ -52,6 +52,8 @@ const WRITES: Record<string, string> = {
     'restorePlace, the Threads view search ending (cleared or closed): each card back at its y on screen, once, marked as the page\'s own (no close is running then)',
   'thread-card-boxes.tsx: if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }':
     'his press on a formal thread\'s Load earlier (threads_conversation_status): the earlier conversations open above the open ones, and the list moves by what they pushed the first open one, so it stays where he read it; the keeper told first (tellKeepers) and the write marked; no close runs then',
+  'stuck-bar-clear.ts: if (box) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += over + GAP; }':
+    'a reply field of a thread card taking the focus or growing under the card\'s stuck actions row (2026-12-19): the list moves by the overlap so the field and its Send sit above the row, a scroll done for him at his own click; the keeper told first (tellKeepers) and the write marked; no close runs then',
   'thread-card-boxes-sight.ts: ground.scrollTop = to;':
     'the boxes\' own box of the card above a chat brings its newest answer to its top, once per card, page or answer, never after his own scroll (not the list\'s box)',
 }

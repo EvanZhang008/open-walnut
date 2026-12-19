@@ -14,6 +14,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { ChatInput } from './ChatInput';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { clearOfStuckRow } from '@/components/org/stuck-bar-clear';
 
 export interface ReplyComposerProps {
   placeholder: string;
@@ -107,11 +108,15 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
     if (!holding.current) setSentHeight(null);
     return ok;
   };
+  // On a thread card, the card's stuck actions row never covers this box (its words and its Send):
+  // checked once the frame has laid it out, when it takes the focus and as it grows (stuck-bar-clear.ts).
+  // Through the box's own window (a test's DOM may draw no frames: then nothing to keep clear).
+  const keepClear = () => { box.current?.ownerDocument.defaultView?.requestAnimationFrame?.(() => clearOfStuckRow(box.current)); };
   return (
     <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
       onKeyDownCapture={(e) => { if (e.key === 'Enter') pin(); }}
       onClickCapture={(e) => { if (e.target instanceof Element && e.target.closest(`[data-testid="${sendTestId}"]`)) pin(); }}
-      onPointerDownCapture={notePress} onFocusCapture={() => { if (!used) setUsed(true); }}>
+      onPointerDownCapture={notePress} onFocusCapture={() => { if (!used) setUsed(true); keepClear(); }} onInputCapture={keepClear}>
       <ChatInput
         light
         placeholder={placeholder}

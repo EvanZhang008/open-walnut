@@ -38,7 +38,7 @@ import { PROD, RAIL, endTimer, openLead, preparePage, type View } from './thread
 import { ACK_STAY_MS } from '../../../web/src/components/org/ack-stay'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
-import { rowPlace, scrollCard, stuck, type RowPlace } from './thread-card-ack-all-rows'
+import { atSend, rowPlace, scrollCard, stuck, type RowPlace } from './thread-card-ack-all-rows'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Orchard rows ${STAMP}`
@@ -307,6 +307,35 @@ for (const where of WHERES) {
       await stills(page, card, `${where}-refused`)
     })
   }
+
+  // 2026-12-19, QA: the card's one field low in it (its newest box), its Send under the stuck row; his click
+  // on the field's visible top scrolls its whole box, Send too, clear of the row. Writes nothing.
+  test(`${where}: a field low in a tall card: his click on it leaves its Send clear of the stuck row`, async ({ page }) => {
+    await openList(page, where)
+    const card = page.locator(cardSelIn(where, tid(where, CARDS.tall)))
+    await expect(card).toHaveCount(1, { timeout: 30_000 })
+    if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+    const field = card.getByTestId('org-thread-box-follow-input')
+    await expect(field, 'the card\'s one field').toHaveCount(1)
+    expect((await scrollCard(card, 40)).tall).toBe(true)
+    await framesDrawn(page, 4)
+    // The field's middle (its Send's) 8 px under the stuck row's top: its top line still in sight.
+    const row = await rowPlace(card)
+    await scrollCard(card, { at: '[data-testid="org-thread-box-follow-input"]', px: Math.round(row.listBottom - row.rowTop) - 8 })
+    await framesDrawn(page, 4)
+    expect(stuck(await rowPlace(card)), 'the row is stuck').toBe(true)
+    const before = await atSend(card)
+    expect(before.hit, `its Send starts under the row: ${JSON.stringify(before)}`).not.toBe('send')
+    // As he does: a click on the part of the field in sight.
+    const f = (await field.boundingBox())!
+    await page.mouse.click(f.x + 12, Math.max(f.y, before.fieldTop) + 4)
+    await expect(field).toBeFocused()
+    await framesDrawn(page, 6)
+    const after = await atSend(card)
+    expect(after.hit, `its Send is clear of the stuck row: ${JSON.stringify(after)}`).toBe('send')
+    expect(after.focused, 'the focus stays in the field').toBe(true)
+    await stills(page, page.locator(rootSel(where)), `${where}-send-clear`)
+  })
 
   test(`${where}: a card taller than its list keeps its actions row at the list's bottom edge, in its place at the card's end, and there when he presses it`, async ({ page }) => {
     await openList(page, where)

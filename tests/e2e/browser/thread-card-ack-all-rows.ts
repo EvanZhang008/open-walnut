@@ -79,3 +79,19 @@ export async function scrollCard(card: Locator, to: number | 'end' | { at: strin
 export function stuck(r: RowPlace): boolean {
   return r.position === 'sticky' && r.cardBottom > r.listBottom + 8 && r.rowTop >= r.listTop && r.listBottom - r.rowBottom <= 2 && r.listBottom - r.rowBottom >= -1
 }
+
+/**
+ * What a click at the centre of the Send of the card's one box field would hit (2026-12-19, QA: a field
+ * low in a card, its Send under the card's stuck row): 'send', else the test id (or class) of what lies
+ * over it. Also where the Send and the field stand, for a failure's message.
+ */
+export function atSend(card: Locator): Promise<{ hit: string; sendTop: number; sendBottom: number; fieldTop: number; focused: boolean }> {
+  return card.evaluate((el) => {
+    const send = el.querySelector<HTMLElement>('[data-testid="org-thread-box-follow-send"]')!
+    const field = el.querySelector<HTMLElement>('[data-testid="org-thread-box-follow-input"]')!
+    const r = send.getBoundingClientRect()
+    const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    const hit = !at ? 'nothing' : send.contains(at) ? 'send' : (at.closest('[data-testid]')?.getAttribute('data-testid') ?? String(at.className))
+    return { hit, sendTop: r.top, sendBottom: r.bottom, fieldTop: field.getBoundingClientRect().top, focused: document.activeElement === field }
+  })
+}
