@@ -20,6 +20,9 @@
  *  - any other file a send touches (the task store, the session's files, the databases, the logs);
  *  - a call on a file already open (a read through a file handle or a descriptor): its open is
  *    counted, what follows is not;
+ *  - a call that names one of the files in another argument than its first: only the first is
+ *    looked at, so config.yaml written beside itself and renamed into place (rename(tmp, config))
+ *    or copied onto (copyFile(from, config)) is not counted;
  *  - calls a package under node_modules makes, a module loaded with require(), and a child
  *    process: none of them gets the mocked modules;
  *  - after the answer, the calls on ~/.ssh: how many getConfig calls the late writes make depends
@@ -34,6 +37,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs, { stat as statByName } from 'node:fs/promises'
 import fsSync, { statSync as statSyncByName } from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import express from 'express'
 import request from 'supertest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -50,9 +54,11 @@ const io = vi.hoisted(() => {
     /** Which of the three files a path is; set once the fixture's paths are known. */
     kindOf: ((): string | null => null) as (p: string) => string | null,
   }
+  /** A file: URL's path as the file system has it: its pathname keeps a space or a letter outside ASCII percent-encoded. */
+  const pathOfUrl = (url: URL): string => { try { return decodeURIComponent(url.pathname) } catch { return url.pathname } }
   const note = (fn: string, first: unknown): void => {
     if (!state.on) return
-    const p = typeof first === 'string' ? first : first instanceof URL ? first.pathname : Buffer.isBuffer(first) ? first.toString() : null
+    const p = typeof first === 'string' ? first : first instanceof URL ? pathOfUrl(first) : Buffer.isBuffer(first) ? first.toString() : null
     const kind = p === null ? null : state.kindOf(p)
     if (kind) state.counts[`${kind}.${fn}`] = (state.counts[`${kind}.${fn}`] ?? 0) + 1
   }
@@ -117,11 +123,12 @@ let workerId = ''
 let leadId = ''
 let stopWatch = (): void => {}
 
-/** Which of the three files a path is: config.yaml, a file or folder of ~/.ssh, the lead's guidance file. */
+/** Which of the three files a path is: config.yaml, ~/.ssh or a file or folder in it (not ~/.sshrc beside it), the lead's guidance file. */
 function kindOf(p: string): Kind | null {
   const at = path.resolve(p)
   if (at === path.resolve(CONFIG_FILE)) return 'config'
-  if (at.startsWith(path.join(ssh.home, '.ssh'))) return 'ssh'
+  const sshDir = path.resolve(ssh.home, '.ssh')
+  if (at === sshDir || at.startsWith(`${sshDir}${path.sep}`)) return 'ssh'
   if (leadId && at === path.resolve(guidanceFileOf(leadId))) return 'guidance'
   return null
 }
@@ -232,6 +239,25 @@ describe('the count', () => {
       fsSync.statSync(WALNUT_HOME)
     })
     expect(counted).toEqual({ 'config.stat': 3, 'config.statSync': 1, 'ssh.existsSync': 1, 'guidance.stat.callback': 1, 'guidance.readFile': 1 })
+  })
+
+  it('takes ~/.ssh for the folder and what is in it, not for a file beside it whose name starts the same', async () => {
+    const counted = await countOf(async () => {
+      fsSync.existsSync(path.join(ssh.home, '.ssh'))
+      fsSync.existsSync(path.join(ssh.home, '.ssh', 'conf.d', 'shed'))
+      fsSync.existsSync(path.join(ssh.home, '.sshrc'))
+      fsSync.existsSync(path.join(ssh.home, '.ssh-agent', 'socket'))
+    })
+    expect(counted['ssh.existsSync'], 'the folder and the file in it, and neither of the two beside it').toBe(2)
+  })
+
+  it('reads a file: URL as the path it names, also where the URL writes a space as %20', async () => {
+    const real = io.state.kindOf
+    // A fixture path has no space in it: for this one call, the file is the one whose name has.
+    io.state.kindOf = (p) => (p === '/an orchard/config.yaml' ? 'config' : null)
+    try {
+      expect(await countOf(async () => { fsSync.existsSync(pathToFileURL('/an orchard/config.yaml')) })).toEqual({ 'config.existsSync': 1 })
+    } finally { io.state.kindOf = real }
   })
 })
 

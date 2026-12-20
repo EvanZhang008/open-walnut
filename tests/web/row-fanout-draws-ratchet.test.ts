@@ -31,20 +31,36 @@
  *  - a number that is higher, or a component named in a step where the main line has the step
  *    and does not name it, needs an entry under "raised" that says from what, to what and why;
  *  - a component, a step or a list the main line has and this file has not needs an entry under
- *    "retired" that says why (a rename is a retirement and a new line);
- *  - a new step and a new list are free.
+ *    "retired" that says why, or, when it goes on under another name, one under "renamed" that
+ *    says from what to what: the new name is then held to the old name's numbers;
+ *  - a step that comes while another step of its list leaves in the same change, or a list while
+ *    another list leaves, is taken for that one renamed and needs the "renamed" entry: a new name
+ *    is no way to new numbers. A step that is really new lands in a change of its own;
+ *  - otherwise a new step and a new list are free.
  * The entries are printed by the run that uses them, and may be dropped once they have landed.
+ * The counts file is found where the main line has it, also when this change moved it (git shows
+ * the path it was moved from): a moved file is compared like any other (countsAtBase).
+ *
+ * Each step has one test, made by stepIt, which runs it and holds what it drew to its line. So a
+ * step cannot lose its test while STEPS and the counts file keep its line: the steps that have
+ * a test are noted as the file is collected, and held to STEPS whichever tests then run.
  *
  * The counts file, so that another list can join (its steps are named in STEPS below):
  *   { "lists": { "<list>": { "<step>": { "row": { "<component>": n }, "page": { "<component>": n } } } },
  *     "raised": [{ "at": "<list> > <step> > row|page > <component>", "from": n, "to": n, "why": "..." }],
- *     "retired": [{ "at": "<list>[ > <step>[ > row|page > <component>]]", "why": "..." }] }
+ *     "retired": [{ "at": "<list>[ > <step>[ > row|page > <component>]]", "why": "..." }],
+ *     "renamed": [{ "from": "<a list, a step or a component, as under at>", "to": "<the same kind>", "why": "..." }] }
  *
- * Not here (no layout on this DOM): what a draw costs in style, layout and paint. Not yet here:
- * Home's task rows (TaskRowBody lives inside TodoPanel, which no test mounts) and the Threads Tree
- * (its rows are elements of one component, not components).
+ * Not here (no layout on this DOM): what a draw costs in style, layout and paint. Not here either:
+ * a body React ran and then gave up on, because the state it was handed is the state it holds.
+ * React leaves no "performed work" flag on such a fiber and the count does not see it
+ * (helpers/commit-read.ts; helpers/draw-cause.ts notes those from the hooks, and this file does
+ * not read them), so rows that all run on a push and all give up pass here. Not yet here: Home's
+ * task rows (TaskRowBody lives inside TodoPanel, which no test mounts) and the Threads Tree (its
+ * rows are elements of one component, not components).
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -53,11 +69,13 @@ vi.mock('@/api/ws', async () => ({ wsClient: (await import('./helpers/panel-net'
 import { click, installPanelDom } from './helpers/panel-dom'
 import { fakeFetch } from './helpers/panel-net'
 import { countBodyRuns, hearCommits, type BodyRuns } from './helpers/commit-read'
-import { atBase, baseLine } from '../helpers/key-draws-scan'
+import { atBase, baseLine, type BaseRead } from '../helpers/key-draws-scan'
 import { landReach } from '../helpers/land-reach'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const COUNTS_FILE = 'tests/web/row-fanout-draws.counts.json'
+/** This file, from the repo root. */
+const THIS_FILE = path.relative(REPO, import.meta.filename).split(path.sep).join('/')
 /**
  * The tree whose every change this file is run for at a land: any file of the app can make a list
  * draw more. The land reaches a ratchet by the paths its source names in quotes
@@ -70,12 +88,16 @@ interface Line { row?: Record<string, number>; page?: Record<string, number> }
 type Lists = Record<string, Record<string, Line>>
 interface Raised { at: string; from: number; to: number; why: string }
 interface Retired { at: string; why: string }
-interface CountsFile { lists: Lists; raised?: Raised[]; retired?: Retired[] }
+interface Renamed { from: string; to: string; why: string }
+interface CountsFile { lists: Lists; raised?: Raised[]; retired?: Retired[]; renamed?: Renamed[] }
 const COUNTS = JSON.parse(fs.readFileSync(path.join(REPO, COUNTS_FILE), 'utf8')) as CountsFile
 
+/** Between the parts of a place: `<list> > <step> > row|page > <component>`. */
+const SEP = ' > '
 /**
  * Every step this file runs, by list. The counts file holds a line for each of them and for
- * nothing else, whatever order the tests run in and whichever of them run.
+ * nothing else, and each of them has a test (stepIt), whatever order the tests run in and
+ * whichever of them run.
  */
 const STEPS = {
   'org channel list': ['click a row', 'one task:updated', 'a minute passes', 'full screen in and out'],
@@ -85,6 +107,8 @@ const STEPS = {
 type ListName = keyof typeof STEPS
 /** A step's line of the counts file. */
 const lineOf = <L extends ListName>(list: L, stepName: (typeof STEPS)[L][number]): Line | undefined => COUNTS.lists[list]?.[stepName]
+/** The steps that have a test, by place (`<list> > <step>`): noted by stepIt while the file is collected. */
+const tested: string[] = []
 
 /** A fixed moment, 5 s into a minute: a mount's and a step's seconds of app time never cross a minute by themselves. */
 const AT = Date.parse('2026-11-06T09:30:05.000Z')
@@ -154,13 +178,24 @@ const listed = (commits: string[][]): string => commits.map((c) => `[${c.slice(0
 const said = (drawn: Drawn, about: readonly string[] = []): string => `the step drew, in the rows it is about: ${JSON.stringify(Object.fromEntries(about.map((key) => [key, drawn.within[key] ?? {}])))}; outside the rows: ${JSON.stringify(drawn.apart)}; its commits: ${listed(drawn.commits)}`
 const counted = (parts: Record<string, number>): string => Object.entries(parts).map(([name, n]) => `${name} ${n}`).join(', ')
 
+/** The shortest reason an entry under "raised", "retired" or "renamed" may give. */
+const MIN_WHY = 20
 /**
- * What a step drew against what it may: `about` are the rows the step is about, `line` the step's
- * line of the counts file. Every component that ran is judged: in a row the step is not about,
- * in a row it is about, or outside the rows.
+ * The end of a fault for a component a step drew and its line does not name: what to do about
+ * it, whole, so that one run is enough. `place` is the step's, `<list> > <step>`.
  */
-function judge({ within, apart }: Pick<BodyRuns, 'within' | 'apart'>, about: readonly string[], line: Line | undefined): string[] {
-  if (!line) return [`no counts for this step in ${COUNTS_FILE}`]
+function unnamed(place: string, group: 'row' | 'page', name: string, got: number): string {
+  const at = [place, group, name].join(SEP)
+  return `the step's line does not name it. Find what draws it. If the step should draw it: in ${COUNTS_FILE}, name it in the line at "${at}" with its count, and add {"at": "${at}", "from": 0, "to": ${got}, "why": "<${MIN_WHY} letters or more>"} under "raised" (asked for when the main line has this step)`
+}
+
+/**
+ * What a step drew against what it may: `about` are the rows the step is about, `place` the step
+ * (`<list> > <step>`) and `line` its line of the counts file. Every component that ran is judged:
+ * in a row the step is not about, in a row it is about, or outside the rows.
+ */
+function judge({ within, apart }: Pick<BodyRuns, 'within' | 'apart'>, about: readonly string[], place: string, line: Line | undefined): string[] {
+  if (!line) return [`no counts for "${place}" in ${COUNTS_FILE}`]
   const out: string[] = []
   const inRow = line.row ?? {}
   const onPage = line.page ?? {}
@@ -177,7 +212,7 @@ function judge({ within, apart }: Pick<BodyRuns, 'within' | 'apart'>, about: rea
       else if (got < n) out.push(`row ${key}: ${name} was drawn ${got} time(s) and its line says ${n}: the row was not drawn as the step should draw it (when every row the step is about says so, lower it in ${COUNTS_FILE})`)
     }
     for (const [name, got] of Object.entries(parts)) {
-      if (!(name in inRow)) out.push(`row ${key}: ${name} was drawn ${got} time(s) and the step's line does not name it`)
+      if (!(name in inRow)) out.push(`row ${key}: ${name} was drawn ${got} time(s) and ${unnamed(place, 'row', name, got)}`)
     }
   }
   for (const [name, n] of Object.entries(onPage)) {
@@ -186,7 +221,7 @@ function judge({ within, apart }: Pick<BodyRuns, 'within' | 'apart'>, about: rea
     else if (got < n) out.push(`${name} was drawn ${got} time(s) and ${n} are allowed: lower it in ${COUNTS_FILE}`)
   }
   for (const [name, got] of Object.entries(apart)) {
-    if (!(name in onPage)) out.push(`${name} was drawn ${got} time(s) and the step's line does not name it`)
+    if (!(name in onPage)) out.push(`${name} was drawn ${got} time(s) and ${unnamed(place, 'page', name, got)}`)
   }
   return out
 }
@@ -197,9 +232,6 @@ function countsApart({ all, app }: Pick<Drawn, 'all' | 'app'>): string[] {
     .map(([counted, body]) => `${counted}: the app counted ${app[counted] ?? 0} draw(s), the commits show ${all[body] ?? 0} of ${body}`)
 }
 
-const SEP = ' > '
-/** The shortest reason an entry under "raised" or "retired" may give. */
-const MIN_WHY = 20
 /** Every number of a counts file by its place: `<list> > <step> > row|page > <component>`. */
 function numbersOf(lists: Lists): Map<string, number> {
   const out = new Map<string, number>()
@@ -212,15 +244,30 @@ function numbersOf(lists: Lists): Map<string, number> {
   }
   return out
 }
+/** Every step of a counts file by its place, `<list> > <step>`: one that draws nothing holds no number, and is a line all the same. */
+const stepsOf = (lists: Lists): string[] => Object.entries(lists).flatMap(([list, steps]) => Object.keys(steps).map((stepName) => `${list}${SEP}${stepName}`))
 const reasoned = (why: unknown): boolean => typeof why === 'string' && why.trim().length >= MIN_WHY
 /** An entry's place covers `at`: the place itself, or the step or the list it is in. */
 const covers = (entry: string, at: string): boolean => at === entry || at.startsWith(`${entry}${SEP}`)
+/** A place is a list (1 part), a step (2) or a component (4). */
+const partsOf = (place: string): number => place.split(SEP).length
+/** The file holds the place: the list, the step, or the component's number. */
+function holds(lists: Lists, place: string): boolean {
+  const [list, stepName, group, name] = place.split(SEP) as [string, string | undefined, 'row' | 'page' | undefined, string | undefined]
+  if (stepName === undefined) return list in lists
+  const line = lists[list]?.[stepName]
+  return group === undefined || name === undefined ? line !== undefined : line?.[group]?.[name] !== undefined
+}
+const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(', ')
+const GONE = 'A line is not dropped or renamed in silence: put it back, name it under "retired" with why, or, when it goes on under another name, under "renamed" (from, to, why)'
 
 /**
  * `now` against `base` (the file where this change started; null when it is new there). `faults`:
- * a number over the main line's, a component newly named in a step the main line has, or a
- * component, step or list of the main line that is gone, each with no entry that says why.
- * `excused`: the ones an entry covers, with its reason.
+ *  - a number over the main line's, or a component newly named in a step the main line has;
+ *  - a component, step or list of the main line that is gone;
+ *  - a step that came while another of its list left, or a list while another left;
+ * each with no entry that says why. A place under a "renamed" entry is held to the numbers the
+ * main line has under its old name. `excused`: what an entry covers, with its reason.
  */
 function movedUp(base: CountsFile | null, now: CountsFile): { faults: string[]; excused: string[] } {
   const faults: string[] = []
@@ -228,26 +275,108 @@ function movedUp(base: CountsFile | null, now: CountsFile): { faults: string[]; 
   for (const entry of [...(now.raised ?? []), ...(now.retired ?? [])]) {
     if (typeof entry.at !== 'string' || !reasoned(entry.why)) faults.push(`an entry under "raised" or "retired" names its place ("at") and gives a reason of ${MIN_WHY} letters or more ("why"): ${JSON.stringify(entry)}`)
   }
+  const renames = (now.renamed ?? []).filter((entry) => {
+    const ok = typeof entry.from === 'string' && typeof entry.to === 'string' && entry.from !== entry.to
+      && partsOf(entry.from) === partsOf(entry.to) && [1, 2, 4].includes(partsOf(entry.from)) && reasoned(entry.why)
+    if (!ok) faults.push(`an entry under "renamed" names the old place ("from") and the new one ("to"), both a list, both a step or both a component, and gives a reason of ${MIN_WHY} letters or more ("why"): ${JSON.stringify(entry)}`)
+    return ok
+  })
   if (!base) return { faults, excused }
   const was = numbersOf(base.lists)
   const is = numbersOf(now.lists)
-  const stepsBefore = new Set(Object.entries(base.lists).flatMap(([list, steps]) => Object.keys(steps).map((stepName) => `${list}${SEP}${stepName}`)))
-  for (const [at, n] of was) {
-    if (is.has(at)) continue
-    const entry = (now.retired ?? []).find((e) => typeof e.at === 'string' && covers(e.at, at) && reasoned(e.why))
-    if (entry) excused.push(`retired: ${at} (${n} on the main line): ${entry.why}`)
-    else faults.push(`${at}: ${n} on the main line, and not in this file. A line is not dropped or renamed in silence: put it back, or name it under "retired" with why`)
+  // A rename in force: the main line has the old place and not the new one, this file the new one and
+  // not the old. Any other (one that has landed, a name the main line already has) moves nothing.
+  const inForce = renames.filter((e) => holds(base.lists, e.from) && !holds(now.lists, e.from) && holds(now.lists, e.to) && !holds(base.lists, e.to))
+  for (const e of inForce) excused.push(`renamed: ${e.from} is ${e.to} here, held to the numbers of its old name: ${e.why}`)
+  /** A place of the main line as this file names it: under the closest rename that covers it. */
+  const here = (at: string): string => {
+    const by = inForce.filter((e) => covers(e.from, at)).sort((a, b) => b.from.length - a.from.length)[0]
+    return by ? `${by.to}${at.slice(by.from.length)}` : at
   }
+  const retiredBy = (at: string): Retired | undefined => (now.retired ?? []).find((e) => typeof e.at === 'string' && covers(e.at, at) && reasoned(e.why))
+
+  /** The main line's numbers by their place in this file, each with the place it has there. */
+  const before = new Map<string, { n: number; at: string }>()
+  for (const [at, n] of was) {
+    const to = here(at)
+    if (is.has(to)) { before.set(to, { n, at }); continue }
+    const entry = retiredBy(at)
+    if (entry) excused.push(`retired: ${at} (${n} on the main line): ${entry.why}`)
+    else faults.push(`${at}: ${n} on the main line, and not in this file. ${GONE}`)
+  }
+  const stepsWas = stepsOf(base.lists)
+  const stepsIs = new Set(stepsOf(now.lists))
+  for (const at of stepsWas) {
+    // A step with numbers was held above, number by number; this is the step that draws nothing.
+    if (stepsIs.has(here(at)) || [...was.keys()].some((number) => covers(at, number))) continue
+    const entry = retiredBy(at)
+    if (entry) excused.push(`retired: ${at} (a step that draws nothing on the main line): ${entry.why}`)
+    else faults.push(`${at}: a step of the main line, and not in this file. ${GONE}`)
+  }
+
+  const stepsBefore = new Set(stepsWas.map(here))
   for (const [at, n] of is) {
     const [list, stepName] = at.split(SEP)
+    const from = before.get(at)
     // A component the main line does not name in a step it has stood at 0 there: naming it now is a raise.
-    const before = was.get(at) ?? (stepsBefore.has(`${list}${SEP}${stepName}`) ? 0 : undefined)
-    if (before === undefined || n <= before) continue
-    const entry = (now.raised ?? []).find((e) => e.at === at && e.from === before && e.to === n && reasoned(e.why))
-    if (entry) excused.push(`raised: ${at} from ${before} to ${n}: ${entry.why}`)
-    else faults.push(`${at}: ${n}, ${was.has(at) ? `${before} on the main line` : 'not named in this step on the main line'}. A count only goes down: find what draws it again, or name it under "raised" (from ${before}, to ${n}) with why`)
+    const had = from?.n ?? (stepsBefore.has(`${list}${SEP}${stepName}`) ? 0 : undefined)
+    if (had === undefined || n <= had) continue
+    const entry = (now.raised ?? []).find((e) => e.at === at && e.from === had && e.to === n && reasoned(e.why))
+    if (entry) excused.push(`raised: ${at} from ${had} to ${n}: ${entry.why}`)
+    else faults.push(`${at}: ${n}, ${from ? `${had} on the main line${from.at === at ? '' : ` (as ${from.at})`}` : 'not named in this step on the main line'}. A count only goes down: find what draws it again, or name it under "raised" (from ${had}, to ${n}) with why`)
+  }
+
+  // What leaves and what comes in one change may be one thing under two names, the new one with
+  // numbers held to nothing: it is said which ("renamed"), or the two land apart.
+  const listsWas = Object.keys(base.lists)
+  const leftLists = listsWas.filter((list) => !(here(list) in now.lists))
+  const cameLists = Object.keys(now.lists).filter((list) => !listsWas.some((old) => here(old) === list))
+  if (leftLists.length > 0 && cameLists.length > 0) {
+    faults.push(`the list(s) ${quoted(leftLists)} left and ${quoted(cameLists)} came in one change, so the new numbers are held to nothing. If one is the other under a new name, say so under "renamed" ({"from": "<old list>", "to": "<new list>", "why": ...}) and it is held to the old numbers; a list that is really new lands in a change of its own`)
+  }
+  for (const list of listsWas) {
+    const to = here(list)
+    if (!(to in now.lists)) continue
+    const left = Object.keys(base.lists[list]!).filter((stepName) => !stepsIs.has(here(`${list}${SEP}${stepName}`)))
+    const came = Object.keys(now.lists[to]!).filter((stepName) => !stepsBefore.has(`${to}${SEP}${stepName}`))
+    if (left.length === 0 || came.length === 0) continue
+    faults.push(`${to}: the step(s) ${quoted(left)} left and ${quoted(came)} came in one change, so the new numbers are held to nothing. If one is the other under a new name, say so under "renamed" ({"from": "${list}${SEP}<old step>", "to": "${to}${SEP}<new step>", "why": ...}) and it is held to the old numbers; a step that is really new lands in a change of its own`)
   }
   return { faults, excused }
+}
+
+type Git = (args: string[]) => string
+const realGit: Git = (args) => {
+  try { return execFileSync('git', args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' }
+}
+
+/**
+ * The counts where this change started, also when they were at another path there. With no file
+ * at COUNTS_FILE on the main line nothing would be compared, so moving the file (and this test
+ * with it) would free every number. `before` is what atBase found for COUNTS_FILE:
+ *  - the main line holds it, or nothing was named to compare with: as atBase says;
+ *  - it does not, and git shows the path COUNTS_FILE was moved from: the counts are read there;
+ *  - it does not, and it holds this test (here, or where git shows it was moved from): the
+ *    ratchet stood there with counts this run cannot find. A fault;
+ *  - it holds neither: the ratchet is new there (the land that brings it), nothing to compare.
+ */
+function countsAtBase(before: BaseRead, git: Git = realGit, self = THIS_FILE): { text: string | null; line: string; fault: string | null } {
+  const line = baseLine(COUNTS_FILE, before)
+  if (!before.commit || before.text !== null || before.unreadable) return { text: before.text, line, fault: null }
+  const at = before.commit.slice(0, 12)
+  // One line a file git takes for moved since that commit: "R<how alike>", the old path, the new one.
+  const movedFrom = new Map(git(['diff', '--name-status', '-M', '--diff-filter=R', before.commit]).split('\n')
+    .map((status) => status.split('\t')).filter((parts) => parts.length === 3).map(([, from, to]) => [to!, from!] as const))
+  const countsWas = movedFrom.get(COUNTS_FILE)
+  if (countsWas) {
+    const text = git(['show', `${before.commit}:${countsWas}`])
+    return text
+      ? { text, line: `compared with ${countsWas} at ${at} (${before.from}): ${COUNTS_FILE} was moved from it`, fault: null }
+      : { text: null, line, fault: `${at} holds ${countsWas}, which ${COUNTS_FILE} was moved from, and git gave no text for it` }
+  }
+  const selfWas = git(['ls-tree', '--name-only', before.commit, '--', self]) ? self : movedFrom.get(self)
+  if (!selfWas) return { text: null, line, fault: null }
+  return { text: null, line, fault: `${at} holds this ratchet (${selfWas}) and no ${COUNTS_FILE}: its counts were at another path there, and git does not show this file as moved from it, so no number would be compared. Keep the counts file at its path, or move it in a change that edits nothing in it` }
 }
 
 let mounted: { unmount: () => void } | null = null
@@ -293,6 +422,21 @@ const enterAndExit = async (): Promise<void> => {
   try { await vi.advanceTimersByTimeAsync(STEP_MS) } finally { release() }
 }
 
+/**
+ * The test of one step, and the only way a step is judged: `run` mounts the list and takes the
+ * step, and what it drew is held to the step's line (`about`: the rows the step is about, none
+ * when left out). The step is noted as having a test here, while the file is collected.
+ */
+function stepIt<L extends ListName>(list: L, stepName: (typeof STEPS)[L][number], title: string, run: () => Promise<{ drawn: Drawn; about?: readonly string[] }>): void {
+  const place = `${list}${SEP}${stepName}`
+  tested.push(place)
+  it(title, async () => {
+    const { drawn, about = [] } = await run()
+    expect(judge(drawn, about, place, lineOf(list, stepName)), said(drawn, about)).toEqual([])
+    expect(countsApart(drawn)).toEqual([])
+  })
+}
+
 describe('the Org page\'s channel list, 60 rows', () => {
   const LIST = 'org channel list'
   const iso = (msAgo: number) => new Date(AT - msAgo).toISOString()
@@ -331,36 +475,27 @@ describe('the Org page\'s channel list, 60 rows', () => {
   }
   const keyOf = (i: number): string => page.keyOf.get(`lead-${i}`)!
 
-  it('a click on a row draws the row left and the row picked', async () => {
+  stepIt(LIST, 'click a row', 'a click on a row draws the row left and the row picked', async () => {
     const host = await open()
     const drawn = await step(() => click(host.querySelector(`[data-key="${keyOf(23)}"]`)!))
     expect(host.querySelector(`[data-key="${keyOf(23)}"]`)!.getAttribute('aria-selected'), 'the click picked the row').toBe('true')
-    const about = ['main', keyOf(23)]
-    expect(judge(drawn, about, lineOf(LIST, 'click a row')), said(drawn, about)).toEqual([])
-    expect(countsApart(drawn)).toEqual([])
+    return { drawn, about: ['main', keyOf(23)] }
   })
 
-  it('a task:updated for one row draws that row', async () => {
+  stepIt(LIST, 'one task:updated', 'a task:updated for one row draws that row', async () => {
     await open()
     const drawn = await step(() => page.setTasks!((tasks) => tasks.map((t) => (t.id === 'lead-9' ? { ...t, title: 'Rose bed lead' } : t))))
-    const about = [keyOf(9)]
-    expect(judge(drawn, about, lineOf(LIST, 'one task:updated')), said(drawn, about)).toEqual([])
-    expect(countsApart(drawn)).toEqual([])
+    return { drawn, about: [keyOf(9)] }
   })
 
-  it('a minute passing draws the rows whose words moved with it', async () => {
+  stepIt(LIST, 'a minute passes', 'a minute passing draws the rows whose words moved with it', async () => {
     await open()
-    const drawn = await step(noop, MIN)
-    const about = Object.keys(RECENT).map((i) => keyOf(Number(i)))
-    expect(judge(drawn, about, lineOf(LIST, 'a minute passes')), said(drawn, about)).toEqual([])
-    expect(countsApart(drawn)).toEqual([])
+    return { drawn: await step(noop, MIN), about: Object.keys(RECENT).map((i) => keyOf(Number(i))) }
   })
 
-  it('a full screen sheet coming and going draws no row', async () => {
+  stepIt(LIST, 'full screen in and out', 'a full screen sheet coming and going draws no row', async () => {
     await open()
-    const drawn = await step(enterAndExit)
-    expect(judge(drawn, [], lineOf(LIST, 'full screen in and out')), said(drawn)).toEqual([])
-    expect(countsApart(drawn)).toEqual([])
+    return { drawn: await step(enterAndExit) }
   })
 })
 
@@ -380,11 +515,10 @@ describe('a sortable list of the app, 60 rows', () => {
     return h(DndContext, null, h(SameOrderSortableContext, { items: ids, strategy: verticalListSortingStrategy }, ids.map((id) => h(SortableRow, { key: id, id }))))
   }
 
-  it('given a new array of the same ids in the same order draws no row', async () => {
+  stepIt(LIST, 'a new array of the same ids', 'given a new array of the same ids in the same order draws no row', async () => {
     const host = await mount(h(Owner), { row: 'SortableRow', rows: ROWS })
     expect(host.querySelectorAll('[data-id]').length).toBe(ROWS)
-    const drawn = await step(() => page.draw!([...IDS]))
-    expect(judge(drawn, [], lineOf(LIST, 'a new array of the same ids')), said(drawn)).toEqual([])
+    return { drawn: await step(() => page.draw!([...IDS])) }
   })
 })
 
@@ -393,14 +527,13 @@ describe('the rail and the side bar column beside Home', () => {
   const PARTS = ['Sidebar', 'HomeCompanionPanel', 'CompanionColumn'] as const
   const noop = () => {}
 
-  it('a full screen sheet coming and going draws neither, nor anything in them, with no side bar open', async () => {
+  // No row here: every component that runs is outside the rows, and the line names the three parts at 0.
+  stepIt(LIST, 'full screen in and out', 'a full screen sheet coming and going draws neither, nor anything in them, with no side bar open', async () => {
     await mount(h(MemoryRouter, null, h(NotificationProvider, null,
       h(Sidebar, { asideRef: { current: null }, open: true, collapsed: false, isMobile: false, onNavigate: noop, onToggleCollapse: noop }),
       h(HomeCompanionPanel, { calendarOpen: false, scratchpadOpen: false, onCloseCalendar: noop, onCloseScratchpad: noop, tasks: [] }),
     )), { parts: PARTS })
-    const drawn = await step(enterAndExit)
-    // No row here: every component that runs is outside the rows, and the line names the three parts at 0.
-    expect(judge(drawn, [], lineOf(LIST, 'full screen in and out')), said(drawn)).toEqual([])
+    return { drawn: await step(enterAndExit) }
   })
 })
 
@@ -418,7 +551,7 @@ describe('the commit read', () => {
     const drawn = await step(() => { store.n++; for (const on of [...store.heard]) on() })
     expect(drawn.within, 'no Row ran: only the part inside each').toEqual({ a: { Badge: 1 }, b: { Badge: 1 }, c: { Badge: 1 } })
     expect(drawn.apart).toEqual({})
-    expect(judge(drawn, [], { row: { Row: 1 }, page: {} })).toEqual([
+    expect(judge(drawn, [], 'a small list > a store moves', { row: { Row: 1 }, page: {} })).toEqual([
       'row a: Badge 1 drawn in a step that is not about it',
       'row b: Badge 1 drawn in a step that is not about it',
       'row c: Badge 1 drawn in a step that is not about it',
@@ -450,10 +583,18 @@ describe('the counts', () => {
     for (const [at, n] of numbersOf(COUNTS.lists)) expect(Number.isInteger(n) && n >= 0, at).toBe(true)
   })
 
+  it('are each read by a test of its step: every step of this file has one, whichever tests ran', () => {
+    // Noted while the file was collected, so neither a filter nor the order of the tests changes it.
+    const named = Object.entries(STEPS).flatMap(([list, steps]) => steps.map((stepName) => `${list}${SEP}${stepName}`))
+    expect([...tested].sort(), 'a step of STEPS with no test (stepIt) has a line nothing is held to; a step with two, or a test of a step STEPS does not name, is as wrong').toEqual(named.sort())
+  })
+
   it('only go down, against the main line: a higher number or a line that is gone has an entry that says why', () => {
-    const before = atBase(COUNTS_FILE)
-    console.info(`[row-fanout-draws] ${baseLine(COUNTS_FILE, before)}`)
-    expect(before.unreadable, 'the ratchet would compare nothing: this run was named a base (WALNUT_DIFF_BASE) and no commit of that name is here, or the base holds the counts and git gave no text for them').toBeNull()
+    const at = atBase(COUNTS_FILE)
+    const before = countsAtBase(at)
+    console.info(`[row-fanout-draws] ${before.line}`)
+    expect(at.unreadable, 'the ratchet would compare nothing: this run was named a base (WALNUT_DIFF_BASE) and no commit of that name is here, or the base holds the counts and git gave no text for them').toBeNull()
+    expect(before.fault, 'the ratchet would compare nothing: the counts of the main line are not where this file looks').toBeNull()
     const base = before.text ? JSON.parse(before.text) as CountsFile : null
     if (base) expect(typeof base.lists, 'the counts file on the main line is in another shape (it has no "lists"), so nothing here was compared with it').toBe('object')
     const { faults, excused } = movedUp(base, COUNTS)
@@ -463,79 +604,123 @@ describe('the counts', () => {
 })
 
 describe('the guard catches', () => {
+  const PLACE = 'list > step'
   const line: Line = { row: { Row: 1, Avatar: 1 }, page: { List: 1 } }
   const one = { Row: 1, Avatar: 1 }
 
   it('a row drawn in a step that is not about it, and a row drawn once too often', () => {
-    expect(judge({ within: { a: one }, apart: { List: 1 } }, ['a'], line)).toEqual([])
-    expect(judge({ within: { a: one, b: one, c: { Row: 2, Avatar: 2 } }, apart: { List: 1 } }, ['a'], line)).toEqual([
+    expect(judge({ within: { a: one }, apart: { List: 1 } }, ['a'], PLACE, line)).toEqual([])
+    expect(judge({ within: { a: one, b: one, c: { Row: 2, Avatar: 2 } }, apart: { List: 1 } }, ['a'], PLACE, line)).toEqual([
       'row b: Row 1, Avatar 1 drawn in a step that is not about it',
       'row c: Row 2, Avatar 2 drawn in a step that is not about it',
     ])
-    expect(judge({ within: { a: { Row: 2, Avatar: 1 } }, apart: { List: 1 } }, ['a'], line)).toEqual(['row a: Row was drawn 2 time(s), 1 allowed'])
-    expect(judge({ within: { a: one }, apart: { List: 3 } }, ['a'], line)).toEqual(['List was drawn 3 time(s), 1 allowed'])
+    expect(judge({ within: { a: { Row: 2, Avatar: 1 } }, apart: { List: 1 } }, ['a'], PLACE, line)).toEqual(['row a: Row was drawn 2 time(s), 1 allowed'])
+    expect(judge({ within: { a: one }, apart: { List: 3 } }, ['a'], PLACE, line)).toEqual(['List was drawn 3 time(s), 1 allowed'])
   })
 
   it('a part inside every row drawn while the rows themselves are passed over', () => {
-    expect(judge({ within: { a: one, b: { Avatar: 1 }, c: { Avatar: 1 } }, apart: { List: 1 } }, ['a'], line)).toEqual([
+    expect(judge({ within: { a: one, b: { Avatar: 1 }, c: { Avatar: 1 } }, apart: { List: 1 } }, ['a'], PLACE, line)).toEqual([
       'row b: Avatar 1 drawn in a step that is not about it',
       'row c: Avatar 1 drawn in a step that is not about it',
     ])
   })
 
-  it('a component the step\'s line does not name: in a row the step is about, and outside the rows', () => {
-    expect(judge({ within: { a: { ...one, Badge: 1 } }, apart: { List: 1 } }, ['a'], line)).toEqual(['row a: Badge was drawn 1 time(s) and the step\'s line does not name it'])
+  it('a component the step\'s line does not name, in a row the step is about and outside the rows, and says in one go what to add and where', () => {
+    expect(judge({ within: { a: { ...one, Badge: 1 } }, apart: { List: 1 } }, ['a'], PLACE, line)).toEqual([
+      `row a: Badge was drawn 1 time(s) and the step's line does not name it. Find what draws it. If the step should draw it: in ${COUNTS_FILE}, name it in the line at "list > step > row > Badge" with its count, and add {"at": "list > step > row > Badge", "from": 0, "to": 1, "why": "<20 letters or more>"} under "raised" (asked for when the main line has this step)`,
+    ])
     // A part of the page that takes over what its parent heard: the parent stays at its number, the part is new.
-    expect(judge({ within: {}, apart: { FullScreenWatch: 2 } }, [], { page: { Sidebar: 0 } })).toEqual(['FullScreenWatch was drawn 2 time(s) and the step\'s line does not name it'])
+    expect(judge({ within: {}, apart: { FullScreenWatch: 2 } }, [], 'side bars > full screen in and out', { page: { Sidebar: 0 } })).toEqual([
+      `FullScreenWatch was drawn 2 time(s) and the step's line does not name it. Find what draws it. If the step should draw it: in ${COUNTS_FILE}, name it in the line at "side bars > full screen in and out > page > FullScreenWatch" with its count, and add {"at": "side bars > full screen in and out > page > FullScreenWatch", "from": 0, "to": 2, "why": "<20 letters or more>"} under "raised" (asked for when the main line has this step)`,
+    ])
   })
 
   it('one of the rows a step is about not drawn as its line says, while another is', () => {
-    expect(judge({ within: { a: one }, apart: { List: 1 } }, ['a', 'b'], line)).toEqual([
+    expect(judge({ within: { a: one }, apart: { List: 1 } }, ['a', 'b'], PLACE, line)).toEqual([
       `row b: Row was drawn 0 time(s) and its line says 1: the row was not drawn as the step should draw it (when every row the step is about says so, lower it in ${COUNTS_FILE})`,
       `row b: Avatar was drawn 0 time(s) and its line says 1: the row was not drawn as the step should draw it (when every row the step is about says so, lower it in ${COUNTS_FILE})`,
     ])
   })
 
   it('a count that is behind what the app does now, and a step with no counts', () => {
-    expect(judge({ within: { a: one }, apart: {} }, ['a'], line)).toEqual([`List was drawn 0 time(s) and 1 are allowed: lower it in ${COUNTS_FILE}`])
-    expect(judge({ within: {}, apart: {} }, [], undefined)).toEqual([`no counts for this step in ${COUNTS_FILE}`])
+    expect(judge({ within: { a: one }, apart: {} }, ['a'], PLACE, line)).toEqual([`List was drawn 0 time(s) and 1 are allowed: lower it in ${COUNTS_FILE}`])
+    expect(judge({ within: {}, apart: {} }, [], PLACE, undefined)).toEqual([`no counts for "list > step" in ${COUNTS_FILE}`])
   })
 
   const WHY = 'the head was split out of the list: the same work under two names'
   const base: CountsFile = { lists: { list: { step: { row: { Row: 1 }, page: { List: 2, Head: 1 } }, 'another step': { page: { List: 1 } } } } }
+  const raise = (at: string, n: number, had: string, from: number): string => `${at}: ${n}, ${had}. A count only goes down: find what draws it again, or name it under "raised" (from ${from}, to ${n}) with why`
 
   it('a count raised over the main line\'s, and not a lowered one, a new step or a new list', () => {
     const now: CountsFile = { lists: { list: { step: { row: { Row: 2 }, page: { List: 1, Head: 1 } }, 'another step': { page: { List: 1 } }, 'a new step': { row: { Row: 5 } } }, 'a new list': { step: { row: { Row: 3 } } } } }
-    expect(movedUp(base, now)).toEqual({ excused: [], faults: [
-      'list > step > row > Row: 2, 1 on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 1, to 2) with why',
-    ] })
+    expect(movedUp(base, now)).toEqual({ excused: [], faults: [raise('list > step > row > Row', 2, '1 on the main line', 1)] })
     expect(movedUp(null, now), 'nothing to compare with').toEqual({ faults: [], excused: [] })
   })
 
-  it('a component newly named in a step the main line has: it stood at 0 there', () => {
+  it('a component newly named in a step the main line has: it stood at 0 there, and the entry a step\'s fault spells out lets it through', () => {
     const now: CountsFile = { lists: { list: { step: { row: { Row: 1, Badge: 1 }, page: { List: 2, Head: 1 } }, 'another step': { page: { List: 1, Foot: 0 } } } } }
-    expect(movedUp(base, now).faults).toEqual([
-      'list > step > row > Badge: 1, not named in this step on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 0, to 1) with why',
-    ])
+    expect(movedUp(base, now).faults).toEqual([raise('list > step > row > Badge', 1, 'not named in this step on the main line', 0)])
+    expect(movedUp(base, { ...now, raised: [{ at: 'list > step > row > Badge', from: 0, to: 1, why: WHY }] }).faults).toEqual([])
   })
 
-  it('a component dropped from a step, a step renamed and a list renamed', () => {
-    const gone = 'A line is not dropped or renamed in silence: put it back, or name it under "retired" with why'
+  it('a component dropped from a step, a step dropped, a list dropped, and a step that draws nothing dropped', () => {
     expect(movedUp(base, { lists: { list: { step: { row: { Row: 1 }, page: { List: 2 } }, 'another step': { page: { List: 1 } } } } }).faults)
-      .toEqual([`list > step > page > Head: 1 on the main line, and not in this file. ${gone}`])
-    expect(movedUp(base, { lists: { list: { step: { row: { Row: 1 }, page: { List: 2, Head: 1 } }, 'the step renamed': { page: { List: 9 } } } } }).faults)
-      .toEqual([`list > another step > page > List: 1 on the main line, and not in this file. ${gone}`])
-    expect(movedUp(base, { lists: { 'the list renamed': base.lists.list! } }).faults).toEqual([
-      `list > step > row > Row: 1 on the main line, and not in this file. ${gone}`,
-      `list > step > page > List: 2 on the main line, and not in this file. ${gone}`,
-      `list > step > page > Head: 1 on the main line, and not in this file. ${gone}`,
-      `list > another step > page > List: 1 on the main line, and not in this file. ${gone}`,
+      .toEqual([`list > step > page > Head: 1 on the main line, and not in this file. ${GONE}`])
+    expect(movedUp(base, { lists: { list: { step: { row: { Row: 1 }, page: { List: 2, Head: 1 } } } } }).faults)
+      .toEqual([`list > another step > page > List: 1 on the main line, and not in this file. ${GONE}`])
+    expect(movedUp(base, { lists: {} }).faults).toEqual([
+      `list > step > row > Row: 1 on the main line, and not in this file. ${GONE}`,
+      `list > step > page > List: 2 on the main line, and not in this file. ${GONE}`,
+      `list > step > page > Head: 1 on the main line, and not in this file. ${GONE}`,
+      `list > another step > page > List: 1 on the main line, and not in this file. ${GONE}`,
     ])
+    // No number to miss, and a line all the same: the step whose line says that nothing is drawn.
+    const still: CountsFile = { lists: { list: { step: { row: { Row: 1 } }, 'a still step': { row: {}, page: {} } } } }
+    const without: Lists = { list: { step: { row: { Row: 1 } } } }
+    expect(movedUp(still, { lists: without }).faults).toEqual([`list > a still step: a step of the main line, and not in this file. ${GONE}`])
+    expect(movedUp(still, { lists: without, retired: [{ at: 'list > a still step', why: WHY }] })).toEqual({ faults: [], excused: [`retired: list > a still step (a step that draws nothing on the main line): ${WHY}`] })
+  })
+
+  it('a step renamed to carry higher numbers: a step that comes while another leaves is held to the old one\'s numbers, retired or not', () => {
+    const lists: Lists = { list: { step: { row: { Row: 1 }, page: { List: 2, Head: 1 } }, 'the step renamed': { page: { List: 9 } } } }
+    const pair = 'list: the step(s) "another step" left and "the step renamed" came in one change, so the new numbers are held to nothing. If one is the other under a new name, say so under "renamed" ({"from": "list > <old step>", "to": "list > <new step>", "why": ...}) and it is held to the old numbers; a step that is really new lands in a change of its own'
+    expect(movedUp(base, { lists }).faults).toEqual([`list > another step > page > List: 1 on the main line, and not in this file. ${GONE}`, pair])
+    // The old name retired with a reason: its line is excused, and the new name is still not free.
+    expect(movedUp(base, { lists, retired: [{ at: 'list > another step', why: WHY }] }).faults).toEqual([pair])
+    // Said to be the old step renamed: 9 where the old name has 1 is a raise like any other.
+    const renamed: Renamed[] = [{ from: 'list > another step', to: 'list > the step renamed', why: WHY }]
+    expect(movedUp(base, { lists, renamed }).faults).toEqual([raise('list > the step renamed > page > List', 9, '1 on the main line (as list > another step > page > List)', 1)])
+    expect(movedUp(base, { lists: { list: { ...lists.list!, 'the step renamed': { page: { List: 1 } } } }, renamed }))
+      .toEqual({ faults: [], excused: [`renamed: list > another step is list > the step renamed here, held to the numbers of its old name: ${WHY}`] })
+  })
+
+  it('a list renamed and a component renamed: each is held to the numbers of its old name by one entry', () => {
+    const pair = 'the list(s) "list" left and "the list renamed" came in one change, so the new numbers are held to nothing. If one is the other under a new name, say so under "renamed" ({"from": "<old list>", "to": "<new list>", "why": ...}) and it is held to the old numbers; a list that is really new lands in a change of its own'
+    const moved: Lists = { 'the list renamed': base.lists.list! }
+    expect(movedUp(base, { lists: moved }).faults).toEqual([
+      `list > step > row > Row: 1 on the main line, and not in this file. ${GONE}`,
+      `list > step > page > List: 2 on the main line, and not in this file. ${GONE}`,
+      `list > step > page > Head: 1 on the main line, and not in this file. ${GONE}`,
+      `list > another step > page > List: 1 on the main line, and not in this file. ${GONE}`,
+      pair,
+    ])
+    expect(movedUp(base, { lists: moved, renamed: [{ from: 'list', to: 'the list renamed', why: WHY }] }).faults).toEqual([])
+    const head: Renamed = { from: 'list > step > page > Head', to: 'list > step > page > Top', why: WHY }
+    const top = (n: number): Lists => ({ list: { step: { row: { Row: 1 }, page: { List: 2, Top: n } }, 'another step': { page: { List: 1 } } } })
+    expect(movedUp(base, { lists: top(1), renamed: [head] }).faults).toEqual([])
+    expect(movedUp(base, { lists: top(2), renamed: [head] }).faults).toEqual([raise('list > step > page > Top', 2, '1 on the main line (as list > step > page > Head)', 1)])
+  })
+
+  it('a "renamed" entry that names nothing the main line has (one that has landed) moves nothing and excuses nothing', () => {
+    const landed: Renamed[] = [{ from: 'list > the step of before', to: 'list > step', why: WHY }]
+    expect(movedUp(base, { lists: base.lists, renamed: landed })).toEqual({ faults: [], excused: [] })
+    expect(movedUp(base, { lists: { list: { step: base.lists.list!.step! } }, renamed: landed }).faults)
+      .toEqual([`list > another step > page > List: 1 on the main line, and not in this file. ${GONE}`])
   })
 
   it('and lets each through with an entry that says why, which it hands back to be printed', () => {
     expect(movedUp(base, {
-      lists: { list: { step: { row: { Row: 1 }, page: { List: 3 } }, 'the step renamed': { page: { List: 1 } } } },
+      lists: { list: { step: { row: { Row: 1 }, page: { List: 3 } } } },
       raised: [{ at: 'list > step > page > List', from: 2, to: 3, why: WHY }],
       retired: [{ at: 'list > step > page > Head', why: WHY }, { at: 'list > another step', why: WHY }],
     })).toEqual({ faults: [], excused: [
@@ -545,15 +730,35 @@ describe('the guard catches', () => {
     ] })
   })
 
-  it('an entry with no reason, or one that names other numbers than the raise it is for', () => {
+  it('an entry with no reason, one that names other numbers than the raise it is for, and a "renamed" entry of two kinds of place', () => {
     const now: CountsFile = { lists: { list: { step: { row: { Row: 1 }, page: { List: 4, Head: 1 } }, 'another step': { page: { List: 1 } } } } }
-    expect(movedUp(base, { ...now, raised: [{ at: 'list > step > page > List', from: 2, to: 3, why: WHY }] }).faults).toEqual([
-      'list > step > page > List: 4, 2 on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 2, to 4) with why',
-    ])
+    expect(movedUp(base, { ...now, raised: [{ at: 'list > step > page > List', from: 2, to: 3, why: WHY }] }).faults).toEqual([raise('list > step > page > List', 4, '2 on the main line', 2)])
     expect(movedUp(base, { ...now, raised: [{ at: 'list > step > page > List', from: 2, to: 4, why: 'needed' }] }).faults).toEqual([
       'an entry under "raised" or "retired" names its place ("at") and gives a reason of 20 letters or more ("why"): {"at":"list > step > page > List","from":2,"to":4,"why":"needed"}',
-      'list > step > page > List: 4, 2 on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 2, to 4) with why',
+      raise('list > step > page > List', 4, '2 on the main line', 2),
     ])
+    const form = 'an entry under "renamed" names the old place ("from") and the new one ("to"), both a list, both a step or both a component, and gives a reason of 20 letters or more ("why")'
+    const wrong: Renamed[] = [{ from: 'list > step', to: 'list', why: WHY }, { from: 'list', to: 'the list renamed', why: 'shorter' }, { from: 'list > step > row', to: 'list > step > page', why: WHY }]
+    expect(movedUp(null, { lists: {}, renamed: wrong }).faults).toEqual(wrong.map((entry) => `${form}: ${JSON.stringify(entry)}`))
+  })
+
+  it('counts moved to another path: read where the main line has them, and a fault when they are not found there', () => {
+    const none: BaseRead = { commit: 'c0ffee0c0ffee0c0ffee', from: 'WALNUT_DIFF_BASE=main', text: null, unreadable: null }
+    const fake = (answers: Record<string, string>): Git => (args) => answers[args.join(' ')] ?? ''
+    const renames = `diff --name-status -M --diff-filter=R ${none.commit}`
+    const oldCounts = COUNTS_FILE.replace('row-fanout-draws', 'an-old-name')
+    const oldSelf = THIS_FILE.replace('row-fanout-draws', 'an-old-name')
+    // On the main line at this path: as atBase read it, and git is asked nothing.
+    expect(countsAtBase({ ...none, text: '{"lists":{}}' }, fake({}))).toEqual({ text: '{"lists":{}}', line: `compared with ${COUNTS_FILE} at c0ffee0c0ffe (WALNUT_DIFF_BASE=main)`, fault: null })
+    // Neither the counts nor this test there: the land that brings the ratchet.
+    expect(countsAtBase(none, fake({}))).toEqual({ text: null, line: `c0ffee0c0ffe (WALNUT_DIFF_BASE=main) holds no ${COUNTS_FILE}: it is new there, nothing to compare`, fault: null })
+    // Moved, this test with them: git shows where from, and the counts are read there.
+    const moved = fake({ [renames]: `R100\t${oldSelf}\t${THIS_FILE}\nR087\t${oldCounts}\t${COUNTS_FILE}`, [`show ${none.commit}:${oldCounts}`]: '{"lists":{"list":{}}}' })
+    expect(countsAtBase(none, moved)).toEqual({ text: '{"lists":{"list":{}}}', line: `compared with ${oldCounts} at c0ffee0c0ffe (WALNUT_DIFF_BASE=main): ${COUNTS_FILE} was moved from it`, fault: null })
+    // The ratchet stood there and git shows no path its counts were moved from: nothing would be compared.
+    const fault = (was: string): string => `c0ffee0c0ffe holds this ratchet (${was}) and no ${COUNTS_FILE}: its counts were at another path there, and git does not show this file as moved from it, so no number would be compared. Keep the counts file at its path, or move it in a change that edits nothing in it`
+    expect(countsAtBase(none, fake({ [`ls-tree --name-only ${none.commit} -- ${THIS_FILE}`]: THIS_FILE })).fault).toBe(fault(THIS_FILE))
+    expect(countsAtBase(none, fake({ [renames]: `R100\t${oldSelf}\t${THIS_FILE}` })).fault).toBe(fault(oldSelf))
   })
 
   it('the app\'s count and the commit read apart', () => {

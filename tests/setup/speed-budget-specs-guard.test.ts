@@ -20,11 +20,15 @@
  * source counts draws, reads the app's budgets, grows a budget by the machine's reference draw,
  * watches long tasks or names a ..._BUDGET constant (SPEED_SOURCE), is on one of the two lists
  * or on NOT_SPEED with why it is not one. Every spec on the two lists is one the rules find, so
- * the rules are never narrower than the lists. In a spec judged by test, a test whose own source
- * calls a budget helper is listed.
+ * the rules are never narrower than the lists. In a spec judged by test, a test is found by the
+ * same words (BUDGET_WORDS): one of them in the test's own source, or a name its spec imports
+ * from a budget helper (inside a test the helper's import is the names it brought). A test
+ * found is listed.
  *
  * What the rules cannot find: a budget written as a bare number with none of those words (a count
- * of requests held under 3). Such a spec is protected once it is named here, and not before.
+ * of requests held under 3), and in a spec judged by test a budget held through a helper of the
+ * spec's own (hidden-home-columns-idle.spec.ts counts layout reads that way). Such a spec or test
+ * is protected once it is named here, and not before.
  * A test that holds a switched-off feature to no work at all is a contract of the switch, not a
  * budget of a step the user takes (draft-quick-parse-off.spec.ts is recorded today for the order
  * of two checks).
@@ -81,6 +85,8 @@ const BUDGET_TESTS_IN: Record<string, readonly string[]> = {
   'hidden-home-columns-idle.spec.ts': ['a column following the newest row reads no layout while hidden and still follows after'],
   'mail-grouping-live.spec.ts': ['3,000 mails: the group lines and the first Important page draw inside a second and a half'],
   'thread-reply-entries.spec.ts': ['with the close motion: the answer he acknowledged alone fades where it stands with nothing drawn over it, then the answer below takes its place; the card stays'],
+  // Eight keys typed in the search field draw the list of threads 0 times.
+  'threads-view-search.spec.ts': ['the pane keeps its field, shows the found threads as their cards in rank order, and gives the list back'],
 }
 
 /** Found by a rule, and not a speed budget. */
@@ -91,7 +97,6 @@ const NOT_SPEED: Record<string, string> = {
   'session-speed-readout.spec.ts': 'speed is a model output rate shown in the picker, not the app',
   'session-usage-budget.spec.ts': 'budget is a session token allowance and its pauses',
   'thread-close-motion-density.spec.ts': 'it measures and reports what runs while a card closes, and judges only that the close ends',
-  'threads-view-search.spec.ts': 'a search spec: it counts one draw among many checks of what the search shows',
   'trigger-fire-budget.spec.ts': 'budget is how often a trigger may fire a day',
   'usage-costs.spec.ts': 'costs are money: the Usage and Costs settings page',
 }
@@ -99,20 +104,46 @@ const NOT_SPEED: Record<string, string> = {
 const SPEED_NAME = /(?:^|-)(?:budgets?|latency|redraw|draws|costs?|perf|speed|main-thread|idle|soak|storm|heavy|at-rest|hidden-page|reads|at-once|animations?|responsiveness)(?=[-.])/
 /** The helpers a budget is written with (tests/e2e/browser): an import of one, in either quote and with or without its extension. */
 const BUDGET_HELPERS = ['cpu-reference', 'forced-layout-count', 'home-to-org-commit-reads', 'home-task-push-reads', 'click-draws-page', 'board-kanban-perf']
-/** Counting draws, reading the app's own budgets, a budget grown by the reference draw, a long task watch, a ..._BUDGET constant. */
-const SPEED_SOURCE = new RegExp([
+/**
+ * The words a budget is written with, one set for a spec and for a test: counting draws, reading
+ * the app's own budgets, a budget grown by the reference draw, a long task watch, a ..._BUDGET constant.
+ */
+const BUDGET_WORDS = [
   '__walnutRenderCounts',
   String.raw`\bCLIENT_BUDGETS\b`,
   String.raw`\b(?:longTaskBudget|cpuBudget)\b`,
   String.raw`\bPerformanceObserver\b`,
   String.raw`["'\`](?:longtask|long-animation-frame)["'\`]`,
   String.raw`\b[A-Z][A-Z0-9_]*_BUDGET(?:_[A-Z0-9_]+)?\b`,
-  String.raw`from\s+["']\./(?:${BUDGET_HELPERS.join('|')})(?:\.[jt]s)?["']`,
-].join('|'))
-/** A test's own source holds a budget: it calls a budget helper, counts draws or watches long tasks. */
-const BUDGET_IN_TEST = /\b(?:longTaskBudget|cpuBudget)\(|\b[A-Z][A-Z0-9_]*_BUDGET(?:_[A-Z0-9_]+)?\b|__walnutRenderCounts|\bCLIENT_BUDGETS\b|\bPerformanceObserver\b/
+]
+const HELPER_FROM = String.raw`from\s+["']\./(?:${BUDGET_HELPERS.join('|')})(?:\.[jt]s)?["']`
+/** A spec holds a budget: one of the words, or an import of a budget helper. */
+const SPEED_SOURCE = new RegExp([...BUDGET_WORDS, HELPER_FROM].join('|'))
+const BUDGET_WORD = new RegExp(BUDGET_WORDS.join('|'), 'g')
 
 interface Spec { file: string; text: string }
+
+/**
+ * The names a spec brings in from the budget helpers (its values, not its types): `a`, the `c` of
+ * `b as c`, the `ns` of `* as ns`. What the helper's import is when read from inside a test.
+ */
+function helperNames(text: string): string[] {
+  const names: string[] = []
+  for (const m of text.matchAll(new RegExp(String.raw`import\s+(type\s+)?(?:\{([^}]*)\}|\*\s+as\s+(\w+)|(\w+))\s*${HELPER_FROM}`, 'g'))) {
+    if (m[1]) continue
+    for (const part of (m[2] ?? m[3] ?? m[4] ?? '').split(',')) {
+      const name = part.trim().split(/\s+as\s+/).pop()!
+      if (name && !/^type\s/.test(part.trim())) names.push(name)
+    }
+  }
+  return names
+}
+
+/** What in a test's own source says it holds a budget: the words in it, and the helper names of its spec it uses. */
+function budgetIn(source: string, names: readonly string[]): string[] {
+  const used = names.filter((name) => new RegExp(String.raw`\b${name}\b`).test(source))
+  return [...new Set([...(source.match(BUDGET_WORD) ?? []), ...used])]
+}
 
 /** A known failure's key is `<spec file> :: <title>`, the title after its describe blocks, each followed by U+203A between spaces (scripts/playwright-summary.mjs). */
 const KEY_SEP = ' :: '
@@ -145,9 +176,11 @@ function testsOf(text: string): Array<{ title: string; source: string }> {
 function byTestFaults(file: string, text: string, listed: readonly string[]): string[] {
   const tests = testsOf(text)
   const titles = new Set(tests.map((t) => t.title))
+  const names = helperNames(text)
   return [
     ...listed.filter((title) => !titles.has(title)).map((title) => `${file}: no test titled "${title}" (renamed or removed: follow it here)`),
-    ...tests.filter((t) => BUDGET_IN_TEST.test(t.source) && !listed.includes(t.title)).map((t) => `${file}: "${t.title}" holds a budget in its own source and is not listed`),
+    ...tests.filter((t) => !listed.includes(t.title)).map((t) => ({ title: t.title, by: budgetIn(t.source, names) })).filter((t) => t.by.length > 0)
+      .map((t) => `${file}: "${t.title}" holds a budget in its own source (${t.by.join(', ')}) and is not listed in BUDGET_TESTS_IN`),
   ]
 }
 
@@ -249,7 +282,35 @@ describe('the guard catches', () => {
     expect(byTestFaults('board.spec.ts', spec, ['no task of a drop takes over 30ms', "it's drawn once"])).toEqual([])
     expect(byTestFaults('board.spec.ts', spec, ['no task of a drop takes over 30ms', 'a test renamed since'])).toEqual([
       'board.spec.ts: no test titled "a test renamed since" (renamed or removed: follow it here)',
-      'board.spec.ts: "it\'s drawn once" holds a budget in its own source and is not listed',
+      'board.spec.ts: "it\'s drawn once" holds a budget in its own source (__walnutRenderCounts) and is not listed in BUDGET_TESTS_IN',
     ])
+  })
+
+  it('in a spec judged by test: a budget written with only what the spec imports from a budget helper, with none of the words in the test', () => {
+    const spec = [
+      "import { test, expect, type Page } from '@playwright/test'",
+      "import { call, seedTeam } from './board-fixture'",
+      "import { machineQuiet, traceTaskTimes as taskTimes, type TaskTime } from './cpu-reference'",
+      'import {',
+      '  PUSH_TASK_MS, TRACE_FROM_MS, longTasks,',
+      '} from "./board-kanban-perf.js"',
+      "import type { Budget } from './forced-layout-count'",
+      '',
+      "test('the lanes keep their width', async ({ page }) => { await call(page, seedTeam) })",
+      "test('no task of a push takes over 32ms', async ({ page }) => {",
+      '  const tasks = await taskTimes(page, TRACE_FROM_MS)',
+      '  noneOver(tasks, PUSH_TASK_MS)',
+      '})',
+      "test('a drag leaves no long task behind', async ({ page }) => { expect(await longTasks(page)).toEqual([]) })",
+    ].join('\n')
+    expect(helperNames(spec), 'the values the helpers gave it: no type, and a name as the spec calls it').toEqual(['machineQuiet', 'taskTimes', 'PUSH_TASK_MS', 'TRACE_FROM_MS', 'longTasks'])
+    expect(byTestFaults('board.spec.ts', spec, [])).toEqual([
+      'board.spec.ts: "no task of a push takes over 32ms" holds a budget in its own source (taskTimes, PUSH_TASK_MS, TRACE_FROM_MS) and is not listed in BUDGET_TESTS_IN',
+      'board.spec.ts: "a drag leaves no long task behind" holds a budget in its own source (longTasks) and is not listed in BUDGET_TESTS_IN',
+    ])
+    expect(byTestFaults('board.spec.ts', spec, ['no task of a push takes over 32ms', 'a drag leaves no long task behind'])).toEqual([])
+    // The same words find the spec and the test: a spec found by a word has a test that holds it.
+    expect(SPEED_SOURCE.test("test('a', async () => { new PerformanceObserver(() => {}) })")).toBe(true)
+    expect(budgetIn("test('a', async () => { new PerformanceObserver(() => {}).observe({ type: 'longtask' }) })", [])).toEqual(['PerformanceObserver', "'longtask'"])
   })
 })
