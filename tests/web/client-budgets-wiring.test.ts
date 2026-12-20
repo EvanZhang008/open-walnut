@@ -31,8 +31,9 @@ const WIRING: Record<(typeof BUDGET_NAMES)[number], { file: string; has: RegExp[
   // The click or key that moved the address to another page, until that page's box is drawn; its
   // stages (from, to, commit, filled) go on the line of a switch over the budget.
   pageSwitch: { file: 'utils/page-switch-latency.ts', has: [/clientBudgets\(\)\.until\('pageSwitch', plan\.at, readyFor\(page\), \{/, /filled: filledFor\(page\)/, /addEventListener\('pointerdown', note, true\)/, /addEventListener\('click', watch, true\)/, /addEventListener\('popstate'/] },
-  // Every trusted click, from its own time: its first frame drawn, then its work settled.
-  click: { file: 'utils/click-latency.ts', has: [/document\.addEventListener\('click', \(e\) => c\.onClick\(e\), true\)/, /m\.paintMs = painted - m\.t0;\n\s*deps\.record\('click', m\.paintMs\)/, /const t0 = inputPressedAt\(e, now\)/] },
+  // Every trusted click, from its own time: its first frame drawn (recorded with its parts, which
+  // client-budgets.ts recordClick files under `click`), then its work settled.
+  click: { file: 'utils/click-latency.ts', has: [/document\.addEventListener\('click', \(e\) => c\.onClick\(e\), true\)/, /m\.paintMs = painted - m\.t0;\n\s*m\.parts = clickParts\([^\n]*\);\n\s*deps\.recordClick\(m\.paintMs, m\.parts\)/, /const t0 = inputPressedAt\(e, now\)/] },
   clickSettled: { file: 'utils/click-latency.ts', has: [/deps\.record\('clickSettled', settledMs\)/] },
   send: { file: 'hooks/useSessionSend.ts', has: [/clientBudgets\(\)\.start\('send', eventStart\(\)\)/, /await sendSessionMessage\([^\n]*\n\s*acked\?\.mark\('rpc'\);\n\s*(\/\/[^\n]*\n\s*)?acked\?\.done\(\)/] },
 };
