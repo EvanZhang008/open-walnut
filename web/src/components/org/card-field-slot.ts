@@ -51,11 +51,14 @@ export function useDecisionSend(s: DecisionSend | null): boolean {
   return !!slot;
 }
 
-/** The card's side: its slot, the decision registered now (read at his send), and whether one is open with its words while empty. */
-export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null; open: boolean; placeholder: string | null } {
-  const entry = useRef<Entry | null>(null);
-  const [said, setSaid] = useState<{ open: boolean; placeholder: string | null }>({ open: false, placeholder: null });
-  const slot = useMemo<CardFieldSlot>(() => ({
+type Said = { open: boolean; placeholder: string | null };
+
+/**
+ * The slot's two doors, made at module level so they hold only the entry box and the state setter,
+ * never the card's render (useLeanCallback.ts: a closure made in a render keeps that render alive).
+ */
+function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Said) => void): CardFieldSlot {
+  return {
     set: (e, placeholder) => {
       entry.current = e;
       setSaid((p) => (p.open && p.placeholder === placeholder ? p : { open: true, placeholder }));
@@ -66,6 +69,13 @@ export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => Decis
       entry.current = null;
       setSaid((p) => (p.open ? { open: false, placeholder: null } : p));
     },
-  }), []);
+  };
+}
+
+/** The card's side: its slot, the decision registered now (read at his send), and whether one is open with its words while empty. */
+export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null; open: boolean; placeholder: string | null } {
+  const entry = useRef<Entry | null>(null);
+  const [said, setSaid] = useState<Said>({ open: false, placeholder: null });
+  const slot = useMemo(() => makeSlot(entry, setSaid), []);
   return { slot, decision: () => entry.current?.get() ?? null, ...said };
 }
