@@ -27,9 +27,10 @@ export interface RecentOpenedRows {
 
 const RETRY_MS = 30_000;
 
-/** `active`: the tab is on screen; only then are unlisted tasks read. */
+/** `active`: the tab is on screen; only then are unlisted tasks read, and the rows' order and
+ *  times followed (off screen the rows are for the tab's count: which tasks, useRecentOpened). */
 export function useRecentOpenedTasks(listed: readonly Task[], listLoading: boolean, active: boolean): RecentOpenedRows {
-  const opens = useRecentOpened();
+  const opens = useRecentOpened(active);
   const byId = useMemo(() => new Map(listed.map((t) => [t.id, t])), [listed]);
   const [read, setRead] = useState<ReadonlyMap<string, Task | null>>(() => new Map());
   const [retry, setRetry] = useState(0);

@@ -16,7 +16,7 @@
  * window coming back to the front first merges the server's copy into its own (newest open of
  * each task wins).
  */
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { useEvent } from '@/hooks/useWebSocket';
 import { apiGet } from '@/api/client';
 
@@ -172,8 +172,28 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-/** The opens, newest first, live: this window's own, another tab's, another device's on return. */
-export function useRecentOpened(): RecentOpen[] {
+/** Which tasks the stored opens are (their ids, sorted, one string), the same string while that
+ *  holds: an open of a task already listed changes its order and time, never this. */
+let idsRead: { list: RecentOpen[]; key: string } | null = null;
+function readRecentOpenedIds(): string {
+  const list = readRecentOpened();
+  if (idsRead?.list !== list) idsRead = { list, key: [...new Set(list.map((o) => o.id))].sort().join('\n') };
+  return idsRead.key;
+}
+const NO_OPENS: RecentOpen[] = [];
+
+/**
+ * The opens, newest first, live: this window's own, another tab's, another device's on return.
+ * `whole` false: only which tasks they are, each with no time and in no order, and the reader
+ * draws only when a task joins or leaves the list. The task panel reads so while its Recent tab
+ * is not on screen: there it needs only the tab's count, and a click that opened a task already
+ * listed (an Org node opened again) drew the whole panel and every row of its list for nothing
+ * (2026-12-20, 469 draws on the user's page weight; tests/e2e/browser/todo-panel-draws.spec.ts).
+ */
+export function useRecentOpened(whole = true): RecentOpen[] {
   useEvent('recent:changed', pullAfterTouch);
-  return useSyncExternalStore(subscribe, readRecentOpened, readRecentOpened);
+  const read = whole ? readRecentOpened : readRecentOpenedIds;
+  const live: RecentOpen[] | string = useSyncExternalStore<RecentOpen[] | string>(subscribe, read, read);
+  return useMemo(() => (typeof live !== 'string' ? live
+    : live ? live.split('\n').map((id) => ({ id, at: '' })) : NO_OPENS), [live]);
 }
