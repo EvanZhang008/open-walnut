@@ -29,11 +29,14 @@ export interface ReviewSidebarArgs {
   hasQuestions: boolean;
   /**
    * The panel is full screen, as the render that draws its class has it (SessionPanel's
-   * `shownFullscreen`): the column goes in the commit that takes the class away. Left out, the
-   * panel's class is followed, a commit after it changes: the exit then lays the narrow box out
-   * once with the column's gutter still in it, its padding wider than the box (2026-12-19, WebKit,
-   * the heavy Home: 382 px wide, 673932 px high), and a hold of that commit kept the reader's
-   * place in that layout.
+   * `shownFullscreen`). False: the column goes in the commit that takes the class away. Followed
+   * from the class alone, it went a commit later, and the exit laid the narrow box out once with
+   * the column's gutter still in it, its padding wider than the box (2026-12-19, WebKit, the heavy
+   * Home: 382 px wide, 673932 px high); a hold of that commit kept the reader's place there.
+   * Coming, the column still follows the class: its width is read once the class's commit is
+   * over, when the panel's own layout effects (useSheetInHost, useFullscreenArea) have placed the
+   * sheet. Read in that commit, the box was 628 px wide, too narrow, and the column came only once
+   * a frame told its real width (2 frames later, seconds on that page in WebKit).
    */
   fullscreen?: boolean | undefined;
 }
@@ -119,10 +122,9 @@ function inFullscreen(el: HTMLElement | null): boolean {
 
 export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   const { containerRef, conversationMode, hasQuestions } = a;
-  const told = a.fullscreen !== undefined;
-  /** The panel's class as followed (when `a.fullscreen` is left out). */
+  /** The panel's class as followed. */
   const [fullscreen, setFullscreen] = useState(false);
-  const full = a.fullscreen ?? fullscreen;
+  const full = a.fullscreen !== false && fullscreen;
   // Only whether the box is wide enough, and only measured in fullscreen: a
   // width in state re-rendered the whole timeline on every frame of a column
   // drag (React bails out on an unchanged boolean).
@@ -186,14 +188,14 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   // run when the view, full screen or the column's width change, never on a send.
   useLayoutEffect(() => {
     const el = containerRef.current;
-    if (told || !el || !conversationMode || !hasQuestions) return;
+    if (!el || !conversationMode || !hasQuestions) return;
     const panel = el.closest('.session-panel') ?? el.parentElement;
     const read = () => setFullscreen(inFullscreen(el));
     read();
     const mo = new MutationObserver(read);
     if (panel) mo.observe(panel, { attributes: true, attributeFilter: ['class'] });
     return () => mo.disconnect();
-  }, [told, containerRef, conversationMode, hasQuestions]);
+  }, [containerRef, conversationMode, hasQuestions]);
   // The box's width, while fullscreen only. Its visible height (inside the
   // header and composer padding) goes straight to a CSS variable on the bar's
   // slot (paintBoxes), never into state: a column drag must not re-render the
