@@ -126,6 +126,21 @@ export interface LineAnchorDoor {
   clampedTo(top: number): void;
 }
 
+/**
+ * An older hold's write of the box (the window's restore, a fold's row: they write only when the
+ * reader anchor holds no place), told to this hook as a hold by what it moved the box (`held`).
+ * Untold, a chase still putting a line back takes the write for another writer's scroll, and a line
+ * kept for a width the box left takes it for the reader's: both let go of the line (2026-12-20,
+ * Chromium, the heavy Home: the exit of full screen while an older page came in, the window put its
+ * row back with the rows between it and the line 20 px taller, and the line stood 20 px off).
+ */
+export function toldAsHeld(door: LineAnchorDoor, el: HTMLElement, write: () => void): void {
+  const was = el.scrollTop;
+  write();
+  const by = el.scrollTop - was;
+  if (by !== 0) door.held(by);
+}
+
 export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized }: UseLineAnchorArgs): LineAnchorDoor {
   const door = useRef<LineAnchorDoor['held']>(() => {});
   const settledDoor = useRef<LineAnchorDoor['settled']>((run) => run());

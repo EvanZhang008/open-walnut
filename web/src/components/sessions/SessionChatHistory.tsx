@@ -107,7 +107,7 @@ import { ThreadStackHeader } from './ThreadStackHeader';
 import { isSidePage, useTreeHalf } from './tree-half-context';
 import { placeKeyOf, readerPlaceKey } from './reading-place';
 import { useReadingPlace } from './useReadingPlace';
-import { useLineAnchor } from './useLineAnchor';
+import { toldAsHeld, useLineAnchor } from './useLineAnchor';
 import { useRowLinesAsk, useTurnWroteRefresh } from './useTurnWroteRefresh';
 import { ThreadTurnLabel } from './ThreadTurnLabel';
 import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-fold';
@@ -1845,7 +1845,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (el.scrollHeight - dist < 0) {
       jumpForensics('anchor-clamped-to-top', el, ` dist=${Math.round(dist)}`);
     }
-    el.scrollTop = el.scrollHeight - dist;
+    toldAsHeld(lineAnchor, el, () => {
+      el.scrollTop = el.scrollHeight - dist;
+    });
     // A programmatic scrollTop write fires a scroll event; the handler would
     // recompute isAtBottom correctly (we're far from bottom), but suppress the
     // resize-window race anyway so a concurrent sibling resize can't misread it.
@@ -4071,17 +4073,21 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // With the experiment chat_reader_anchor on, the one place goes back (reader-anchor.ts `put`:
     // the line the reader reads, a jump's target), and the rows' own place below only when it
     // holds none: then where this step leaves the box is the reader's place from here on.
+    // Told to the line anchor as a hold (useLineAnchor `toldAsHeld`): a chase putting the reader's
+    // line back goes on putting it back.
     if (!readerAnchor.put(true)) {
       readerAnchor.moved();
-      if (!windowBoundOn) {
-        if (p.row?.isConnected) el.scrollTop += p.row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top;
-        else el.scrollTop = el.scrollHeight - p.dist;
-      } else if (!putPlaceBack(el, p)) {
-        // Tripwire: content that collapsed since the place was taken clamps the box to its top
-        // (the reported "scrolling up suddenly jumps to top").
-        if (el.scrollHeight - p.dist < 0) jumpForensics('anchor-clamped-to-top', el, ` dist=${Math.round(p.dist)}`);
-        el.scrollTop = el.scrollHeight - p.dist;
-      }
+      toldAsHeld(lineAnchor, el, () => {
+        if (!windowBoundOn) {
+          if (p.row?.isConnected) el.scrollTop += p.row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top;
+          else el.scrollTop = el.scrollHeight - p.dist;
+        } else if (!putPlaceBack(el, p)) {
+          // Tripwire: content that collapsed since the place was taken clamps the box to its top
+          // (the reported "scrolling up suddenly jumps to top").
+          if (el.scrollHeight - p.dist < 0) jumpForensics('anchor-clamped-to-top', el, ` dist=${Math.round(p.dist)}`);
+          el.scrollTop = el.scrollHeight - p.dist;
+        }
+      });
     }
     if (put.fromPass) placeApplied.current = taken;
     ignoreScrollUntil.current = Date.now() + 100;
@@ -5425,7 +5431,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const delta = el.getBoundingClientRect().top - anchor.top;
     // The one place first (reader-anchor.ts `put`): this row is kept only when it holds none.
     if (Math.abs(delta) >= 1 && !readerAnchor.put()) {
-      box.scrollTop += delta;
+      toldAsHeld(lineAnchor, box, () => {
+        box.scrollTop += delta;
+      });
       // It kept its own row: the line the reader reads is the anchor's to put back.
       readerAnchor.held();
     }
@@ -6333,7 +6341,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const box = containerRef.current;
     // The one place first (reader-anchor.ts `put`): the held row is kept only when it holds none.
     if (hold && box && !isAtBottom.current && !readerAnchor.put()) {
-      restoreReaderRow(box, hold);
+      toldAsHeld(lineAnchor, box, () => restoreReaderRow(box, hold));
       // It kept its own row: the line the reader reads is the anchor's to put back.
       readerAnchor.held();
     }

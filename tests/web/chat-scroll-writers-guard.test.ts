@@ -283,6 +283,53 @@ describe('every scroll write in a session chat\'s code', () => {
     expect(guarded(lines('// readerAnchor.put() first\nbox.scrollTop += delta;'), 1)).toMatch(/no readerAnchor.put/)
   })
 
+  // 2026-12-20, Chromium, the heavy Home: the exit of full screen while an older page came in. The
+  // window's restore put its row back, untold, while the line anchor was still putting the reader's
+  // line back; that chase took the write for another writer's and let go: the line stood 20 px off
+  // (tests/web/line-anchor-told-hold.test.ts).
+  it('each older hold in the chat tells the line anchor what it moved the box by', () => {
+    const chat = disk.read(CHAT).split('\n')
+    const OPENS = 'toldAsHeld(lineAnchor, '
+    // The write stands inside a call of toldAsHeld(lineAnchor, ...): the nearest such call above it
+    // (or on its line) is not closed before the write.
+    const told = (lines: string[], at: number, col: number): string | null => {
+      for (let i = at; i >= Math.max(0, at - 14); i--) {
+        const raw = lines[i]!
+        if (comment(raw.trim())) continue
+        const from = i === at ? raw.slice(0, col).lastIndexOf(OPENS) : raw.lastIndexOf(OPENS)
+        if (from < 0) continue
+        let depth = 0
+        for (let k = i; k <= at; k++) {
+          const code = comment(lines[k]!.trim()) ? '' : lines[k]!
+          const end = k === at ? col : code.length
+          for (let x = k === i ? from + OPENS.indexOf('(') : 0; x < end; x++) {
+            if (code[x] === '(') depth++
+            else if (code[x] === ')' && --depth < 1) return `the write stands after the toldAsHeld call at line ${i + 1}`
+          }
+        }
+        return null
+      }
+      return 'no toldAsHeld(lineAnchor, ...) around it'
+    }
+    for (const w of withRole('older hold').filter((x) => x.file === CHAT)) {
+      expect(told(chat, w.at, chat[w.at]!.search(WRITE)), w.site).toBeNull()
+    }
+    for (const h of ['restoreReaderRow', 'putPlaceBack']) {
+      chat.forEach((raw, at) => {
+        const col = raw.search(new RegExp(`\\b${h}\\(`))
+        if (col < 0 || comment(raw.trim())) return
+        expect(told(chat, at, col), `${h} at ${CHAT}:${at + 1}`).toBeNull()
+      })
+    }
+    // The guard's own cases: a write inside the call, one on the call's line, one after the call, none.
+    const lines = (code: string) => code.split('\n')
+    expect(told(lines('toldAsHeld(lineAnchor, el, () => {\n  el.scrollTop = 1;\n});'), 1, 2)).toBeNull()
+    const oneLine = 'toldAsHeld(lineAnchor, box, () => restoreReaderRow(box, hold));'
+    expect(told(lines(oneLine), 0, oneLine.indexOf('restoreReaderRow'))).toBeNull()
+    expect(told(lines('toldAsHeld(lineAnchor, el, () => {});\nel.scrollTop = 1;'), 1, 0)).toMatch(/after the toldAsHeld call/)
+    expect(told(lines('if (x) {\n  el.scrollTop = 1;\n}'), 1, 2)).toMatch(/no toldAsHeld/)
+  })
+
   // The hold's place is alive from a window step's take to its commit (a transition, with other
   // commits between): what lands late meanwhile is put back, and the step asks `put` with a place
   // read before its rows opened. A `reading` that says no while a step holds a place undoes both.
