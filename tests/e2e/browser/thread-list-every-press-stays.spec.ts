@@ -661,20 +661,26 @@ for (const width of WIDTHS) {
     await still(page, `${width}-news-5-let-go`)
   })
 
-  // His Follow up from a box: main's rule (review C2, thread-box-input.spec.ts), by the task owner's decision
+  // His Follow up from the card's one field (thread-card-field.tsx, 2026-12-20: one field per card, filed under
+  // its newest box): main's rule (review C2, thread-box-input.spec.ts), by the task owner's decision
   // 2026-12-13 (round y), which takes back the 2026-12-10 hold of his words (+155 px): his words are a new box
-  // at the card's end at once with the focus in its field; nothing above the box he pressed moves, that box
+  // at the card's end at once, the focus kept in the card's field; nothing above the box it filed under moves, that box
   // keeps its place and height, and the card may grow below it. `long`: words that wrap to three lines or
   // more in the field at every width, so the field is taller at his Send than when it is empty: the pressed
   // box keeps that height from his Send while its stay is drawn (2026-12-12: at 390 px two lines of words
   // shrank 20 px for four frames).
-  for (const long of [false, true]) test(`${width} px: his Follow up from a box greys that box and is a new box at the card's end at once, the focus in it, nothing above that box moving${long ? ', words of three lines or more' : ''}`, async ({ page }) => {
+  for (const long of [false, true]) test(`${width} px: his Follow up from the card's field greys the box it files under and is a new box at the card's end at once, the focus kept, nothing above that box moving${long ? ', words of three lines or more' : ''}`, async ({ page }) => {
     // Each its own card (`box-follow-long`): the short case's words stay on its card as a new box waiting for
     // an answer, so a second press there joined that question (2026-12-13, round z: red in the whole file only).
     const { ids: [, pressed, next] } = await open(page, width, long ? 'box-follow-long' : 'box-follow')
     const card = await openCard(page, pressed)
-    const field = card.getByTestId('org-thread-box-follow-input').first()
+    const own = card.locator('.org-thread-follow.is-card-field')
+    const field = own.getByTestId('org-thread-follow-input')
     await expect(field).toBeVisible({ timeout: 15_000 })
+    // The box a send files under now (the newest), named on the field.
+    const under = await own.getAttribute('data-files-under')
+    expect(under, 'the card field files under a box').toBeTruthy()
+    const filed = card.locator(`[data-testid="org-thread-entry"][data-entry="${under}"]`)
     await field.click()
     const words = long
       ? `Seal the plum cuts too, and the cherry cuts by the east wall, then wrap the young pear in the fleece before the frost comes on Thursday night ${STAMP}`
@@ -685,10 +691,9 @@ for (const width of WIDTHS) {
       const lines = await field.evaluate((el) => { const ta = (el.matches('textarea') ? el : el.querySelector('textarea')) as HTMLTextAreaElement; const cs = getComputedStyle(ta); return (ta.scrollHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight) })
       expect(lines, 'the words wrap to three lines or more').toBeGreaterThanOrEqual(2.9)
     }
-    await watchPlace(page, pressed, next, 4_000, card.getByTestId('org-thread-box-follow-send').first())
-    // The box he presses in, watched every frame with the card: its top in the window and its height.
-    await field.evaluate((el, ms) => {
-      const box = el.closest<HTMLElement>('[data-testid="org-thread-entry"]')!
+    await watchPlace(page, pressed, next, 4_000, own.getByTestId('org-thread-follow-send'))
+    // The box his words file under, watched every frame with the card: its top in the window and its height.
+    await filed.evaluate((box, ms) => {
       const r0 = box.getBoundingClientRect()
       const d = ((window as unknown as { __boxDrift: Record<string, number> }).__boxDrift = { top: 0, height: 0, gone: 0 })
       const end = performance.now() + ms
@@ -699,12 +704,15 @@ for (const width of WIDTHS) {
       }
       requestAnimationFrame(tick)
     }, 4_000)
-    await card.getByTestId('org-thread-box-follow-send').first().click()
-    await expect(card.locator('[data-ack-stay-box] [data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first()).toBeVisible({ timeout: 5_000 })
-    // His words a new box at the card's end, at once, the focus in its field.
+    const typed = await field.elementHandle()
+    await own.getByTestId('org-thread-follow-send').click()
+    await expect(filed.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first(), 'the box it filed under says so').toBeVisible({ timeout: 5_000 })
+    // His words a new box at the card's end, at once, the focus kept in the card's one field, the same element, after it.
     const mine = card.locator('[data-testid="org-thread-entry"]').last()
     await expect(mine.getByTestId('org-thread-bubble').last(), 'his words a new box at the card\'s end at once').toHaveText(words, { timeout: 5_000 })
-    await expect(mine.getByTestId('org-thread-box-follow-input'), 'the focus in the new box\'s field').toBeFocused()
+    await expect(field, 'the focus kept in the card\'s field').toBeFocused()
+    expect(await field.evaluate((el, was) => el === was, typed), 'the same field, never drawn anew').toBe(true)
+    await expect(mine.locator('textarea'), 'no field in the new box').toHaveCount(0)
     await expect(card.getByTestId('org-thread-entry').filter({ hasText: words }), 'his words drawn once').toHaveCount(1)
     await page.waitForTimeout(4_200)
     const drift = await driftOf(page)
@@ -717,39 +725,40 @@ for (const width of WIDTHS) {
     await still(page, `${width}-box-follow-2-after`)
   })
 
-  // His words from a box that join a question of his still waiting in another box (main's rule merges them there,
-  // no new box): the focus goes into that box, the box his words went into, so he goes on typing there, as into a
-  // new box (the task owner's decision 2026-12-13, round zz). By a click on Send and by Enter.
-  test(`${width} px: his words from a box that join his question still waiting in another box put the focus in that box, by a click and by Enter`, async ({ page }) => {
+  // His words from the card's one field, then more while that question of his still waits (main's rule merges them
+  // there, no new box): the focus stays in the card's field, so he goes on typing there (the task owner's decision
+  // 2026-12-13, round zz; 2026-12-20, one field per card, filed under its newest box). By a click on Send and by Enter.
+  test(`${width} px: his words from the card's field that join his question still waiting keep the focus in that field, by a click and by Enter`, async ({ page }) => {
     const { ids: [, pressed] } = await open(page, width, 'box-follow-join')
     const card = await openCard(page, pressed)
-    const boxOf = (text: string) => card.locator('[data-testid="org-thread-entry"]').filter({ hasText: text }).first()
-    const sendFrom = async (box: Locator, words: string, by: 'click' | 'enter') => {
-      const field = box.getByTestId('org-thread-box-follow-input')
+    const own = card.locator('.org-thread-follow.is-card-field')
+    const field = own.getByTestId('org-thread-follow-input')
+    const sendFrom = async (words: string, by: 'click' | 'enter') => {
+      const box = card.locator(`[data-testid="org-thread-entry"][data-entry="${await own.getAttribute('data-files-under')}"]`)
       await expect(field).toBeVisible({ timeout: 15_000 })
       await field.click()
       await field.pressSequentially(words)
       if (by === 'enter') await page.keyboard.press('Enter')
-      else await box.getByTestId('org-thread-box-follow-send').click()
+      else await own.getByTestId('org-thread-follow-send').click()
       await expect(box.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first()).toBeVisible({ timeout: 5_000 })
     }
-    // His first words: a new box at the card's end, waiting for an answer, the focus in it (main's rule).
+    // His first words: a new box at the card's end, waiting for an answer, the focus kept in the card's field (main's rule).
     const first = `Seal the pear cuts too ${STAMP}`
-    await sendFrom(boxOf('pruned'), first, 'enter')
+    await sendFrom(first, 'enter')
     const waiting = card.locator('[data-testid="org-thread-entry"]').filter({ hasText: first })
     await expect(waiting, 'his first words a box of their own').toHaveCount(1, { timeout: 5_000 })
-    await expect(waiting.getByTestId('org-thread-box-follow-input')).toBeFocused()
+    await expect(field).toBeFocused()
     // The server's record of it in place of the drawn box: a question of his, filed, still waiting.
     await expect(waiting).not.toHaveAttribute('data-entry', /^local-/, { timeout: 20_000 })
-    for (const [from, words, by] of [['fed', `And the cherry cuts ${STAMP}`, 'click'], ['watered', `And the young plum ${STAMP}`, 'enter']] as const) {
+    for (const [words, by] of [[`And the cherry cuts ${STAMP}`, 'click'], [`And the young plum ${STAMP}`, 'enter']] as const) {
       const boxes = await card.getByTestId('org-thread-entry').count()
-      await sendFrom(boxOf(from), words, by)
+      await sendFrom(words, by)
       await expect(waiting.getByTestId('org-thread-bubble').filter({ hasText: words }), `by ${by}: his words joined the waiting question's box`).toHaveCount(1, { timeout: 5_000 })
       await expect(card.getByTestId('org-thread-entry'), `by ${by}: no new box`).toHaveCount(boxes)
-      await expect(waiting.getByTestId('org-thread-box-follow-input'), `by ${by}: the focus in the box his words joined`).toBeFocused()
+      await expect(field, `by ${by}: the focus kept in the card's field`).toBeFocused()
       // Still there once the server's record of his words takes the drawn one's place.
       await expect(waiting.locator('[data-testid="org-thread-bubble"][data-message-id^="local-"]')).toHaveCount(0, { timeout: 20_000 })
-      await expect(waiting.getByTestId('org-thread-box-follow-input'), `by ${by}: the focus there after the record`).toBeFocused()
+      await expect(field, `by ${by}: the focus there after the record`).toBeFocused()
     }
     await still(page, `${width}-box-follow-join`)
   })

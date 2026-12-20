@@ -8,22 +8,21 @@
  * while it ran). Now every kind draws the boxes through the one door (thread-card-decision.tsx draw()),
  * in one tree.
  *
- * Since 2026-12-19 (the user: exactly one usable reply place per card) a card waiting on his decision
- * draws its one field in the decision box, none in his box beside it (thread-card-boxes-model.ts
- * inputBoxes). Each kind's place: a held ask its ask card's answer row; a step behind and the thread's
- * own decision the decision's own field (one element for both); a Board choice its own answer row; a
- * letter its letter's answer (none drawn here, its letter not read in this DOM); no decision his box's.
+ * Since 2026-12-19 (the user: exactly one usable reply place per card) and 2026-12-20 (the task owner,
+ * after review r1: the one field is the CARD's) every kind draws the card's ONE field at its end, after
+ * its boxes, in the same place (thread-card-field.tsx, drawn by thread-card-decision.tsx draw()); no box
+ * and no decision draws one of its own, the open decision takes its words from it (card-field-slot.ts).
  *
  * Rendered with real React on a DOM: one card drawn as each kind in turn; the card's one field stays the
- * same element, keeps the focus and his words, through every flip between kinds that share it (behind
- * and needs, the class). A flip to or from a kind with a place of its own draws that kind's place: held
- * and behind are two fields (the ask card's row, the decision's own). The kinds are read from
- * DECISION_KINDS: a new kind fails until it has a drawing here. Invented garden data.
+ * same element, keeps the focus and his words, through every flip between kinds (the class: every pair).
+ * His typing reaches React as a browser hands it (its value setter and an input event, review r1 A4), and
+ * the drafts store holds it under the card's one key, also when the kind flips inside the composer's
+ * 300 ms save (A3). The kinds are read from DECISION_KINDS: a new kind fails until it has a drawing here.
+ * Invented garden data.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
-import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 // Drafts wait in localStorage: a store of its own here (this DOM gives none), so a field's words can move to another's key.
 vi.hoisted(() => {
@@ -60,11 +59,35 @@ vi.mock('../../web/src/components/org/thread-card-boxes', async (orig) => {
   return { ...m, ThreadCardBoxes: (p: unknown) => { boxDraws.n++; return m.ThreadCardBoxes(p) } }
 })
 
+// The page this DOM draws, set up before react-dom loads: it reads whether a document hears `input` once, as it
+// loads, and without that his typing never reaches a field's onChange (the drafts store would get nothing).
+let active: Element | null = null
+{
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Element = (dom.window as unknown as { Element: unknown }).Element
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  // The decision's own field reads its element class on his typing (stay-said.tsx fieldAtPress).
+  g.HTMLElement = dom.window.HTMLElement
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+  // The focus as a browser keeps it: on the element focused while it is on the page, else on the body
+  // (an element taken off the page takes the focus with it).
+  Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => (active?.isConnected ? active : dom.document.body) })
+  dom.window.HTMLElement.prototype.focus = function focus(this: Element) { active = this }
+  ;(dom.document as unknown as Record<string, unknown>).oninput = null
+}
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { DECISION_KINDS } = await import('../../web/src/components/org/thread-card-decision')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { applyApprovalEvent, approvalsSnapshot, resetApprovalsForTest } = await import('../../web/src/components/approvals/approvals-store')
+const { cardDraftKey, decisionDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { readDraft } = await import('../../web/src/utils/drafts')
 type Kind = (typeof DECISION_KINDS)[number] | 'none'
 
 const NOW = Date.parse('2026-12-17T12:00:00.000Z')
@@ -74,7 +97,7 @@ const TASK = 'task-mulch-1'
 const ASK_ID = 'ask-mulch-1'
 const ASK = 'Mulch the roses now, or after the rain?'
 const OPTIONS = [{ id: 'now', label: 'Mulch now', recommended: true }, { id: 'rain', label: 'After the rain' }]
-/** His follow-up, answered and unread: a box with its own Follow up field. */
+/** His follow-up, answered and unread: a box his words from the card's one field follow up when no decision is open. */
 const MINE = 'tm-0b1c2d3e4f01'
 const TYPED = 'And the bark chips'
 
@@ -103,23 +126,6 @@ function owner(asks: boolean) {
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
-let active: Element | null = null
-beforeAll(() => {
-  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
-  const g = globalThis as unknown as Record<string, unknown>
-  g.window = dom.window
-  g.document = dom.document
-  g.IS_REACT_ACT_ENVIRONMENT = true
-  // The decision's own field reads its element class on his typing (stay-said.tsx fieldAtPress).
-  g.HTMLElement = dom.window.HTMLElement
-  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
-  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
-  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
-  // The focus as a browser keeps it: on the element focused while it is on the page, else on the body
-  // (an element taken off the page takes the focus with it).
-  Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => (active?.isConnected ? active : dom.document.body) })
-  dom.window.HTMLElement.prototype.focus = function focus(this: Element) { active = this }
-})
 beforeEach(() => {
   active = null
   host = document.createElement('div')
@@ -144,51 +150,50 @@ async function draw(kind: Kind) {
   const card = createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [task], state: stateOf(t), onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: task, foldable: false })
   await act(async () => { root!.render(createElement(MemoryRouter, null, card)) })
 }
-const boxField = () => host.querySelector<HTMLTextAreaElement>(`[data-testid="org-thread-entry"][data-entry="${MINE}"] [data-testid="org-thread-box-follow-input"]`)
+/** A field in his box (none is drawn: the card's one field is at its end). */
+const boxField = () => host.querySelector<HTMLTextAreaElement>(`[data-testid="org-thread-entry"][data-entry="${MINE}"] textarea`)
 /** The card's fields he can type in. */
 const fields = () => Array.from(host.querySelectorAll<HTMLTextAreaElement>('[data-testid="org-thread"] textarea'))
-/** The card's one field (2026-12-19: exactly one usable reply place per card): the decision's on a decision card, else his box's. */
+/** The card's one field (exactly one usable reply place per card): the card's own, at its end. */
 const oneField = () => {
   const all = fields()
   expect(all, 'one field on the card').toHaveLength(1)
+  expect(all[0]!.closest('.org-thread-follow.is-card-field'), 'the card\'s one field').toBeTruthy()
   return all[0]!
 }
-/** Each kind's one field, by its test id, in the decision box or in his box (null: no field drawn here). */
-const PLACE: Record<Kind, { id: string; in: 'decision' | 'box' } | null> = {
-  held: { id: 'org-answer-input', in: 'decision' },
-  behind: { id: 'org-thread-follow-input', in: 'decision' },
-  needs: { id: 'org-thread-follow-input', in: 'decision' },
-  letter: null,
-  choice: { id: 'org-answer-input', in: 'decision' },
-  none: { id: 'org-thread-box-follow-input', in: 'box' },
-}
-/** The kinds whose one field is the same element: the decision's own (DecisionChoices). */
-const SHARED: Kind[] = ['behind', 'needs']
+/** Where a send from it files now (thread-card-field.tsx `data-files-under`). */
+const filesUnder = () => host.querySelector('.org-thread-follow.is-card-field')?.getAttribute('data-files-under')
+/** Each kind's send: the open decision's (a letter is not read in this DOM, so it opens none here), else his box's. */
+const FILES: Record<Kind, string> = { held: 'decision', behind: 'decision', needs: 'decision', letter: MINE, choice: 'decision', none: MINE }
 const decisionBox = () => host.querySelector('[data-testid="org-thread-entry"][data-kind="decision"]')
-/** His words typed into the field, as the browser hands them to React (its input event). */
+/** His words typed into the field, as the browser hands them to React: the element's own value setter (never React's tracker on it), then its input event. */
 async function type(field: HTMLTextAreaElement, words: string) {
+  let proto: object | null = Object.getPrototypeOf(field)
+  let set: ((this: HTMLTextAreaElement, v: string) => void) | undefined
+  while (proto && !set) { set = Object.getOwnPropertyDescriptor(proto, 'value')?.set; proto = Object.getPrototypeOf(proto) }
   await act(async () => {
-    const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set
-    if (set) set.call(field, words)
-    else field.value = words
+    set!.call(field, words)
     field.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('input', { bubbles: true }))
   })
 }
+/** The composer's debounced save (ChatInput saveDraft, 300 ms) has run. */
+const saved = () => act(async () => { await new Promise((r) => setTimeout(r, 350)) })
+const KIND_LIST = Object.keys(KINDS) as Kind[]
 
 describe('a boxed card keeps every box and its field while its decision kind changes in place', () => {
   it('every decision kind has a drawing here (a new kind fails until it has one)', () => {
     expect(Object.keys(KINDS).filter((k) => k !== 'none').sort()).toEqual([...DECISION_KINDS].sort())
   })
 
-  it('each kind draws the card it names: its decision box, or none', async () => {
-    for (const kind of Object.keys(KINDS) as Kind[]) {
+  it('each kind draws the card it names: its decision box, or none, and the card\'s one field after its boxes', async () => {
+    for (const kind of KIND_LIST) {
       await draw(kind)
-      // The card's one field: in the decision box on a decision card (his box draws none beside it), else his box's.
-      expect(!!boxField(), `${kind}: his box has its field`).toBe(kind === 'none')
+      expect(boxField(), `${kind}: no field in his box`).toBeNull()
       expect(!!decisionBox(), `${kind}: a decision box`).toBe(kind !== 'none')
-      const place = PLACE[kind]
-      expect(fields().map((f) => f.getAttribute('data-testid')), `${kind}: its one field`).toEqual(place ? [place.id] : [])
-      if (place) expect(!!fields()[0]!.closest(place.in === 'box' ? `[data-entry="${MINE}"]` : '[data-kind="decision"]'), `${kind}: where the one field is`).toBe(true)
+      const field = oneField()
+      expect(field.closest('[data-testid="org-thread-entry"]'), `${kind}: in no box`).toBeNull()
+      expect(host.querySelector('[data-testid="org-thread-boxes"]')!.compareDocumentPosition(field) & 4, `${kind}: after the boxes`).toBe(4)
+      expect(filesUnder(), `${kind}: where its send files`).toBe(FILES[kind])
       // Held: the ask card's own parts (its item, its foot); behind: the ask a step behind, no item of it.
       expect(!!host.querySelector(`[data-ask-id="${ASK_ID}"]`), `${kind}: the held ask's box`).toBe(kind === 'held' || kind === 'behind')
       expect(!!host.querySelector(`[data-item-id="${ASK_ID}"]`), `${kind}: the ask card's item`).toBe(kind === 'held')
@@ -196,49 +201,40 @@ describe('a boxed card keeps every box and its field while its decision kind cha
     }
   })
 
-  it('behind to needs and back while he types, no Follow up: the decision\'s own field, his focus and his words in it', async () => {
-    await draw('behind')
+  it('held to a step behind to needs and back while he types, inside the composer\'s save: the same field, his focus, his words, one draft key (review r1 A3)', async () => {
+    await draw('held')
     const field = oneField()
+    const key = field.getAttribute('data-draft-key')
+    expect(key).toBe(cardDraftKey(ID))
     field.focus()
-    await type(field, TYPED)
-    for (const kind of ['needs', 'behind', 'needs', 'behind'] as const) {
+    let words = TYPED
+    await type(field, words)
+    // Each flip comes inside 300 ms of his last key: the composer's save is still owed.
+    for (const kind of ['behind', 'needs', 'held', 'behind', 'held'] as const) {
       await draw(kind)
       expect(oneField(), `${kind}: the same field, never mounted anew`).toBe(field)
       expect(document.activeElement, `${kind}: the focus in it`).toBe(field)
-      expect(field.value, `${kind}: his words in it`).toBe(TYPED)
+      expect(field.value, `${kind}: his words in it`).toBe(words)
+      expect(field.getAttribute('data-draft-key'), `${kind}: one draft key`).toBe(key)
+      words = `${words} ${kind}`
+      await type(field, words)
     }
-  })
-
-  it('held to behind and back while he types: his words and his focus stay in the card\'s one field (2026-12-19)', async () => {
-    // Two fields (the ask card's answer row, the thread's own): the decision box carries his words and focus over (decision-field-carry.ts).
-    await draw('held')
-    const field = oneField()
-    field.focus()
-    await type(field, TYPED)
-    for (const kind of ['behind', 'held', 'behind', 'needs', 'held'] as const) {
-      await draw(kind)
-      await act(async () => { await Promise.resolve() })
-      const now = oneField()
-      expect(now.value, `${kind}: his words in it`).toBe(TYPED)
-      expect(document.activeElement, `${kind}: the focus in it`).toBe(now)
-    }
-    // Typed on in the step-behind field, then back to held: the newer words, never the older ones.
-    await draw('behind')
-    await type(oneField(), `${TYPED} and pine bark`)
-    await draw('held')
-    await act(async () => { await Promise.resolve() })
-    expect(oneField().value).toBe(`${TYPED} and pine bark`)
-    expect(document.activeElement).toBe(oneField())
+    await saved()
+    expect(readDraft(cardDraftKey(ID)), 'his words in the card\'s key, through React').toBe(words)
+    // Never under a kind's own key (the decision's, the ask's): one place for his words.
+    expect(readDraft(decisionDraftKey(ID))).toBe('')
+    const others = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((k) => k !== cardDraftKey(ID) && (localStorage.getItem(k) ?? '').includes(TYPED))
+    expect(others, 'no other key holds his words').toEqual([])
     localStorage.clear()
   })
 
-  it('after his Follow up the focus in the decision\'s field: the task\'s state changing at any time later keeps it there', async () => {
+  it('after his Follow up the focus in the card\'s field: the task\'s state changing at any time later keeps it there', async () => {
     // His words on a slow server: the card holds the thread's ask a step behind, the focus in the
-    // decision's field; minutes on, the task's state changes, and changes back.
+    // card's field; minutes on, the task's state changes, and changes back.
     await draw('behind')
     const field = oneField()
     field.focus()
-    for (const kind of ['needs', 'behind'] as const) {
+    for (const kind of ['needs', 'behind', 'held', 'behind'] as const) {
       await draw(kind)
       expect(oneField(), kind).toBe(field)
       expect(document.activeElement, kind).toBe(field)
@@ -248,7 +244,7 @@ describe('a boxed card keeps every box and its field while its decision kind cha
   it('a card that asks no approval is not re-drawn when the approvals store changes (his typing on the Threads page)', async () => {
     // Another task's approval comes and goes: only a card whose decision is that approval reads it.
     const approval = { id: 'appr-hose-1', status: 'pending', what: 'Run the hose timer script', createdAt: at(1), expiresAt: new Date(NOW + 3_600_000).toISOString(), requester: { taskId: 'task-hose-1', local: true } }
-    for (const kind of Object.keys(KINDS) as Kind[]) {
+    for (const kind of KIND_LIST) {
       await draw(kind)
       const before = boxDraws.n
       await act(async () => { applyApprovalEvent(approval as never) })
@@ -259,17 +255,20 @@ describe('a boxed card keeps every box and its field while its decision kind cha
     }
   })
 
-  it('every kind sharing the decision\'s own field, entered from another, keeps it (the class)', async () => {
-    const kinds = SHARED
-    for (const from of kinds) {
-      for (const to of kinds) {
+  it('every kind, entered from every other, keeps the card\'s one field, his focus and his words (the class)', async () => {
+    for (const from of KIND_LIST) {
+      for (const to of KIND_LIST) {
         if (from === to) continue
         await draw(from)
         const field = oneField()
         field.focus()
+        await type(field, `${TYPED} ${from}`)
         await draw(to)
         expect(oneField(), `${from} to ${to}: the same field`).toBe(field)
         expect(document.activeElement, `${from} to ${to}: the focus in it`).toBe(field)
+        expect(field.value, `${from} to ${to}: his words in it`).toBe(`${TYPED} ${from}`)
+        await act(async () => { root!.render(null) })
+        localStorage.clear()
       }
     }
   })

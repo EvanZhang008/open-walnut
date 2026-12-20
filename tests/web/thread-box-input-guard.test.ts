@@ -96,7 +96,7 @@ describe('every kind of box says whether a live box of it draws its own field', 
     expect(kinds.filter((k) => BOX_INPUT[k as keyof typeof BOX_INPUT] === true).sort()).toEqual(['answer', 'holding', 'opener', 'update', 'waiting'])
   })
 
-  it('the box row draws the field by that table, never behind Earlier', async () => {
+  it('the card\'s one field files by that table, never behind Earlier; no box draws a field of its own', async () => {
     const { drawsBoxField } = await import('../../web/src/components/org/thread-card-boxes-model')
     // The one rule (drawsBoxField): by the table, never behind Earlier, never on the new words alone of a
     // box held above the box he pressed in (its picture draws its field: thread-box-held-above.ts newPartOf).
@@ -105,15 +105,11 @@ describe('every kind of box says whether a live box of it draws its own field', 
       expect(drawsBoxField({ kind }, true), `${kind} behind Earlier`).toBe(false)
       expect(drawsBoxField({ kind, part: true }), `${kind}, new words held below`).toBe(false)
     }
-    const view = codeAlone(read('web/src/components/org/thread-card-boxes.tsx'))
-    const row = view.slice(view.indexOf('function CardBoxRow'), view.indexOf('const NO_BOXES'))
-    // The row draws the field it is given; only its ground gives it, by the card's one-field rule (inputBoxes,
-    // which applies drawsBoxField) over the boxes as drawn.
-    expect(row).toMatch(/\{follow && <BoxField /)
-    expect(view).toMatch(/const fieldBoxes = follow \? inputBoxes\(\{ decision, open: drawn \}\) : \[\];/)
-    expect(view.match(/follow && !earlier && fields\.has\(b\.key\)/g), 'the box row and the combined box: given a field by that rule alone').toHaveLength(2)
-    // The card is told whether any box drew one, for the boxes it gave (`of`): OrgThreads.tsx keeps its own field exactly when none did.
-    expect(view).toMatch(/useLayoutEffect\(\(\) => \{ drew\?\.\(\{ of, drew: any \}\); \}, \[drew, of, any\]\);/)
+    // No box draws a field (2026-12-20: the one field is the card's, at its end: thread-card-field.tsx).
+    for (const f of ['thread-card-boxes.tsx', 'ThreadCompactBox.tsx']) expect(codeAlone(read(`web/src/components/org/${f}`)), f).not.toMatch(/<FollowUp |<ReplyComposer |<BoxField /)
+    // Its send files under the box replyBoxOf names (drawsBoxField over the open boxes, the newest), read at his send.
+    const field = codeAlone(read('web/src/components/org/thread-card-field.tsx'))
+    expect(field).toMatch(/const box = replyBoxOf\(at\.boxes\);/)
   })
 })
 
@@ -126,7 +122,8 @@ const NO_BOX_SENDS: Record<string, { n: number; why: string }> = {
 }
 /** Calls of a card's `onFollowUp(t.id, ...)` with no box, by file: how many, and why. */
 const NO_BOX_FOLLOW_UPS: Record<string, { n: number; why: string }> = {
-  'web/src/components/org/OrgThreads.tsx': { n: 1, why: 'the card\'s one Follow up field: about the card, not one box (drawn only where its boxes draw none)' },
+  'web/src/components/org/OrgThreads.tsx': { n: 1, why: 'the card\'s own Follow up field in its actions row, drawn only with threads_box_input off (or a card that takes no box input): about the card, not one box' },
+  'web/src/components/org/thread-card-field.tsx': { n: 1, why: 'the card\'s one field at its end with no open decision and no box that takes words (replyBoxOf none): a Follow up of the card' },
   'web/src/components/org/thread-card-answer.tsx': { n: 3, why: 'a card waiting on his decision: a choice clicked and its answer field (the card\'s, or the decision box\'s own: DecisionChoices `field`) answer the decision, never one box' },
 }
 const HELPER = 'web/src/components/org/thread-follow-up-send.ts'
@@ -156,7 +153,7 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
     const bare = Object.fromEntries(found.map((x) => [x.f, x.followUps.filter((c) => !passesBox(c)).length]).filter(([, n]) => n))
     expect(bare, 'pass the box (its 4th argument) or list the call in NO_BOX_FOLLOW_UPS with why').toEqual(Object.fromEntries(Object.entries(NO_BOX_FOLLOW_UPS).map(([f, v]) => [f, v.n])))
     const boxed = found.flatMap((x) => x.followUps.filter(passesBox).map(() => x.f))
-    expect(boxed).toEqual(['web/src/components/org/thread-card-boxes.tsx'])
+    expect(boxed).toEqual(['web/src/components/org/thread-card-field.tsx'])
   })
 
   it('a sender typed with no box, wrapping the helper, still takes it on', () => {
@@ -191,11 +188,9 @@ describe('one rule draws box fields and keeps a box: the thread\'s own state', (
     // The card's box input (boxInput) asks the thread's own state; its box fields and the decision box's field build on it.
     const fields = /const boxInput = ([^;]+);/.exec(web)![1]!
     expect(fields).toMatch(/\btakesBoxInput\(t\)/)
-    // The boxes' word on what they drew decides, for the boxes it was told of; boxes changed since (news), the same
-    // rule over the boxes built, in the same render (thread-card-field-swap-commit.test.ts).
-    expect(/const boxFields = ([^;]+);/.exec(web)![1]).toBe('boxInput && (boxesDrew?.of === fieldsOf ? boxesDrew.drew : fieldBoxes.length > 0)')
-    expect(/const fieldBoxes = ([^;]+);/.exec(web)![1]).toBe('inputBoxes(boxes)')
-    expect(web).toMatch(/\.\.\.\(boxInput \? \{ follow: \{ owner, onFollowUp: onFollowUp!, of: fieldsOf, drew: setBoxesDrew \} \} : \{\}\)/)
+    // On, the card draws its one field at its end (and its slot for the decision's send); its own in the actions row only off.
+    expect(web).toMatch(/\.\.\.\(boxInput \? \{ slot: fieldSlot\.slot, field: <CardField /)
+    expect(web).toMatch(/onFollowUp && !letter && !boxInput \?/)
     expect(fields, 'the card\'s own `needs` is how it draws a decision, not whether the thread waits on one').not.toMatch(/\bneeds\b|state\s*[!=]==/)
     const server = codeAlone(read('src/core/org/threads-model.ts'))
     const box = /const box = ([^?]+)\?/.exec(server)![1]!

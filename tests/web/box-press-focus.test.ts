@@ -226,6 +226,41 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
 
 // Review rz M1 (the task owner's decision 2026-12-13): once his box's field holds the focus and is still
 // on the page, his focus anywhere else ends the follow; nothing is pulled back.
+describe('his send from the card\'s one field (thread-card-field.tsx): the focus stays in it', () => {
+  // The one field is the card's, at its end, filing under the newest box (2026-12-20): no box has a field, so
+  // his words' new box is no field to go to; the field he typed in is the one that takes the focus, never blurred.
+  it('by Enter and by a clicked Send the head took: the card\'s field keeps or gets the focus', async () => {
+    const list = document.createElement('ul')
+    list.setAttribute('data-testid', 'org-threads')
+    list.innerHTML = `<li data-testid="org-thread" data-thread-id="${ID}"><button data-testid="org-thread-head"></button><ol>`
+      + '<li data-testid="org-thread-entry" data-entry="tm-plums00001"></li></ol>'
+      + '<div data-testid="org-thread-follow" class="org-thread-follow is-card-field" data-files-under="tm-plums00001"><textarea data-testid="org-thread-follow-input"></textarea><button data-testid="org-thread-follow-send"></button></div></li>'
+    document.body.appendChild(list)
+    const [head, field, send] = ['org-thread-head', 'org-thread-follow-input', 'org-thread-follow-send'].map((id) => list.querySelector<HTMLElement>(`[data-testid="${id}"]`)!)
+    for (const el of [head!, field!, send!]) el.focus = () => { active = el }
+    const newBox = (key: string) => list.querySelector('ol')!.insertAdjacentHTML('beforeend', `<li data-testid="org-thread-entry" data-entry="${key}"></li>`)
+    // Enter in the field: read at his press by the box it files under, the field is what he typed in.
+    active = field!
+    const press = boxPressOf(ID, 'tm-plums00001')
+    expect(press?.typed).toBe(field)
+    newBox('tm-plums00002')
+    focusAfterWords(ID, press)
+    await frames()
+    expect(document.activeElement, 'Enter: still in his field').toBe(field)
+    // A clicked Send: disabled as the field empties, the list put the focus on the card's head.
+    active = send!
+    const clicked = boxPressOf(ID, 'tm-plums00002')
+    expect(clicked?.card.dataset.threadId).toBe(ID)
+    active = head!
+    newBox('tm-plums00003')
+    focusAfterWords(ID, clicked)
+    await frames()
+    expect(document.activeElement, 'a clicked Send: back in his field').toBe(field)
+    list.remove()
+    active = null
+  })
+})
+
 describe('his focus moved after the field was placed: never taken back', () => {
   it('a click on a group head: the focus stays on that head', async () => {
     const c = card()

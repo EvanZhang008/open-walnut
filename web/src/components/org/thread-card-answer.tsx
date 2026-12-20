@@ -8,7 +8,8 @@ import type { Task } from '@open-walnut/core';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import type { ImageAttachment } from '@/api/chat';
-import { boxDraftKey, cardDraftKey, carryCardDraftToDecision, decisionDraftKey } from './thread-box-draft';
+import { boxDraftKey, cardDraftKey, decisionDraftKey } from './thread-box-draft';
+import { useDecisionSend } from './card-field-slot';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -35,7 +36,7 @@ export type { OnFollowUp };
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft, held, stayLive = false }: {
+export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure }: {
   threadId: string; title: string;
   /** Its words while empty, where it is a field of its own kind (the decision's: DECISION_FIELD). */
   placeholder?: string;
@@ -47,10 +48,18 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
   /** His last send from this card failed while the card was out of his sight (useLeaveCard.ts). */
   failure?: LeftFailure | null;
   /**
-   * One box's own field (threads_box_input, thread-card-boxes.tsx): slim, its words kept per box
-   * (thread-box-draft.ts), named by the question it follows (`name`: its first words).
+   * One request's or one reply's own field on a surface that draws one per part (the new Threads screen,
+   * request-view-cards.tsx; the chat card's reply row): slim, its words kept per part (thread-box-draft.ts),
+   * named by what it follows (`name`: its first words). A thread card draws no such field: its one is the card's.
    */
   box?: { key: string; name: string };
+  /**
+   * The card's one field (threads_box_input, thread-card-field.tsx): where a send now files, on the
+   * field as `data-files-under` ('decision', a box's key, or 'card'), read again at each send.
+   */
+  filesUnder?: string;
+  /** A failed send that said its own "Not sent" where it went (an open decision's): this says none. */
+  quietFailure?: () => boolean;
   /** Its own part of the card stays greyed in place (a box, a decision): with the card greyed whole, the box keeps its height at his send. */
   held?: boolean;
   /**
@@ -69,7 +78,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
   // A box of pictures alone has no words to name: its question, plainly.
   const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
-    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(stayLive ? STAY_LIVE : {})}>
+    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} {...(stayLive ? STAY_LIVE : {})}>
       <ReplyComposer
         placeholder={placeholder ?? (box ? 'Follow up\u2026' : 'Follow up on this request')}
         draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
@@ -83,7 +92,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
         onSend={async (text, images) => {
           setFailed(false);
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));
-          if (ok !== true) setFailed(ok || true);
+          if (ok !== true && !quietFailure?.()) setFailed(ok || true);
           return ok === true;
         }}
       />
@@ -246,30 +255,30 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
 
 /**
  * The choices of a card waiting on his decision, in its decision box (threads_card_boxes): the same buttons and send as the answer row's.
- * `field`: where every other box of the card has its own field (threads_box_input), the decision box has
- * the decision's own ("Reply to this decision..."): his words answer the decision or ask about it, sent
- * as the card's one field sent them (Walnut judges which), and the card draws no field of its own.
+ * `field`: the decision's own words ("Reply to this decision..."): his words answer the decision or ask
+ * about it, sent as the card's one field sent them (Walnut judges which). On a card that draws its one
+ * field (thread-card-field.tsx) they come from there (card-field-slot.ts) and this draws no field.
  */
 export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread; onFollowUp: OnFollowUp; state: OrgThreadsState; field?: { owner: Task | undefined } }) {
   const choice = useThreadChoice(t, onFollowUp, state);
   // His choice on the decision greys its box in place (useAckStay.tsx hold): its field keeps its height.
   const choiceHeld = useChoiceHeld(t.id);
-  // Before its composer first reads its draft: the card's one field's words, into the decision's own (C3).
-  useState(() => { if (field) carryCardDraftToDecision(t.id); return null; });
-  if (!onFollowUp) return field ? <NoSessionReply owner={field.owner} /> : null;
   const { leave } = choice;
+  const typed = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
+    const seen = choice.seenNow();
+    const ok = await leave.words('reply', text, () => onFollowUp!(t.id, text, images, undefined, undefined, seen), images?.length ?? 0);
+    if (ok) choice.markSent();
+    return ok;
+  };
+  const carded = useDecisionSend(field && onFollowUp ? { send: typed, placeholder: DECISION_FIELD } : null);
+  if (!onFollowUp) return field ? <NoSessionReply owner={field.owner} /> : null;
   // The decision box's answer (thread-decision-box.tsx, actions/ask-card.css): one row per option, the recommended one blue, then its own field.
   return (
     <>
       <ThreadOptions thread={t} onAnswer={choice.answer} />
-      {field && (
+      {field && !carded && (
         <HeldField threadId={t.id} field={
-          <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={async (text, images) => {
-            const seen = choice.seenNow();
-          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images, undefined, undefined, seen), images?.length ?? 0);
-            if (ok) choice.markSent();
-            return ok;
-          }} />
+          <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={typed} />
         } />
       )}
       <ChoiceStatus c={choice} />

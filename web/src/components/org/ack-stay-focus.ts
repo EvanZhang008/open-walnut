@@ -207,8 +207,12 @@ const BOX_KEYS = '[data-testid="org-thread-entry-ack"]';
  */
 export const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]', home: focusOwnLabel };
 
-/** A box's own Follow up field (thread-card-answer.tsx FollowUp with a box). */
+/** A box's own Follow up field of an earlier drawing (none is drawn now: the card has one field, CARD_FIELD). */
 const BOX_FIELDS = '[data-testid="org-thread-box-follow-input"]';
+/** The card's one reply field (thread-card-field.tsx CardField): his words from any box's place come from it. */
+const CARD_FIELD = '[data-testid="org-thread-follow-input"]';
+/** A card's own field, never one of a card drawn inside it. */
+const ownFieldOf = (card: HTMLElement): HTMLElement | null => Array.from(card.querySelectorAll<HTMLElement>(CARD_FIELD)).find((f) => f.closest(CARD_ROWS) === card) ?? null;
 
 /**
  * Which of a card's live box fields takes the focus after his words from the box `typedKey`: the
@@ -259,8 +263,10 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
   else {
     const cards = Array.from(document.querySelectorAll<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`)).filter((c) => !c.closest('[inert]'));
     for (const c of focused ? [focused, ...cards.filter((x) => x !== focused)] : cards) {
-      const field = Array.from(c.querySelectorAll<HTMLElement>(BOX_FIELDS)).find((f) => keyOf(f) === key);
-      if (field) { card = c; typed = active && field.closest(BOX_ROW)?.contains(active) ? active : field; break; }
+      // The card's one field files under the box `key` (thread-card-field.tsx): it is the field he typed in.
+      const field = Array.from(c.querySelectorAll<HTMLElement>(BOX_FIELDS)).find((f) => keyOf(f) === key) ?? ownFieldOf(c);
+      const holder = field?.closest(BOX_ROW) ?? field?.closest('[data-testid="org-thread-follow"]');
+      if (field) { card = c; typed = active && holder?.contains(active) ? active : field; break; }
     }
   }
   if (!typed || !card) return null;
@@ -306,7 +312,9 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
     const active = document.activeElement;
     if (!ours(active)) { stop(); return; }
     const card = cardNow();
-    const live = Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]'));
+    // The card's one field stays live on a greyed card (FollowUp stayLive): only a cover takes it.
+    const own = card ? ownFieldOf(card) : null;
+    const live = [...Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]')), ...(own && !own.closest('[inert]') ? [own] : [])];
     const joined = (f: HTMLElement) => { const box = f.closest<HTMLElement>(BOX_ROW); return !!box && saidIn(box).some((id) => !said.has(id)); };
     const target = fieldAfterWords(live, keyOf, before, typedKey, joined);
     if (target) {

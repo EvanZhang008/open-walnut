@@ -1,17 +1,14 @@
 /**
- * News that gives a card a box with its own Follow up field swaps the card's one field for the box's
- * in ONE commit, never a commit with both (2026-12-18, the old Threads list at 390 px: a card greyed by
- * his Follow up got its answer; for one commit the card kept its own field, squeezed 150 px tall, beside
- * the new box's, and the list's keeper, run in that commit's layout effects, held the card by that
- * drawing: the card below went down 158 px, the news drawn into the card being 59 px;
- * tests/e2e/browser/thread-list-every-press-stays.spec.ts "news on a card greyed").
+ * News that gives a card a new box never draws its reply field anew, in any commit (2026-12-18, the old
+ * Threads list at 390 px: a card greyed by his Follow up got its answer; for one commit the card kept its
+ * own field, squeezed 150 px tall, beside the new box's, and the list's keeper, run in that commit's layout
+ * effects, held the card by that drawing: the card below went down 158 px, the news drawn into the card
+ * being 59 px; tests/e2e/browser/thread-list-every-press-stays.spec.ts "news on a card greyed").
  *
- * The cause: the boxes tell the card whether any of them drew a field (thread-card-boxes.tsx `drew`)
- * from their layout effect, and the card read that word from the boxes drawn BEFORE the news. A word
- * told for other boxes than the card's now is no word: the card decides by the one rule over its boxes
- * (inputBoxes) in the same render, and only the boxes' word for these very boxes corrects it
- * (OrgThreads.tsx boxesDrew). Read here by a probe whose layout effect runs after the card's in every
- * commit, as the list's keeper does. Real React on a DOM; invented garden data.
+ * Since 2026-12-20 (the task owner, after review r1) the one field is the card's, at its end
+ * (thread-card-field.tsx): it never moves into a box, so there is no swap to get wrong. Read here by a
+ * probe whose layout effect runs after the card's in every commit, as the list's keeper does: one field
+ * in every commit, the same element before and after. Real React on a DOM; invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -87,9 +84,13 @@ afterEach(async () => {
  * Each commit's fields on the card, read in that commit's layout phase (Profiler onRender runs there,
  * for every commit of the tree, the card's own state updates too), as the list's keeper reads them.
  */
-type Drawn = { card: number; box: number }
+type Drawn = { card: number; box: number; same: boolean }
 const commits: Drawn[] = []
-const fieldsNow = (): Drawn => ({ card: host.querySelectorAll('[data-testid="org-thread-follow"]').length, box: host.querySelectorAll('[data-testid="org-thread-box-follow"]').length })
+let first: Element | null = null
+const fieldsNow = (): Drawn => {
+  const card = host.querySelectorAll('.org-thread-follow.is-card-field textarea')
+  return { card: card.length, box: host.querySelectorAll('[data-testid="org-thread-entry"] textarea').length, same: !first || card[0] === first }
+}
 const Probe = ({ children }: { children: ReactNode }) => createElement(Profiler, { id: 'card', onRender: () => { commits.push(fieldsNow()) } }, children)
 
 const stateOf = (t: unknown) => ({ threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} }) as never
@@ -108,18 +109,21 @@ async function draw(t: Record<string, unknown>, stays: unknown) {
 const before = baseThread('earlierOnly')
 const after = { ...baseThread('boxFollowUp'), updatedAt: at(0) }
 
-describe('news that gives a card a box field swaps the fields in one commit', () => {
+describe('news that gives a card a new box keeps its one field, in every commit', () => {
   for (const greyed of [false, true]) {
-    it(`${greyed ? 'greyed by his press' : 'white'}: never the card's field beside a box's in any commit`, async () => {
+    it(`${greyed ? 'greyed by his press' : 'white'}: the card's one field alone, the same element, in every commit`, async () => {
       const stays = greyed ? stayAcked(NO_STAYS, before as never, NOW) : NO_STAYS
+      first = null
       await draw(before, stays)
-      expect(fieldsNow(), 'before the news: the card\'s own field, no box field').toEqual({ card: 1, box: 0 })
+      expect(fieldsNow(), 'before the news: the card\'s one field, none in a box').toEqual({ card: 1, box: 0, same: true })
+      first = host.querySelector('.org-thread-follow.is-card-field textarea')
       expect(commits.length, 'the probe reads commits').toBeGreaterThan(0)
       commits.length = 0
       // The news ends the grey (the list drops the stay with it): the card is drawn white with the answer.
       await draw(after, NO_STAYS)
-      expect(fieldsNow(), 'after the news: the box\'s field alone').toEqual({ card: 0, box: 1 })
-      expect(commits.filter((c) => c.card + c.box !== 1), `every commit since the news: one place to reply (${JSON.stringify(commits)})`).toEqual([])
+      expect(host.querySelectorAll('[data-testid="org-thread-entry"]').length, 'the news is a box of its own').toBeGreaterThan(0)
+      expect(fieldsNow(), 'after the news: the same field, none in a box').toEqual({ card: 1, box: 0, same: true })
+      expect(commits.filter((c) => c.card !== 1 || c.box !== 0 || !c.same), `every commit since the news: the one field (${JSON.stringify(commits)})`).toEqual([])
     })
   }
 })

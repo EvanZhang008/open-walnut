@@ -33,7 +33,6 @@
  */
 import type { ViewMessage } from '@open-walnut/thread-view';
 import { hasNodeWords, holdingAckRead } from '@open-walnut/thread-view';
-import { cut } from '../../../../src/core/org/thread-box-follow-up';
 import { askedAfterSummary } from '../../../../src/core/org/choice-reads';
 import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../../src/core/org/thread-card-words';
 import { flat, openerFirst, opensThread, type BoxKind, type CardBox, type CardBoxes, type OpenerShape } from '../../../../src/core/org/thread-card-boxes';
@@ -76,41 +75,34 @@ export function splitItemsOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'message
 }
 
 /**
- * Which kinds of live box draw their own Follow up field (threads_box_input): `true`, or why not. A
- * box's field follows up that box alone (core/org/thread-box-follow-up.ts). Guard:
- * tests/web/thread-box-input-guard.test.ts (a kind that draws its own Acknowledge draws the field or
- * says why here).
+ * Which kinds of live box take his words from the card's one field (threads_box_input): `true`, or why
+ * not. A send from that field files under the newest box that takes them (replyBoxOf), and follows up
+ * that box alone (core/org/thread-box-follow-up.ts). Guard: tests/web/thread-box-input-guard.test.ts (a
+ * kind that draws its own Acknowledge takes words or says why here).
  */
 export const BOX_INPUT: Record<BoxKind, true | string> = {
   answer: true, holding: true, waiting: true, update: true, opener: true,
-  // The decision box draws the decision's own field with its choices ("Reply to this decision...",
-  // thread-decision-box.tsx), never a Follow up field; it is then the card's one field (inputBoxes).
-  decision: 'the decision box draws the decision\'s own field with its choices (thread-decision-box.tsx), never a Follow up field',
+  // An open decision takes the card's one field's words itself (card-field-slot.ts): his reply answers or asks about it.
+  decision: 'an open decision takes the card\'s one field\'s words itself (card-field-slot.ts), never as a Follow up of a box',
 };
 
 /**
- * The ONE rule of whether a box, as drawn, draws its own Follow up field (threads_box_input): a live
+ * The ONE rule of whether a box takes his words from the card's one field (threads_box_input): a live
  * box (never one behind Earlier, never the new words of a box held above his press, `part`) of a kind
- * that takes one (BOX_INPUT). The boxes apply it to the boxes they draw (thread-card-boxes.tsx) and tell
- * the card whether any drew one, so the card keeps its own field exactly when none did (2026-12-17: a
- * card counted a box the drawing left without a field, and drew no place to reply at all). Pure.
+ * that takes them (BOX_INPUT). Pure.
  */
 export function drawsBoxField<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'part'>, earlier = false): boolean {
   return !earlier && !b.part && BOX_INPUT[b.kind] === true;
 }
 
 /**
- * The box of a card that draws the card's one Follow up field, as a list of at most one (2026-12-19,
- * the user: exactly one usable reply place per card; QA measured a needs card drawing an answer box's
- * field and the decision's both). A card with a decision box: none, the decision's own field takes his
- * words (his reply there answers or asks about the decision; BOX_INPUT). Else the newest live box that
- * takes one (drawsBoxField, newestBox), where his reply to the newest answer goes (2026-12-07). None:
- * the card keeps its own field. Pure.
+ * The box a send from the card's one field files under when no open decision takes it (2026-12-20, the
+ * task owner: the one field is the card's, at its end; his reply to the newest answer goes there, as on
+ * 2026-12-07): the newest live box that takes words (drawsBoxField, newestBox). Read at his send, so a
+ * newer box that came while he typed takes it. None: a plain Follow up of the card. Pure.
  */
-export function inputBoxes<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): CardBox<M>[] {
-  if (b.decision) return [];
-  const one = newestBox(b.open.filter((x) => drawsBoxField(x)));
-  return one ? [one] : [];
+export function replyBoxOf<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M> | null {
+  return newestBox(b.open.filter((x) => drawsBoxField(x))) ?? null;
 }
 
 /**
@@ -125,9 +117,9 @@ export function newestBox<B extends { at: string } & OpenerShape>(xs: readonly B
   return head && last && head !== last && opensThread(head) && !!head.at && head.at > last.at ? head : last;
 }
 
-/** The box the card's one field's words go into, once: the decision's own field on a card waiting on his decision (C3), else the one input box (inputBoxes). Pure. */
+/** Where a send from the card's one field files: the decision on a card waiting on his decision (C3), else the box replyBoxOf names. Pure. */
 export function cardDraftBox<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open'>): string | null {
-  return b.decision ? b.decision.key : inputBoxes(b)[0]?.key ?? null;
+  return b.decision ? b.decision.key : replyBoxOf(b)?.key ?? null;
 }
 
 /**
@@ -182,11 +174,6 @@ export function timeLineOf<B extends { asked?: string; at: string } & OpenerShap
 /** What a send from box `b` names (core/org/thread-box-follow-up.ts BoxRef): its ack id, and its Acknowledge's time when it draws one. Pure. */
 export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'ack'>): { re: string; at?: string } {
   return { re: b.ackId, ...(b.ack ? { at: b.ack.at } : {}) };
-}
-
-/** The question a box's field follows, in its first words (its accessible name). Pure. */
-export function boxQuestionName<M extends ViewMessage>(b: Pick<CardBox<M>, 'messages' | 'text'>): string {
-  return cut(b.messages[0]?.text ?? b.text ?? '');
 }
 
 /** Some box of the card carries its own Acknowledge (the card then draws no card-wide one). Pure. */

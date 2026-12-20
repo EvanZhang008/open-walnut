@@ -16,7 +16,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { boxesInTimeOrder, boxesOfCard, cardDraftBox, inputBoxes, newestBox, openerFirst, timeLineOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxesInTimeOrder, boxesOfCard, cardDraftBox, newestBox, replyBoxOf, openerFirst, timeLineOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { replyTargetOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -60,9 +60,9 @@ describe('the thread\'s own first post heads its card', () => {
   it('the newest box of the merged card is its opener: the card\'s one field, the chat card\'s Reply, the compact box', () => {
     const t = opened(three)
     const b = boxesOf(t)
-    // The card's one field: over the model's boxes, and over the boxes as drawn (the field boxes of the drawing).
+    // Where the card's one field files: over the model's boxes, and over the boxes as drawn.
     expect(cardDraftBox(b)).toBe('opener')
-    expect(cardDraftBox({ decision: null, open: inputBoxes({ decision: null, open: boxesInTimeOrder(b) }) })).toBe('opener')
+    expect(replyBoxOf({ open: boxesInTimeOrder(b) })?.key).toBe('opener')
     expect(newestBox(boxesInTimeOrder(b))?.key).toBe('opener')
     // The compact card draws the newest open box alone (thread-card-boxes.tsx: boxed.slice(-1)).
     expect(b.open.slice(-1).map((x) => x.key)).toEqual(['opener'])
@@ -158,7 +158,7 @@ describe('a thread opened from his chat message heads its card with its own firs
     expect(keys(timeLineOf(drawn, b.earlier).shown.map((x) => x.b))[0]).toBe(OWN)
     // The newest-box readers still take it: the card's one field, the chat card's Reply.
     expect(newestBox(drawn)?.key).toBe(OWN)
-    if (inputBoxes(b).length) expect(cardDraftBox(b)).toBe(OWN)
+    if (replyBoxOf(b) && !b.decision) expect(cardDraftBox(b)).toBe(OWN)
     expect(replyTargetOf(t as unknown as OrgThread, new Set(), NOW, null)).toEqual({ threadId: CHAT_ID, re: OWN })
   })
 

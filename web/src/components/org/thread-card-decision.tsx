@@ -19,7 +19,10 @@
  * in for the question: it is one plain line cut short, the question is drawn whole with its links.
  *
  * A boxed card that asks no decision (kind null) draws its boxes alone, through the same door: every
- * kind draws the boxes at one place in one tree, so a change of kind keeps each box and its field.
+ * kind draws the boxes at one place in one tree, so a change of kind keeps each box. The card's one
+ * reply field (threads_box_input, thread-card-field.tsx) is drawn there too, right after the boxes, in
+ * the same place for every kind, so a change of kind never draws it anew; the decision's words come
+ * from it (card-field-slot.ts), and no kind draws a field of its own beside it.
  *
  * A box with neither question nor description takes the card's summary as its words (C4,
  * boxesWithDecision); words that only repeat the title or the decision's question are no box and no
@@ -43,6 +46,7 @@ import { questionSaysTitle } from './thread-tldr';
 import { ThreadLetterAnswer } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer } from './ThreadChoiceAnswer';
 import { threadSummarySource } from './thread-text-source';
+import { CardFieldSlotContext, type CardFieldSlot } from './card-field-slot';
 
 /** The decision body kinds of a boxed card (the guard enumerates them: tests/web/thread-decision-body-guard.test.ts). */
 export const DECISION_KINDS = ['held', 'behind', 'needs', 'letter', 'choice'] as const;
@@ -51,7 +55,7 @@ export type DecisionKind = typeof DECISION_KINDS[number];
 /** The card's boxes as ThreadCardBoxes takes them, but the decision's parts (given here). */
 type BoxesProps = Omit<Parameters<typeof ThreadCardBoxes>[0], 'decision' | 'boxes'>;
 
-export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, leave, onFollowUp, state, askSlot, box, head, threadTools }: {
+export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, leave, onFollowUp, state, askSlot, box, head, threadTools, field, slot = null }: {
   /** Its decision body kind; null: a boxed card that asks no decision, its boxes alone. */
   kind: DecisionKind | null; t: OrgThread; owner: Task | undefined; boxes: CardBoxes<OrgThreadMessage>;
   /** The held ask's item (kind `held`). */
@@ -66,6 +70,10 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
   head?: boolean;
   /** The card's own tools beside a held ask's Snooze (the Watch eye, the menu: ThreadTools without its Snooze), so its foot is every card's (review P3). */
   threadTools?: ReactNode;
+  /** The card's one reply field (thread-card-field.tsx CardField), drawn after the boxes, before the foot. */
+  field?: ReactNode;
+  /** Its slot (card-field-slot.ts): the open decision's words come from that field. None: each kind draws its own field. */
+  slot?: CardFieldSlot | null;
 }) {
   const source = threadSummarySource(t);
   const words = (text: string) => <AgentText compact inline {...source} text={text} shortLinks testId="org-thread-decision-ask" />;
@@ -92,12 +100,17 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
   const trimmed = ({ description, ...rest }: DecisionParts): DecisionParts => (description && !repeatsTitle(description, said) ? { ...rest, description } : rest);
   const draw = (drawn?: DecisionParts, foot?: ReactNode) => {
     const parts = drawn && trimmed(drawn);
-    return (<>
-      <ThreadCardBoxes {...box} boxes={parts ? boxesWithDecision(boxes, parts, said) : boxes} {...(parts ? { decision: parts } : {})} />
-      {foot}
-    </>);
+    return (
+      <CardFieldSlotContext.Provider value={slot}>
+        <ThreadCardBoxes {...box} boxes={parts ? boxesWithDecision(boxes, parts, said) : boxes} {...(parts ? { decision: parts } : {})} />
+        {field}
+        {foot}
+      </CardFieldSlotContext.Provider>
+    );
   };
   const choices = <DecisionChoices t={t} onFollowUp={onFollowUp} state={state} field={{ owner }} />;
+  // The stay's word stands where the decision's own field was (HeldField); with the card's one field there is none: above its choices.
+  const inField: Pick<DecisionParts, 'stayInField'> = slot ? {} : { stayInField: true };
   // The thread's own question, where its title does not say it.
   const asked = ownQuestionOf(t);
   const ownQuestion = asked && !repeats(asked) ? words(asked) : undefined;
@@ -108,11 +121,11 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
     );
   }
   if (kind === 'behind' && held) {
-    return draw({ question: heldWords?.questionInTitle || repeats(held.ask) ? undefined : words(held.ask), ...(heldDesc ? { description: heldDesc } : {}), controls: choices, stayInField: true, data: { 'data-ask-id': held.id } });
+    return draw({ question: heldWords?.questionInTitle || repeats(held.ask) ? undefined : words(held.ask), ...(heldDesc ? { description: heldDesc } : {}), controls: choices, ...inField, data: { 'data-ask-id': held.id } });
   }
   if (kind === 'letter') return draw({ question: ownQuestion, controls: <ThreadLetterAnswer t={t} leave={leave} /> });
   if (kind === 'choice') return draw({ question: ownQuestion, controls: <ThreadChoiceAnswer t={t} leave={leave} /> });
   if (!kind) return draw();
-  // His choice held greyed: the stay's word stands where the decision's field was (stay-said.tsx HeldField).
-  return draw({ question: ownQuestion, controls: choices, stayInField: true });
+  // His choice held greyed: the stay's word stands where the decision's field was (stay-said.tsx HeldField), else above its choices.
+  return draw({ question: ownQuestion, controls: choices, ...inField });
 }

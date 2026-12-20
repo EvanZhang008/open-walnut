@@ -89,15 +89,14 @@
    of an entry in it he has not read: centred on the line's text, a small gap before it. */
 .org-thread-earlier-unread, .org-thread-box-unread { margin-left: 6px; vertical-align: middle; position: relative; top: -1px; }
 
-/* A live box's own Follow up field (threads_box_input; thread-card-boxes.tsx BoxField): the one input
-   box (styles/input-box.css), the same as the decision box's field and every card's, its mic and send
-   in it (2026-12-08, round 2, S2: one field look for every box). It sits on its own line above the
-   time line, so the time, the Acknowledge and its menu keep their places. */
+/* One part's own Follow up field where a surface draws one per part (the new Threads screen, the chat
+   card's reply row; thread-card-answer.tsx FollowUp `box`): the one input box, a small gap in it. */
 .org-thread-box-follow { gap: 2px; }
-/* Greyed with its box or card (threads_ack_stays): the same field in the same place, its keys in it, on the
-   grey ground, and he can still type and send there (BoxField: marked live, so thread-ack-stay.css leaves its
-   pointer; the task owner, 2026-12-18). A card greyed whole draws its box's own field too. */
-.org-thread[data-ack-stay] .org-thread-box-field[data-stay-live] .org-thread-follow { visibility: visible; }
+/* The card's one reply field (threads_box_input; thread-card-field.tsx CardField): the one input box
+   (styles/input-box.css), on the card's ground right after its last box, before its foot. Greyed with the
+   card (threads_ack_stays): the same field in the same place, usable, the grey a layer around it (FollowUp
+   stayLive; thread-ack-stay.css gives it its pointer; the task owner, 2026-12-18). */
+.org-thread[data-ack-stay] > .org-thread-follow.is-card-field[data-stay-live] { visibility: visible; }
 
 /* The card above a chat with little room (top-thread.css: lean, min, box): a card waiting on his decision
    keeps its decision box, and the box its answer (its choices and its field), as an ask card keeps its

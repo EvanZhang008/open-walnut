@@ -1,32 +1,30 @@
 /**
- * A boxed card's one Follow up field is in its newest live box (2026-12-19: exactly one usable reply place
- * per card; before, each live box had its own; experiment threads_box_input;
- * web/src/components/org/thread-card-boxes.tsx BoxField), through the built page on a node's
- * Threads-only view, on invented bakery content:
+ * A boxed card's ONE reply field, the card's own at its end (2026-12-20, the task owner after review r1:
+ * the field never moves into a box; experiment threads_box_input; web/src/components/org/thread-card-field.tsx),
+ * filing his words under the open decision, else the newest box that takes words, read at his send. Through
+ * the built page on a node's Threads-only view, on invented bakery content:
  *
- *  1. a two-box card draws no field of its own and one field, in its newest box; his words typed there
- *     and sent: that box greys in place with "Followed up" (threads_ack_stays), the first keeps its
- *     Acknowledge, a third box comes last with his words and the one field, and nothing above it moved
- *     (0 px); the server filed the message with that box (`re`) and read that box alone;
- *  2. words typed in a box wait in that box over a reload; the card's one field's words from before
- *     show in its newest box;
- *  3. a send that fails keeps its words in its box, with the card's own "Not sent" line; a server
- *     that does not say it takes a box (/api/config sendCapabilities) gets nothing, and the line says
- *     why ("Not sent: Walnut is updating. Try again in a minute.");
- *     After the send the focus is in a text field (the new box's own), never on a button: Enter once
- *     more acknowledges nothing. The card keeps its one field while a box is greyed, and he can still
- *     type in it (2026-12-18: after his Acknowledge he can still reply); so does a card greyed whole by
- *     the Acknowledge of its last box;
- *  4. switch off: the card's one field, as today, and no field in a box;
- *  5. at 800 and in the dark the parts of a box's foot (its time, its field, its Acknowledge) never
- *     overlap, and Tab goes the field, then that box's Acknowledge;
- *  6. a card waiting on his decision drawn with threads_one_card off (no decision card of its own):
- *     one field, in its newest box (the server keeps the box: a needs card takes box input too), and
- *     no field of the card's own;
+ *  1. a two-box card draws one field, the card's, after its boxes, and none in a box; it files under the
+ *     newest box; his words typed there and sent: that box greys in place with "Followed up"
+ *     (threads_ack_stays), the first keeps its Acknowledge, a third box comes last with his words, the same
+ *     field files under it now and keeps the focus, and nothing above it moved (0 px); the server filed the
+ *     message with that box (`re`) and read that box alone;
+ *  2. words typed in it wait under the card's one key over a reload; words an earlier version left under a
+ *     box's own key show in it;
+ *  3. a send that fails keeps its words in the field, with its "Not sent" line; a server that does not say
+ *     it takes a box (/api/config sendCapabilities) gets nothing, and the line says why ("Not sent: Walnut
+ *     is updating. Try again in a minute."). After the send the focus stays in the field, never on a
+ *     button: Enter once more acknowledges nothing. The card keeps its one field while a box is greyed,
+ *     and he can still type in it (2026-12-18: after his Acknowledge he can still reply); so does a card
+ *     greyed whole by the Acknowledge of its last box;
+ *  4. switch off: the card's own field as today, in its actions row, and no field in a box;
+ *  5. at 800 and in the dark a box's time and its Acknowledge never overlap, and the field sits under the
+ *     last box, inside the card;
+ *  6. a card waiting on his decision drawn with threads_one_card off: one field, the card's, none in a box;
  *  7. his words from a card's LAST unread box (2026-12-07, found by the phone port): that box greys
- *     "Followed up", the card is never greyed whole nor says "Acknowledged", his question is a new
- *     live box within a second with the focus in its field, the card's top and group do not change;
- *     at the one timer's end it goes to the group its state puts it in (the node's turn: Working).
+ *     "Followed up", the card is never greyed whole nor says "Acknowledged", his question is a new live box
+ *     within a second, the focus still in the field, the card's top and group do not change; at the one
+ *     timer's end it goes to the group its state puts it in (the node's turn: Working).
  * Stills of each state into BOXINPUT_STILLS. Condition waits only.
  */
 import fs from 'node:fs'
@@ -100,7 +98,12 @@ test.afterAll(async ({ request }) => {
 const panelOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
 const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
 const boxesOf = (card: Locator) => card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
-const fieldOf = (box: Locator) => box.getByTestId('org-thread-box-follow-input')
+/** The card's one reply field at its end (thread-card-field.tsx), its textarea, and where a send from it files now. */
+const fieldBoxOf = (card: Locator) => card.locator('.org-thread-follow.is-card-field')
+const fieldOf = (card: Locator) => fieldBoxOf(card).getByTestId('org-thread-follow-input')
+const filesUnder = (card: Locator) => fieldBoxOf(card).getAttribute('data-files-under')
+/** Fields inside a box: none (the one field is the card's). */
+const boxFields = (card: Locator) => card.locator('[data-testid="org-thread-entry"] textarea')
 
 /** The Threads-only page at `width`, the flags pinned (`off`: pinned off); `before`: runs on the page before its first load. */
 async function openThreadsOnly(page: Page, request: Parameters<typeof send>[0], width: number, flags = ON, off: string[] = [], before?: () => Promise<void>): Promise<Locator> {
@@ -143,69 +146,70 @@ async function topsAbove(view: Locator, card: Locator): Promise<Record<string, n
   return out
 }
 
-test('a two-box card: one field, in its newest box, none of the card\'s own; a send from it greys that box "Followed up", the first keeps its Acknowledge, his words come last with the field, nothing above moved', async ({ page, request }) => {
+test('a two-box card: one field, the card\'s after its boxes, none in a box; a send from it greys the newest box "Followed up", the first keeps its Acknowledge, his words come last, the same field keeps the focus, nothing above moved', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440)
   const a = cardIn(view, T.a)
   await a.scrollIntoViewIfNeeded()
   await expect(boxesOf(a)).toHaveCount(2)
-  // Exactly one usable reply place per card (2026-12-19): one field, in the newest box; none of the card's own.
-  await expect(a.getByTestId('org-thread-follow')).toHaveCount(0)
-  await expect(a.getByTestId('org-thread-box-follow')).toHaveCount(1)
+  // Exactly one usable reply place per card (2026-12-19): the card's one field at its end; none in a box.
+  await expect(a.getByTestId('org-thread-follow')).toHaveCount(1)
+  await expect(fieldBoxOf(a)).toHaveCount(1)
+  await expect(boxFields(a)).toHaveCount(0)
   const [first, second] = [boxesOf(a).nth(0), boxesOf(a).nth(1)]
-  await expect(fieldOf(first)).toHaveCount(0)
-  // Its name says which question it follows; at rest it is the one field look of every box (2026-12-08,
-  // round 2, S2: no slim box field), one line with its send key shown.
-  await expect(fieldOf(second)).toHaveAttribute('aria-label', 'Follow up on “And how hot should the oven be?”')
-  await expect(fieldOf(second)).toHaveAttribute('placeholder', 'Follow up…')
-  await expect(second.locator('.chat-input-controls')).toBeVisible()
-  expect((await second.locator('.chat-input-box').boundingBox())!.height).toBeLessThanOrEqual(36)
+  // After the last box, and it files under the newest box.
+  const lastBottom = await second.evaluate((el) => el.getBoundingClientRect().bottom)
+  expect((await fieldBoxOf(a).boundingBox())!.y, 'under the last box').toBeGreaterThanOrEqual(lastBottom - 0.5)
+  expect(await filesUnder(a)).toBe('tm-00000000b11a2')
+  // At rest the one field look of every card, one line with its send key shown.
+  await expect(fieldOf(a)).toHaveAttribute('placeholder', 'Follow up on this request')
+  await expect(fieldBoxOf(a).locator('.chat-input-controls')).toBeVisible()
+  expect((await fieldBoxOf(a).locator('.chat-input-box').boundingBox())!.height).toBeLessThanOrEqual(36)
   await still(a, '1-two-boxes-1440-light')
-  // Tab goes the field (its own keys with it), then that box's Acknowledge.
-  await fieldOf(second).focus()
-  await expect(second.locator('.chat-input-controls')).toBeVisible()
+  // Tab goes the field (its own keys with it), then on to the card's foot, never back into a box.
+  await fieldOf(a).focus()
   const out = async (): Promise<string> => {
     for (let i = 0; i < 6; i++) {
       await page.keyboard.press('Tab')
       const where = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null
-        return el?.closest('[data-testid="org-thread-box-follow"]') ? '' : `${el?.closest('[data-testid="org-thread-entry"]')?.getAttribute('data-entry') ?? ''} ${el?.dataset.testid ?? el?.className ?? ''}`
+        return el?.closest('.org-thread-follow.is-card-field') ? '' : `${el?.closest('[data-testid="org-thread-entry"]') ? 'in a box' : 'after'} ${el?.dataset.testid ?? el?.className ?? ''}`
       })
       if (where) return where
     }
     return 'still in the field'
   }
-  expect(await out()).toBe('tm-00000000b11a2 org-thread-entry-ack')
-  await fieldOf(second).click()
+  expect(await out()).toMatch(/^after /)
+  await fieldOf(a).click()
   await page.keyboard.type('Can it prove in a basket?')
   await still(a, '2-typing-1440-light')
+  const field = await fieldOf(a).elementHandle()
   const before = await topsAbove(view, a)
   await page.keyboard.press('Enter')
-  // The box he typed in greys in place, "Followed up" where its Acknowledge was; the first keeps its Acknowledge.
+  // The box it filed under greys in place, "Followed up" where its Acknowledge was; the first keeps its Acknowledge.
   await expect(second).toHaveAttribute('data-ack-stay-box', '')
   await expect(second.getByTestId('thread-ack-stay-label')).toHaveText('Followed up')
   await expect(first).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(first.getByTestId('org-thread-entry-ack')).toBeVisible()
-  // His words, a third box at the bottom, waiting: the newest now, it holds the card's one field.
+  // His words, a third box at the bottom, waiting: the newest now, the one field files under it.
   await expect(boxesOf(a)).toHaveCount(3)
   const third = boxesOf(a).nth(2)
   await expect(third.getByTestId('org-thread-bubble')).toHaveText('Can it prove in a basket?')
   await expect(third.locator('.org-thread-entry-by')).toContainText('No answer yet')
-  await expect(fieldOf(third)).toBeVisible()
-  await expect(fieldOf(third)).toHaveValue('')
+  await expect.poll(() => filesUnder(a)).toBe(await third.getAttribute('data-entry'))
+  await expect(fieldOf(a)).toHaveValue('')
   const now = await topsAbove(view, a)
   for (const [k, y] of Object.entries(before)) expect(now[k], `${k} stays where it was`).toBe(y)
-  // Still one field: the greyed box keeps its words and "Followed up", its field went on to the newest box,
-  // which he can type in (the task owner, 2026-12-18: after he acknowledges he can still reply): never inert.
-  await expect(a.getByTestId('org-thread-box-follow')).toHaveCount(1)
-  await expect(fieldOf(second)).toHaveCount(0)
+  // Still one field, the same element, never drawn anew; he can type in it (the task owner, 2026-12-18: after he acknowledges he can still reply).
+  await expect(a.getByTestId('org-thread-follow')).toHaveCount(1)
+  await expect(boxFields(a)).toHaveCount(0)
+  expect(await fieldOf(a).evaluate((el, was) => el === was, field), 'the same field').toBe(true)
   await expect(second.getByTestId('org-thread-bubble')).toHaveText('And how hot should the oven be?')
-  const oneField = third.locator('.org-thread-box-field')
-  await expect(oneField).not.toHaveAttribute('inert', '')
-  await expect(oneField).not.toHaveAttribute('aria-hidden', 'true')
-  await expect(fieldOf(oneField)).toBeEditable()
-  expect(await fieldOf(oneField).evaluate((el) => getComputedStyle(el).pointerEvents)).not.toBe('none')
-  // The focus went on to a text field (the new box's own), never to a button a second Enter would press.
-  await expect(fieldOf(third)).toBeFocused()
+  await expect(fieldBoxOf(a)).not.toHaveAttribute('inert', '')
+  await expect(fieldBoxOf(a)).not.toHaveAttribute('aria-hidden', 'true')
+  await expect(fieldOf(a)).toBeEditable()
+  expect(await fieldOf(a).evaluate((el) => getComputedStyle(el).pointerEvents)).not.toBe('none')
+  // The focus stays in the text field, never on a button a second Enter would press.
+  await expect(fieldOf(a)).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(first).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(first.getByTestId('org-thread-entry-ack')).toBeVisible()
@@ -219,46 +223,45 @@ test('a two-box card: one field, in its newest box, none of the card\'s own; a s
   const cardHeight = (await a.boundingBox())!.height
   await first.getByTestId('org-thread-entry-ack').click()
   await expect(a).toHaveAttribute('data-ack-stay', '')
-  await expect(a.getByTestId('org-thread-box-follow')).toHaveCount(1)
-  await expect(fieldOf(oneField)).toBeVisible()
-  await expect(oneField).not.toHaveAttribute('inert', '')
-  await expect(fieldOf(oneField)).toBeEditable()
+  await expect(a.getByTestId('org-thread-follow')).toHaveCount(1)
+  await expect(fieldOf(a)).toBeVisible()
+  await expect(fieldBoxOf(a)).not.toHaveAttribute('inert', '')
+  await expect(fieldOf(a)).toBeEditable()
   expect((await a.boundingBox())!.height).toBe(cardHeight)
   // He types in the greyed card's field: his words go in, and nothing moves.
-  await fieldOf(oneField).click()
+  await fieldOf(a).click()
   await page.keyboard.type('And the crust?')
-  await expect(fieldOf(oneField)).toHaveValue('And the crust?')
+  await expect(fieldOf(a)).toHaveValue('And the crust?')
   expect((await a.boundingBox())!.height).toBe(cardHeight)
   await still(a, '3b-acknowledged-whole-1440-light')
 })
 
-test('words typed in a box wait in that box over a reload; the card\'s one field\'s words show in its newest box', async ({ page, request }) => {
+test('words typed in the card\'s field wait under its one key over a reload; words an earlier version left under a box\'s key show in it', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440, ON, [], async () => {
-    // Words he typed in the card's one field before the switch came on.
-    await page.addInitScript((id) => { if (!sessionStorage.getItem('seeded-card-draft')) { sessionStorage.setItem('seeded-card-draft', '1'); localStorage.setItem(`draft:thread-follow:${id}`, 'Brioche with more butter?') } }, T.d)
+    // Words he typed in a box's own field of an earlier version (its own key per box).
+    await page.addInitScript((id) => { if (!sessionStorage.getItem('seeded-box-draft')) { sessionStorage.setItem('seeded-box-draft', '1'); localStorage.setItem(`draft:thread-follow:${id}:box:tm-00000000b14a2`, 'Brioche with more butter?') } }, T.d)
   })
   const b = cardIn(view, T.b)
   await b.scrollIntoViewIfNeeded()
-  await fieldOf(boxesOf(b).nth(1)).click()
+  await fieldOf(b).click()
   await page.keyboard.type('Can I use dark rye?')
   const d = cardIn(view, T.d)
   await d.scrollIntoViewIfNeeded()
-  await expect(fieldOf(boxesOf(d).nth(1))).toHaveValue('Brioche with more butter?')
-  // One field per card: the older box draws none (2026-12-19).
-  await expect(fieldOf(boxesOf(d).nth(0))).toHaveCount(0)
+  await expect(fieldOf(d)).toHaveValue('Brioche with more butter?')
+  await expect(boxFields(d)).toHaveCount(0)
   await still(d, '4-carried-draft-1440-light')
-  // The field keeps its words in the box's own draft once he pauses (ChatInput's save after typing).
-  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), `draft:thread-follow:${T.b}:box:tm-00000000b12a2`), { timeout: 10_000 }).toContain('Can I use dark rye?')
+  // The field keeps its words under the card's one key once he pauses (ChatInput's save after typing).
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), `draft:thread-follow:${T.b}`), { timeout: 10_000 }).toContain('Can I use dark rye?')
   await page.reload()
   const again = panelOf(page).getByTestId('threads-only-view')
   await expect(cardIn(again, T.b)).toBeVisible({ timeout: 30_000 })
-  await expect(fieldOf(boxesOf(cardIn(again, T.b)).nth(1))).toHaveValue('Can I use dark rye?', { timeout: 10_000 })
-  await expect(fieldOf(boxesOf(cardIn(again, T.b)).nth(0))).toHaveCount(0)
-  await expect(fieldOf(boxesOf(cardIn(again, T.d)).nth(1))).toHaveValue('Brioche with more butter?')
+  await expect(fieldOf(cardIn(again, T.b))).toHaveValue('Can I use dark rye?', { timeout: 10_000 })
+  await expect(boxFields(cardIn(again, T.b))).toHaveCount(0)
+  await expect(fieldOf(cardIn(again, T.d))).toHaveValue('Brioche with more butter?')
   await still(cardIn(again, T.b), '5-draft-after-reload-1440-light')
 })
 
-test('a send that fails keeps its words in its box, with "Not sent"', async ({ page, request }) => {
+test('a send that fails keeps its words in the card\'s field, with "Not sent"', async ({ page, request }) => {
   await page.routeWebSocket(/\/ws(?:\?|$)/, (socket) => {
     const server = socket.connectToServer()
     socket.onMessage((message) => {
@@ -275,15 +278,16 @@ test('a send that fails keeps its words in its box, with "Not sent"', async ({ p
   const view = await openThreadsOnly(page, request, 1440)
   const c = cardIn(view, T.c)
   await c.scrollIntoViewIfNeeded()
-  // The card's one field is in its newest box (2026-12-19).
+  // The card's one field at its end files under its newest box (2026-12-20).
   const newest = boxesOf(c).nth(1)
-  await fieldOf(newest).click()
+  expect(await filesUnder(c)).toBe(await newest.getAttribute('data-entry'))
+  await fieldOf(c).click()
   await page.keyboard.type('Rosemary or olives on top?')
   await page.keyboard.press('Enter')
-  await expect(newest.getByTestId('org-thread-follow-failed')).toHaveText('Not sent. Your words and pictures are still here.')
+  await expect(fieldBoxOf(c).getByTestId('org-thread-follow-failed')).toHaveText('Not sent. Your words and pictures are still here.')
   // Small red words read 4.5:1 or more on the card (the error red was 3.55:1 on white).
-  expect(await contrastOf(newest.getByTestId('org-thread-follow-failed'))).toBeGreaterThanOrEqual(4.5)
-  await expect(fieldOf(newest)).toHaveValue('Rosemary or olives on top?')
+  expect(await contrastOf(fieldBoxOf(c).getByTestId('org-thread-follow-failed'))).toBeGreaterThanOrEqual(4.5)
+  await expect(fieldOf(c)).toHaveValue('Rosemary or olives on top?')
   await expect(newest).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(newest.getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(boxesOf(c)).toHaveCount(2)
@@ -302,13 +306,13 @@ test('a server that does not say it takes a box: "Not sent" says why, his words 
   })
   const c = cardIn(view, T.c)
   await c.scrollIntoViewIfNeeded()
-  // The card's one field is in its newest box (2026-12-19).
+  // The card's one field at its end files under its newest box (2026-12-20).
   const newest = boxesOf(c).nth(1)
-  await fieldOf(newest).click()
+  await fieldOf(c).click()
   await page.keyboard.type('Sea salt or rock salt?')
   await page.keyboard.press('Enter')
-  await expect(newest.getByTestId('org-thread-follow-failed')).toHaveText('Not sent: Walnut is updating. Try again in a minute.')
-  await expect(fieldOf(newest)).toHaveValue('Sea salt or rock salt?')
+  await expect(fieldBoxOf(c).getByTestId('org-thread-follow-failed')).toHaveText('Not sent: Walnut is updating. Try again in a minute.')
+  await expect(fieldOf(c)).toHaveValue('Sea salt or rock salt?')
   await expect(newest).not.toHaveAttribute('data-ack-stay-box', '')
   await page.waitForTimeout(1_000)
   expect((await stored(request, T.c)).messages.some((x) => x.text === 'Sea salt or rock salt?')).toBe(false)
@@ -316,66 +320,62 @@ test('a server that does not say it takes a box: "Not sent" says why, his words 
   await still(c, '6b-not-sent-why-1440-light')
 })
 
-test('switch off: the card\'s one field as today, no field in a box', async ({ page, request }) => {
+test('switch off: the card\'s own field as today, in its actions row, no field in a box', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440, BASE_ON, ['threads_box_input'])
   const c = cardIn(view, T.c)
   await c.scrollIntoViewIfNeeded()
   await expect(boxesOf(c)).toHaveCount(2)
-  await expect(c.getByTestId('org-thread-box-follow')).toHaveCount(0)
+  await expect(boxFields(c)).toHaveCount(0)
+  await expect(fieldBoxOf(c)).toHaveCount(0)
   await expect(c.getByTestId('org-thread-follow')).toHaveCount(1)
+  await expect(c.locator('.org-thread-actions [data-testid="org-thread-follow"]')).toHaveCount(1)
   await expect(c.getByTestId('org-thread-follow-input')).toHaveAttribute('placeholder', 'Follow up on this request')
   await still(c, '7-switch-off-1440-light')
 })
 
 for (const [width, theme] of [[800, 'light'], [800, 'dark'], [1440, 'dark']] as const) {
-  test(`at ${width}, ${theme}: a box's time, its field and its Acknowledge never overlap`, async ({ page, request }) => {
+  test(`at ${width}, ${theme}: a box's time and its Acknowledge never overlap; the card's field sits under its last box, inside the card`, async ({ page, request }) => {
     await page.emulateMedia({ colorScheme: theme })
     const view = await openThreadsOnly(page, request, width)
     const c = cardIn(view, T.c)
     await c.scrollIntoViewIfNeeded()
-    // One field per card (2026-12-19): in the newest box; every box has its time and its Acknowledge.
-    await expect(c.getByTestId('org-thread-box-follow')).toHaveCount(1)
+    // One field per card, the card's (2026-12-20); every box has its time and its Acknowledge.
+    await expect(fieldBoxOf(c)).toHaveCount(1)
+    await expect(boxFields(c)).toHaveCount(0)
     const all = await boxesOf(c).all()
     for (const b of all) {
-      const newest = b === all[all.length - 1]
-      await expect(b.getByTestId('org-thread-box-follow')).toHaveCount(newest ? 1 : 0)
       const parts = [
         ['time', await b.locator('.org-thread-entry-by').boundingBox()],
         ['acknowledge', await b.getByTestId('org-thread-entry-ack').boundingBox()],
-        ...(newest ? [['field', await b.getByTestId('org-thread-box-follow').boundingBox()] as const] : []),
       ] as const
       for (const [name, r] of parts) expect(r, `${name} is drawn`).toBeTruthy()
-      for (let i = 0; i < parts.length; i++) {
-        for (let j = i + 1; j < parts.length; j++) {
-          const p = parts[i]![1]!, q = parts[j]![1]!
-          const apart = p.x + p.width <= q.x + 0.5 || q.x + q.width <= p.x + 0.5 || p.y + p.height <= q.y + 0.5 || q.y + q.height <= p.y + 0.5
-          expect(apart, `${parts[i]![0]} and ${parts[j]![0]} do not overlap`).toBe(true)
-        }
-      }
-      if (!newest) continue
-      // Its placeholder reads 4.5:1 or more on the field, in both themes.
-      expect(await contrastOf(fieldOf(b), { placeholder: true }), 'the placeholder\'s contrast').toBeGreaterThanOrEqual(4.5)
-      // The field stays inside its box.
-      const box = (await b.boundingBox())!
-      const f = parts[2]![1]!
-      expect(f.x).toBeGreaterThanOrEqual(box.x)
-      expect(f.x + f.width).toBeLessThanOrEqual(box.x + box.width + 0.5)
+      const p = parts[0][1]!, q = parts[1][1]!
+      const apart = p.x + p.width <= q.x + 0.5 || q.x + q.width <= p.x + 0.5 || p.y + p.height <= q.y + 0.5 || q.y + q.height <= p.y + 0.5
+      expect(apart, 'its time and its Acknowledge do not overlap').toBe(true)
     }
+    // The field: under the last box, inside the card; its placeholder reads 4.5:1 or more, in both themes.
+    const f = (await fieldBoxOf(c).boundingBox())!
+    const last = (await all[all.length - 1]!.boundingBox())!
+    const card = (await c.boundingBox())!
+    expect(f.y, 'under the last box').toBeGreaterThanOrEqual(last.y + last.height - 0.5)
+    expect(f.x).toBeGreaterThanOrEqual(card.x)
+    expect(f.x + f.width).toBeLessThanOrEqual(card.x + card.width + 0.5)
+    expect(await contrastOf(fieldOf(c), { placeholder: true }), 'the placeholder\'s contrast').toBeGreaterThanOrEqual(4.5)
     await still(c, `8-foot-${width}-${theme}`)
   })
 }
 
-test('a card waiting on his decision, drawn with threads_one_card off: one field, in its newest box, as on every open card', async ({ page, request }) => {
+test('a card waiting on his decision, drawn with threads_one_card off: one field, the card\'s, none in a box, as on every open card', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440, ON.filter((f) => f !== 'threads_one_card'), ['threads_one_card'])
   const e = cardIn(view, T.e)
   await e.scrollIntoViewIfNeeded()
   await expect(e).toBeVisible()
-  // 2026-12-07: no box field on a card in needs was a defect (thread-decision-body-guard.test.ts); since
-  // 2026-12-19 a card has one field: with no decision box drawn (threads_one_card off), its newest box's,
-  // so the card draws none of its own.
-  await expect(e.getByTestId('org-thread-box-follow')).toHaveCount(1)
-  await expect(boxesOf(e).last().getByTestId('org-thread-box-follow')).toHaveCount(1)
-  await expect(e.getByTestId('org-thread-follow')).toHaveCount(0)
+  // 2026-12-07: no place to reply on a card in needs was a defect (thread-decision-body-guard.test.ts); since
+  // 2026-12-20 a card has one field, the card's at its end, and no box draws one.
+  await expect(e.getByTestId('org-thread-follow')).toHaveCount(1)
+  await expect(fieldBoxOf(e)).toHaveCount(1)
+  await expect(boxFields(e)).toHaveCount(0)
+  await expect(e.locator('textarea')).toHaveCount(1)
   await still(e, '9-needs-one-card-off-1440-light')
 })
 
@@ -393,7 +393,7 @@ async function endTimer(page: Page): Promise<void> {
   }, await untils(page))
 }
 
-test('his words from the card\'s last unread box: that box "Followed up", never the card greyed whole; his question live at once with the focus; the card keeps its place, then goes where its state puts it', async ({ page, request }) => {
+test('his words filed under the card\'s last unread box: that box "Followed up", never the card greyed whole; his question live at once, the focus still in the field; the card keeps its place, then goes where its state puts it', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440)
   const f = cardIn(view, T.f)
   await f.scrollIntoViewIfNeeded()
@@ -403,11 +403,12 @@ test('his words from the card\'s last unread box: that box "Followed up", never 
   const group = await f.getAttribute('data-group')
   expect(group, 'his to read').toBe('read')
   const head = async () => Math.round((await f.getByTestId('org-thread-head').boundingBox())!.y * 10) / 10
-  await fieldOf(last).click()
+  expect(await filesUnder(f)).toBe(await last.getAttribute('data-entry'))
+  await fieldOf(f).click()
   await page.keyboard.type('Can it bake on a stone?')
   const before = await topsAbove(view, f)
   const top = await head()
-  // Page side, every frame from his Enter: when his question's box is drawn and when its field has the focus.
+  // Page side, every frame from his Enter: when his question's box is drawn and when the card's field has the focus.
   await page.evaluate((id) => {
     const w = window as unknown as { __r5?: { sent?: number; box?: number; focus?: number } }
     const r: { sent?: number; box?: number; focus?: number } = (w.__r5 = {})
@@ -417,7 +418,7 @@ test('his words from the card\'s last unread box: that box "Followed up", never 
       const boxes = card ? Array.from(card.querySelectorAll('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')) : []
       const a = document.activeElement
       if (r.sent !== undefined && r.box === undefined && boxes.length >= 2) r.box = performance.now()
-      if (r.sent !== undefined && r.focus === undefined && !!a && !!boxes[1]?.contains(a) && a.matches('[data-testid="org-thread-box-follow-input"]')) r.focus = performance.now()
+      if (r.sent !== undefined && r.focus === undefined && !!a && !!card?.contains(a) && a.matches('.org-thread-follow.is-card-field [data-testid="org-thread-follow-input"]')) r.focus = performance.now()
       if (r.box === undefined || r.focus === undefined) requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
@@ -428,15 +429,15 @@ test('his words from the card\'s last unread box: that box "Followed up", never 
   await expect(last.getByTestId('thread-ack-stay-label')).toHaveText('Followed up')
   await expect(f).not.toHaveAttribute('data-ack-stay', '')
   await expect(f.getByTestId('thread-ack-stay-label')).toHaveCount(1)
-  // His question: a new live box at the card's bottom within a second, the focus in its own field.
+  // His question: a new live box at the card's bottom within a second, the focus still in the card's field.
   await expect(boxesOf(f)).toHaveCount(2, { timeout: 1_000 })
   const asked = boxesOf(f).nth(1)
   await expect(asked.getByTestId('org-thread-bubble')).toHaveText('Can it bake on a stone?', { timeout: 1_000 })
-  await expect(fieldOf(asked)).toBeFocused({ timeout: 1_000 })
+  await expect(fieldOf(f)).toBeFocused({ timeout: 1_000 })
   const took = await page.evaluate(() => { const r = (window as unknown as { __r5: { sent: number; box: number; focus: number } }).__r5; return { box: Math.round(r.box - r.sent), focus: Math.round(r.focus - r.sent) } })
   console.log('boxlast from his Enter (ms)', JSON.stringify(took))
   expect(took.box, 'his question\'s box drawn within a second').toBeLessThan(1_000)
-  expect(took.focus, 'the focus in its field within a second').toBeLessThan(1_000)
+  expect(took.focus, 'the focus in the field within a second').toBeLessThan(1_000)
   // Nothing above it moved, nor its own top; it stays in its group.
   expect(await head(), 'the card\'s top').toBe(top)
   const now = await topsAbove(view, f)

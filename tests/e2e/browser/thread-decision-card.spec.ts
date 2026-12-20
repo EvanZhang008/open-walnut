@@ -223,10 +223,13 @@ test.afterAll(async ({ request }) => {
 const panelOf = (page: Page, sid: string) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
 const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
 const boxesOf = (card: Locator) => card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
-const fieldOf = (box: Locator) => box.getByTestId('org-thread-box-follow-input')
+/** A field inside a box: none since 2026-12-20 (the one field is the card's, at its end: thread-card-field.tsx). */
+const fieldOf = (box: Locator) => box.locator('textarea')
 const decisionOf = (card: Locator) => card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
-/** The card's one field beside a decision (2026-12-19: exactly one usable reply place per card): the decision's own, in its answer area. */
-const decisionFieldOf = (card: Locator) => decisionOf(card).locator('[data-testid="org-thread-decision-answer"] textarea')
+/** The card's one field (2026-12-19: exactly one usable reply place per card; 2026-12-20: the card's own, at its end, right under the decision): beside an open decision its send files under the decision. */
+const cardFieldOf = (card: Locator) => card.locator('.org-thread-follow.is-card-field')
+const decisionFieldOf = (card: Locator) => cardFieldOf(card).getByTestId('org-thread-follow-input')
+const filesUnder = (card: Locator) => cardFieldOf(card).getAttribute('data-files-under')
 /** Every field on the card he can type in now. */
 const fieldsOf = (card: Locator) => card.locator('textarea:visible')
 const DECISION_FIELD = 'Reply to this decision…'
@@ -236,8 +239,11 @@ async function oneDecisionBox(card: Locator, options: number): Promise<Locator> 
   await expect(box).toHaveCount(1)
   await expect(box.getByTestId('org-answer-option')).toHaveCount(options)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(options)
-  await expect(box.getByPlaceholder(DECISION_FIELD)).toBeVisible()
+  // The card's one field, right under the decision box, says it answers the decision; none inside the box.
+  await expect(box.locator('textarea')).toHaveCount(0)
   await expect(card.getByPlaceholder(DECISION_FIELD)).toHaveCount(1)
+  await expect(cardFieldOf(card).getByPlaceholder(DECISION_FIELD)).toBeVisible()
+  expect(await filesUnder(card)).toBe('decision')
   await expect(card.getByPlaceholder('Reply\u2026')).toHaveCount(0)
   await expect(card.getByPlaceholder('Follow up on this request')).toHaveCount(0)
   await expect(box.locator('[data-testid="action-snooze"], [data-testid="org-thread-snooze"], [data-testid="org-thread-watch"]')).toHaveCount(0)
@@ -392,9 +398,10 @@ test('Y: all boxes, the decision last with the ask\'s detail; Earlier', async ({
 test('Y: the card\'s one field is the decision\'s; his words in it stay, with the focus, while the held ask goes a step behind and back, and over a reload', async ({ page, request }) => {
   test.skip(!WALK, 'stills only')
   // Before 2026-12-19 each box of a decision card had its own Follow up field, and this test sent a
-  // follow-up from the unread box. One field per card now: the box draws none, and his words go in the
-  // decision's own field (the next test: his reply to the decision). Here: that one field keeps its words
-  // and the focus when the card's kind changes under him (decision-field-carry.ts), and over a reload.
+  // follow-up from the unread box. One field per card now, the card's at its end: no box draws one, and
+  // beside the open decision his words file under it (the next test: his reply to the decision). Here: that
+  // one field is the same element, keeps his words and the focus when the card's kind changes under him
+  // (held, a step behind, held again: review r1 A3), and its words wait over a reload.
   await ask(request, cards.y.task, Y_ASK, Y_OPTIONS, Y_MORE)
   await heldOn(request, cards.y.task, cards.y.id)
   const threadNow = async () => ((await (await request.get(`/api/v1/tasks/${cards.y.task}/threads`)).json()) as { threads: Array<{ id: string; heldAsk?: { id: string } }> }).threads.find((t) => t.id === cards.y.id)!
@@ -403,15 +410,19 @@ test('Y: the card\'s one field is the decision\'s; his words in it stay, with th
   const card = cardIn(view, cards.y.id)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
   await expect(card.locator(`[data-item-id="${held}"]`), 'held: the ask card\'s own parts').toHaveCount(1)
-  await expect(card.getByTestId('org-thread-box-follow-input')).toHaveCount(0)
+  await expect(card.locator('[data-testid="org-thread-entry"] textarea')).toHaveCount(0)
   await expect(fieldsOf(card)).toHaveCount(1)
+  expect(await filesUnder(card)).toBe('decision')
   await decisionFieldOf(card).click()
   await page.keyboard.type('How deep for the beans?')
+  const field = await decisionFieldOf(card).elementHandle()
   const snooze = (until: string | null) => send(request, 'put', `/api/v1/tasks/${cards.y.task}/actions/${held}/snooze`, { until })
   const kept = async (what: string) => {
     await expect(fieldsOf(card), `${what}: one field`).toHaveCount(1)
+    expect(await decisionFieldOf(card).evaluate((el, was) => el === was, field), `${what}: the same field, never drawn anew`).toBe(true)
     await expect(decisionFieldOf(card), `${what}: his words in it`).toHaveValue('How deep for the beans?')
     await expect(decisionFieldOf(card), `${what}: the focus in it`).toBeFocused()
+    expect(await filesUnder(card), `${what}: it files under the decision`).toBe('decision')
   }
   // A step behind: the task's ask item put aside, the thread still holding the ask (OrgThreads.tsx heldItem).
   await snooze(new Date(Date.now() + 3_600_000).toISOString())
@@ -458,7 +469,7 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   const asked = question.slice(0, 60)
   const card = cardIn(await open(page, cards.y.sid), cards.y.id)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
-  const field = decisionOf(card).getByPlaceholder(DECISION_FIELD)
+  const field = cardFieldOf(card).getByPlaceholder(DECISION_FIELD)
   await field.fill(question)
   const placed = found(await edgeAt(page, cardSel(cards.y.id), 'top', true), 'the card', 'his press')
   // The group it is drawn in at his press, read, never assumed.
@@ -667,7 +678,9 @@ const choiceTitleOf = (stamp: string) => `Net the cherries now or in May ${stamp
 async function answerRows(answer: Locator): Promise<{ width: number; options: number[]; field: number; fieldBelow: boolean }> {
   return answer.evaluate((el) => {
     const opts = [...el.querySelectorAll('[data-testid="org-answer-option"]')].map((o) => o.getBoundingClientRect())
-    const field = el.querySelector('textarea')?.closest('.reply-composer')?.getBoundingClientRect()
+    // The answer area's own field where the card draws none of its own, else the card's one field right under the decision (thread-card-field.tsx).
+    const ta = el.querySelector('textarea') ?? el.closest('[data-testid="org-thread"]')?.querySelector('.org-thread-follow.is-card-field textarea')
+    const field = ta?.closest('.reply-composer')?.getBoundingClientRect()
     return {
       width: Math.round(el.getBoundingClientRect().width), options: opts.map((r) => Math.round(r.width)),
       field: Math.round(field?.width ?? 0), fieldBelow: !!field && field.top >= Math.max(...opts.map((r) => r.bottom)) - 1,
@@ -823,7 +836,7 @@ test('N (card V): a thread\'s own decision: one field, the decision\'s, the deci
     // The card's tools in its foot: Snooze and the Watch eye, outside the box.
     await expect(card.getByTestId('org-thread-watch')).toHaveCount(1)
     // One field per card (2026-12-19; before, each box had its own, of one look: S2): the follow-up box
-    // draws none, the decision's own field is the card's one, its send key there at rest.
+    // draws none, the card's one field under the decision files under it, its send key there at rest.
     const answer = boxes.last()
     await expect(fieldOf(answer)).toHaveCount(0)
     await expect(fieldsOf(card)).toHaveCount(1)
@@ -834,7 +847,7 @@ test('N (card V): a thread\'s own decision: one field, the decision\'s, the deci
       const cs = getComputedStyle(el), r = el.getBoundingClientRect(), wrap = ta.closest('.reply-composer')!.getBoundingClientRect()
       return { h: Math.round(r.height), bg: cs.backgroundColor, radius: cs.borderRadius, font: getComputedStyle(ta).fontSize, send: getComputedStyle(el.querySelector('.chat-input-controls')!).display !== 'none', wrap: Math.round(wrap.height) }
     })
-    const its = await look(box)
+    const its = await look(cardFieldOf(card))
     console.log(`N field look at ${width}: decision ${JSON.stringify(its)}`)
     expect(its.send, `at ${width}: its send key at rest`).toBe(true)
   }
@@ -843,17 +856,18 @@ test('N (card V): a thread\'s own decision: one field, the decision\'s, the deci
   const boxes = boxesOf(card)
   const answer = boxes.last()
   await expect(answer).toContainText('the shelf takes 9')
-  // Words typed in the decision's own field stay there through a remount, never in the follow-up box (C3).
-  await decisionOf(card).getByPlaceholder(DECISION_FIELD).click()
+  // Words typed in the card's one field, under the decision, stay there through a remount, never in a box (C3).
+  await cardFieldOf(card).getByPlaceholder(DECISION_FIELD).click()
   await page.keyboard.type('Deep, but only twelve')
-  // Kept under the decision's own key (its field writes it as he types), then the card drawn again.
-  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key) ?? '', `draft:thread-follow:${cards.n.id}:decision`), { timeout: 10_000 }).toContain('Deep, but only twelve')
+  // Kept under the card's one key (its field writes it as he types), then the card drawn again.
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key) ?? '', `draft:thread-follow:${cards.n.id}`), { timeout: 10_000 }).toContain('Deep, but only twelve')
   const again = cardIn(await open(page, cards.n.sid), cards.n.id)
   await expect(again.getByTestId('org-answer-option')).toHaveCount(3, { timeout: 30_000 })
-  await expect(decisionOf(again).locator('textarea')).toHaveValue('Deep, but only twelve')
-  // Never in the follow-up box: it draws no field.
+  await expect(decisionFieldOf(again)).toHaveValue('Deep, but only twelve')
+  // Never in a box: none draws a field.
   await expect(fieldOf(boxesOf(again).last())).toHaveCount(0)
-  await decisionOf(again).locator('textarea').fill('')
+  await expect(decisionOf(again).locator('textarea')).toHaveCount(0)
+  await decisionFieldOf(again).fill('')
   await boxesOf(again).last().getByTestId('org-thread-entry-ack').click()
   await expect(boxesOf(again).last()).toHaveAttribute('data-ack-stay-box', '')
   // The options stay.
@@ -876,7 +890,7 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
     const tool: Record<string, string> = { 'action-snooze': 'snooze', 'org-thread-snooze': 'snooze', 'org-thread-watch': 'watch' }
     return {
       kinds: els.map((e) => e.getAttribute('data-kind')),
-      fields: els.map((e) => !!e.querySelector('[data-testid="org-thread-box-follow-input"]')),
+      fields: els.map((e) => !!e.querySelector('textarea')),
       acks: els.map((e) => !!e.querySelector('[data-testid="org-thread-entry-ack"]')),
       text: els.map((e) => e.innerText),
       // Each box's top from the card's own top, and on the page.
@@ -895,8 +909,10 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
   }
   const before = await read()
   expect(before.kinds).toEqual(['update', 'answer'])
-  // One field per card (2026-12-19): the newest box's.
-  expect(before.fields).toEqual([false, true])
+  // One field per card, the card's at its end (2026-12-20): none in a box; it files under the newest box.
+  expect(before.fields).toEqual([false, false])
+  await expect(fieldsOf(card)).toHaveCount(1)
+  await expect(cardFieldOf(card)).toHaveCount(1)
   expect(before.foot).toEqual(['snooze', 'watch', 'menu'])
   await still(card, `${TAG}-Z-before-needs-1440-light`)
   await ask(request, cards.z.task, Z_ASK, [{ id: 'yes', label: 'Buy one', recommended: true }, { id: 'no', label: 'Not this year' }])
@@ -906,8 +922,9 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
   console.log(`Z boxes before ${JSON.stringify(before.tops)} after ${JSON.stringify(after.tops)}; foot before ${JSON.stringify(before.foot)} after ${JSON.stringify(after.foot)}`)
   const off = PART2 ? 1 : 0
   expect(after.kinds.slice(off, off + 2)).toEqual(before.kinds)
-  // The card's one field is now the decision's own: no box beside it draws one.
+  // The card's one field now files under the decision: no box beside it draws one.
   expect(after.fields.slice(off, off + 2)).toEqual([false, false])
+  if (!PART2) expect(await filesUnder(card)).toBe('decision')
   await expect(fieldsOf(card)).toHaveCount(1)
   await expect(decisionFieldOf(card)).toBeVisible()
   expect(after.acks.slice(off, off + 2)).toEqual(before.acks)

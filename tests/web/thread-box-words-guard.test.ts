@@ -5,7 +5,7 @@
  * from the source (comments and strings blanked through tests/helpers/source-literals.ts):
  *
  *  1. every way a box is read by his words: Enter and the send button are the one field's send
- *     (thread-card-boxes.tsx BoxField: `leave.boxWords`), a send held while a host is away resolves
+ *     (thread-card-field.tsx CardField: `leave.boxWords`), a send held while a host is away resolves
  *     the same send, words that join a box's waiting question name a box that drew no Acknowledge;
  *     each reaches the list through `state.heard(..., box)` (useLeaveCard.ts boxWords) alone, so a
  *     new caller of either fails here until it is listed;
@@ -90,7 +90,7 @@ function membersIn(code: string) {
 
 /** The callers of a box's own send, by file: how many, and which way it is. */
 const BOX_WORDS: Record<string, { n: number; why: string }> = {
-  'web/src/components/org/thread-card-boxes.tsx': { n: 1, why: 'a box\'s own field (BoxField): Enter and the send button are its composer\'s one send; a send held while a host is away resolves that same send' },
+  'web/src/components/org/thread-card-field.tsx': { n: 1, why: 'the card\'s one field (CardField), filing under the newest box with no decision open: Enter and the send button are its composer\'s one send; a send held while a host is away resolves that same send' },
 }
 /** The calls of `heard` that carry his box, by file. */
 const HEARD_WITH_BOX: Record<string, { n: number; why: string }> = {

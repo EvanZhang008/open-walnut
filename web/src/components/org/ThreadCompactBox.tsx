@@ -11,7 +11,6 @@
  *    each without the shown words; a reply that says nothing else is no reply of the fold, and with
  *    none left there is no fold (foldView). Nothing inside the fold is a key: no Acknowledge, no field, no menu. Opening it
  *    marks nothing read. The fold names what it opens (aria-controls) only while that is drawn;
- *  - the newest reply's own Follow up field where the card's boxes draw theirs (`field`);
  *  - its time line, and at its end its own "Acknowledge n replies" only where the card's own key is
  *    not exactly that (compactOwnKey). Its press reads the replies drawn in it, in one write, through
  *    the card's own leave path, so it greys in place as any Acknowledge does.
@@ -40,14 +39,13 @@ import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
 import { compactOwnKey, foldView, partAcked, partHead, type CompactFold } from './thread-compact-model';
 import { HandedTo } from './thread-handed-to';
-import { useCardGreyed } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
 import type { CardLeave } from './useLeaveCard';
 import '@/styles/thread-compact.css';
 
 type Box = CardBox<OrgThreadMessage>;
 
-export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words, onShow, field }: {
+export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words, onShow }: {
   fold: CompactFold<OrgThreadMessage>; t: OrgThread; name: string; now: number; leave: CardLeave; tasks: readonly Task[];
   /** The card it is drawn in: its boxes and whether it draws its own "Acknowledge n replies" (CardAckAll.tsx reads the same). */
   card: { boxes: Pick<CardBoxes<OrgThreadMessage>, 'decision' | 'open'>; compact: boolean; decides: boolean };
@@ -55,8 +53,6 @@ export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words
   words: (b: Box, text: string) => ReactNode;
   /** With the chat beside the card: a click on his bubble shows that message there. */
   onShow: ((m: OrgThreadMessage) => void) | null;
-  /** The newest reply's own Follow up field (threads_box_input), given whether the box is greyed. */
-  field?: (greyed: boolean) => ReactNode;
 }) {
   const partsId = useId();
   // Opened for one look: a card drawn again starts with its replies folded.
@@ -70,7 +66,6 @@ export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words
   const own = compactOwnKey(fold.acks, cardReads, greyed);
   // Acknowledged while the card stays for him: greyed in place, with the greyed box's own word and Undo.
   const stay = useBoxStay(t.id, newest.ack?.id, newest.ack?.at);
-  const cardStay = useCardGreyed(t.id);
   const n = fold.parts.length;
   const view = foldView(fold);
   return (
@@ -98,7 +93,6 @@ export function ThreadCompactBox({ fold, t, name, now, leave, tasks, card, words
           ))}
         </ol>
       )}
-      {field?.(stay.on || cardStay)}
       <div className="org-thread-entry-meta">
         <span className="org-thread-entry-by" title={newest.at ? fullTime(newest.at) : undefined}>{newest.at ? clock(newest.at, now) : ''}</span>
         <span className="org-thread-box-end">

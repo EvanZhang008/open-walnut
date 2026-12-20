@@ -27,6 +27,7 @@ import { respondToPermission, retrySession } from '@/api/sessions';
 import { Checkbox } from '@/components/controls';
 import { KanbanCardPrompt } from '@/components/board/kanban/KanbanCardPrompt';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
+import { useDecisionSend } from './card-field-slot';
 import { buildImageRefsPayload } from '@/api/image-upload';
 import type { ImageAttachment } from '@/api/chat';
 import { getLetterSnapshot, loadLetters, patchLetter, subscribeLetters } from '@/components/inbox/letter-store';
@@ -158,7 +159,8 @@ export const AnswerPlaceholder = createContext<string | null>(null);
 export const AnswerHoldHeight = createContext(false);
 
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
- *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. */
+ *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. On a thread
+ *  card that draws its one field (card-field-slot.ts) his words come from there: this draws none. */
 function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
   placeholder: string;
   draftKey: string;
@@ -169,7 +171,11 @@ function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
   const decision = useContext(AnswerPlaceholder);
   const hold = useContext(AnswerHoldHeight);
   const mayHold = useHoldsPresses();
-  return <ReplyComposer placeholder={decision && placeholder === 'Reply\u2026' ? decision : placeholder} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} />;
+  const shown = decision && placeholder === 'Reply\u2026' ? decision : placeholder;
+  // Its own "Not sent" is said where it is (Failed beside it), never a second time on the card's field.
+  const carded = useDecisionSend({ send: onSend, placeholder: shown, saysFailure: true });
+  if (carded) return null;
+  return <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} />;
 }
 
 /** Runs an answer that settles its row, and tells the box whether it was taken. */

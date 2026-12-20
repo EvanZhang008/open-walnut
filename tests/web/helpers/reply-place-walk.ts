@@ -81,11 +81,11 @@ export const inside = (el: Element, sel: string) => Array.from(el.querySelectorA
  * What a greyed card hides, by the class rules the stay's sheets use (this DOM has no CSS): every part of
  * its answer row and the parts named here (thread-ack-stay.css "What he could do on it is gone"; org-threads.css
  * each part of a greyed card's row), and in a box greyed alone its choices (thread-ack-stay.css). Brought back:
- * a field marked live in the row (thread-ack-stay.css "Its one reply place stays") or in a box
- * (thread-card-boxes.css). The guard reads the sheets, so a rule changed there fails until this is too.
+ * a field marked live in the row (thread-ack-stay.css "Its one reply place stays") or the card's one field at
+ * its end (thread-card-boxes.css). The guard reads the sheets, so a rule changed there fails until this is too.
  */
 export const HIDES_WHOLE = '.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close'
-export const SHOWS_WHOLE = ':is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-follow, .org-answer-words, .org-thread-reopen, .org-thread-no-session)[data-stay-live], .org-thread-box-field[data-stay-live] .org-thread-follow'
+export const SHOWS_WHOLE = ':is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-follow, .org-answer-words, .org-thread-reopen, .org-thread-no-session)[data-stay-live], .org-thread > .org-thread-follow.is-card-field[data-stay-live]'
 export const HIDES_BOX = '.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices'
 /** Hidden on a greyed card or box as the stay draws it: inside a part it hides, and not inside a part it brings back. */
 export function stayHides(el: Element): boolean {
@@ -125,6 +125,11 @@ export function placesIn(card: Element) {
     .filter((a) => !a.querySelector('textarea') && !stayHides(a) && !a.closest('[inert], [hidden], [aria-hidden="true"]'))
   const reopen = inside(card, '[data-testid="org-thread-reopen"]').filter(usable).length
   const follow = inside(card, '[data-testid="org-thread-follow-input"]').filter((x) => !x.closest('[data-kind="decision"]') && usable(x)).length
+  const fields = fieldsIn(card)
+  // The card's one field at its end and where its send files now: the node's own card's (threads_box_input,
+  // thread-card-field.tsx), or a task below's card's own field (PoppedThreadCard.tsx), one per card keyed by its thread.
+  const cardField = inside(card, '.org-thread-follow.is-card-field textarea, textarea[data-testid="org-thread-popped-input"]').filter(usable)
+  const filesUnder = cardField[0]?.closest('[data-files-under]')?.getAttribute('data-files-under') ?? null
   const drew = [
     ...(card.querySelector('[data-entry$=":below"]') ? ['part'] : []),
     ...(card.querySelector('[data-combined]') ? ['combined'] : []),
@@ -133,7 +138,9 @@ export function placesIn(card: Element) {
   ]
   return {
     // `fields`: every field he can type in on the card, a box's, the decision's and the card's own alike.
-    drew, perBox, boxFields: perBox.reduce((a, b) => a + b, 0), own: cardFields.length + answers.length + reopen, follow, fields: fieldsIn(card).length,
+    // A letter's or a choice's answer with no field of its own is a place only on a card with no field at all: beside the card's field it is that field's decision.
+    drew, perBox, boxFields: perBox.reduce((a, b) => a + b, 0), own: cardFields.length + (fields.length ? 0 : answers.length) + reopen, follow, fields: fields.length,
+    cardField: cardField.length, filesUnder, decisionFields: inside(card, '[data-kind="decision"] textarea').filter((x) => usable(x) && !cardField.includes(x)).length,
     kinds: boxes.map((b) => b.getAttribute('data-kind') ?? '').concat(card.querySelector('[data-kind="decision"]') ? ['decision'] : []),
     decision: !!card.querySelector('[data-kind="decision"]'),
   }
@@ -141,17 +148,21 @@ export function placesIn(card: Element) {
 export type Places = ReturnType<typeof placesIn>
 
 /**
- * What is wrong with the card's places, or null. `heldByChoice`: a card waiting on his decision, held greyed
- * by his own answer to it, draws that answer where its place was for the stay (stay-said.tsx HeldField, its
- * own design): the one card that may show no place, and only for its stay. The 2026-12-18 ruling is about
- * his Acknowledge; every other greyed card keeps its place.
+ * What is wrong with the card's places, or null. Exactly one usable reply place on every card, of every kind
+ * and in every state, greyed and in the stay after his choice included (2026-12-19, the user; review r1 A2:
+ * a needs card in its choice stay had none, and an exemption here hid it). `cardField`: the card draws its
+ * one field at its end (threads_box_input on a boxed card that takes words): then that field is the place,
+ * and no box and no decision draws one of its own, in the stay too. `heldByChoice`: with that switch off
+ * (today's drawing kept), a card waiting on his decision held by his own answer draws that answer where its
+ * field was for the stay (stay-said.tsx HeldField): the one card let off, and only without the card's field.
  */
-export function wrongOf(p: Places, heldByChoice = false): string | null {
+export function wrongOf(p: Places, cardField = false, heldByChoice = false): string | null {
   if (p.perBox.some((n) => n > 1)) return `a box with ${Math.max(...p.perBox)} fields`
-  // Exactly one usable reply place per card (2026-12-19, the user): one field, whatever its boxes are.
   if (p.fields > 1) return `${p.fields} fields to type in`
   if (p.own > 1) return `${p.own} places of the card's own`
-  if (p.own === 0 && p.boxFields === 0 && !heldByChoice) return 'no place to reply'
+  if (p.own === 0 && p.boxFields === 0 && (cardField || !heldByChoice)) return 'no place to reply'
   if (p.follow > 0 && p.boxFields > 0) return 'the card\'s Follow up beside a box\'s field'
+  if (cardField && p.cardField !== 1) return 'not the card\'s one field at its end'
+  if (cardField && (p.boxFields > 0 || p.decisionFields > 0)) return 'a field of a box or of the decision beside the card\'s'
   return null
 }

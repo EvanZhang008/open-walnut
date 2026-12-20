@@ -165,6 +165,8 @@ const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid=
 const groupIn = (root: Locator, g: string) => root.locator(`[data-testid="org-thread-group"][data-group="${g}"]`)
 const boxesOf = (card: Locator) => card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
 const boxOf = (card: Locator, message: string) => boxesOf(card).and(card.locator(`[data-entry="${message}"]`))
+/** The card's one field after its last box (thread-card-field.tsx); `data-files-under` names the box a send files under now. */
+const cardFieldOf = (card: Locator) => card.locator('.org-thread-follow.is-card-field')
 const footOf = (box: Locator) => box.locator('.org-thread-entry-meta .org-thread-entry-by')
 type Look = { width: number; theme: 'light' | 'dark' }
 const LOOKS: Look[] = [{ width: 1440, theme: 'light' }, { width: 1440, theme: 'dark' }, { width: 800, theme: 'light' }]
@@ -314,8 +316,9 @@ test('on: each shape with words in the results group with its Acknowledge, never
     const overdue = await whole(cardIn(groupIn(rail, 'working'), T.overdue))
     await expect(overdue.getByTestId('org-thread-entry-ack')).toHaveCount(0)
     await expect(footOf(boxOf(overdue, M.o1))).toContainText('No answer yet')
-    // His reply field is its button.
-    await expect(boxOf(overdue, M.o1).getByTestId('org-thread-box-follow-input')).toBeVisible()
+    // His reply field is its button: the card's one field, a send from it filed under that box.
+    await expect(cardFieldOf(overdue).getByTestId('org-thread-follow-input')).toBeVisible()
+    await expect(cardFieldOf(overdue)).toHaveAttribute('data-files-under', M.o1)
     await still(overdue, `after-overdue-${tag}`)
     await page.close()
   }
@@ -489,16 +492,17 @@ test('his Acknowledge greys the box, then the card is in Working, not closed; th
   await still(back, 'final-answer-1440-light')
 })
 
-test('a follow-up typed in the hand-off\'s box reads its words; the box keeps its line with no Acknowledge', async ({ page, context, request }) => {
+test('a follow-up filed under the hand-off\'s box reads its words; the box keeps its line with no Acknowledge', async ({ page, context, request }) => {
   const rail = await openOrg(page, LOOKS[0]!)
   const card = await whole(cardIn(groupIn(rail, 'read'), T.handed))
-  const box = boxOf(card, M.h1)
-  await box.getByTestId('org-thread-box-follow-input').click()
+  // Typed in the card's one field, which files under the hand-off's box, its newest.
+  await expect(cardFieldOf(card)).toHaveAttribute('data-files-under', M.h1)
+  await cardFieldOf(card).getByTestId('org-thread-follow-input').click()
   await page.keyboard.type('Can it run at night until then?')
   await page.keyboard.press('Enter')
   // The test server's session answers at once, so the news on the card may end the box's grey
   // before it can be read here. What counts: his message is filed with that box, and the words are
-  // read (typed in their box: what the box's Acknowledge reads, thread-box-follow-up.ts), the question kept.
+  // read (filed under their box: what the box's Acknowledge reads, thread-box-follow-up.ts), the question kept.
   await expect.poll(async () => (await stored(request, T.handed)).messages.find((m) => m.text === 'Can it run at night until then?')?.re ?? '', { timeout: 30_000 }).toBe(M.h1)
   const s = await stored(request, T.handed)
   expect(s.closed).toBeFalsy()

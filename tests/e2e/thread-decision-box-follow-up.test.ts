@@ -53,7 +53,7 @@ import { oneCardNow } from '../../src/core/org/one-card.js'
 import { cardView, exchangesOf } from '../../src/core/org/thread-view.js'
 import { heldReplyHost } from '../../src/core/org/thread-reply-view.js'
 import { heldDecisionOf } from '../../web/src/components/org/thread-decision-words.js'
-import { boxesOfCard, inputBoxes, storedOfHeld } from '../../web/src/components/org/thread-card-boxes-model.js'
+import { boxesOfCard, cardDraftBox, replyBoxOf, storedOfHeld } from '../../web/src/components/org/thread-card-boxes-model.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const SID = '77777777-6666-4777-8888-cccccccccccc'
@@ -209,7 +209,7 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
       expect(b.decision).toBeNull()
       expect(b.open.map((x) => [x.kind, x.ackId])).toEqual([['answer', q2]])
       expect(b.earlier.map((x) => x.key)).toEqual([q1])
-      expect(inputBoxes(b).map((x) => x.ackId)).toEqual([q2])
+      expect(replyBoxOf(b)?.ackId).toBe(q2)
     }
   }, 30_000)
 
@@ -301,6 +301,8 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
     expect(b.decision?.kind).toBe('decision')
     const mine = t.messages.find((m) => m.text === 'Do the deep ones fit the shelf?')!
     expect(b.open.map((x) => x.ackId)).toContain(mine.id)
-    expect(inputBoxes(b).map((x) => x.ackId)).toContain(mine.id)
+    // The card's one field files under the decision while it is open, then under his box (thread-card-field.tsx).
+    expect(cardDraftBox(b)).toBe(b.decision!.key)
+    expect(replyBoxOf(b)?.ackId).toBe(mine.id)
   }, 90_000)
 })

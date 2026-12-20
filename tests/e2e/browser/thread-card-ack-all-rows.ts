@@ -87,8 +87,9 @@ export function stuck(r: RowPlace): boolean {
  */
 export function atSend(card: Locator): Promise<{ hit: string; sendTop: number; sendBottom: number; fieldTop: number; focused: boolean }> {
   return card.evaluate((el) => {
-    const send = el.querySelector<HTMLElement>('[data-testid="org-thread-box-follow-send"]')!
-    const field = el.querySelector<HTMLElement>('[data-testid="org-thread-box-follow-input"]')!
+    // The card's one field at its end (thread-card-field.tsx).
+    const send = el.querySelector<HTMLElement>('.org-thread-follow.is-card-field [data-testid="org-thread-follow-send"]')!
+    const field = el.querySelector<HTMLElement>('.org-thread-follow.is-card-field [data-testid="org-thread-follow-input"]')!
     const r = send.getBoundingClientRect()
     const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
     const hit = !at ? 'nothing' : send.contains(at) ? 'send' : (at.closest('[data-testid]')?.getAttribute('data-testid') ?? String(at.className))

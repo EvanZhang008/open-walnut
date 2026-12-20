@@ -70,7 +70,7 @@ const DECISION_KINDS_OF = (src: string): string[] => src.match(/export const DEC
 /** Each body kind of the thread card: where a follow-up's answer is drawn on it, before and after 2026-12-07. */
 const KINDS: Record<string, string> = {
   asked: 'decided in a task: its boxes as in review (its entries were dropped before, so an update box vanished)',
-  letter: 'a letter decision: its boxes as any boxed card; the letter\'s answer is the card\'s one place, no box draws a field beside it (inputBoxes, 2026-12-19)',
+  letter: 'a letter decision: its boxes as any boxed card; the letter\'s answer takes the card\'s one field\'s words (card-field-slot.ts), no box draws a field',
   choice: 'a Board choice: its boxes as any boxed card, the choice\'s answer the card\'s one place',
   held: 'his task\'s ask: the boxes of the thread as stored (storedOfHeld), the summary there or once above the choices (heldDecisionOf); before, the summary was drawn flat under the field and its entries dropped',
   needs: 'a one-card decision with no held ask: the decision box by when it was asked, its question, description, choices and own field (2026-12-08, card V and round 2), the other boxes as they were; asked after its summary (askedAfterSummary), no box changes',
@@ -162,29 +162,23 @@ describe('the server takes a box\'s words in every open state; the card draws on
       'takesBoxInput(t)', // the server's rule: an open thread (below)
       '!!onFollowUp', // a list that takes no words (read only)
     ])
-    // The card hides its own field by the boxes' word on what they drew, for the boxes it was told of; boxes
-    // changed since (news), by the same rule over the boxes built, in the same render (thread-card-field-swap-commit.test.ts).
-    expect(termsOf(card, 'boxFields')).toEqual(['boxInput', '(boxesDrew?.of === fieldsOf ? boxesDrew.drew : fieldBoxes.length > 0)'])
-    expect(/const fieldBoxes = ([^;]+);/.exec(card)?.[1], 'the same rule the boxes draw by').toBe('inputBoxes(boxes)')
+    // On, the card's one field at its end (thread-card-field.tsx); the card's own in the actions row only off.
+    expect(card).toMatch(/onFollowUp && !letter && !boxInput \?/)
     // A box draws its field by the one rule (drawsBoxField): not behind Earlier, not the new words alone of a box held above
     // the box he pressed in (its picture draws the field: thread-box-held-above.ts newPartOf), a kind that takes one (BOX_INPUT).
     const model = codeAlone(read(`${ORG_DIR}/thread-card-boxes-model.ts`))
     expect(fnBody(model, 'drawsBoxField').match(/return ([^;]*);/)?.[1]?.split('&&').map((x) => x.trim())).toEqual(['!earlier', '!b.part', 'BOX_INPUT[b.kind] === true'])
-    // The card's one field: none in a box beside a decision box, else the newest live box's (newestBox).
-    expect(fnBody(model, 'inputBoxes')).toMatch(/if \(b\.decision\) return \[\];\s*const one = newestBox\(b\.open\.filter\(\(x\) => drawsBoxField\(x\)\)\);/)
-    // The ground applies it to the boxes as drawn, and the row draws the field it is given.
-    expect(boxes).toMatch(/const fieldBoxes = follow \? inputBoxes\(\{ decision, open: drawn \}\) : \[\];/)
-    const draws = [...boxes.matchAll(/\{([^{}\n]*)&& <BoxField /g)].map((m) => m[1]!.split('&&').map((x) => x.trim()).filter(Boolean))
-    expect(draws).toEqual([['follow']])
-    // The ground hands each row (and the combined box) its field: given fields, a row not behind Earlier, one the rule gave a field.
-    const hands = [...boxes.matchAll(/\(([^?\n]*) \? \{ (?:follow|field): /g)].map((m) => m[1]!.split('&&').map((x) => x.trim()))
-    expect(hands).toEqual([['follow', '!earlier', 'fields.has(b.key)'], ['follow', '!earlier', 'fields.has(b.key)']])
+    // A send from the card's one field with no open decision: the newest live box that takes words (newestBox).
+    expect(fnBody(model, 'replyBoxOf')).toMatch(/return newestBox\(b\.open\.filter\(\(x\) => drawsBoxField\(x\)\)\) \?\? null;/)
+    // No box draws a field; every decision kind draws the card's one field in the one place after its boxes (card-field-slot.ts takes its words).
+    expect(boxes).not.toMatch(/<FollowUp |<BoxField /)
+    expect(blankComments(read(`${ORG_DIR}/thread-card-decision.tsx`))).toMatch(/<ThreadCardBoxes [^\n]*\/>\s*\{field\}\s*\{foot\}/)
   })
   it('no server door refuses a box by the card\'s state or its decision; the drawing reads only whether a decision box is there', () => {
     const code = codeAlone(read('src/core/org/thread-box-follow-up.ts'))
     expect(fnBody(code, 'takesBoxInput').match(/return [^;]*;/)?.[0]).toBe('return !t.closed;')
     const model = codeAlone(read(`${ORG_DIR}/thread-card-boxes-model.ts`))
-    expect(fnBody(model, 'inputBoxes').replace(/if \(b\.decision\) return \[\];/, '')).not.toMatch(/decision/)
+    expect(fnBody(model, 'replyBoxOf')).not.toMatch(/decision/)
     const server = codeAlone(read('src/core/org/threads-model.ts')).match(/const box = inBox[^;]*;/)?.[0] ?? ''
     expect(server, 'the server keeps a box').toMatch(/takesBoxInput\(named\)/)
     expect(server).not.toMatch(/needs|decision|keepsDecision/)
@@ -332,7 +326,10 @@ describe('every decision is one box: its question, description, choices and own 
     expect(choices).toMatch(/draft=\{decisionDraftKey\(t\.id\)\}/)
     // Its pictures counted for the stay's picture of what he sent (stay-said.tsx), and what his card showed
     // at his press sent with it (stay-seen.ts), so the server reads that, not the card as it is when the send lands.
-    expect(choices).toMatch(/leave\.words\('reply', text, \(\) => onFollowUp\(t\.id, text, images, undefined, undefined, seen\), images\?\.length \?\? 0\)/)
+    expect(choices).toMatch(/leave\.words\('reply', text, \(\) => onFollowUp!?\(t\.id, text, images, undefined, undefined, seen\), images\?\.length \?\? 0\)/)
+    // On a card that draws its one field (threads_box_input) that same send takes the card's field's words, and draws no field of its own.
+    expect(choices).toMatch(/useDecisionSend\(field && onFollowUp \? \{ send: typed, placeholder: DECISION_FIELD \} : null\)/)
+    expect(choices).toMatch(/\{field && !carded && \(/)
     expect(fnBody(answer, 'NeedsAnswer')).toMatch(/\{field && <FollowUp /)
   })
 })

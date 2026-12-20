@@ -69,19 +69,15 @@ import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
-import { AckStayDrawnContext, useCardGreyed } from './useAckStay';
+import { AckStayDrawnContext } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
 import { AtPressRoot, DecisionStayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
-import { STAY_LIVE } from '@/utils/stay-live';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
-import { boxFootOf, inputBoxes, openerFirst, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
-import { FollowUp, type OnFollowUp } from './thread-card-answer';
-import { boxFieldDrawn, cardDraftKey, carryCardDraft, moveBoxDraftToCard } from './thread-box-draft';
-import { subscribeDraft } from '@/utils/drafts';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -120,55 +116,12 @@ function labelOf(b: Box, t: OrgThread, name: string, from: string | null): strin
   return null;
 }
 
-/**
- * The boxes' own Follow up fields (threads_box_input): where the words go, and whose session they reach.
- * `drew`: told after each drawing whether any box drew its field (inputBoxes over the boxes as drawn),
- * with `of`, the card's word for the boxes it gave (so a word for boxes gone by is none); `null` once the
- * boxes are gone. The card keeps its own field exactly when none did (OrgThreads.tsx).
- */
-export interface BoxFollow { owner: Task | undefined; onFollowUp: NonNullable<OnFollowUp>; of?: string; drew?: (word: { of: string; drew: boolean } | null) => void }
-
 interface BoxProps {
   b: Box; t: OrgThread; name: string; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
   /** A box he read (behind Earlier, or on a formal thread in its place on the time line): white, no Acknowledge, focusable by script. */
   earlier: boolean; chatSid: string | null;
   /** Its conversation's own status (threads_conversation_status), in its head row; none: no word. */
   status?: RequestStatus | null;
-  /** Its own Follow up field, given only to the box that draws the card's one (inputBoxes, applied by its ground); `carry`: that box. */
-  follow?: BoxFollow & { carry: boolean };
-}
-
-/**
- * A live box's own Follow up field (threads_box_input): the card's composer, slim, its words kept
- * per box (thread-box-draft.ts; the card's one field's words move into its newest box), named by the
- * question it follows. A send names this box (boxRefOf) and reads it as its Acknowledge would
- * (useLeaveCard.ts boxWords). In a greyed box (or card) it stays where it was, on the grey ground, and
- * stays a field he can type and send in (the task owner, 2026-12-18, from the user's words of 12-08:
- * after he acknowledges a card he can still reply to it): the grey is a layer, never inert over it, so
- * it is marked live (utils/stay-live.ts) and the stay's pointer and keyboard rules leave it be. A send
- * from it is a Follow up as on a white box (useAckStay.tsx heard).
- */
-function BoxField({ b, t, leave, follow, greyed }: { b: Box; t: OrgThread; leave: CardLeave; follow: BoxFollow & { carry: boolean }; greyed: boolean }) {
-  // Before its composer first reads its draft: the card's one field's words, into the newest box.
-  useState(() => { if (follow.carry) carryCardDraft(t.id, b.key); return null; });
-  // While drawn, the newest box takes the card's words when they come: those another box's field handed on as it went.
-  useEffect(() => (follow.carry ? subscribeDraft(cardDraftKey(t.id), () => carryCardDraft(t.id, b.key)) : undefined), [follow.carry, t.id, b.key]);
-  // Gone while its card stays (the report flipped under his typing): its words go on to the field that remains.
-  // After the commit, so its composer's own last save (ChatInput's unmount flush) is in; a card that went takes nothing.
-  const root = useRef<HTMLDivElement>(null);
-  // Counted while drawn: a field of this box drawn again (a remount) keeps its words (moveBoxDraftToCard).
-  useLayoutEffect(() => boxFieldDrawn(t.id, b.key), [t.id, b.key]);
-  useEffect(() => {
-    const card = root.current?.closest('[data-testid="org-thread"]');
-    return () => { queueMicrotask(() => { if (card?.isConnected) moveBoxDraftToCard(t.id, b.key); }); };
-  }, [t.id, b.key]);
-  const ref = boxRefOf(b);
-  return (
-    <div ref={root} className="org-thread-box-field" {...STAY_LIVE} {...(greyed ? { 'data-greyed': '' } : {})}>
-      <FollowUp threadId={t.id} title={t.title} owner={follow.owner} box={{ key: b.key, name: boxQuestionName(b) }} held={greyed}
-        onSend={(text, images) => leave.boxWords({ re: ref.re, seen: b.ack, key: b.key }, text, () => follow.onFollowUp(t.id, text, images, ref))} />
-    </div>
-  );
 }
 
 /**
@@ -192,7 +145,7 @@ function DecisionRow({ b, t, name, parts, onShow, status }: { b: Box; t: OrgThre
   return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : `${name} asks`} {...(status ? { status: <ConversationWord status={status} /> } : {})} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
 }
 
-function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, follow, status }: BoxProps) {
+function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, status }: BoxProps) {
   const ref = useRef<HTMLLIElement>(null);
   const label = labelOf(b, t, name, useOpenerFrom(t.opener));
   const ack = !earlier ? b.ack : null;
@@ -200,7 +153,6 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
   const live = !!b.live;
   // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer.
   const stay = useBoxStay(t.id, ack?.id, ack?.at);
-  const cardStay = useCardGreyed(t.id);
   const toast = useThreadToast();
   const beside = useChatBeside();
   // Holding words for him: seen once in front of him for as long as reading them takes (thread-view.ts readMsFor).
@@ -239,8 +191,6 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
       {bubbles.map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
       {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} /> : null}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
-      {/* Its own Follow up field, above its time line: Tab goes the field, then its Acknowledge and its menu. */}
-      {follow && <BoxField b={b} t={t} leave={leave} follow={follow} greyed={stay.on || cardStay} />}
       <div className="org-thread-entry-meta">
         <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
           <LiveWhen t={t} live={live}>{foot}</LiveWhen>
@@ -304,8 +254,6 @@ interface CardBoxesProps {
   compact?: { onShowAll: () => void };
   /** The session his messages went to, where Show in chat looks first. */
   chatSid?: string | null;
-  /** The card's one Follow up field drawn in a box (threads_box_input): the newest live one; none beside a decision box (inputBoxes). */
-  follow?: BoxFollow;
   /** Drawn in a Threads list (OrgThreads.tsx `inList`): his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts). */
   holds?: boolean;
   /** For a stored compact (threads_compact, useThreadCompact.ts): the task that keeps this thread, which the card's menu calls the server with. */
@@ -328,7 +276,7 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes: given, description: described, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, follow, holds = false, node, decides }: CardBoxesProps) {
+function BoxesGround({ t, boxes: given, description: described, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -396,11 +344,9 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow key={b.key} b={b} t={t} name={name} parts={parts ?? {}} onShow={beside ? showHis : null} status={statusOf(b)} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
-    <ThreadCompactBox key={b.key} fold={fold} t={t} name={name} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null}
-      {...(follow && !earlier && fields.has(b.key) ? { field: (greyed: boolean) => <BoxField b={b} t={t} leave={leave} follow={{ ...follow, carry: b.key === newestField }} greyed={greyed} /> } : {})} />
+    <ThreadCompactBox key={b.key} fold={fold} t={t} name={name} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} />
   ) : (
-    <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={statusOf(b)}
-      {...(follow && !earlier && fields.has(b.key) ? { follow: { ...follow, carry: b.key === newestField } } : {})} />
+    <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={statusOf(b)} />
   ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];
@@ -415,18 +361,6 @@ function BoxesGround({ t, boxes: given, description: described, name, now, state
   const lastDrawn = useRef<Box[] | null>(null);
   const drawn = holdAbove(inTime, holds && !compact ? heldAboveOf(stay, inTime, lastDrawn.current, decision?.key) : null);
   lastDrawn.current = drawn;
-  // The box that draws the card's one field: the one rule (inputBoxes) over the boxes as drawn, so the
-  // card is told exactly what is on the screen. On a card with a decision box none does: the decision's
-  // own field is the card's one (2026-12-19), and its words go there (C3).
-  const fieldBoxes = follow ? inputBoxes({ decision, open: drawn }) : [];
-  const fields = new Set(fieldBoxes.map((b) => b.key));
-  const newestField = follow ? cardDraftBox({ decision: boxes.decision, open: fieldBoxes }) : null;
-  const drew = follow?.drew;
-  const of = follow?.of ?? '';
-  // The decision box's own field counts as the boxes' field: the card then draws none of its own.
-  const any = fields.size > 0 || (!!decision && !!parts?.controls);
-  useLayoutEffect(() => { drew?.({ of, drew: any }); }, [drew, of, any]);
-  useLayoutEffect(() => (drew ? () => drew(null) : undefined), [drew]);
   // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind
   // Load earlier; elsewhere every read box is behind Earlier, under the drawn ones.
   const { hidden, shown } = formal ? timeLineOf(drawn, boxes.earlier) : { hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) };

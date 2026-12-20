@@ -362,9 +362,9 @@ const topsInView = (root: Locator) => root.evaluate((el) => {
 test('pane: Acknowledge greys the card where it stands, then it leaves its group; a Follow up from a box; a new answer enters To review last and nothing in view moves', async ({ page, request }) => {
   const { root } = await open(page, request, 'pane')
   await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(ORDER)
-  // A Follow up from a box of a To review card: the box says so, the server files his words under it.
+  // A Follow up from the card's one field of a To review card, filed under its newest box: the box says so, the server files his words under it.
   const potatoes = cardIn(root, T.read1)
-  const field = potatoes.getByTestId('org-thread-box-follow-input').first()
+  const field = potatoes.locator('.org-thread-follow.is-card-field').getByTestId('org-thread-follow-input')
   await field.click()
   await page.keyboard.type('Which shelf are they on?')
   await page.keyboard.press('Enter')

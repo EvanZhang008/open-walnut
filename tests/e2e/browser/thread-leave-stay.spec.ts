@@ -383,13 +383,15 @@ async function failingSends(page: Page): Promise<{ fail: (on: boolean) => void }
 
 async function followFails(page: Page, id: string, words: string): Promise<Locator> {
   const card = await openCard(page, id)
-  // His question's box (an answer box takes a Follow up of its own).
+  // His question's box, the card's newest: the card's one field files a Follow up under it (thread-card-field.tsx).
   const first = boxOf(card, tm(Number(id.slice(-4)) - 5100))
-  const field = first.getByTestId('org-thread-box-follow-input')
+  const own = card.locator('.org-thread-follow.is-card-field')
+  await expect(own).toHaveAttribute('data-files-under', (await first.getAttribute('data-entry'))!)
+  const field = own.getByTestId('org-thread-follow-input')
   await field.click()
   await page.keyboard.type(words)
   await page.keyboard.press('Enter')
-  await expect(first.getByTestId('org-thread-follow-failed')).toContainText('Not sent')
+  await expect(own.getByTestId('org-thread-follow-failed')).toContainText('Not sent')
   await expect(field).toHaveValue(words)
   await expect(first).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(first.getByTestId('org-thread-entry-ack')).toBeVisible()

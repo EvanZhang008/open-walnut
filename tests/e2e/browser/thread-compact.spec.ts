@@ -660,14 +660,19 @@ test('the newest part written anew by the node: the combined box goes, every rep
   expect(readIds(await stored(request, K.anew))).toEqual([])
 })
 
-test('his Follow up typed in the combined box reads the newest reply alone: no reply is left without a key', async ({ page, request }) => {
+test('his Follow up in the card\'s field, filed under the combined box, reads the newest reply alone: no reply is left without a key', async ({ page, request }) => {
   // The server files his words with the box they follow, and reads that box, with this switch (held for this test alone).
   const release = await holdServerFlags(request, walnutHomeOfRun, { threads_box_input: true })
   try {
     await openList(page)
     const card = await openCard(page, tid(K.follow))
     await expect(combinedOf(card)).toHaveAttribute('data-combined', '3')
-    const field = combinedOf(card).getByTestId('org-thread-box-follow-input')
+    // The card's one field after its last box (thread-card-field.tsx): the combined box draws none, and a send
+    // from the card's field files under it, the newest box (data-files-under, read at the send).
+    await expect(combinedOf(card).locator('textarea')).toHaveCount(0)
+    const own = card.locator('.org-thread-follow.is-card-field')
+    await expect(own).toHaveAttribute('data-files-under', (await combinedOf(card).getAttribute('data-entry'))!)
+    const field = own.getByTestId('org-thread-follow-input')
     await expect(field).toBeVisible()
     await field.click()
     await page.keyboard.type(FOLLOW)
