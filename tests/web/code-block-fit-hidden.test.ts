@@ -38,14 +38,22 @@ const frame = () => {
 const resized = (el: Element) => {
   for (const o of [...observers]) if (o.els.includes(el)) o.cb([{ target: el }] as unknown as ResizeObserverEntry[], o as unknown as ResizeObserver)
 }
+/** The visible page's height: a taller window makes a 300 px block short. */
+let pageHeight = 400
 const settle = () => new Promise<void>((r) => setTimeout(r, 0))
 
-/** Inside a row the layer release has out (its children display: none): every size 0. */
-const out = (el: Element) => !!el.closest('[data-layer-release]')
+/**
+ * Inside a row the layer release has out: as the product's rule (globals.css), the row of the chat box
+ * keeps its box and only what is inside it has none.
+ */
+const out = (el: Element) => {
+  const row = el.closest('[data-layer-release]')
+  return !!row && row !== el && !!row.parentElement?.classList.contains('session-history')
+}
 
 // The page is set up while the file is collected, and the module loaded there, not in a hook
 // (before-all-cold-import-ratchet.test.ts).
-const { window, document } = parseHTML('<!doctype html><html><body><div class="chat"></div></body></html>')
+const { window, document } = parseHTML('<!doctype html><html><body><div class="session-history"></div></body></html>')
 for (const k of GLOBALS) saved[k] = g[k]
 {
   const w = window as unknown as Record<string, unknown>
@@ -57,8 +65,9 @@ for (const k of GLOBALS) saved[k] = g[k]
     value(this: Element) { const h = out(this) ? 0 : this === doc.documentElement ? 400 : 300; const wd = out(this) ? 0 : 100; return { width: wd, height: h, top: 0, bottom: h, left: 0, right: wd } },
   })
   Object.defineProperty(proto, 'clientWidth', { configurable: true, get(this: Element) { return out(this) ? 0 : 100 } })
-  Object.defineProperty(proto, 'scrollWidth', { configurable: true, get(this: Element) { return out(this) ? 0 : 100 } })
-  Object.defineProperty(proto, 'clientHeight', { configurable: true, get(this: Element) { return out(this) ? 0 : 400 } })
+  // A block marked data-wide holds code wider than its box.
+  Object.defineProperty(proto, 'scrollWidth', { configurable: true, get(this: Element) { return out(this) ? 0 : this.closest('[data-wide]') ? 300 : 100 } })
+  Object.defineProperty(proto, 'clientHeight', { configurable: true, get(this: Element) { return out(this) ? 0 : pageHeight } })
   Object.assign(g, {
     window, document, HTMLElement: w.HTMLElement, Element: w.Element, Node: w.Node, MutationObserver: w.MutationObserver,
     ResizeObserver: HeldResizeObserver,
@@ -83,19 +92,22 @@ afterAll(() => {
 
 beforeEach(() => {
   frame()
-  doc.querySelector('.chat')!.innerHTML = ''
+  doc.querySelector('.session-history')!.innerHTML = ''
 })
 
-/** A chat row holding one code block. */
+/** A chat row holding one code block, inside its text as the chat draws it. */
 async function row(key: string) {
   const r = doc.createElement('div')
   r.setAttribute('data-message-id', key)
+  const text = doc.createElement('div')
+  text.className = 'markdown-body'
   const b = doc.createElement('div')
   b.className = 'md-code'
   b.setAttribute('data-md-code-key', key)
   b.innerHTML = '<pre><code>echo hi</code></pre>'
-  r.appendChild(b)
-  doc.querySelector('.chat')!.appendChild(r)
+  text.appendChild(b)
+  r.appendChild(text)
+  doc.querySelector('.session-history')!.appendChild(r)
   await settle()
   return { r, b }
 }
@@ -129,5 +141,52 @@ describe('a code block inside a row the layer release has out', () => {
     frame()
     expect(b.hasAttribute('data-fits'), 'measured once the row is back').toBe(true)
     expect(b.hasAttribute('data-short')).toBe(false)
+  })
+
+  it('is not read by a window resize while its row is out, and a block in the layout is', async () => {
+    const { r, b } = await row('c')
+    const { b: shown } = await row('c2')
+    frame()
+    expect(b.hasAttribute('data-short')).toBe(false)
+    r.setAttribute('data-layer-release', '')
+    window.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('resize'))
+    frame()
+    expect(b.hasAttribute('data-short'), 'a window resize while the row is out measures no block in it').toBe(false)
+    // A window tall enough that a 300 px block is short: the block in the layout is read again.
+    pageHeight = 700
+    try {
+      window.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('resize'))
+      frame()
+      expect(shown.hasAttribute('data-short'), 'a block in the layout is read by the resize').toBe(true)
+      expect(b.hasAttribute('data-short'), 'still not the one whose row is out').toBe(false)
+    } finally { pageHeight = 400 }
+  })
+
+  it('keeps its first measure asked when its row comes back with no size reported', async () => {
+    const { r, b } = await row('d')
+    r.setAttribute('data-layer-release', '')
+    frame()
+    expect(b.hasAttribute('data-fits'), 'no measure while the row is out').toBe(false)
+    // Back before a layout that would report its size: no observer delivery for it.
+    r.removeAttribute('data-layer-release')
+    frame()
+    frame()
+    expect(b.hasAttribute('data-fits'), 'measured on a later frame all the same').toBe(true)
+  })
+
+  it('keeps its refit asked when its row comes back with no size reported', async () => {
+    const { r, b } = await row('e')
+    frame()
+    expect(b.hasAttribute('data-fits'), 'measured: its code fits').toBe(true)
+    // Out, its code grows wider than its box, and its observer reports it (at 0).
+    r.setAttribute('data-layer-release', '')
+    b.setAttribute('data-wide', '')
+    resized(b)
+    frame()
+    expect(b.hasAttribute('data-fits'), 'no refit while the row is out').toBe(true)
+    // Back with no size reported: the refit asked is not lost.
+    r.removeAttribute('data-layer-release')
+    frame()
+    expect(b.hasAttribute('data-fits'), 'refitted once back: its code no longer fits').toBe(false)
   })
 })

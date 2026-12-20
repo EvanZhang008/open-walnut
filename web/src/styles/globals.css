@@ -3576,7 +3576,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
    accent label and state icon say it is a spawn, and the title takes the remaining width. */
 .bg-tasks-chip {
   flex-wrap: wrap;
-  gap: 4px 6px; /* the column gap is CHIP_GAP_PX in BackgroundTasksPanel.tsx */
+  gap: 4px 6px; /* the column gap is CHIP_GAP_PX in useStackedTitle.ts */
   min-width: 0;
   margin: 4px 0;
 }

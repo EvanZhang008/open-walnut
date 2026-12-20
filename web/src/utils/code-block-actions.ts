@@ -51,6 +51,23 @@ function keepFrameAroundCode(frame: Element, pre: Element): void {
 
 /** Blocks to measure again on the next frame (see the observer). */
 const refits = new Set<Element>();
+/**
+ * Refits the blocks asked (refits) on the next frame. A block whose row is out stays asked and is
+ * refitted on a later frame, once it is back: while any is asked, a frame is asked for.
+ */
+function refitNextFrame(): void {
+  requestAnimationFrame(() => {
+    const live: Element[] = [];
+    for (const f of [...refits]) {
+      if (f.isConnected && !measurable(f)) continue;
+      refits.delete(f);
+      if (f.isConnected) live.push(f);
+    }
+    markFits(live);
+    for (const f of live) placeWhy(f);
+    if (refits.size > 0) refitNextFrame();
+  });
+}
 
 /** Writes only what changes: WebKit relays out a <pre> whose attributes were
  *  touched (even to the same value) without resizing the blocks around it,
@@ -363,10 +380,15 @@ function measureAfterLayout(fresh: Element[]): void {
   measureAsked = true;
   afterLayout(() => {
     measureAsked = false;
-    const live: FitBlock[] = [...toMeasure]
-      .filter((f) => f.isConnected && measurable(f) && !basePad.has(f.querySelector(':scope > pre') as Element))
-      .map((frame) => ({ frame, pre: frame.querySelector('pre') }));
-    toMeasure.clear();
+    const live: FitBlock[] = [];
+    for (const f of [...toMeasure]) {
+      // A block whose row is out stays asked: measured on a later frame, once it is back (its row
+      // can come back before a layout that would report its size again).
+      if (f.isConnected && !measurable(f)) continue;
+      toMeasure.delete(f);
+      if (f.isConnected && !basePad.has(f.querySelector(':scope > pre') as Element)) live.push({ frame: f, pre: f.querySelector('pre') });
+    }
+    if (toMeasure.size > 0) requestAnimationFrame(() => measureAfterLayout([]));
     return live.length > 0 ? { live, fits: readFits(live) } : undefined;
   }, ({ live, fits }) => writeFits(live, fits));
 }
@@ -638,12 +660,7 @@ export function installCodeBlockActions(): () => void {
           // writes can move the scrollbar track and so the block's own size,
           // which this observer would have to report again in this same frame
           // (the "loop" error): next frame instead. Nothing here writes.
-          if (refits.size === 0) requestAnimationFrame(() => {
-            const live = [...refits].filter((f) => f.isConnected && measurable(f));
-            refits.clear();
-            markFits(live);
-            for (const f of live) placeWhy(f);
-          });
+          if (refits.size === 0) refitNextFrame();
           refits.add(e.target);
         }
       }
@@ -750,7 +767,7 @@ export function installCodeBlockActions(): () => void {
     resizing = requestAnimationFrame(() => {
       resizing = 0;
       // All reads, then all writes: one layout for every block on the page.
-      const frames = Array.from(document.querySelectorAll(`.md-code[${KEY_ATTR}]`));
+      const frames = Array.from(document.querySelectorAll(`.md-code[${KEY_ATTR}]`)).filter(measurable);
       const short = frames.map(isShort);
       frames.forEach((f, i) => { if (f.hasAttribute(SHORT_ATTR) !== short[i]) f.toggleAttribute(SHORT_ATTR, short[i]); });
     });

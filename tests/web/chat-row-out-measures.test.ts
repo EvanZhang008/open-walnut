@@ -38,8 +38,14 @@ const resized = (el: Element) => {
 }
 const frame = () => { for (const f of frames.splice(0)) f() }
 
-/** Inside a row the layer release has out: no box, every size 0. */
-const out = (el: Element) => !!el.closest('[data-layer-release]')
+/**
+ * Inside a row the layer release has out: as the product's rule (globals.css), the row of the chat box
+ * keeps its box and only what is inside it has none, every size 0.
+ */
+const out = (el: Element) => {
+  const row = el.closest('[data-layer-release]')
+  return !!row && row !== el && !!row.parentElement?.classList.contains('session-history')
+}
 /** Each element's size when drawn, by its data-w and data-h. */
 const sizeOf = (el: Element) => ({ w: Number(el.getAttribute('data-w') ?? 0), h: Number(el.getAttribute('data-h') ?? 0), top: Number(el.getAttribute('data-top') ?? 0) })
 
@@ -82,15 +88,18 @@ beforeEach(() => {
   doc.body.innerHTML = ''
 })
 
-/** A chat row in a chat box, as the session history draws it. */
-function chatRow(): HTMLElement {
+/** A chat row in a chat box, as the session history draws it, and the message's text inside it. */
+function chatRow(): { row: HTMLElement; text: HTMLElement } {
   const box = doc.createElement('div')
   box.className = 'session-history'
   const row = doc.createElement('div')
   row.setAttribute('data-message-id', 'm-1')
+  const text = doc.createElement('div')
+  text.className = 'markdown-body'
+  row.appendChild(text)
   box.appendChild(row)
   doc.body.appendChild(box)
-  return row
+  return { row, text }
 }
 
 async function render(row: HTMLElement, node: unknown) {
@@ -109,9 +118,9 @@ describe('a subagent chip in a row that is out', () => {
         createElement('span', { 'data-w': 50 }, 'Agent'),
         createElement('div', { className: 'bg-tasks-chip-desc' }, createElement('span', { 'data-w': 100 }, 'Check the code')))
     }
-    const row = chatRow()
-    const root = await render(row, createElement(Chip))
-    const chip = row.firstElementChild!
+    const { row, text } = chatRow()
+    const root = await render(text, createElement(Chip))
+    const chip = text.firstElementChild!
     expect(chip.getAttribute('data-stacked'), 'room for the title: one line').toBe('false')
     row.setAttribute('data-layer-release', '')
     await act(async () => { resized(chip) })
@@ -131,9 +140,9 @@ describe('a capped list in a row that is out', () => {
       const more = useMoreBelow(ref, [])
       return createElement('div', { ref, 'data-h': 200, 'data-sh': 500, 'data-more': String(more) })
     }
-    const row = chatRow()
-    const root = await render(row, createElement(List))
-    const list = row.firstElementChild!
+    const { row, text } = chatRow()
+    const root = await render(text, createElement(List))
+    const list = text.firstElementChild!
     expect(list.getAttribute('data-more'), '300 px below its foot: more').toBe('true')
     row.setAttribute('data-layer-release', '')
     await act(async () => { resized(list); frame() })
@@ -148,14 +157,14 @@ describe('a capped list in a row that is out', () => {
 describe('a greyed card\'s stay label in a row that is out', () => {
   it('keeps the place it took off the reply field', async () => {
     const { clearOfFields } = await import('../../web/src/components/org/stay-label-clear')
-    const row = chatRow()
+    const { row, text } = chatRow()
     const host = doc.createElement('div')
     const slot = doc.createElement('span')
     slot.setAttribute('data-stay-cleared', '')
     slot.style.top = '40px'
     slot.style.left = '98px'
     host.appendChild(slot)
-    row.appendChild(host)
+    text.appendChild(host)
     row.setAttribute('data-layer-release', '')
     clearOfFields(slot, host, true)
     expect(slot.hasAttribute('data-stay-cleared'), 'not taken off while the row is out').toBe(true)
@@ -167,7 +176,7 @@ describe('an inline pop-up in a row that is out', () => {
   it('stays placed in the window and watched', async () => {
     const { installInlineOverlayFit } = await import('../../web/src/utils/inline-overlay-fit')
     installInlineOverlayFit()
-    const row = chatRow()
+    const { row, text } = chatRow()
     const key = doc.createElement('div')
     key.setAttribute('data-w', '100')
     key.setAttribute('data-h', '30')
@@ -180,7 +189,7 @@ describe('an inline pop-up in a row that is out', () => {
     // Hung under its key at 730, past the 800 px window's foot: it is moved.
     menu.setAttribute('data-top', '730')
     key.appendChild(menu)
-    row.appendChild(key)
+    text.appendChild(key)
     await Promise.resolve()
     for (let i = 0; i < 30 && frames.length; i++) frame()
     expect(menu.hasAttribute('data-window-fit'), 'placed inside the window').toBe(true)
