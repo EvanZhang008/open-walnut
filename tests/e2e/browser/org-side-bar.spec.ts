@@ -28,7 +28,7 @@
  * The fixture is shared, so this file makes its own projects and removes what it made.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -36,6 +36,7 @@ import { openKebabGroup } from './kebab-group-helpers'
 import { closeSessionKebab, kebabRow, openSessionKebab } from './session-kebab-helpers'
 import { openAllSections, openSection, taskSection, type OrgSectionTab } from './org-view-helpers'
 import { pinPageFlags } from './page-flags'
+import { expectTitleOnKeysLine } from './header-line'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -72,6 +73,26 @@ async function removeTask(request: APIRequestContext, id: string): Promise<void>
     await new Promise((r) => setTimeout(r, 500))
   }
 }
+
+/**
+ * Where the parts of a node's header stand: the box of the avatar, the name, each count and each
+ * key or pill at its right (2026-11-23, the user, of a header whose name, counts and tools stood at
+ * three heights: "why this 3 part not aligned").
+ */
+async function headParts(detail: Locator): Promise<{ avatar: Box; name: Box; counts: Box[]; tools: Box[] }> {
+  return detail.locator('.org-detail-head').evaluate((head) => {
+    const box = (el: Element) => { const r = el.getBoundingClientRect(); return { x: r.left, top: r.top, bottom: r.bottom, cy: r.top + r.height / 2 } }
+    const shown = (el: Element) => (el as HTMLElement).getClientRects().length > 0
+    const all = (sel: string) => Array.from(head.querySelectorAll(sel)).filter(shown).map(box)
+    return {
+      avatar: box(head.querySelector('[data-testid="org-avatar-picture"]')!),
+      name: box(head.querySelector('[data-testid="org-detail-title"]')!),
+      counts: all('[data-testid="org-detail-counts"] > button'),
+      tools: all('[data-testid="org-detail-tools"] button, [data-testid="org-detail-tools"] [data-header-pill]'),
+    }
+  })
+}
+interface Box { x: number; top: number; bottom: number; cy: number }
 
 async function lead(request: APIRequestContext, project: string, cwd: string): Promise<{ id: string; sid: string }> {
   const id = (await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: project })).task.id
@@ -183,6 +204,18 @@ test('one header: the name once, the chat\'s labels and kebab on its right, its 
   await expect(detail.locator('.org-detail-head').getByText('Files', { exact: true })).toHaveCount(0)
   await expect(detail.getByTestId('org-rail-toggle')).toHaveAttribute('aria-pressed', 'true')
   await expect(chat.getByText('I processed your message: snapshot-clean-turn:Started.').or(chat.getByText('Started.')).first()).toBeVisible({ timeout: 60_000 })
+  // One row on the avatar's centre line (the user's pick of 2026-11-23, design 4): the name, every
+  // count and every key at the right share the avatar's centre, at each width that keeps one row.
+  for (const width of [1440, 1280, 1100]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(async () => (await headParts(detail)).tools.length, { message: `${width}px: the keys at the right are drawn` }).toBeGreaterThanOrEqual(2)
+    const parts = await headParts(detail)
+    expect(parts.counts.length, `${width}px: the counts are drawn`).toBeGreaterThanOrEqual(1)
+    for (const [what, list] of [['the name', [parts.name]], ['a count', parts.counts], ['a key at the right', parts.tools]] as const) {
+      for (const b of list) expect(Math.abs(b.cy - parts.avatar.cy), `${width}px: ${what} stands on the avatar's centre line (${b.cy} against ${parts.avatar.cy})`).toBeLessThanOrEqual(1)
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   await shot(page, 'header')
 })
 
@@ -210,6 +243,19 @@ test('a narrow node keeps only the kebab and the side bar\'s switch at its right
     // The name keeps its room: it is not cut.
     const title = detail.getByTestId('org-detail-title')
     expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    // Two lines (the user's pick, design 2): the name's line holds the keys at the right on one centre;
+    // the counts stand under the name, starting where it starts; the avatar is centred on both lines.
+    const parts = await headParts(detail)
+    expect(parts.tools.length, 'the kebab and the side bar\'s switch').toBe(2)
+    for (const b of parts.tools) expect(Math.abs(b.cy - parts.name.cy), `a key at the right shares the name's centre line (${b.cy} against ${parts.name.cy})`).toBeLessThanOrEqual(1)
+    expect(parts.counts.length, 'the counts are drawn').toBeGreaterThanOrEqual(1)
+    for (const b of parts.counts) {
+      expect(b.top, 'a count stands under the name').toBeGreaterThanOrEqual(parts.name.bottom - 1)
+      expect(Math.abs(b.cy - parts.counts[0]!.cy), 'the counts share one line').toBeLessThanOrEqual(1)
+    }
+    expect(Math.abs(parts.counts[0]!.x - parts.name.x), 'the counts start where the name starts').toBeLessThanOrEqual(1)
+    const middle = (parts.name.top + Math.max(...parts.counts.map((b) => b.bottom))) / 2
+    expect(Math.abs(parts.avatar.cy - middle), `the avatar is centred on the two lines (${parts.avatar.cy} against ${middle})`).toBeLessThanOrEqual(1.5)
     // The kebab's first row is the pills, above Watch; the pill opens its list over the menu, which stays.
     const menu = await openSessionKebab(tools)
     const pills = menu.getByTestId('session-menu-pills')
@@ -576,6 +622,9 @@ test('full screen is the pop-up sheet with margins, kept across a reload; close 
   await expect(rail).not.toHaveAttribute('data-fullscreen', '1')
   await expect(page.locator('.open-walnut-fullscreen-backdrop')).toHaveCount(0)
   await expect(page.getByTestId('org-side')).toBeVisible()
+  // The opened task's card: Lock and Close stay at the top of a title that wraps, on its first line.
+  await expect(page.getByTestId('org-side-title')).not.toHaveText('Loading…')
+  await expectTitleOnKeysLine(page.getByTestId('org-side').locator('.org-side-card-head'), "the opened task's card head")
 })
 
 test('a narrow window stacks the side bar above the chat, with no widen; a link naming Team opens All tasks once', async ({ page }) => {

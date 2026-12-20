@@ -125,7 +125,7 @@ export function RouterSettingsDialog({ router, tasks, tasksLoading = false, onCl
           tabIndex={-1}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <header className="router-settings-dialog-head wn-dialog-head" data-fit-header="">
+          <header className="router-settings-dialog-head wn-dialog-head" data-fit-header="" data-fit-top="">
             <div className="router-settings-dialog-titles">
               <h2 className="router-settings-dialog-title wn-title" data-fit-title="" id={titleId}>{value.name.trim() || fresh.org_name || fresh.title}</h2>
               <span className="router-settings-dialog-sub">Router · {areaLabel || 'Area not configured'} · {routerStateWord(baseline.paused)}</span>

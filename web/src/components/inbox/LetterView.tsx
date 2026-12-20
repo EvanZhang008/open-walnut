@@ -335,7 +335,7 @@ export function LetterView({
         )}
         {/* The subject and its tools: the tools fold to icons, then into More, before the
             subject (which wraps, never cuts) gets narrower than it reads (the header rule). */}
-        <div ref={fitLine} className="hib-reader-line" data-fit-header="">
+        <div ref={fitLine} className="hib-reader-line" data-fit-header="" data-fit-top="">
           <div className="hib-reader-title" data-fit-title="">
             <span className="hib-reader-subject">{shown?.subject || 'Letter'}</span>
             {shown && (settledNote ? (

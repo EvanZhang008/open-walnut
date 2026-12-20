@@ -14,6 +14,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { holdVaultLock } from './vault-lock'
 import { isolateUiPrefsContext } from './status-section-helpers'
+import { expectTitleOnKeysLine } from './header-line'
 
 test.use({ video: process.env.PW_DEMO_VIDEO ? 'on' : 'off' })
 test.describe.configure({ mode: 'serial' })
@@ -79,6 +80,8 @@ test('add a login with the generator, reveal it, change it and see its history',
   await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {})
   await openPasswords(page)
   await unlockIfLocked(page)
+  // The new-item key stays at the top of the count under the title, on the title's line.
+  await expectTitleOnKeysLine(page.locator('.pw-list-head'), "the Passwords list's head")
 
   await page.getByRole('button', { name: 'New item' }).click()
   await page.getByRole('menuitem', { name: 'New login' }).click()

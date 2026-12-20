@@ -133,7 +133,7 @@ function MailRouterBlockView({ block, router, tasks, tasksLoading }: { block: Ma
   const headRef = useHeaderFit();
   return (
     <div className="mail-router-block" data-testid="mail-router-block" data-router-id={block.routerId}>
-      <div className="mail-router-head" ref={headRef} data-fit-header="">
+      <div className="mail-router-head" ref={headRef} data-fit-header="" data-fit-top="">
         <span className="mail-router-name wn-title" data-fit-title="">{block.name}</span>
         {block.state && <span className={`mail-router-state is-${block.state.toLowerCase()}`} data-testid="mail-router-state" data-fit-sub="">{block.state}</span>}
         <span className="mail-router-actions" data-fit-actions="">

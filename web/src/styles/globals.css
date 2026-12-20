@@ -13320,9 +13320,9 @@ html .task-kebab-section-label.wn-menu-heading {
   padding: 14px 16px;
 }
 
+/* On the header rule's centre line: its name is one line (header-fit.css). */
 .agent-card-header {
   display: flex;
-  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
@@ -18173,9 +18173,9 @@ a.tag-chip:hover .tag-chip-value,
   box-shadow: var(--card-shadow-hover);
 }
 
+/* On the header rule's centre line: its name is one line (header-fit.css). */
 .repo-card-header {
   display: flex;
-  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
@@ -20773,9 +20773,9 @@ a.file-link:hover {
   gap: 10px;
   padding: 12px;
 }
+/* On the header rule's centre line: on a baseline its words stood 2 px above its icon keys. */
 .side-question-popover-header {
   display: flex;
-  align-items: baseline;
   gap: 8px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
@@ -20786,7 +20786,7 @@ a.file-link:hover {
   color: var(--fg);
 }
 .side-question-popover-hint { font-size: var(--font-size-xs); color: var(--fg-muted); }
-.side-question-fullscreen { margin-left: auto; align-self: center; }
+.side-question-fullscreen { margin-left: auto; }
 
 /* Scrolling stack of independent Q&A cards (oldest → newest). */
 .side-question-stack {

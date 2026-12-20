@@ -79,6 +79,70 @@ export function allHeaderRows(): HeaderRow[] {
   return out;
 }
 
+/**
+ * One element marked as a header row (`data-fit-header`): the classes written on it, whether it
+ * keeps its keys at its top (`data-fit-top`), and the classes written on its keys (its buttons
+ * and its `data-fit-actions` boxes).
+ */
+export interface MarkedRow { file: string; line: number; classes: string[]; top: boolean; keyClasses: string[] }
+
+/**
+ * Where the open tag that holds the attribute at `mark` starts, or -1 (the word in a comment or a
+ * string, on no element). Read from the mark back to the nearest tag that is still open there, so
+ * a tag whose end is misread (a quote inside a handler) never lends itself to a row inside it.
+ */
+function openTagAround(text: string, mark: number): number {
+  let at = text.lastIndexOf('<', mark);
+  while (at >= 0 && !(/^<[A-Za-z]/.test(text.slice(at, at + 2)) && openTagEnd(text, at) > mark)) at = text.lastIndexOf('<', at - 1);
+  return at;
+}
+
+/** The class words as written on an open tag: the literal's own, and the quoted ones of a `${on ? ' is-on' : ''}`. */
+function classWords(open: string): string[] {
+  const literal = /className=\{?\s*(`[^`]*`|'[^']*'|"[^"]*")/.exec(open)?.[1] ?? '';
+  const words = literal.slice(1, -1).replace(/\$\{[^}]*\}/g, (expr) => ` ${[...expr.matchAll(/['"]([^'"]*)['"]/g)].map((q) => q[1]).join(' ')} `);
+  return words.split(/\s+/).filter((c) => /^[A-Za-z][\w-]*$/.test(c));
+}
+
+/** The elements of one file that carry `data-fit-header`. */
+export function markedRowsIn(file: string, text: string): MarkedRow[] {
+  const rows: MarkedRow[] = [];
+  for (const m of text.matchAll(/\bdata-fit-header\b/g)) {
+    const at = openTagAround(text, m.index!);
+    if (at < 0) continue;
+    const open = text.slice(at, openTagEnd(text, at) + 1);
+    const inner = (elementAt(text, at) ?? open).slice(open.length);
+    const keyClasses: string[] = [];
+    for (const k of inner.matchAll(/<[A-Za-z][\w.]*\b/g)) {
+      const end = openTagEnd(inner, k.index!);
+      if (end < 0) continue;
+      const tag = inner.slice(k.index!, end + 1);
+      const words = classWords(tag);
+      if (/^<button\b/.test(tag) || /\bdata-fit-actions\b/.test(tag) || words.includes('btn')) keyClasses.push(...words);
+    }
+    rows.push({ file, line: text.slice(0, at).split('\n').length, classes: classWords(open), top: /\bdata-fit-top\b/.test(open), keyClasses });
+  }
+  return rows;
+}
+
+/** How many `data-fit-top` attributes of a file stand on an element that is not a marked header row. */
+export function topMarksOffRow(text: string): number {
+  let off = 0;
+  for (const m of text.matchAll(/\bdata-fit-top\b/g)) {
+    const at = openTagAround(text, m.index!);
+    if (at >= 0 && !/\bdata-fit-header\b/.test(text.slice(at, openTagEnd(text, at) + 1))) off++;
+  }
+  return off;
+}
+
+export function allMarkedRows(): MarkedRow[] {
+  const out: MarkedRow[] = [];
+  for (const file of walk(WEB_SRC, ['.tsx']).sort()) {
+    out.push(...markedRowsIn(path.relative(WEB_SRC, file), fs.readFileSync(file, 'utf8')));
+  }
+  return out;
+}
+
 /** A row's key in an exemption list: its file and the class the scan names it by. */
 export const rowKey = (r: Pick<HeaderRow, 'file' | 'className'>): string => `${r.file} ${r.className}`;
 

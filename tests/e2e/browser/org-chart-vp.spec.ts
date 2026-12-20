@@ -22,6 +22,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { expectTitleOnKeysLine } from './header-line'
 
 // Both browser projects load this file at about the same moment: the pid keeps them apart.
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -330,6 +331,8 @@ test('a drag onto the drop zone creates a dedicated VP again; the menu asks the 
 test('a click outside the sheet closes it; inside, or with the menu or the question open, it does not', async ({ page }) => {
   const sheet = await openChart(page)
   const panel = sheet.locator('.org-sheet')
+  // The close key stays at the top of the hint under the title, on the title's line.
+  await expectTitleOnKeysLine(sheet.locator('.org-sheet-head'), "the Org chart's head")
   const box = (await panel.boundingBox())!
   // Inside the sheet, on its title: nothing closes.
   await sheet.locator('.org-sheet-title').click()

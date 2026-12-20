@@ -29,6 +29,7 @@ import { cssColorToRgba } from './css-color'
 import { dropFakes } from './route-teardown'
 import { pinPageDate } from './page-clock'
 import { HOST_MACHINE } from './machine-words'
+import { expectTitleOnKeysLine } from './header-line'
 
 test.setTimeout(120_000)
 test.use({ viewport: { width: 1280, height: 900 } })
@@ -306,6 +307,8 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
   await expect.poll(() => asks).toEqual([['__local__']])
   // Open by default, the page's first part, beside the groups, never inside one (settings-layout.spec.ts F10).
   await expect(page.getByTestId('host-fleet-toggle')).toHaveAttribute('aria-expanded', 'true')
+  // Overview, the age of its reading and Refresh stand on one line.
+  await expectTitleOnKeysLine(dash.locator('.hf-dash-head'), "the Overview's head")
   expect(await dash.evaluate((el) => !!el.closest('.settings-group'))).toBe(false)
   expect(await page.getByTestId('remote-hosts-page').evaluate((el) => el.firstElementChild?.getAttribute('data-testid'))).toBe('host-fleet')
 

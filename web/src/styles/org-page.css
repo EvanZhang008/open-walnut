@@ -405,22 +405,18 @@
 .org-side-home:hover { background: var(--bg-hover); color: var(--fg); }
 .org-side.org-side-card > * { flex: none; }
 .org-side-card-head {
+  --fit-key: 24px;
   display: flex;
-  align-items: flex-start;
   gap: 8px;
   padding: 14px 16px 10px;
   border-bottom: 1px solid var(--border);
 }
 .org-side-card-title { flex: 1; min-width: 0; margin: 0; font-size: var(--font-size-lg); font-weight: 600; overflow-wrap: anywhere; }
-/* The task's title is read whole: it wraps beside its two keys, which stay at its top (these
-   outrank the header rule's one-line title and centring). */
-.org-side-card-head[data-fit-header] { align-items: flex-start; }
+/* The task's title is read whole: it wraps beside its two keys, which stay at its top (the head
+   is marked `data-fit-top`, header-fit.css; this outranks the header rule's one-line title). Lock
+   and Close are the family's 24 px icon keys (buttons.css; Lock's locked look is the family's on
+   look, from aria-pressed): the head names their height above. */
 .org-side-card-head[data-fit-header] .org-side-card-title { white-space: normal; overflow: visible; }
-/* Lock and Close are the family's 24 px icon keys (buttons.css; Lock's locked look is the family's
-   on look, from aria-pressed). Beside a one-line title a 2 px negative block margin keeps the head
-   as tall as it was with its 20 px keys. */
-.org-side-lock,
-.org-side-close { margin-block: -2px; }
 .org-side-card-body { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; font-size: var(--font-size-md); }
 .org-side-card-body p { margin: 0; }
 .org-side-card-desc { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }

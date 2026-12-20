@@ -9,6 +9,7 @@
  * Both assertions navigate with real sidebar clicks and never reload.
  */
 import { expect, test, type Page } from '@playwright/test'
+import { expectTitleOnKeysLine } from './header-line'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
@@ -103,6 +104,8 @@ test('an agent created outside the browser appears on /agents live', async ({ pa
   try {
     await expect(page.locator(`.agent-card[data-agent-id="${agent.id}"]`)).toBeVisible({ timeout: 15_000 })
     await expect(page.locator(`.agent-card[data-agent-id="${agent.id}"]`)).toContainText(name)
+    // The card's name and its menu key stand on one line.
+    await expectTitleOnKeysLine(page.locator(`.agent-card[data-agent-id="${agent.id}"] .agent-card-header`), "an agent card's head")
   } finally {
     await deleteAgentViaApi(agent.id)
   }

@@ -28,6 +28,20 @@
 [data-fit-header] [data-fit-sub] { flex: 1 1 0; max-width: max-content; }
 [data-fit-header] [data-fit-actions] { display: flex; align-items: center; flex: none; }
 
+/* The parts of a header row stand on one centre line (the rule above). A head whose title wraps
+   beside its keys, or has a line under it, keeps its keys at its top (`data-fit-top`): there the
+   first line of the title, and of a subtitle beside it (the head's own child, never one under the
+   title in a column), stands on the keys' centre line, where it would stand if it were the only
+   line. Each pads itself by its own line (1lh), so words of any size land there; a head whose
+   keys are not the family's 28 px names their height (`--fit-key`).
+   Never `baseline` in a row that holds a key: a key that starts with an icon has no baseline of
+   words, so it stands on the icon's edge, a few px off the words beside it. And no margin on a
+   key or its box at a top head's block start: it takes the key off the line the title was put on
+   (tests/web/header-line-guard.test.ts). */
+[data-fit-header][data-fit-top] { align-items: flex-start; }
+[data-fit-header][data-fit-top] [data-fit-title],
+[data-fit-header][data-fit-top] > [data-fit-sub] { padding-top: max(0px, calc((var(--fit-key, 28px) - 1lh) / 2)); }
+
 .header-fit-icon { display: inline-flex; align-items: center; justify-content: center; }
 
 /* The More button shows only while the buttons are put away into it (a header or a toolbar).

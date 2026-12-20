@@ -4,7 +4,9 @@
 .mail-router-settings { display: flex; flex-direction: column; gap: 12px; font-size: var(--font-size-md); }
 .mail-router-settings .mail-router-lead { margin: 0; font-size: var(--font-size-md); line-height: 1.45; color: var(--fg-secondary); }
 .mail-router-settings .mail-router-block { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
-.mail-router-settings .mail-router-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+/* The router's name wraps whole beside its state and its keys, which stay at its top (`data-fit-top`,
+   header-fit.css; on a baseline the keys, which start with an icon, stood 3 px above the words). */
+.mail-router-settings .mail-router-head { display: flex; gap: 8px; min-width: 0; }
 .mail-router-settings .mail-router-name { flex: 0 1 auto; font-weight: 600; color: var(--fg); }
 .mail-router-settings .mail-router-state { font-size: var(--font-size-sm); color: var(--fg-secondary); }
 .mail-router-settings .mail-router-state.is-paused, .mail-router-settings .mail-router-state.is-closed { color: var(--warning); }
@@ -14,5 +16,5 @@
 .mail-router-settings .mail-router-accounts { margin: 0 0 4px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--fg-secondary); }
 .mail-router-settings .mail-router-hint { margin: 0; font-size: var(--font-size-sm); color: var(--fg-secondary); }
 .mail-router-settings .mail-router-error { margin: 0; font-size: var(--font-size-sm); color: var(--error); }
-.mail-router-settings .mail-router-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.mail-router-settings .mail-router-actions { display: flex; align-items: center; gap: 8px; }
 .mail-router-settings .mail-router-block.is-unrouted { background: transparent; border-style: dashed; }

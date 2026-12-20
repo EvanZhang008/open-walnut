@@ -9,6 +9,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { MailFixtureServer, type MailFixture } from './mail-review-helpers';
 import { openApps, openPluginDetail } from './apps-store-helpers';
+import { expectTitleOnKeysLine } from './header-line';
 
 let server: MailFixtureServer;
 let fixture: MailFixture;
@@ -109,6 +110,8 @@ test('Apps › Mail: Settings opens the same dialog, the folders load, two are t
   await block.scrollIntoViewIfNeeded();
   const routerId = (await block.getAttribute('data-router-id'))!;
   await expect(block.getByTestId('mail-router-folders-line')).toHaveText('Watches Inbox');
+  // The router's name and its keys (which start with an icon) stand on one line.
+  await expectTitleOnKeysLine(block.locator('.mail-router-head'), "a mail router block's head");
   await page.waitForTimeout(600);
 
   const settings = block.getByTestId('mail-router-open-settings');
@@ -117,6 +120,7 @@ test('Apps › Mail: Settings opens the same dialog, the folders load, two are t
   const dialog = page.getByTestId('router-settings-dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute('data-router-id', routerId);
+  await expectTitleOnKeysLine(dialog.locator('.router-settings-dialog-head'), "a router's settings dialog head");
   await expect(option(dialog, 'Projects/Alpha')).toBeVisible({ timeout: 30000 });
   await expect(option(dialog, 'inbox').locator('input')).toBeChecked();
   await page.waitForTimeout(800);

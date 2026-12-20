@@ -174,6 +174,15 @@ A header row (a title and buttons in one line) follows the header rule in
 fold to icons (`FitButton`), then they go into one More menu (`HeaderFitMore`), and only then does
 the title cut, with its full text on hover. `tests/web/header-fit-ratchet.test.ts` counts the
 header rows not on it yet; `tests/e2e/browser/header-fit-sweep.spec.ts` sweeps the widths.
+The parts of a header row stand on one centre line (2026-11-23, the user, of a node's header on the
+Org page: "why this 3 part not aligned"). A head whose title wraps beside its keys, or has a line
+under it, keeps the keys at its top and is marked `data-fit-top`: the first line of its title then
+stands on the keys' centre line (`web/src/styles/header-fit.css`; a head whose keys are not 28 px
+names their height in `--fit-key`, and no margin moves a key off the head's top). No style sheet
+gives a header row an alignment of its own, but for the two the guard lists with what was
+measured, and never `baseline` beside a key that starts with an icon: it stands on the icon's
+edge, 2 to 3 px off the words (`tests/web/header-line-guard.test.ts`; measured in the browser by
+`tests/e2e/browser/header-line.ts`).
 Every key of a header row sits in the row's flow: a key floated over the row (`position: absolute`)
 is drawn over whatever the row holds there, unless the row keeps that room in its own padding
 (`.fv-fullscreen-btn`). A pane whose rows are stacked (a tab strip over a header row) starts the

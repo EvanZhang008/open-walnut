@@ -51,6 +51,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { openAllTurnFolds } from './turn-fold-helpers'
 import { directControl } from './composer-controls-overflow-helpers'
 import { modeMenu, pickMode, type ModeId } from './permission-mode-helpers'
+import { expectTitleOnKeysLine } from './header-line'
 
 const SCREENSHOT_DIR = process.env.SIDE_THREADS_SHOTS ?? '/tmp/side-threads'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -316,6 +317,7 @@ test('a thread streams its answer, follows up, switches, and injects into the co
   // Header + hint: the drawer must read as "multi-turn, kept out of the chat".
   await expect(popover.locator('.side-question-popover-title')).toHaveText('Side chats')
   await expect(popover.locator('.side-question-popover-hint')).toContainText('the main session never sees')
+  await expectTitleOnKeysLine(popover.locator('.side-question-popover-header'), "the side chats' head")
   // Prewarm is what makes the first ask instant — assert it actually fired.
   await expect.poll(() => stub.standbyCalls, { timeout: 10_000 }).toBeGreaterThan(0)
   // Empty state, and no chip row: asking below is the one next step, never also "+ New".

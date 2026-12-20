@@ -24,6 +24,7 @@ import { test, expect, type APIRequestContext, type FrameLocator, type Locator, 
 import { discoverBrowserFixture } from './codex-test-audit'
 import { TINY_MP3_BASE64 } from './fixtures/tiny-audio'
 import { TINY_MP4_BASE64 } from './fixtures/tiny-video'
+import { expectTitleOnKeysLine } from './header-line'
 import { LETTER_HTML_MAX_BYTES } from '../../../src/core/human-inbox/types.js'
 
 const SCREENSHOT_DIR = '/tmp/inbox-item-actions'
@@ -270,6 +271,8 @@ test('an action_required letter arrives, reads in the reader, and one click answ
   const reader = page.locator('.hib-reader')
   await expect(reader).toBeVisible({ timeout: 15_000 })
   await expect(reader.locator('.hib-reader-subject')).toHaveText(DECISION_SUBJECT)
+  // The letter's tools stay at the top of a subject that wraps, on its first line.
+  await expectTitleOnKeysLine(reader.locator('.hib-reader-line'), "a letter's subject line")
   await expect(reader.locator('.hib-actions-head')).toHaveText('Ask AI decision')
   await expect(reader.locator('.hib-actions')).toContainText('They do not directly change email or tasks.')
   await expect(reader.locator('.hib-action-label').first()).toHaveText('Ask AI: Ship it now')

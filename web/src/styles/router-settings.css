@@ -73,19 +73,12 @@
   display: flex; flex-direction: column; box-sizing: border-box; width: min(640px, calc(100vw - 48px)); max-height: calc(100vh - 64px);
   padding: 0; overflow: hidden;
 }
-.router-settings-dialog-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 12px 20px; border-bottom: 1px solid var(--border); }
+/* The name wraps whole (.wn-title) beside the close key, which stays at its top: the head is marked
+   `data-fit-top` (header-fit.css). */
+.router-settings-dialog-head { display: flex; gap: 12px; padding: 16px 18px 12px 20px; border-bottom: 1px solid var(--border); }
 .router-settings-dialog-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .router-settings-dialog-title { margin: 0; font-size: var(--font-size-lg); font-weight: 600; color: var(--fg); }
 .router-settings-dialog-sub { font-size: var(--font-size-sm); color: var(--fg-secondary); }
-/* The name wraps whole (.wn-title) beside the close key, which stays at its top: this outranks the
-   header rule's centring. */
-.router-settings-dialog-head[data-fit-header] { align-items: flex-start; }
-.router-settings-dialog-close {
-  flex: none; width: 28px; height: 28px; border: none; border-radius: var(--radius-full); background: none;
-  color: var(--fg-secondary); font-size: var(--font-size-xl); line-height: 1; cursor: pointer;
-}
-.router-settings-dialog-close:hover { background: var(--bg-secondary); color: var(--fg); }
-.router-settings-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .router-settings-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .router-settings-dialog .org-router-settings-body { max-width: none; padding: 4px 20px 0; }
 .router-settings-dialog .org-router-actions {

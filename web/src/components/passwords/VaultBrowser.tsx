@@ -248,7 +248,7 @@ export function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLock
       </aside>
 
       <section className="pw-list" aria-label={sectionTitle}>
-        <div className="pw-list-head" data-fit-header="">
+        <div className="pw-list-head" data-fit-header="" data-fit-top="">
           <div className="pw-list-titles">
             <h1 className="pane-title" data-fit-title="">{sectionTitle}</h1>
             <span className="pw-list-count">{items ? `${shownItems.length} item${shownItems.length === 1 ? '' : 's'}` : ''}</span>

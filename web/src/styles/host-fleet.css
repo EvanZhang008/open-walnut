@@ -160,11 +160,11 @@
  */
 .hf-dash { margin: 0 0 22px; min-width: 0; }
 
-/* On the header rule (header-fit.css): the title's Disclosure cuts its label last; the row keeps
-   its baseline alignment, which the rule's align-items: center would otherwise take on load order. */
+/* On the header rule (header-fit.css): the title's Disclosure cuts its label last, and the row's
+   parts stand on its one centre line (on a baseline the title's key, which starts with its
+   chevron, stood 2 px above the words and the key at the right). */
 .hf-dash-head[data-fit-header] {
   display: flex;
-  align-items: baseline;
   justify-content: space-between;
   gap: 12px;
   margin: 0 0 6px;
