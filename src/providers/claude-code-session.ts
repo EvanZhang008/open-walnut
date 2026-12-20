@@ -14552,7 +14552,10 @@ export class SessionRunner {
           // Trust the in-memory processStatus that handleStreamEvent() already computed
           // (idle for a FIFO-alive CLI, stopped once the CLI is gone, remote ones too: the next
           // message resumes it from the session id the task keeps). Don't re-derive it here.
-          {
+          // A throw in this bookkeeping is logged and the turn end goes on: the queue's hand-on
+          // below (processNext) must not depend on it (2026-12-20: a test's stand-in session without the
+          // turn-end hand-over methods threw here, and its queue was never handed on).
+          try {
             const isError = event.name === EventNames.SESSION_ERROR
               || (eventData<'session:result'>(event) as { isError?: boolean }).isError === true
             const errorMessage = isError
@@ -14619,6 +14622,11 @@ export class SessionRunner {
                   }).catch(() => {})
                 }
             }).catch(() => {}))
+          } catch (err) {
+            log.session.error('turn end: the status write failed; the queue is still handed on', {
+              sessionId, event: event.name, turnGen: (event.data as { turnGen?: unknown }).turnGen,
+              error: err instanceof Error ? err.message : String(err),
+            })
           }
 
           if (this.nativeInterrupts.has(sessionId)) {
