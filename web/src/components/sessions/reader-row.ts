@@ -65,6 +65,17 @@ export function passPlaceIn(el: HTMLElement, taken: ReaderPlace): ReaderPlace {
 }
 
 /**
+ * How far the browser moved the box in a cut's commit, with no write: the rows the cut took off
+ * above left the content shorter than the place it was taken at, and the box stands at its new end,
+ * higher than that place (0: no such clamp; a reader who went to the end since went down to it).
+ * No move of the reader: the caller tells the line anchor so, as of a hold (useLineAnchor `held`).
+ */
+export function cutClampOf(el: HTMLElement, taken: ReaderPlace): number {
+  const top = el.scrollTop;
+  return top < taken.scrollTop && top >= el.scrollHeight - el.clientHeight - 1 ? top - taken.scrollTop : 0;
+}
+
+/**
  * The place a chat's window restore puts back in this commit: the one it holds (a growth step,
  * "Load earlier turns", an older page) before the one its pass read, or none. The box is read only
  * for a pass's place: the restore runs on every growth step and window change of a chat, and a read

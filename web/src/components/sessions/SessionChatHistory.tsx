@@ -68,7 +68,7 @@ import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
 import { takeGrowthTurn } from './growth-turns';
 import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
-import { placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
+import { cutClampOf, placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { useLateDrawHold } from './late-draw-hold';
 import { LIVE_ROW_CLASS, useReaderAnchor } from './reader-anchor';
 import { pinBottomWhileLoading } from './load-bottom-pin';
@@ -4057,6 +4057,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const put = placeToPut(el, held, taken);
     if (!put || !el) return;
     const p = put.place;
+    // The cut took rows off above and left the content shorter than its place: the browser brought
+    // the box up to its new end with no write. No move of the reader, told as of a hold: else the line
+    // anchor's next resize takes it for another writer's scroll and lets the reader's line go
+    // (2026-12-19, the heavy Home, the exit of full screen: 19 px off).
+    if (put.fromPass && taken) { const by = cutClampOf(el, taken); if (by !== 0) lineAnchor.held(by); }
     if (held?.growth && stepFromTopOfAll(held, el.clientHeight, isAtBottom.current)) {
       // The reader is at the top of what was drawn: the rows the growth step opened above are theirs
       // to read on, and the box stays where it is. Not a place held for "Load earlier turns" or an
