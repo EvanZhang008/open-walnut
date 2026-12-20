@@ -8,7 +8,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const TEST_HOOK_MARKERS = ['__walnutPageModules', '__walnutSettingsTestHooks', '__walnutHistoryRenders', '__walnutSettingsCrash'];
+export const TEST_HOOK_MARKERS = ['__walnutPageModules', '__walnutSettingsTestHooks', '__walnutHistoryRenders', '__walnutSettingsCrash', '__walnutLayerRelease'];
 
 /** The script files of a built front end (its directory) that name a test hook, with the hooks each names. */
 export function testHookFiles(staticDir) {
