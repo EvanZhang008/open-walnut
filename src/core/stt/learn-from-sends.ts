@@ -247,6 +247,18 @@ export function sentDictation(sent: string, now = Date.now(), from: readonly (ty
   return best ? { ...best.d, similarity: best.shared / best.of } : null
 }
 
+/**
+ * The words of a send are a dictation this server transcribed lately, as heard or edited by hand
+ * (sentDictation at least MIN_SHARE alike): how a phone send that does not say how its words were
+ * entered is named `dictated` (sessions/sent-from.ts), `typed` when none matched.
+ */
+export function recentlyDictated(sent: string, now = Date.now()): boolean {
+  const words = sent.trim()
+  if (!words) return false
+  const d = sentDictation(words, now)
+  return !!d && d.similarity >= MIN_SHARE
+}
+
 /** A person's send: learn from it when it is a recent dictation edited by hand. */
 export async function learnFromSend(sent: string, now = Date.now(), messageId?: string): Promise<EditPair[]> {
   if (messageId) {

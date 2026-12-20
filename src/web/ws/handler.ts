@@ -22,6 +22,7 @@ import { upgradeCredential } from './upgrade-credential.js'
 import { leanShaper, newLeanState, wantsLean, type LeanState } from './lean-frames.js'
 import { SocketTraffic } from './traffic.js'
 import { automatedClientIsAgent, automatedClientIsAgentNow, automatedClientOf, withAutomatedClient, type AutomatedClientKind } from '../../core/sessions/automated-client.js'
+import { sendClientOf, withSendClient, type SendClient } from '../../core/sessions/sent-from.js'
 import { asPersonCall } from '../../core/session-channel/person-call.js'
 import { isPersonCaller } from '../routes/person-caller.js'
 import { withRpcCaller } from './rpc-caller.js'
@@ -64,6 +65,8 @@ interface Client {
   person?: boolean
   /** The entry bundle a web window runs (`/ws?bundle=<id>`, web/src/utils/running-bundle.ts); unset for other clients. */
   bundle?: string
+  /** The app that opened the socket (`/ws?client=web|mac`, core/sessions/sent-from.ts): a person's send says it. */
+  sendClient?: Exclude<SendClient, 'unknown'>
 }
 
 /** Close code of a socket whose device was signed out (revoked) while it was open. */
@@ -340,7 +343,7 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
   let ownOpen = true
   const answerOwn = rpcAnswer
   const own = answerOwn
-    ? withRpcCaller(client.person === true, () => withAutomatedClient(ownAutomated, () => answerOwn(frame.method, frame.payload, typeof frame.opId === 'string' ? frame.opId : undefined), () => ownOpen))
+    ? withSendClient(client.sendClient, () => withRpcCaller(client.person === true, () => withAutomatedClient(ownAutomated, () => answerOwn(frame.method, frame.payload, typeof frame.opId === 'string' ? frame.opId : undefined), () => ownOpen)), () => ownOpen)
     : null
   if (own) {
     try {
@@ -373,7 +376,8 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
     const run = () => handler(frame.payload, client.ws)
     const asPerson = client.person === true && !client.automated && personMethods.has(frame.method)
     // Every socket call says whether its socket is the person's (rpc-caller.ts), for a handler that frames words as his.
-    const result = await withRpcCaller(client.person === true, () => withAutomatedClient(automated, asPerson ? () => asPersonCall(run) : run, () => open))
+    // And says which app it is, for a person's send (core/sessions/sent-from.ts).
+    const result = await withSendClient(client.sendClient, () => withRpcCaller(client.person === true, () => withAutomatedClient(automated, asPerson ? () => asPersonCall(run) : run, () => open)), () => open)
     sendResponse(client.ws, frame.id, true, result ?? undefined)
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -743,10 +747,11 @@ export function attachWss(server: HttpServer): WebSocketServer {
     } catch { /* a bad URL asks for nothing */ }
     const socketId = `${process.pid}-${++socketCounter}`
     const automated = automatedClientOf(request?.headers, request?.url)
+    const sendClient = sendClientOf(request?.headers, request?.url)
     // A browser under automation's socket is never the person's, as its HTTP request is not
     // (routes/person-caller.ts): decided here once, so no reader of client.person has to add it.
     const person = !!request && !(automated && automatedClientIsAgentNow()) && isPersonCaller(request)
-    const client: Client = { ws, seq: 0, alive: true, mode: 'global', interest: new Set(), socketId, traffic: new SocketTraffic(), ...(device ? { device } : {}), ...(lean ? { lean: newLeanState() } : {}), ...(automated ? { automated } : {}), ...(person ? { person } : {}), ...(bundle ? { bundle } : {}) }
+    const client: Client = { ws, seq: 0, alive: true, mode: 'global', interest: new Set(), socketId, traffic: new SocketTraffic(), ...(device ? { device } : {}), ...(lean ? { lean: newLeanState() } : {}), ...(automated ? { automated } : {}), ...(person ? { person } : {}), ...(bundle ? { bundle } : {}), ...(sendClient ? { sendClient } : {}) }
     clients.add(client)
     log.ws.info('client connected', { clientCount: clients.size, lean, socketId, ...(automated ? { automated } : {}) })
     // A browser's socket ends with its access token: the page renews and comes back (WS_RENEW_SIGN_IN).

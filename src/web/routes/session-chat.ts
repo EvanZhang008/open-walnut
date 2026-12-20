@@ -16,6 +16,7 @@ import { getSessionByClaudeId, updateSessionRecord } from '../../core/session-tr
 import { getSessionPendingPermissions } from '../../core/sessions/session-lifecycle.js'
 import { sendMessageToSession, getQueue, settledLineUuid } from '../../core/session-message-queue.js'
 import { dictationEventFields, dictationOf } from '../../core/stt/dictation-ids.js'
+import { requestSentFrom } from '../../core/sessions/sent-from.js'
 import { heldRows, PROMPT_HOLD_REASON } from '../../providers/line-consumption.js'
 import { sessionStreamBuffer } from '../session-stream-buffer.js'
 import { prepareHintedSend } from '../../core/hints/hint-send.js'
@@ -419,6 +420,9 @@ export function registerSessionChatRpc(): void {
 
     const outputMode = await prepareHintedSend(data.sessionId, record, augmentedMessage, {
       requested: requestedHintsOf(data.hints), sentBy: person ? 'person' : 'agent', clock,
+      // The app the socket said it is (web or the Mac app) and how the words were entered: Walnut's
+      // voice input names its takes (dictationIds); voice mode reads as voice (core/sessions/sent-from.ts).
+      sentFrom: requestSentFrom(dictation ? 'dictated' : 'typed'),
       // Sent from a thread's Follow up on the Org page's Threads (core/org/thread-capture.ts), and
       // the box of its card it was typed in (threads_box_input: additive, an unknown one is ignored).
       ...(namedThread ? { threadId: namedThread } : {}),

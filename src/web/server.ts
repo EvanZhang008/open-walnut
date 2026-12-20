@@ -2654,6 +2654,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // scope is set before the first reader of the person rule (the person mark below, a replica's away
   // routes, every route), so each of them reads it the same way.
   app.use('/api', await (await import('./middleware/automated-client.js')).automatedClientMiddleware())
+  // The app a request came from, for a person's send to say (core/sessions/sent-from.ts).
+  app.use('/api', (await import('./middleware/send-client.js')).sendClientMiddleware)
   // A person's own request is marked for the work it runs, until its response ends: on a revoked
   // host only such a call runs a process or hands it data (core/session-channel/person-call.ts).
   {

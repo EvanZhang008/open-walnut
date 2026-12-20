@@ -158,6 +158,24 @@ kept, since it is the newest state (`dropRepeatedHintBlocks` in `hint-format.ts`
 its own row (its thread, its question) stays unless it is word for word the same. A message
 carries one threads note: a cleanup due beside a filing note joins that block, in one row
 (`planHints`) and across merged rows (`foldTidyIntoThreads`).
+`sent-from` (every message a person sends; since 2026-12-20, after an agent handed the user's
+voice-mode questions to the web's work while he had used the iPhone app): which app the words came
+from (`iphone`, `web`, `mac`) and how they were entered (`voice` in voice mode, `dictated` through
+Walnut's voice input, `typed`; a phone send is `dictated` when its words are a take the server
+transcribed in the last 15 minutes, `stt/learn-from-sends.ts recentlyDictated`), as
+`Walnut (sent-from iphone.voice): the user sent this from the iPhone app, ...` after the words and
+before voice mode's block, about 130 bytes. The app comes from the request: the web app's
+`x-walnut-client: web | mac` header and `?client=` socket parameter (`web/src/api/send-client.ts`),
+the iPhone app's `Walnut/<build> CFNetwork/` user agent, and the companion forwards what it read
+(`v1-forward/policy.ts`) or composes the block into a relayed send (`src/core/sessions/upstream-blocks.ts`).
+A request no app named carries none. Walnut asks for it itself on each person's send
+(`hint-send.ts sentFromRequested`; a client's own ask of the kind is dropped), the queue adds it to
+a person's line that reached it without one (`withSentFromNet`), and a thread reply keeps its app
+on its delivery for the send after the gather window. task_history and the transcript read it back
+as the row's `sentFrom` (`{ client, input? }`). Limits: the system keyboard's own dictation reads as
+typed, and a phone take sent more than 15 minutes after it was transcribed reads as typed; an
+engine switch's first message names no app. Guard: `tests/core/sessions/sent-from-every-send.test.ts`.
+
 `voice-interrupted` (every session; since 2026-12-20, the user: the AI should know where he
 interrupted, as the Claude app's voice mode does): voice mode reads an answer aloud, and the person
 can cut the reading short by talking over it or by a tap. The client then says what was read before

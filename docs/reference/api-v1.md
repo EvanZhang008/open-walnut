@@ -3808,6 +3808,14 @@ primary box the same endpoints serve directly — no bridge involved.
     at once and the answer is the plain one. `interrupt` wins when both are sent. Not a boolean:
     `400 bad_request`. Absent or `false`: unchanged. The cloud companion does not hold: it relays
     the text and the message joins the running turn there.
+  - `input` (additive, 2026-12, a body field beside these) — how the composer's words were entered:
+    `"typed"` or `"dictated"` (spoken into the composer through the app's voice input). With the app the
+    request comes from (the iPhone app's own user agent, or `x-walnut-client: iphone | web | mac`), the
+    session's model and `task_history` read which app sent each message and how (the `sent-from` hint,
+    docs/reference/message-hints.md); `voice: true` always reads as voice mode. Any other value is
+    ignored, never refused. An app that sends none (the iPhone app today) reads as `dictated` when its
+    words are a take this server transcribed in the last 15 minutes (`/stt/transcribe`, the recordings),
+    else `typed`.
   - `messageId` (additive) — a client-supplied stable id (`qm-…`, ≤64 chars of
     `[A-Za-z0-9-]`) that makes the send IDEMPOTENT: a retry after a lost 202
     reuses the original id and collapses onto the already-queued/delivered

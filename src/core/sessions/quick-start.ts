@@ -75,6 +75,11 @@ export interface QuickStartParams {
    * Walnut blocks beside the words, never inside them (core/hints/hint-send.ts requestedHintBlocks).
    */
   hints?: import('../hints/hint-send.js').RequestedHints;
+  /**
+   * A person's launch: the app it came from and how the words were entered (sessions/sent-from.ts).
+   * Absent: the current request's app. The first message carries it as every later send does.
+   */
+  sentFrom?: import('./sent-from.js').SentFrom | null;
   cwd: string;
   /** The person picked `cwd` (the draft's folder picker), not the task's or the last launch's
    *  folder the client filled in: a VP or lead keeps only such a folder (org-own-folder.ts). */
@@ -591,10 +596,13 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     // Last of the human-side text, after the cards: a reply-style line is read
     // best nearest the end (the same placement the send path uses).
     if (params.messageSuffix && message.trim()) sessionMessage = `${sessionMessage}\n\n${params.messageSuffix}`;
-    if (params.hints) {
-      const { requestedHintBlocks } = await import('../hints/hint-send.js');
-      sessionMessage = await requestedHintBlocks(sessionMessage, params.hints);
-    }
+    // A person's words say which app they came from (sessions/sent-from.ts); voice mode's line is voice.
+    const { requestSentFrom } = await import('./sent-from.js');
+    const { requestedHintBlocks, sentFromRequested } = await import('../hints/hint-send.js');
+    const voiced = !!params.messageSuffix?.includes('Walnut (voice-reply)');
+    const from = isPersonSource(params.source) && message.trim() ? (params.sentFrom !== undefined ? params.sentFrom : requestSentFrom()) : null;
+    const asked = sentFromRequested(params.hints, from, voiced ? ['voice-reply'] : undefined);
+    if (asked) sessionMessage = await requestedHintBlocks(sessionMessage, asked);
   }
   if (messagePrefix) {
     sessionMessage = messagePrefix + sessionMessage;

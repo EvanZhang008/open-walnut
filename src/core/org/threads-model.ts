@@ -285,6 +285,11 @@ export interface ThreadDelivery {
   told?: boolean;
   /** Written by an agent, not by him (an agent may do what he does): it goes as that agent's message. */
   by?: ThreadWriter;
+  /**
+   * His reply: the app he sent it from, as the `sent-from` hint's argument (`iphone`, `web.typed`:
+   * sessions/sent-from.ts), so the message it goes in later still says it. Additive: older builds drop it.
+   */
+  from?: string;
   /** Dropped because he took it back from the queue before the task read it (thread-reply.ts markWithdrawn). */
   withdrawn?: true;
   /** Delivered because the task read it in its own Threads before its queue row went: written by builds before 2026-12-01 only (a read no longer takes his row, thread-reply.ts repliesSeenByOwner). */

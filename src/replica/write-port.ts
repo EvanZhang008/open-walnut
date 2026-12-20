@@ -44,7 +44,7 @@ import type { PeerHandOff } from '../core/sessions/send-rules.js'
 import crypto from 'node:crypto'
 import { escapeHintTags, splitHinted } from '../core/hints/hint-format.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
-import { voiceReplyBlock } from '../core/sessions/voice-reply.js'
+import { upstreamPersonBlocks } from '../core/sessions/upstream-blocks.js'
 import { boxHopRefusal, boxWire, THREAD_BOX_CAP, type BoxRef } from '../core/org/box-ref.js'
 import type { ReplicaWrite, ReplicaWriteResult } from './dispatch.js'
 import { deriveStatusFromPhase, phaseDerivedFields, phaseFromStatus } from '../core/phase.js'
@@ -441,8 +441,8 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       const typed = text.trim()
       if (!typed) return refusalAnswer('bad_request', 'text must be a non-empty string')
       // The host delivers it as it is, so it is escaped here as the Mac's queue would
-      // (core/hints/hint-format.ts); only the voice block a voice send composed stays.
-      const body = opts?.framed || typed.startsWith('/') || splitHinted(typed, [voiceReplyBlock()]) ? typed : escapeHintTags(typed)
+      // (core/hints/hint-format.ts); only the voice and sent-from blocks the send composed stay (sessions/upstream-blocks.ts).
+      const body = opts?.framed || typed.startsWith('/') || splitHinted(typed, upstreamPersonBlocks()) ? typed : escapeHintTags(typed)
       // A Follow up typed in one box goes only to a daemon that keeps its box on the record (org/box-ref.ts
       // THREAD_BOX_CAP; not known yet counts as not): an older one would drop it, and the leader would read the whole card.
       if (opts?.threadId && opts.threadBox && deps.capabilities?.()?.includes(THREAD_BOX_CAP) !== true) return refusalAnswer('host_updating', boxHopRefusal('This host'))

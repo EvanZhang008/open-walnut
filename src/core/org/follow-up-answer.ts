@@ -64,15 +64,15 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
     // The companion composes the voice block into a voice send: not his words (hint-send.ts upstreamBlocks).
     let text = input.text;
     if (input.inSession || input.relayed) {
-      const [{ splitHinted }, { voiceReplyBlock }, { sentWords }] = await Promise.all([
-        import('../hints/hint-format.js'), import('../sessions/voice-reply.js'), import('../sessions/cloud-images.js'),
+      const [{ splitHinted }, { upstreamPersonBlocks }, { sentWords }] = await Promise.all([
+        import('../hints/hint-format.js'), import('../sessions/upstream-blocks.js'), import('../sessions/cloud-images.js'),
       ]);
       // Pictures on these paths were saved on the session's host (cloud-images.ts saveImagesViaBridge),
       // which a letter's turn cannot name (it keeps plain names in this leader's IMAGES_DIR:
       // answer-pictures.ts), and a Board choice never takes words with pictures: the send stays a
       // follow-up, which carries them, as a replica's send already does (letter-follow-up.ts viaLeader).
       // The leader's own route, which saved them here, answers a letter with them.
-      const sent = sentWords(splitHinted(text, [voiceReplyBlock()])?.text ?? text);
+      const sent = sentWords(splitHinted(text, upstreamPersonBlocks())?.text ?? text);
       if (sent.attached || (input.pictures ?? 0) > 0) return null;
       text = sent.words;
     }

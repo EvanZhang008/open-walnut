@@ -29,6 +29,7 @@ import {
 } from '../sessions/output-mode.js';
 import { VOICE_REPLY_TEXT } from '../sessions/voice-reply.js';
 import { voiceCutText, type VoiceCut } from '../sessions/voice-cut.js';
+import { sentFromArg, sentFromOfArg, sentFromText } from '../sessions/sent-from.js';
 import { getHintContext, hintContextText } from './hint-context.js';
 import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js';
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
@@ -148,6 +149,20 @@ const BUILT_IN: readonly HintSpec[] = [
         return reasons.has('on_change') && i.toldHash === 'rich' ? { text: RICH_OUTPUT_MODE_OFF_INSTRUCTION } : null;
       }
       return { text: periodicOnly(reasons) ? RICH_OUTPUT_MODE_REMINDER : RICH_OUTPUT_MODE_ON_INSTRUCTION };
+    },
+  },
+  {
+    kind: 'sent-from',
+    label: 'Which app sent it',
+    description: 'On every message a person sends: the app it came from (the iPhone app, the web console in a browser, the Mac app) and whether it was spoken in voice mode, dictated or typed, so the session knows which client the words are about.',
+    // Before voice-reply: voice mode's block stays last, it overrides the output style for that reply.
+    // Walnut asks for it on each person's send itself (hint-send.ts sentFromRequested); a client's own ask is dropped.
+    allowed: ['on_request'],
+    defaults: { enabled: true, triggers: ['on_request'], placement: 'after' },
+    identity: (i) => (sentFromOfArg(i.request?.arg) ? `sent-from ${i.request!.arg}` : null),
+    render: (i) => {
+      const from = sentFromOfArg(i.request?.arg);
+      return from ? { arg: sentFromArg(from), text: sentFromText(from) } : null;
     },
   },
   {

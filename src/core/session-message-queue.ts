@@ -512,7 +512,10 @@ export async function sendMessageToSession(
     opts?.clock?.mark('enqueue.notes');
     const framedBody = frameForSource(rawBody, opts?.source);
     const outputMode = opts?.hinted ? null : await prepareQueuedHintedSend(sessionId, opts?.source, framedBody, opts?.clock);
-    const body = outputMode?.enqueueText ?? framedBody;
+    const composed = outputMode?.enqueueText ?? framedBody;
+    // Every line of a person's words says which app it came from (sessions/sent-from.ts), whichever path sent it.
+    const body = sentByPerson(opts?.source) && !scopedArea
+      ? await (await import('./hints/hint-send.js')).withSentFromNet(composed) : composed;
     // A slash command must start its line or the CLI no longer reads it as one: Walnut's notes wait
     // for the next message (each is told only when the row holds it, below).
     const slashCommand = body.trimStart().startsWith('/');

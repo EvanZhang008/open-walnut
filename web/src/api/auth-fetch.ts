@@ -24,6 +24,7 @@ import { getDeviceToken, renewSignIn } from './device-token';
 import { getSignedOutReason, noteAuthRefusal } from './unpaired';
 import { AUTOMATED_HEADER, TEST_RUN_HEADER, automatedWindow, testRunLabel } from './test-run';
 import { readsSuspended, waitForReadablePage } from './read-lifecycle';
+import { SEND_CLIENT_HEADER, sendClientName } from './send-client';
 
 const NO_TOKEN_PATHS = new Set(['/api/v1/browser-pair']);
 
@@ -119,6 +120,31 @@ export function initWithAutomated(
   return { ...init, headers };
 }
 
+/**
+ * The init that adds `x-walnut-client` (which app this page is, ./send-client.ts) to a same-origin
+ * `/api/` call, or null to leave it (another origin, or a header the caller set itself).
+ */
+export function initWithClient(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  pageHref: string,
+  client: string,
+): RequestInit | null {
+  const raw = inputUrl(input);
+  if (raw === null) return null;
+  try {
+    const url = new URL(raw, pageHref);
+    if (url.origin !== new URL(pageHref).origin || !url.pathname.startsWith('/api/')) return null;
+  } catch {
+    return null;
+  }
+  const fromRequest = typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined;
+  const headers = new Headers(init?.headers ?? fromRequest);
+  if (headers.has(SEND_CLIENT_HEADER)) return null;
+  headers.set(SEND_CLIENT_HEADER, client);
+  return { ...init, headers };
+}
+
 /** A body fetch can send again: none, or one it did not consume as a stream. */
 function replayable(input: RequestInfo | URL, init: RequestInit | undefined): boolean {
   if (typeof Request !== 'undefined' && input instanceof Request) return false;
@@ -170,11 +196,13 @@ export function installAuthFetch(): void {
   const original = window.fetch.bind(window);
   const testRun = testRunLabel();
   const automated = automatedWindow();
+  const client = sendClientName();
   const send = (input: RequestInfo | URL, init: RequestInit | undefined, token: string | null) => {
     const href = window.location.href;
     const withToken = initWithDeviceToken(input, init, href, token);
     const withRun = initWithTestRun(input, withToken ?? init, href, testRun) ?? withToken ?? init;
-    const next = initWithAutomated(input, withRun, href, automated) ?? withRun;
+    const withAutomated = initWithAutomated(input, withRun, href, automated) ?? withRun;
+    const next = initWithClient(input, withAutomated, href, client) ?? withAutomated;
     return { tokened: withToken !== null, response: original(input, next ?? init) };
   };
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {

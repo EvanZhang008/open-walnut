@@ -4805,8 +4805,8 @@ export class DaemonConnection {
         const clock = (await import('../core/sessions/send-steps.js')).sendSteps('relay:send', { log: 'session' })
         try {
           const { prepareHintedSend } = await import('../core/hints/hint-send.js')
-          // The companion composes the voice hint into a voice send; it is kept.
-          const { voiceReplyBlock } = await import('../core/sessions/voice-reply.js')
+          // The companion composes the voice and sent-from hints into the send; they are kept (sessions/upstream-blocks.ts).
+          const { upstreamPersonBlocks } = await import('../core/sessions/upstream-blocks.js')
           // A Follow up is filed under its thread, as the primary box's send route files one: the
           // thread the frame carries, else the one the phone announced for this id (an older daemon in
           // the middle drops the frame's field: org/thread-follow-up-intent.ts); the id dedupes a retry.
@@ -4828,7 +4828,7 @@ export class DaemonConnection {
           const leftBlock = left && pictures ? pictures.decisionPicturesBlock(left) : null
           const outputMode = await prepareHintedSend(sessionId, record, left && pictures ? pictures.withDecisionPicturesBlock(message, left) : message, {
             // With the thread the frame names, the box of its card it was typed in (org/box-ref.ts).
-            sentBy: 'person', upstreamBlocks: [voiceReplyBlock(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), clock,
+            sentBy: 'person', upstreamBlocks: [...upstreamPersonBlocks(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), clock,
           })
           clock.mark('hints')
           const { sendMessageToSession } = await import('../core/session-message-queue.js')

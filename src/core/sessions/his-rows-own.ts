@@ -61,7 +61,8 @@ export function hisRowsOwn<R extends Row>(rows: R[]): R[] {
     for (const k of [...WHOLE_LINE_KEYS, 'added']) delete his[k]
     if (!rest) return [his as R]
     const theirs: Row = { ...r, sentBy: 'agent', text: rest }
-    for (const k of WHOLE_LINE_KEYS) delete theirs[k]
+    // Which app sent it is his half's (sessions/sent-from.ts): the rest is Walnut's.
+    for (const k of [...WHOLE_LINE_KEYS, 'sentFrom']) delete theirs[k]
     return [theirs as R, his as R]
   })
 }

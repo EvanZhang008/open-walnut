@@ -23,6 +23,7 @@ import { log } from '../../logging/index.js';
 import { generateId } from '../session-queue-store.js';
 import { ambientTestRun } from '../test-run.js';
 import { ambientAutomatedClient } from '../sessions/automated-client.js';
+import { requestSentFrom, sentFromArg, sentFromBlock, sentFromOfText, SENT_FROM_KIND, type SentFrom } from '../sessions/sent-from.js';
 import { composeHinted, parseHinted, renderHintBlock, splitHinted, type CarriedHint } from './hint-format.js';
 import { effectiveHints, hintApplies, needsTaskForAudience, type EffectiveHint, type HintTarget } from './hint-registry.js';
 import { dueReasons } from './hint-schedule.js';
@@ -429,6 +430,12 @@ export interface HintSendOptions {
   config?: HintConfig;
   /** A person typed it. */
   sentBy?: 'person' | 'agent';
+  /**
+   * With sentBy 'person': the app the words came from and how they were entered (sessions/sent-from.ts).
+   * Absent: the current request's app (requestSentFrom); null: no app said, no block. Voice mode (a
+   * voice-reply ask, or the block composed upstream) always reads as `voice`.
+   */
+  sentFrom?: SentFrom | null;
   /** Typed into the chat itself; default: sentBy is a person. False for a letter's answer. */
   inChat?: boolean;
   /**
@@ -463,6 +470,48 @@ export interface HintSendOptions {
  */
 export const EMPTY_BODY_LINE = 'Walnut started this turn with no message of its own: the notes below are context, not a request.';
 export const WAIT_WAKE_EMPTY_LINE = 'The time you were waiting for has passed: check the thing you are waiting on.';
+
+/**
+ * The hints a send asks for, with the `sent-from` one Walnut asks for itself on a person's send
+ * (sessions/sent-from.ts): `from` is the app it came from, null for any other send. A client never
+ * names its own (its ask of the kind is dropped), and voice mode always reads as `voice`.
+ */
+export function sentFromRequested(
+  asked: RequestedHints | undefined,
+  from: SentFrom | null,
+  upstreamKinds?: readonly string[],
+): RequestedHints | undefined {
+  const { [SENT_FROM_KIND]: _theirs, ...rest } = asked ?? {};
+  if (!from) return Object.keys(rest).length ? rest : undefined;
+  const voice = !!rest['voice-reply'] || !!upstreamKinds?.includes('voice-reply');
+  return { ...rest, [SENT_FROM_KIND]: { arg: sentFromArg(voice ? { ...from, input: 'voice' } : from) } };
+}
+
+/**
+ * The net under every way a person's words reach a session's queue (session-message-queue.ts): a
+ * line of his that carries no `sent-from` block yet gets one, of the current request's app, so a
+ * send path that never ran the pipeline (or a new one) still says where it came from. `text` is
+ * already escaped (every queued body is), so the block appended is Walnut's. A slash command stays
+ * byte-exact, and the hint turned off in Settings adds nothing. Never throws.
+ */
+export async function withSentFromNet(text: string, from: SentFrom | null = requestSentFrom()): Promise<string> {
+  if (!from || text.trimStart().startsWith('/') || sentFromOfText(text)) return text;
+  try {
+    const config = await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
+    if (!effectiveHints(config).some((h) => h.kind === SENT_FROM_KIND && h.enabled)) return text;
+    // Voice mode's own block says how the words were entered, and stays last (it overrides the output style).
+    const { voiceReplyBlock } = await import('../sessions/voice-reply.js');
+    const voiceBlock = voiceReplyBlock();
+    const at = text.lastIndexOf(voiceBlock);
+    const block = sentFromBlock(at >= 0 ? { ...from, input: 'voice' } : from);
+    log.session.info('sent-from: a person\'s line reached the queue without the block, added by the net', { client: from.client });
+    return at >= 0 && !text.slice(at + voiceBlock.length).trim()
+      ? `${text.slice(0, at)}${block}\n\n${text.slice(at)}`
+      : `${text}\n\n${block}`;
+  } catch {
+    return text;
+  }
+}
 
 /**
  * The message with no hint and nothing recorded, still escaped so the structural
@@ -518,6 +567,7 @@ async function hintedSendInScope(
     // A message composed upstream (the companion's voice hint) keeps those blocks.
     const upstream = opts.upstreamBlocks?.length ? splitHinted(message, opts.upstreamBlocks) : null;
     const words = upstream ? upstream.text : message;
+    const requested = sentFromRequested(opts.requested, opts.sentBy === 'person' ? (opts.sentFrom !== undefined ? opts.sentFrom : requestSentFrom()) : null, upstream?.kinds);
     // A test run's words are never the user's (test-run.ts): no Thread, no ask kept for them.
     const usersWords = opts.sentBy === 'person' && opts.threads !== false && ambientTestRun() === undefined;
     // His message is filed under the id its queue row takes (`rowId`, the caller enqueues under it),
@@ -540,7 +590,7 @@ async function hintedSendInScope(
       // His words just turned this task's Threads off (org/threads-word-switch.ts): no cleanup line rides with them.
       hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, orgRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
       ...(focus !== undefined ? { focus } : {}),
-      ...(opts.requested ? { requested: opts.requested } : {}),
+      ...(requested ? { requested } : {}),
       ...(upstream ? { skip: new Set(upstream.kinds) } : {}),
       ...(opts.sentBy ? { sentBy: opts.sentBy } : {}),
       // A filing with no threads hint (an ask thread of a task with no Threads of its own: org/ask-threads.ts).
@@ -640,6 +690,10 @@ export interface StartHintData {
   resumeFile?: string;
   resumeSessionAtMessageUuid?: string;
   attributed?: true;
+  /** Who started it (send-frame.ts): a person's source makes its first message say which app it came from. */
+  attributionSource?: string;
+  /** A person's start: the app it came from (sessions/sent-from.ts); absent, the current request's. */
+  sentFrom?: SentFrom | null;
 }
 
 /**
@@ -665,10 +719,15 @@ export async function prepareStartHints<T extends StartHintData>(data: T, opts: 
     const record: HintRecord = { ...(data.taskId ? { taskId: data.taskId } : {}) } as HintRecord;
     const sid = data.preassignedSessionId ?? '';
     const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules } = await targetFor(sid, record, hints);
+    // Typed by a person (an agent's start is attributed too, framed as its own): it says which app it came from.
+    const { isPersonSource } = await import('../sessions/send-sent-by.js');
+    const typed = personStart && (data.sentFrom !== undefined || isPersonSource(data.attributionSource));
     const plan = planHints({
       hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, skip: carried,
       ...(focus !== undefined ? { focus } : {}),
       ...(personStart ? { sentBy: 'person' as const, inChat: true } : { sentBy: 'agent' as const }),
+      // A person's first message says which app it came from, as every later one does.
+      ...(typed ? { requested: sentFromRequested(undefined, data.sentFrom !== undefined ? data.sentFrom : requestSentFrom(), [...carried]) } : {}),
       message: parseHinted(data.message).text,
     });
     if (!plan.carried.length) return none;

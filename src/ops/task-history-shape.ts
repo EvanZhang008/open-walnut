@@ -93,7 +93,7 @@ function compactRow(r: Row): { row: Row; folded?: 'tool' | 'thinking'; clipped: 
   if (r.kind === 'thinking') return { row: { ...base, kind: 'thinking', text: oneLine(text, THINKING_LINE_MAX) }, folded: 'thinking', clipped: false }
   if (r.kind) return { row: { ...base, kind: r.kind, text: oneLine(text, COMPACT_LINE_MAX) }, clipped: text.length > COMPACT_LINE_MAX }
   const keep: Row = { ...base }
-  for (const k of ['sentBy', 'sentTo', 'personText'] as const) if (r[k] !== undefined) keep[k] = r[k]
+  for (const k of ['sentBy', 'sentFrom', 'sentTo', 'personText'] as const) if (r[k] !== undefined) keep[k] = r[k]
   // A row that also carries notices (or another session's mail) holds the person's part in
   // personText, kept whole; the rest of its text is the envelopes, compacted like any other.
   // The person's part can sit on both sides of an envelope, so the rest is the envelopes alone.

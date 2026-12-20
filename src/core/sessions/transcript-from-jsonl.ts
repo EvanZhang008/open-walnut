@@ -57,6 +57,7 @@ import { settingChangeNotice, walnutCommandNotice } from './walnut-commands.js'
 import { cliErrorRowText } from './cli-error-reply.js'
 import { queuedCommandText, transformInjectedUserText } from '../history-parse.js'
 import { sentBackReply } from '../../lib/hidden-from-chat.js'
+import { sentFromOfHints, type SentFrom } from './sent-from.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
 import { replyMessagesOf, writtenTextOf, type ReplyBlock, type ReplyMessage } from './reply-messages.js'
@@ -69,7 +70,7 @@ export const TRANSCRIPT_TAIL_BYTES = 512 * 1024
 
 export type TranscriptRow = InjectedCarrier & {
   role: string; text: string; timestamp: string; kind?: 'tool' | 'thinking'; detail?: string; resultPreview?: string
-  agent?: string; isError?: true; sentBy?: TranscriptSentBy; personText?: string; added?: WalnutAddedItem[]; textWithoutContext?: string
+  agent?: string; isError?: true; sentBy?: TranscriptSentBy; personText?: string; sentFrom?: SentFrom; added?: WalnutAddedItem[]; textWithoutContext?: string
   cliError?: true
   /** The queue row id (`qm-…`) a walnut-injected line delivered (the primary's projection says the same). */
   walnutMessageId?: string
@@ -433,14 +434,17 @@ function withMessageId(row: TranscriptRow, parsed: Record<string, unknown>): Tra
 }
 
 function userRow(text: string, timestamp: string, agentOrigin = false): TranscriptRow {
-  const { text: shown } = projectUserText(text, timestamp)
+  const { text: shown, hints } = projectUserText(text, timestamp)
   // What Walnut added besides its notes in front, as the primary's projection says it.
   const { items, textWithoutContext } = walnutAddedOf(shown)
   const sentBy = transcriptSentBy({ role: 'user', text: shown, agentOrigin })
   const personText = sentBy === 'person' ? personTextOf(shown) : undefined
+  // Which app his words came from, as the hint they carried says (sent-from.ts), as the primary's projection reads it.
+  const sentFrom = sentBy === 'person' ? sentFromOfHints(hints) : undefined
   return {
     role: 'user', text: clipTranscriptText(shown, 'live'), timestamp, sentBy,
     ...(personText !== undefined ? { personText: clipTranscriptText(personText, 'live') } : {}),
+    ...(sentFrom ? { sentFrom } : {}),
     ...(items.length ? { added: items.map((i) => ({ ...i, text: clipTranscriptText(i.text, 'live') })) } : {}),
     ...(textWithoutContext !== undefined ? { textWithoutContext: clipTranscriptText(textWithoutContext.trim(), 'live') } : {}),
   }

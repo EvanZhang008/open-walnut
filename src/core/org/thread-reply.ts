@@ -93,7 +93,10 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   // holding the question read as stale, and the needs card asking that question kept asking.
   const asksNow = !!cur && !cur.closed && !cur.movedTo && ((cur.state === 'needs' && cur.askId === input.askId) || cur.reportAsk?.id === input.askId);
   const stale = !!input.askId && !asksNow;
-  const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}) };
+  // His reply goes after a gather window, outside this request: the app he sent it from goes with it (sessions/sent-from.ts).
+  const { requestSentFrom, sentFromArg } = await import('../sessions/sent-from.js');
+  const from = input.by === 'human' ? requestSentFrom() : null;
+  const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}), ...(from ? { from: sentFromArg(from) } : {}) };
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
     key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}),
@@ -264,7 +267,10 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
   const { frameAsTaskWriter } = await import('../sessions/send-frame.js');
   clock.mark('words');
   // Already filed (under its key): the capture finds it filed and only names the thread.
-  const prepared = await prepareHintedSend(sid, s, body, { sentBy: human ? 'person' : 'agent', threadId: first.thread.id, ...(first.message.key ? { threadKey: first.message.key } : {}), clock });
+  const { requestSentFrom, sentFromOfArg } = await import('../sessions/sent-from.js');
+  // The app he sent it from, kept on its delivery when it was filed: this send runs after its request ended.
+  const sentFrom = human ? sentFromOfArg(first.message.delivery?.from) ?? requestSentFrom() : null;
+  const prepared = await prepareHintedSend(sid, s, body, { sentBy: human ? 'person' : 'agent', sentFrom, threadId: first.thread.id, ...(first.message.key ? { threadKey: first.message.key } : {}), clock });
   // A task's reply is that task's note, named as its task_send names it (send-frame.ts), its hints
   // inside the one envelope as the queue's frame holds them; a writer Walnut cannot name (no task
   // behind it, or the task is gone) is framed as Walnut's by the queue (frameForSource), as before.

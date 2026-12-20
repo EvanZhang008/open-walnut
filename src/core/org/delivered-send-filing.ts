@@ -53,9 +53,9 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   const { listTasksByIds } = await import('../task-manager.js');
   const task = (await listTasksByIds([record.taskId]))[0] as Task | undefined;
   if (!task) return 'none';
-  // The companion composed the voice block into a voice send: not his words (hint-send.ts upstreamBlocks).
-  const [{ splitHinted }, { voiceReplyBlock }] = await Promise.all([import('../hints/hint-format.js'), import('../sessions/voice-reply.js')]);
-  const words = splitHinted(input.text, [voiceReplyBlock()])?.text ?? input.text;
+  // The companion composed the voice and sent-from blocks into the send: not his words (hint-send.ts upstreamBlocks).
+  const [{ splitHinted }, { upstreamPersonBlocks }] = await Promise.all([import('../hints/hint-format.js'), import('../sessions/upstream-blocks.js')]);
+  const words = splitHinted(input.text, upstreamPersonBlocks())?.text ?? input.text;
   const { answerFollowUp } = await import('./follow-up-answer.js');
   const answer = await answerFollowUp({
     taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { inBox: true } : {}) } : {}),

@@ -68,6 +68,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { rowPlace } from './transcript-row-place.js'
+import { sentFromOfHints, type SentFrom } from './sessions/sent-from.js'
 import { bus } from './event-bus.js'
 import { log } from '../logging/index.js'
 import { copyCallerCounter } from './observability/memory-ledger.js'
@@ -552,6 +553,9 @@ export interface ProjectedTranscriptMessage {
   sentBy?: TranscriptSentBy
   /** A `person` row that also carries envelopes (a notice, another session's mail): only the words outside them. */
   personText?: string
+  /** A `person` row (additive, 2026-12-20): the app he sent it from and how he entered it, as its
+   *  `sent-from` hint says (core/sessions/sent-from.ts). Absent on rows sent before it, and when no hint rode. */
+  sentFrom?: SentFrom
   /** User text rows only (additive, 2026-11-06): the queue row id (`qm-…`) this line delivered, when
    *  Walnut bound it (echo-claims.ts), the same id a client posted the message under, so its waiting
    *  bubble or queue card is replaced by this row by id rather than by text. */
@@ -1512,8 +1516,10 @@ export function startSessionProjectionExport(): { stop: () => void } {
 }
 
 /** A user row's `sentBy`, and for a `person` row that also carries envelopes, the typed words alone. */
-function sentByOf(row: { role: string; text: string; injected?: boolean; agentOrigin?: boolean }): { sentBy: TranscriptSentBy; personText?: string } {
+function sentByOf(row: { role: string; text: string; injected?: boolean; agentOrigin?: boolean; hints?: ReadonlyArray<{ kind: string; arg?: string }> }): { sentBy: TranscriptSentBy; personText?: string; sentFrom?: SentFrom } {
   const sentBy = transcriptSentBy(row)
   const personText = sentBy === 'person' ? personTextOf(row.text) : undefined
-  return { sentBy, ...(personText !== undefined ? { personText } : {}) }
+  // Which app his words came from, as the hint they carried says (core/sessions/sent-from.ts).
+  const sentFrom = sentBy === 'person' ? sentFromOfHints(row.hints) : undefined
+  return { sentBy, ...(personText !== undefined ? { personText } : {}), ...(sentFrom ? { sentFrom } : {}) }
 }

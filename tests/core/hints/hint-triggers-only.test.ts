@@ -147,6 +147,7 @@ describe('no path sends a hint around the registry', () => {
       'core/hints/hint-send.ts': 'the registry pipeline itself',
       'core/hints/hint-format.ts': 'defines the block',
       'core/sessions/voice-reply.ts': 'the voice-reply block a phone send asked for (on_request), composed upstream',
+      'core/sessions/sent-from.ts': 'the sent-from block: the same text the registry renders on request, composed upstream by the companion and by the queue\'s net for a person\'s line that has none',
       'core/sessions/engine-switch.ts': 'engine-switch, Walnut text outside the registry',
       'providers/acp-session.ts': 'session-context, Walnut text outside the registry',
       'core/self-repair/fix-briefing.ts': 'repair-brief, a repair launch\'s agent-only briefing outside the registry',
