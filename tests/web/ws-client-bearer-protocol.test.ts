@@ -48,8 +48,8 @@ describe('the SPA\'s /ws handshake', () => {
   it('a browser signed in with a code: a /ws URL with no credential, the token in the bearer subprotocol', async () => {
     stored['walnut.deviceToken'] = TOKEN
     const { url, protocols } = await connect()
-    // Only the lean-frames version rides the query (web/src/api/ws-lean.ts), never a credential.
-    expect(url).toBe(`wss://walnut.example.net/ws?lean=${LEAN_SIGNATURE}`)
+    // Only the lean-frames version and the app name (web/src/api/send-client.ts) ride the query, never a credential.
+    expect(url).toBe(`wss://walnut.example.net/ws?lean=${LEAN_SIGNATURE}&client=web`)
     expect(url).not.toContain('token')
     expect(url).not.toContain(TOKEN)
     const offered = protocols as string[]
@@ -70,7 +70,7 @@ describe('the SPA\'s /ws handshake', () => {
     await initDemoGeneration()
     stored['walnut.demo.generation'] = 'second'
     const { url } = await connect()
-    expect(url).toBe(`ws://127.0.0.1:3458/ws?demo-generation=first&lean=${LEAN_SIGNATURE}`)
+    expect(url).toBe(`ws://127.0.0.1:3458/ws?demo-generation=first&lean=${LEAN_SIGNATURE}&client=web`)
   })
 
   it('a reset detected on socket close reloads before retrying its refused old generation', async () => {
@@ -94,8 +94,8 @@ describe('the SPA\'s /ws handshake', () => {
 
   it('on the server\'s own machine (no token stored): a /ws with no credential and no subprotocol', async () => {
     const { url, argc } = await connect()
-    // Only the lean-frames version rides the query (web/src/api/ws-lean.ts), never a credential.
-    expect(url).toBe(`wss://walnut.example.net/ws?lean=${LEAN_SIGNATURE}`)
+    // Only the lean-frames version and the app name (web/src/api/send-client.ts) ride the query, never a credential.
+    expect(url).toBe(`wss://walnut.example.net/ws?lean=${LEAN_SIGNATURE}&client=web`)
     expect(argc).toBe(1)
   })
 })

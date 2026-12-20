@@ -82,7 +82,8 @@ describe('lean socket recovery at the client boundary', () => {
       await vi.advanceTimersByTimeAsync(1100)
       sockets[i + 1].onopen?.()
     }
-    expect(sockets[3].url).toBe('ws://localhost/ws')
+    // The page names its app on every socket (web/src/api/send-client.ts).
+    expect(sockets[3].url).toBe('ws://localhost/ws?client=web')
     event(sockets[3], { task: { id: 'x', note: 'whole frame' } })
     expect(seen).toEqual([{ task: { id: 'x', note: 'whole frame' } }])
   })
