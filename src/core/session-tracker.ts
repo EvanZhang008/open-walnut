@@ -6,7 +6,7 @@ import { mapLimit } from '../utils/map-limit.js';
 import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js';
 import { log } from '../logging/index.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
-import { endedSince, type RowAtDecision } from './sessions/ended-since.js';
+import { endedSince, isEndedProcessEcho, isEndedStatus, type EndedPidRow, type RowAtDecision } from './sessions/ended-since.js';
 import { countHostOverviews, hostsWithOverviews, newestHostOverviews, type HostSessionLine } from './sessions/host-overviews.js';
 import type {
   AcpSessionCapabilities,
@@ -2511,9 +2511,11 @@ export async function createSessionRecord(
 
       if (row) {
         const existing = decodeSessionRow(row);
-        // An end newer than the caller's decision (a person's stop): the pid that stop cleared is the
-        // process it ended, so this call neither writes it back nor reads it as a new process.
-        const pid = extra?.decidedOn && endedSince(existing, extra.decidedOn) ? undefined : extra?.pid;
+        // An end newer than the caller's decision (a person's stop), or the pid an end cleared named
+        // again on the still-ended row (the runner's echo of the process it ended): neither written
+        // back nor read as a new process (sessions/ended-since.ts).
+        const pid = (extra?.decidedOn && endedSince(existing, extra.decidedOn)) || isEndedProcessEcho(existing, extra?.pid)
+          ? undefined : extra?.pid;
         initializeStatusVersion(existing);
         const beforeStatus = canonicalStatusProjection(existing);
         // Detect whether anything material would actually change. Remote daemon replays
@@ -2567,6 +2569,8 @@ export async function createSessionRecord(
           // and the createSessionRecord overwrites agent_complete → in_progress.
           const pidChanged = pid !== existing.pid;
           existing.pid = pid;
+          // A live pid: a later end records afresh.
+          delete (existing as EndedPidRow).endedPid;
           if (spawnConfirmed) {
             // Snapshot intake excludes reservations until the confirmed PID releases them.
             existing.status_reason = 'session_started';
@@ -3247,6 +3251,13 @@ function applyUpdateToSession(
     });
     session.pid = undefined;
   }
+  // The pid an end cleared, kept so a later persist of it is read as the ended process's echo
+  // (sessions/ended-since.ts); a live pid written forgets it.
+  if (prevPid != null && session.pid == null && isEndedStatus(session.process_status)) {
+    assignToTail(session as SessionRecord & EndedPidRow, { endedPid: prevPid });
+  } else if (updates.pid != null && session.pid != null) {
+    delete (session as EndedPidRow).endedPid;
+  }
 
   // Terminal-TRANSITION pendingPermission clear (incident d9df1a86, 2026-08-15).
   // Invariant: a permission prompt cannot outlive its CLI, and the CLI never
@@ -3544,11 +3555,15 @@ export async function renameSessionId(
       }
 
       const session = decodeSessionRow(oldRow);
-      // The pid a stop since the caller's decision cleared is the process it ended: not written back.
-      if (updates && 'pid' in updates && opts?.decidedOn && endedSince(session, opts.decidedOn)) {
+      // The pid a stop since the caller's decision cleared, or the pid an end cleared named again on
+      // the still-ended row, is the process that end was about: not written back.
+      if (updates && 'pid' in updates
+        && ((opts?.decidedOn && endedSince(session, opts.decidedOn)) || isEndedProcessEcho(session, updates.pid))) {
         const { pid: _endedPid, ...rest } = updates;
         updates = rest;
       }
+      // A live pid: a later end records afresh.
+      if (updates?.pid != null) delete (session as EndedPidRow).endedPid;
       const historyBefore = storedHistoryFields(handle, oldClaudeSessionId)!;
       initializeStatusVersion(session);
       const beforeStatus = canonicalStatusProjection(session);
@@ -4221,6 +4236,8 @@ export async function completeTaskSessions(
         session.status_changed_by = 'system';
         if (session.pid != null) {
           log.session.info('clearing stale PID on task completion', { sessionId: sid, pid: session.pid });
+          // Kept as applyUpdateToSession keeps it: a later persist of it is the ended process's echo.
+          (session as EndedPidRow).endedPid = session.pid;
         }
         session.pid = undefined;
         session.taskCompleteStop = undefined;

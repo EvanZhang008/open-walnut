@@ -43,3 +43,16 @@ export function isEndedStatus(status: SessionRecord['process_status'] | undefine
 export function endedSince(row: Pick<SessionRecord, 'process_status'>, decision: RowAtDecision): boolean {
   return isEndedStatus(row.process_status) && !decision.endedThen
 }
+
+/**
+ * The pid an end cleared, kept on the row (session-tracker.ts writes it; a payload key, not a
+ * SessionRecord field). The runner still holds that pid after an outside writer ended the row (a
+ * stop, a reconcile's dead verdict, an error, a task's completion) and persists it at its next turn
+ * end: on a row that is still ended and holds no pid, that same pid is the ended process's echo, not
+ * a new process. A pid it never cleared (a resume's new process) is a new one.
+ */
+export interface EndedPidRow { endedPid?: number }
+
+export function isEndedProcessEcho(row: Pick<SessionRecord, 'process_status' | 'pid'>, pid: number | undefined): boolean {
+  return pid != null && row.pid == null && isEndedStatus(row.process_status) && (row as EndedPidRow).endedPid === pid
+}
