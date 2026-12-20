@@ -118,12 +118,13 @@ describe('no card kind draws its head line again as a box\'s opening', () => {
     }
   })
 
-  // The bound of this rule: with no latest, a card whose every word is one box keeps that line on its
-  // head (the 12-18 rule, a line on every card: card-head-tldr-repeat.test.ts, card-headline-guard.test.ts).
-  it('no latest, a one-sentence summary its box draws whole: the head keeps it, the box keeps its words', () => {
+  // With no latest, a card whose every word is one box: the box says it, the head says it no second time
+  // (review r1 of 2026-12-20, B3: the one-sentence summary's fallback said the box's words at once; before
+  // 12-18 it kept that line, the 12-18 rule of a line on every card). The box keeps its words.
+  it('no latest, a one-sentence summary its box draws whole: no head line, the box keeps its words', () => {
     const t = thread(only, { latest: undefined, latest_at: undefined })
-    expect(headTldrOf(t, { drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: only }] } }), desc: DESC })).toBe(only)
-    expect(bodyWithoutHead(only, only)).toBe(only)
+    expect(headTldrOf(t, { drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: only }] } }), desc: DESC })).toBeNull()
+    expect(bodyWithoutHead(only, null)).toBe(only)
   })
 
   it('the folded row, drawing no reply, keeps the thread\'s own line', () => {
@@ -254,5 +255,26 @@ describe('every card that names its thread hands its line to what it draws', () 
     }
     walk('web/src')
     expect(found.sort()).toEqual(Object.keys(WIRED).sort())
+  })
+})
+
+// Review r1 of 2026-12-20, B3: a thread with no Description takes its summary's first sentence as its line
+// (the approved fallback). When a box draws that summary whole (shown, or behind Load earlier, one press
+// away) the head never says it too: the sentence is skipped, and with nothing else left there is no line.
+describe('the summary fallback never says what a box draws whole', () => {
+  // A summary of its own (no replyIs: not a part of a reply filed again, which is never the line) and no description.
+  const t: HeadThread = { title: 'Mulch for the roses', state: 'answered', reply: 'The bark is delivered and spread.' } as HeadThread
+  const box = { text: 'The bark is delivered and spread.' }
+  it.each([
+    ['in an open box', { decision: null, open: [box], earlier: [] }, false],
+    ['behind Load earlier, shut', { decision: null, open: [{ text: 'Five centimetres, clear of the stems.' }], earlier: [box] }, false],
+    ['behind Load earlier, open', { decision: null, open: [{ text: 'Five centimetres, clear of the stems.' }], earlier: [box] }, true],
+  ] as const)('%s', (_name, boxes, earlierOpen) => {
+    const drawn = drawnOnNodeCard({ boxes, earlierOpen })
+    expect(headTldrOf(t, { drawn })).not.toBe(box.text)
+  })
+  it('a summary sentence no box draws stays the line', () => {
+    const drawn = drawnOnNodeCard({ boxes: { decision: null, open: [{ text: 'Five centimetres, clear of the stems.' }], earlier: [] } })
+    expect(headTldrOf(t, { drawn })).toBe('The bark is delivered and spread.')
   })
 })

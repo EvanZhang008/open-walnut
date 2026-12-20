@@ -51,7 +51,7 @@ export type Drawn = string | null | undefined;
  * card head takes only this, so a card never hands it a list of its own making (`[]` says it draws
  * nothing, which a card with words never does).
  */
-export type CardDrawn = readonly Drawn[] & { readonly __cardDrawn: true; readonly decisionWords?: Drawn; readonly descriptionWords?: Drawn; readonly replyWords?: readonly Drawn[]; readonly questionWords?: Drawn };
+export type CardDrawn = readonly Drawn[] & { readonly __cardDrawn: true; readonly decisionWords?: Drawn; readonly descriptionWords?: Drawn; readonly replyWords?: readonly Drawn[]; readonly questionWords?: Drawn; readonly boxWords?: readonly Drawn[] };
 /**
  * `decisionWords`: the decision box's own words (its description), a candidate for the line after the ask.
  * `descriptionWords`: the card's Description row's words (thread-description.ts cardDescriptionOf, the one
@@ -61,10 +61,12 @@ export type CardDrawn = readonly Drawn[] & { readonly __cardDrawn: true; readonl
  * latest that is one of them whole is not the line (2026-12-19).
  * `questionWords`: the question its decision box draws whole: a line the head takes after its latest
  * gave way is never it (review r1 of 2026-12-19, P3).
+ * `boxWords`: each box's own words, the open ones' and those behind Load earlier alike (one press shows
+ * them): a sentence of the summary one of them draws whole is no line (review r1 of 2026-12-20, B3).
  */
-interface DrawnParts { decisionWords?: Drawn; descriptionWords?: Drawn; replyWords?: readonly Drawn[]; questionWords?: Drawn }
-const cardDrawn = (x: Drawn[], { decisionWords, descriptionWords, replyWords = [], questionWords }: DrawnParts = {}): CardDrawn => Object.assign(x, {
-  __cardDrawn: true as const, ...(decisionWords ? { decisionWords } : {}), ...(descriptionWords ? { descriptionWords } : {}), replyWords: replyWords.filter(Boolean), ...(questionWords ? { questionWords } : {}),
+interface DrawnParts { decisionWords?: Drawn; descriptionWords?: Drawn; replyWords?: readonly Drawn[]; questionWords?: Drawn; boxWords?: readonly Drawn[] }
+const cardDrawn = (x: Drawn[], { decisionWords, descriptionWords, replyWords = [], questionWords, boxWords = [] }: DrawnParts = {}): CardDrawn => Object.assign(x, {
+  __cardDrawn: true as const, ...(decisionWords ? { decisionWords } : {}), ...(descriptionWords ? { descriptionWords } : {}), replyWords: replyWords.filter(Boolean), ...(questionWords ? { questionWords } : {}), boxWords: boxWords.filter(Boolean),
 });
 
 /**
@@ -403,8 +405,9 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
     ...(asked && !sameWords(asked, t.title) ? [asked] : []),
     ...[
       ...lineSentences(words),
-      // The summary, unless it is an answer or a part of a reply filed again: that is the conversation, drawn below.
-      ...(summaryIsMessage(t) ? [] : lineSentences(descriptionOf(t))),
+      // The summary, unless it is an answer or a part of a reply filed again: that is the conversation, drawn below;
+      // never a sentence of it a box draws whole, shown or behind Load earlier (review r1 B3: the head and the box said it at once).
+      ...(summaryIsMessage(t) ? [] : lineSentences(descriptionOf(t)).filter((x) => !wholeOf(x, (drawn as Partial<CardDrawn>).boxWords ?? []))),
       // Its own description (thread_create, thread_update: OrgThread.description), the thread's words, never a message's.
       ...lineSentences(ownDescriptionOf(t)),
       // An ask it no longer waits on (answered, closed): the card draws it as its summary when nothing else is there (thread-view.ts cardView).
@@ -459,6 +462,8 @@ interface OpenBox { text?: string; messages?: readonly { text?: string }[] }
 interface OpenBoxes { decision?: OpenBox | null; open: readonly OpenBox[]; earlier?: readonly OpenBox[] }
 const boxTexts = (x: OpenBox | null | undefined): Drawn[] => (x ? [x.text, ...(x.messages ?? []).map((m) => m.text)] : []);
 const openBoxTexts = (b: OpenBoxes | null | undefined): Drawn[] => (b ? [...boxTexts(b.decision), ...b.open.flatMap(boxTexts)] : []);
+/** Every box's own words, the decision's, the open ones' and those behind Load earlier, open or shut (CardDrawn boxWords). */
+const everyBoxText = (b: OpenBoxes | null | undefined): Drawn[] => (b ? [b.decision?.text, ...b.open.map((x) => x.text), ...(b.earlier ?? []).map((x) => x.text)] : []);
 /** The boxes' own words, his messages in them aside (drawn as his bubbles, never through bodyWithoutHead). */
 const boxBodies = (b: OpenBoxes | null | undefined, earlierOpen = false): Drawn[] => (b ? [b.decision?.text, ...b.open.map((x) => x.text), ...(earlierOpen ? (b.earlier ?? []).map((x) => x.text) : [])] : []);
 
@@ -492,7 +497,7 @@ export function drawnOnNodeCard(x: {
   if (x.folded) return cardDrawn([x.latest]);
   return cardDrawn([x.body, x.latest, ...openBoxTexts(x.boxes), ...(x.decision ? [x.decision.detail, x.decision.summary] : []), x.held, x.description], {
     decisionWords: x.decision ? (x.decision.detail || x.boxes?.decision?.text) : undefined, descriptionWords: x.description,
-    replyWords: [x.body, ...boxBodies(x.boxes, x.earlierOpen), ...(x.entries ?? [])], questionWords: x.question,
+    replyWords: [x.body, ...boxBodies(x.boxes, x.earlierOpen), ...(x.entries ?? [])], questionWords: x.question, boxWords: everyBoxText(x.boxes),
   });
 }
 
@@ -510,7 +515,7 @@ export function drawnOnPoppedCard(x: {
 }): CardDrawn {
   return cardDrawn([x.ask, x.detail, x.summary, ...openBoxTexts(x.boxes), x.description], {
     decisionWords: x.boxes?.decision ? (x.detail || x.boxes.decision.text) : undefined, descriptionWords: x.description,
-    replyWords: [...(x.entries ? x.entries : [x.detail]), x.summary, ...boxBodies(x.boxes, x.earlierOpen)], questionWords: x.question,
+    replyWords: [...(x.entries ? x.entries : [x.detail]), x.summary, ...boxBodies(x.boxes, x.earlierOpen)], questionWords: x.question, boxWords: everyBoxText(x.boxes),
   });
 }
 

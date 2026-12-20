@@ -82,8 +82,9 @@ const CASES: Kind[] = [
     drawn: drawnOnNodeCard({ latest: 'Planting the last row now.' }), line: 'Two rows are done.' },
   { kind: 'node card, folded in Watching, its latest line', t: { title: 'Tulip bed', state: 'working', reply: 'Planting the last row now. Two rows are done.' },
     drawn: drawnOnNodeCard({ folded: true, latest: 'Planting the last row now.' }), line: 'Two rows are done.' },
-  { kind: 'node card, a one-sentence summary a box draws whole: still the line, nothing else is left', t: { title: 'Tulip bed', state: 'answered', reply: 'The tulips are in.' },
-    drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: 'The tulips are in.' }] } }), line: 'The tulips are in.' },
+  // Review r1 of 2026-12-20, B3: the box says it, so the head says it no second time (before: still the line).
+  { kind: 'node card, a one-sentence summary a box draws whole: no line, the box says it, nothing else is left', t: { title: 'Tulip bed', state: 'answered', reply: 'The tulips are in.' },
+    drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: 'The tulips are in.' }] } }), line: null },
   { kind: 'node card, boxed, its summary behind Earlier', t: { title: 'Tulip bed', state: 'working', reply: 'The tulip bed is planned for October. Bone meal is still to decide.' }, drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: 'Early singles, in March.' }] } }), line: 'The tulip bed is planned for October.' },
   { kind: 'sub-thread card, boxed', t: { title: 'Mulch', state: 'answered', reply: 'Mulched the whole bed. Two bags are left.' }, drawn: drawnOnPoppedCard({ ask: '', boxes: { decision: null, open: [{ text: 'Bark, not straw.' }] } }), line: 'Mulched the whole bed.' },
   { kind: 'node card, a question under a subject title', t: { title: 'Orchard', state: 'needs', ask: 'Net the cherries now or in May?' }, drawn: drawnOnNodeCard({}), line: 'Net the cherries now or in May?' },
