@@ -55,7 +55,7 @@ import { HandedTo } from './thread-handed-to';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { PreviousSummary } from './thread-reply-card';
-import { Words, clock } from './thread-card-text';
+import { Words, bubblesOf, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { isLive, type LiveMark } from './card-live-thread';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
@@ -95,6 +95,16 @@ export function ThreadMessageRow({ m, n, t, state }: { m: OrgThreadMessage; n: n
 }
 
 const when = clock;
+
+/**
+ * His messages of one row, numbered as the conversation numbers them: on an old card (closed or
+ * acknowledged) one that is only the title is left out while the row says more, the rule the boxes
+ * draw by (bubblesOf); the rest keep their numbers.
+ */
+function messageRows(messages: readonly OrgThreadMessage[], n: number, t: OrgThread, state: OrgThreadsState, others: boolean) {
+  const drawn = new Set(bubblesOf(messages, t, others));
+  return messages.map((m, i) => (drawn.has(m) ? <ThreadMessageRow key={m.id} m={m} n={n + i} t={t} state={state} /> : null));
+}
 
 /** A node entry's quiet head: its first post, the question of a decision waiting on him, or an update. */
 function headOf(e: CardEntry<OrgThreadMessage>, t: OrgThread, name: string, decision: boolean, from: string | null): string {
@@ -166,7 +176,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           const writing = isLive(h);
           return (
             <BoxStayRow key={h.messages[0]?.id ?? `n${h.n}`} threadId={t.id} ackId={ackId} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
-              {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
+              {messageRows(h.messages, h.n, t, state, !!h.answer!.text.trim())}
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
               <RowWords t={t} text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} live={writing} />
               <div className="org-thread-entry-meta">
@@ -192,7 +202,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
         return (
           <BoxStayRow key={e.key} threadId={t.id} ackId={ackSeenOfEntry(e).id} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key} data-ack-id={ackSeenOfEntry(e).id}>
             {e.kind === 'exchange'
-              ? e.exchange!.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={e.exchange!.n + i} t={t} state={state} />)
+              ? messageRows(e.exchange!.messages, e.exchange!.n, t, state, !!e.text?.trim())
               : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{headOf(e, t, name, decision, from)}</div>}
             <RowWords t={t} text={e.text} source={sourceOf(e, t)} live={writing} />
             <div className="org-thread-entry-meta">

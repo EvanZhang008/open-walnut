@@ -101,7 +101,7 @@ import { closedReason, type Writers } from './closed-reason';
 import { ThreadOrganize } from './ThreadOrganize';
 import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
-import { Answer, CardEarlierOpen, CardHeadLine, CardWords } from './thread-card-text';
+import { Answer, CardEarlierOpen, CardHeadLine, CardWords, titleOnly } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, NoSessionReply, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { CardDecisionBoxes, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
@@ -386,8 +386,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
-  // The "You asked" line above the card's words: the live entry never draws his message a second time.
-  const youAsked = replyCard && hisFirst && !asked && !held && !known ? hisFirst : null;
+  // The "You asked" line above the card's words: the live entry never draws his message a second time,
+  // nor a closed card one that is only its title (the head says it: bubblesOf, the boxes' rule).
+  const youAsked = replyCard && hisFirst && !asked && !held && !known && !(t.closed && titleOnly(hisFirst, t)) ? hisFirst : null;
   // The summary its body draws whole right under the head (the branches below): its TLDR there is not drawn again (CardHeadName `shown`).
   // Its words never say its title again (thread-tldr.ts bodyWithoutTitle): the summary drawn below, as drawn.
   // Walnut's stand-in (the node's newest words made one line, thread-view.ts cardView) loses its title block before it is

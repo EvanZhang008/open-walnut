@@ -114,6 +114,8 @@ const ON = { threads_conversation_status: true, threads_reply_is_card: true, thr
  * reaches this card only by saving those two off (config.yaml experimental.<id>); the rest of the set stays on.
  */
 const NAMES_ONLY = { threads_conversation_status: true, threads_reply_is_card: false, threads_card_boxes: false }
+/** The reply card without the boxes (a saved threads_card_boxes: false): its entries and its "You asked" line draw his messages. */
+const BOXES_OFF = { threads_conversation_status: true, threads_card_boxes: false }
 
 /** Elements whose words are the title, the deepest of each (an element and its only child are one). */
 const titleEls = () => Array.from(host.querySelectorAll('*')).filter((el) => sameWords(words(el), TITLE) && !Array.from(el.children).some((c) => sameWords(words(c), TITLE)))
@@ -124,7 +126,7 @@ const saidInside = () => Array.from(host.querySelectorAll('*'))
 
 describe('every closed card kind draws its title once', () => {
   for (const [kind, t] of Object.entries(KINDS)) {
-    for (const [fl, on] of [['every switch', ON], ['card names only', NAMES_ONLY]] as const) {
+    for (const [fl, on] of [['every switch', ON], ['card names only', NAMES_ONLY], ['boxes off', BOXES_OFF]] as const) {
       for (const foldable of [false, true]) {
         it(`${kind}, ${fl}, ${foldable ? 'foldable' : 'open'}`, async () => {
           await draw(t as never, on as never, foldable)
@@ -161,7 +163,7 @@ describe('a title-once rule never hides words that are more than the title (revi
     await draw(t as never, ON as never, false)
     expect(leaves().some((x) => x.includes('Closed by Walnut:'))).toBe(false)
   })
-  it.each([['every switch', ON], ['card names only', NAMES_ONLY]] as const)('an open card keeps his opening message that is its title (%s)', async (_n, on) => {
+  it.each([['every switch', ON], ['card names only', NAMES_ONLY], ['boxes off', BOXES_OFF]] as const)('an open card keeps his opening message that is its title (%s)', async (_n, on) => {
     const t = { id: 'th-0000000000e3', title: 'Order compost for the bed', titled: true, state: 'working', createdAt: at(2), updatedAt: at(2), messages: [{ id: 'tm-00000000e003', at: at(2), text: 'Order compost for the bed', via: 'chat' }] }
     await draw(t as never, on as never, false)
     const bubbles = Array.from(host.querySelectorAll('[data-testid="org-thread-bubble"]'))

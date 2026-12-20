@@ -44,7 +44,7 @@ const OLD_MOUNTS: Record<string, string[]> = {
   [`${ORG}/PoppedThreadCard.tsx`]: ['ThreadReplyBody'],
   // The old layout's own insides: reached only through the gated mounts above.
   [`${ORG}/thread-reply-body.tsx`]: ['ThreadReplyEntries'],
-  [`${ORG}/thread-reply-entries.tsx`]: ['ThreadMessageRow', 'ThreadMessageRow'],
+  [`${ORG}/thread-reply-entries.tsx`]: ['ThreadMessageRow'],
   [`${ORG}/thread-exchange.tsx`]: ['ThreadMessageRow'],
 }
 const files = walk('web/src')
