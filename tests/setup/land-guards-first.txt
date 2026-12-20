@@ -8,7 +8,7 @@
 #
 # Read by the land tool: one path from the repo root a line, # starts a comment, blank lines do
 # not count. tests/setup/land-guards-first-guard.test.ts holds each path to a test file that is
-# there, named once.
+# there, named once, and that a land does run as a slow guard.
 
 # Work ratchets recorded over the land's limit for its quick lane (scripts/test-layers.mjs
 # LAND_SCAN_MAX_MS), the cheapest first: seconds each, most of it loading the app's modules.

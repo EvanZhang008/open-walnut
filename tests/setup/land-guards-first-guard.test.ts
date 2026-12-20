@@ -7,10 +7,22 @@
  * says nothing, so the guard it meant goes back to the end of the line, where the land's hold can
  * end before it (2026-12-20: the count of a chat panel's draws was the sixth slow guard of a land
  * and was never started). Read here as the tool reads it.
+ *
+ * And each is a guard a land runs in its slow lane, one at a time. A test the land runs with its
+ * quick guards, or does not run at all, is ordered by nothing here: its line would say that it
+ * gets a verdict first and do nothing. Two kinds are slow guards:
+ *  - a slow-tier test that is the guard of some source file (tests/setup/slow-tests.ts
+ *    SLOW_GUARD_SOURCES);
+ *  - a quick-tier ratchet or guard whose recorded cost (tests/setup/test-durations.json) is over
+ *    the land's limit for its quick lane and within its limit for a slow one. So a later
+ *    measurement that moves a work ratchet out of that window, into the quick lane or out of
+ *    the land altogether, fails here and is seen.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { LAND_SCAN_MAX_MS, isScanTest, quickUniverse, readDurations, slowUniverse } from '../../scripts/test-layers.mjs'
+import { SLOW_GUARD_SOURCES } from './slow-tests.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const LIST = 'tests/setup/land-guards-first.txt'
@@ -35,12 +47,56 @@ function faults(text: string, isFile: (rel: string) => boolean): string[] {
   return out
 }
 
+/**
+ * The most a quick-tier scan may be recorded at for a land to still run it, as a slow guard: the
+ * land tool's own limit (OVER_LIMIT_MAX_MS in its land-guards.mjs). The tool is not in this tree,
+ * so the number is written here again; one recorded over it is left to the deep test.
+ */
+const LAND_SLOW_SCAN_MAX_MS = 60_000
+
+/** What the tree says of a listed test: its tier, whether it guards a source file, whether it is a scan test, its recorded cost. */
+interface Facts {
+  slowTier: (rel: string) => boolean
+  guardsASource: (rel: string) => boolean
+  quickTier: (rel: string) => boolean
+  scanTest: (rel: string) => boolean
+  costMs: (rel: string) => number | undefined
+}
+
+/** The listed tests no land runs as a slow guard, each with why. */
+function notSlowGuards(paths: readonly string[], facts: Facts): string[] {
+  const nothing = 'its place here orders nothing'
+  return paths.flatMap((p) => {
+    if (facts.slowTier(p)) return facts.guardsASource(p) ? [] : [`${p}: a slow-tier test that is the guard of no source file, so no land selects it: ${nothing}`]
+    if (!facts.quickTier(p)) return [`${p}: in neither tier a land takes guards from: ${nothing}`]
+    if (!facts.scanTest(p)) return [`${p}: a quick-tier test that is no ratchet or guard, so a land runs it only with its quick tests: ${nothing}`]
+    const cost = facts.costMs(p)
+    if (cost === undefined) return [`${p}: no recorded cost, so a land takes it for a quick guard: ${nothing}`]
+    if (cost <= LAND_SCAN_MAX_MS) return [`${p}: recorded at ${cost} ms, within the land's quick lane (${LAND_SCAN_MAX_MS} ms), where it runs with the quick guards: ${nothing}`]
+    if (cost > LAND_SLOW_SCAN_MAX_MS) return [`${p}: recorded at ${cost} ms, over what a land still runs as a slow guard (${LAND_SLOW_SCAN_MAX_MS} ms): no land runs it`]
+    return []
+  })
+}
+
 const isFile = (rel: string): boolean => { try { return fs.statSync(path.join(REPO, rel)).isFile() } catch { return false } }
 const text = fs.readFileSync(path.join(REPO, LIST), 'utf8')
 
 describe('the slow guards a land runs first', () => {
   it('are test files that exist, each named once', () => {
     expect(faults(text, isFile)).toEqual([])
+  })
+
+  it('are each a guard a land runs in its slow lane', () => {
+    const slow = new Set(slowUniverse())
+    const quick = new Set(quickUniverse())
+    const durations = readDurations() as Record<string, number>
+    expect(notSlowGuards(pathsOf(text).filter(isFile), {
+      slowTier: (rel) => slow.has(rel),
+      guardsASource: (rel) => (SLOW_GUARD_SOURCES[rel]?.length ?? 0) > 0,
+      quickTier: (rel) => quick.has(rel),
+      scanTest: (rel) => isScanTest(rel, fs.readFileSync(path.join(REPO, rel), 'utf8')),
+      costMs: (rel) => durations[rel],
+    })).toEqual([])
   })
 
   it('hold the draw counts of a chat panel', () => {
@@ -62,6 +118,27 @@ describe('the slow guards a land runs first', () => {
       "tests/helpers/a.ts: not a test file's path from the repo root",
       'tests/a.test.ts: named twice (the first place counts)',
       "/abs/tests/a.test.ts: not a test file's path from the repo root",
+    ])
+  })
+
+  it('a listed test that no land runs as a slow guard is said, with why', () => {
+    const cost: Record<string, number> = { 'tests/work-ratchet.test.ts': 17_000, 'tests/cheap-ratchet.test.ts': 900, 'tests/at-the-limit-ratchet.test.ts': LAND_SCAN_MAX_MS, 'tests/dear-ratchet.test.ts': LAND_SLOW_SCAN_MAX_MS + 1, 'tests/plain.test.ts': 9_000 }
+    const facts: Facts = {
+      slowTier: (rel) => rel.includes('/slow-'),
+      guardsASource: (rel) => rel === 'tests/slow-panel-draws.test.ts',
+      quickTier: (rel) => !rel.includes('/browser/'),
+      scanTest: (rel) => rel.endsWith('-ratchet.test.ts'),
+      costMs: (rel) => cost[rel],
+    }
+    expect(notSlowGuards(['tests/slow-panel-draws.test.ts', 'tests/work-ratchet.test.ts'], facts)).toEqual([])
+    expect(notSlowGuards(['tests/slow-server-boot.test.ts', 'tests/browser/a.test.ts', 'tests/plain.test.ts', 'tests/new-ratchet.test.ts', 'tests/cheap-ratchet.test.ts', 'tests/at-the-limit-ratchet.test.ts', 'tests/dear-ratchet.test.ts'], facts)).toEqual([
+      'tests/slow-server-boot.test.ts: a slow-tier test that is the guard of no source file, so no land selects it: its place here orders nothing',
+      'tests/browser/a.test.ts: in neither tier a land takes guards from: its place here orders nothing',
+      'tests/plain.test.ts: a quick-tier test that is no ratchet or guard, so a land runs it only with its quick tests: its place here orders nothing',
+      'tests/new-ratchet.test.ts: no recorded cost, so a land takes it for a quick guard: its place here orders nothing',
+      `tests/cheap-ratchet.test.ts: recorded at 900 ms, within the land's quick lane (${LAND_SCAN_MAX_MS} ms), where it runs with the quick guards: its place here orders nothing`,
+      `tests/at-the-limit-ratchet.test.ts: recorded at ${LAND_SCAN_MAX_MS} ms, within the land's quick lane (${LAND_SCAN_MAX_MS} ms), where it runs with the quick guards: its place here orders nothing`,
+      `tests/dear-ratchet.test.ts: recorded at ${LAND_SLOW_SCAN_MAX_MS + 1} ms, over what a land still runs as a slow guard (${LAND_SLOW_SCAN_MAX_MS} ms): no land runs it`,
     ])
   })
 })
