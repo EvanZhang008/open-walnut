@@ -61,51 +61,79 @@ export function walkCommit<C>(fiber: Fiber, given: C, visit: (fiber: Fiber, give
   for (let child = fiber.child; child; child = child.sibling) walkCommit(child, below, visit)
 }
 
-interface CommitHook { onCommitFiberRoot?: (id: number, root: { current: Fiber }, ...rest: unknown[]) => void; commitRead?: boolean }
+type Heard = (root: { current: Fiber }) => void
+interface CommitHook { onCommitFiberRoot?: (id: number, root: { current: Fiber }, ...rest: unknown[]) => void; commitRead?: Heard }
+
+/** The listeners of this copy of the module (a test file has its own copy). */
+const listeners = new Set<Heard>()
+const tell: Heard = (root) => { for (const heard of [...listeners]) heard(root) }
 
 /**
- * Hear every commit, through the hook react-dom looks for once, as it loads. Each call points the
- * hook at the listener given, so a second test file in the same process (its own copy of this
- * module) is heard by its own. Another tool's hook keeps hearing, and so does this.
+ * Hear every commit, through the hook react-dom looks for once, as it loads. Every listener given
+ * in one test file hears (a count of bodies and the draw cause can both listen), until the function
+ * handed back is called. The hook is pointed at this copy's listeners at each call, so a second
+ * test file in the same process (its own copy of this module) is heard by its own, and the first
+ * file's listeners hear no more. Another tool's hook keeps hearing, and so do these.
  */
-export function hearCommits(heard: (root: { current: Fiber }) => void): void {
+export function hearCommits(heard: Heard): () => void {
+  listeners.add(heard)
   const g = globalThis as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: CommitHook & Record<string, unknown> }
   const there = g.__REACT_DEVTOOLS_GLOBAL_HOOK__
-  if (there?.commitRead) { there.onCommitFiberRoot = (_id, root) => heard(root); return }
-  if (there) {
+  if (there?.commitRead) there.commitRead = tell
+  else if (there) {
     const theirs = there.onCommitFiberRoot
-    there.onCommitFiberRoot = (id, root, ...rest) => { theirs?.call(there, id, root, ...rest); heard(root) }
-    return
+    there.commitRead = tell
+    there.onCommitFiberRoot = (id, root, ...rest) => { theirs?.call(there, id, root, ...rest); there.commitRead!(root) }
+  } else {
+    const hook: CommitHook & Record<string, unknown> = {
+      commitRead: tell, isDisabled: false, supportsFiber: true, checkDCE: () => {}, inject: () => 1,
+      onScheduleFiberRoot: () => {}, onCommitFiberUnmount: () => {}, onPostCommitFiberRoot: () => {}, setStrictMode: () => {},
+      onCommitFiberRoot: (_id, root) => hook.commitRead!(root),
+    }
+    g.__REACT_DEVTOOLS_GLOBAL_HOOK__ = hook
   }
-  g.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
-    commitRead: true, isDisabled: false, supportsFiber: true, checkDCE: () => {}, inject: () => 1,
-    onScheduleFiberRoot: () => {}, onCommitFiberUnmount: () => {}, onPostCommitFiberRoot: () => {}, setStrictMode: () => {},
-    onCommitFiberRoot: (_id, root) => heard(root),
-  }
+  return () => { listeners.delete(heard) }
+}
+
+/** The bodies that ran since the last `take()`. */
+export interface BodyRuns {
+  /** Every body that ran, by component name. */
+  all: Record<string, number>
+  /**
+   * Those that ran in an instance: the component `instanceOf` named an instance of, and every
+   * component under it. By instance, then by component name.
+   */
+  within: Record<string, Record<string, number>>
+  /** Those that ran under no instance, by component name. */
+  apart: Record<string, number>
+  /** The bodies of each commit in the order React ran them, `Name@<instance>` for one in an instance (what a failed count is read with). */
+  commits: string[][]
 }
 
 /**
- * Count the bodies that run from now on: by component name, and by instance (`Name@<instance>`)
- * for each component `instanceOf` names an instance of (from its props: a row's key, a task's id).
- * `take()` hands over the counts since the last call, and `commits` of them the bodies of each
- * commit in the order React ran them (what a failed count is read with). A mount counts: the body ran.
+ * Count the bodies that run from now on. `instanceOf` names the instance a component is, from its
+ * props (a row's key, a task's id): that component and every component under it are counted in
+ * the instance, whether or not the instance's own body ran (a memo'd row that React passed over
+ * still owns the avatar under it that drew). `take()` hands over the counts since the last call;
+ * `stop()` ends the listening. A mount counts: the body ran.
  */
-export function countBodyRuns(instanceOf: (name: string, props: Record<string, unknown>) => string | undefined = () => undefined): { take: () => { runs: Record<string, number>; commits: string[][] } } {
-  let runs: Record<string, number> = {}
-  let commits: string[][] = []
-  const add = (key: string) => { runs[key] = (runs[key] ?? 0) + 1 }
-  hearCommits((root) => {
+export function countBodyRuns(instanceOf: (name: string, props: Record<string, unknown>) => string | undefined = () => undefined): { take: () => BodyRuns; stop: () => void } {
+  const fresh = (): BodyRuns => ({ all: {}, within: {}, apart: {}, commits: [] })
+  let runs = fresh()
+  const add = (into: Record<string, number>, name: string) => { into[name] = (into[name] ?? 0) + 1 }
+  const stop = hearCommits((root) => {
     const ran: string[] = []
-    walkCommit(root.current, null, (fiber) => {
-      if (!BODY_TAGS.has(fiber.tag) || fiber.tag === MEMO || (fiber.flags & PERFORMED_WORK) === 0) return null
+    walkCommit<string | undefined>(root.current, undefined, (fiber, above) => {
+      if (!BODY_TAGS.has(fiber.tag) || fiber.tag === MEMO) return above
       const name = nameOfType(fiber.type)?.replace(/\d+$/, '') || ANONYMOUS
-      add(name)
-      const of = instanceOf(name, fiber.memoizedProps ?? {})
-      if (of !== undefined) add(`${name}@${of}`)
+      const of = instanceOf(name, fiber.memoizedProps ?? {}) ?? above
+      if ((fiber.flags & PERFORMED_WORK) === 0) return of
+      add(runs.all, name)
+      add(of === undefined ? runs.apart : (runs.within[of] ??= {}), name)
       ran.push(of === undefined ? name : `${name}@${of}`)
-      return null
+      return of
     })
-    if (ran.length) commits.push(ran)
+    if (ran.length) runs.commits.push(ran)
   })
-  return { take: () => { const out = { runs, commits }; runs = {}; commits = []; return out } }
+  return { take: () => { const out = runs; runs = fresh(); return out }, stop }
 }

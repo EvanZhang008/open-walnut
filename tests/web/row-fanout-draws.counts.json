@@ -1,32 +1,95 @@
 {
-  "org channel list": {
-    "click a row": {
-      "Row": 1,
-      "OrgChannelList": 1
+  "lists": {
+    "org channel list": {
+      "click a row": {
+        "row": {
+          "Row": 1,
+          "OrgListRow": 1,
+          "OrgAvatar": 1,
+          "NodeAvatar": 1
+        },
+        "page": {
+          "Owner": 1,
+          "OrgChannelList": 1,
+          "OrgEditableName": 1,
+          "FitButton": 1,
+          "OrgSettingsMenu": 1,
+          "SearchField": 1,
+          "MicInput": 1,
+          "MicField": 1,
+          "BoxMic": 1,
+          "MicButton": 1,
+          "OrgReorgReminder": 1,
+          "NoticeClose": 1,
+          "OrgRouterSection": 1,
+          "OrgTopicsSection": 1,
+          "MovedSection": 1
+        }
+      },
+      "one task:updated": {
+        "row": {
+          "Row": 1,
+          "OrgListRow": 1,
+          "OrgAvatar": 1,
+          "NodeAvatar": 1
+        },
+        "page": {
+          "Owner": 1,
+          "OrgChannelList": 1,
+          "OrgEditableName": 1,
+          "FitButton": 1,
+          "OrgSettingsMenu": 1,
+          "SearchField": 1,
+          "MicInput": 1,
+          "MicField": 1,
+          "BoxMic": 1,
+          "MicButton": 1,
+          "OrgReorgReminder": 1,
+          "NoticeClose": 1,
+          "OrgRouterSection": 1,
+          "OrgTopicsSection": 1,
+          "MovedSection": 1
+        }
+      },
+      "a minute passes": {
+        "row": {
+          "Row": 1,
+          "OrgListRow": 1,
+          "OrgAvatar": 1,
+          "NodeAvatar": 1
+        },
+        "page": {}
+      },
+      "full screen in and out": {
+        "row": {},
+        "page": {}
+      }
     },
-    "one task:updated": {
-      "Row": 1,
-      "OrgChannelList": 1
+    "sortable list": {
+      "a new array of the same ids": {
+        "row": {},
+        "page": {
+          "Owner": 1,
+          "DndContext": 1,
+          "SameOrderSortableContext": 1,
+          "SortableContext": 1,
+          "RestoreFocus": 1,
+          "Accessibility": 1,
+          "HiddenText": 1,
+          "LiveRegion": 1
+        }
+      }
     },
-    "a minute passes": {
-      "Row": 1,
-      "OrgChannelList": 0
-    },
-    "full screen in and out": {
-      "Row": 0,
-      "OrgChannelList": 0
+    "side bars": {
+      "full screen in and out": {
+        "page": {
+          "Sidebar": 0,
+          "HomeCompanionPanel": 0,
+          "CompanionColumn": 0
+        }
+      }
     }
   },
-  "sortable list": {
-    "a new array of the same ids": {
-      "SortableRow": 0
-    }
-  },
-  "side bars": {
-    "full screen in and out": {
-      "Sidebar": 0,
-      "HomeCompanionPanel": 0,
-      "CompanionColumn": 0
-    }
-  }
+  "raised": [],
+  "retired": []
 }

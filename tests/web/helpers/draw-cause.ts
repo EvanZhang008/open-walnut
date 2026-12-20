@@ -285,7 +285,8 @@ const KINDS: Record<number, string> = { 5: 'an element', 9: 'Context.Consumer', 
  *    through (`takePasses`): a boundary trying again, a hidden part put off.
  */
 function noteCommit(root: Fiber): void {
-  walkCommit(root, { scope: '', above: false }, (fiber, { scope, above }) => {
+  walkCommit(root, { scope: '', above: false }, (fiber, given) => {
+    let { scope, above } = given
     if (fiber.tag === PROFILER && typeof fiber.memoizedProps?.id === 'string') { scope = fiber.memoizedProps.id; above = false }
     const before = fiber.alternate
     const body = BODY_TAGS.has(fiber.tag) && fiber.tag !== MEMO
@@ -300,15 +301,21 @@ function noteCommit(root: Fiber): void {
       if (!kinds) probe.passes.set(scope, (kinds = new Map()))
       kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
     }
-    return { scope, above: above || ran }
+    // The same record for the children when nothing changed for them: one is made per fiber otherwise.
+    const below = above || ran
+    return scope === given.scope && below === given.above ? given : { scope, above: below }
   })
 }
 
 /**
  * Hear every commit (commit-read.ts hearCommits: the hook react-dom looks for once, as it loads):
- * so this runs from `wrapReact`, before react-dom is imported.
+ * so this runs from `wrapReact`, before react-dom is imported. Once for this copy of the module:
+ * a second `wrapReact` adds no second listener, which would note every commit twice.
  */
+let watching = false
 function watchCommits(): void {
+  if (watching) return
+  watching = true
   hearCommits((root) => {
     if (!probe.trace) return
     noteCommit(root.current)
