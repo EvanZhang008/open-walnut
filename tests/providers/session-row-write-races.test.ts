@@ -825,14 +825,16 @@ describe('a turn end the runner reads after an outside end cleared the row\'s pi
    * liveness check). Answers the pid the turn end's record persist named, the row it left, and the
    * row once every write settled.
    */
-  async function turnEndAfterOutsideEnd(hasPipe: boolean, end: Record<string, unknown> = reconcilerEnd): Promise<{ named: number | undefined; persisted: SessionRecord; row: SessionRecord | null }> {
-    await createRow({ pid: 4242 })
+  async function turnEndAfterOutsideEnd(hasPipe: boolean, end: Record<string, unknown> = reconcilerEnd, resumed?: { pid: number }): Promise<{ named: number | undefined; persisted: SessionRecord; row: SessionRecord | null }> {
+    // `resumed`: the row already holds that process's pid (the test wrote its history).
+    const pid = resumed?.pid ?? 4242
+    if (!resumed) await createRow({ pid })
     const live = session as unknown as TurnInternals
     const feed = (obj: Record<string, unknown>) => live.handleStreamLine(JSON.stringify(obj))
     live._processStatus = 'running'
     live._initEffortRead = true
     live._modelCatalog = { models: [], fetchedAt: Date.now() }
-    live.pid = 4242
+    live.pid = pid
     feed({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-opus-4-1' })
     await session.sessionReady
     await live._statusCommit
@@ -883,6 +885,21 @@ describe('a turn end the runner reads after an outside end cleared the row\'s pi
     expect(row?.pid).toBeUndefined()
     // Not pinned here: the turn end's own status write ('idle' for a CLI found alive) is not judged
     // on the row's end, before or after this change (f4-design.txt, round 4).
+  })
+
+  it('a person\'s Stop of an earlier process does not count against a later CLI the runner finds alive', async () => {
+    // A person stopped the session's first process; a resume started another, and its running write
+    // left the row's status_changed_by 'user' from that Stop. An end that stamps no author (here a
+    // write of the status alone) then cleared the new pid while its CLI still runs.
+    await createRow({ pid: 4242 })
+    await tracker.updateSessionRecordConditionally(SID, {
+      process_status: 'stopped', activity: undefined, pid: undefined, ...personStopEnd,
+    } as never, () => true)
+    await tracker.createSessionRecord(SID, 'task-write-races', 'proj', '/repo/walnut', { pid: 5151 })
+    expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'running', pid: 5151, status_changed_by: 'user' })
+    const { named, row } = await turnEndAfterOutsideEnd(true, {}, { pid: 5151 })
+    expect(named).toBe(5151)
+    expect(row).toMatchObject({ process_status: 'idle', pid: 5151 })
   })
 })
 
