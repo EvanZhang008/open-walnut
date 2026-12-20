@@ -120,7 +120,7 @@ export const six = (i: number) => Array.from({ length: 6 }, (_l, n) => `row ${i}
 /** Six rows of 600 px, the reader at 1500: the middle (400) is on row 3's second line. */
 export const sixRows = () => chat([0, 1, 2, 3, 4, 5].map(six), 1500);
 
-interface SizeObserver { cb: (entries: Array<{ target: Element }>) => void; targets: Set<Element> }
+interface SizeObserver { cb: (entries: Array<{ target: Element }>) => void; targets: Set<Element>; boxes: Map<Element, string> }
 interface RowObserver { cb: (records: Array<{ addedNodes: Element[]; removedNodes: Element[] }>) => void; targets: Set<Element> }
 
 /** The page's observers, frames and clock, run by hand. */
@@ -137,6 +137,10 @@ export const page = {
       const entries = els.filter((el) => o.targets.has(el)).map((target) => ({ target }));
       if (entries.length > 0) o.cb(entries);
     }
+  },
+  /** A box whose padding alone changed its size (its content box the same): told to whoever watches its border box. */
+  paddingChanged(el: Element) {
+    for (const o of page.sizeObservers) if (o.boxes.get(el) === 'border-box') o.cb([{ target: el }]);
   },
   /** Rows that came to or left `parent`, told to whoever watches its children. */
   changed(parent: Element, addedNodes: Element[], removedNodes: Element[] = []) {
@@ -174,10 +178,10 @@ export function installPage(): void {
     CSS: { escape: (s: string) => s },
     ResizeObserver: class {
       private me: SizeObserver;
-      constructor(cb: SizeObserver['cb']) { this.me = { cb, targets: new Set() }; page.sizeObservers.push(this.me); }
-      observe(el: Element) { this.me.targets.add(el); }
-      unobserve(el: Element) { this.me.targets.delete(el); }
-      disconnect() { this.me.targets.clear(); }
+      constructor(cb: SizeObserver['cb']) { this.me = { cb, targets: new Set(), boxes: new Map() }; page.sizeObservers.push(this.me); }
+      observe(el: Element, opts?: { box?: string }) { this.me.targets.add(el); this.me.boxes.set(el, opts?.box ?? 'content-box'); }
+      unobserve(el: Element) { this.me.targets.delete(el); this.me.boxes.delete(el); }
+      disconnect() { this.me.targets.clear(); this.me.boxes.clear(); }
     },
     MutationObserver: class {
       private me: RowObserver;

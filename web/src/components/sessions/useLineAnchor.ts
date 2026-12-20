@@ -353,7 +353,11 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       if (widthChanged && !origin) origin = { w: from, a, at: top };
       chase(() => putBack(a), a);
     };
-    ro.observe(el);
+    // The border box: what `resized` compares (clientWidth, clientHeight) changes with it, also when
+    // only the box's padding moves (the content box the same). Watched by its content box, a box 4 px
+    // shorter by its bottom padding alone was never told (2026-12-20, WebKit, the exit of full screen),
+    // and the reader anchor, which compares the same sizes, left the next growth above to this hook.
+    ro.observe(el, { box: 'border-box' });
     // Rows change (a stream, a row opening, older rows above): the anchor is read again.
     // A new row lets go of a kept line: the box shows what came since.
     const mo = new MutationObserver((records) => {

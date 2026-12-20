@@ -382,6 +382,14 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
     // gets taller when a thread's card loads, and every row moves down with no row changing size
     // (2026-12-13, the user's chat: 332 px, a second after a reload).
     sizes?.observe(box);
+    // And its border box: a change of the size `putBack` compares (clientWidth, clientHeight) that
+    // its padding alone makes, the content box the same (the bottom padding, 2026-12-20, WebKit, the
+    // exit of full screen: 794 to 790 px). Unseen, the size read stayed the old one, and the next row
+    // that grew above the reader was taken for a change of the box's size, left to the line anchor,
+    // which had seen none either: the reader's line went 18 px down. Seen, it is the line anchor's
+    // (useLineAnchor watches the same box) and the size read is the new one.
+    const frame = sizes ? new ResizeObserver(() => settle('resize')) : null;
+    frame?.observe(box, { box: 'border-box' });
 
     door.current = {
       settle: () => settle('commit'),
@@ -416,6 +424,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       if (seek) cancelAnimationFrame(seek);
       clearTimeout(pressTimer);
       sizes?.disconnect();
+      frame?.disconnect();
       rows?.disconnect();
       box.removeEventListener('scroll', onScroll);
       box.removeEventListener('wheel', scrollsOn);
