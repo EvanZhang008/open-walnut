@@ -69,4 +69,20 @@ describe('matterReportsOf: another team\'s latest word on the matter', () => {
     all = [asker, reporter({ user_status: { state: 'working', now: 'Old news', at: new Date(now - 25 * 3_600_000).toISOString() } as never })]
     expect(matterReportsOf('ask-0001', keys, all, index(all).own, now)).toEqual([])
   })
+
+  // 2026-12-20: a VP's daily reflection line was read as its news on the one ticket its task is tagged with.
+  it('a lead\'s line counts only when it names the matter; a task of its own speaks of its matter', () => {
+    const keys = new Set(['tkt-1800'])
+    const below = task('sub-0001', [], { project: 'B', parent_task_id: 'rep-0001' } as Partial<Task>)
+    let all = [asker, reporter({ user_status: { state: 'working', now: 'The daily reflection is written', at } as never }), below]
+    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now)).toEqual([])
+    all = [asker, reporter({ user_status: { state: 'working', now: 'TKT-1800 switched back', at } as never }), below]
+    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['TKT-1800 switched back'])
+    // A task with no tasks under it (an alarm with several tickets of one matter): its line is about it, named or not.
+    const alarm = task('rep-0001', ['ticket:TKT-1800', 'ticket:TKT-1801'], { project: 'B', user_status: { state: 'working', now: 'Switched back', at } } as Partial<Task>)
+    all = [asker, alarm]
+    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['Switched back'])
+    all = [asker, reporter({})]
+    expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['Switched back'])
+  })
 })

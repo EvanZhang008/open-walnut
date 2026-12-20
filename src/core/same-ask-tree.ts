@@ -161,10 +161,12 @@ export function matterReportsOf(
   const self = everything.find((t) => t.id === taskId);
   if (!self) return [];
   const near = new Set([taskId, ...treeAround(taskId, everything).map((a) => a.task.id)]);
+  const leads = new Set(everything.map((t) => t.parent_task_id).filter((id): id is string => !!id));
   const out: MatterReport[] = [];
   for (const t of everything) {
     if (near.has(t.id) || t.plugin_only || !sameTaskArea(self, t)) continue;
-    const matter = sharedMatter(keys, own(t.id).filter((k) => k !== t.id.toLowerCase()));
+    const theirs = own(t.id).filter((k) => k !== t.id.toLowerCase());
+    const matter = sharedMatter(keys, theirs);
     if (!matter || t.user_status?.state === 'needs') continue;
     // One that waits on this tree (folded under its ask, or waiting on it) has no news for it.
     if (near.has(t.user_status?.sameAsk?.id ?? '') || [...near].some((id) => (t.user_status?.waitingOn ?? '').includes(id))) continue;
@@ -173,6 +175,10 @@ export function matterReportsOf(
     const at = open(t) ? t.user_status?.at : result?.at ?? t.user_status?.at;
     const ms = Date.parse(at ?? '');
     if (!said?.trim() || !Number.isFinite(ms) || nowMs - ms > MATTER_REPORT_MS) continue;
+    // A lead's line is about anything its team does: news on this matter only when it names it
+    // (2026-12-20: a VP's daily reflection line, its task tagged with one ticket among its work,
+    // refused a card about model rotation). A task of its own (an alarm with its tickets) speaks of its matter.
+    if (leads.has(t.id) && !matterNamedIn(new Set([matter]), said)) continue;
     out.push({ taskId: t.id, title: t.title, matter, said: said.trim(), at: at! });
   }
   return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
