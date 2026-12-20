@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { bunRuntime } from '../../helpers/bun-runtime'
+import { boxesLost, noteBoxes } from './box-kept-helpers'
 import { presetPanelDesign, presetReturningFolds } from './status-section-helpers'
 import { vaultSession as openVaultSession } from './vault-session-helper'
 import { holdVaultLock } from './vault-lock'
@@ -156,10 +157,30 @@ test('connect the extension, then open the panel beside a page with a selection'
   await expect(view().getByTestId('ext-home')).toBeVisible({ timeout: 30_000 })
   await expect(view().getByTestId('ext-home-dock-chip')).toHaveText(/This page \+ selection/, { timeout: 30_000 })
   await expect(view().getByTestId('ext-home-dock-chip')).toHaveAttribute('title', /Release notes 4\.2/)
+  // The composer's controls row draws no box while the composer is docked (`display: contents`) and
+  // is a box once it has grown, and the row is itself a query container (ext-panel.css): what had
+  // a box before each change, is still on the page and is still drawn by its style, has one after
+  // it (box-kept-helpers.ts), the send key among it.
+  const composer = view().getByTestId('ext-home-composer')
+  await expect(composer).toHaveAttribute('data-docked', 'true')
+  expect((await noteBoxes(composer)).boxed, 'the docked composer has its keys drawn').toBeGreaterThan(0)
   await view().locator('[data-testid="ext-home-composer"] textarea').click()
+  await expect(composer).toHaveAttribute('data-docked', 'false')
   await expect(view().getByTestId('ext-panel-include')).toContainText('Release notes 4.2', { timeout: 30_000 })
   await expect(view().getByTestId('ext-panel-include')).toContainText(`docs.example.test:${port}`)
   await expect(view().getByTestId('ext-panel-selection')).toContainText('retries a failed upload three times', { timeout: 15_000 })
+  const grown = await boxesLost(composer)
+  expect(grown.kept, 'parts of the docked composer are still on the page once it has grown').toBeGreaterThan(0)
+  expect(grown.lost, 'parts of the composer drawn by their style with no box once it has grown').toEqual([])
+  await expect(composer.locator('.chat-send-group'), 'the send key\'s group has a box in the grown composer').toBeVisible()
+  // And back: with no words in it the composer docks again when the focus leaves it.
+  expect((await noteBoxes(composer)).containers, 'the grown composer\'s controls row is a query container').toBeGreaterThan(0)
+  await view().getByTestId('ext-home').evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await expect(composer).toHaveAttribute('data-docked', 'true', { timeout: 15_000 })
+  const docked = await boxesLost(composer)
+  expect(docked.kept, 'parts of the grown composer are still on the page once it has docked').toBeGreaterThan(0)
+  expect(docked.lost, 'parts of the composer drawn by their style with no box once it has docked').toEqual([])
+  await expect(composer.locator('.chat-send-group'), 'the send key\'s group has a box in the docked composer').toBeVisible()
   await view().getByTestId('ask-walnut-menu').click()
   await view().getByTestId('ask-walnut-new').click()
   await expect(view().getByTestId('ext-ask-head')).toBeVisible({ timeout: 30_000 })

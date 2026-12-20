@@ -5,7 +5,10 @@
  * his bubble with "Sent" and the stay's "Replied"; the options stay drawn, greyed and inert, none
  * marked after typed words, the one he clicked marked after a click; no blank taller than one row of
  * small controls anywhere in the greyed card, no key in it that looks live and takes no pointer; the
- * card never gets shorter. When the answer to his reply comes, the card's grey ends at once, its place
+ * card never gets shorter; and every part of the card that had a box before his press, is still on the
+ * page and is still drawn by its style, has one after it (box-kept-helpers.ts: the wrappers around the
+ * decision's field draw no box while it is live and are boxes while the card is held, stay-said.tsx,
+ * and the field's controls row is a query container). When the answer to his reply comes, the card's grey ends at once, its place
  * held, and the answer is on it, also when the lead's list holds the thread no more.
  *
  * Before (2026-12-11, production): the decision greyed alone with "Replied" over a blank of about
@@ -41,6 +44,7 @@ import { boxOf, cardSel, preparePage, resting, type View } from './thread-leave-
 import { loadHome } from './draft-helpers'
 import { blankRun, controlRow, deadControls } from './stay-ink'
 import { STAY_KINDS } from './stay-kinds'
+import { boxesLost, noteBoxes } from './box-kept-helpers'
 import { REPLIED_WORD, choseWord } from '../../../web/src/components/org/stay-words'
 import { SENT_WORD } from '../../../web/src/components/org/stay-words-sent'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
@@ -273,6 +277,8 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     const atPress = await field.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const r = el.getBoundingClientRect(); return { left: r.left + el.clientLeft - c.left, top: r.top + el.clientTop - c.top, width: el.clientWidth, height: el.clientHeight, scrollTop: el.scrollTop } })
     await shot(card, `${shotName}-1-before`)
     const posted = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 30_000 })
+    // What has a box now, the field's controls row (a query container) among it.
+    expect((await noteBoxes(card)).containers, 'the decision\'s field has its controls row drawn').toBeGreaterThan(0)
     await decision.getByTestId('org-thread-popped-send').click()
     await posted
     // B: his words where the field was, at once, with "Sent"; the whole card greyed.
@@ -303,6 +309,10 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await expect(first.getByTestId('org-thread-entry-ack'), 'no live Acknowledge above it').not.toBeVisible()
     await framesDrawn(page, 4)
     const reply = await heldWell(page, card, before.height, 'right after his reply')
+    // The field is kept under the held box (one tree): its parts and every other part of the card keep their boxes.
+    const heldBoxes = await boxesLost(card)
+    expect(heldBoxes.containersKept, 'the field\'s controls row is still on the page, held').toBeGreaterThan(0)
+    expect(heldBoxes.lost, 'parts of the card drawn by their style with no box right after his reply').toEqual([])
     await shot(card, `${shotName}-2-after-reply`)
     // His reply reached the task: the lead's list holds the thread no more (nothing for him on it yet).
     onServer(id)
@@ -316,12 +326,14 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     // C: the answer to his reply comes: the grey ends at once, the card in its place, his words and the answer on it.
     const top = (await card.boundingBox())!.y
     const placeBefore = await placeOf(card)
+    await noteBoxes(card)
     onServer(id, ANSWER2)
     await touchLead(request)
     await expect(card, 'the grey ends with the answer').not.toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
     await expect(card, 'the answer to his reply is on the card').toContainText('the pine bark is down on the south bed')
     await expect(card, 'his own words are on the card').toContainText(words)
     await framesDrawn(page, 4)
+    expect((await boxesLost(card)).lost, 'parts of the card drawn by their style with no box once the grey has ended').toEqual([])
     const after = (await card.boundingBox())!
     expect(Math.abs(after.y - top), 'the card keeps its place').toBeLessThanOrEqual(1)
     // Its place in the list, not only on the screen: the same offset in its scroller, the same group.
@@ -371,6 +383,7 @@ test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dea
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   const before = (await card.boundingBox())!
   const posted = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 30_000 })
+  expect((await noteBoxes(card)).containers, 'the decision\'s field has its controls row drawn').toBeGreaterThan(0)
   await decisionOf(card).getByTestId('org-answer-option').filter({ hasText: 'Leaf compost' }).click()
   await posted
   await expect(card).toHaveAttribute('data-ack-stay', '')
@@ -379,6 +392,9 @@ test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dea
   await expect(card.getByTestId('thread-stay-said'), 'no words of his for a click').toHaveCount(0)
   await framesDrawn(page, 4)
   await heldWell(page, card, before.height, 'right after his choice')
+  const heldBoxes = await boxesLost(card)
+  expect(heldBoxes.containersKept, 'the field\'s controls row is still on the page, held').toBeGreaterThan(0)
+  expect(heldBoxes.lost, 'parts of the card drawn by their style with no box right after his choice').toEqual([])
   await shot(card, 'choice-after')
 })
 
@@ -397,22 +413,26 @@ async function walkKind(page: Page, card: Locator, pressKey: Locator, greyed: Lo
   await page.screenshot({ path: `${SHOTS}/kind-${name}-before.png` })
   const id = (await card.getAttribute('data-thread-id'))!
   const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
+  await noteBoxes(card)
   await pressKey.click()
   expect((await answered).status(), `${when}: the server took the press`).toBe(200)
   await expect(greyed, `${when}: greyed in place`).toHaveCount(1)
   await framesDrawn(page, 4)
   await heldWell(page, card, before.height, `${when}, after the press`)
+  expect((await boxesLost(card)).lost, `${when}: parts of the card drawn by their style with no box after the press`).toEqual([])
   expect(await labelCovers(card), `${when}: "Acknowledged" lies over no drawn control`).toEqual([])
   if (held) await held()
   await page.screenshot({ path: `${SHOTS}/kind-${name}.png` })
   const undo = card.getByTestId('thread-ack-stay-undo').first()
   const undone = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
+  await noteBoxes(card)
   await undo.click()
   expect((await undone).status(), `${when}: the server took the Undo`).toBe(200)
   await expect(back, `${when}: its Acknowledge back after the Undo`).toBeVisible()
   await expect(card, `${when}: not greyed after the Undo`).not.toHaveAttribute('data-ack-stay', '')
   await expect(card.locator('[data-ack-stay-box]'), `${when}: no box greyed after the Undo`).toHaveCount(0)
   await framesDrawn(page, 4)
+  expect((await boxesLost(card)).lost, `${when}: parts of the card drawn by their style with no box after the Undo`).toEqual([])
   const after = (await card.boundingBox())!
   expect(Math.abs(after.height - before.height), `${when}: the card as it was after the Undo`).toBeLessThanOrEqual(1)
 }
