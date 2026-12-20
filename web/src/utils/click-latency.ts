@@ -56,7 +56,6 @@ import { inputPressedAt } from './input-time';
 import { log } from './log';
 import { frameCause, markFrameCause } from './frame-cause';
 import { chatDrawsBetween } from './chat-draw-clock';
-import { KEPT_ATTR } from './kept-element';
 
 /** A gap between two frames longer than this is work the person could see stall the page. */
 export const LONG_FRAME_MS = 50;
@@ -213,6 +212,13 @@ export function watchDispatchEnd(e: Event, then: (at: number) => void, at: Reado
   watching = stop;
   return stop;
 }
+
+/**
+ * The attribute every kept element carries (kept-element.ts KEPT_ATTR, held equal in
+ * tests/web/click-parts.test.ts): named here so the click record does not import that module and
+ * what it imports.
+ */
+const KEPT_ATTR = 'data-kept';
 
 /** Where the page's click handlers end, inner first: the innermost kept element around the target, React's root, the window. */
 export function dispatchEndTargets(target: EventTarget | null): Array<EventTarget | null> {

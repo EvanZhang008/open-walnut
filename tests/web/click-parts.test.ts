@@ -22,6 +22,7 @@ import { createRoot, type Root } from '../../web/node_modules/react-dom/client.j
 import { QUIET_MS, clickParts, createClickLatency, dispatchEndTargets, roundedParts, watchDispatchEnd } from '../../web/src/utils/click-latency'
 import { chatDrawDone, chatDrawStart, chatDrawn, chatDrawsBetween, chatLayoutStart, chatMutationEnd, chatMutationStart, newChatDrawMarks } from '../../web/src/utils/chat-draw-clock'
 import { ChatDrawFirst, ChatDrawLast } from '../../web/src/components/sessions/ChatDrawMarks'
+import { KEPT_ATTR } from '../../web/src/utils/kept-element'
 import { BudgetWindow, CLICK_PARTS, partLogFields, readBudgetReport, type ClickPart } from '../../src/core/usage-watch/client-budgets'
 
 const ROOT = join(__dirname, '../..')
@@ -151,6 +152,8 @@ describe('the end of a click\'s dispatch', () => {
       expect(root).toBe(dom.document.getElementById('root'))
       expect(win).toBe(dom.window)
       expect(dispatchEndTargets(dom.document.getElementById('root'))[0]).toBeNull()
+      // The attribute click-latency.ts names is the one kept-element.ts writes.
+      expect(KEPT_ATTR).toBe('data-kept')
     } finally {
       vi.unstubAllGlobals()
     }
