@@ -3658,11 +3658,15 @@ export class ClaudeCodeSession {
     // preparation): its record persist and status write once the daemon confirms the pid are judged
     // by it (ended-since.ts), so a person's stop that lands while the spawn runs keeps its end.
     let spawnDecision: RowAtDecision | undefined
+    // The row at send(), for the start's first IN_PROGRESS write below: a stop that gets ahead of it
+    // (a commit of this runner's still in flight) keeps its end.
+    let sendDecision: RowAtDecision | undefined
     if (!resumeSessionId || forkSession) {
       preassignedId = opts?.preassignedSessionId ?? crypto.randomUUID()
       sessionArgs.push('--session-id', preassignedId)
       this.claudeSessionId = preassignedId
       this._expectedSessionId = preassignedId
+      sendDecision = this.rowAtDecision(preassignedId)
     }
 
     // ── Profile expansion (see core/types.ts SessionProfile) ──
@@ -4581,7 +4585,7 @@ export class ClaudeCodeSession {
     // spawn is confirmed, persistSessionRecord above): this status then waits for nothing, since
     // that persist says IN_PROGRESS itself once the row is there. Missing, it is skipped quietly
     // rather than read as a failed commit (2026-12-17 on a host replica: "Session not found").
-    this.emitStatusChanged('IN_PROGRESS', undefined, undefined, { rowMayNotExistYet: !!preassignedId })
+    this.emitStatusChanged('IN_PROGRESS', undefined, undefined, { rowMayNotExistYet: !!preassignedId, decidedOn: sendDecision })
     this.startLivenessMonitor()
     // The delivery clock starts only once the daemon confirms the start (the
     // success path above): a refused start delivered nothing. An init-only spawn
