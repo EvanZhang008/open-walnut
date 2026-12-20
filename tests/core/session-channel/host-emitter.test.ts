@@ -6,6 +6,7 @@
  * and only when it changed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { eventually } from '../../helpers/wall-clock-cures.js'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -405,7 +406,9 @@ describe('the emitter', () => {
     live.set(OWN, { turnGen: 1, processStatus: 'running', pendingPermission: true })
     bus.emit('session:status-changed', { sessionId: OWN }, ['x'])
     const lives = async () => (await records()).filter((r) => r.name === 'live').map((r) => [r.sid, (r.data as { state: LiveState }).state])
-    await vi.waitFor(async () => expect(await lives()).toEqual([[OWN, { turnGen: 1, processStatus: 'running', pendingPermission: true }]]))
+    // Records only add up: the first one is the one the state change sent.
+    await eventually('the live state sent', async () => (await lives()).length > 0)
+    expect(await lives()).toEqual([[OWN, { turnGen: 1, processStatus: 'running', pendingPermission: true }]])
     // A leader restarted and linked again: nothing changed here, and it gets the state anew;
     // a row that reads live with nothing live here is said gone (a leader may hold it from before).
     emitter.relive()

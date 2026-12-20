@@ -7,6 +7,12 @@
  * its plan part 3 s, the first load of the plugin and session layers took 9 s, so each read took
  * 3 s and a wait with no timeout failed on a clean main while every answer was right). A wait on
  * a request therefore says how long it may take.
+ *
+ * A permission prompt is the same: it is pending only after the question router's lazy imports and
+ * a session store read (claude-code-session.ts _routeQuestionOrAskUser), which on a busy machine
+ * outlast 1 s (2026-12-20: "a BYPASS session leaves it pending" failed in 1431 ms at load 80, the
+ * prompt not yet pending). A wait on a prompt's pending state names its timeout or, better, waits
+ * with tests/helpers/wall-clock-cures.ts eventually(), which has no deadline of its own.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -44,6 +50,7 @@ export function waitForCalls(src: string): Array<{ line: number; call: string }>
 
 const asksOverHttp = (call: string) => /\brequest\(|\bfetch\(/.test(call)
 const namesTimeout = (call: string) => /\btimeout\b/.test(call)
+const readsPendingPrompt = (call: string) => /\b(?:pendingPermission|hasPendingPermission|_permissionReEmitTimers)\b/.test(call)
 
 describe('guard: a vi.waitFor that awaits a request names its timeout', () => {
   it('the scan reads a call as written', () => {
@@ -55,6 +62,24 @@ describe('guard: a vi.waitFor that awaits a request names its timeout', () => {
     const calls = waitForCalls(src)
     expect(calls.map((c) => c.line)).toEqual([1, 2, 3])
     expect(calls.map((c) => [asksOverHttp(c.call), namesTimeout(c.call)])).toEqual([[true, false], [true, true], [false, false]])
+    const prompts = waitForCalls([
+      'await vi.waitFor(() => expect(session.hasPendingPermission).toBe(true))',
+      'await vi.waitFor(async () => expect((await getSessionByClaudeId(SID))?.pendingPermission?.requestId).toBe("req-1"))',
+      'await vi.waitFor(() => expect((session as any)._permissionReEmitTimers.size).toBe(1))',
+      'await vi.waitFor(() => expect(responses).toBe(1))',
+    ].join('\n'))
+    expect(prompts.map((c) => readsPendingPrompt(c.call))).toEqual([true, true, true, false])
+  })
+
+  it('no test waits on a pending permission prompt with the default 1 s', () => {
+    const bare: string[] = []
+    for (const file of testFiles(join(ROOT, 'tests'))) {
+      if (file === __filename) continue
+      for (const c of waitForCalls(readFileSync(file, 'utf8'))) {
+        if (readsPendingPrompt(c.call) && !namesTimeout(c.call)) bare.push(`${relative(ROOT, file)}:${c.line}`)
+      }
+    }
+    expect(bare, "wait with eventually('<what>', () => <the prompt is pending>) (tests/helpers/wall-clock-cures.ts)").toEqual([])
   })
 
   it('no test waits on a request with the default 1 s', () => {

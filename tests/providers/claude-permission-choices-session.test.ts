@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { eventually } from '../helpers/wall-clock-cures.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('claude-permission-choices-session'))
 vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: vi.fn() }))
@@ -44,7 +45,7 @@ beforeEach(async () => {
   }, { global: true })
   // The CLI's own line, as the stream delivers it.
   state().handleStreamLine(JSON.stringify({ type: 'control_request', request_id: 'req-1', request }))
-  await vi.waitFor(async () => expect((await getSessionByClaudeId(SID))?.pendingPermission?.requestId).toBe('req-1'))
+  await eventually('the prompt recorded', async () => (await getSessionByClaudeId(SID))?.pendingPermission?.requestId === 'req-1')
 })
 afterEach(() => {
   state()._clearAllPermissionReEmitTimers()

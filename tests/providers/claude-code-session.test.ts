@@ -43,6 +43,7 @@ import fs from 'node:fs';
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js';
 import { resolveClaudeLaunchMode } from '../../src/providers/claude-launch-mode.js';
 import { endKeptWork } from '../helpers/end-kept-work.js';
+import { eventually } from '../helpers/wall-clock-cures.js';
 import { settleBackgroundWork } from '../helpers/background-work.js';
 
 // Retrieve the actual tmpBase from the mocked module (single source of truth)
@@ -2620,7 +2621,7 @@ describe('ClaudeCodeSession AskUserQuestion answers injection', () => {
     // has no leader, so it is the user's); the prompt then waits for the human. If
     // the exemption regressed, an allow control_response would land in `writes`.
     /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-    await vi.waitFor(() => expect((session as any)._permissionReEmitTimers.size).toBe(1));
+    await eventually('the question waiting for the human', () => (session as any)._permissionReEmitTimers.size === 1);
     expect(session.hasPendingPermission).toBe(true);
     expect(writes.filter((w) => w.includes('control_response'))).toEqual([]);
     session.forceSettlePermissionRequests('test cleanup');

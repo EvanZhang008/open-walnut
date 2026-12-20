@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { eventually } from '../helpers/wall-clock-cures.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
 
@@ -596,26 +597,22 @@ describe('ACP session record primitives', () => {
 
     permission(10, '2026-08-18T00:00:02.000Z', 'perm-2', 'Write second file', 'allow-2')
     permission(20, '2026-08-18T00:00:01.000Z', 'perm-1', 'Write first file', 'allow-1')
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId('provider-permissions'))?.pendingPermission)
-        .toEqual(expect.objectContaining({
-          requestId: 'perm-1',
-          toolName: 'Write first file',
-          input: { requestId: 'perm-1' },
-          acpOptions: [{ optionId: 'allow-1', kind: 'allow_once', name: 'Allow once' }],
-        }))
-    })
+    const pending = async (sid: string) => (await getSessionByClaudeId(sid))?.pendingPermission
+    await eventually('the oldest prompt recorded', async () => (await pending('provider-permissions'))?.requestId === 'perm-1')
+    expect(await pending('provider-permissions'))
+      .toEqual(expect.objectContaining({
+        requestId: 'perm-1',
+        toolName: 'Write first file',
+        input: { requestId: 'perm-1' },
+        acpOptions: [{ optionId: 'allow-1', kind: 'allow_once', name: 'Allow once' }],
+      }))
 
     expect(await session.resolvePermissionRequest('perm-1', true)).toBe(true)
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId('provider-permissions'))?.pendingPermission)
-        .toEqual(expect.objectContaining({ requestId: 'perm-2', toolName: 'Write second file' }))
-    })
+    await eventually('the next prompt recorded', async () => (await pending('provider-permissions'))?.requestId === 'perm-2')
+    expect(await pending('provider-permissions')).toEqual(expect.objectContaining({ requestId: 'perm-2', toolName: 'Write second file' }))
 
     expect(await session.resolvePermissionRequest('perm-2', true)).toBe(true)
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId('provider-permissions'))?.pendingPermission).toBeUndefined()
-    })
+    await eventually('the prompts cleared from the record', async () => (await pending('provider-permissions')) === undefined)
   })
 
   it('auto-approves Full Access permissions without persisting or emitting them', async () => {
@@ -684,7 +681,7 @@ describe('ACP session record primitives', () => {
     })
 
     await vi.waitFor(() => expect(responses).toBe(1))
-    await vi.waitFor(() => expect(session.hasPendingPermission).toBe(false))
+    await eventually('the prompt settled', () => !session.hasPendingPermission)
     expect((await getSessionByClaudeId('provider-full-access'))?.pendingPermission).toBeUndefined()
     expect(permissionEvents).toEqual([])
   })
@@ -726,10 +723,8 @@ describe('ACP session record primitives', () => {
     })
 
     request(10, 'perm-auto-cancel')
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId('provider-cancel'))?.pendingPermission?.requestId)
-        .toBe('perm-auto-cancel')
-    })
+    const pending = async () => (await getSessionByClaudeId('provider-cancel'))?.pendingPermission
+    await eventually('the prompt recorded', async () => (await pending())?.requestId === 'perm-auto-cancel')
     handle({
       ev: 'jsonl',
       sid: 'runtime-cancel',
@@ -740,19 +735,12 @@ describe('ACP session record primitives', () => {
         event: { type: 'permission-auto-cancelled', providerRequestId: 'perm-auto-cancel' },
       }),
     })
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId('provider-cancel'))?.pendingPermission).toBeUndefined()
-    })
+    await eventually('the prompt cleared from the record', async () => (await pending()) === undefined)
 
     request(30, 'perm-abort')
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId('provider-cancel'))?.pendingPermission?.requestId)
-        .toBe('perm-abort')
-    })
+    await eventually('the next prompt recorded', async () => (await pending())?.requestId === 'perm-abort')
     await session.abortTurn()
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId('provider-cancel'))?.pendingPermission).toBeUndefined()
-    })
+    await eventually('the prompt cleared from the record', async () => (await pending()) === undefined)
   })
 
   it('collects self-report control chunks without committing them as a user turn', async () => {

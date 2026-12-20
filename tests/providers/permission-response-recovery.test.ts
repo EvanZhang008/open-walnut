@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { eventually } from '../helpers/wall-clock-cures.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('permission-response-recovery'))
 vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: vi.fn() }))
@@ -48,7 +49,7 @@ beforeEach(async () => {
     if (event.name === EventNames.SESSION_SYSTEM_EVENT) notices.push(event.data)
   }, { global: true })
   state()._awaitUserDecision('req-1', request)
-  await vi.waitFor(async () => expect((await getSessionByClaudeId(SID))?.pendingPermission?.requestId).toBe('req-1'))
+  await eventually('the prompt recorded', async () => (await getSessionByClaudeId(SID))?.pendingPermission?.requestId === 'req-1')
   requests = []
 })
 afterEach(() => {
@@ -131,7 +132,7 @@ describe('async permission responses settle only after confirmed delivery', () =
   it('an old permission acknowledgement cannot clear a newer pending prompt from the record', async () => {
     await dispatched()
     state()._awaitUserDecision('req-2', request)
-    await vi.waitFor(async () => expect((await getSessionByClaudeId(SID))?.pendingPermission?.requestId).toBe('req-2'))
+    await eventually('the newer prompt recorded', async () => (await getSessionByClaudeId(SID))?.pendingPermission?.requestId === 'req-2')
     finish(true)
     await expect(result).resolves.toBe(true)
     expect(session.getPendingPermissionRequests().map((pending) => pending.requestId)).toEqual(['req-2'])
@@ -159,6 +160,6 @@ describe('async permission responses settle only after confirmed delivery', () =
     expect(requests).toEqual([])
     expect(resolved).toHaveLength(1)
     expect(notices).toHaveLength(1)
-    await vi.waitFor(async () => expect((await getSessionByClaudeId(SID))?.pendingPermission).toBeUndefined())
+    await eventually('the prompt cleared from the record', async () => (await getSessionByClaudeId(SID))?.pendingPermission === undefined)
   })
 })
