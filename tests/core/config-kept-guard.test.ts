@@ -5,7 +5,7 @@
  *
  * A kept read can answer a text older than an edit made outside this process: normally under one
  * watch poll (2 s) plus a stat, up to POLLS_MISSED polls plus a stat (about 6 s plus a stat) when
- * stats are slow or the event loop is blocked (src/core/config-memory.ts). So each one here was measured on a path a person waits on (tests/core/config-read-counts.test.ts:
+ * stats are slow or the event loop is blocked (src/core/config-memory.ts). So each one here was measured on a path a person waits on (tests/core/send-io-counts-ratchet.test.ts:
  * a send's hints and its thread filing, GET /api/hosts/status) and reads only what may lag that long.
  *
  * Red when:

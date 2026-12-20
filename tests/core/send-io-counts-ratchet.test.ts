@@ -9,6 +9,10 @@
  *   send       a warm person's send to a worker whose lead keeps team guidance: its hints (prepare),
  *              its queueing, and the writes its commit leaves running after the answer
  *   status     a warm GET /api/hosts/status
+ *
+ * A ratchet a land runs for any change to the server (WATCHED below): any file there can put one
+ * more file call on a send. Until 2026-12-20 this file was named config-read-counts and ran at a
+ * land only for a change to one of its own imports.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -17,8 +21,9 @@ import express from 'express'
 import request from 'supertest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { isolateFromRealSsh, type SshIsolation } from '../helpers/isolate-ssh.js'
+import { landReach } from '../helpers/land-reach.js'
 
-vi.mock('../../src/constants.js', () => createMockConstants('walnut-config-read-counts'))
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-send-io-counts'))
 
 import { CONFIG_FILE, WALNUT_HOME } from '../../src/constants.js'
 import { addTask, updateTask } from '../../src/core/task-manager.js'
@@ -33,6 +38,13 @@ import { _setConfigMemoryForTest, startConfigMemoryWatch } from '../../src/core/
 import { _setStampSettledForTest } from '../../src/core/file-stamp.js'
 
 const SID = '6b2d8f3e-4c5a-4b7f-8d9e-8f7a6b5c4d3e'
+
+/**
+ * The tree whose every change this file is run for at a land. The land's guard check reaches a
+ * ratchet by the paths its source names in quotes (tests/helpers/land-reach.ts), and a whole top
+ * directory reaches every file under it: this name is what does that, so it stays a quoted word.
+ */
+const WATCHED = 'src'
 
 type Kind = 'config' | 'ssh' | 'guidance'
 type Fn = 'open' | 'stat' | 'readFile'
@@ -144,5 +156,18 @@ describe('file calls on the paths a person waits on', () => {
     const counted = await countOf(async () => { expect((await request(app).get('/api/hosts/status')).status).toBe(200) })
     // One kept getConfig (config-kept.ts): config.yaml from memory, the ssh scan's three files stat'd once.
     expect(counted).toEqual({ 'ssh.stat': 3 })
+  })
+})
+
+describe('a land that changes the server runs this file', () => {
+  it('for a file this test never imports, anywhere under the watched tree', () => {
+    for (const changed of [`${WATCHED}/core/a-file-added-tomorrow.ts`, `${WATCHED}/providers/deep/inside/another.ts`, `${WATCHED}/cli.ts`]) {
+      expect(landReach(import.meta.filename, changed), changed).toBe('broad')
+    }
+  })
+
+  it('by that name alone: a change outside the tree does not reach it', () => {
+    // No other tree is named in quotes here: such a name would itself be one the land reads.
+    expect(landReach(import.meta.filename, 'bin/a-launcher.js')).toBeNull()
   })
 })

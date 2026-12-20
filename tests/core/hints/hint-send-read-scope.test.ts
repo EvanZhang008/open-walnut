@@ -11,7 +11,7 @@
  * The config kept in memory between reads (core/config-memory.ts), which the send's kept reads take,
  * is off here, as in a process with no config watch: these tests are of the read scope itself, which
  * bounds a send to one read wherever nothing is kept. A test process's default ('stat') would make
- * the counts depend on how long ago the file was written. tests/core/config-read-counts.test.ts
+ * the counts depend on how long ago the file was written. tests/core/send-io-counts-ratchet.test.ts
  * counts a send with the memory on, as on the leader.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
