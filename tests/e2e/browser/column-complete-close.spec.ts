@@ -381,13 +381,38 @@ test('two columns completed back to back each keep their own Undo and their own 
   await expect(toasts.filter({ hasText: 'Close fixture A' })).toHaveCount(1)
   await expect(toasts.filter({ hasText: 'Close fixture C' })).toHaveCount(1)
 
-  // The later one first: C comes back on the right, A is still away.
+  // The later one first: C comes back on the right, A is still away. Watched from before the click:
+  // the moment C's toast leaves, A's slides into its place under the pointer, and its Undo sits on
+  // the very spot just clicked. The click guard (useShiftClickGuard) marks a toast it holds
+  // `data-settling` in the same task as that slide, before this watch hears of it.
+  await page.evaluate(() => {
+    const w = window as unknown as { __slide?: { gone: boolean; held: boolean } }
+    const find = (t: string) => [...document.querySelectorAll('.notification-toast--success')].find((el) => el.textContent?.includes(t))
+    const slide = { gone: false, held: false }
+    w.__slide = slide
+    const obs = new MutationObserver(() => {
+      if (find('Close fixture C')) return
+      slide.gone = true
+      slide.held = !!find('Close fixture A')?.hasAttribute('data-settling')
+      obs.disconnect()
+    })
+    obs.observe(document.body, { childList: true, subtree: true })
+  })
   await toasts.filter({ hasText: 'Close fixture C' }).locator('.notification-toast-action').click()
   await expect.poll(async () => (await order(page)).join(), { timeout: 15_000 }).toBe([SID('b'), SID('c')].join())
   await expect.poll(() => phase(page, 'c'), { timeout: 15_000 }).toBe('IN_PROGRESS')
   expect(await phase(page, 'a')).toBe('COMPLETE')
 
-  // Then A: back on the left, where it was.
+  // Then A: back on the left, where it was. A second click on that spot inside the guard's moment
+  // is a double click meant for C's Undo and is held, so the person's click on A's Undo comes once
+  // C's toast is gone and A's is no longer held. Clicking at once raced that moment and the Undo
+  // did nothing, about two runs in three (2026-12-19).
+  await page.waitForFunction(() => {
+    const w = window as unknown as { __slide?: { gone: boolean } }
+    const a = [...document.querySelectorAll('.notification-toast--success')].find((el) => el.textContent?.includes('Close fixture A'))
+    return !!w.__slide?.gone && !!a && !a.hasAttribute('data-settling')
+  }, null, { timeout: 15_000 })
+  console.log(`[column-complete-close] A's toast was held when C's left: ${await page.evaluate(() => (window as unknown as { __slide?: { held: boolean } }).__slide?.held)}`)
   await toasts.filter({ hasText: 'Close fixture A' }).locator('.notification-toast-action').click()
   await expect.poll(async () => (await order(page)).join(), { timeout: 15_000 }).toBe(KEYS.map(SID).join())
   await expect.poll(() => phase(page, 'a'), { timeout: 15_000 }).toBe('IN_PROGRESS')
