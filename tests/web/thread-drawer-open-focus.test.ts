@@ -20,8 +20,13 @@
  *     focus goes back to what had it;
  *   - for every way the list opens, the row the focus lands on once the frames ran is the one it
  *     landed on before this change;
- *   - the row takes the focus over only while the list is open and the reader has not put the
- *     focus on another part of it: an Esc before the row took it leaves the focus where it went;
+ *   - the row takes the focus over only while the list is open, and only from the list itself or
+ *     from nowhere: an Esc before the row took it leaves the focus where it went, and a focus the
+ *     reader put anywhere else meanwhile (another part of the list, a place outside it) is theirs;
+ *   - every close gives the focus back by one rule, in the commit that closes the list: the
+ *     list's own (Esc), the panels' key router (the chord again) and a change of session, when
+ *     the list holds the focus; a close that says the focus stays (an outside press) leaves it;
+ *   - frames still owed when the list is unmounted do nothing;
  *   - until the row has it, the keys a row answers are the list's own. A character goes to the
  *     list's search, as from a row, so nothing typed is lost (and the caret stays behind what was
  *     typed, however late the frame comes); the keys that act on a row (arrows,
@@ -33,7 +38,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act, forwardRef } from '../../web/node_modules/react/index.js'
+import { createElement, act, forwardRef, useLayoutEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { buildDenseSession } from '../e2e/browser/threads-fixture'
 
@@ -127,12 +132,21 @@ afterEach(() => {
 interface Drawn {
   mode: Mode; currentKey?: string; initialFilter?: Props['initialFilter']; revealNonce?: number
   setMode?: (m: Mode) => void; onOpen?: (key: string) => void
+  /** Another session in the same panel. */
+  sessionId?: string
+  /** Called in each commit after the list's own layout effects, before anything is painted. */
+  onCommit?: () => void
+}
+/** A parent of the list: its layout effect runs after the list's, in the same commit. */
+function Parent(p: { onCommit: () => void; children?: unknown }) {
+  useLayoutEffect(() => { p.onCommit() })
+  return p.children as never
 }
 const yes = async () => true
 const act1 = async () => { acted++; return true }
 function draw(d: Drawn): void {
   const props: Props = {
-    sessionId: `drawer-focus-${session}`, panelRef: { current: host }, tree, index,
+    sessionId: d.sessionId ?? `drawer-focus-${session}`, panelRef: { current: host }, tree, index,
     meta: { list: [], index, patch: yes, stage: () => ({ settle: () => {}, rollback: () => {} }), adopt: () => {} } as never,
     pins: s.pinnedMessages as never, pinsApi: new Proxy({}, { get: () => () => false }) as never,
     live: new Map(), drafts: [], currentKey: d.currentKey ?? ROOT_THREAD_KEY, unreadKeys: new Set(), answeredAt: new Map(),
@@ -145,7 +159,8 @@ function draw(d: Drawn): void {
     onNavigate: (key) => d.onOpen?.(key), onJumpPin: (_pin, key) => d.onOpen?.(key),
     ...(d.initialFilter ? { initialFilter: d.initialFilter } : {}),
   }
-  act(() => root!.render(createElement(ThreadTreeDrawer, props)))
+  const list = createElement(ThreadTreeDrawer, props)
+  act(() => root!.render(d.onCommit ? createElement(Parent, { onCommit: d.onCommit }, list) : list))
 }
 /** Every frame asked for, and the ones those ask for, as the browser would draw on. */
 function runFrames(): number {
@@ -199,6 +214,18 @@ describe('the question list holds the keyboard from the commit that opens it', (
     expect(frames.length, 'the row takes it over in a frame still to come').toBeGreaterThan(0)
   })
 
+  it('the list takes the focus before the commit that opens it is painted: a parent\'s layout effect already finds it there', () => {
+    // act() runs passive effects too before it returns, so the test above passes whichever kind of
+    // effect gives the focus. A parent's layout effect runs between the two kinds.
+    const commits: Array<{ drawn: boolean; focused: boolean }> = []
+    const onCommit = () => { commits.push({ drawn: drawer() !== null, focused: drawer() !== null && doc.activeElement === drawer() }) }
+    draw({ mode: 'closed', onCommit })
+    draw({ mode: 'open', onCommit })
+    const opening = commits.find((c) => c.drawn)
+    expect(opening, 'a commit drew the list').toBeDefined()
+    expect(opening!.focused, 'and in that same commit, before it was painted, the list had the focus').toBe(true)
+  })
+
   it('an Esc before any frame is the list\'s own: the router never hears it, and the focus goes back to what had it', () => {
     // The panels' key router listens on the window, after the page's own handlers.
     const heard: string[] = []
@@ -215,10 +242,12 @@ describe('the question list holds the keyboard from the commit that opens it', (
       press('Escape')
       expect(heard, 'no router hop for the list\'s own Esc').toEqual([])
       expect(mode, 'the list closed itself').toBe('closed')
+      // The panel draws the list closed in the same turn (its state is the mode): that commit gives
+      // the focus back.
+      draw({ mode, setMode })
       expect(doc.activeElement === outside, 'the focus is back on what had it before the list opened').toBe(true)
       // The list goes on closing for a moment: the frame it asked for as it opened must not bring
       // the focus into it again.
-      draw({ mode, setMode })
       runFrames()
       expect(doc.activeElement === outside, 'no row takes the focus into the closing list').toBe(true)
       act(() => { vi.advanceTimersByTime(400) })
@@ -281,6 +310,128 @@ describe('the question list holds the keyboard from the commit that opens it', (
     act(() => close.focus())
     runFrames()
     expect(doc.activeElement === close, 'the row does not take it away').toBe(true)
+  })
+
+  it('a focus that left the list before its row took it is not taken back: Shift+Tab to what stands before the list', () => {
+    draw({ mode: 'closed' })
+    act(() => chat.focus())
+    draw({ mode: 'open' })
+    expect(doc.activeElement === drawer()).toBe(true)
+    // Shift+Tab from the list goes to the control before it in the page.
+    act(() => outside.focus())
+    runFrames()
+    expect(doc.activeElement === outside, 'the row does not take the focus back into the list').toBe(true)
+  })
+
+  it('another panel\'s box that took the focus before the row did keeps it', () => {
+    draw({ mode: 'closed' })
+    act(() => outside.focus())
+    draw({ mode: 'open' })
+    act(() => chat.focus())
+    runFrames()
+    expect(doc.activeElement === chat, 'the row does not take the focus from the box').toBe(true)
+  })
+
+  it('from nowhere (<body>) the row still takes the focus', () => {
+    draw({ mode: 'closed' })
+    draw({ mode: 'open' })
+    // What had the focus is gone from the page: the focus is on <body>.
+    active = null
+    expect(doc.activeElement).toBe(doc.body)
+    runFrames()
+    expect(focusedRow()).toBe('root')
+  })
+
+  it('unmounted with frames still owed: the frames do nothing, no error, the focus where it is', () => {
+    draw({ mode: 'closed' })
+    act(() => chat.focus())
+    draw({ mode: 'open' })
+    press('a')
+    expect(frames.length, 'the row\'s frame and the search caret\'s frame are owed').toBeGreaterThan(1)
+    act(() => root!.unmount())
+    root = null
+    expect(drawer()).toBeNull()
+    act(() => outside.focus())
+    expect(() => runFrames()).not.toThrow()
+    expect(doc.activeElement === outside, 'no owed frame moved the focus').toBe(true)
+  })
+})
+
+describe('every close of the question list gives the focus back by one rule', () => {
+  const CHORD: [string, { metaKey: boolean; shiftKey: boolean }] = ['e', { metaKey: true, shiftKey: true }]
+  /** The list open from the chat input; `setMode` is what the list itself calls. */
+  function openFromChat(): { mode: () => Mode; redraw: (to?: Mode, sessionId?: string) => void } {
+    let mode: Mode = 'closed'
+    const at = (sessionId?: string): Drawn => ({ mode, setMode: (m) => { mode = m }, ...(sessionId ? { sessionId } : {}) })
+    draw(at())
+    act(() => chat.focus())
+    mode = 'open'
+    draw(at())
+    return { mode: () => mode, redraw: (to, sessionId) => { if (to) mode = to; draw(at(sessionId)) } }
+  }
+  /** The list leaves (160 ms) with its owed frames run: where the focus is at the end. */
+  function untilGone(): Element | null {
+    runFrames()
+    act(() => { vi.advanceTimersByTime(400) })
+    expect(drawer(), 'closed and gone').toBeNull()
+    return doc.activeElement
+  }
+
+  it('the chord again while the list itself holds the focus: the router closes the list, the focus goes back to what had it', () => {
+    const list = openFromChat()
+    expect(doc.activeElement === drawer(), 'no frame ran: the list itself holds the focus').toBe(true)
+    // The chord is not the list's key: it goes on to the panels' key router, which sets the mode.
+    const heard: string[] = []
+    const router = (e: Event) => { heard.push((e as KeyboardEvent).key) }
+    doc.addEventListener('keydown', router)
+    try { press(...CHORD) } finally { doc.removeEventListener('keydown', router) }
+    expect(heard, 'the router heard the chord').toEqual(['e'])
+    expect(list.mode(), 'the list did not close itself').toBe('open')
+    list.redraw('closed')
+    expect(doc.activeElement === chat, 'the focus is back in the chat input, in the commit that closed the list').toBe(true)
+    expect(untilGone() === chat, 'and it is still there once the list is gone').toBe(true)
+  })
+
+  it('the chord again with the focus on a row: the same', () => {
+    const list = openFromChat()
+    runFrames()
+    expect(focusedRow()).toBe('root')
+    press(...CHORD)
+    expect(list.mode(), 'the row let the chord go on to the router').toBe('open')
+    list.redraw('closed')
+    expect(doc.activeElement === chat).toBe(true)
+    expect(untilGone() === chat).toBe(true)
+  })
+
+  it('a change of session closes the list: the focus goes back to what had it', () => {
+    const list = openFromChat()
+    runFrames()
+    expect(focusedRow()).toBe('root')
+    // The panel shows another session: first drawn with the list still open, then closed by the panel.
+    list.redraw(undefined, 'drawer-focus-another-session')
+    list.redraw('closed', 'drawer-focus-another-session')
+    expect(doc.activeElement === chat).toBe(true)
+    expect(untilGone() === chat).toBe(true)
+  })
+
+  it('a close from outside the list leaves a focus that is not in the list where it is', () => {
+    const list = openFromChat()
+    runFrames()
+    act(() => outside.focus())
+    list.redraw('closed')
+    expect(doc.activeElement === outside, 'not moved to what opened the list').toBe(true)
+    expect(untilGone() === outside).toBe(true)
+  })
+
+  it('a press outside the list closes it and says the focus stays: nothing is given back', () => {
+    const list = openFromChat()
+    runFrames()
+    expect(focusedRow()).toBe('root')
+    // The press itself moves the focus in a browser; here it only closes the list.
+    act(() => { outside.dispatchEvent(new (win as unknown as { Event: typeof Event }).Event('pointerdown', { bubbles: true })) })
+    expect(list.mode(), 'the press closed the list').toBe('closed')
+    list.redraw()
+    expect(doc.activeElement === chat, 'the focus was not given to what opened the list').toBe(false)
   })
 })
 

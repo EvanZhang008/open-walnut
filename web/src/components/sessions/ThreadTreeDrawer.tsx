@@ -148,30 +148,42 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
     setCollapsed((s) => (up.some((k) => s.has(k)) ? new Set([...s].filter((k) => !up.includes(k))) : s));
   }, [tree]);
 
+  /** What the drawer's own close said about the focus, for the mode effect that gives it back:
+   *  'back' (to what had it, also when nothing has it now) or 'stay' (an outside press, a jump). A
+   *  close that comes from outside the drawer says neither. */
+  const closing = useRef<'back' | 'stay' | null>(null);
   const close = useCallback((restoreFocus = true) => {
+    closing.current = restoreFocus ? 'back' : 'stay';
     setMode('closed');
-    if (!restoreFocus) return;
+  }, [setMode]);
+
+  /** The focus goes back to what had it before the list opened, when the list holds it now
+   *  (`fromNowhere`: or when nothing does). */
+  const giveFocusBack = (fromNowhere: boolean) => {
+    const el = drawerRef.current;
+    const active = document.activeElement;
+    const held = !active || active === document.body ? fromNowhere : !!el?.contains(active);
+    if (!held) return;
     // The rail's list button unmounts with its card the moment the drawer opens,
     // so an opener that is gone hands focus to whatever the map shows now.
     const remembered = opener.current;
     const back = remembered && document.contains(remembered) ? remembered : panelRef.current?.querySelector<HTMLElement>(MAP_OPENER) ?? null;
-    const active = document.activeElement;
-    if (back && (!active || active === document.body || drawerRef.current?.contains(active))) {
-      // WebKit never matches :focus-visible on a programmatic focus, so a
-      // keyboard close marks the opener itself: its ring stays until it blurs.
-      if (drawerRef.current?.dataset.kb === 'true') markKeyboardFocus(back);
-      back.focus({ preventScroll: true });
-    }
-  }, [setMode]);
+    if (!back) return;
+    // WebKit never matches :focus-visible on a programmatic focus, so a
+    // keyboard close marks the opener itself: its ring stays until it blurs.
+    if (el?.dataset.kb === 'true') markKeyboardFocus(back);
+    back.focus({ preventScroll: true });
+  };
 
   /** May the cursor's row take over the focus the drawer took as it opened? Only while the list
-   *  is open (an Esc before the row took it gave the focus back: it stays there), and not from
-   *  another part of the list the reader went to meanwhile (the search they typed into, a chip).
-   *  A focus on the drawer itself, or outside it, is taken over. */
+   *  is open (an Esc before the row took it gave the focus back: it stays there), and only from
+   *  the drawer itself or from nowhere (<body>). A focus the reader put anywhere else meanwhile
+   *  is theirs: another part of the list (the search they typed into, a chip) or a place outside
+   *  it (Shift+Tab, another panel's box, a dialog that came up). */
   const rowMayTakeFocus = () => {
     const el = drawerRef.current;
     const active = document.activeElement;
-    return prevMode.current === 'open' && !!el && (active === el || !el.contains(active));
+    return prevMode.current === 'open' && !!el && (active === el || !active || active === document.body);
   };
 
   // Mode transitions: remember the opener, expand to the current page, focus
@@ -183,9 +195,16 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
     prevMode.current = mode;
     if (mode === 'closed') {
       if (was === 'closed') return;
+      // Every close gives the focus back here, by one rule: the drawer's own (Esc, its Close), the
+      // panels' key router (the chord again, an Esc the drawer did not take) and a change of
+      // session. A focus left in the leaving drawer is on nothing once the drawer is gone.
+      const how = closing.current;
+      closing.current = null;
+      if (how !== 'stay') giveFocusBack(how === 'back');
       const t = setTimeout(() => setVisible(false), EXIT_MS);
       return () => clearTimeout(t);
     }
+    closing.current = null;
     setVisible(true);
     if (was === 'closed') {
       // WebKit never focuses a clicked button, so a click on the map's list
