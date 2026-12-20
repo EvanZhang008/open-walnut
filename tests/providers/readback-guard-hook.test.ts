@@ -921,7 +921,8 @@ describe('readback check: a cause told with nothing read stays on the turn until
   it.each(CAUSES_NOT_TOLD)('a cause asked for, called unknown or unchecked, taken back, or a question is none it gives (2026-12-11): %s', (text) => {
     const s = session()
     // (A reply that says he told it to is a citation of his words: his message holds them, src/lib/readback-his-rule.ts.)
-    s.ask(/you told me/.test(text) ? 'why? I told you to skip the test' : 'why?')
+    // (No question: one answered only by "not known" or a hand-off is held by another check, lib/readback-no-answer.ts.)
+    s.ask(/you told me/.test(text) ? 'Look at the sync. I told you to skip the test' : 'Look at the sync.')
     expect(s.stop(text), text).toBeNull()
     expect(s.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text }), text).toBeUndefined()
   })

@@ -42,7 +42,9 @@
  *   evidence file this session has no read of, goes back once (2026-12-16: readback-kinds.ts DECISION_CARD_STATE).
  *   A "cannot read" or "cannot sign in" of its own, in a turn that tried no read outside the machine, with no failed
  *   read named and no work split, goes back once a turn: most often another task reads it (2026-12-14:
- *   lib/readback-cant-read.ts).
+ *   lib/readback-cant-read.ts). The person asked a question and the first paragraph of the reply only says it was not
+ *   checked, or only hands the question on: once a turn; a cause with a bare "did not check" beside it: once a turn
+ *   (2026-12-20: lib/readback-no-answer.ts, which also adds one line to a prompt that asks an earlier question again).
  * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
  *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write; a
  *   cause is refused on each call that still gives it until a source is read (CAUSE_HOLD_MAX times).
@@ -64,6 +66,7 @@ import {
   WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SOURCE_REFUSED, REASON_COMES_FIRST, SOURCE_NAMED, NOT_CHECKED_WHAT, CLAUSE_BREAK, SOURCE_LINE, SOURCE_LINE_KINDS, SOURCE_LINE_HEARD, SOURCE_LINE_ASK, SOURCE_LINE_IDS_MAX, DECISION_CARD_STATE, DECISION_OP_KEYS, DECISION_IN_HIS_PLACE, DECISION_HIS_WORDS, DECISION_FREE_KINDS, DECISION_PUTS, DECISION_DECIDES, DECISION_PUTS_READ, DECISION_DECIDES_READ, CHECKED_LINE, NOT_CHECKED_LINE, NOTHING_TO_CHECK, DECISION_ASK, DECISION_ASK_END, DECISION_ASK_KEY_BYTES, DECISION_ASKS_KEPT, EVIDENCE_FILE, PLACES_A_CALL_MAX, PLACES_AN_ASK_MAX, PLACES_KEPT_BYTES, PLACES_A_TURN_BYTES, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 import { HIS_RULE_AWK, HIS_RULE_VARS, awkString, awkNames } from './readback-his-rule-awk.js'
+import { NO_ANSWER_AWK, NO_ANSWER_VARS } from './readback-no-answer-awk.js'
 import { userNameWords } from '../lib/user-name-words.js'
 import { CANT_READ, CANT_READ_NOT, CANT_READ_FAILED, CANT_READ_ASK, CANT_READ_SENTENCE_END, OUTSIDE_READ_TOOLS, OUTSIDE_READ_COMMAND } from '../lib/readback-cant-read.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
@@ -225,8 +228,10 @@ function load(   line, f) {
   # Updates before the looking is done (lib/readback-interim.ts): RUN how many went out in a row since the person last
   # wrote or a reply told something else ("c n": this turn's was counted, so a turn another hook held counts once);
   # IH how often this turn's reply was held for it, EIH before the last turn end.
+  # QF: what the person's messages of this turn asked ("a" lines: lib/readback-no-answer.ts), QW the last question's
+  # words; EQF, EQW: before the last turn end; AL: the "a" lines of the last day.
   hzero(); hsave()
-  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; NP = 0; NO = 0; NPT = 0; PBY = 0; ASKED = " "; NQ = 0; LM = 0; DM = 0; RO = 0; ERO = 0; RDY = 0; LOADED = 1
+  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; NP = 0; NO = 0; NPT = 0; PBY = 0; ASKED = " "; NQ = 0; LM = 0; DM = 0; RO = 0; ERO = 0; RDY = 0; QF = ""; QW = ""; EQF = ""; EQW = ""; NAL = 0; LOADED = 1
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
@@ -240,10 +245,11 @@ function load(   line, f) {
     # (RO: a read outside the machine since the message that started the turn; ERO: before the last turn end.)
     else if (f[1] == "o") RO = 1
     else if (f[1] == "y") RDY += f[2]
-    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; RO = 0; RDY = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
+    else if (f[1] == "u" || f[1] == "U") { if (!PA) { QF = ""; QW = "" } LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; RO = 0; RDY = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
     else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) { RN = RV; DM = f[1] == "V" && LM > LV; RO = 0; RDY = 0 } NA = 1; NT = fit(NT f[3] " ") } }
-    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT) ("rs" in CT) ("rp" in CT) ("gs" in CT) ("gp" in CT); EIH = IH; IH = 0; ERO = RO; RO = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
+    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT) ("rs" in CT) ("rp" in CT) ("gs" in CT) ("gp" in CT) ("a" in CT) ("us" in CT) ("up" in CT); EQF = QF; EQW = QW; QF = ""; QW = ""; EIH = IH; IH = 0; ERO = RO; RO = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
+    else if (f[1] == "a") { if (NOW - f[2] < KNOWNSECS) AL[++NAL] = line; if (PA && f[2] + 0 >= LU) { QF = QF f[3]; if (index(f[3], "q")) QW = f[4] } }
     else if (f[1] == "h") { HC[f[2]] = f[4] + 0; RH[f[2]] = f[5] + 0; HS[f[2]] = f[6] + 0; HW[f[2]] = f[7] }
     else if (f[1] == "g") { HS[f[2]] = 1; EHS[f[2]] = 1 }
     else if (f[1] == "l") { HL = f[2] + 0; HLA = f[3] + 0 }
@@ -260,7 +266,7 @@ function load(   line, f) {
   close(F)
 }
 # The turn the last turn end closed goes on (another Stop hook held it, or a tool call came after it).
-function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; if (substr(EK, 3, 1) == "1") CT["n"] = 1; if (substr(EK, 4, 1) == "1") CT["d"] = 1; if (substr(EK, 5, 1) == "1") CT["rs"] = 1; if (substr(EK, 6, 1) == "1") CT["rp"] = 1; if (substr(EK, 7, 1) == "1") CT["gs"] = 1; if (substr(EK, 8, 1) == "1") CT["gp"] = 1; if (EIH > IH) IH = EIH; if (ERO) RO = 1; hback() }
+function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; if (substr(EK, 3, 1) == "1") CT["n"] = 1; if (substr(EK, 4, 1) == "1") CT["d"] = 1; if (substr(EK, 5, 1) == "1") CT["rs"] = 1; if (substr(EK, 6, 1) == "1") CT["rp"] = 1; if (substr(EK, 7, 1) == "1") CT["gs"] = 1; if (substr(EK, 8, 1) == "1") CT["gp"] = 1; if (substr(EK, 9, 1) == "1") CT["a"] = 1; if (substr(EK, 10, 1) == "1") CT["us"] = 1; if (substr(EK, 11, 1) == "1") CT["up"] = 1; QF = EQF; QW = EQW; if (EIH > IH) IH = EIH; if (ERO) RO = 1; hback() }
 # The cause holds of the two sites: none; kept as the ones before a turn end; back from them (a hold after the turn
 # end counts on from them, so it wins); a source read came after them.
 function hzero(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); HC[x] = 0; RH[x] = 0; HS[x] = 0; HW[x] = "" } }
@@ -874,6 +880,13 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
       r = substr(r, a + b)
     }
   }
+  # A cause with a bare "did not check" of the session's own beside it and no reason it cannot be checked now
+  # (2026-12-20, lib/readback-no-answer.ts): the reader takes the cause, not the caveat. Once a turn at each site, not
+  # while a cause of this turn is held, nor on an op whose causes the server checks or under a source line for causes.
+  if (!(("u" site) in CT) && !NC && !slc && !(HC[site] > 0 && !HS[site]) && low ~ UNCHECKRE && (m = notchecked(low)) != "") {
+    print "c\tu" site >> F; CT["u" site] = 1
+    return "Walnut readback: " who " gives a cause (\"" m "\") and says beside it that it was not checked. " NACAUSEASK " Asked once."
+  }
   # Says it cannot read or sign in, as its own, in a turn that tried no read outside the machine, with no failed read
   # of its own named and no work split: most often another task reads it by the split (2026-12-14,
   # lib/readback-cant-read.ts). Once a turn at each site, after the holds above: one hold at a time.
@@ -890,6 +903,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   return ""
 }
 ${HIS_RULE_AWK}
+${NO_ANSWER_AWK}
 # The turn's end: only the writes still open stay.
 function compact(   i, N, k, x) {
   N = F ".new"; printf "" > N
@@ -913,6 +927,11 @@ function compact(   i, N, k, x) {
   if ("rp" in CT) print "c\trp" > N
   if ("gs" in CT) print "c\tgs" > N
   if ("gp" in CT) print "c\tgp" > N
+  if ("a" in CT) print "c\ta" > N
+  if ("us" in CT) print "c\tus" > N
+  if ("up" in CT) print "c\tup" > N
+  # (What the person asked in the last day, the newest QKEPT: after his message's line, so this turn's count for it.)
+  for (i = (NAL > QKEPT ? NAL - QKEPT + 1 : 1); i <= NAL; i++) print AL[i] > N
   for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (HC[x] > 0) print "h\t" x "\t" NOW "\t" HC[x] "\t" RH[x] "\t" HS[x] "\t" HW[x] > N }
   # What the reads of the last day named, the newest 6 KB, oldest first.
   for (i = NR; i >= 1 && (k += length(RL[i])) < 6000; i--); for (i++; i <= NR; i++) print RL[i] > N
@@ -966,7 +985,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     # gave: seen with the message, so a read after it. One a notice quotes is none.)
     # (A link or a file the person named himself is his: a decision may name it.)
     if (p ~ /[^ \t\r\n]/) { x = places(p, PLMAX, 0); if (x != " ") print "p\t" NOW "\t" substr(x, 2, length(x) - 2) >> F }
-    if (p ~ /[^ \t\r\n]/) { print (L ? "U" : "u") "\t" NOW >> F; d = cut(d, "<walnut-message", "</walnut-message>"); if (index(d, PICONE) || index(d, PICMANY)) print "t\t" NOW >> F }
+    if (p ~ /[^ \t\r\n]/) { print (L ? "U" : "u") "\t" NOW >> F; d = cut(d, "<walnut-message", "</walnut-message>"); if (index(d, PICONE) || index(d, PICMANY)) print "t\t" NOW >> F; noteq(p, L) }
     else print (L ? "V" : "v") "\t" NOW "\t" nums(tolower(q)) >> F
     exit 0
   }
@@ -982,6 +1001,12 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     # A reply held here is shown in no chat (HELDNOTE), so the next one is all the person reads: one less than half
     # as long as a held reply of some length is asked once to be written whole.
     if (r == "" && HL >= HELDMIN && !HLA && SLEN * 2 < HL) { HLA = 1; r = "Walnut readback: this reply is less than half as long as the reply held before it. The person never saw that reply, so a correction of it or a pointer to it tells them nothing: write your reply again, whole, with everything that reply told them that still holds, and what is not checked said as not checked. If this reply already is all of that, write it again as it is. Asked once." }
+    # The person asked a question and the first paragraph of the reply only says it was not checked, or hands it on
+    # (lib/readback-no-answer.ts): once a turn, after the holds above, not in a turn whose reply a cause check sent back.
+    if (r == "" && PA && index(QF, "q") && !("a" in CT) && !(HC["s"] > 0) && !("us" in CT) && (m = noanswer(tolower(HRTEXT))) != "") {
+      print "c\ta" >> F; CT["a"] = 1; x = whole(substr(QW, 1, QSHOW)); gsub(/["\\]/, " ", x)
+      r = "Walnut readback: the person asked a question (\"" x "\") and the first paragraph of your reply says only " m ". " NAASK " Asked once."
+    }
     NOTE = HELDNOTE
     if (r != "") print "l\t" (SLEN > HL ? SLEN : HL) "\t" HLA >> F
     # A turn only notices started, and a reply that tells its reader the looking still goes on, or corrects what
@@ -1111,6 +1136,7 @@ ${PATTERNS}
   CRSELF = ${str('\u6211')}
   CRENDRE = ${str(CANT_READ_SENTENCE_END)}
 ${HIS_RULE_VARS}
+${NO_ANSWER_VARS}
   OUTTOOL = ${str(names(OUTSIDE_READ_TOOLS))}
   OUTCMDRE = ${str(OUTSIDE_READ_COMMAND)}
   SRCLINERE = ${str(SOURCE_LINE)}
