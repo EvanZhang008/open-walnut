@@ -142,16 +142,17 @@ describe('the end of a click\'s dispatch', () => {
     expect([kept.listeners.length, root.listeners.length, win.listeners.length]).toEqual([0, 0, 0])
   })
 
-  it('the page watches the innermost kept element around the click, React\'s root and the window, in that order', () => {
-    const dom = parseHTML('<!doctype html><html><body><div id="root"><div data-kept="true" id="outer"><div data-kept="true" id="inner"><button>x</button></div></div></div></body></html>')
+  it('the page watches every kept element around the click, inner first, then React\'s root and the window', () => {
+    // A kept chain (kept-element.ts names each element), and inside it the minimize key, which
+    // carries the attribute for its own reason (MinimizeKey.tsx data-kept="true").
+    const dom = parseHTML('<!doctype html><html><body><div id="root"><div data-kept="root"><div data-kept="chatCol"><button data-kept="true">x</button></div></div></div></body></html>')
     vi.stubGlobal('document', dom.document)
     vi.stubGlobal('window', dom.window)
     try {
-      const [kept, root, win] = dispatchEndTargets(dom.document.querySelector('button'))
-      expect((kept as Element).id).toBe('inner')
-      expect(root).toBe(dom.document.getElementById('root'))
-      expect(win).toBe(dom.window)
-      expect(dispatchEndTargets(dom.document.getElementById('root'))[0]).toBeNull()
+      const at = dispatchEndTargets(dom.document.querySelector('button'))
+      expect(at.slice(0, 3).map((t) => (t as Element).getAttribute('data-kept'))).toEqual(['true', 'chatCol', 'root'])
+      expect(at.slice(3)).toEqual([dom.document.getElementById('root'), dom.window])
+      expect(dispatchEndTargets(dom.document.getElementById('root'))).toEqual([dom.document.getElementById('root'), dom.window])
       // The attribute click-latency.ts names is the one kept-element.ts writes.
       expect(KEPT_ATTR).toBe('data-kept')
     } finally {

@@ -18,9 +18,10 @@
  *
  * What it does not see: work below the history that its own body did not run for (a row's own state
  * set, a Suspense boundary inside it showing its content); the history's own placement in the page
- * when it mounts (React inserts its DOM after its children's effects); and its passive effects
- * (useEffect), which React runs after the whole commit (in the click's dispatch, clickInput, for a
- * synchronous one). A render that yields (a transition) is wall clock with whatever ran in its gaps. A draw React threw away never reaches `done` and is
+ * when it mounts (React inserts its DOM after its children's DOM writes, before any layout
+ * effect); and its passive effects (useEffect), which React runs after the whole commit (in the
+ * click's dispatch, clickInput, for a synchronous one). A render that yields (a transition) is
+ * wall clock with whatever ran in its gaps. A draw React threw away never reaches `done` and is
  * overwritten by the next `start`. Kept: the last KEEP draws, in fixed slots.
  */
 

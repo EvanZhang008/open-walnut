@@ -188,9 +188,9 @@ export function roundedParts(parts: Partial<Record<ClickPart, number>>): Partial
 
 /**
  * Watches the end of one click's dispatch: a bubbling click listener on each of `at`, inner first.
- * The page's are where React runs the click's handlers (dispatchEndTargets): the innermost kept
- * element around the click (utils/kept-element.ts: React's handlers inside a kept chain run on its
- * own native listener there), React's root, then the window (after the window's other click
+ * The page's are where React runs the click's handlers (dispatchEndTargets): the kept elements
+ * around the click (utils/kept-element.ts: React's handlers inside a kept chain run on the
+ * innermost one's own listener), React's root, then the window (after the window's other click
  * listeners). A listener added after React's on the same element runs after its handlers even when
  * one stopped the click's propagation (that stops it only past the element), and after the commit
  * of what they set (a microtask, run before the next listener). Added while the click is in its
@@ -220,11 +220,25 @@ export function watchDispatchEnd(e: Event, then: (at: number) => void, at: Reado
  */
 const KEPT_ATTR = 'data-kept';
 
-/** Where the page's click handlers end, inner first: the innermost kept element around the target, React's root, the window. */
+/** The most kept elements one click is watched on: a chain is a few deep (kept-element.ts createKeptChain). */
+const MAX_KEPT = 8;
+
+/**
+ * Where the page's click handlers end, inner first: every element around the target that carries
+ * KEPT_ATTR (the kept elements, and a few elements that carry the attribute for their own reason,
+ * the attachment list and the minimize key: watched too, so the real kept element above one is
+ * never missed, and harmless, since the last one heard is the end), React's root, the window.
+ */
 export function dispatchEndTargets(target: EventTarget | null): Array<EventTarget | null> {
-  const el = target as { closest?: (s: string) => Element | null } | null;
-  const kept = el && typeof el.closest === 'function' ? el.closest(`[${KEPT_ATTR}]`) : null;
-  return [kept, document.getElementById('root'), window];
+  const out: Array<EventTarget | null> = [];
+  const from = target as { closest?: (s: string) => Element | null } | null;
+  let kept = from && typeof from.closest === 'function' ? from.closest(`[${KEPT_ATTR}]`) : null;
+  while (kept && out.length < MAX_KEPT) {
+    out.push(kept);
+    kept = kept.parentElement?.closest(`[${KEPT_ATTR}]`) ?? null;
+  }
+  out.push(document.getElementById('root'), window);
+  return out;
 }
 
 /**
