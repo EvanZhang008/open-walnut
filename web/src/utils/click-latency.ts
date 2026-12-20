@@ -29,13 +29,15 @@
  * src/core/usage-watch/client-budgets.ts), so real use says whether a slow click was script, React
  * or the frame's own style and layout (2026-12-20):
  *   clickInput    the time stamp to the end of the click's dispatch (watchDispatchEnd): click
- *                 listeners on React's root and on the window, added for this click, run after every
- *                 handler of it and after React's commit of what they set (a synchronous update
- *                 commits in the microtask after React's own listener, before the next listener
- *                 runs). A handler that stops the click's propagation stops it before the window,
- *                 not before the root's next listener: the root's time is its end then. A click
- *                 outside the root (a portal) whose propagation stopped has no end: no input or
- *                 to-frame part, only the frame part.
+ *                 listeners where React runs its handlers (the innermost kept element around it,
+ *                 React's root) and on the window, added for this click, run after every handler
+ *                 of it and after React's commit of what they set (a synchronous update commits in
+ *                 the microtask after React's own listener, before the next listener runs), its
+ *                 passive effects with it. A handler that stops the click's propagation stops it
+ *                 past that element, not before the element's next listener: the last listener
+ *                 reached is its end. A click whose propagation a listener outside those stopped
+ *                 (a portal's, the document's) has no end: no input or to-frame part, only the
+ *                 frame part.
  *   clickToFrame  from there to this measure's frame callback, the first frame after the click
  *                 (other tasks, and frame callbacks asked for before it: a label's forwarded click
  *                 on its control is one of the tasks)
@@ -54,6 +56,7 @@ import { inputPressedAt } from './input-time';
 import { log } from './log';
 import { frameCause, markFrameCause } from './frame-cause';
 import { chatDrawsBetween } from './chat-draw-clock';
+import { KEPT_ATTR } from './kept-element';
 
 /** A gap between two frames longer than this is work the person could see stall the page. */
 export const LONG_FRAME_MS = 50;
@@ -165,10 +168,6 @@ export function describeClickTarget(target: EventTarget | null): string {
 }
 
 /**
- * A click's first frame in parts: input, to-frame and frame add up to the paint time; input and
- * to-frame only when the dispatch's end was seen; the chat parts only when a chat drew.
- */
-/**
  * The parts as the over-budget line shows them, in whole ms: input, to-frame and frame from the
  * rounded running total, so they add up to the line's paintMs as the exact ones add up to it.
  */
@@ -189,30 +188,43 @@ export function roundedParts(parts: Partial<Record<ClickPart, number>>): Partial
 }
 
 /**
- * Watches the end of one click's dispatch: a bubbling click listener on React's root (`root`, after
- * React's own, which was added first, and run even when a handler stopped the click's propagation,
- * which stops it only past that element) and one on the window (after the window's other click
- * listeners). Added while the click is in its capture phase, so this dispatch calls them (DOM: a
- * target's listeners are read when the event reaches it). Each calls `then` for this click alone
- * (another event, a click a handler dispatches inside it, is passed over), the window's last. One
- * watch at a time: a new one stops the one before, so a click that never reached the window leaves
- * no listener behind past the next.
+ * Watches the end of one click's dispatch: a bubbling click listener on each of `at`, inner first.
+ * The page's are where React runs the click's handlers (dispatchEndTargets): the innermost kept
+ * element around the click (utils/kept-element.ts: React's handlers inside a kept chain run on its
+ * own native listener there), React's root, then the window (after the window's other click
+ * listeners). A listener added after React's on the same element runs after its handlers even when
+ * one stopped the click's propagation (that stops it only past the element), and after the commit
+ * of what they set (a microtask, run before the next listener). Added while the click is in its
+ * capture phase, so this dispatch calls them (DOM: a target's listeners are read when the event
+ * reaches it). Each calls `then` for this click alone (another event, a click a handler dispatches
+ * inside it, is passed over): the last call is the end. One watch at a time: a new one stops the
+ * one before, so a click whose propagation stopped leaves no listener behind past the next.
  */
 let watching: (() => void) | null = null;
-export function watchDispatchEnd(e: Event, then: (at: number) => void, root: EventTarget | null, win: EventTarget): () => void {
+export function watchDispatchEnd(e: Event, then: (at: number) => void, at: ReadonlyArray<EventTarget | null>): () => void {
   watching?.();
   const onEnd = (ev: Event) => { if (ev === e) then(performance.now()); };
-  root?.addEventListener('click', onEnd);
-  win.addEventListener('click', onEnd);
+  const on = at.filter((t): t is EventTarget => t !== null);
+  for (const t of on) t.addEventListener('click', onEnd);
   const stop = () => {
-    root?.removeEventListener('click', onEnd);
-    win.removeEventListener('click', onEnd);
+    for (const t of on) t.removeEventListener('click', onEnd);
     if (watching === stop) watching = null;
   };
   watching = stop;
   return stop;
 }
 
+/** Where the page's click handlers end, inner first: the innermost kept element around the target, React's root, the window. */
+export function dispatchEndTargets(target: EventTarget | null): Array<EventTarget | null> {
+  const el = target as { closest?: (s: string) => Element | null } | null;
+  const kept = el && typeof el.closest === 'function' ? el.closest(`[${KEPT_ATTR}]`) : null;
+  return [kept, document.getElementById('root'), window];
+}
+
+/**
+ * A click's first frame in parts: input, to-frame and frame add up to the paint time; input and
+ * to-frame only when the dispatch's end was seen; the chat parts only when a chat drew.
+ */
 export function clickParts(t0: number, dispatchedAt: number | undefined, frameAt: number, painted: number, chats: { n: number; renderMs: number; commitMs: number }): Partial<Record<ClickPart, number>> {
   const parts: Partial<Record<ClickPart, number>> = {};
   const frame = Math.min(Math.max(frameAt, t0), painted);
@@ -341,7 +353,7 @@ function browserClickLatency(): ClickLatency {
     now: () => performance.now(),
     raf: (cb) => { requestAnimationFrame(() => cb()); },
     afterPaint: (then) => clientBudgets().afterPaint(then),
-    afterDispatch: (e, then) => watchDispatchEnd(e as unknown as Event, then, document.getElementById('root'), window),
+    afterDispatch: (e, then) => watchDispatchEnd(e as unknown as Event, then, dispatchEndTargets(e.target)),
     recordClick: (ms, parts) => clientBudgets().recordClick(ms, parts),
     chatDraws: chatDrawsBetween,
     hidden: () => document.visibilityState === 'hidden',

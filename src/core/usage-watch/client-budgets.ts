@@ -214,7 +214,7 @@ export function readBudgetReport(raw: unknown): BudgetReport | null {
       const n = count(s.n, clicks)
       const [p50, p95, max] = [ms(s.p50), ms(s.p95), ms(s.max)]
       if (!n || p50 === null || p95 === null || max === null || p50 > p95 || p95 > max) continue
-      const sum = typeof s.sum === 'number' && Number.isFinite(s.sum) && s.sum >= 0 ? Math.min(Math.round(s.sum), n * max) : p50 * n
+      const sum = typeof s.sum === 'number' && Number.isFinite(s.sum) && s.sum >= 0 ? Math.min(Math.round(s.sum), n * MAX_SAMPLE_MS) : p50 * n
       parts[name] = { n, p50, p95, max, sum }
     }
   }

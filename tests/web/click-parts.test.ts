@@ -7,7 +7,7 @@
  * real use said whether that was script, React's commit or a layout the script forced.
  *
  * Each timing point is held here: on a fake clock the parts are exact and the first three add up to
- * the click's paint time; the dispatch watch is driven with its own listeners; the chat marks run
+ * the click's paint time; the dispatch watch is driven with its own listeners, and the page's places for it read from a DOM; the chat marks run
  * under React itself, two chats in one commit beside other components' work; the page's wiring (the
  * watch on React's root and the window, the frame's time, the history's own two marks, the click
  * and its parts into the minute's report, the server's line) is read from the source. Take one
@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { parseHTML } from 'linkedom'
 import { act, createElement, Fragment, memo, useInsertionEffect, useLayoutEffect, useState, type ReactNode } from '../../web/node_modules/react/index.js'
 import { createRoot, type Root } from '../../web/node_modules/react-dom/client.js'
-import { QUIET_MS, clickParts, createClickLatency, roundedParts, watchDispatchEnd } from '../../web/src/utils/click-latency'
+import { QUIET_MS, clickParts, createClickLatency, dispatchEndTargets, roundedParts, watchDispatchEnd } from '../../web/src/utils/click-latency'
 import { chatDrawDone, chatDrawStart, chatDrawn, chatDrawsBetween, chatLayoutStart, chatMutationEnd, chatMutationStart, newChatDrawMarks } from '../../web/src/utils/chat-draw-clock'
 import { ChatDrawFirst, ChatDrawLast } from '../../web/src/components/sessions/ChatDrawMarks'
 import { BudgetWindow, CLICK_PARTS, partLogFields, readBudgetReport, type ClickPart } from '../../src/core/usage-watch/client-budgets'
@@ -124,19 +124,36 @@ describe('the end of a click\'s dispatch', () => {
   const at = (ms: number) => vi.spyOn(performance, 'now').mockReturnValue(ms)
   afterEach(() => { vi.restoreAllMocks() })
 
-  it('is heard on React\'s root and then the window, for this click alone, and the stop takes both listeners away', () => {
+  it('is heard on a kept element, React\'s root and then the window, for this click alone, and the stop takes every listener away', () => {
+    const kept = new Target()
     const root = new Target()
     const win = new Target()
     const click = {} as Event
     const seen: number[] = []
-    const stop = watchDispatchEnd(click, (t) => seen.push(t), root as unknown as EventTarget, win as unknown as EventTarget)
+    const stop = watchDispatchEnd(click, (t) => seen.push(t), [kept, root, win] as unknown as EventTarget[])
     // A click a handler dispatches inside it (a hidden input's .click()) is passed over.
-    at(5); root.fire({}); win.fire({})
+    at(5); kept.fire({}); root.fire({}); win.fire({})
+    at(8); kept.fire(click)
     at(10); root.fire(click)
     at(12); win.fire(click)
-    expect(seen).toEqual([10, 12])
+    expect(seen).toEqual([8, 10, 12])
     stop()
-    expect([root.listeners.length, win.listeners.length]).toEqual([0, 0])
+    expect([kept.listeners.length, root.listeners.length, win.listeners.length]).toEqual([0, 0, 0])
+  })
+
+  it('the page watches the innermost kept element around the click, React\'s root and the window, in that order', () => {
+    const dom = parseHTML('<!doctype html><html><body><div id="root"><div data-kept="true" id="outer"><div data-kept="true" id="inner"><button>x</button></div></div></div></body></html>')
+    vi.stubGlobal('document', dom.document)
+    vi.stubGlobal('window', dom.window)
+    try {
+      const [kept, root, win] = dispatchEndTargets(dom.document.querySelector('button'))
+      expect((kept as Element).id).toBe('inner')
+      expect(root).toBe(dom.document.getElementById('root'))
+      expect(win).toBe(dom.window)
+      expect(dispatchEndTargets(dom.document.getElementById('root'))[0]).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('a click stopped before the window ends at the root, and the next click\'s watch takes the last one\'s listeners away', () => {
@@ -144,10 +161,10 @@ describe('the end of a click\'s dispatch', () => {
     const win = new Target()
     const first = {} as Event
     const seen: number[] = []
-    watchDispatchEnd(first, (t) => seen.push(t), root as unknown as EventTarget, win as unknown as EventTarget)
+    watchDispatchEnd(first, (t) => seen.push(t), [root, win] as unknown as EventTarget[])
     at(30); root.fire(first)
     expect(seen).toEqual([30])
-    const stop = watchDispatchEnd({} as Event, () => {}, root as unknown as EventTarget, win as unknown as EventTarget)
+    const stop = watchDispatchEnd({} as Event, () => {}, [root, win] as unknown as EventTarget[])
     expect([root.listeners.length, win.listeners.length]).toEqual([1, 1])
     stop()
     expect([root.listeners.length, win.listeners.length]).toEqual([0, 0])
@@ -266,8 +283,8 @@ describe('the page wires every timing point', () => {
   const history = src('web/src/components/sessions/SessionChatHistory.tsx')
   const route = src('src/web/routes/browser-logs.ts')
 
-  it('the dispatch end is watched on React\'s root and the window, and the watch ends at the frame', () => {
-    expect(latency).toMatch(/afterDispatch: \(e, then\) => watchDispatchEnd\(e as unknown as Event, then, document\.getElementById\('root'\), window\)/)
+  it('the dispatch end is watched where the page\'s handlers end, and the watch ends at the frame', () => {
+    expect(latency).toMatch(/afterDispatch: \(e, then\) => watchDispatchEnd\(e as unknown as Event, then, dispatchEndTargets\(e\.target\)\)/)
     expect(latency).toMatch(/const stopWatch = deps\.afterDispatch\(e, /)
     expect(latency).toMatch(/deps\.afterPaint\(\(painted, frameAt\) => \{\s*stopWatch\(\);/)
   })
