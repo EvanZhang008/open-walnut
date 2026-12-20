@@ -105,6 +105,13 @@ import { pruneCacheDir } from './cache-dir-prune.js';
  * threads, its thread list, a claim nothing read backs), so a chat that draws it names the kind. A
  * version-21 parse lacks it, and every held reply read as sent back for its language.
  *
+ * 23 (2026-12-20): `agentOrigin` on a user row whose turn the CLI's scheduler began (a /loop's
+ * prompt fired again, a cron job): lib/history-session-envelope.ts nonHumanLine reads the line's
+ * `wakeupSource` and `turnOrigin` beside its `origin`. No field is new, but a version-22 parse
+ * holds such a row without the mark, and it kept reading as the person's after the deploy that
+ * fixed the parse. A change to who a row is from moves the number like a new field does
+ * (tests/core/history-cache-schema-fields.test.ts records the sender rules beside the fields).
+ *
  * The number itself lives in history-parse.ts, beside the parser it versions: the session
  * daemon's ready views (src/providers/history-ready-core.ts) carry it too.
  */
