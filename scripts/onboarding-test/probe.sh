@@ -324,7 +324,7 @@ if want_path readme; then
   cmd "git clone $REPO"
   rm -rf "$README_DIR"
   clone_ref() {  # `git clone --branch` takes branches and tags only; a commit needs fetch + checkout
-    if echo "$REF" | grep -qE '^[0-9a-f]{7,40}$'; then
+    if [[ "$REF" =~ ^[0-9a-f]{7,40}$ ]]; then
       run_logged git clone --depth 1 "$REPO" "$README_DIR" \
         && run_logged git -C "$README_DIR" fetch --depth 1 origin "$REF" \
         && run_logged git -C "$README_DIR" checkout -q FETCH_HEAD

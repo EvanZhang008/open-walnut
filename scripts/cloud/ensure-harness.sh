@@ -284,7 +284,7 @@ if setsid --wait true </dev/null >/dev/null 2>&1; then
   ISOLATE=(setsid --wait)
 fi
 RUNUSER_PTY=()
-if [ "${#ISOLATE[@]}" = 0 ] && [ "$(id -u)" = 0 ] && [ -n "$RUNUSER" ] && "$RUNUSER" --help 2>&1 | grep -q -- '--pty'; then
+if [ "${#ISOLATE[@]}" = 0 ] && [ "$(id -u)" = 0 ] && [ -n "$RUNUSER" ] && [[ "$("$RUNUSER" --help 2>&1 || true)" == *--pty* ]]; then
   RUNUSER_PTY=(--pty)
 fi
 # "$@" with stdin /dev/null and stdout/stderr each through a pipe (both drained

@@ -1462,7 +1462,7 @@ trap 'smoke_cleanup; scratch_cleanup; stage_cleanup; release_lock' EXIT
 port_is_free() {
   case "$PORT_PROBE" in
     lsof)  [[ -z "$(lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null || true)" ]] ;;
-    ss)    ! ss -ltn "sport = :$1" 2>/dev/null | grep -q LISTEN ;;
+    ss)    [[ "$(ss -ltn "sport = :$1" 2>/dev/null || true)" != *LISTEN* ]] ;;
     fuser) ! fuser -n tcp "$1" >/dev/null 2>&1 ;;
   esac
 }
@@ -2538,16 +2538,22 @@ launch_server() {
 # changed, the manifest is unreadable). launchd would relaunch it into the same
 # refusal every ten seconds.
 # Its one caller holds use_launchd=1 (macOS only).
+# Captured, not piped: `launchctl print | grep -q` under pipefail read as no refusal
+# whenever grep matched and quit before launchctl's last write (SIGPIPE, 141), which
+# is every time on real output, whose "last exit code" line sits mid-way.
 session_host_refused() {
-  launchctl print "$LAUNCHD_DOMAIN/$LAUNCH_LABEL" 2>/dev/null | grep -q 'last exit code = 125'
+  local out
+  out="$(launchctl print "$LAUNCHD_DOMAIN/$LAUNCH_LABEL" 2>/dev/null || true)"
+  [[ "$out" == *'last exit code = 125'* ]]
 }
 
 # Whether the job's last run ended any way but a clean exit: a non-zero status
 # (the host's refusal included) or a signal. A job still in its first run has
 # neither line. Its one caller holds use_launchd=1 (macOS only).
 launchd_job_ended_badly() {
-  launchctl print "$LAUNCHD_DOMAIN/$LAUNCH_LABEL" 2>/dev/null \
-    | grep -q -E 'last exit code = [1-9]|last terminating signal'
+  local out re='last exit code = [1-9]|last terminating signal'
+  out="$(launchctl print "$LAUNCHD_DOMAIN/$LAUNCH_LABEL" 2>/dev/null || true)"
+  [[ "$out" =~ $re ]]
 }
 
 # Bounded /api/config poll used by the rollback path (the primary readiness

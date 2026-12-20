@@ -166,7 +166,7 @@ CANDIDATES=$(security find-identity -v -p codesigning 2>/dev/null \
 # The identity that signed the installed app goes first: macOS keys the app's permission grants
 # (microphone, calendar, local network) on it, so another certificate would ask for each again.
 INSTALLED_ID=$(codesign -dvvv /Applications/Walnut.app 2>&1 | grep -E '^Authority=(Developer ID Application|Apple Development):' | head -1 | sed 's/^Authority=//' || true)
-if [ -n "$INSTALLED_ID" ] && printf '%s\n' "$CANDIDATES" | grep -qxF "$INSTALLED_ID"; then
+if [ -n "$INSTALLED_ID" ] && grep -qxF -- "$INSTALLED_ID" <<<"$CANDIDATES"; then
     CANDIDATES=$(printf '%s\n' "$INSTALLED_ID"; printf '%s\n' "$CANDIDATES" | grep -vxF "$INSTALLED_ID" || true)
 fi
 

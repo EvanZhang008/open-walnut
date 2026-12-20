@@ -75,19 +75,19 @@ REQ='{"v":1,"op":"peers.list","sid":"verify-script-fake-sid","args":{}}'
 echo "-> $REQ"
 RESP="$(printf '%s\n' "$REQ" | nc -U "$SOCK" -w 5 || true)"
 echo "<- $RESP"
-if ! printf '%s' "$RESP" | grep -q '"ok"'; then
+if [[ "$RESP" != *'"ok"'* ]]; then
   echo "FAIL: raw probe got no structured response" >&2
   exit 1
 fi
 # Unknown sid must be rejected locally as unknown_caller.
-printf '%s' "$RESP" | grep -q 'unknown_caller' \
+[[ "$RESP" == *unknown_caller* ]] \
   && echo "OK: unknown sid rejected locally (unknown_caller)"
 
 REQ_BAD='{"v":9,"op":"peers.list","sid":"x"}'
 echo "-> $REQ_BAD"
 RESP_BAD="$(printf '%s\n' "$REQ_BAD" | nc -U "$SOCK" -w 5 || true)"
 echo "<- $RESP_BAD"
-printf '%s' "$RESP_BAD" | grep -q 'unsupported_version' \
+[[ "$RESP_BAD" == *unsupported_version* ]] \
   || { echo "FAIL: bad version not rejected" >&2; exit 1; }
 echo "OK: version check enforced"
 

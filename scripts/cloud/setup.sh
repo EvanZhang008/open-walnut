@@ -251,7 +251,7 @@ if [ ! -f /swapfile ]; then
   chmod 600 /swapfile
   mkswap /swapfile
 fi
-swapon --show | grep -q /swapfile || swapon /swapfile
+[[ "$(swapon --show || true)" == */swapfile* ]] || swapon /swapfile
 grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 
 echo "==> [3/10] Bun (runs Walnut, and installs and builds it)"

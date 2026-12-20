@@ -67,5 +67,6 @@ done
 
 echo "==> asserting the box is really claimed + synced"
 domain=$(curl -s "$API/job" | python3 -c "import json,sys; print(json.load(sys.stdin)['job']['domain'])")
-curl -s -m 15 "https://$domain/api/v1/setup/status" | grep -q '"claimed":true' && echo "    https://$domain claimed=true ✅"
+setup_status=$(curl -s -m 15 "https://$domain/api/v1/setup/status" || true)
+[[ "$setup_status" == *'"claimed":true'* ]] && echo "    https://$domain claimed=true ✅"
 echo "==> LIVE SMOKE PASSED (teardown runs on exit)"
