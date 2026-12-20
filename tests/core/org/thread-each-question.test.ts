@@ -252,7 +252,7 @@ describe('mergeThreads: a thread his question opened stays its own', () => {
 
   // Review 2026-11-30: a question answered in an earlier turn, merged later into a card still waiting
   // or worked on, turned that card Done while the work went on.
-  it('mergeThreads: a question answered in an earlier turn leaves a waiting or working target as it was', () => {
+  it('mergeThreads: a question answered in an earlier turn is no answer of this reply; its unread answer carried on top puts the target in his sight', () => {
     const SID = 'aaaaaaaa-0000-4000-8000-000000000004'
     const one = chat(emptyThreads(TASK), Q_A, 0)
     const a = one.thread.id
@@ -263,8 +263,12 @@ describe('mergeThreads: a thread his question opened stays its own', () => {
     for (const state of ['pending', 'working'] as const) {
       const target = updateThread(answered, a, { state, reply: 'The paint shop answers on Monday.' }, NODE, at(4 * 3600 + 10)).file
       // Even inside the reply's window: its answer is in already, so this reply answers nothing of it.
+      // Every merge but his own carries the moving card's words (thread-merge-carry.ts): its unread
+      // answer goes on top, and that alone puts the card in his sight (raises), never Done.
       const turn = { sid: SID, upTo: at(4 * 3600 + 20) }
-      expect(mergeThreads(target, b, a, NODE, at(4 * 3600 + 20), { replyTurn: turn }).thread.state, state).toBe(state)
+      const merged = mergeThreads(target, b, a, NODE, at(4 * 3600 + 20), { replyTurn: turn }).thread
+      expect(merged.state, state).toBe('answered')
+      expect(merged.closed, state).toBeFalsy()
     }
   })
 

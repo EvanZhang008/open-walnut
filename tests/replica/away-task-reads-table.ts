@@ -48,7 +48,6 @@ export const AWAY_TASK_READS: Readonly<Record<string, AwayTaskReadDecision>> = {
   'GET /api/v1/tasks/:id/brief': { answer: 'leader', why: MADE_HERE },
   'GET /api/v1/tasks/:id/threads': { answer: 'leader', why: MADE_HERE },
   'GET /api/v1/tasks/:id/threads/:thread': { answer: 'leader', why: MADE_HERE },
-  'GET /api/v1/tasks/:id/threads/duplicates': { answer: 'leader', why: MADE_HERE },
   // The seen marks of a node's thread cards (core/org/card-seen-store.ts, WALNUT_HOME/org/card-seen.json): the Mac's store, as its threads.
   'GET /api/v1/tasks/:id/card-seen': { answer: 'leader', why: MADE_HERE },
   'GET /api/v1/tasks/:id/transfer-options': { answer: 'leader', why: MADE_HERE },
