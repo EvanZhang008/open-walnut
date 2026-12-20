@@ -433,6 +433,12 @@ test('Y: the card\'s one field is the decision\'s; his words in it stay, with th
   await expect(fieldsOf(again)).toHaveCount(1)
   await expect(decisionFieldOf(again)).toHaveValue('How deep for the beans?')
   await decisionFieldOf(again).fill('')
+  // The next test, in file order, meets the unread answer read (as the box follow-up here once read it):
+  // its own Acknowledge, and the server's read of it.
+  const unread = boxesOf(again).filter({ has: page.getByTestId('org-thread-bubble').filter({ hasText: 'And the beans?' }) })
+  await unread.getByTestId('org-thread-entry-ack').click()
+  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${cards.y.task}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ id: string; readAt?: string }> }> }).threads
+    .find((t) => t.id === cards.y.id)!.messages.find((m) => m.id === 'tm-00000000d2a2')?.readAt ?? '', { timeout: 30_000 }).not.toBe('')
 })
 
 test('a question typed in the decision\'s own field is his reply: greyed in place for the stay, kept in its group while the session answers, back in Needs you when the task asks again', async ({ page, request }) => {
