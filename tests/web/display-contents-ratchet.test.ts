@@ -49,8 +49,8 @@ function compare(found: readonly string[], listed: readonly string[]): { added: 
 
 /**
  * The rules that declare `display: contents` today, as `<file> :: [<at-rule> :: ]<selectors>`.
- * A line here says the rule stood in the sheets when the list was made (2026-12-19), not that
- * the questions above were answered for it.
+ * A line with no note says the rule stood in the sheets when the list was made (2026-12-19), not
+ * that the questions above were answered for it. A line added since says how they were answered.
  */
 const KNOWN_RULES: readonly string[] = [
   'apps/mail/mail-reader.css :: .mail-attachment-slot',
@@ -90,6 +90,11 @@ const KNOWN_RULES: readonly string[] = [
   'styles/settings-task-providers.css :: .tp-rule-list',
   'styles/sidebar-peek.css :: .rail-item-pill-body',
   'styles/tasks-page.css :: .tp-toolbar .tp-chip[data-fit-button] .wn-chip-label',
+  // Came with its rule (2026-12-20), so the questions above were asked for it. It turns on and
+  // off with the bar's `data-fit='stacked'` (ThreadListBar.tsx, useBarFit.ts). No query container
+  // stands under the sweep bar and it is none itself: of the sheets' rules that make an element a
+  // query container, none names a part of it (ThreadSweepBar.tsx draws keys, words and notes).
+  "styles/thread-list-bar.css :: .thread-list-bar[data-fit='stacked'] > .thread-sweep",
   'styles/thread-map.css :: .thread-map-list',
   'styles/thread-stay-field.css :: .thread-stay-live',
 ];
