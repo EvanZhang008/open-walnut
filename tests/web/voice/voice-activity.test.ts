@@ -360,6 +360,34 @@ describe('voice activity', () => {
     expect(roomLeak(short.v)).toBeCloseTo(before, 3)
   })
 
+  it('the device\'s voice taking over in the middle of an answer teaches nothing: its output cannot be measured', () => {
+    const { v, t: t0 } = afterAnswers(2, 0.05)
+    const room = roomLeak(v)
+    // One second of the measured voice, then the device's own for four: the mic hears it at 0.08, the output reads as nothing.
+    let t = feedEcho(v, 0.2, 0.05, 0, 1000, t0).t
+    for (const end = t + 4000; t < end; t += 50) v.push(0.08, t, null)
+    v.answerOver('read')
+    // (The half second's own measure, a little under the room's, brought it down half way.)
+    expect(roomLeak(v)).toBeLessThanOrEqual(room)
+    expect(roomLeak(v)).toBeGreaterThan(room * 0.8)
+  })
+
+  it('in a noisy room the noise is no leak: the room learned from an answer\'s body never reads higher than in a quiet one', () => {
+    const learned = (noise: number) => {
+      const v = new VoiceActivity(LISTEN_OPTIONS)
+      // A minute of the room, so its floor is known.
+      let t = feed(v, noise, 60000, 0).t
+      v.reset(BARGE_IN_OPTIONS)
+      // The output at 0.05, a fifth of it in the mic, on top of the room's noise.
+      for (const end = t + 4000; t < end; t += 50) v.push(Math.hypot(noise, 0.05 * 0.2), t, 0.05)
+      v.answerOver('read')
+      return roomLeak(v)
+    }
+    // Taken as it is, the noisy room's mic read 0.36 of the output (0.43 learned) against 0.2 (0.24).
+    expect(learned(0.001)).toBeCloseTo(0.24, 1)
+    expect(learned(0.015)).toBeLessThanOrEqual(learned(0.001) * 1.1)
+  })
+
   it('forgetRoom() (a new conversation, another device) takes the next measure as it is', () => {
     const { v, t } = afterAnswers(2, 0.05)
     v.forgetRoom()

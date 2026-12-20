@@ -228,8 +228,9 @@ export class VoiceActivity {
       this.heard.level = Math.max(this.heard.level, threshold);
     }
     const loud = rms > threshold;
-    // The half second returned above, so this is the answer's body.
-    if (this.body.length < BODY_MAX_SAMPLES && this.echoEnv > Math.max(BODY_MIN_ECHO, (this.floor ?? 0) * BODY_OVER_ROOM)) {
+    // The half second returned above, so this is the answer's body. Only while the output is
+    // measured: the device's voice taking over mid answer leaves the last level standing.
+    if (typeof echo === 'number' && this.body.length < BODY_MAX_SAMPLES && this.echoEnv > Math.max(BODY_MIN_ECHO, (this.floor ?? 0) * BODY_OVER_ROOM)) {
       this.body.push(this.overRoom(rms) / this.echoEnv);
     }
     // The floor drops fast to the quiet between words and climbs slowly under a steady
