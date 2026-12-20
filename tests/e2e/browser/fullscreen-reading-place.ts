@@ -1,7 +1,11 @@
 /**
- * The reader's place in a chat survives a round of full screen: its distance to the end before the
- * enter click and after the exit click differ by a few px at most, from the end and from a place
- * mid-history, on a Home as heavy as the user's.
+ * The reader's place in a chat survives a round of full screen, on a Home as heavy as the user's:
+ * from the end, the chat is at its end again after the exit click; from a place mid-history, the
+ * line the reader reads (reading-line.ts: the character that starts the box's top line) stands where
+ * it stood before the enter click, a few px at most. Mid-history the distance to the end is printed,
+ * not judged: rows below the line that change height after the exit (a pass's rows coming back, a
+ * row laid out again) move the end and not the reader (2026-12-20, WebKit: 2400 -> 2394 while the
+ * line anchor's own line stood within 0.3 px).
  *
  * The case that lost the place (2026-12-19, WebKit, trunk, the heavy Home): the exit's change of the
  * column's width came while WebKit's layer release pass (release-offscreen-layers.ts) still ran. Its
@@ -25,6 +29,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { idle, openHeavyHome } from './home-to-org-commit-reads'
+import { AT_END, readingLine, type Again, type Place } from './reading-line'
 
 /** px the distance to the end may move over one round (a row laid out again a few px off). */
 export const SLACK = 4
@@ -45,6 +50,27 @@ const PASS_GAP_FRAMES = 3
 export const QUIET_MS = 1_000
 
 export const gapOf = (history: Locator) => history.evaluate((h) => Math.round(h.scrollHeight - h.clientHeight - h.scrollTop))
+
+/** Frames in a row with the same scrollTop: a wheel's scroll has landed (WebKit runs one over many frames). */
+const LANDED_FRAMES = 5
+/**
+ * Until the box's scrollTop stayed the same for LANDED_FRAMES frames in a row (PASS_WAIT_MS at most):
+ * whether it did. A wheel's scroll in WebKit lands over frames, and idle() returns before the last of
+ * them (2026-12-20: a -2400 wheel at 63 px when the place was read, at 2400 a second later).
+ */
+const wheelLanded = (history: Locator) => history.evaluate((h, [frames, waitMs]) => new Promise<boolean>((done) => {
+  const until = performance.now() + waitMs
+  let top = h.scrollTop
+  let same = 0
+  const tick = () => {
+    same = h.scrollTop === top ? same + 1 : 0
+    top = h.scrollTop
+    if (same >= frames) { done(true); return }
+    if (performance.now() > until) { done(false); return }
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}), [LANDED_FRAMES, PASS_WAIT_MS] as const)
 
 /** What the page saw of the passes around the exit's press (pressWhileRowsOut). */
 interface Seen {
@@ -190,10 +216,13 @@ export function defineReadingPlaceTest(): void {
       // The reader's own scroll: a wheel, so the place is his (useLineAnchor lets a wheel's place stand).
       await history.hover()
       await page.mouse.wheel(0, 1e7)
-      if (start === 'mid') { await idle(page); await page.mouse.wheel(0, -2_400) }
+      if (start === 'mid') { await idle(page); expect(await wheelLanded(history), 'the wheel to the end landed').toBe(true); await page.mouse.wheel(0, -2_400) }
       await idle(page)
+      expect(await wheelLanded(history), 'the reader\'s wheel landed').toBe(true)
       for (let round = 1; round <= ROUNDS; round++) {
         const before = await gapOf(history)
+        const line = start === 'mid' ? await history.evaluate(readingLine, [true, AT_END] as const) as Place | null : null
+        if (start === 'mid') expect(line && !line.end, `round ${round}: a line to keep was found at the top of the box, mid-history`).toBe(true)
         await watchCards(history)
         await expand.click()
         await expect(panel).toHaveClass(/open-walnut-fullscreen/)
@@ -212,9 +241,15 @@ export function defineReadingPlaceTest(): void {
         await idle(page)
         const after = await gapOf(history)
         const cards = await cardsSeen(page)
-        console.log(`READING-PLACE ${browserName} ${start} round ${round}: ${before} -> ${after}${press ? `, exit press ${press.frame - press.lastOut} frame(s) after rows out, out at it: ${press.outAtPress}` : ''}${settle ? `, quiet after: ${settle.quiet}` : ''}`)
+        const again = line ? await history.evaluate(readingLine, [false, AT_END] as const) as Again | null : null
+        const read = line && !line.end ? `, line "${line.text}" ${line.dy} -> ${again ? again.dy : 'gone'}` : ''
+        console.log(`READING-PLACE ${browserName} ${start} round ${round}: ${before} -> ${after}${read}${press ? `, exit press ${press.frame - press.lastOut} frame(s) after rows out, out at it: ${press.outAtPress}` : ''}${settle ? `, quiet after: ${settle.quiet}` : ''}`)
         console.log(`READING-PLACE-CARDS ${browserName} ${start} round ${round}: ${cards ? `${cards.cards} cards, first ${cards.firstMs} ms (${cards.firstFrame} frames), last ${cards.lastMs} ms (${cards.lastFrame} frames) after the enter's press` : 'no card shown'}`)
-        expect(Math.abs(after - before), `round ${round}: px the place moved from the end (${before} -> ${after})`).toBeLessThanOrEqual(SLACK)
+        if (start === 'end') expect(Math.abs(after - before), `round ${round}: px the chat moved from its end (${before} -> ${after})`).toBeLessThanOrEqual(SLACK)
+        else {
+          expect(again, `round ${round}: the line noted before the enter is still drawn`).not.toBeNull()
+          expect(Math.abs(again!.dy - (line as { dy: number }).dy), `round ${round}: px the line "${(line as { text: string }).text}" moved from the box's visible top`).toBeLessThanOrEqual(SLACK)
+        }
       }
     })
   }

@@ -5,10 +5,10 @@
  *
  * From the end or from 300 to 6000 px above it; then six clicks (enter, exit, and so on), each after a
  * random wheel where the chat is then (in the column or in full screen): up or down 100 to 1500 px, or
- * to the end. Before each click the page notes the character that starts the top line of the box (the
- * first line more than half below the box's visible top, as useLineAnchor.ts reads it, by a hit test
- * at that line) and its distance from the visible top; after the click, once the page is quiet, it
- * measures the same character again.
+ * to the end. Before each click the page notes the character that starts the top line of the box and
+ * its distance from the visible top (reading-line.ts: the first line more than half below the visible
+ * top, by a hit test at that line, never inside a sticky or fixed box, as useLineAnchor.ts reads it);
+ * after the click, once the page is quiet, it measures the same character again.
  *
  * Why (2026-12-19, both engines): the review column opens with full screen, in the commit that widens
  * the box, and its reach back read the box before the line anchor had put the line back; after one
@@ -20,11 +20,10 @@ import { REAL_PANEL } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { idle, openHeavyHome } from './home-to-org-commit-reads'
 import { PASS_WAIT_MS, QUIET_MS, SLACK, gapOf } from './fullscreen-reading-place'
+import { AT_END, readingLine, type Again, type Place } from './reading-line'
 
 export const SEED = 0x2026_1219
 const CLICKS = 6
-/** A box this close to its end is at it (useLineAnchor's offEnd). */
-const AT_END = 2
 
 /** mulberry32: the same steps for the same seed. */
 function seeded(seed: number): () => number {
@@ -38,95 +37,8 @@ function seeded(seed: number): () => number {
   }
 }
 
-/** Where the reader is: at the end, or a character and its line's distance from the box's visible top. */
-type Place = { end: true } | { end: false; dy: number; text: string }
-/** The noted character measured again: its line's distance from the visible top, and the box's scroll then. */
-type Again = { dy: number; text: string; scrollTop: number; scrollHeight: number; clientHeight: number }
-/**
- * The steps that may take the held-at-the-end branch (below) at most: a quarter of them. More, and the
- * branch is swallowing the walk, which then checks little.
- */
-const HELD_AT_END_MOST = 1 / 4
-
-/**
- * In the page: note the reader's place (kept on the window, by its node and by its row and offset in
- * the row's text, for a row drawn again), or measure the noted one again.
- */
-const place = (history: Locator, note: boolean) => history.evaluate((h, [noting, atEnd]) => {
-  type Kept = { node: Text; offset: number; row: string | null; rowOffset: number }
-  const w = window as unknown as { __walkKept?: Kept | null }
-  const visibleTop = () => {
-    const box = h.getBoundingClientRect()
-    const header = h.closest('.session-panel')?.querySelector<HTMLElement>(':scope > .session-panel-header')
-    if (!header) return box.top
-    const r = header.getBoundingClientRect()
-    return r.bottom > box.top && r.top < box.bottom && r.right > box.left && r.left < box.right ? Math.min(r.bottom, box.bottom) : box.top
-  }
-  const lineTop = (node: Text, offset: number) => {
-    const range = document.createRange()
-    range.setStart(node, offset)
-    range.setEnd(node, Math.min(node.data.length, offset + 1))
-    const r = Array.from(range.getClientRects()).find((x) => x.height > 0)
-    return r ? r.top : null
-  }
-  const textOf = (node: Text, offset: number) => node.data.slice(offset, offset + 24)
-  const rowOf = (n: Node) => (n.parentElement?.closest<HTMLElement>('[data-message-id]') ?? null)
-  const rowText = (row: HTMLElement) => {
-    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
-    const out: Text[] = []
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) out.push(n as Text)
-    return out
-  }
-  const atEndNow = h.scrollHeight - h.clientHeight - h.scrollTop <= atEnd
-  if (noting && atEndNow) {
-    w.__walkKept = null
-    return { end: true as const }
-  }
-  const edge = visibleTop()
-  if (noting) {
-    const box = h.getBoundingClientRect()
-    let kept: Kept | null = null
-    // The first line more than half below the edge: hit test down from it, across the box.
-    for (let y = edge + 2; y < edge + 120 && !kept; y += 4) {
-      for (const f of [0.15, 0.3, 0.5, 0.7]) {
-        const hit = (document as unknown as { caretRangeFromPoint?: (x: number, y: number) => Range | null }).caretRangeFromPoint?.(box.left + box.width * f, y)
-        const node = hit?.startContainer
-        if (!node || node.nodeType !== Node.TEXT_NODE || !h.contains(node) || !(node as Text).data.trim()) continue
-        const top = lineTop(node as Text, hit!.startOffset)
-        const r = top === null ? null : document.createRange()
-        if (r) { r.setStart(node, hit!.startOffset); r.setEnd(node, Math.min((node as Text).data.length, hit!.startOffset + 1)) }
-        const rect = r ? Array.from(r.getClientRects()).find((x) => x.height > 0) : undefined
-        if (!rect || (rect.top + rect.bottom) / 2 <= edge) continue
-        const row = rowOf(node)
-        let rowOffset = 0
-        if (row) for (const t of rowText(row)) { if (t === node) break; rowOffset += t.data.length }
-        kept = { node: node as Text, offset: hit!.startOffset, row: row?.getAttribute('data-message-id') ?? null, rowOffset: rowOffset + hit!.startOffset }
-        break
-      }
-    }
-    w.__walkKept = kept
-    if (!kept) return null
-    return { end: false as const, dy: Math.round(lineTop(kept.node, kept.offset)! - edge), text: textOf(kept.node, kept.offset) }
-  }
-  const kept = w.__walkKept
-  if (!kept) return null
-  let node = kept.node
-  let offset = kept.offset
-  if (!node.isConnected || !h.contains(node)) {
-    const row = kept.row ? h.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(kept.row)}"]`) : null
-    if (!row) return null
-    let at = 0
-    let found = false
-    for (const t of rowText(row)) {
-      if (kept.rowOffset < at + t.data.length) { node = t; offset = kept.rowOffset - at; found = true; break }
-      at += t.data.length
-    }
-    if (!found) return null
-  }
-  const top = lineTop(node, offset)
-  return top === null ? null : { dy: Math.round(top - edge), text: textOf(node, offset), scrollTop: h.scrollTop, scrollHeight: h.scrollHeight, clientHeight: h.clientHeight }
-}, [note, AT_END] as const) as Promise<Place | Again | null>
-
+/** In the page: note the reader's line, or measure the noted one again (reading-line.ts). */
+const place = (history: Locator, note: boolean) => history.evaluate(readingLine, [note, AT_END] as const)
 /**
  * Until QUIET_MS went by with no row of `history` marked out or back by a layer release pass and no
  * task over 50 ms, counted from now (PASS_WAIT_MS at most): a pass a width change starts comes 0.4 to
