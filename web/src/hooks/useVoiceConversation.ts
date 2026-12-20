@@ -115,7 +115,11 @@ export function useVoiceConversation(
     const step = reduceVoice(current, event);
     stateRef.current = step.state;
     setState(step.state);
-    if (step.state.phase !== current.phase) log.info('voice', `${current.phase} -> ${step.state.phase}`, { sessionId: sessionRef.current, event: event.type });
+    if (step.state.phase !== current.phase) {
+      // Leaving an answer: what the mic heard under it, the numbers the barge-in rules are tuned by.
+      const under = current.phase === 'speaking' ? { echo: activityRef.current.levels() } : {};
+      log.info('voice', `${current.phase} -> ${step.state.phase}`, { sessionId: sessionRef.current, event: event.type, ...under });
+    }
     // The round's clock starts when the person's words end (a pause, or a tap), and is read when the answer sounds.
     if (step.state.phase === 'transcribing' && current.phase !== 'transcribing') roundRef.current = { at: performance.now(), marks: {} };
     else if (event.type === 'transcribed') mark('transcribedMs');

@@ -116,6 +116,51 @@ describe('voice activity', () => {
     expect(feedEcho(v, 0.2, 0.3, 0.2, 500, r.t).events.length).toBe(1)
   })
 
+  /** A pattern of loudness, 50 ms a sample, over an answer nothing of which reaches the mic (headphones). */
+  function feedPattern(v: VoiceActivity, pattern: number[], t0: number): string[] {
+    const events: string[] = []
+    pattern.forEach((rms, i) => { const ev = v.push(rms, t0 + i * 50, 0.2); if (ev) events.push(ev) })
+    return events
+  }
+  const repeat = (unit: number[], times: number) => Array.from({ length: times }, () => unit).flat()
+
+  it('a voice that dips between syllables still interrupts: loud most of a stretch, not every sample of it', () => {
+    const v = new VoiceActivity(BARGE_IN_OPTIONS)
+    const t = feedEcho(v, 0.2, 0, 0, 1000, 0).t
+    // Three samples of voice, one dip, again and again: an unbroken 300 ms never comes.
+    expect(feedPattern(v, repeat([0.08, 0.08, 0.08, 0.005], 5), t)).toEqual(['speech-start'])
+  })
+
+  it('key presses and clicks, loud less than half the time, never add up to a voice', () => {
+    const v = new VoiceActivity(BARGE_IN_OPTIONS)
+    const t = feedEcho(v, 0.2, 0, 0, 1000, 0).t
+    expect(feedPattern(v, repeat([0.2, 0.005], 60), t)).toEqual([])
+    expect(feedPattern(v, repeat([0.2, 0.12, 0.005, 0.005], 30), t + 6000)).toEqual([])
+    // Listening keeps the stricter rule: loud samples in a row.
+    const l = new VoiceActivity(LISTEN_OPTIONS)
+    const events: string[] = []
+    repeat([0.2, 0.2, 0.001], 20).forEach((rms, i) => { const ev = l.push(rms, i * 50); if (ev) events.push(ev) })
+    expect(events).toEqual([])
+  })
+
+  it('a speaker louder at the mic than any fixed level does not interrupt itself', () => {
+    const v = new VoiceActivity(BARGE_IN_OPTIONS)
+    // All of a loud output reaches the mic (0.3), far over the level a raised voice always passes elsewhere.
+    expect(feedEcho(v, 0.3, 1, 0, 5000, 0).events).toEqual([])
+  })
+
+  it('levels() reports what the mic heard under the answer, and a reset clears it', () => {
+    const v = new VoiceActivity(BARGE_IN_OPTIONS)
+    feedEcho(v, 0.2, 0.5, 0, 1000, 0)
+    const levels = v.levels()
+    expect(levels.leak).toBeCloseTo(0.5, 2)
+    expect(levels.micPeak).toBeCloseTo(0.1, 3)
+    expect(levels.outPeak).toBeCloseTo(0.2, 3)
+    expect(levels.level).toBeGreaterThan(0.1)
+    v.reset(BARGE_IN_OPTIONS)
+    expect(v.levels()).toMatchObject({ leak: 0, micPeak: 0, outPeak: 0, level: 0 })
+  })
+
   it('with headphones (no leak) a normal voice interrupts', () => {
     const v = new VoiceActivity(BARGE_IN_OPTIONS)
     const r = feedEcho(v, 0.2, 0, 0, 1000, 0)
