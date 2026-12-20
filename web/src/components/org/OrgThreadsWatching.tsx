@@ -11,7 +11,8 @@
  * kept with the list's other groups, its folded head carrying the unread dot (`news`).
  */
 import { memo, useMemo, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { PointerSensor } from '@/utils/dnd-pointer-sensor';
 import { useSortable, verticalListSortingStrategy, type AnimateLayoutChanges, defaultAnimateLayoutChanges } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { SameOrderSortableContext } from '@/components/common/SameOrderSortableContext';

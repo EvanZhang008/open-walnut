@@ -13,7 +13,8 @@
 import { memo, useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useRevealOnMount } from '@/utils/reveal';
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DraggableAttributes, type DraggableSyntheticListeners } from '@dnd-kit/core';
+import { DndContext, closestCenter, useSensor, useSensors, type DragEndEvent, type DraggableAttributes, type DraggableSyntheticListeners } from '@dnd-kit/core';
+import { PointerSensor } from '@/utils/dnd-pointer-sensor';
 import { useSortable, verticalListSortingStrategy, type AnimateLayoutChanges, defaultAnimateLayoutChanges } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { SameOrderSortableContext } from '@/components/common/SameOrderSortableContext';

@@ -4,12 +4,12 @@ import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import {
   DndContext,
-  PointerSensor,
   closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core';
+import { PointerSensor } from '@/utils/dnd-pointer-sensor';
 import { useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { SameOrderSortableContext } from '@/components/common/SameOrderSortableContext';

@@ -12,7 +12,6 @@ import { useSearchParamsNow } from '@/hooks/useSearchParamsNow';
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
   useSensor,
   useSensors,
   pointerWithin,
@@ -20,6 +19,7 @@ import {
   type DragMoveEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
+import { PointerSensor } from '@/utils/dnd-pointer-sensor';
 import type { Task } from '@open-walnut/core';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useUndoableTaskActions } from '@/undo/TaskUndoContext';

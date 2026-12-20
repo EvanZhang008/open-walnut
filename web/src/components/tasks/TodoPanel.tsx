@@ -101,7 +101,6 @@ import { useTaskSearch } from '@/hooks/useTaskSearch';
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
   KeyboardSensor,
   useSensor,
   useSensors,
@@ -117,6 +116,7 @@ import {
   type DroppableContainer,
   type Modifier,
 } from '@dnd-kit/core';
+import { PointerSensor } from '@/utils/dnd-pointer-sensor';
 import {
   arrayMove,
   useSortable,

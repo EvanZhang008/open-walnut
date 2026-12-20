@@ -1,0 +1,117 @@
+/**
+ * Guard: a click after a drag ended is lost only when it is the release's own (web/src/utils/dnd-pointer-sensor.ts).
+ *
+ * dnd-kit's pointer sensor stops every click on the page from the moment a drag starts, and takes
+ * that guard off 50 ms after the drag ends or is cancelled. A new press inside those 50 ms lost its
+ * click: 2026-12-19, home-board-scroll.spec.ts on main CI (Move pressed 47 ms after Escape ended a
+ * drag reached the window, never the board, and its list did not open). The app's sensor ends the
+ * guard at the next press as well.
+ *
+ * Against the installed dnd-kit (linkedom has no capture phase, so a click is dispatched at the
+ * document, where the guard listens, and the guard is seen by the click's stopped propagation):
+ * - dnd-kit's own sensor still has the window (so the class is real, and an upgrade that drops it
+ *   shows here);
+ * - the app's sensor stops the release's click, lets the click after a new press through, and
+ *   ends the guard by the timer when no press comes;
+ * - no file in web/src uses dnd-kit's own PointerSensor.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { parseHTML } from 'linkedom'
+import { code, files } from './helpers/source-reading'
+
+// The document before dnd-kit loads: it reads `window` as it does (sortable-same-order.test.ts).
+const dom = parseHTML('<!DOCTYPE html><html><head></head><body><button id="card">Card</button></body></html>')
+{
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  for (const k of ['Node', 'Element', 'HTMLElement', 'Event', 'EventTarget']) g[k] = (dom.window as unknown as Record<string, unknown>)[k]
+  // linkedom has no selection; dnd-kit clears the page's as a drag starts.
+  Object.assign(dom.document, { getSelection: () => ({ removeAllRanges: () => {} }) })
+}
+const dnd = await import('../../web/node_modules/@dnd-kit/core')
+const { PointerSensor, DND_CLICK_GUARD_MS } = await import('../../web/src/utils/dnd-pointer-sensor')
+
+const ROOT = path.resolve(import.meta.dirname, '../..')
+const doc = dom.document as unknown as Document
+const win = dom.window as unknown as Window & typeof globalThis
+
+type SensorClass = new (props: never) => unknown
+
+const at = (type: string, init: Record<string, unknown>) => Object.assign(new win.Event(type, { bubbles: true }), init)
+
+/** A drag started on the card (past its 6 px), then cancelled with Escape while the pointer is still down. */
+function dragThenEscape(Sensor: SensorClass): { started: boolean } {
+  const card = doc.getElementById('card')!
+  const seen = { started: false }
+  const props = {
+    active: 'card',
+    activeNode: { current: card },
+    event: { target: card, clientX: 0, clientY: 0, isPrimary: true, button: 0 },
+    context: { current: {} },
+    options: { activationConstraint: { distance: 6 } },
+    onStart: () => { seen.started = true },
+    onMove: () => {}, onEnd: () => {}, onCancel: () => {}, onAbort: () => {}, onPending: () => {},
+  }
+  new Sensor(props as never)
+  doc.dispatchEvent(at('pointermove', { clientX: 20, clientY: 0 }))
+  doc.dispatchEvent(at('keydown', { code: 'Escape', key: 'Escape' }))
+  return seen
+}
+
+/** A click at the document, where the drag's guard listens: true when it stopped it. */
+function clickStopped(): boolean {
+  const click = at('click', {})
+  doc.dispatchEvent(click)
+  return click.cancelBubble
+}
+
+const press = () => doc.dispatchEvent(at('pointerdown', { clientX: 40, clientY: 0, isPrimary: true, button: 0 }))
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => {
+  vi.runOnlyPendingTimers()
+  vi.useRealTimers()
+})
+
+describe('a click after a drag', () => {
+  it('dnd-kit alone: a new press inside its 50 ms still loses its click (the class)', () => {
+    expect(dragThenEscape(dnd.PointerSensor as unknown as SensorClass).started).toBe(true)
+    expect(clickStopped()).toBe(true)
+    press()
+    expect(clickStopped()).toBe(true)
+    vi.advanceTimersByTime(DND_CLICK_GUARD_MS)
+    expect(clickStopped()).toBe(false)
+  })
+
+  it("the app's sensor: the release's click is stopped, the click after a new press is the person's", () => {
+    expect(dragThenEscape(PointerSensor as unknown as SensorClass).started).toBe(true)
+    // The release that follows the Escape makes a click with no press before it: still stopped.
+    expect(clickStopped()).toBe(true)
+    press()
+    expect(clickStopped()).toBe(false)
+  })
+
+  it("the app's sensor: with no press, the guard ends on dnd-kit's own timer", () => {
+    dragThenEscape(PointerSensor as unknown as SensorClass)
+    expect(clickStopped()).toBe(true)
+    vi.advanceTimersByTime(DND_CLICK_GUARD_MS)
+    expect(clickStopped()).toBe(false)
+    // A press later finds nothing of the old drag to end, and its click goes through.
+    press()
+    expect(clickStopped()).toBe(false)
+  })
+})
+
+describe('every drag in the app uses the sensor that ends the guard at a press', () => {
+  it("no file in web/src takes dnd-kit's own PointerSensor", () => {
+    const own = path.join(ROOT, 'web/src/utils/dnd-pointer-sensor.ts')
+    const offenders = files(path.join(ROOT, 'web/src'))
+      .filter((f) => f !== own)
+      .filter((f) => [...code(readFileSync(f, 'utf8')).matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@dnd-kit\/core['"]/g)].some((m) => /(^|[\s,])PointerSensor\b/.test(m[1])))
+      .map((f) => path.relative(ROOT, f))
+    expect(offenders, "import PointerSensor from '@/utils/dnd-pointer-sensor'").toEqual([])
+  })
+})

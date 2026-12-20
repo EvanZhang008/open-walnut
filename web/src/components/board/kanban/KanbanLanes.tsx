@@ -9,9 +9,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors,
+  DndContext, DragOverlay, pointerWithin, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
+import { PointerSensor } from '@/utils/dnd-pointer-sensor';
 import type { BoardLane, DeletePreview } from '../../../../../src/core/boards/board-lanes';
 import type { KanbanFilterApi, KanbanMode, KanbanWriteApi } from './kanban-contract';
 import type { KanbanBoardVM } from './kanban-model';
