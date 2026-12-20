@@ -32,10 +32,27 @@ function treeWalker(root: Node, show: number, filter?: Filter) {
   return { nextNode: () => out[i++] ?? null };
 }
 
+/** Where `b` is from `a` in the document, as the DOM answers it (linkedom answers "preceding" for
+ *  a text node and any other node, wherever it is). */
+function position(this: Node, b: Node): number {
+  if (this === b) return 0;
+  const chain = (n: Node) => { const out: Node[] = []; for (let x: Node | null = n; x; x = x.parentNode) out.unshift(x); return out; };
+  const ca = chain(this);
+  const cb = chain(b);
+  if (ca[0] !== cb[0]) return 0x01 | 0x20;
+  let i = 0;
+  while (i < ca.length && i < cb.length && ca[i] === cb[i]) i++;
+  if (i === ca.length) return 0x10 | 0x04; // b inside this: contained by, following
+  if (i === cb.length) return 0x08 | 0x02; // this inside b: contains, preceding
+  const kids = Array.from(ca[i - 1]!.childNodes);
+  return kids.indexOf(ca[i] as ChildNode) < kids.indexOf(cb[i] as ChildNode) ? 0x04 : 0x02;
+}
+
 /** installPage, and the text layout the line anchor reads. */
 export function installLineAnchorPage(): void {
   installPage();
   const w = window as unknown as { Node: typeof Node };
-  Object.assign(globalThis, { Node: w.Node, NodeFilter });
+  Object.assign(w.Node.prototype, { compareDocumentPosition: position });
+  Object.assign(globalThis, { Node: Object.assign(w.Node, { DOCUMENT_POSITION_PRECEDING: 0x02, DOCUMENT_POSITION_FOLLOWING: 0x04 }), NodeFilter });
   Object.assign(document, { createRange: () => new LineRange(), createTreeWalker: treeWalker });
 }

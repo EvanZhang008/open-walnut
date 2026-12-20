@@ -34,7 +34,7 @@
  * A line the box cannot bring back to its place (a wider box made the rows below it
  * shorter than the box: the scroll stops at the end) stays the anchor: the next
  * resize (fullscreen off again) puts that line back, not the end the clamp left.
- * The reader's own input, or a new row, lets go of it.
+ * The reader's own input, or a new row after it, lets go of it (older rows drawn in above are no news).
  *
  * A width the box leaves and comes back to (the session's Files window opens and the chat is a
  * narrow column, then it closes) brings the reader back to the line read before it left: the anchor
@@ -359,9 +359,23 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // and the reader anchor, which compares the same sizes, left the next growth above to this hook.
     ro.observe(el, { box: 'border-box' });
     // Rows change (a stream, a row opening, older rows above): the anchor is read again.
-    // A new row lets go of a kept line: the box shows what came since.
+    // A new row after a kept line lets go of it: the box shows what came since. Older rows drawn in
+    // above it (the review column's reach back, a window step, "Load earlier turns") came before it
+    // and are no news: the line stays kept. Letting go there lost the line read in the column when
+    // full screen was left while the reach back drew its rows (2026-12-20, Chromium, the heavy Home,
+    // the exit right after the enter: the window's hold, read in full screen's width, put the
+    // reader's row back in the column's, 1252 px off the line).
+    /** Where the kept line is in the box: its text, or its row drawn again (none: it is gone). */
+    const keptAt = (a: LineAnchor): Node | null => (a.node.isConnected && el.contains(a.node) ? a.node
+      : a.row ? el.querySelector(`[data-message-id="${CSS.escape(a.row)}"]`) : null);
+    const cameAfter = (a: LineAnchor, records: MutationRecord[]) => {
+      const at = keptAt(a);
+      return records.some((r) => r.type === 'childList' && Array.from(r.addedNodes).some((n) =>
+        isTimelineRow(n) && (!at || (at.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)));
+    };
     const mo = new MutationObserver((records) => {
-      if ((held || origin) && records.some((r) => r.type === 'childList' && Array.from(r.addedNodes).some(isTimelineRow))) { held = null; origin = null; }
+      if (held && cameAfter(held, records)) held = null;
+      if (origin && cameAfter(origin.a, records)) origin = null;
       readSoon();
     });
     mo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'open', 'hidden'] });

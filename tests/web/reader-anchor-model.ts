@@ -22,6 +22,8 @@ export interface Chat {
   redrawRow(i: number): void;
   /** What lies over the box's top gets this tall: the box's top padding, which every row starts under. */
   cover(px: number): void;
+  /** An older row drawn in above every row (a window step, a reach back), with these lines. */
+  prepend(words: string[]): HTMLElement;
 }
 
 export const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 500, width: 500, x: 0, y: top, toJSON() {} }) as DOMRect;
@@ -52,9 +54,11 @@ export function chat(paragraphs: string[][], scrollTop: number): Chat {
     const p = document.createElement('p');
     p.textContent = words;
     p.getBoundingClientRect = () => {
-      const at = lines[i]!.indexOf(p);
-      if (at < 0 || !p.isConnected) return rect(0, 0);
-      return rect(topOf(i) + above[i]! + at * LINE, rows[i]!.hasAttribute(RELEASE) ? 0 : LINE);
+      // Its row as the chat has it now: rows drawn in above (`prepend`) move every row down one.
+      const r = lines.findIndex((ls) => ls.includes(p));
+      if (r < 0 || !p.isConnected) return rect(0, 0);
+      const at = lines[r]!.indexOf(p);
+      return rect(topOf(r) + above[r]! + at * LINE, rows[r]!.hasAttribute(RELEASE) ? 0 : LINE);
     };
     lines[i]!.push(p);
     rows[i]!.appendChild(p);
@@ -79,6 +83,17 @@ export function chat(paragraphs: string[][], scrollTop: number): Chat {
     box, rows, lines, above, state,
     scrollBy(px) { state.scrollTop = top() + px; state.scrollTop = top(); box.dispatchEvent(new window.Event('scroll')); },
     cover(px) { box.setAttribute('data-pad-top', String(px)); },
+    prepend(words) {
+      const row = document.createElement('div');
+      row.setAttribute('data-message-id', `older${rows.length}`);
+      row.getBoundingClientRect = rowRect(row);
+      rows.unshift(row);
+      lines.unshift([]);
+      above.unshift(0);
+      box.insertBefore(row, box.firstChild);
+      for (const w of words) addLine(0, w);
+      return row;
+    },
     redrawRow(i) {
       const old = rows[i]!;
       const row = document.createElement('div');
@@ -121,7 +136,7 @@ export const six = (i: number) => Array.from({ length: 6 }, (_l, n) => `row ${i}
 export const sixRows = () => chat([0, 1, 2, 3, 4, 5].map(six), 1500);
 
 interface SizeObserver { cb: (entries: Array<{ target: Element }>) => void; targets: Set<Element>; boxes: Map<Element, string> }
-interface RowObserver { cb: (records: Array<{ addedNodes: Element[]; removedNodes: Element[] }>) => void; targets: Set<Element> }
+interface RowObserver { cb: (records: Array<{ type: 'childList'; addedNodes: Element[]; removedNodes: Element[] }>) => void; targets: Set<Element> }
 
 /** The page's observers, frames and clock, run by hand. */
 export const page = {
@@ -144,7 +159,7 @@ export const page = {
   },
   /** Rows that came to or left `parent`, told to whoever watches its children. */
   changed(parent: Element, addedNodes: Element[], removedNodes: Element[] = []) {
-    for (const o of page.rowObservers) if (o.targets.has(parent)) o.cb([{ addedNodes, removedNodes }]);
+    for (const o of page.rowObservers) if (o.targets.has(parent)) o.cb([{ type: 'childList', addedNodes, removedNodes }]);
   },
   watched: (el: Element) => page.sizeObservers.some((o) => o.targets.has(el)),
   frame() {
