@@ -36,6 +36,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { must, type GitStatusRunner } from './git-sync-rewrite-carry.js';
 import { closeWrites, openWrites } from '../utils/write-gate.js';
+import { keepRunning, keptWork } from '../lib/kept-work.js';
 import {
   IndexLock, NOT_THERE, backUp, clearApplyDir, errCode, markIndexStale, refreshIndex, resetApplyDir,
   rollBack, stampOf, stateIs, tempName, writeDrainMsNow, writeJournal, type Op, type PathState, type RollbackResult,
@@ -234,7 +235,20 @@ export function setApplyInterruptForTest(fn: ((step: number) => boolean) | null)
  * branch has not moved then, and the tree is as it was (or, when even the
  * rollback failed, the journal stays for the next tick's recovery).
  */
-export async function applyTargetToWorktree(git: ApplyGit, req: ApplyRequest): Promise<ApplyOutcome> {
+export function applyTargetToWorktree(git: ApplyGit, req: ApplyRequest): Promise<ApplyOutcome> {
+  return keepRunning(applyWork, applyOnce(git, req));
+}
+
+/**
+ * Every apply running, as kept work (src/lib/kept-work.ts): an apply its caller stopped waiting
+ * for (a test cut at its timeout) is waited out before the next test, never left to close the
+ * write gate or clear the next test's hooks while that one runs (2026-12-17 to 12-20: the rename
+ * gate test that timed out under load cleared the next test's interrupt hook, which then read
+ * the pull's file, not the app's).
+ */
+const applyWork = keptWork('gitSyncApply');
+
+async function applyOnce(git: ApplyGit, req: ApplyRequest): Promise<ApplyOutcome> {
   const gitDir = path.join(req.repoDir, '.git');
   const lock = await IndexLock.acquire(gitDir);
   if (!lock) return { status: 'deferred', reason: 'locked', files: [] };

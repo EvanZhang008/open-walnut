@@ -17,15 +17,17 @@ import {
 import { closeWrites, enterWrite, openWrites, renameGateState, setWriteGateOverdueListener } from '../../src/utils/write-gate.js';
 import { writeTextFile } from '../../src/utils/fs.js';
 import { eventually } from '../helpers/wall-clock-cures.js';
+import { keptWork } from '../../src/lib/kept-work.js';
 import { execGitArgsRaw, execGitArgsStatus } from '../../src/integrations/git-sync.js';
 
 let repo: string;
 const sh = (cmd: string): string => execSync(cmd, { cwd: repo, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 const at = (f: string): string => path.join(repo, f);
 const put = (f: string, text: string): void => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), text); };
-const git = (): ApplyGit => ({
-  run: (args, opts) => execGitArgsStatus(args, { cwd: repo, timeout: 30_000, ...opts }),
-  raw: (args, opts) => execGitArgsRaw(args, { cwd: repo, ...opts, timeout: opts?.timeout ?? 30_000 }),
+/** A runner for the repo of the test that makes it: work a test left running never reaches the next test's repo. */
+const git = (dir = repo): ApplyGit => ({
+  run: (args, opts) => execGitArgsStatus(args, { cwd: dir, timeout: 30_000, ...opts }),
+  raw: (args, opts) => execGitArgsRaw(args, { cwd: dir, ...opts, timeout: opts?.timeout ?? 30_000 }),
 });
 /** Commit the tree `build` makes on top of HEAD as a side commit, leaving HEAD and the working tree alone. */
 function targetCommit(build: () => void): string {
@@ -549,32 +551,49 @@ describe('the rename gate (write-gate.ts): an app write in flight is never overw
     return { base: sh('git rev-parse HEAD'), target: targetCommit(() => { put('a.json', '{"v":"target"}\n'); put('store.json', '{"v":"target"}\n'); }) };
   };
 
-  it('a rename handed to the thread pool just before the pull closes the gate: the pull sees it and writes nothing', async ({ signal }) => {
+  // 40 trials of the race, 10 to a test: each trial is a pull of about eight git runs, and the 40 in one
+  // test took 2 s alone and past its 15 s at load 100 (2026-12-17 to 12-20).
+  it.for([0, 10, 20, 30])('a rename handed to the thread pool just before the pull closes the gate: the pull sees it and writes nothing (trials %i to +9)', async (first, { signal }) => {
     const { base, target } = twoStores();
-    for (let trial = 0; trial < 40; trial++) {
+    const here = repo;
+    const atHere = (f: string): string => path.join(here, f);
+    for (let trial = first; trial < first + 10; trial++) {
       // A test cut at its timeout does not go on in the background: its next trials would reset and pull
-      // the shared repo under the next test (2026-12-03: that test then read the pull's file, not the app's).
-      if (signal.aborted) break;
+      // the shared repo under the next test (2026-12-03: that test then read the pull's file, not the app's),
+      // and clearing the hook after its pull cleared the next test's (2026-12-17).
+      if (signal.aborted) return;
       sh(`git reset -q --hard ${base}`);
       const mine = `{"v":"app-${trial}"}\n`;
-      fs.writeFileSync(at('.app.tmp'), mine);
+      fs.writeFileSync(atHere('.app.tmp'), mine);
       let write: Promise<void> | null = null;
       // The app's gated writer, its rename already dispatched when the pull reaches its writes.
       setApplyInterruptForTest((step) => {
         if (step === -1) {
           write = enterWrite().then(async (release) => {
-            try { await fsp.rename(at('.app.tmp'), at('store.json')); } finally { release(); }
+            try { await fsp.rename(atHere('.app.tmp'), atHere('store.json')); } finally { release(); }
           });
         }
         return false;
       });
       const outcome = await apply(target, base);
+      if (signal.aborted) return;
       setApplyInterruptForTest(null);
       await write;
-      expect(read('store.json')).toBe(mine);
+      expect(fs.readFileSync(atHere('store.json'), 'utf-8')).toBe(mine);
       expect(outcome).toEqual({ status: 'deferred', reason: 'dirty', files: ['store.json'] });
-      expect(read('a.json')).toBe('{"v":"head"}\n');
+      expect(fs.readFileSync(atHere('a.json'), 'utf-8')).toBe('{"v":"head"}\n');
     }
+  });
+
+  it('an apply runs as kept work until it settles, so a test that stops waiting for one never shares it with the next test', async () => {
+    // tests/setup/kept-work-end.ts waits out kept work at each test's end: an apply a test cut at its
+    // timeout left running ends before the next test starts, and is named if it outlasts the wait.
+    const { base, target } = twoStores();
+    const applies = keptWork('gitSyncApply').running;
+    const pull = apply(target, base);
+    expect(applies.has(pull)).toBe(true);
+    expect(await pull).toMatchObject({ status: 'applied' });
+    expect(applies.has(pull)).toBe(false); // let go before the caller's await resumes
   });
 
   it('a write that starts while the pull changes the tree waits, then lands on top of it', async () => {
