@@ -209,6 +209,15 @@ show inline after the open ones, other completed hits that show the query fold i
     before it reads the box. The gate pressed a second time lets them go (`wordsGoNow`): a
     leaving waits only once, so a composition's end that is never heard cannot hold a message.
     Pressed a second time while a take still records or is transcribed, it cancels, as ever.
+  - Words handed to the owner are on their way until the owner's commit shows them: the handle
+    stays `busy`, and `finish` and `landed()` resolve in that commit. The owner's send reads
+    the text it last drew, and one pressed between a landing and that commit went without the
+    words, which the box emptied after the send then dropped (2026-12-20: the press on a send
+    ends a composition, the words that waited land in the next task, the click comes before
+    React draws). "Shown" is the hook's own draw, asked for with every write right behind the
+    owner's setter and read in a layout effect: not a timer and not a read of the box, so an
+    owner that keeps its text as it was, or cuts what it is handed, cannot hold a send. The
+    gate's second press does not ask a mic whose words went just now whether it is busy.
   - A box that holds another text for a while is handed to the hook as no box meanwhile
     (`boxRef.current` null: the quick bar in a search, `useQuickTake`'s `messageBox`; a
     `MicInput` the person left): it is not read, written, focused or given a caret, and the

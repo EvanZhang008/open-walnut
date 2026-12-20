@@ -27,14 +27,17 @@ import '@/styles/dictation-wait.css';
 
 /** What a mic hands its composer: MicButton's controlRef, BoxMic's handle. */
 export interface DictationControl {
-  /** Recording, or its words still on their way. */
+  /** Recording, or its words still on their way: not transcribed yet, waiting for an input
+   *  method, or handed to an owner that has not drawn them (its send would read the text from
+   *  before them). */
   busy: () => boolean;
   /** Stop recording (if it is) and resolve once the words are in the box. */
   finish: () => Promise<DictationOutcome>;
   /**
    * The send was pressed again while it waits on this mic. A mic whose words are all in and
-   * wait only for an input method lands them now and answers true: the send goes with them.
-   * Any other (a recording, a transcription, a mic that has no such words) answers false.
+   * wait only for an input method lands them now and answers true: the send goes with them,
+   * once their owner has drawn them (`finish` resolves then). Any other (a recording, a
+   * transcription, a mic that has no such words) answers false.
    */
   wordsGoNow?: () => boolean;
 }
@@ -136,9 +139,11 @@ export function useSendAfterDictation(mics: ReadonlyArray<ControlRef>, send: () 
     if (waitingRef.current) {
       // Pressed again. Words that waited only for an input method are in now, and nothing else
       // is on its way: the wait ends by itself and the send goes. Any other wait is cancelled.
+      // A mic whose words went just now is not asked whether it is busy: it is, until its
+      // owner has drawn them, and that is the wait this send is in.
       const mics = claimed.current;
       const went = mics.map((c) => c.wordsGoNow?.() ?? false);
-      if (went.some(Boolean) && mics.every((c) => !c.busy())) return;
+      if (went.some(Boolean) && mics.every((c, i) => went[i] || !c.busy())) return;
       cancel();
       return;
     }
@@ -220,7 +225,13 @@ export function useDictationGroup<T extends DictationControl = DictationControl>
   }, []);
   const group = useRef<DictationControl>({
     busy: () => [...refs.current.values()].some((r) => r.current?.busy() ?? false),
-    wordsGoNow: () => [...refs.current.values()].map((r) => r.current?.wordsGoNow?.() ?? false).some(Boolean),
+    // The words of some row went, and no other row has anything on its way (a row whose words
+    // went just now is busy until its owner has drawn them: it is not asked).
+    wordsGoNow: () => {
+      const rows = [...refs.current.values()].map((r) => r.current);
+      const went = rows.map((row) => row?.wordsGoNow?.() ?? false);
+      return went.some(Boolean) && rows.every((row, i) => went[i] || !(row?.busy() ?? false));
+    },
     finish: async () => {
       const busy = [...refs.current.values()].map((r) => r.current).filter((c): c is T => !!c && c.busy());
       const outcomes = await Promise.all(busy.map((c) => c.finish()));

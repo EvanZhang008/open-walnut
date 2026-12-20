@@ -61,8 +61,9 @@ vi.mock('@/components/common/MicButton', async () => {
 })
 
 const { BoxMic } = await import('../../web/src/components/common/BoxMic')
-const { useSendAfterDictation } = await import('../../web/src/hooks/useSendAfterDictation')
+const { useSendAfterDictation, useDictationGroup } = await import('../../web/src/hooks/useSendAfterDictation')
 type BoxMicHandle = import('../../web/src/components/common/BoxMic').BoxMicHandle
+type DictationControl = import('../../web/src/hooks/useSendAfterDictation').DictationControl
 
 let win: { Event: typeof Event }
 let box: StandInBox
@@ -71,6 +72,8 @@ let frames: Array<() => void> = []
 const owner = { text: '', setText: (_: string) => {}, send: () => {}, leaveWaits: () => false, mic: { current: null as BoxMicHandle | null }, setMic: (_: boolean) => {} }
 let sent: string[] = []
 let onSent = () => {}
+/** What the owner makes of a text the dictation hands it (`held`: the text it holds). The app's owners keep it as handed. */
+let ownerTakes = (handed: string, _held: string): string => handed
 /** The first half of the composer's seeds: each sequence is a few hundred React commits here. */
 const BOX_SEEDS = SEEDS.slice(0, 200)
 
@@ -95,6 +98,8 @@ function Owner() {
   const [text, setText] = useState('')
   const [hasMic, setMic] = useState(true)
   const ref = useRef(box as unknown as HTMLTextAreaElement)
+  // The box as it is at this draw: a test may make it another element.
+  ref.current = box as unknown as HTMLTextAreaElement
   const mic = useRef<BoxMicHandle | null>(null)
   const gate = useSendAfterDictation([mic], () => {
     sent.push(text)
@@ -108,7 +113,8 @@ function Owner() {
   owner.leaveWaits = gate.isWaiting
   owner.mic = mic
   owner.setMic = setMic
-  return createElement(Fragment, null, createElement(Shows, { text }), hasMic ? createElement(BoxMic, { boxRef: ref, text, setText, handleRef: mic }) : null)
+  const handed = (t: string) => setText(ownerTakes(t, text))
+  return createElement(Fragment, null, createElement(Shows, { text }), hasMic ? createElement(BoxMic, { boxRef: ref, text, setText: handed, handleRef: mic }) : null)
 }
 
 /** The plain box, as the run drives it. */
@@ -273,6 +279,7 @@ describe('the plain box under whole sequences: words typed while drafts, finals 
     rec.props = null; rec.busy = false; rec.waiters = []
     frames = []
     sent = []
+    ownerTakes = (handed) => handed
     box = new StandInBox()
     box.focused = true
     host = document.createElement('div') as unknown as Element
@@ -381,6 +388,237 @@ describe('the plain box under whole sequences: words typed while drafts, finals 
     await inAct(() => {})
     expect(sent).toEqual(['before n one'])
     expect(owner.text).toBe('')
+  })
+
+  // The send reads its owner's text as the owner last drew it. Words the dictation handed over
+  // are in that text only after the owner's next commit: until then they are still on their way
+  // (the mic's handle is busy, and its finish resolves in the commit that shows the hook's own
+  // draw, asked for with every write; no timer, and the box is not read).
+  // 2026-12-20, read in WebKit: the press on a send ended a composition whose end was never
+  // heard (the box lost the focus), the words that waited landed in the next task, the click
+  // came before React drew, and the tier was named without them. Until then a send pressed in
+  // that gap went at once with the text from before the words, and the owner's own write after
+  // the send (the box emptied) dropped them.
+
+  /** The recorder hands over a take's final words and is idle: what it does in one callback. Call inside an act. */
+  const handsOver = (words: string) => {
+    rec.props!.onTranscribe(words)
+    rec.busy = false
+    rec.props!.onSettled?.()
+    for (const heard of rec.waiters.splice(0)) heard({ error: null })
+  }
+  /** What followed from the events before it (a commit, the promises behind it, the gate's own draw) has run. */
+  const settle = async () => { for (let i = 0; i < 3; i++) await inAct(() => {}) }
+  /** A box with "before " typed in it and a take that records. */
+  const taking = async (): Promise<PlainBox> => {
+    const c = await open()
+    await c.type('before ')
+    await c.takeStarts()
+    return c
+  }
+
+  it('named: the send pressed after a take\'s words were handed over and before the owner drew them: one message, with the words', async () => {
+    await taking()
+    await inAct(() => {
+      handsOver('one')
+      expect(owner.mic.current!.busy(), 'the words are on their way until the owner has drawn them').toBe(true)
+      owner.send()
+      expect(sent, 'nothing goes with the text from before the words').toEqual([])
+    })
+    await settle()
+    expect(sent).toEqual(['before one'])
+    expect([owner.text, owner.mic.current!.busy(), owner.leaveWaits()], 'the box is empty, and nothing waits').toEqual(['', false, false])
+  })
+
+  it('named: the press on the send ends a composition whose end was never heard, the words that waited land in the next task, and the click comes before the owner drew them: one message, with the words', async () => {
+    const c = await taking()
+    await c.composeStart()
+    await c.type('n')
+    await c.arrival({ kind: 'final', words: 'one' })
+    await c.settled()
+    expect(c.text, 'nothing is written under the composition').toBe('before n')
+    await inAct(() => {
+      // The press: the box loses the focus, and what waited lands in the task behind that.
+      box.focused = false
+      box.emit('blur')
+      vi.runOnlyPendingTimers()
+      expect(box.value, 'the words are in the box').toBe('before n one')
+      // The click of the same press.
+      owner.send()
+      expect(sent, 'nothing goes with the text from before the words').toEqual([])
+    })
+    await settle()
+    expect(sent).toEqual(['before n one'])
+    expect([owner.text, owner.leaveWaits()]).toEqual(['', false])
+  })
+
+  it('named: the owner keeps its text as it was (React draws nothing for it): the send that waited goes, and waits for nothing', async () => {
+    await taking()
+    ownerTakes = (_handed, held) => held
+    await inAct(() => {
+      handsOver('one')
+      owner.send()
+      expect([sent, owner.leaveWaits()], 'it waits for the commit that shows the hook\'s own draw').toEqual([[], true])
+    })
+    await settle()
+    expect(sent, 'the owner holds what it kept, and that goes').toEqual(['before '])
+    expect([owner.mic.current!.busy(), owner.leaveWaits(), vi.getTimerCount()], 'nothing waits, and no timer was needed').toEqual([false, false, 0])
+  })
+
+  it('named: the owner cuts the text it is handed (its commit shows another text than the one handed over): the send that waited goes with what the owner holds', async () => {
+    await taking()
+    ownerTakes = (handed) => handed.slice(0, 9)
+    await inAct(() => { handsOver('one'); owner.send() })
+    await settle()
+    expect(sent).toEqual(['before on'])
+    expect([owner.mic.current!.busy(), owner.leaveWaits()]).toEqual([false, false])
+  })
+
+  it('named: two takes\' words handed over one behind the other, neither drawn yet, then the send: one message, with both', async () => {
+    await taking()
+    await inAct(() => {
+      rec.props!.onTranscribe('one')
+      handsOver('two')
+      owner.send()
+      expect(sent).toEqual([])
+    })
+    await settle()
+    expect(sent).toEqual(['before one two'])
+    expect(owner.leaveWaits()).toBe(false)
+  })
+
+  it('named: a key typed while the send waits for the owner\'s draw: one message, with the words and the key', async () => {
+    await taking()
+    await inAct(() => {
+      handsOver('one')
+      owner.send()
+      // The person's key, before React drew: typed into the words the hook wrote in the box.
+      box.emit('keydown', { isComposing: false, keyCode: 0 })
+      box.insert('x')
+      box.emit('input', { isComposing: false })
+      owner.setText(box.value)
+    })
+    await settle()
+    expect(sent).toEqual(['before onex'])
+    expect([owner.text, owner.leaveWaits()]).toEqual(['', false])
+  })
+
+  it('named: a key typed after the words were handed over and before the owner drew them, then the send: one message, with the words and the key', async () => {
+    await taking()
+    await inAct(() => {
+      handsOver('one')
+      box.emit('keydown', { isComposing: false, keyCode: 0 })
+      box.insert('x')
+      box.emit('input', { isComposing: false })
+      owner.setText(box.value)
+      owner.send()
+    })
+    await settle()
+    expect(sent).toEqual(['before onex'])
+  })
+
+  it('named: the box\'s mic goes before the owner drew the words (its row is closed, its owner stays): the send that waited goes once, with them', async () => {
+    await taking()
+    await inAct(() => { handsOver('one'); owner.send(); owner.setMic(false) })
+    await settle()
+    expect(sent).toEqual(['before one'])
+    expect([owner.text, owner.leaveWaits()]).toEqual(['', false])
+  })
+
+  it('named: the box becomes another element before the owner drew the words: the send that waited goes once, with them', async () => {
+    await taking()
+    await inAct(() => {
+      handsOver('one')
+      owner.send()
+      // The owner draws its box as another element (a row that became a card): it shows the owner's text.
+      box = new StandInBox()
+      box.show('before ')
+      box.focused = true
+    })
+    await settle()
+    expect(sent).toEqual(['before one'])
+    expect([owner.text, owner.mic.current!.busy(), owner.leaveWaits()]).toEqual(['', false, false])
+  })
+
+  it('named: the owner goes before it drew the words (its card is closed): nothing is sent, nothing throws, and nothing is left waiting', async () => {
+    await taking()
+    const mic = owner.mic.current!
+    let finished = false
+    await inAct(() => {
+      handsOver('one')
+      owner.send()
+      void mic.finish().then(() => { finished = true })
+      root!.unmount()
+    })
+    await settle()
+    root = null
+    expect([sent, finished, vi.getTimerCount()], 'whoever waited on the mic has heard').toEqual([[], true, 0])
+  })
+
+  it('named (kept): with nothing on its way the send goes at the press, in the press', async () => {
+    const c = await open()
+    await c.type('before ')
+    await inAct(() => {
+      owner.send()
+      expect(sent, 'not a draw later').toEqual(['before '])
+    })
+  })
+
+  /**
+   * A form of rows with a mic each, sent through one gate (useDictationGroup). The rows are
+   * stand-ins that answer as BoxMic's handle does: a row whose words wait is busy, asked to
+   * let them go it does and stays busy until its owner drew them (its finish resolves then).
+   */
+  interface Row extends DictationControl { drawn: () => void }
+  const rowOf = (state: 'words wait' | 'records' | 'idle'): Row => {
+    let now: 'words wait' | 'records' | 'idle' | 'not drawn' = state
+    const waiters: Array<(o: Outcome) => void> = []
+    return {
+      busy: () => now !== 'idle',
+      finish: () => (now === 'idle' ? Promise.resolve({ error: null }) : new Promise<Outcome>((resolve) => { waiters.push(resolve) })),
+      wordsGoNow: () => {
+        if (now !== 'words wait') return false
+        now = 'not drawn'
+        return true
+      },
+      drawn: () => { now = 'idle'; for (const heard of waiters.splice(0)) heard({ error: null }) },
+    }
+  }
+  const form = { send: () => {}, waits: () => false }
+  const formOf = async (rows: Record<string, Row>): Promise<void> => {
+    function Form() {
+      const { micOf, group } = useDictationGroup()
+      for (const [key, row] of Object.entries(rows)) micOf(key).current = row
+      const gate = useSendAfterDictation([group], () => { sent.push('the form') })
+      form.send = gate.send
+      form.waits = gate.isWaiting
+      return null
+    }
+    await open()
+    await act(async () => { root!.render(createElement(Form)) })
+  }
+
+  it('named: a form of rows, the send pressed a second time: a row whose words went just now is busy until its owner drew them, and that does not cancel the send', async () => {
+    const rows = { a: rowOf('words wait'), b: rowOf('idle') }
+    await formOf(rows)
+    await inAct(() => { form.send() })
+    expect([sent, form.waits()], 'the first press waits for the words').toEqual([[], true])
+    await inAct(() => { form.send() })
+    expect([sent, form.waits()], 'the second lets them go, and waits for the row\'s owner to draw them').toEqual([[], true])
+    await inAct(() => { rows.a.drawn() })
+    await settle()
+    expect([sent, form.waits()]).toEqual([['the form'], false])
+  })
+
+  it('named (kept): a form of rows, the send pressed a second time while another row still records: the words of the first go, and the wait is cancelled', async () => {
+    const rows = { a: rowOf('words wait'), b: rowOf('records') }
+    await formOf(rows)
+    await inAct(() => { form.send() })
+    await inAct(() => { form.send() })
+    expect(form.waits(), 'the take that records is not hurried: this press cancels').toBe(false)
+    await inAct(() => { rows.a.drawn(); rows.b.drawn() })
+    await settle()
+    expect(sent, 'nothing goes').toEqual([])
   })
 
   it('named: a take begun by Retry (the recorder runs, and nobody pressed the mic): a word typed while it runs is whole, its caret in it, the words behind it', async () => {

@@ -18,6 +18,9 @@
  *           the box's send wait for them (BoxMic's handle, the quick bar's take), `landNow`
  *           is the send asked a second time (it waits only once), and a hook that goes hands
  *           the words that still wait to the owner's text.
+ *   The send  Words are on their way until the owner's commit shows them, not only until the
+ *           hook hands them over: the owner's send reads the text of its last draw, and one
+ *           pressed in between went without them (`wordsWait` and `landed` cover that gap).
  *
  * The box is read and written only while it shows the text the hook is given. An owner whose
  * box holds another text for a while hands the hook no box meanwhile (`boxRef.current` null:
@@ -27,7 +30,7 @@
  * are equal (both empty), and the words would be written into the other one. A box that is
  * handed over and shows another text all the same is left alone too.
  */
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { notifyDictationActivity } from '@/hooks/useSendAfterDictation';
 import {
@@ -101,6 +104,18 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
     if (thrown) placeCaret(el, placed.caret);
   }, [text, boxRef, follow]);
 
+  // Words handed to the owner that none of its commits has shown yet. Its send reads the text of
+  // its last draw: pressed in between, it went without the words, and what the owner wrote next
+  // (the box emptied after the send) dropped them. So does a press that ends a composition: the
+  // box loses the focus at the press, the words that waited land in the next task, and the click
+  // comes before React draws (2026-12-20, a tier named without its last words). Each write asks
+  // for one draw of the hook's own, queued behind the owner's text in the same call: the commit
+  // that shows that draw shows the text, whatever the owner's setter made of it.
+  const [drawn, draw] = useReducer((n: number) => n + 1, 0);
+  const asked = useRef(0);
+  const shown = useRef(0);
+  const owed = useLeanCallback((): boolean => !gone.current && asked.current !== shown.current, []);
+
   /**
    * The one place a dictation writes: the box (the text, then the selection, then the focus, in
    * this task), then the text to the owner. `el` null: the words go to the owner's text alone.
@@ -120,19 +135,31 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
       if (write.focus) box.focus({ preventScroll: true });
     }
     setTextRef.current(write.text);
+    if (gone.current) return;
+    asked.current += 1;
+    draw();
   }, []);
 
-  // Words that wait for an input method (R4), as the box's send sees them.
+  // Words still on their way to the owner's text, as the box's send sees them: those that wait
+  // for an input method (R4), and those the owner has not drawn yet.
   const waiting = useRef(false);
   const waiters = useRef<Array<() => void>>([]);
   const waitingChanged = useLeanCallback(() => {
-    const now = dRef.current.held.length > 0;
-    if (now === waiting.current) return;
-    waiting.current = now;
-    if (!now) for (const landed of waiters.current.splice(0)) landed();
+    const held = dRef.current.held.length > 0;
+    if (!held && !owed()) for (const landed of waiters.current.splice(0)) landed();
+    if (held === waiting.current) return;
+    waiting.current = held;
     // A send button that is off on an empty box hears that words are on their way.
     notifyDictationActivity();
-  }, []);
+  }, [owed]);
+  // The commit that shows the last write's draw: nothing is owed any more. A send that asked
+  // meanwhile hears, and so does a send button that was told the mic is busy.
+  useLayoutEffect(() => {
+    if (shown.current === asked.current || drawn !== asked.current) return;
+    shown.current = drawn;
+    waitingChanged();
+    notifyDictationActivity();
+  }, [drawn, waitingChanged]);
 
   /** Words land now, in `el` (null: in the owner's text alone). Whether they are in the text after it (a refined final may find its words gone). */
   const landArrival = useLeanCallback((arrival: Arrival, el: Box | null): boolean => {
@@ -217,11 +244,12 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
     gone.current = false;
     return () => {
       gone.current = true;
+      shown.current = asked.current;
       heard.current?.off();
       heard.current = null;
       // Words that still wait have no composition left to wait for. They arrived for this text,
       // and its owner may outlive the box: they go into it, by the text alone. Whoever waited
-      // for them hears.
+      // for them, or for a draw of this hook's, hears.
       landHeldRef.current(null);
     };
   }, []);
@@ -279,10 +307,11 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
     started,
     reset,
     settled,
-    /** Final words wait for an input method to finish composing in the box (R4). */
-    wordsWait: useLeanCallback((): boolean => dRef.current.held.length > 0, []),
-    /** Resolves once no words wait: at once when none do. A hook that is gone holds none. */
-    landed: useLeanCallback((): Promise<void> => (dRef.current.held.length === 0 ? Promise.resolve() : new Promise<void>((resolve) => { waiters.current.push(resolve); })), []),
+    /** Words are still on their way to the owner's text: final words wait for an input method to
+     *  finish composing in the box (R4), or the owner has not drawn the words it was handed. */
+    wordsWait: useLeanCallback((): boolean => dRef.current.held.length > 0 || owed(), [owed]),
+    /** Resolves once none are, in the commit that shows them: at once when none are. A hook that is gone holds none. */
+    landed: useLeanCallback((): Promise<void> => (dRef.current.held.length === 0 && !owed() ? Promise.resolve() : new Promise<void>((resolve) => { waiters.current.push(resolve); })), [owed]),
     /**
      * The box's words were asked to leave a second time while some still wait (R4: a leaving
      * waits only once). They land now, under the composition if one is really still open: its

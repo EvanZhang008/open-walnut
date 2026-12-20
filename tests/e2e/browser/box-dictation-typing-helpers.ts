@@ -33,7 +33,12 @@
  *     (TYPING_QUIET_MS after its last key); one that comes later proves nothing, and the
  *     scenario ends with no conclusion.
  *   the send that waits                 words that wait for an input method keep the box's send
- *     waiting; pressed a second time it takes them along.
+ *     waiting; pressed a second time it takes them along. Words that landed and that the box's
+ *     owner has not drawn yet keep it waiting too: its send reads the text the owner last drew.
+ *     (2026-12-20, read in WebKit: the press on the send took the focus out of the box, the
+ *     words that waited landed in the next task, the click came before React drew, and the tier
+ *     was named without them.) The scenario holds React's draw, so that the words are not drawn
+ *     when the click comes, and presses as a person does, down and then up.
  *   Retry                               a take begun by Retry is a take: what is typed while it
  *     is transcribed is typed during it.
  *
@@ -466,6 +471,38 @@ export function registerBoxSendScenarios(): void {
       await expect.poll(async () => (await made(page, before)).map((t) => t.label), { timeout: 20_000 }).toEqual([label])
       await page.waitForTimeout(1500)
       expect(await made(page, before), 'made once').toHaveLength(1)
+    } finally { await tidy(page, before) }
+  })
+
+  test('the send pressed, and the click comes after the words that waited landed and before React draws them: one tier is made, with the words', async ({ page }) => {
+    // Until 2026-12-20 the click found nothing on its way and made the tier at once, from the
+    // text the owner last drew: the name without its last words, which were then dropped.
+    test.setTimeout(120_000)
+    const { add, before, label } = await wordsWait(page)
+    try {
+      await add.scrollIntoViewIfNeeded()
+      const at = await add.boundingBox()
+      expect(at, 'the Add tier button is on the page').not.toBeNull()
+      // React draws nothing it is handed from outside an event from here on: the words that land
+      // are not drawn when the click comes.
+      await holdDraws(page)
+      // The press as a person makes it. Down: the box loses the focus, no input method composes
+      // in it any more, and the words that waited land in the next task. Then up: the click.
+      await page.mouse.move(at!.x + at!.width / 2, at!.y + at!.height / 2)
+      await page.mouse.down()
+      await page.waitForTimeout(150)
+      await page.mouse.up()
+      // The tier the press makes. The send that waits for the owner's draw goes in the click
+      // itself (React draws at once for what an event sets), so it needs no draw let go.
+      await expect.poll(async () => (await made(page, before)).length, { message: 'the press makes a tier', timeout: 20_000 }).toBeGreaterThan(0)
+      const first = (await made(page, before)).map((t) => t.label)
+      const line = `[dictation-typing] the send before React draws: the tier the press made, React's draw still held: ${JSON.stringify(first)}`
+      test.info().annotations.push({ type: 'dictation-typing', description: line })
+      console.log(line)
+      expect(first, 'the tier has the words').toEqual([label])
+      await letDrawsGo(page)
+      await page.waitForTimeout(1500)
+      expect((await made(page, before)).map((t) => t.label), 'made once').toEqual([label])
     } finally { await tidy(page, before) }
   })
 

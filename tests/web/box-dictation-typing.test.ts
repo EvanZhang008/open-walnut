@@ -15,6 +15,9 @@
  *
  *   R1  the hook writes the box in the task the words land in, so a key typed before React's
  *       commit is typed into them (tests/web/box-dictation-caret.test.ts holds the caret);
+ *   words handed to the owner are on their way until its commit shows them, so its send, which
+ *       reads the text it last drew, waits for them (tests/web/box-dictation-run.test.ts runs
+ *       the send);
  *   "during a take" is the recorder's answer, not the press on the mic;
  *   a box that becomes another element has no input method composing in it;
  *   a hook that goes hands the words that still wait to the owner's text;
@@ -70,9 +73,19 @@ class NoSelectionBox extends StandInBox {
   override setSelectionRange(): void { throw new Error('InvalidStateError: this input element\'s type does not support selection') }
 }
 
+/** Run once in the next commit that shows a new text, ahead of the hook's layout effects (Shows is drawn ahead of the mic). */
+let inCommit: (() => void) | null = null
+/** Run in every commit that draws the mic, behind the hook's layout effects. */
+let afterCommit: (() => void) | null = null
+
 /** React writes a box's text before any layout effect runs: so does this, ahead of the hook's. */
 function Shows({ text }: { text: string }) {
-  useLayoutEffect(() => { box.show(text) }, [text])
+  useLayoutEffect(() => {
+    box.show(text)
+    const run = inCommit
+    inCommit = null
+    run?.()
+  }, [text])
   return null
 }
 /** The box's mic: the hook, on the box as it is at this draw. */
@@ -80,6 +93,7 @@ function Mic({ text, setText }: { text: string; setText: (t: string) => void }) 
   const ref = useRef(box as unknown as HTMLTextAreaElement)
   ref.current = box as unknown as HTMLTextAreaElement
   hook = useBoxDictation(ref, text, setText, () => takeRuns)
+  useLayoutEffect(() => { afterCommit?.() })
   return null
 }
 /** The box's owner, with the text. `shows`: the box shows the owner's text (React writes it in the commit); otherwise it shows a text of its own. `mic`: the box has its mic. */
@@ -150,6 +164,8 @@ describe('a plain box with someone typing in it while dictated words arrive', ()
     frames = []
     windowHasFocus = true
     takeRuns = false
+    inCommit = null
+    afterCommit = null
     box = new StandInBox()
     Object.assign(globalThis, { requestAnimationFrame: (run: () => void) => { frames.push(run); return frames.length }, cancelAnimationFrame: () => {} })
     const host = document.createElement('div')
@@ -333,6 +349,37 @@ describe('a plain box with someone typing in it while dictated words arrive', ()
     await final('why is it so')
     expect(box.caret).toEqual(['note: why is it sox', 19, 19])
     expect(ownerText).toBe('note: why is it sox')
+  })
+
+  it('the send: words handed to the owner are on their way until its commit shows them, and whoever waits for them hears in that commit, not after a while', async () => {
+    // Until 2026-12-20 nothing was on its way once the words were handed over. The owner's send
+    // reads the text it last drew: pressed before its next commit, it went without the words.
+    await open('note: ', 6)
+    takeStarts()
+    let heard = false
+    await act(async () => {
+      hook.onTranscribe('why is it so')
+      takeEnds()
+      expect(hook.wordsWait(), 'handed over, not drawn yet').toBe(true)
+      void hook.landed().then(() => { heard = true })
+      await new Promise((done) => setTimeout(done, 0))
+      expect(heard, 'a task later and no commit yet: no timer lets them go').toBe(false)
+    })
+    await task()
+    expect([hook.wordsWait(), heard, ownerText]).toEqual([false, true, 'note: why is it so'])
+  })
+
+  it('the send: words handed over while React commits the ones before them are still on their way after that commit, until the one that shows them', async () => {
+    await open('note: ', 6)
+    takeStarts()
+    const onTheirWay: boolean[] = []
+    afterCommit = () => { onTheirWay.push(hook.wordsWait()) }
+    inCommit = () => { hook.onTranscribe('and more') }
+    await final('why so')
+    await task()
+    afterCommit = null
+    expect(ownerText).toBe('note: why so and more')
+    expect(onTheirWay, 'after the commit of the first words, then after the commit of the second').toEqual([true, false])
   })
 
   it('R2, R3: a take that began with no press on the mic (Retry): what is typed while it runs is typed during the take', async () => {

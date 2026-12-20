@@ -58,7 +58,9 @@ export function BoxMic({ boxRef, text, setText, disabled, size = 'sm', className
     clear: () => { micControl.current?.discard(); reset(); forgetDictatedTakes(takesBox); },
     claimDictation: (sent: string) => claimDictation(takesBox, sent),
     // Words that wait for an input method to finish composing in the box are still on their way
-    // (utils/dictation-landing.ts, R4): a send waits for them as it waits for the recorder.
+    // (utils/dictation-landing.ts, R4), and so are words the owner was handed and has not drawn
+    // yet (its send reads the text of its last draw): a send waits for them as it waits for the
+    // recorder.
     busy: () => (micControl.current?.busy() ?? false) || wordsWait(),
     finish: async () => {
       // A take begun while the words of the one before it waited is waited for too, as any
