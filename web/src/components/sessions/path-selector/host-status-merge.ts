@@ -37,6 +37,38 @@ export function decidePollDelay(wsConnected: boolean, hasPushedStatus: boolean):
   return wsConnected && hasPushedStatus ? PENDING_POLL_WS_MS : PENDING_POLL_NO_WS_MS;
 }
 
+/** What the picker does for a host it waits on, given the store's status: list it now, show its failure, or nothing. */
+export type WaitReaction = 'relist' | 'failed' | null;
+
+/** Where a wait begins: the status the store held when the read that began it was sent. */
+export interface WaitStart { at: number; phase: string }
+
+export function waitStartOf(status: HostStatus | undefined): WaitStart | undefined {
+  return status ? { at: status.at, phase: status.phase } : undefined;
+}
+
+/**
+ * The one rule for a host the picker waits on, read on each status frame AND when the host's
+ * own read answers `pending`. The second matters because a frame can land while that read is
+ * still in flight, when there is no wait yet to act on: the server's wait can end a moment
+ * before the connect does, so its `pending` answer reaches the page after the `connected`
+ * frame. Only a status later than the wait's start counts (`since`): an older one, a failure
+ * the store still holds from before, say, is what the server just answered past, and the poll
+ * stays its judge. (The same millisecond with another phase is later: the store takes a frame
+ * whose `at` equals the one it holds.) Acts once per phase (`acted` is updated in place), so a
+ * repeated frame, or a server that answers `pending` again, never re-lists twice.
+ */
+export function waitReaction(
+  acted: Map<string, string>, key: string, status: HostStatus | undefined, since?: WaitStart,
+): WaitReaction {
+  if (!status) return null;
+  if (since && (status.at < since.at || (status.at === since.at && status.phase === since.phase))) return null;
+  if (acted.get(key) === status.phase) return null;
+  acted.set(key, status.phase);
+  if (status.connected) return 'relist';
+  return isHostFailed(status) ? 'failed' : null;
+}
+
 /**
  * Is this stored status the very failure the user already answered with Retry?
  *

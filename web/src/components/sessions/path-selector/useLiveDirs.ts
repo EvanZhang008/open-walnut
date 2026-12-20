@@ -28,16 +28,19 @@
  * `connected` gets ONE immediate re-list instead of waiting out a poll gap, and a
  * host that fails shows the failure card the moment the server knows. The poll
  * survives as the fallback for a dead socket, at a lazier cadence while the socket
- * is healthy (see decidePollDelay).
+ * is healthy (see decidePollDelay). A frame the hook could not act on (it landed
+ * while the host's first read was in flight, or in a new prefix's debounce) is acted
+ * on when that read answers `pending` (waitReaction): otherwise the poll held a
+ * connected host for its whole gap.
  */
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { listDirsCached, type ConfiguredHost, type DirListingHostError, type DirListingIncomplete, type DirListingPending } from '@/api/sessions';
 import { wsClient } from '@/api/ws';
 import { getHostStatus, hasSeenHostStatusPush, onHostFrame, serverNow, subscribeHostStatus, useAllHostStatus } from '@/hooks/useHostStatus';
-import { isHostFailed } from '@/utils/host-connect';
 import {
   connectGaveUp, decidePollDelay, GIVE_UP_HINT, isRetriedFailure, mergeHostStateWithStatus, mergeHostStatesWithStore,
+  waitReaction, waitStartOf, type WaitStart,
 } from './host-status-merge';
 
 export interface HostLiveState {
@@ -86,6 +89,8 @@ const EMPTY_HOSTS = new Map<string, HostLiveState>();
 interface ConnectTrack {
   startedAt: number;
   pending?: DirListingPending;
+  /** The status the store held when the read that began this wait was sent: only a later one is acted on. */
+  since?: WaitStart;
 }
 
 const LOADING: HostLiveState = { status: 'loading', parent: '', exists: true, dirs: [] };
@@ -237,6 +242,8 @@ export function useLiveDirs(
         const track = connectingRef.current.get(key);
         // Follow-up polls ask the server for a short wait; see PENDING_POLL_WAIT_MS.
         const waitMs = track ? PENDING_POLL_WAIT_MS : undefined;
+        // The store's status when this read leaves: a later one landed while the read was in flight.
+        const heldAtSend = target ? waitStartOf(getHostStatus(key)) : undefined;
         listDirsCached(activePath, target, { waitMs, signal: abandon.signal })
           .then(listing => {
             if (epoch !== epochRef.current) return; // stale response — drop
@@ -262,8 +269,24 @@ export function useLiveDirs(
                 });
                 return;
               }
-              connectingRef.current.set(key, { startedAt, pending: listing.pending });
+              const prev = connectingRef.current.get(key);
+              // The wait begins at the read that opened it: a status from before is the one the
+              // server just answered past, and the poll stays the judge of it.
+              const since = prev ? prev.since : heldAtSend;
+              connectingRef.current.set(key, { startedAt, pending: listing.pending, since });
+              // A new wait: a phase acted on in an earlier wait is not this one's.
+              if (!prev) actedPhaseRef.current.delete(key);
+              // A frame the picker could not act on is acted on now: one that landed while this
+              // read was in flight (there was no wait yet), or in a new prefix's debounce (no batch).
+              const stored = target ? statusFor(key) : undefined;
+              const reaction = waitReaction(actedPhaseRef.current, key, stored, since);
+              if (reaction === 'failed') {
+                connectingRef.current.delete(key);
+                update(key, mergeHostStateWithStatus(LOADING, stored));
+                return;
+              }
               update(key, { ...LOADING, pending: listing.pending });
+              if (reaction === 'relist') { fetchHost(target); return; }
               const t = setTimeout(() => {
                 pollTimersRef.current.delete(t);
                 if (epoch !== epochRef.current) return;
@@ -327,21 +350,17 @@ export function useLiveDirs(
         batch.fetchHost(target);
       }
       for (const key of Array.from(connectingRef.current.keys())) {
-        const status = statusFor(key);
-        if (!status) continue;
-        if (actedPhaseRef.current.get(key) === status.phase) continue;
-        actedPhaseRef.current.set(key, status.phase);
         const batch = batchRef.current;
         const target = key === '__local__' ? null : key;
-        if (status.connected) {
-          if (batch && batch.epoch === epochRef.current && batch.targets.includes(target)) {
-            batch.fetchHost(target);
-          }
-        } else if (isHostFailed(status)) {
+        // No batch to act through (a new prefix's debounce): the frame stays unacted, and the new
+        // read's `pending` answer acts on it.
+        if (!batch || batch.epoch !== epochRef.current || !batch.targets.includes(target)) continue;
+        const status = statusFor(key);
+        const reaction = waitReaction(actedPhaseRef.current, key, status, connectingRef.current.get(key)?.since);
+        if (reaction === 'relist') batch.fetchHost(target);
+        else if (reaction === 'failed') {
           connectingRef.current.delete(key);
-          if (batch && batch.epoch === epochRef.current && batch.targets.includes(target)) {
-            batch.update(key, mergeHostStateWithStatus(LOADING, status));
-          }
+          batch.update(key, mergeHostStateWithStatus(LOADING, status));
         }
       }
     };

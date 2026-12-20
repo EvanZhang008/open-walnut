@@ -134,15 +134,22 @@ async function injectHost(page: Page, initial: HostStatus): Promise<{ statusCall
 
 /**
  * The remote host's list-dirs answers: `pending` while `mode.value` is
- * 'pending', folders once it is 'dirs', a hostError once it is 'error'. `~/`
+ * 'pending', folders once it is 'dirs', a hostError once it is 'error', and
+ * none at all while it is 'hold' (the read waits until `answerHeld`). `~/`
  * (the picker's open-time prewarm) never counts as one of the user's requests.
  */
-function scriptRemoteListDirs(page: Page, mode: { value: 'pending' | 'dirs' | 'error' | 'hold'; dirs: string[] }) {
+type ListMode = 'pending' | 'dirs' | 'error' | 'hold'
+function scriptRemoteListDirs(page: Page, mode: { value: ListMode; dirs: string[] }) {
   const calls: URL[] = []
   /** Wall-clock of each user-driven call, to measure the fallback poll's cadence. */
   const times: number[] = []
-  /** Calls left unanswered in `hold` mode (a list-dirs read with `wait=` is a long poll: the page sends the next one beside it). */
-  const held = { count: 0 }
+  /** Reads left unanswered in `hold` mode, in the order sent (a list-dirs read with `wait=` is a long poll: the page sends the next one beside it). */
+  const held: Array<{ route: Route; parent: string }> = []
+  const body = (value: Exclude<ListMode, 'hold'>, parent: string) => {
+    if (value === 'pending') return { dirs: [], parent, exists: true, pending: { phase: 'upload', label: PHASE_LABEL.upload, elapsedMs: 1200 } }
+    if (value === 'error') return { dirs: [], parent, exists: true, hostError: { message: 'Permission denied (publickey).', kind: 'auth', hint: 'Check the key.' } }
+    return { dirs: mode.dirs.map(d => parent + d), parent, exists: true }
+  }
   const handler = async (route: Route) => {
     const url = new URL(route.request().url())
     if (url.searchParams.get('host') !== HOST) return route.fallback()
@@ -153,16 +160,12 @@ function scriptRemoteListDirs(page: Page, mode: { value: 'pending' | 'dirs' | 'e
     }
     calls.push(url)
     times.push(Date.now())
-    if (mode.value === 'hold') { held.count++; return }
-    if (mode.value === 'pending') {
-      return route.fulfill({ json: { dirs: [], parent, exists: true, pending: { phase: 'upload', label: PHASE_LABEL.upload, elapsedMs: 1200 } } })
-    }
-    if (mode.value === 'error') {
-      return route.fulfill({ json: { dirs: [], parent, exists: true, hostError: { message: 'Permission denied (publickey).', kind: 'auth', hint: 'Check the key.' } } })
-    }
-    return route.fulfill({ json: { dirs: mode.dirs.map(d => parent + d), parent, exists: true } })
+    if (mode.value === 'hold') { held.push({ route, parent }); return }
+    return route.fulfill({ json: body(mode.value, parent) })
   }
-  return { calls, times, held, install: () => page.route('**/api/sessions/list-dirs**', handler) }
+  /** Answer the i-th held read now. */
+  const answerHeld = (i: number, value: Exclude<ListMode, 'hold'>) => held[i].route.fulfill({ json: body(value, held[i].parent) })
+  return { calls, times, held, answerHeld, install: () => page.route('**/api/sessions/list-dirs**', handler) }
 }
 
 async function openPicker(page: Page): Promise<void> {
@@ -230,13 +233,14 @@ test('the app reads host status once at load, so the picker opens with the dots 
 
 test('connecting row shows the step list; a WS frame advances it with no extra list-dirs request; connected fetches at once', async ({ page }) => {
   await injectHost(page, status('upload'))
-  const mode = { value: 'pending' as 'pending' | 'dirs' | 'error' | 'hold', dirs: ['projects', 'scratch'] }
+  const mode = { value: 'pending' as ListMode, dirs: ['projects', 'scratch'] }
   const remote = scriptRemoteListDirs(page, mode)
   await remote.install()
   await openPicker(page)
   await hostTab(page).click()
   await input(page).fill('/home/me/')
 
+  // The row is drawn from the status the app read at load, whether or not the host's read answered yet.
   const row = list(page).locator('.sps-host-connecting')
   await expect(row).toBeVisible()
   const steps = row.locator('.sps-host-step')
@@ -252,38 +256,43 @@ test('connecting row shows the step list; a WS frame advances it with no extra l
   // One wait, one indicator.
   await expect(list(page).getByTestId('sps-loading')).toHaveCount(0)
 
-  // Two more phases arrive over the socket. The row follows each frame on its
-  // own: the step has moved by the time the frame is dispatched, and the
-  // request count is read at that same instant, so a poll cannot be what moved it.
-  let callsBefore = remote.calls.length
+  // Park the poll chain: the next fallback poll is held, so from here a request can only be
+  // one a frame caused, however fast or slow this run is. The host's first read must have
+  // answered `pending` before that (the picker waits on a host only from then): a hold that
+  // caught the first read left no wait for the frames to act on.
+  await expect.poll(() => remote.calls.length, { message: 'the first read is sent and answered' }).toBeGreaterThan(0)
+  mode.value = 'hold'
+  await expect.poll(() => remote.held.length, { message: 'the next fallback poll is sent and held', timeout: 30_000 }).toBe(1)
+  const parkedCalls = remote.calls.length
+
+  // Two more phases arrive over the socket. The row follows each frame on its own, with no
+  // request (the count is checked again once the host is listed, when one would long be in).
   await pushStatus(page, status('start', { note: undefined }))
   await expect(row.locator('.sps-host-step[data-step="start"]')).toHaveAttribute('data-status', 'active')
-  expect(remote.calls.length).toBe(callsBefore)
+  expect(remote.calls.length).toBe(parkedCalls)
   await expect(row.locator('.sps-host-step[data-step="upload"]')).toHaveAttribute('data-status', 'done')
   await expect(row.locator('.sps-host-step-note')).toHaveCount(0)
-  callsBefore = remote.calls.length
   await pushStatus(page, status('handshake', { note: undefined }))
   await expect(row.locator('.sps-host-step[data-step="handshake"]')).toHaveAttribute('data-status', 'active')
-  expect(remote.calls.length).toBe(callsBefore)
+  expect(remote.calls.length).toBe(parkedCalls)
 
-  // Connected: the listing is fetched immediately, not on the next poll tick. The next poll is
-  // held unanswered first, so the fallback poll can never bring the listing: its chain waits on
-  // that read forever, and only the connected frame's own read can list the host.
-  const beforeHold = remote.times.length
-  mode.value = 'hold'
-  await expect.poll(() => remote.held.count, { message: 'the next fallback poll is held', timeout: 30_000 }).toBeGreaterThan(0)
+  // While the socket is pushing, the fallback poll is lazy: once the held poll answers, the
+  // next one waits 4s+ (it is held in turn, and parks the chain again).
+  const answeredAt = Date.now()
+  await remote.answerHeld(0, 'pending')
+  await expect.poll(() => remote.held.length, { message: 'the lazy poll is sent and held', timeout: 30_000 }).toBe(2)
+  expect(remote.times[remote.times.length - 1] - answeredAt).toBeGreaterThanOrEqual(4000)
+
+  // Connected: the listing is fetched immediately, by the frame's own read. The fallback poll
+  // can never bring it: its chain waits on the held read.
   mode.value = 'dirs'
   await pushStatus(page, status('connected'))
   await expect(list(page).locator('.sps-path-item.sps-live', { hasText: 'projects' })).toBeVisible()
   await expect(list(page).locator('.sps-path-item.sps-live', { hasText: 'scratch' })).toBeVisible()
   await expect(row).toHaveCount(0)
   await expect(hostTab(page).locator('.sps-host-dot')).toHaveClass(/sps-host-dot-connected/)
-
-  // While the socket was pushing, the fallback poll stayed lazy: every request
-  // between the first answer and the hold waited 4s+ (the held poll was set by the
-  // first answer, before any push, so it keeps the quick cadence and is left out).
-  const polls = remote.times.slice(0, beforeHold)
-  for (let i = 1; i < polls.length; i++) expect(polls[i] - polls[i - 1]).toBeGreaterThanOrEqual(4000)
+  // The lazy poll and the connected frame's read: no frame of a connecting phase sent one.
+  expect(remote.calls.length).toBe(parkedCalls + 2)
 })
 
 test('failure arrives over WS: the note names the cause and the fix; Retry reconnects and the note clears', async ({ page }) => {
