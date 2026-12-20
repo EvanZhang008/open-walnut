@@ -1919,8 +1919,8 @@ export async function getSessionByClaudeId(claudeSessionId: string): Promise<Ses
  * A session row's status as it stands now, read at once and narrowly (one column, no payload): what a
  * runner reads when it decides a write it makes after awaits (sessions/ended-since.ts). Null when the
  * row does not exist or the store is not open.
- * A synchronous point read on the main thread: only for a decision made once per process event like the
- * init line's. Every other read goes through getSessionByClaudeId.
+ * A synchronous point read on the main thread: only for a decision made once per process event (the
+ * init line's, a spawn's). Every other read goes through getSessionByClaudeId.
  */
 export function readStatusSync(claudeSessionId: string): { process_status: SessionRecord['process_status'] } | null {
   const db = getDb();

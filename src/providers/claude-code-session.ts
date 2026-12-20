@@ -3654,11 +3654,16 @@ export class ClaudeCodeSession {
     // (the reinitialize/restart path owns its own status).
     const initOnly = !message && (!resumeSessionId || !!forkSession)
     let preassignedId: string | null = null
+    // What the start's row says as this runner decides to spawn: its record persist and status write
+    // once the daemon confirms the pid are judged by it (ended-since.ts), so a stop that lands while
+    // the spawn runs keeps its end.
+    let spawnDecision: RowAtDecision | undefined
     if (!resumeSessionId || forkSession) {
       preassignedId = opts?.preassignedSessionId ?? crypto.randomUUID()
       sessionArgs.push('--session-id', preassignedId)
       this.claudeSessionId = preassignedId
       this._expectedSessionId = preassignedId
+      spawnDecision = this.rowAtDecision(preassignedId)
     }
 
     // ── Profile expansion (see core/types.ts SessionProfile) ──
@@ -4352,8 +4357,8 @@ export class ClaudeCodeSession {
         }
         void keepStoreWork((async () => {
           try {
-            await this.persistSessionRecord(preassignedId, this._cwd ?? undefined)
-            this.emitStatusChanged('IN_PROGRESS')
+            await this.persistSessionRecord(preassignedId, this._cwd ?? undefined, undefined, { decidedOn: spawnDecision })
+            this.emitStatusChanged('IN_PROGRESS', undefined, undefined, { decidedOn: spawnDecision })
           } catch (err) {
             log.session.error('CRITICAL: preassigned-id record persist failed; the session keeps running without its record', {
               sessionId: preassignedId, taskId: this.taskId, initOnly,
