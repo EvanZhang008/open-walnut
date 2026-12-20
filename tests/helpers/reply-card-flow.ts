@@ -17,7 +17,8 @@ import { CLAUDE_HOME, WALNUT_HOME } from '../../src/constants.js'
 import { encodeProjectPath } from '../../src/core/session-history.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
-import { sessionRunner, type ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { runnerStandIn } from './runner-stand-in.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { settledEndAt } from '../../src/core/sessions/turn-ends.js'
@@ -67,21 +68,11 @@ export async function startFlow(opts: { sid: string; title: string; project: str
   // He turns Threads on for the task, as its menu does.
   const on = await fetch(`${flow.base}/api/tasks/${flow.taskId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threads_on: true }) })
   expect(on.status).toBe(200)
-  const fake = {
-    sessionId: flow.sid, detach: () => {}, kill: () => {}, get active() { return false },
-    askSideQuestion: async (prompt: string) => {
-      const report = (await getTask(flow.taskId).catch(() => null))?.status_report
-      flow.asked.push({ prompt, at: Date.now(), threads: structuredClone((await readThreads(flow.taskId)).threads), ...(report ? { report: structuredClone(report) } : {}) })
-      return typeof flow.statusAnswer === 'function' ? flow.statusAnswer(prompt) : flow.statusAnswer
-    },
-    // The turn-end hand-over the runner's SESSION_RESULT handler calls on the session it holds
-    // (ClaudeCodeSession.statusCommitsBefore, noteTurnVerdictWrite): this stand-in commits no status
-    // of its own, so there is nothing to wait for and nothing to hand over.
-    ...({
-      statusCommitsBefore: () => undefined,
-      noteTurnVerdictWrite: () => {},
-    } satisfies Pick<ClaudeCodeSession, 'statusCommitsBefore' | 'noteTurnVerdictWrite'>),
-  }
+  const fake = runnerStandIn(flow.sid, async (prompt: string) => {
+    const report = (await getTask(flow.taskId).catch(() => null))?.status_report
+    flow.asked.push({ prompt, at: Date.now(), threads: structuredClone((await readThreads(flow.taskId)).threads), ...(report ? { report: structuredClone(report) } : {}) })
+    return typeof flow.statusAnswer === 'function' ? flow.statusAnswer(prompt) : flow.statusAnswer
+  })
   ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(flow.sid, fake)
 }
 

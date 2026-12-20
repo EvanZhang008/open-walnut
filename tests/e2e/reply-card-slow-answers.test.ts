@@ -16,6 +16,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { eventually } from '../helpers/wall-clock-cures.js'
+import { runnerStandIn } from '../helpers/runner-stand-in.js'
 
 /** How long every transcript read hangs (0: not at all), how many reads waited, and the way to let them go (the test's end). */
 const slow = vi.hoisted(() => ({ ms: 0, waited: 0, release: [] as Array<() => void> }))
@@ -75,13 +76,10 @@ beforeAll(async () => {
   await updateTaskRaw(taskId, { phase: 'IN_PROGRESS', session_id: SID }, { source: 'test' })
   const on = await fetch(`${base}/api/tasks/${taskId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threads_on: true }) })
   expect(on.status).toBe(200)
-  const fake = {
-    sessionId: SID, detach: () => {}, kill: () => {}, get active() { return false },
-    askSideQuestion: async (prompt: string) => {
-      asked.push({ prompt, at: Date.now(), threads: structuredClone((await readThreads(taskId)).threads), readsWaiting: slow.waited })
-      return 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the orchard.'
-    },
-  }
+  const fake = runnerStandIn(SID, async (prompt: string) => {
+    asked.push({ prompt, at: Date.now(), threads: structuredClone((await readThreads(taskId)).threads), readsWaiting: slow.waited })
+    return 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the orchard.'
+  })
   ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(SID, fake)
 }, 40_000)
 
