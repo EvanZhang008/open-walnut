@@ -1489,6 +1489,9 @@ function DroppableHeader({ id, project, disabled, children }: DroppableHeaderPro
 // panel (every row a memo of its own, SortableTaskItem). Before, every draw of the panel drew
 // every project's group and header: 72 of each on the user's page weight for a server frame about
 // one task of a folded project (2026-12-20, tests/e2e/browser/todo-panel-draws.spec.ts).
+// Its handlers are useLeanCallback with no deps: every identity runs the latest committed
+// render's function, so a handler whose deps changed (the Home filters on a task write, the folds
+// on a task link) would hand all 72 a new prop and draw them for nothing.
 type ProjectGroupProps = Omit<Parameters<typeof ProjectHeaderRow>[0], 'dragHandleProps'> & { rows: ReactNode };
 const ProjectGroup = memo(function ProjectGroup({ rows, ...header }: ProjectGroupProps) {
   return (
@@ -2470,7 +2473,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       persistProjectSorts(next);
       return next;
     });
-  }, [sortBy]);
+  }, []);
   // Every project at once (the Projects heading, the filter menu): per-project choices go.
   const setSortForAll = useLeanCallback((v: SortBy) => {
     setSortBy(v); persistSortBy(v);
@@ -2580,7 +2583,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   const handleHeaderAddTask = useLeanCallback((project: string) => {
     expandProject(project);
     setHeaderAddSignal((prev) => ({ project, nonce: (prev?.nonce ?? 0) + 1 }));
-  }, [expandProject]);
+  }, []);
   // Consume-once acknowledgment from the target InlineAdd (see its effect).
   const clearHeaderAddSignal = useLeanCallback(() => setHeaderAddSignal(null), []);
   // Stored choices win; a first visit keeps every region folded. (Parked is retired and its
@@ -6115,7 +6118,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       if (shown) next.delete(project); else next.add(project);
       return saveListOpen(next);
     });
-  }, [queryActive, isListProjectCollapsed]);
+  }, []);
 
   const allCollapsed = liveGroupKeys.size > 0 &&
     [...liveGroupKeys].every(project => isListProjectCollapsed(project));
@@ -6737,7 +6740,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     // prompt, not before: a cancelled prompt must not move the fold.
     expandProject(project);
     onCreateFolder(trimmed, project);
-  }, [onCreateFolder, prompt, expandProject]);
+  }, []);
 
   // Group chip ⊘ → hide the whole cluster from the Focus area. Unlike dissolve this
   // keeps the group + membership intact — only the pinned rendering collapses it.
@@ -7033,7 +7036,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     // The Inbox's group key is ''; its pane reads and saves the Inbox's own settings.
     setDetailTarget({ type: 'project', project: isInboxProject(project) ? INBOX_PROJECT : project });
     onClearFocus?.();
-  }, [onClearFocus]);
+  }, []);
   // "Set up source…" in a draft's project picker opens this pane (utils/project-settings-open.ts).
   useEffect(() => onOpenProjectSettings(showProjectDetail), [showProjectDetail]);
 
@@ -8105,7 +8108,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // 6.8: the project heading's "Filter to this project" replaces the Project set.
   const filterToProject = useLeanCallback(
     (project: string) => homeFilters.apply({ ...homeFilters.state, projects: [project] }, 'board'),
-    [homeFilters],
+    [],
   );
   /**
    * One tier's render model, for the section loop below. A pure LOOKUP over the
