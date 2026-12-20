@@ -27,7 +27,9 @@
  *                                   the settings (KEPT_LOCAL_EXEMPT_OPS, each with its reason): they
  *                                   run as any other call, so the answer is their route's plain final
  *                                   `needs_leader`, which the process manager relays to a cloud
- *                                   companion that leads this host. With led asks off: as every call
+ *                                   companion that leads this host. With led asks off: as every call,
+ *                                   but for a wait, consume or cancel of an ask that box already made
+ *                                   (namesLedAsk): the switch stops new asks, never one already taken
  *   anything else                   runs, the kept task's own session's calls too (a search, a
  *                                   skill, a message to another task, a trigger not about it)
  *
@@ -37,6 +39,7 @@
 import type { RelayedCall } from '../core/peers/gateway-answer.js'
 import { namesKeptLocal, type LocalTasksHere } from '../core/replication/kinds/local-tasks.js'
 import type { LedAskOp } from '../core/leader/led-asks-gateway.js'
+import { ownerOfApprovalId } from '../core/approvals/approval-owner.js'
 import { relayedCallerUnproven } from '../lib/caller-unproven.js'
 
 /**
@@ -100,6 +103,18 @@ export const KEPT_LOCAL_EXEMPT_OPS: Readonly<Record<LedAskOp, string>> = {
 /** Whether `call` is one that leaves the kept-local check while led asks are on (local-calls.ts reads the switch only for these). */
 export function leavesKeptLocalCheck(call: RelayedCall): boolean {
   return Object.prototype.hasOwnProperty.call(KEPT_LOCAL_EXEMPT_OPS, opOf(call).name)
+}
+
+/**
+ * A wait, consume or cancel of an ask the box that led this host made (its id's shape,
+ * approval-owner.ts): the ask exists there and only that store answers it, so the call leaves the
+ * kept-local check whatever the switch says now. The switch turned off stops new asks
+ * (`approval_request` is still checked by it); it never leaves an ask already taken with nobody
+ * its command can reach. An id that store does not hold is refused there, as any unknown id.
+ */
+export function namesLedAsk(call: RelayedCall): boolean {
+  const { name, args } = opOf(call)
+  return name !== 'approval_request' && leavesKeptLocalCheck(call) && ownerOfApprovalId((args as { id?: unknown } | null | undefined)?.id) === 'companion'
 }
 
 /**

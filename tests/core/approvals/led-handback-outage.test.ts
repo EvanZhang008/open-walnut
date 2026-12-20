@@ -315,8 +315,9 @@ describe('a pending mirror the Mac cannot refresh holds none of the Mac\'s own a
     expect((await w.mac.lists.listApprovalsWithMirrors({ status: 'pending' })).map((a) => a.id)).toContain(y.id)
   })
 
-  it('the experiment off: no mirror is read and nothing is asked of the companion', async () => {
-    await w.ask('Push the release')
+  it('the experiment off and the companion\'s ask ended: no mirror is counted and nothing is asked of the companion', async () => {
+    const y = (await w.ask('Push the release')).approval
+    await w.answer(y, 'deny')
     await hears()
     await w.setExperiment(false)
     w.mac.relay._resetLedOwnerReachForTesting()

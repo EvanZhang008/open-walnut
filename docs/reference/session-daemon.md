@@ -568,6 +568,8 @@ refused on the host as kept local and noted the same way; with the `companion_ow
 in the host's copy of the settings, the four asker ops leave the kept-local check
 (`src/replica/kept-local-calls.ts` `KEPT_LOCAL_EXEMPT_OPS`), so a companion that leads the host is
 asked first and the note is written only when it took nothing (`docs/reference/approvals.md`).
+With the experiment off, a wait, consume or cancel of an ask that companion already made (its
+id's shape) still leaves the check (`namesLedAsk`): the switch stops new asks, never one already taken.
 
 **A session's close of its own task while the leader is away is held whole, and the leader runs it
 with every online check** (2026-12-08: a session's `task_complete` with a result reached the companion

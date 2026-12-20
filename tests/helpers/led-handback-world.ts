@@ -177,7 +177,7 @@ export async function makeWorld(o: WorldOpts) {
       // Asked again for an ask of the Mac's own (src/core/approvals/supersedes.ts).
       ...(opts.supersedes ? { supersedes: opts.supersedes } : {}),
     }),
-    /** He answers on his phone: the phone's call stays on the companion (web/v1-forward/policy.ts ownAskCall). */
+    /** He answers on his phone: the phone's call stays on the companion (web/v1-forward/policy.ts ownAskIdOf). */
     answer: (a: Made['approval'], decision: 'approve' | 'deny' = 'approve') => companion.store.answerApproval(a.id, { decision, digest: a.digest, device: DEVICE }),
     /** The asker's consume as the Mac relays it once its own checks passed (web/routes/approvals-relay.ts relayConsume). */
     macConsume: (a: Made['approval'], waitToken: string) => mac.relay.relayLedAsk({ op: 'consume', id: a.id, token: waitToken, digest: a.digest, detail: DETAIL, requester: asker }),
@@ -216,6 +216,8 @@ export async function makeWorld(o: WorldOpts) {
       await new Promise((r) => setTimeout(r, 30))
       await fsp.rm(companion.ledAsks.ledAsksFile(), { force: true })
       await fsp.rm(path.join(HOME, 'approvals'), { recursive: true, force: true })
+      // Both boxes' words follow the emptied stores: the companion holds no ask, and the Mac heard so.
+      await mac.drain.drainCompanionJournalNow()
       companion.ledState._resetLedStateForTesting(NEVER_MS)
       mac.effects._resetMirrorEffectsForTesting({ grace: NEVER_MS, retry: [] })
     },

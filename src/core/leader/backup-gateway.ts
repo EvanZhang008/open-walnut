@@ -445,10 +445,8 @@ export async function ledAskDeps(): Promise<LedAskDeps> {
   const [registry, relayProof] = await Promise.all([import('../../web/ws/bridge-registry.js'), import('../approvals/relay-proof.js')])
   return {
     takes: async () => (await import('../approvals/led-asks.js')).takesLedAsks(),
-    macTakesBack: async () => {
-      const [{ macDrains }, { LED_ASK_JOURNAL_KIND }] = await Promise.all([import('../companion-journal.js'), import('../approvals/led-asks.js')])
-      return macDrains(LED_ASK_JOURNAL_KIND)
-    },
+    serves: async (id) => (await import('../approvals/led-asks.js')).servesLedAsk(id),
+    macTakesBack: async () => (await import('../approvals/led-state.js')).macTakesLedAsksBack(),
     linkHas: (h, capability) => registry.bridgeHasCapability(h, capability),
     hold: (proof, sid, h, epoch, hostNames) => relayProof.holdLedAsk(proof, sid, h, epoch, hostNames),
   }

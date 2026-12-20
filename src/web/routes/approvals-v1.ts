@@ -66,9 +66,9 @@ function personOnly(req: Request, res: Response, what: string): boolean {
  */
 function owned(
   res: Response, next: NextFunction, id: string | undefined, work: (led: boolean) => Promise<unknown>,
-  on: { gate?: () => boolean; relay?: () => RelayPlan | Promise<RelayPlan> } = {},
+  on: { gate?: () => boolean; relay?: () => RelayPlan | Promise<RelayPlan>; list?: true } = {},
 ): void {
-  void approvalOwnerRule(id).then((rule) => {
+  void approvalOwnerRule(id, on.list ? 'list' : 'ask').then((rule) => {
     if (!rule.own && 'refusal' in rule) { res.status(rule.refusal.status).json(rule.refusal.body); return undefined }
     if (on.gate && !on.gate()) return undefined
     return rule.own ? answer(res, next, () => work(rule.led)) : answerByRelay(res, next, on.relay)
@@ -344,7 +344,7 @@ approvalsV1Router.get('/approvals', (req: Request, res: Response, next: NextFunc
     // empty: no device key exists any more, and an iPhone app built before that still decodes it.
     const { asksPerson } = await import('../../core/approvals/ask-me.js')
     return { approvals: await listApprovals({ status, viewer: ambientTestRun(), forHost: requestOrigin(req).startsWith('host:') }), keys: [], askMe: await asksPerson(), ...(led ? macAwayField() : {}) }
-  })
+  }, { list: true })
 })
 
 approvalsV1Router.get('/approvals/:id', (req: Request, res: Response, next: NextFunction) => {

@@ -44,8 +44,8 @@
 import crypto from 'node:crypto'
 import { log } from '../../logging/index.js'
 import { readJsonFile } from '../../utils/fs.js'
-import { appendForMac, onMacNamesKind, tellMacJournalDue } from '../companion-journal.js'
-import { LED_ASK_JOURNAL_KIND, ledAsksBox, ledAsksFile } from './led-asks.js'
+import { appendForMac, macDrains, onDrainSaysHeld, onMacNamesKind, tellMacJournalDue } from '../companion-journal.js'
+import { LED_ASK_JOURNAL_KIND, LED_ASKS_CLOSING, holdsUnfinishedLedAsk, ledAsksBox, ledAsksFile } from './led-asks.js'
 import { ASKER_GRACE_MS, askerNoticeFor, askerNoticeText } from './tell-asker.js'
 import type { ApprovalRecord, ApprovalView, ApprovalsFile } from './types.js'
 
@@ -61,6 +61,16 @@ export interface LedStore {
 }
 let own: LedStore | null = null
 export function bindLedStore(store: LedStore): void { own = store }
+
+/**
+ * The Mac this box stands in for takes a new led ask back: its last drain named the kind, and did
+ * not say it names it only for the asks still open (LED_ASKS_CLOSING: its switch is off). With
+ * that name this box still writes every state (appendForMac reads the kind alone), so the Mac
+ * hears how the open asks end, and takes no new ask (leader/led-asks-gateway.ts macTakesBack).
+ */
+export function macTakesLedAsksBack(): boolean {
+  return macDrains(LED_ASK_JOURNAL_KIND) && !macDrains(LED_ASKS_CLOSING)
+}
 
 /**
  * Count one change of a led ask, on the record, inside the store's locked write that makes the
@@ -124,6 +134,8 @@ export async function journalEveryLedAsk(): Promise<number> {
   return n
 }
 onMacNamesKind(LED_ASK_JOURNAL_KIND, journalEveryLedAsk)
+// Said in every drain answer: a Mac whose switch is off names the kind while an ask here is not over for its asker (apply-v2.ts drainedV2Kinds).
+onDrainSaysHeld(LED_ASK_JOURNAL_KIND, () => holdsUnfinishedLedAsk())
 
 /** After this box's start, once its boot is done: see rejournalLedAsksOnStart. */
 const REJOURNAL_AFTER_START_MS = 20_000

@@ -218,6 +218,34 @@ export type KindWrittenElsewhere = 'start-asked' | 'start-dropped' | 'session-se
 export const SWITCHED_KINDS_WRITTEN: readonly KindWrittenElsewhere[] = ['approval-state']
 
 const newlyNamed = new Map<string, () => Promise<unknown>>()
+const stillHolds = new Map<string, () => Promise<boolean>>()
+
+/**
+ * Whether the writer of a switched kind still holds something open that the Mac must hear the end
+ * of, whatever its switch says now (approvals/led-state.ts: a led ask that still waits for the
+ * person, or whose yes its command has not taken yet). Every drain's answer names those kinds (`holds`), so a Mac whose switch is off, and
+ * which has no copy of that ask yet, names the kind until it ended (offline-merge/apply-v2.ts
+ * drainedV2Kinds). One per kind, set as its module loads.
+ */
+export function onDrainSaysHeld(kind: KindWrittenElsewhere, held: () => Promise<boolean>): void {
+  stillHolds.set(kind, held)
+}
+
+/**
+ * The switched kinds the Mac is still owed something of: a record of the kind waits in the journal
+ * (handed out and not acked yet, left for the next batch, or written a moment ago), or its writer
+ * still holds something open (onDrainSaysHeld). The records count so that the answer that says
+ * "nothing held any more" is never the one whose last state is still on its way: a Mac that
+ * stopped naming the kind on that word would leave the state here for good.
+ */
+async function kindsStillHeld(): Promise<string[]> {
+  const waiting = new Set(companionJournalRecords().map((r) => r.kind))
+  const out: string[] = []
+  for (const kind of SWITCHED_KINDS_WRITTEN) {
+    if (waiting.has(kind) || await stillHolds.get(kind)?.().catch(() => false)) out.push(kind)
+  }
+  return out
+}
 
 /**
  * What the writer of `kind` does when the Mac names the kind in a drain after a time it did not:
@@ -623,8 +651,10 @@ export function startCompanionJournalDue(): { stop: () => void } {
 /**
  * The Mac's next batch; `kinds` (what it applies) is kept for the writers. `writes`: the switched
  * kinds this build writes (SWITCHED_KINDS_WRITTEN), which the Mac reads before it names one.
+ * `holds`: those of them the Mac is still owed something of (kindsStillHeld), read after the batch
+ * was taken, so a record of this very batch counts until it is acked.
  */
-export async function drainCompanionJournal(kinds: string[] | null): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; writes: string[]; error?: string; why?: string }> {
+export async function drainCompanionJournal(kinds: string[] | null): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; writes: string[]; holds: string[]; error?: string; why?: string }> {
   if (kinds) {
     const next = [...new Set(kinds)].sort()
     const have = [...readDrains()].sort()
@@ -641,9 +671,10 @@ export async function drainCompanionJournal(kinds: string[] | null): Promise<{ o
   }
   const out = journalOf().drain(COMPANION_JOURNAL_HOME, { kinds, batch: COMPANION_DRAIN_BATCH })
   const writes = [...SWITCHED_KINDS_WRITTEN]
-  if (out.error) return { ok: false, ...out, writes }
+  const holds = await kindsStillHeld()
+  if (out.error) return { ok: false, ...out, writes, holds }
   if (out.records.length) log.session.info('companion journal: drained', { records: out.records.length, more: out.more, firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })
-  return { ok: true, ...out, writes }
+  return { ok: true, ...out, writes, holds }
 }
 
 /** `macNow`: the Mac's clock after it applied them (the handover sends it with the ack). */

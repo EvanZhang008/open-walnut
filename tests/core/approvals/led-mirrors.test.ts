@@ -9,7 +9,8 @@
  *   - `lost` is the one mark that is not the companion's word: only on a mirror still open, the
  *     view untouched, shown as withdrawn, and cleared by a later record of the ask;
  *   - ended mirrors age out as the store's history does, a pending one never;
- *   - a follower, or a leader with the experiment off, keeps and reads none.
+ *   - a follower keeps and reads none; a leader with the experiment off keeps none unless a mirror
+ *     is still open (the switch stops new asks only), and reads one mirror by its id all the same.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -30,7 +31,7 @@ vi.mock('../../../src/core/approvals/led-asks.js', async (orig) => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  LOST_REASON, importLedAskState, keepsLedMirrors, ledMirror, ledMirrorRows, ledMirrorsFile, listLedMirrors, mirrorView, noteLedAskLost, readLedAskState,
+  LOST_REASON, holdsLedMirror, importLedAskState, keepsLedMirrors, ledMirror, ledMirrorRows, ledMirrorsFile, listLedMirrors, mirrorView, noteLedAskLost, readLedAskState,
   type LedAskState,
 } from '../../../src/core/approvals/led-mirrors.js'
 import { APPROVAL_KEEP_MS } from '../../../src/core/approvals/types.js'
@@ -167,18 +168,51 @@ describe('what the fence and the caps read', () => {
 })
 
 describe('who keeps mirrors', () => {
-  it('a follower, and a leader with the experiment off, read none; the file is left as it is', async () => {
+  it('a follower, and a leader with the experiment off and no mirror open, list and count none; the file is left as it is', async () => {
+    // Open as its owner last said, and past its own end: nobody can still answer it.
     await importLedAskState(state(10))
     const before = fs.readFileSync(ledMirrorsFile(), 'utf8')
     for (const who of [{ follower: true, experiment: true }, { follower: false, experiment: false }]) {
       Object.assign(box, who)
       expect(await keepsLedMirrors()).toBe(false)
-      expect(await ledMirror(ID)).toBeUndefined()
       expect(await listLedMirrors({ status: 'all' })).toEqual([])
       expect(await ledMirrorRows()).toEqual([])
     }
+    // A follower holds no mirror at all.
+    Object.assign(box, { follower: true, experiment: true })
+    expect(await ledMirror(ID)).toBeUndefined()
+    expect(await holdsLedMirror(ID)).toBe(false)
     expect(fs.readFileSync(ledMirrorsFile(), 'utf8')).toBe(before)
     Object.assign(box, { follower: false, experiment: true })
     expect((await ledMirror(ID))?.rev).toBe(10)
+  })
+
+  it('the experiment off on the leader: one mirror is still read by its id, and the mirrors are kept while one is open, until it ends, is lost or is past its own end', async () => {
+    const later = new Date(Date.now() + 3_600_000).toISOString()
+    Object.assign(box, { follower: false, experiment: false })
+    await importLedAskState(state(10, approved))
+    // By its id: what the relay of that ask and the telling of its answer read.
+    expect((await ledMirror(ID))?.rev).toBe(10)
+    expect(await holdsLedMirror(ID)).toBe(true)
+    expect(await holdsLedMirror(OTHER)).toBe(false)
+    expect(await keepsLedMirrors()).toBe(false)
+
+    // An ask the companion took while the switch was on, still open: listed and counted until it ends.
+    await importLedAskState(state(1, { expiresAt: later }, OTHER))
+    expect(await keepsLedMirrors()).toBe(true)
+    expect((await listLedMirrors()).map((v) => v.id)).toEqual([OTHER])
+    expect((await ledMirrorRows()).map((r) => r.id).sort()).toEqual([ID, OTHER].sort())
+    // Past its own end on this leader's clock: not kept for it any more.
+    expect(await keepsLedMirrors(Date.parse(later) + 1)).toBe(false)
+    // Lost with the companion's data: nothing left to hear of it.
+    expect(await noteLedAskLost(OTHER)).toBe(true)
+    expect(await keepsLedMirrors()).toBe(false)
+    // The owner says it again, then ends it: kept while open, not after.
+    await importLedAskState(state(2, { expiresAt: later }, OTHER))
+    expect(await keepsLedMirrors()).toBe(true)
+    await importLedAskState(state(3, { ...approved, expiresAt: later }, OTHER))
+    expect(await keepsLedMirrors()).toBe(false)
+    expect(await listLedMirrors({ status: 'all' })).toEqual([])
+    expect(await holdsLedMirror(OTHER)).toBe(true)
   })
 })

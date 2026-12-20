@@ -20,7 +20,7 @@ import { describe, expect, it } from 'vitest'
 import { listOps } from '../../src/ops/index.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { KEPT_LOCAL_EXEMPT_OPS, OTHER_TRIGGER_OPS, OWN_TASK_OPS, OWN_TRIGGER_OPS, keptLocalRefusal, leavesKeptLocalCheck, triggerIdOf, type KeptTrigger } from '../../src/replica/kept-local-calls.js'
+import { KEPT_LOCAL_EXEMPT_OPS, OTHER_TRIGGER_OPS, OWN_TASK_OPS, OWN_TRIGGER_OPS, keptLocalRefusal, leavesKeptLocalCheck, namesLedAsk, triggerIdOf, type KeptTrigger } from '../../src/replica/kept-local-calls.js'
 import { keptTriggerHere } from '../../src/replica/local-calls.js'
 import { isOwnKeptTask, keptTaskNamed } from '../../src/core/replication/kinds/local-tasks.js'
 import { LED_ASK_OPS } from '../../src/core/leader/led-asks-gateway.js'
@@ -128,6 +128,17 @@ describe('the calls that leave the kept-local check while led asks are on', () =
       // The switch named off is the same answer as no switch at all.
       expect(keptLocalRefusal(call(name, args), here, false, { ledAsks: false }), name).toEqual(before)
     }
+  })
+
+  it('a wait, consume or cancel names a led ask by its id\'s shape; a new ask, an id of the Mac\'s and every other op do not', () => {
+    for (const [name, args] of Object.entries(CALLS)) expect(namesLedAsk(call(name, args)), name).toBe(name !== 'approval_request')
+    for (const name of Object.keys(CALLS)) {
+      expect(namesLedAsk(call(name, { id: 'apr-AAAAAAAAAAAA', token: 'tok' })), name).toBe(false)
+      expect(namesLedAsk(call(name, {})), name).toBe(false)
+    }
+    expect(namesLedAsk(call('approval_request', { id: ID, what: 'Push the release' }))).toBe(false)
+    expect(namesLedAsk(call('approval_list', { id: ID }))).toBe(false)
+    expect(namesLedAsk(call('task_get', { id: ID }))).toBe(false)
   })
 
   it('with led asks on they leave the check, whoever calls; every other call is checked as before', () => {

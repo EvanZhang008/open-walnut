@@ -12,9 +12,17 @@
  *                        never a 404, which would tell its waiting command that the ask is gone,
  *                        and it would withdraw. With the experiment off the id is unknown to its
  *                        store, as every unknown id (404), so off is today's answer exactly.
- *   on a follower        that takes no led asks: 503 `leader_only` on every route, as ever.
+ *                        Off, with a mirror of that very ask (led-mirrors.ts holdsLedMirror): the
+ *                        ask was taken while it was on and lives on that box until it ends, so
+ *                        the call is relayed as with it on. The switch stops new asks only.
+ *   on a follower        that takes no led asks and holds none: 503 `leader_only` on every
+ *                        route, as ever.
  *                        that takes them: a led ask's id is served from its own store; a list
- *                        or a new ask with no id is its own too. An id of the leader's shape is
+ *                        or a new ask with no id is its own too.
+ *                        that took one and has the experiment off now: that ask's id is still
+ *                        served from its store, and the list while one waits for the person
+ *                        (led-asks.ts servesLedAsk, listsLedAsks); a new ask is not (`leader_only`).
+ *                        An id of the leader's shape is
  *                        the leader's ask: this box holds no copy of it, so every route on it
  *                        answers 503 `leader_only` in words that say the leader owns that ask
  *                        (LEADER_OWNS_WORDS). Never a 404, which its waiting command would read
@@ -32,7 +40,7 @@ import { isFollower, leaderAnswers } from '../../core/server-role.js'
 import { requestOrigin } from '../middleware/request-origin.js'
 import { hostOrigin } from '../../lib/caller-origin.js'
 import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
-import { LEADER_ONLY_WORDS, ledAsksSwitchOn, takesLedAsks } from '../../core/approvals/led-asks.js'
+import { LEADER_ONLY_WORDS, ledAsksSwitchOn, listsLedAsks, servesLedAsk, takesLedAsks } from '../../core/approvals/led-asks.js'
 import type { ApprovalRequester } from '../../core/approvals/types.js'
 import type { AskerContext } from '../../core/approvals/asker-context.js'
 import type { CallerProof } from '../../providers/gateway-core.js'
@@ -58,19 +66,30 @@ const LEADER_OWNS: OwnerRefusal = { status: 503, body: { error: LEADER_OWNS_WORD
 /** Who serves one approvals route: this server's store, the box that keeps the ask (by relay), or nobody here. */
 export type OwnerRule = { own: true; led: boolean } | { own: false; relay: true } | { own: false; refusal: OwnerRefusal }
 
+/** The leader hands a led ask's call to the box that keeps it: the switch on, or a mirror of that very ask held (it was taken while on). */
+async function leaderRelays(id: string): Promise<boolean> {
+  if (await ledAsksSwitchOn()) return true
+  const { holdsLedMirror } = await import('../../core/approvals/led-mirrors.js')
+  return holdsLedMirror(id)
+}
+
 /**
  * The one owner rule of every approvals route. `id`: the route's approval, or undefined for a
- * route with none (a new ask, the list). `own`: this server's store serves it (`led`: as a box
- * that keeps led asks); `relay`: the leader hands the call to the box that keeps the ask; else
- * the refusal to answer with.
+ * route with none: `noId` says which, a new ask (`ask`) or the list (`list`). `own`: this
+ * server's store serves it (`led`: as a box that keeps led asks); `relay`: the leader hands the
+ * call to the box that keeps the ask; else the refusal to answer with.
+ *
+ * The switch decides a new ask only: an ask that exists is served by its owner, and relayed to
+ * it, until it ends (tests/core/approvals/led-asks-switch-ratchet.test.ts).
  */
-export async function approvalOwnerRule(id: string | undefined): Promise<OwnerRule> {
+export async function approvalOwnerRule(id: string | undefined, noId: 'ask' | 'list' = 'ask'): Promise<OwnerRule> {
   const owner = id === undefined ? undefined : ownerOfApprovalId(id)
-  // The leader: with led asks off no such ask exists for it, so the id is unknown to its store (404), as before led asks.
-  if (!isFollower()) return owner === 'companion' && await ledAsksSwitchOn() ? { own: false, relay: true } : { own: true, led: false }
-  if (!(await takesLedAsks())) return { own: false, refusal: LEADER_ONLY }
-  if (owner === 'mac') return { own: false, refusal: LEADER_OWNS }
-  return { own: true, led: true }
+  // The leader: with led asks off and no mirror of the id, no such ask exists for it, so the id is unknown to its store (404), as before led asks.
+  if (!isFollower()) return owner === 'companion' && await leaderRelays(id!) ? { own: false, relay: true } : { own: true, led: false }
+  // An ask this box made: its store serves it while it is held, the switch on or off.
+  if (owner === 'companion') return await servesLedAsk(id) ? { own: true, led: true } : { own: false, refusal: LEADER_ONLY }
+  if (owner === 'mac') return { own: false, refusal: await takesLedAsks() ? LEADER_OWNS : LEADER_ONLY }
+  return await (noId === 'list' ? listsLedAsks() : takesLedAsks()) ? { own: true, led: true } : { own: false, refusal: LEADER_ONLY }
 }
 
 /** What the daemon's proof says of the asker (caller-proof-v1), written on the requester. */

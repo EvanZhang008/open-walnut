@@ -331,43 +331,73 @@ describe('the asking session hears an answer nothing read, once', () => {
   })
 })
 
-describe('the experiment off on the Mac: every surface is as before', () => {
-  it('the lists, the fence, the caps, a led ask\'s id and the telling ignore the mirrors, which stay on disk and are back when it is on again', async () => {
-    const y = (await w.ask('Push the release')).approval
-    for (let i = 0; i < 5; i++) await w.ask(`Chore ${i}`, { plain: true, taskId: 't-acme-loop', sessionId: 's-acme-loop' })
+describe('the experiment off on the Mac', () => {
+  it('with no led ask open, the lists, the fence and the caps ignore the mirrors, which stay on disk and are back when it is on again; an id with no mirror is unknown as before', async () => {
+    const { approval: y, waitToken } = await w.ask('Push the release')
+    const chores: string[] = []
+    for (let i = 0; i < 5; i++) chores.push((await w.ask(`Chore ${i}`, { plain: true, taskId: 't-acme-loop', sessionId: 's-acme-loop' })).approval.id)
+    // Answered and spent: nothing of it is left for its command to take.
     await w.answer(y)
+    expect((await w.companionConsume(y, waitToken)).used).toBe(true)
+    for (const id of chores) await w.companion.store.cancelInternal(id, 'the test is done with it')
     await hears()
     const file = path.join(w.HOME, 'approvals', 'led-mirrors.json')
     const onDisk = fs.readFileSync(file, 'utf8')
-    expect((await listed()).length).toBe(5)
+    expect((await w.mac.lists.listApprovalsWithMirrors({ status: 'all' })).length).toBe(6)
 
     await w.setExperiment(false)
+    expect(await w.mac.mirrors.keepsLedMirrors()).toBe(false)
     expect(await listed()).toEqual([])
     expect(await w.mac.lists.listApprovalsWithMirrors({ status: 'all' })).toEqual([])
-    expect(await mirror(y.id)).toBeUndefined()
     expect(await w.mac.mirrors.ledMirrorRows()).toEqual([])
-    // A led ask's id is unknown here, as any unknown id, and nothing is relayed.
+    // A led ask's id this Mac holds no mirror of is unknown here, as any unknown id, and nothing is relayed.
     const seen = w.door.asksSeen
     const unknown = await request(w.macApp).get('/api/v1/approvals/apr-Ab3_xYz09-Qw')
-    const led = await request(w.macApp).get(`/api/v1/approvals/${y.id}`)
+    const led = await request(w.macApp).get('/api/v1/approvals/apr-C1Zz3_xYz09-QwErTy')
     expect(led.status).toBe(unknown.status)
     expect(led.body).toEqual(unknown.body)
-    expect(await w.mac.effects.tellMirrorAsker(y.id)).toBe('none')
     expect(w.door.asksSeen).toBe(seen)
-    expect(macTold.sends).toEqual([])
     // The caps and the fence count the Mac's own asks alone.
     expect((await macPlain('One more chore', 'loop')).approval.status).toBe('pending')
     expect(fs.readFileSync(file, 'utf8'), 'the mirrors are left as they are').toBe(onDisk)
+    // The drain no longer names the kind: nothing new is taken, nothing more is written.
+    await hears()
+    expect(w.companion.journal.macDrains('approval-state')).toBe(false)
 
     await w.setExperiment(true)
-    expect((await listed()).length).toBe(6)
+    expect((await w.mac.lists.listApprovalsWithMirrors({ status: 'all' })).length).toBe(7)
     expect((await mirror(y.id))?.view.status).toBe('approved')
   })
 
-  it('off, a single-use ask the companion keeps holds nothing back on the Mac', async () => {
-    await w.ask('Push the release')
+  it('an ask the companion took before it was turned off is still his to answer: its id is relayed, and its answer nothing read is told once', async () => {
+    const y = (await w.ask('Push the release')).approval
+    await w.answer(y)
     await hears()
     await w.setExperiment(false)
+    const seen = w.door.asksSeen
+    const led = await request(w.macApp).get(`/api/v1/approvals/${y.id}`)
+    expect(led.status, JSON.stringify(led.body)).toBe(200)
+    expect(led.body.approval).toMatchObject({ id: y.id, status: 'approved', owner: 'companion' })
+    expect(w.door.asksSeen).toBe(seen + 1)
+    expect(await w.mac.effects.tellMirrorAsker(y.id)).toBe('told')
+    expect(macTold.sends.map((s) => s.sid)).toEqual([SID])
+    expect(await w.mac.effects.tellMirrorAsker(y.id)).toBe('read')
+    expect(macTold.sends.map((s) => s.sid)).toEqual([SID])
+  })
+
+  it('off, a single-use ask the companion still keeps is on his devices until it ends: it holds the next one back as with it on, and no longer once it ended', async () => {
+    const y = (await w.ask('Push the release')).approval
+    await hears()
+    await w.setExperiment(false)
+    expect(await w.mac.mirrors.keepsLedMirrors()).toBe(true)
+    expect((await listed()).map((a) => a.id)).toEqual([y.id])
+    await expect(macSingleUse('Publish the docs')).rejects.toMatchObject({ code: 'biometric_pending', message: expect.stringContaining(y.id) })
+    // He answers it on his phone; the Mac still drains its states, so it hears the end.
+    await w.answer(y, 'deny')
+    await hears()
+    expect((await mirror(y.id))?.view.status).toBe('denied')
+    expect(await w.mac.mirrors.keepsLedMirrors()).toBe(false)
+    expect(await listed()).toEqual([])
     expect((await macSingleUse('Publish the docs')).approval.status).toBe('pending')
   })
 })

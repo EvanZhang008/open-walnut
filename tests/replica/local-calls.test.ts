@@ -368,6 +368,45 @@ describe('local calls', () => {
     expect(router.calls).toHaveLength(1)
   })
 
+  it('with led asks off, a wait, consume or cancel of an ask the leading box already made still runs: the switch stops new asks only', async () => {
+    const asked: string[] = []
+    const sent: Array<Record<string, unknown>> = []
+    const handle = createLocalCalls({
+      request: async (cmd, params) => { sent.push({ cmd, ...params }); return { ok: true } },
+      hostKey: 'devbox', capabilities: () => ['caller-proof-v1'], leaderAnswers: () => false,
+      localTasks: async () => ({ tasks: new Set(['kept-task-0001']), sessions: new Set(['kept-session-0001']) }),
+      ledAsks: async () => { asked.push('read'); return false },
+    })
+    router.outcome = { ok: false, error: { code: 'internal', message: 'Approvals are kept on the Mac, which does not answer right now.', api: { status: 503, code: 'needs_leader' } }, opStatus: 503 }
+    const LED = 'apr-C1AAAAAAAAAAAAAAAA'
+    const calls = [
+      { name: 'approval_wait', args: { id: LED, token: 'tok', wait_ms: 0, reader: 'kept-session-0001' } },
+      { name: 'approval_consume', args: { id: LED, token: 'tok', digest: 'a'.repeat(64), detail: '/home/user/work/kept-task-0001/repo' } },
+      { name: 'approval_cancel', args: { id: LED, token: 'tok', reason: 'kept-task-0001' } },
+    ]
+    for (const [i, payload] of calls.entries()) {
+      handle(event({ relayId: 20 + i, callerSid: 'kept-session-0001', payload }))
+      await vi.waitFor(() => expect(sent).toHaveLength(i + 1))
+      // Not a kept-local refusal: its route's plain needs_leader, which the process manager relays to the box that keeps the ask.
+      expect(sent[i], payload.name).toMatchObject({ relayId: 20 + i, errorCode: 'needs_leader', detail: { final: true } })
+      expect((sent[i]!.detail as Record<string, unknown>).why, payload.name).toBeUndefined()
+    }
+    expect(router.calls).toHaveLength(calls.length)
+    // The id says it: the switch is not even read for them.
+    expect(asked).toEqual([])
+    // An ask of the Mac's, and a new ask, are refused here as before with the switch off.
+    for (const [i, payload] of [
+      { name: 'approval_wait', args: { id: 'apr-AAAAAAAAAAAA', token: 'tok', reader: 'kept-session-0001' } },
+      { name: 'approval_request', args: { what: 'Push the release', cwd: '/home/user/work/kept-task-0001/repo' } },
+    ].entries()) {
+      handle(event({ relayId: 30 + i, callerSid: 'kept-session-0001', payload }))
+      await vi.waitFor(() => expect(sent).toHaveLength(calls.length + i + 1))
+      expect(sent.at(-1), payload.name).toMatchObject({ relayId: 30 + i, errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } })
+    }
+    expect(router.calls).toHaveLength(calls.length)
+    expect(asked).toEqual(['read', 'read'])
+  })
+
   it('an event that is no relay is ignored', async () => {
     const s = setup()
     await s.handle({ ev: 'gateway-request', relayId: 'x' })

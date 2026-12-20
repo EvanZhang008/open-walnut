@@ -16,7 +16,8 @@
  *   - a Y already answered and spent still ends the X nobody waits on;
  *   - the proof crosses in the journal record, in no view and in no list;
  *   - the Mac came back as the command asked again: it makes no second ask of the step;
- *   - with the experiment off the Mac takes no state of the companion's, so X stays as it is.
+ *   - with the experiment turned off the Mac still takes the state of an ask that waits (the
+ *     companion says it holds one), so the two are settled as with it on.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import crypto from 'node:crypto'
@@ -227,19 +228,15 @@ describe('what crosses, and when nothing does', () => {
     expect(JSON.stringify(rec)).not.toContain(crypto.createHash('sha256').update(x.waitToken).digest('hex'))
   })
 
-  it('with the experiment off the Mac takes no state of the companion\'s: its own ask stays as it is', async () => {
+  it('with the experiment turned off before the Mac heard of it, the Mac still takes the state of an ask that waits: the two are settled as with it on', async () => {
     const x = await macAsk()
     const made = await w.ask(WHAT, { plain: true, supersedes: { id: x.approval.id, proof: supersedesProofOf(x.waitToken) } })
     const y = made.approval
     await commandWaitsOn(made)
+    // The switch stops new asks only: the companion says it still holds one, and the Mac drains its state.
     await w.setExperiment(false)
-    await w.drain()
-    expect(await w.mac.mirrors.ledMirror(y.id)).toBeUndefined()
-    expect((await macRecord(x.approval.id)).status).toBe('pending')
-    expect(await open()).toEqual([x.approval.id])
-    // On again: the state is taken, and the ask is withdrawn then.
-    await w.setExperiment(true)
     await macHearsOf(y.id)
     expect(await macRecord(x.approval.id)).toMatchObject({ status: 'canceled', supersededBy: y.id })
+    expect(await open()).toEqual([y.id])
   })
 })

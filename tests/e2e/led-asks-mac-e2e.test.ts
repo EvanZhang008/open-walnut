@@ -242,17 +242,23 @@ describe('an ask the companion keeps, on the Mac that leads its host again', () 
     companion.ask = kept
   }, 60_000)
 
-  it('the experiment off: no mirror in the list, the id unknown as any unknown id, nothing relayed, and the drain names no approval-state', async () => {
+  it('the experiment off, the ask ended: no mirror in the list and the drain names no approval-state; a led ask\'s id with no mirror is unknown as any unknown id, and the ask it mirrors is still relayed by its id', async () => {
     await updateConfig({ experimental: { companion_owns_asks: false } })
     try {
       const calls = companion.calls.length
       const all = (await http('GET', '/api/v1/approvals?status=all')).body.approvals as Array<{ id: string }>
       expect(all.map((a) => a.id)).not.toContain(LED_ID)
       const unknown = await http('GET', '/api/v1/approvals/apr-Ab3_xYz09-Qw')
-      const led = await http('GET', `/api/v1/approvals/${LED_ID}`)
+      const led = await http('GET', '/api/v1/approvals/apr-C1Zz3_xYz09-QwErTy')
       expect(led.status).toBe(unknown.status)
       expect(led.body).toEqual(unknown.body)
       expect(companion.calls).toHaveLength(calls)
+      // The ask the companion took while it was on: the switch stops new asks only, so a call on
+      // it still reaches the one store that can answer.
+      const kept = await http('GET', `/api/v1/approvals/${LED_ID}`)
+      expect(kept.status, JSON.stringify(kept.body)).toBe(200)
+      expect(kept.body.approval.id).toBe(LED_ID)
+      expect(companion.calls).toHaveLength(calls + 1)
       await drainCompanionJournalNow()
       expect(companion.drains.at(-1)).not.toContain('approval-state')
       expect(companion.drains.at(-1)!.length).toBeGreaterThan(5)

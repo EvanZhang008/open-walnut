@@ -25,9 +25,13 @@
  * in its store, expires none on its clock and tells no session an answer the companion never got.
  * It moves with the leader's data like the rest of `approvals/`.
  *
- * Read only while this server is the leader and the experiment is on in its settings
- * (keepsLedMirrors): off, every list, the fence and the caps are as before, and the file is left
- * as it is for the day the switch is turned on again.
+ * Listed and counted only while this server is the leader and keeps mirrors (keepsLedMirrors):
+ * the experiment on in its settings, or, with it off, while a mirror is still open. The switch
+ * stops new asks only: an ask the companion took while it was on stays in the person's lists, in
+ * the fence and the caps, and its states are still drained (offline-merge/apply-v2.ts), until it
+ * ends. Off with none open, every list, the fence and the caps are as before, and the file is left
+ * as it is for the day the switch is turned on again. One mirror read by its id (ledMirror,
+ * holdsLedMirror) is read whatever the switch says: only a call on that very ask reads it.
  */
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
@@ -81,9 +85,43 @@ function serial<R>(fn: () => Promise<R>): Promise<R> {
   return run
 }
 
-/** This server keeps mirrors: the leader, with the experiment on in its settings. */
-export async function keepsLedMirrors(): Promise<boolean> {
-  return !isFollower() && await ledAsksSwitchOn()
+/** A mirror the person can still answer and its command still waits on: open as its owner last said, not lost, not past its own end. */
+function stillOpen(m: LedMirror, now: number): boolean {
+  return !m.lost && m.view.status === 'pending' && Date.parse(m.view.expiresAt) > now
+}
+
+/** Every mirror in the file, whatever the switch says. */
+async function held(): Promise<LedMirror[]> {
+  const file = await readJsonFile<LedMirrorsFile>(ledMirrorsFile(), EMPTY)
+  return Array.isArray(file?.mirrors) ? file.mirrors : []
+}
+
+/**
+ * This server keeps mirrors: the leader, with the experiment on in its settings, or with it off
+ * while a mirror is still open (see the header: the switch turned off never strands an ask the
+ * companion already took).
+ */
+export async function keepsLedMirrors(now = Date.now()): Promise<boolean> {
+  if (isFollower()) return false
+  return await ledAsksSwitchOn() || (await held().catch(() => [])).some((m) => stillOpen(m, now))
+}
+
+/**
+ * Every mirror this leader holds, the switch on or off: for the start's sweep of answers nobody
+ * was told (led-mirror-effects.ts rearmMirrorNotices), which must not skip an ask that ended
+ * after the switch was turned off. None on a follower.
+ */
+export async function heldLedMirrors(): Promise<LedMirror[]> {
+  return isFollower() ? [] : held()
+}
+
+/**
+ * This leader holds a mirror of the ask `id`, the switch on or off: the companion took that ask
+ * and keeps it, so a call on it is relayed there (web/routes/approvals-led.ts) for as long as the
+ * mirror is kept. Never true on a follower.
+ */
+export async function holdsLedMirror(id: string): Promise<boolean> {
+  return !isFollower() && (await held().catch(() => [])).some((m) => m.id === id)
 }
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0
@@ -181,13 +219,21 @@ export async function noteLedAskLost(id: string): Promise<boolean> {
   return !!marked
 }
 
-async function mirrors(): Promise<LedMirror[]> {
-  if (!(await keepsLedMirrors())) return []
-  return (await readJsonFile<LedMirrorsFile>(ledMirrorsFile(), EMPTY)).mirrors
+/** The mirrors while this server keeps them (keepsLedMirrors), from one read of the file. */
+async function mirrors(now = Date.now()): Promise<LedMirror[]> {
+  if (isFollower()) return []
+  const all = await held()
+  return await ledAsksSwitchOn() || all.some((m) => stillOpen(m, now)) ? all : []
 }
 
+/**
+ * One mirror by its id, the switch on or off (see the header): what the relay of that ask reads
+ * (its asking host), and what the telling of its answer reads, also after the last open mirror
+ * ended and this leader stopped keeping them.
+ */
 export async function ledMirror(id: string): Promise<LedMirror | undefined> {
-  return (await mirrors()).find((m) => m.id === id)
+  if (isFollower()) return undefined
+  return (await held()).find((m) => m.id === id)
 }
 
 /** The mirrors of the asks that say they were asked again for this ask of the leader's own (supersedes.ts): a claim each, not yet checked. */

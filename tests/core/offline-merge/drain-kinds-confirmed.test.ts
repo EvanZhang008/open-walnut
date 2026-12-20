@@ -22,6 +22,7 @@ import {
   APPLIED_V2_KINDS, MAC_DRAINS, SWITCHED_V2_KINDS, _resetCompanionWritesForTesting, drainedV2Kinds, noteCompanionWrites,
 } from '../../../src/core/offline-merge/apply-v2.js'
 import { SWITCHED_KINDS_WRITTEN } from '../../../src/core/companion-journal.js'
+import { LED_ASKS_CLOSING } from '../../../src/core/approvals/led-asks.js'
 import { COMPANION_HANDOVER_HOST } from '../../../src/core/companion-journal-drain.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 
@@ -33,14 +34,14 @@ const CLASSIC = APPLIED_V2_KINDS.filter((k) => !(k in SWITCHED_V2_KINDS))
  * One drain of a journal that holds nothing, against a stand-in whose every answer carries
  * `writes` (undefined: the field is absent, as from an older build). The kinds each round named.
  */
-async function drain(writes: unknown, hostKey = COMPANION_HANDOVER_HOST): Promise<string[][]> {
+async function drain(writes: unknown, hostKey = COMPANION_HANDOVER_HOST, holds?: unknown): Promise<string[][]> {
   const named: string[][] = []
   await runOfflineHandover({
     hostKey, journalV2: true,
     send: async (cmd, params) => {
       if (cmd !== 'offline.drain') return { ok: true }
       named.push([...((params?.kinds as string[] | undefined) ?? [])])
-      return { ok: true, records: [], more: false, now: Date.now(), ...(writes === undefined ? {} : { writes }) }
+      return { ok: true, records: [], more: false, now: Date.now(), ...(writes === undefined ? {} : { writes }), ...(holds === undefined ? {} : { holds }) }
     },
   })
   return named
@@ -97,6 +98,32 @@ describe('the Mac names a switched kind only to a companion that said it writes 
     expect(names(await drain([KIND]))).toEqual([true])
   })
 
+  it('the experiment off and the companion says it still holds an open ask: named from the next round of that drain, with the "no new ask" name beside it, until it says it holds none', async () => {
+    await experiment(false)
+    const closing = (rounds: string[][]) => rounds.map((kinds) => kinds.includes(LED_ASKS_CLOSING))
+    // The first answer says "held": the kind is named from the next round, never without the name that stops new asks.
+    const first = await drain([KIND], COMPANION_HANDOVER_HOST, [KIND])
+    expect(names(first)).toEqual([false, true])
+    expect(closing(first)).toEqual([false, true])
+    // While it holds one: from the first round of every drain.
+    const during = await drain([KIND], COMPANION_HANDOVER_HOST, [KIND])
+    expect([names(during), closing(during)]).toEqual([[true], [true]])
+    // It ended there (an answer with none, or an older build's answer without the field): dropped in that same drain.
+    const after = await drain([KIND], COMPANION_HANDOVER_HOST, [])
+    expect([names(after), closing(after)]).toEqual([[true, false], [true, false]])
+    expect(names(await drain([KIND]))).toEqual([false])
+    // A kind the companion's build does not write is never named for it, held or not; a host's word counts for nothing.
+    _resetCompanionWritesForTesting()
+    expect(names(await drain(undefined, COMPANION_HANDOVER_HOST, [KIND]))).toEqual([false])
+    expect(names(await drain([KIND], 'some-host', [KIND]))).toEqual([false])
+    expect(await drainedV2Kinds('some-host')).not.toContain(LED_ASKS_CLOSING)
+    // With the experiment on the name is never sent: the companion takes new asks.
+    await experiment(true)
+    const on = await drain([KIND], COMPANION_HANDOVER_HOST, [KIND])
+    expect(names(on).at(-1)).toBe(true)
+    expect(closing(on)).not.toContain(true)
+  })
+
   it('only the companion\'s own answer counts: a host\'s journal says nothing for it, and a host is told what it always was', async () => {
     await drain([KIND], 'build-box')
     expect(await drainedV2Kinds(COMPANION_HANDOVER_HOST)).not.toContain(KIND)
@@ -123,7 +150,7 @@ describe('both sides name the same kinds', () => {
     const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
     const journal = read('src/core/companion-journal.ts')
     expect(journal).toContain('const writes = [...SWITCHED_KINDS_WRITTEN]')
-    expect(journal).toContain('return { ok: true, ...out, writes }')
+    expect(journal).toContain('return { ok: true, ...out, writes, holds }')
     // The door hands the store's answer on whole.
     expect(read('src/web/routes/bridge-journal.ts')).toContain('res.json(out.ok ? out : {')
     const handover = read('src/core/offline-handover.ts')

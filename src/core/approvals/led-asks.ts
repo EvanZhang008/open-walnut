@@ -30,12 +30,22 @@
  * The hand-back: the ask never moves. Every change of it is written for the Mac
  * (LED_ASK_JOURNAL_KIND, led-state.ts), which keeps a read-only mirror (led-mirrors.ts) and relays
  * every call on the ask to this box's door (led-relay.ts, web/routes/bridge-approvals.ts).
+ *
+ * The switch decides new asks only. Turned off, this box takes no new ask (takesLedAsks), and an
+ * ask it already holds is served as before until it ends: its command's wait, consume and cancel,
+ * the phone's list, read and answer, and the Mac's relay (servesLedAsk, listsLedAsks; the Mac's
+ * door is there on every box with the capability). The Mac does the same on its side (led-mirrors.ts keepsLedMirrors,
+ * holdsLedMirror). Every reader of the switch is listed, with which of the two it decides, in
+ * tests/core/approvals/led-asks-switch-ratchet.test.ts: one that would refuse an ask already
+ * taken is red there.
  */
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
+import { readJsonFileKept } from '../../utils/json-kept.js'
 import { hasCapability } from '../capabilities.js'
 import { isFollower } from '../server-role.js'
-import type { ApprovalAnswer, ApprovalRequester, ApprovalView } from './types.js'
+import { ownerOfApprovalId } from './approval-owner.js'
+import { ANSWER_TAKE_MS, type ApprovalAnswer, type ApprovalRequester, type ApprovalView, type ApprovalsFile } from './types.js'
 import type { UserActivity } from './single-use-fence.js'
 
 /** The experiment that turns led asks on (core/experimental.ts), beside the capability. */
@@ -77,9 +87,94 @@ export function ledAsksFile(): string {
   return path.join(WALNUT_HOME, 'local', 'led-asks.json')
 }
 
-/** This server takes and serves led asks now: the capability, and the experiment in its copy of the settings. */
+/**
+ * This server takes a NEW led ask now: the capability, and the experiment in its copy of the
+ * settings. Never the test for an ask that exists: that one is servesLedAsk or listsLedAsks,
+ * which hold with the switch off too.
+ */
 export async function takesLedAsks(): Promise<boolean> {
   return ledAsksBox() && await ledAsksSwitchOn()
+}
+
+/**
+ * The drain name by which a Mac says it takes no new led ask while it still names
+ * LED_ASK_JOURNAL_KIND: its switch is off, and it drains the kind only to hear how the asks still
+ * open end (offline-merge/apply-v2.ts drainedV2Kinds). This box then writes their states as
+ * before and takes nothing new (leader/backup-gateway.ts macTakesBack). Never a record's kind.
+ */
+export const LED_ASKS_CLOSING = 'approval-state.no-new'
+
+/**
+ * The asks this box's own file holds, read as they are (no sweep, no write): only to tell whether
+ * one is there. The kept read, as the store's own (store.ts): the file is parsed once per version
+ * of it, however often a call looks, and what it hands out is shared and never changed here.
+ */
+async function ledAsksHeld(): Promise<Readonly<ApprovalsFile>['approvals']> {
+  if (!ledAsksBox()) return []
+  try {
+    const file = await readJsonFileKept<ApprovalsFile>(ledAsksFile(), { version: 1, approvals: [] })
+    return Array.isArray(file?.approvals) ? file.approvals : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * This box serves the ask `id`: one of its own shape, while the switch is on or while its store
+ * still holds that ask. An ask's owner never changes and nobody else can answer it, so the switch
+ * turned off does not take an ask already made from its asker or from the person: it is waited
+ * on, answered, spent and withdrawn here until it ends. With the switch off an id this store does
+ * not hold is not served, so a box that never took an ask answers exactly as before.
+ */
+export async function servesLedAsk(id: unknown): Promise<boolean> {
+  if (!ledAsksBox() || typeof id !== 'string' || ownerOfApprovalId(id) !== 'companion') return false
+  return await ledAsksSwitchOn() || (await ledAsksHeld()).some((a) => a.id === id)
+}
+
+/**
+ * This box answers the list of approvals: the switch is on, or an ask it holds still waits for
+ * the person (so the phone finds it while the Mac is away). Off with nothing open: 503, as before.
+ */
+export async function listsLedAsks(now = Date.now()): Promise<boolean> {
+  return ledAsksBox() && (await ledAsksSwitchOn() || (await ledAsksHeld()).some((a) => waitsForPerson(a, now)))
+}
+
+type HeldAsk = ApprovalsFile['approvals'][number]
+
+/** How long past its own end an ask still open in the store counts as held: its "expired" is about to be written. */
+const ENDED_UNWRITTEN_MS = 60 * 60_000
+
+/** The ask still waits for the person: open, and not past its own end. */
+function waitsForPerson(a: HeldAsk, now: number): boolean {
+  return a.status === 'pending' && Date.parse(a.expiresAt) > now
+}
+
+/**
+ * His yes is still there for the asking command to take. A single-use yes is taken when it is
+ * spent; any other when its command read it. It counts for as long as the store would give it
+ * (store.ts staleYes) and never for ever: within ANSWER_TAKE_MS of his tap, and on an ask with a
+ * clock of its own until that ask's end too. Every ask this box takes today is open until he
+ * answers, so the first half is the rule in use.
+ */
+function yesNotTaken(a: HeldAsk, now: number): boolean {
+  if (a.status !== 'approved' || a.consumedAt || (!a.singleUse && a.readAt)) return false
+  const tapped = Date.parse(a.answer?.at ?? '')
+  const justTapped = Number.isFinite(tapped) && now - tapped <= ANSWER_TAKE_MS
+  return justTapped || (!a.untilBack && Date.parse(a.expiresAt) > now)
+}
+
+/**
+ * An ask this box holds is not over for its asker: it is still open, or his yes is still there to
+ * be taken. What its journal says in every drain answer (led-state.ts, companion-journal.ts
+ * `holds`), so a Mac whose switch is off hears of that ask and of its end, and relays its command
+ * to it, even when it holds no copy of it yet. An open ask counts a while past its own end too
+ * (ENDED_UNWRITTEN_MS): the store writes "expired" a moment after that end, and the Mac must still
+ * name the kind when it does. Never for ever: an end the store writes later than that (its timer
+ * runs at most about 24.8 days, an ask open until he answers lives 30, so that one is written at
+ * the next read or start) is a state in the journal, which counts by itself (companion-journal.ts).
+ */
+export async function holdsUnfinishedLedAsk(now = Date.now()): Promise<boolean> {
+  return (await ledAsksHeld()).some((a) => (a.status === 'pending' && Date.parse(a.expiresAt) + ENDED_UNWRITTEN_MS > now) || yesNotTaken(a, now))
 }
 
 /**

@@ -105,23 +105,43 @@ describe('the kind is written only for a Mac that drains it', () => {
 describe('the experiment turned off on the Mac', () => {
   beforeEach(async () => { await w.wipe() })
 
-  it('a record already written is not handed out and not applied, changes meanwhile write none, and turning it on again brings the newest state', async () => {
-    const y = (await w.ask('Push the release')).approval
-    expect(w.stateRecords()).toHaveLength(1)
+  it('with no ask left unfinished, the states already written are still handed out, once; then the kind is named no more, changes meanwhile write none, and turning it on again brings the newest state', async () => {
+    const { approval: y, waitToken } = await w.ask('Push the release')
+    // He said no: nothing waits for him, and there is no yes for its command to take.
+    await w.answer(y, 'deny')
+    expect(w.stateRecords()).toHaveLength(2)
     await w.setExperiment(false)
-    expect(await w.drain()).toMatchObject({ failed: 0, replayed: 0 })
+    // The companion's answer says states of the kind still wait in its journal: the same drain takes them, then stops naming it.
+    expect(await w.drain()).toMatchObject({ failed: 0, replayed: 2 })
+    expect((await mirror(y.id))?.view.status).toBe('denied')
+    expect(w.stateRecords(), 'none left behind in the journal').toEqual([])
     expect(w.companion.journal.macDrains('approval-state')).toBe(false)
-    expect(w.stateRecords(), 'kept on the companion, not lost').toHaveLength(1)
-    await w.setExperiment(true)
-    expect(await mirror(y.id), 'nothing acted while it was off').toBeUndefined()
-    await w.setExperiment(false)
-    // He answers on the phone meanwhile: the companion writes nothing for a Mac that does not take it.
-    await w.answer(y)
-    expect(w.stateRecords()).toHaveLength(1)
+    // Its command reads his no meanwhile: the companion writes nothing for a Mac that does not take it.
+    expect((await w.companion.store.waitApproval(y.id, waitToken, 0)).approval.status).toBe('denied')
+    expect(w.stateRecords()).toEqual([])
+    expect(await w.drain()).toMatchObject({ failed: 0, replayed: 0 })
+    expect((await mirror(y.id))?.view.readAt).toBeUndefined()
     await w.setExperiment(true)
     expect(await w.drain()).toMatchObject({ failed: 0 })
-    expect((await mirror(y.id))?.view.status).toBe('approved')
+    expect((await mirror(y.id))?.view).toMatchObject({ status: 'denied', readAt: expect.any(String) })
     expect(w.stateRecords()).toEqual([])
+  })
+
+  it('with an ask that still waits for him, the Mac hears of it all the same and of its end, and the companion takes no new one for it', async () => {
+    const y = (await w.ask('Push the release')).approval
+    expect(w.stateRecords()).toHaveLength(1)
+    // Turned off before the Mac ever drained: the companion's answer says it holds an ask, and the same drain brings it.
+    await w.setExperiment(false)
+    expect(await w.drain()).toMatchObject({ failed: 0, replayed: 1 })
+    expect((await mirror(y.id))?.view.status).toBe('pending')
+    expect(w.companion.journal.macDrains('approval-state')).toBe(true)
+    expect(w.companion.ledState.macTakesLedAsksBack()).toBe(false)
+    await w.answer(y, 'deny')
+    expect(await w.drain()).toMatchObject({ failed: 0 })
+    expect((await mirror(y.id))?.view.status).toBe('denied')
+    // Over: the next drain names the kind no more.
+    expect(await w.drain()).toMatchObject({ failed: 0, replayed: 0 })
+    expect(w.companion.journal.macDrains('approval-state')).toBe(false)
   })
 })
 

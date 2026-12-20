@@ -17,7 +17,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('bridge-approvals-door'))
 
-const box = vi.hoisted(() => ({ on: true }))
+const box = vi.hoisted(() => ({ on: true, capability: true }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/server-role.js')>()),
   isFollower: () => true,
@@ -25,7 +25,7 @@ vi.mock('../../../src/core/server-role.js', async (orig) => ({
 }))
 vi.mock('../../../src/core/approvals/led-asks.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/approvals/led-asks.js')>()),
-  ledAsksBox: () => true,
+  ledAsksBox: () => box.capability,
   takesLedAsks: async () => box.on,
   ledAsksSwitchOn: async () => box.on,
   ledActivity: async () => ({ lastSeenAt: 1_000, streaming: false }),
@@ -123,14 +123,49 @@ describe('who the door lets in', () => {
     expect((router.match(/router\.(get|post|put|patch|delete|all)\(/g) ?? [])).toEqual(['router.post('])
   })
 
-  it('with led asks off the door is not there, for the Mac and for anyone: the answer of an unknown path', async () => {
+  it('on a box without the capability the door is not there, for the Mac and for anyone: the answer of an unknown path', async () => {
     const { approval } = await ask('Push the release')
-    box.on = false
-    for (const token of [mac, phone, null]) {
-      const res = await call({ op: 'get', id: approval.id }, token)
-      expect(res.status).toBe(404)
-      expect(res.body).toEqual({ error: 'no such path' })
+    box.capability = false
+    try {
+      for (const token of [mac, phone, null]) {
+        const res = await call({ op: 'get', id: approval.id }, token)
+        expect(res.status).toBe(404)
+        expect(res.body).toEqual({ error: 'no such path' })
+      }
+    } finally {
+      box.capability = true
     }
+  })
+
+  it('with led asks off the door stays, for the Mac alone: every op of an ask this box holds is answered from its store', async () => {
+    const { approval, waitToken } = await ask('Push the release')
+    box.on = false
+    for (const [who, token, status] of [['nobody', null, 401], ['a phone', phone, 403]] as const) {
+      expect((await call({ op: 'get', id: approval.id }, token)).status, who).toBe(status)
+    }
+    const calls: Record<string, Record<string, unknown>> = {
+      get: {}, wait: { token: waitToken, wait_ms: 0 }, tell: {},
+      answer: { decision: 'approve', digest: approval.digest, device: { name: 'Console', kind: 'web' } },
+      consume: { token: waitToken, digest: approval.digest, detail: approval.detail, requester: approval.requester },
+      cancel: { token: waitToken },
+    }
+    // Every op of the door (led-relay.ts LED_DOOR_OPS): one added there is red here until it has a call.
+    expect(Object.keys(calls).sort()).toEqual([...LED_DOOR_OPS].sort())
+    for (const op of ['get', 'wait', 'answer', 'tell', 'consume', 'cancel']) {
+      const res = await call({ op, id: approval.id, ...calls[op] })
+      expect(res.body.notRun, `${op}: ${JSON.stringify(res.body)}`).toBeUndefined()
+      expect(res.status, `${op}: ${JSON.stringify(res.body)}`).not.toBe(404)
+      expect(res.status, `${op}: ${JSON.stringify(res.body)}`).toBeLessThan(500)
+    }
+    expect((await getApproval(approval.id))?.status).toBe('approved')
+  })
+
+  it('with led asks off, an ask this box does not hold is the store\'s own 404 not_found, never a closed door: the Mac that still mirrors it tells its asker it is lost', async () => {
+    box.on = false
+    const res = await call({ op: 'wait', id: LOST_ID, token: 't'.repeat(32), wait_ms: 0 })
+    expect(res.status).toBe(404)
+    expect(res.body).toMatchObject({ code: 'not_found' })
+    expect(res.body.notRun).toBeUndefined()
   })
 })
 

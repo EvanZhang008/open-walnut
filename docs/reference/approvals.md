@@ -330,6 +330,8 @@ got 503 from the companion, and the host could only keep a note of the step for 
 experiment `companion_owns_asks` on, and on a companion that names the capability
 `lead-approvals`, the companion keeps such an ask itself while it leads the asking host
 (`src/core/approvals/led-asks.ts`). Off, or without the capability, every answer is as before.
+The switch decides new asks only: turned off while the companion keeps an ask, that ask is still
+served until it ends ("The switch turned off while a led ask is open", below).
 
 ```
 phone ──/api/v1/approvals──► companion: its own store (local/led-asks.json, ids apr-C1…)
@@ -342,8 +344,9 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
 - **One owner per ask, for its whole life.** The owner is fixed when the ask is made and read
   from the id's shape by one function (`ownerOfApprovalId`, `src/core/approvals/approval-owner.ts`):
   the Mac's ids are 16 characters, a led ask's 22 with `C1` after `apr-`. The Mac never mints the
-  second shape and never answers one from its own store: with the experiment on in its settings
-  it relays the call to the companion (below); with it off the id is unknown to its store, 404 as
+  second shape and never answers one from its own store: with the experiment on in its settings,
+  or with a mirror of that very ask (it was taken while the experiment was on), it relays the call
+  to the companion (below); with it off and no mirror the id is unknown to its store, 404 as
   any unknown id, so off is the answer of before. The companion never serves or decides an id of the Mac's (503 `leader_only`,
   as before; while it takes led asks its words say that the Mac owns that ask, with `owner: "leader"`,
   never a 404 and never another ask in its place). A leader keeps the leader's store whatever capability it has: only a follower keeps
@@ -357,7 +360,8 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   the journal kind that carries the ask's state back (`approval-state`), which a Mac names only
   with the experiment on in its own settings, a build that relays (below), and after this
   companion said it writes the kind (the roll-out brake, below), so for any other
-  Mac it takes nothing; a session asks, one its copy of the
+  Mac it takes nothing (a Mac whose switch is off names the kind only while an ask is still open,
+  and says beside it that it takes no new one: `LED_ASKS_CLOSING`); a session asks, one its copy of the
   sessions places on that host and running, or one its copy does not hold, on the host's word
   (next point); and, for a single-use ask, the host's link said
   `caller-proof-v1` and its Walnut server saw the asking process inside the session. Anything
@@ -433,7 +437,8 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   why; on the companion the context is only what the asker sent.
 - **Its own ids, whoever leads.** A wait, consume or cancel of a led ask is answered by the
   companion also after the Mac took the host back, and the phone's read and answer of one stay on
-  the companion (`ownAskCall`, `src/web/v1-forward/policy.ts`).
+  the companion (`ownAskIdOf`, `src/web/v1-forward/policy.ts`), with the experiment on or, for an
+  ask its store still holds, off (`servesLedAsk`).
 
 The companion rings the phone for a new ask it keeps when it holds an APNs key of its own
 (`src/core/approvals/notify.ts`, boot policy `led-ask-ring` of the `lead-approvals` capability):
@@ -476,8 +481,10 @@ store answered (`src/web/routes/approvals-relay.ts`, `src/core/approvals/led-rel
 
 - **The door** is `POST /bridge/approvals` on the companion (`src/web/routes/bridge-approvals.ts`):
   only the paired Mac's own machine credential passes, the check of every `/bridge/*` write, before
-  the body is read. No session, agent, host or phone reaches it. With led asks off on the
-  companion the door is not there (the answer of an unknown path).
+  the body is read. No session, agent, host or phone reaches it. On a box without the
+  capability the door is not there (the answer of an unknown path). With the capability it is
+  there whatever the experiment says: the store answers each id, 404 `not_found` for one it does
+  not hold, which the Mac tells its asker as lost.
 - **What the asker hears when no answer comes.** Nothing left the Mac, or the door refused before
   its store was touched: 503 `owner_unreachable` with `notRun: true`, which the CLI waits out (a
   404 would read as "the ask is gone", and it would withdraw). The call left and no answer came:
@@ -578,19 +585,12 @@ the kind after a time it did not, since nothing was written meanwhile.
   request, it relays a withdrawal of the companion's ask, "Asked again on the Mac", which the
   companion's store accepts only with the hash of the write that asked that very ask. Such a
   mirror never stands in the way of its own step on the Mac.
-- **The experiment off on the Mac.** Its drain does not name `approval-state`, so the companion
-  writes none and takes no new ask. The Mac's lists, fence, caps and routes are as before; the
-  mirrors file is left as it is; a record already in the companion's journal stays there, not
-  handed out. Turned on again, the Mac names the kind and the companion writes every led ask's
-  state again in that same drain, so nothing is lost for good.
-- **Turned off on the Mac while a led ask is open.** Turn it off only with no led ask open. A
-  command still waiting on one then meets the Mac's own store, where the id is unknown (404): it
-  reads that as "the ask is gone", tries to withdraw it (404 again, so the ask stays open on the
-  companion and on the phone) and ends with exit 3. A yes he gave on the companion that was not
-  spent yet is lost, loudly: the step did not run and the session is told to ask again. Nothing is
-  spent twice and nothing runs without a yes. Turned on again, the old ask comes back as an open
-  mirror with nobody waiting on it: it is in his lists and counts toward the caps again until he
-  answers it, its asker withdraws it, or it ends on the companion.
+- **The experiment off on the Mac, with no led ask open.** Its drain does not name
+  `approval-state`, so the companion writes none and takes no new ask. The Mac's lists, fence,
+  caps and routes are as before; the mirrors file is left as it is; a record already in the
+  companion's journal stays there, not handed out. Turned on again, the Mac names the kind and the
+  companion writes every led ask's state again in that same drain, so nothing is lost for good.
+- **Turned off while a led ask is open.** The switch stops new asks only; see the next section.
 - **The order of the two upgrades is kept by the server.** The companion's answer to a drain names
   the switched kinds its build writes (`writes`, `SWITCHED_KINDS_WRITTEN` in
   `src/core/companion-journal.ts`). The Mac names `approval-state` in a drain of the companion's
@@ -609,6 +609,71 @@ the kind after a time it did not, since nothing was written meanwhile.
 
 Row by row (who serves a wait and a consume, where the answer is spent, what a lost answer
 ends in): `tests/core/approvals/led-handback-table.test.ts`.
+
+#### The switch turned off while a led ask is open
+
+The switch decides whether a NEW ask is taken. An ask the companion already took has one owner
+for its whole life and nobody else can answer it, so turning the switch off never takes it from
+its asker or from the person (2026-12-20: every reader of the switch answered "off" for such an
+ask too, so its command's wait, consume and cancel were refused, the Mac stopped relaying and
+listing it, the phone got 503, and the command waited until it ran out of time).
+
+| Where | Off, nothing held | Off, an ask still held |
+|---|---|---|
+| The companion's gateway (`planLedAsk`, `ownsLedAskCall`) | `needsPrimary`, as before | a new ask: `needsPrimary`. A wait, consume or cancel of an id its store holds: served (`servesLedAsk`) |
+| The companion's approvals routes (`approvalOwnerRule`) | 503 `leader_only` | that id: its store. The list: its store while an ask waits for the person (`listsLedAsks`). A new ask and every other id: 503 `leader_only` |
+| The phone's read and answer of that id through the forward | carried to the Mac | answered on the companion |
+| The Mac's door on the companion (`/bridge/approvals`) | there on a box with the capability; the store has no such ask (404 `not_found`, told as 410 `ask_lost`) | there; the store answers each id |
+| The Mac's routes for a led ask's id | 404, as any unknown id | relayed, for an id it holds a mirror of (`holdsLedMirror`) |
+| The Mac's lists, the Needs you line, the fence and the caps | its own asks alone | the mirrors too, while one is still open (`keepsLedMirrors`): the ask is on his devices |
+| The Mac's drain of the companion's journal | does not name `approval-state` | names it while a mirror is still open, or while the companion's last drain answer said it holds an ask that is not over for its asker (`holds`), with `LED_ASKS_CLOSING` beside it: the companion writes how those asks end and takes no new one (`macTakesLedAsksBack`) |
+| A host's own check of a kept-local task's asker ops | refused `task_kept_local` | a wait, consume or cancel of a led ask's id leaves the check (`namesLedAsk`); a new ask is refused as before |
+
+- **Open** for the Mac means: not lost, pending as the companion last said, and not past its own
+  end. Once the last one ended the Mac stops naming the kind and keeps no mirrors; an ended ask is
+  still relayed by its id (a yes he gave is read and spent by its command) and its answer nothing
+  read is still told to the asking session, once.
+- **An ask the Mac has no mirror of yet** (it was taken while the Mac was away, and the switch
+  was turned off before the Mac's first drain, or the Mac went away right after it was turned
+  off and the companion kept taking asks): every drain answer of the companion names the switched
+  kinds it still holds something open of (`holds`, `onDrainSaysHeld` in
+  `src/core/companion-journal.ts`: for `approval-state`, a led ask that is still open, or whose
+  yes its command has not taken yet while the store would still give it, `holdsUnfinishedLedAsk`;
+  and any state of the kind that still waits in its journal, so the answer that carries an ask's
+  last state never says "nothing held"). The Mac takes each round's records under the kinds
+  that round named. The Mac names the kind from the next round of that same drain, the companion writes
+  every led ask's state again, and the mirror is there. Kept in memory on the Mac, as what the
+  companion writes: after a restart the first answer says it again.
+- **The companion lost the ask** (its data is gone) while the Mac still mirrors it: the door is
+  there, the store says it has no such ask, and its command hears 410 `ask_lost`, never "wait".
+- **Off is still "before" where nothing was taken**: an id of a led ask's shape that the
+  companion's store does not hold is answered by its gateway and its routes as with the switch
+  off before this rule, and one the Mac holds no mirror of is unknown to it (404). A mirror of an
+  ask that ended is kept as history (30 days): a call on that id is still relayed and answered
+  with the ask's final state.
+- **A host's kept-local check goes by the id's shape alone** (it holds no approvals): a session
+  of a kept-local task that sends a wait, consume or cancel under a made-up led id reaches the
+  companion with the switch off, where the store refuses an id it does not hold. The call carries
+  only what that session wrote into it.
+- **How the companion learns the switch.** It reads its copy of the Mac's settings, which only
+  the Mac changes; the copy follows while the Mac is connected. A Mac that turns the switch off
+  and goes away before the next copy round leaves the companion's copy on: it keeps taking asks
+  for that Mac, which named the kind in its last drain, until the Mac is back.
+- **Two builds.** An older companion does not know `LED_ASKS_CLOSING` and judges by its own copy
+  of the switch alone, as before; with that copy off it serves no ask it holds until it is
+  upgraded. Its copy still on while this Mac's switch is off and a mirror is open (the copy has
+  not followed yet): the Mac names the kind, so that companion may take one more ask for it; that
+  ask is mirrored and served like the others. An older companion's answer has no `holds`. An older Mac never names the kind with its switch off and answers a led ask's id 404,
+  as before; the companion still serves the ask to the phone and to a host it leads.
+- **A retry of the asking call after the switch was turned off** (its first answer was lost) is
+  a new ask for the gateway and is not taken: its host keeps the step for the Mac, as for every
+  ask not taken. The ask its first try made stays in the companion's store, listed and served
+  as any ask it holds, until he answers it, it is withdrawn or it ends.
+- **Every reader of the switch is listed**, with whether it decides a new ask or an ask that
+  exists passes through it, in `tests/core/approvals/led-asks-switch-ratchet.test.ts`: a new
+  reader is red there until it says which. The two stores with the switch off:
+  `tests/core/approvals/led-asks-switch-off.test.ts`; a real companion server:
+  `tests/e2e/led-asks-companion-e2e.test.ts`.
 
 #### Asked on the Mac, and the Mac goes away mid-wait: asked again on the companion
 

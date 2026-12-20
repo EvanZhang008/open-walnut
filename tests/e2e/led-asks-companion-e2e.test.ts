@@ -38,6 +38,7 @@ import { closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { LEADER_OPS } from '../../src/core/leader/backup-gateway.js'
 import { LED_ASK_JOURNAL_KIND, ledAsksFile } from '../../src/core/approvals/led-asks.js'
+import { cancelInternal } from '../../src/core/approvals/store.js'
 import { _resetLedStateForTesting, tellLedAsker, toldMessageId } from '../../src/core/approvals/led-state.js'
 import { ownerOfApprovalId } from '../../src/core/approvals/approval-owner.js'
 import { CALLER_PROOF_CAPABILITY } from '../../src/providers/gateway-core.js'
@@ -348,28 +349,80 @@ describe('a plain ask, and an ask whoever leads by then', () => {
   }, 60_000)
 })
 
-describe('the experiment off: every answer as before', () => {
-  it('the gateway answers needsPrimary and every route 503 leader_only, for both id shapes', async () => {
+describe('the experiment off', () => {
+  /** A led ask's shape that this box's store does not hold. */
+  const NOT_HELD = 'apr-C1Zz3_xYz09-QwErTy'
+  const MAC_ID = 'apr-AAAAAAAAAAAA'
+  const refused = { error: 'Approvals are kept on the Mac, which does not answer right now.', code: 'leader_only' }
+
+  it('with no ask of its own waiting: the gateway answers needsPrimary and every route 503 leader_only, for both id shapes, as before', async () => {
+    // Nothing this box holds still waits for him: what earlier cases left open is withdrawn.
+    for (const a of JSON.parse(await fs.readFile(ledAsksFile(), 'utf8')).approvals) if (a.status === 'pending') await cancelInternal(a.id, 'the test is done with it')
     const before = JSON.parse(await fs.readFile(ledAsksFile(), 'utf8'))
-    const kept = before.approvals.find((a: any) => a.owner === 'companion').id as string
     await setExperiment(false)
     try {
-      for (const op of ['approval_request', 'approval_wait', 'approval_consume', 'approval_cancel']) {
-        const r = await plain.call(op, { id: kept, what: 'With the switch off', token: 't'.repeat(32), digest: 'a'.repeat(64), detail: DETAIL })
-        expect(r, op).toMatchObject({ ok: false, code: 'hub_unreachable', message: needsPrimaryWords(op) })
-      }
-      const refused = { error: 'Approvals are kept on the Mac, which does not answer right now.', code: 'leader_only' }
-      for (const [method, p, body] of [
-        ['GET', '/api/v1/approvals', undefined], ['POST', '/api/v1/approvals', { what: 'x' }],
-        ['GET', `/api/v1/approvals/${kept}`, undefined], ['POST', `/api/v1/approvals/${kept}/wait`, { token: 'x' }],
-        ['POST', `/api/v1/approvals/${kept}/consume`, {}], ['POST', `/api/v1/approvals/${kept}/cancel`, {}],
-        ['POST', `/api/v1/approvals/${kept}/answer`, { decision: 'approve' }], ['GET', '/api/v1/approvals/apr-AAAAAAAAAAAA', undefined],
-      ] as const) {
-        const r = await phoneCall(method, p, body)
-        expect(r.status, `${method} ${p}`).toBe(503)
-        expect(r.body, `${method} ${p}`).toEqual(refused)
+      for (const id of [NOT_HELD, MAC_ID]) {
+        for (const op of ['approval_request', 'approval_wait', 'approval_consume', 'approval_cancel']) {
+          const r = await plain.call(op, { id, what: 'With the switch off', token: 't'.repeat(32), digest: 'a'.repeat(64), detail: DETAIL })
+          expect(r, `${op} ${id}`).toMatchObject({ ok: false, code: 'hub_unreachable', message: needsPrimaryWords(op) })
+        }
+        for (const [method, p, body] of [
+          ['GET', '/api/v1/approvals', undefined], ['POST', '/api/v1/approvals', { what: 'x' }],
+          ['GET', `/api/v1/approvals/${id}`, undefined], ['POST', `/api/v1/approvals/${id}/wait`, { token: 'x' }],
+          ['POST', `/api/v1/approvals/${id}/consume`, {}], ['POST', `/api/v1/approvals/${id}/cancel`, {}],
+          ['POST', `/api/v1/approvals/${id}/answer`, { decision: 'approve' }],
+        ] as const) {
+          const r = await phoneCall(method, p, body)
+          expect(r.status, `${method} ${p}`).toBe(503)
+          expect(r.body, `${method} ${p}`).toEqual(refused)
+        }
       }
       expect(JSON.parse(await fs.readFile(ledAsksFile(), 'utf8'))).toEqual(before)
+    } finally {
+      await setExperiment(true)
+    }
+  }, 90_000)
+
+  it('with asks it took before: each is still listed, read, answered on the phone, waited on, spent and withdrawn here until it ends; a new ask is not taken', async () => {
+    const first = await plain.call('approval_request', { what: 'Tag the release', why: WHY })
+    const second = await plain.call('approval_request', { what: 'Tidy the staging box', why: WHY })
+    expect(first.ok && second.ok, JSON.stringify([first, second])).toBe(true)
+    const a = first.result!.approval
+    const b = second.result!.approval
+    await setExperiment(false)
+    try {
+      // Off: nothing new is taken, by the gateway or by the route.
+      const fresh = await plain.call('approval_request', { what: 'With the switch off', why: WHY })
+      expect(fresh).toMatchObject({ ok: false, code: 'hub_unreachable', message: needsPrimaryWords('approval_request') })
+      const posted = await phoneCall('POST', '/api/v1/approvals', { what: 'x' })
+      expect([posted.status, posted.body]).toEqual([503, refused])
+      // The phone still finds both, while the Mac is away, and reads one by its id.
+      const list = await phoneCall('GET', '/api/v1/approvals')
+      expect(list.status, JSON.stringify(list.body)).toBe(200)
+      expect(list.body.macAway).toBe(true)
+      expect(list.body.approvals.map((x: any) => x.id).sort()).toEqual([a.id, b.id].sort())
+      expect((await phoneCall('GET', `/api/v1/approvals/${a.id}`)).body.approval).toMatchObject({ id: a.id, status: 'pending' })
+      // Its command still waits on it through the gateway.
+      const waiting = await plain.call('approval_wait', { id: a.id, token: first.result!.waitToken, wait_ms: 0 })
+      expect(waiting.ok, JSON.stringify(waiting)).toBe(true)
+      expect(waiting.result!.approval.status).toBe('pending')
+      // He answers on his phone, and the command reads the yes, once.
+      const yes = await phoneCall('POST', `/api/v1/approvals/${a.id}/answer`, { decision: 'approve', digest: a.digest })
+      expect(yes.status, JSON.stringify(yes.body)).toBe(200)
+      const read = await plain.call('approval_wait', { id: a.id, token: first.result!.waitToken, wait_ms: 0, reader: 'reader-0002' })
+      expect(read.result, JSON.stringify(read)).toMatchObject({ used: true, approval: { status: 'approved' } })
+      // The other is withdrawn by its command.
+      const gone = await plain.call('approval_cancel', { id: b.id, token: second.result!.waitToken })
+      expect(gone.result!.approval.status).toBe('canceled')
+      // Nothing waits for him any more: the list is the Mac's alone again; an ended ask is still read by its id.
+      const after = await phoneCall('GET', '/api/v1/approvals')
+      expect([after.status, after.body]).toEqual([503, refused])
+      expect((await phoneCall('GET', `/api/v1/approvals/${b.id}`)).body.approval).toMatchObject({ id: b.id, status: 'canceled' })
+      // An id of its shape it never made, and an id of the Mac's, are refused as before, in the old words.
+      for (const id of [NOT_HELD, MAC_ID]) {
+        const other = await phoneCall('GET', `/api/v1/approvals/${id}`)
+        expect([other.status, other.body], id).toEqual([503, refused])
+      }
     } finally {
       await setExperiment(true)
     }

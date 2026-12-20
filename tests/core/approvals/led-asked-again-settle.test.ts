@@ -408,11 +408,26 @@ describe('his answer to one of the two is his answer to the step', () => {
   })
 })
 
-describe('with the experiment off the Mac settles nothing', () => {
-  it('a wait, an answer and a copy of the asking call reach the Mac: its own ask is served as ever, and nothing is relayed', async () => {
+describe('the experiment turned off on the Mac', () => {
+  it('while the ask asked again is still open, the two are settled as with it on: the one its command waits on stays, the companion\'s is withdrawn there', async () => {
     const x = await macAsk()
     const y = await askedAgain(x, { askKey: ASKING_CALL })
     await w.journaled(y.approval.id, (v) => v.status === 'pending')
+    await macHearsOf(y)
+    // The switch stops new asks only: he still has both cards, so exactly one of them must stay.
+    await w.setExperiment(false)
+    expect((await commandWaitsOnX(x)).body.approval.status).toBe('pending')
+    expect((await copyReachesMac(x, ASKING_CALL)).body.code).toBe('ask_is_here')
+    await yWithdrawnForX(y, x, KEPT)
+    expect(await xNow(x)).toMatchObject({ status: 'pending' })
+    expect(await until(async () => { const open = await openOnMac(); return open.length === 1 ? open : null }, 'one ask open on the Mac')).toEqual([x.approval.id])
+  })
+
+  it('with no ask of the companion\'s open: a wait and a copy of the asking call reach the Mac, its own ask is served as ever, and nothing is relayed', async () => {
+    const x = await macAsk()
+    const y = await askedAgain(x, { askKey: ASKING_CALL })
+    await w.companion.store.cancelApproval(y.approval.id, y.waitToken, 'the command withdrew it')
+    await w.journaled(y.approval.id, (v) => v.status === 'canceled')
     await macHearsOf(y)
     await w.setExperiment(false)
     const asks = w.door.asksSeen
@@ -421,7 +436,6 @@ describe('with the experiment off the Mac settles nothing', () => {
     await w.mac.effects.askerWaitsHere(x.approval.id, x.waitToken)
     await w.mac.effects.askedAgainSeenHere(x.approval.id)
     expect(w.door.asksSeen).toBe(asks)
-    expect((await yNow(y)).status).toBe('pending')
     expect(await xNow(x)).toMatchObject({ status: 'pending' })
   })
 })

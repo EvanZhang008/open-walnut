@@ -47,7 +47,7 @@ import { packRelayResult, relayedCallOf, serveRelayedCall, type KeptRelay, type 
 import { gatewayHubTimeoutMs } from '../providers/gateway-core.js'
 import { DaemonFrameTooLargeError, tooLargeGatewayReply } from '../providers/daemon-frame-cap.js'
 import { refreshLocalTasksHere, type LocalTasksHere } from '../core/replication/kinds/local-tasks.js'
-import { keptLocalRefusal, leavesKeptLocalCheck, triggerIdOf, type KeptTrigger } from './kept-local-calls.js'
+import { keptLocalRefusal, leavesKeptLocalCheck, namesLedAsk, triggerIdOf, type KeptTrigger } from './kept-local-calls.js'
 import { leaderWords } from '../core/replication/needs-leader.js'
 import { ledAsksSwitchOn } from '../core/approvals/led-asks.js'
 
@@ -194,8 +194,9 @@ export function createLocalCalls(deps: LocalCallsDeps): (event: Record<string, u
       ),
       // Not read (the list of this host's triggers did not answer, the link went): it could not tell.
       triggerId ? deps.keptTrigger!(triggerId, call.callerSid).catch((): KeptTrigger => 'unread') : 'no' as KeptTrigger,
-      // Read only for an approval's asker ops, the calls that leave the kept-local check with it on.
-      !online && leavesKeptLocalCheck(call) ? ledAsksOn(deps).catch(() => false) : false,
+      // Read only for an approval's asker ops, the calls that leave the kept-local check with it on;
+      // a call on an ask that was already taken leaves it with the switch off too (namesLedAsk).
+      !online && leavesKeptLocalCheck(call) ? (namesLedAsk(call) || ledAsksOn(deps).catch(() => false)) : false,
     ]).then(([{ here, read }, asked, ledAsks]) => serveRelayedCall(call, {
       hostKey,
       hasCapability: daemonHas,

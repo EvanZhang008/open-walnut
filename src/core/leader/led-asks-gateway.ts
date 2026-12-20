@@ -22,7 +22,9 @@
  * `approval_wait`, `approval_consume` and `approval_cancel` are answered for an id this box made
  * (approval-owner.ts), whoever leads the host by then: an ask's owner never changes, so a call
  * sent just before the Mac took the host back is still answered by the one store that can. An id
- * of the Mac's is never served here.
+ * of the Mac's is never served here. The switch turned off does not end that: it stops new asks
+ * only, and an ask this box still holds is served until it ends (`serves`, led-asks.ts
+ * servesLedAsk); only an id its store does not hold is answered `needsPrimary` then, as before.
  *
  * A wait on an id of the Mac's, from a session on a host this box leads now (2026-12-11: the ask
  * was made on the Mac, the Mac went away mid-wait, and nobody could answer it): this box cannot
@@ -51,8 +53,10 @@ export function isLedAskOp(name: unknown): name is LedAskOp {
 }
 
 export interface LedAskDeps {
-  /** The capability and the experiment (led-asks.ts takesLedAsks). */
+  /** A new ask is taken now: the capability and the experiment (led-asks.ts takesLedAsks). Never asked of an ask that exists. */
   takes: () => Promise<boolean>
+  /** This box serves the ask `id`: its own shape, and the switch on or the ask still in its store (led-asks.ts servesLedAsk). */
+  serves: (id: unknown) => Promise<boolean>
   /** The Mac said it drains the hand-back's journal kind (companion-journal.ts macDrains, led-asks.ts LED_ASK_JOURNAL_KIND). */
   macTakesBack: () => Promise<boolean>
   /** What the host's link said in its hello (bridge-registry.ts bridgeHasCapability). */
@@ -81,9 +85,9 @@ export interface LedAskCall {
   live: (status: string) => boolean
 }
 
-/** Whether this box answers a wait, consume or cancel of this id whoever leads: an ask it made, while it takes led asks. */
+/** Whether this box answers a wait, consume or cancel of this id whoever leads: an ask it made and serves (the switch on, or the ask still held). */
 export async function ownsLedAskCall(deps: LedAskDeps, name: LedAskOp, args: Record<string, unknown>): Promise<boolean> {
-  return name !== 'approval_request' && ownerOfApprovalId(args.id) === 'companion' && await deps.takes()
+  return name !== 'approval_request' && ownerOfApprovalId(args.id) === 'companion' && await deps.serves(args.id)
 }
 
 const verified = (proof: unknown): boolean => !!proof && typeof proof === 'object' && (proof as { verified?: unknown }).verified === true
@@ -147,18 +151,22 @@ export async function answersWaitsOnMacAsks(deps: Pick<LedAskDeps, 'takes' | 'li
  */
 export async function planLedAsk(deps: LedAskDeps, c: LedAskCall): Promise<{ take: true; callerProof?: string } | { take: false; why: string; askAgain?: true }> {
   const no = (why: string) => ({ take: false as const, why })
-  if (!(await deps.takes())) return no('off')
+  // Whether a NEW ask may be made here. An ask this box made is judged by `serves` below, never by this.
+  const takes = await deps.takes()
   const session = !!c.callerSid && !isExternalCallerSid(c.callerSid)
   // The daemon's proof is its word only from a link that says it drops a caller's own (gateway-core.ts).
   const vouched = deps.linkHas(c.host, CALLER_PROOF_CAPABILITY)
   const proof = vouched ? c.payload.callerProof : undefined
   if (c.name !== 'approval_request') {
     if (ownerOfApprovalId(c.args.id) !== 'companion') {
+      if (!takes) return no('off')
       // A session's wait on an ask of the Mac's, where its new ask would be considered (see the header).
       const askAgain = c.name === 'approval_wait' && isApprovalId(c.args.id) && session && c.leadEpoch !== undefined
         && await asksAgainFor(deps, c.host)
       return askAgain ? { ...no(ASK_ON_MAC), askAgain: true } : no('mac_id')
     }
+    // An ask of this box's own: served while it is held, whatever the switch says now.
+    if (!(await deps.serves(c.args.id))) return no('off')
     // Only a consume, and a withdrawal with no token, name an asker: a wait reads by its token alone.
     const namesAsker = c.name === 'approval_consume' || (c.name === 'approval_cancel' && !c.args.token)
     const epoch = c.leadEpoch ?? c.frameEpoch
@@ -167,6 +175,7 @@ export async function planLedAsk(deps: LedAskDeps, c: LedAskCall): Promise<{ tak
     const token = deps.hold(proof, c.callerSid, c.host, epoch, hostNamesOf(c, known, proof))
     return { take: true, ...(token ? { callerProof: token } : {}) }
   }
+  if (!takes) return no('off')
   if (c.leadEpoch === undefined) return no('no_lead')
   if (!(await deps.macTakesBack())) return no('mac_does_not_take_back')
   if (!session) return no('no_session')

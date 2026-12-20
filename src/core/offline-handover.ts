@@ -27,7 +27,7 @@ import { log } from '../logging/index.js';
 import type { OfflineRecord } from '../providers/offline-host-core.js';
 import { requestOfRow } from './offline-merge/request-row.js';
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from './types.js';
-import { RefusedWrite, replayFailure, applyV2, devicePaired, drainedV2Kinds, noteCompanionWrites, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
+import { RefusedWrite, replayFailure, applyV2, devicePaired, drainedV2Kinds, noteCompanionHolds, noteCompanionWrites, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
 import { COMPANION_HANDOVER_HOST } from './companion-journal-drain.js';
 import { WaitsApart } from './offline-merge/patch-check.js';
 import { isSameMessageRefusal } from './peers/peer-throttle.js';
@@ -454,12 +454,18 @@ async function drainRounds(
     // too: a companion that went back to a build that writes none is told the narrower list in this
     // same drain, not in the next one, so it stops taking what it cannot hand back at once. At most
     // one extra round per change of its word.
+    let nextKinds: string[] | null = null;
     if (v2 && conn.hostKey === COMPANION_HANDOVER_HOST) {
       noteCompanionWrites(reply.writes);
+      // And which of them it still holds something open of: named with the experiment off until it ended.
+      noteCompanionHolds(reply.holds);
       const now = await drainedV2Kinds(conn.hostKey);
       const changed = now.length !== batch.kinds.length || now.some((k) => !batch.kinds.includes(k));
-      batch.kinds = now;
-      if (changed && records.length === 0) continue;
+      if (changed && records.length === 0) { batch.kinds = now; continue; }
+      // This round's records were handed out for the kinds it named, so they are taken under those
+      // (the answer that carries a led ask's last state is the one that says none is held any
+      // more); the next round names the new list.
+      if (changed) nextKinds = now;
     }
     if (records.length === 0) return true;
     result.rounds++;
@@ -499,6 +505,7 @@ async function drainRounds(
       for (const r of records) { if (!acked.includes(r.seq)) break; upTo = r.seq; }
       if (upTo > 0) await conn.send('offline.ack', { home: WALNUT_HOME, upTo }, RPC_TIMEOUT_MS);
     }
+    if (nextKinds) batch.kinds = nextKinds;
     // A stop waits for its backoff; a round that acked nothing (unknown kinds only) ends here.
     if (stopped || acked.length === 0) return false;
   }

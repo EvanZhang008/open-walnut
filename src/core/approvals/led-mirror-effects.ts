@@ -86,13 +86,14 @@ export async function afterLedAskState(mirror: LedMirror, before?: LedMirror): P
   }
 }
 
-/** On boot: a decided mirror that nobody read and nobody was told is told now (the grace already passed). */
+/**
+ * On boot: a decided mirror that nobody read and nobody was told is told now (the grace already
+ * passed). Every mirror held, whatever the switch says: an ask that ended after it was turned off
+ * is still told. Never a test run's.
+ */
 export async function rearmMirrorNotices(): Promise<void> {
-  const { listLedMirrors } = await import('./led-mirrors.js')
-  for (const v of await listLedMirrors({ status: 'all' })) {
-    const m = await ledMirror(v.id)
-    if (m) tellMirrorAskerLater(m)
-  }
+  const { heldLedMirrors } = await import('./led-mirrors.js')
+  for (const m of await heldLedMirrors()) if (!m.view.testRun) tellMirrorAskerLater(m)
 }
 
 /** The decision is recent enough to tell (see the header, step 2). The answer's time is the companion's clock, this leader's the other side. */

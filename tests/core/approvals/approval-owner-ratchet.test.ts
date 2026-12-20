@@ -32,7 +32,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('approval-owner-ratchet'))
 
 /** Which server this process is, switched per case. */
-const box = vi.hoisted(() => ({ follower: false, capability: false, experiment: false, seenAt: 1_000 }))
+const box = vi.hoisted(() => ({ follower: false, capability: false, experiment: false, seenAt: 1_000, held: [] as string[] }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/server-role.js')>()),
   isFollower: () => box.follower,
@@ -43,6 +43,10 @@ vi.mock('../../../src/core/approvals/led-asks.js', async (orig) => ({
   ledAsksBox: () => box.capability,
   takesLedAsks: async () => box.capability && box.experiment,
   ledAsksSwitchOn: async () => box.experiment,
+  // An ask this box holds (`box.held`) is served with the switch off too; the real reads of its
+  // store are tests/core/approvals/led-asks-switch-off.test.ts.
+  servesLedAsk: async (id: unknown) => box.capability && typeof id === 'string' && /^apr-C1/.test(id) && (box.experiment || box.held.includes(id)),
+  listsLedAsks: async () => box.capability && (box.experiment || box.held.length > 0),
   // "He did something since": a paired device asked this box long ago, unless a case says otherwise.
   ledActivity: async () => ({ lastSeenAt: box.seenAt, streaming: false }),
 }))
@@ -66,7 +70,7 @@ import { _setFenceDepsForTest, fenceRefusal } from '../../../src/core/approvals/
 import type { ApprovalRecord, ApprovalsFile } from '../../../src/core/approvals/types.js'
 import { approvalsV1Router } from '../../../src/web/routes/approvals-v1.js'
 import { errorHandler } from '../../../src/web/middleware/error-handler.js'
-import { ownAskCall } from '../../../src/web/v1-forward/policy.js'
+import { ownAskIdOf } from '../../../src/web/v1-forward/policy.js'
 import { createV1Forward, type PrimarySnapshot } from '../../../src/web/v1-forward/proxy.js'
 import { createBackupGateway, LEADER_OPS, type BackupGatewayDeps, type GatewayRequestFrame } from '../../../src/core/leader/backup-gateway.js'
 import { LED_ASK_OPS } from '../../../src/core/leader/led-asks-gateway.js'
@@ -142,10 +146,14 @@ describe('the id\'s shape names the owner', () => {
     expect(swift).toEqual([])
     // Every reader of the owner goes through the one function; these are all of them.
     expect(src.filesWith(/\bownerOfApprovalId\(/).filter((f) => f !== OWNER)).toEqual([
+      // An ask this box made is served while it is held, the switch on or off (servesLedAsk).
+      'src/core/approvals/led-asks.ts',
       'src/core/approvals/led-mirrors.ts',
       // A claim to stand in for an earlier ask names only an ask of the leader's shape (supersedesOf).
       'src/core/approvals/supersedes.ts',
       'src/core/leader/led-asks-gateway.ts',
+      // A host's call on an ask already taken leaves its kept-local check with the switch off (namesLedAsk).
+      'src/replica/kept-local-calls.ts',
       'src/web/routes/approvals-led.ts',
       'src/web/routes/bridge-approvals.ts',
       'src/web/v1-forward/policy.ts',
@@ -283,7 +291,27 @@ describe('every approvals route answers by the one owner rule', () => {
     expect(asked.body).toEqual(LEADER_ONLY)
   })
 
-  it('on a follower that takes no led asks (no capability, or the experiment off): every route 503 leader_only, as before', async () => {
+  it('on a box that took a led ask and has the experiment off now: that ask is still served, and its list; a new ask and every other id are 503 leader_only', async () => {
+    Object.assign(box, { follower: true, capability: true, experiment: false, held: [LED_ID] })
+    try {
+      for (const r of ROUTES.filter((x) => x.id)) {
+        expect((await call(r, LED_ID)).status, `${r.method} ${r.path} held`).not.toBe(503)
+        for (const id of [MAC_ID, 'apr-C1Zz3_xYz09-QwErTy']) {
+          const other = await call(r, id)
+          expect(other.status, `${r.method} ${r.path} ${id}`).toBe(503)
+          expect(other.body).toEqual(LEADER_ONLY)
+        }
+      }
+      expect((await call(ROUTES[1]!, '')).status, 'the list, while an ask it holds waits').toBe(200)
+      const asked = await call(ROUTES[0]!, '')
+      expect(asked.status).toBe(503)
+      expect(asked.body).toEqual(LEADER_ONLY)
+    } finally {
+      box.held = []
+    }
+  })
+
+  it('on a follower that takes no led asks and holds none (no capability, or the experiment off): every route 503 leader_only, as before', async () => {
     for (const state of [{ follower: true, capability: false, experiment: true }, { follower: true, capability: true, experiment: false }]) {
       Object.assign(box, state)
       for (const r of ROUTES) {
@@ -418,22 +446,24 @@ describe('every approvals route answers by the one owner rule', () => {
   })
 
   it('the forward keeps a read or an answer of a led ask on the box that made it, only while it keeps led asks', async () => {
-    expect(ownAskCall('GET', `/approvals/${LED_ID}`)).toBe(true)
-    expect(ownAskCall('HEAD', `/approvals/${LED_ID}`)).toBe(true)
-    expect(ownAskCall('POST', `/approvals/${LED_ID}/answer`)).toBe(true)
-    expect(ownAskCall('POST', `/Approvals/${LED_ID}/Answer`)).toBe(true)
+    expect(ownAskIdOf('GET', `/approvals/${LED_ID}`)).toBe(LED_ID)
+    expect(ownAskIdOf('HEAD', `/approvals/${LED_ID}`)).toBe(LED_ID)
+    expect(ownAskIdOf('POST', `/approvals/${LED_ID}/answer`)).toBe(LED_ID)
+    expect(ownAskIdOf('POST', `/Approvals/${LED_ID}/Answer`)).toBe(LED_ID)
     for (const [m, p] of [['GET', `/approvals/${MAC_ID}`], ['POST', `/approvals/${MAC_ID}/answer`], ['GET', '/approvals'], ['POST', '/approvals'],
       ['POST', `/approvals/${LED_ID}`], ['GET', `/approvals/${LED_ID}/answer`], ['POST', `/approvals/${LED_ID}/wait`], ['GET', `/approvals/${LED_ID.toLowerCase()}`]] as const) {
-      expect(ownAskCall(m, p), `${m} ${p}`).toBe(false)
+      expect(ownAskIdOf(m, p), `${m} ${p}`).toBeNull()
     }
     // A Mac that answers: every approvals call is carried to it, except a led ask's on a box that keeps them.
     const answering: PrimarySnapshot = { bridge: true, heard: true, lastSeenAt: Date.now(), leading: 0, backupAllowed: true, takeoverMs: 60_000 }
+    /** The ids the forward asked about: only an id of this box's own shape is ever asked. */
+    const served: string[] = []
     const run = async (keeps: boolean | undefined, url: string, method: 'get' | 'post') => {
       const sent: string[] = []
       const forward = createV1Forward({
         now: () => Date.now(), enabled: () => true, primary: async () => answering,
         call: async (params) => { sent.push(String(params.url)); return { ok: true, result: { status: 200, headers: {}, data: Buffer.from('{"by":"mac"}').toString('base64') } } },
-        ...(keeps === undefined ? {} : { keepsLedAsks: () => keeps }),
+        ...(keeps === undefined ? {} : { servesLedAsk: (id: string) => { served.push(id); return keeps } }),
       })
       const a = express()
       a.use(express.json())
@@ -450,13 +480,15 @@ describe('every approvals route answers by the one owner rule', () => {
       expect(off.by).toBe('primary')
       expect(off.sent).toEqual([`/api/v1/approvals/${LED_ID}`])
     }
+    // Asked by the id, so an ask still held is kept here with the switch off (led-asks.ts servesLedAsk).
+    expect([...new Set(served)]).toEqual([LED_ID])
   })
 })
 
 describe('every approvals op is the gateway\'s by the same rule', () => {
   const W = 'wprimary0001'
   const SID = 'aaaaaaaa-1111-4111-8111-111111111111'
-  function gateway(o: { takes?: boolean; macTakesBack?: boolean; linkHas?: boolean; leads?: boolean; hold?: string | undefined; op?: BackupGatewayDeps['executeOp'] } = {}) {
+  function gateway(o: { takes?: boolean; serves?: boolean; macTakesBack?: boolean; linkHas?: boolean; leads?: boolean; hold?: string | undefined; op?: BackupGatewayDeps['executeOp'] } = {}) {
     const ran: Array<{ name: string; ctx: Record<string, unknown> }> = []
     const sent: Array<Record<string, any>> = []
     const held: Array<{ proof: unknown; sid: string; host: string; epoch: number; hostNames?: { taskId: string } }> = []
@@ -472,6 +504,8 @@ describe('every approvals op is the gateway\'s by the same rule', () => {
       executeOp: o.op ?? (async (name, _args, ctx) => { ran.push({ name, ctx }); return { ok: true, result: { approval: { id: LED_ID } } } }),
       ledAsks: {
         takes: async () => o.takes !== false,
+        // An ask of its own is served while the switch is on, or while its store still holds it (`serves`).
+        serves: async () => o.serves ?? o.takes !== false,
         macTakesBack: async () => o.macTakesBack !== false,
         linkHas: () => o.linkHas !== false,
         hold: (proof, sid, host, epoch, hostNames) => { held.push({ proof, sid, host, epoch, ...(hostNames ? { hostNames } : {}) }); return 'hold' in o ? o.hold : 'f'.repeat(48) },
@@ -620,12 +654,29 @@ describe('every approvals op is the gateway\'s by the same rule', () => {
       for (const over of [{ callerSid: 'external' }, { callerSid: '' }]) expect((await bare.answer(bare.frame(op, { id: MAC_ID, token: 't' }, over))).errorCode, op).toBe('hub_unreachable')
       expect((await bare.answer(bare.frame(op, { id: 'not an id', token: 't' }))).errorCode, op).toBe('hub_unreachable')
       expect(bare.ran).toEqual([])
-      // The experiment off: an id of its own shape is not served either.
+      // The experiment off, and no such ask in its store: an id of its own shape is not served either.
       const off = gateway({ takes: false })
       const r = await off.answer(off.frame(op, { id: LED_ID, token: 't' }))
       expect(r.error).toBe(needsPrimary(op))
       expect(off.ran).toEqual([])
+      // The experiment off, and the ask still in its store: served until it ends, whoever leads. The
+      // switch stops new asks only; an ask of the Mac's is still never served, and never asked again.
+      for (const leads of [true, false]) {
+        const kept = gateway({ takes: false, serves: true, leads })
+        const own = await kept.answer(kept.frame(op, { id: LED_ID, token: 't' }, leads ? {} : { epoch: 2 }))
+        expect(own.result, `${op} off, held, leads=${leads}`).toMatchObject({ viaLeader: true })
+        expect(kept.ran.map((x) => x.name)).toEqual([op])
+        const mac = await kept.answer(kept.frame(op, { id: MAC_ID, token: 't' }))
+        expect(mac.errorCode, op).toBe('hub_unreachable')
+        expect(mac.detail).toBeUndefined()
+        expect(kept.ran).toHaveLength(1)
+      }
     }
+    // Off with an ask held: a new ask is still not taken.
+    const closing = gateway({ takes: false, serves: true })
+    expect((await closing.answer(closing.frame('approval_request', { what: 'With the switch off' }))).error).toBe(needsPrimary('approval_request'))
+    expect(closing.ran).toEqual([])
+    expect(closing.held).toEqual([])
     const list = gateway()
     expect((await list.answer(list.frame('approval_list', {}))).error).toBe(needsPrimary('approval_list'))
     expect(list.ran).toEqual([])

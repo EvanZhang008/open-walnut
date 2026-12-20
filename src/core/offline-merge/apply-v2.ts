@@ -66,8 +66,17 @@ export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'boa
  * (a journal hands out only the kinds a drain names, and a kind it never named is never written
  * for it: companion-journal.ts macDrains): nothing of the kind acts here while it is off, and
  * nothing is lost for the day it is turned on.
+ *
+ * One exception, in drainedV2Kinds: `approval-state` is still named with the experiment off while
+ * an ask the companion took is still open: this Mac holds an open mirror of one
+ * (approvals/led-mirrors.ts keepsLedMirrors), or the companion's last drain answer said it holds
+ * one (noteCompanionHolds: an ask this Mac has no copy of yet). LED_ASKS_CLOSING goes beside the
+ * kind, so the companion writes how those asks end and takes no new one. The switch stops new
+ * asks; it never strands one already taken.
  */
 export const SWITCHED_V2_KINDS: Readonly<Record<string, ExperimentalFeatureId>> = { 'approval-state': 'companion_owns_asks' };
+/** The one switched kind that is still drained with its experiment off while what it carries is open (drainedV2Kinds). */
+const LED_STATE_KIND = 'approval-state';
 
 /**
  * The switched kinds the cloud companion said its build writes, in the answer of its last drain
@@ -90,9 +99,27 @@ export function noteCompanionWrites(writes: unknown): boolean {
   return widened;
 }
 
-/** For tests: forget what the companion said it writes. */
+/**
+ * The switched kinds the cloud companion said it still holds something open of, in the answer of
+ * its last drain (`holds`, core/companion-journal.ts onDrainSaysHeld): for `approval-state`, a led
+ * ask that still waits for the person or whose yes was not taken yet. In memory, as companionWrites: after a restart of this Mac
+ * the first answer says it again. An older companion says nothing, which reads as none.
+ */
+const companionHolds = new Set<string>();
+
+/** Keep what one drain answer of the companion's journal said it still holds. True when it changed. */
+export function noteCompanionHolds(holds: unknown): boolean {
+  const said = new Set(Array.isArray(holds) ? holds.filter((k): k is string => typeof k === 'string' && k in SWITCHED_V2_KINDS) : []);
+  const changed = said.size !== companionHolds.size || [...said].some((k) => !companionHolds.has(k));
+  companionHolds.clear();
+  for (const k of said) companionHolds.add(k);
+  return changed;
+}
+
+/** For tests: forget what the companion said it writes and holds. */
 export function _resetCompanionWritesForTesting(): void {
   companionWrites.clear();
+  companionHolds.clear();
 }
 
 /**
@@ -103,6 +130,11 @@ export function _resetCompanionWritesForTesting(): void {
  * companion take what it then cannot hand back, so the order of the two upgrades is kept here, by
  * the server, and not by the words of a release note. A host's drain is as before: no host writes
  * a switched kind, and one from a host is refused by its applier.
+ *
+ * `approval-state` with its experiment off: named all the same, to the companion alone, while an
+ * ask it took is still open (see SWITCHED_V2_KINDS), and then the list also carries LED_ASKS_CLOSING
+ * (approvals/led-asks.ts), which tells it to take no new ask. An older companion does not know
+ * that name and reads only its own copy of the switch, as before.
  */
 export async function drainedV2Kinds(journal?: string): Promise<string[]> {
   const switched = Object.keys(SWITCHED_V2_KINDS);
@@ -112,8 +144,19 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
     const experimental = (await getConfig()).experimental;
     on = (id) => experimentalEnabled(experimental, id);
   } catch { /* settings that cannot be read: the switched kinds stay off */ }
+  // The led asks' switch is off and an ask the companion took is still open (a mirror here, or its
+  // own word in its last answer): its states are drained, from the companion alone, until it ends.
+  let closing = false;
+  if (journal === COMPANION_HANDOVER_HOST && !on(SWITCHED_V2_KINDS[LED_STATE_KIND])) {
+    closing = companionHolds.has(LED_STATE_KIND);
+    if (!closing) {
+      try { closing = await (await import('../approvals/led-mirrors.js')).keepsLedMirrors(); } catch { /* mirrors that cannot be read: as with none */ }
+    }
+  }
   const confirmed = (k: string) => journal !== COMPANION_HANDOVER_HOST || companionWrites.has(k);
-  return APPLIED_V2_KINDS.filter((k) => !switched.includes(k) || (on(SWITCHED_V2_KINDS[k]) && confirmed(k)));
+  const kinds: string[] = APPLIED_V2_KINDS.filter((k) => !switched.includes(k) || ((on(SWITCHED_V2_KINDS[k]) || (k === LED_STATE_KIND && closing)) && confirmed(k)));
+  if (closing && kinds.includes(LED_STATE_KIND)) kinds.push((await import('../approvals/led-asks.js')).LED_ASKS_CLOSING);
+  return kinds;
 }
 /**
  * What `leader.configure {drains}` names: the kinds, plus device actors this Mac checks, plus

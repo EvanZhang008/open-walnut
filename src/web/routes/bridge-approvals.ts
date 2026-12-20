@@ -36,13 +36,17 @@
  * person answered (its own person check), and who the asker of a consume or of a withdrawal with
  * no token is (its own reading of the session and of the host's caller proof).
  *
- * With led asks off on this box (the experiment, or the capability) the door is not there: the
- * request goes on to what answers an unknown path, as before this door existed.
+ * Without the capability the door is not there: the request goes on to what answers an unknown
+ * path, as before this door existed. With it the door is there whatever the experiment says: the
+ * Mac relays a call only for an ask this box took, and the store answers each id, 404 `not_found`
+ * for one it does not hold (the Mac then tells its asker the ask is lost, never to wait on). A
+ * door that closed with the switch would leave an ask this box lost unanswerable for the Mac that
+ * still mirrors it. Nothing is read before the Mac's credential is checked.
  */
 import express, { Router, type NextFunction, type Request, type Response } from 'express'
 import { authenticate, parseErrors } from './bridge-ingest.js'
 import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
-import { hostAnswer, takesLedAsks } from '../../core/approvals/led-asks.js'
+import { hostAnswer, ledAsksBox } from '../../core/approvals/led-asks.js'
 import { LED_DOOR_OPS, type LedDoorOp } from '../../core/approvals/led-relay.js'
 import * as store from '../../core/approvals/store.js'
 import type { ApprovalRequester } from '../../core/approvals/types.js'
@@ -140,8 +144,8 @@ export function createBridgeApprovalsRouter(): Router {
   const router = Router()
   router.post(
     '/',
-    // Led asks off on this box: no door, as before it existed.
-    (_req: Request, _res: Response, next: NextFunction) => { void takesLedAsks().then((on) => next(on ? undefined : 'router')).catch(next) },
+    // A box that keeps no led asks (no capability): no door, as before it existed.
+    (_req: Request, _res: Response, next: NextFunction) => { next(ledAsksBox() ? undefined : 'router') },
     (req, res, next) => { void authenticate(req, res, next).catch(next) },
     express.json({ limit: BODY_LIMIT }),
     (req, res, next) => { void relayed(req, res).catch(next) },

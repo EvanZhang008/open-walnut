@@ -165,7 +165,7 @@ export const HELD_FOR_MAC: Readonly<Record<string, { family: HeldFamily } | { no
   // A send already in its session, filed in the Threads by its message id: a thread write meanwhile is not undone by it.
   'session-send-direct': { none: 'the Mac files it by its message id; a thread call meanwhile is not undone by the late record' },
   // A led ask's state for the Mac's mirror: the ask itself is never the Mac's to answer, so no forwarded call passes it.
-  'approval-state': { none: 'a call on a led ask is answered here whoever leads (ownAskCall), and the Mac relays its own here; the record only keeps its mirror' },
+  'approval-state': { none: 'a call on a led ask is answered here whoever leads (ownAskIdOf), and the Mac relays its own here; the record only keeps its mirror' },
   'inbox-reply': { family: 'inbox' },
   'inbox-reply-pictures': { family: 'inbox' },
   'inbox-reply-direct': { family: 'inbox' },
@@ -205,17 +205,18 @@ export function noteForwardedTaskWrite(method: string, rel: string, status: numb
 /**
  * A phone's read or answer of one approval this box made itself (a led ask, core/approvals/led-asks.ts):
  * its owner answers it whoever leads, the Mac holds no such ask. Keyed on the id's owner alone;
- * the companion applies it only while it keeps led asks (proxy.ts), so a box without them forwards
- * as before. `rel` is the path under /api/v1, as it came (an id is case-sensitive).
+ * the companion applies it only to an ask it serves (proxy.ts servesLedAsk: the switch on, or the
+ * ask still in its store), so a box without them forwards as before. `rel` is the path under
+ * /api/v1, as it came (an id is case-sensitive). The id, or null when the call is not one.
  */
-export function ownAskCall(method: string, rel: string): boolean {
+export function ownAskIdOf(method: string, rel: string): string | null {
   const m = /^\/approvals\/([^/]+)(\/answer)?$/i.exec(rel)
-  if (!m) return false
+  if (!m) return null
   const verb = method.toUpperCase() === 'HEAD' ? 'GET' : method.toUpperCase()
-  if (verb !== (m[2] ? 'POST' : 'GET')) return false
+  if (verb !== (m[2] ? 'POST' : 'GET')) return null
   let id: string
-  try { id = decodeURIComponent(m[1]!) } catch { return false }
-  return ownerOfApprovalId(id) === 'companion'
+  try { id = decodeURIComponent(m[1]!) } catch { return null }
+  return ownerOfApprovalId(id) === 'companion' ? id : null
 }
 
 /** Why the companion answers this call itself, or null when the Mac should. `rel` is the path under /api/v1. */
