@@ -66,6 +66,9 @@ final class VoiceDuplex {
     /// The system stopped or changed the audio under the engine: everything off, so the
     /// next reading or take starts it again (or falls back to the usual speaker).
     private func systemStopped(_ note: Notification) {
+        // The engine and its nodes are gone with the media services: no restart of them
+        // works, so the rest of this voice mode uses the usual speaker.
+        if note.name == AVAudioSession.mediaServicesWereResetNotification { broken = true }
         guard running else { return }
         switch note.name {
         case AVAudioSession.interruptionNotification:
@@ -89,26 +92,33 @@ final class VoiceDuplex {
     }
 
     private var starting: Task<Bool, Never>?
+    /// The media services were reset under the engine.
+    private var broken = false
 
     /// Switch the session and the engine on. False (and nothing left on) when it cannot.
     /// Callers that come while it is switching on wait for that one start.
     func start() async -> Bool {
         if isOn { return true }
         if running { stop() }
+        if broken { return false }
         if let starting { return await starting.value }
         let task = Task { await self.switchOn() }
         starting = task
         let on = await task.value
-        starting = nil
+        // A stop and a newer start may have come meanwhile: that one is not ours to clear.
+        if starting == task { starting = nil }
         return on
     }
 
     private func switchOn() async -> Bool {
         guard !running, !AudioSilence.isOn else { return running }
         let mine = generation
+        // The system speaker's reading and its pending switch-off end here: the
+        // engine takes the session.
+        SpeechOutput.shared.stop(handoff: true)
         await AudioSessionHandoff.settle()
         // Voice mode closed while the session settled.
-        guard mine == generation else { return false }
+        guard mine == generation, !running else { return running }
         var sessionOn = false
         do {
             let session = AVAudioSession.sharedInstance()
@@ -153,7 +163,7 @@ final class VoiceDuplex {
         starting = nil
         ticker?.cancel()
         ticker = nil
-        speaker.stop(handoff: false)
+        speaker.halt()
         input.endTake()
         engine.inputNode.removeTap(onBus: 0)
         if engine.isRunning { engine.stop() }
@@ -263,6 +273,8 @@ final class DuplexInput: @unchecked Sendable {
     private var file: AVAudioFile?
     private var written: AVAudioFramePosition = 0
     private var _level: Float = -160
+    /// Which take is being written, so a late stop of an old one ends nothing.
+    private var takeID = 0
 
     var level: Float { lock.withLock { _level } }
     var writing: Bool { lock.withLock { file != nil } }
@@ -302,6 +314,7 @@ final class DuplexInput: @unchecked Sendable {
                                                 commonFormat: .pcmFormatInt16, interleaved: true) else { return nil }
             file = opened
             written = 0
+            takeID += 1
             // The newest buffers that make up `preRoll`.
             var frames: AVAudioFrameCount = 0
             let want = AVAudioFrameCount(max(0, preRoll) * takeFormat.sampleRate)
@@ -313,13 +326,18 @@ final class DuplexInput: @unchecked Sendable {
             for buffer in lead where (try? opened.write(from: buffer)) != nil {
                 written += AVAudioFramePosition(buffer.frameLength)
             }
-            return DuplexCapture(input: self)
+            return DuplexCapture(input: self, take: takeID)
         }
     }
 
-    /// Stop writing; releasing the file writes its final header.
-    func endTake() {
-        lock.withLock { file = nil }
+    /// Stop writing (`take`: only if that take is the one being written); releasing the
+    /// file writes its final header. The level reads as silence until the mic is heard again.
+    func endTake(_ take: Int? = nil) {
+        lock.withLock {
+            guard take == nil || take == takeID else { return }
+            file = nil
+            _level = -160
+        }
     }
 
     var takeSeconds: TimeInterval { lock.withLock { Double(written) / takeFormat.sampleRate } }
@@ -368,9 +386,13 @@ final class DuplexInput: @unchecked Sendable {
 /// A take the duplex engine writes: what `VoiceRecorder` reads as its capture.
 final class DuplexCapture: AudioCapture, AudioLevelSource {
     private let input: DuplexInput
+    private let take: Int
     private var stoppedAt: TimeInterval?
 
-    init(input: DuplexInput) { self.input = input }
+    init(input: DuplexInput, take: Int) {
+        self.input = input
+        self.take = take
+    }
 
     var currentTime: TimeInterval { stoppedAt ?? input.takeSeconds }
     var level: Float { input.level }
@@ -378,6 +400,6 @@ final class DuplexCapture: AudioCapture, AudioLevelSource {
     func stop() {
         guard stoppedAt == nil else { return }
         stoppedAt = input.takeSeconds
-        input.endTake()
+        input.endTake(take)
     }
 }

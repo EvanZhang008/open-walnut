@@ -233,7 +233,8 @@ struct VoiceModeBar: View {
 
     private var micLabel: String {
         guard voice.phase == .listening else { return "Talk" }
-        return voice.handsFree && !voice.takeHeardSpeech ? "Pause listening" : "Send what you said"
+        // Any words the detector missed are still sent (`handsFreeMicTapped`).
+        return voice.handsFree && !voice.takeHeardSpeech ? "Stop listening, sending any words" : "Send what you said"
     }
 
     @ViewBuilder

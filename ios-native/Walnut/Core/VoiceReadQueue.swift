@@ -53,7 +53,8 @@ struct VoiceReadQueue: Equatable {
     /// Start after what `shown` already put on the page (voice mode was turned on while
     /// the turn ran): its finished sentences are not read, and when it already reached
     /// its `---` line, nothing more is.
-    init(skipping shown: String = "") {
+    init(skipping shown: String = "", language: String? = nil) {
+        self.language = language
         let spoken = Self.spoken(shown, final: false)
         let words = Self.words(spoken.lines)
         spokenCount = words.last?.end ?? 0
@@ -66,8 +67,9 @@ struct VoiceReadQueue: Equatable {
     /// is said whatever its last sentence looks like.
     mutating func next(_ text: String, final: Bool) -> [Piece] {
         guard !ended else { return [] }
+        // Most flushes add nothing ready: no cutting or cleaning of the whole text then.
+        if !final, Self.ready(text) == lastSource { return [] }
         let spoken = Self.spoken(text, final: final)
-        guard spoken.source != lastSource || final else { return [] }
         lastSource = spoken.source
         let words = Self.words(spoken.lines)
         place(in: words)

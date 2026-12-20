@@ -332,12 +332,45 @@ final class VoiceModeStreamingTests: XCTestCase {
         defer { r.voice.shutDown() }
         r.voice.begin()
         await waitUntil("listening") { r.voice.phase == .listening }
+        // Soft talking the detector misses, near speech level.
+        r.mic.level = -54
         await waitUntil("the take ran a moment") { r.voice.takeRanAMoment }
         // A turn nobody on the phone started (a woken agent) answers.
         r.voice.observe(rows: [row("a1", "assistant", "The worker is done.")], streaming: false)
         await waitUntil("read") { r.speaker.ids == ["a1"] }
         XCTAssertTrue(FileManager.default.fileExists(atPath: r.takeURLs[0].path), "the take was deleted")
         XCTAssertEqual(store.pending().count, 1, "the take is kept, with Retry")
+    }
+
+    func testASilentTakeThatGivesWayIsNotKept() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        r.voice.begin()
+        await waitUntil("listening") { r.voice.phase == .listening }
+        await waitUntil("the take ran a moment") { r.voice.takeRanAMoment }
+        r.voice.observe(rows: [row("a1", "assistant", "The worker is done.")], streaming: false)
+        await waitUntil("read") { r.speaker.ids == ["a1"] }
+        XCTAssertEqual(store.pending().count, 0, "a take of a silent room was kept with Retry")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: r.takeURLs[0].path))
+    }
+
+    /// The person tapped to talk before the answer had a sentence to read: their take is
+    /// theirs, and the answer waits (held for Replay), however softly they talk.
+    func testATakeThePersonOpenedNeverGivesWayToTheTurn() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        await sentOnce(r)
+        r.voice.observe(rows: [asked], streaming: true, liveText: "Let me", turnEnds: 0)
+        await r.voice.micTapped()
+        await waitUntil("listening") { r.voice.phase == .listening && r.mics.count == 2 }
+        r.mic.level = -60
+        r.voice.observe(rows: [asked], streaming: true, liveText: "Let me check that. ", turnEnds: 0)
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(r.speaker.said, [], "the answer was read over the person")
+        XCTAssertEqual(r.voice.phase, .listening, "the person's take gave way")
+        r.words = "Also the second one"
+        await r.voice.micTapped()
+        await waitUntil("sent") { r.sent == ["Turn on the lights", "Also the second one"] }
     }
 
     // MARK: - One turn, whatever the page does meanwhile
@@ -508,4 +541,60 @@ final class VoiceModeStreamingTests: XCTestCase {
         r.voice.observe(rows: [], streaming: true, liveText: "Hello there. ")
         await waitUntil("read") { r.speaker.said == ["Hello there."] }
     }
+
+    // MARK: - Round 3
+
+    /// Words sent while a turn was written: the text the page writes below them is the
+    /// answer to them, and is read.
+    func testAnAnswerWrittenBelowWordsSentMidTurnIsRead() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        await sentOnce(r)
+        r.voice.observe(rows: [asked], streaming: true, liveText: "Checking the logs. Still", turnEnds: 0)
+        await waitUntil("read") { r.speaker.said == ["Checking the logs."] }
+        await r.voice.micTapped()
+        await waitUntil("listening") { r.voice.phase == .listening && r.mics.count == 2 }
+        r.words = "Look at the server too"
+        await say(r)
+        await waitUntil("sent") { r.sent.count == 2 }
+        let asked2 = ChatMessage(id: "u2", role: "user", text: "Look at the server too", createdAt: "2026-12-20T05:00:09Z", kind: nil)
+        r.voice.observe(rows: [asked, asked2], streaming: true, liveText: "On the server, the disk is full. ", turnEnds: 0)
+        await waitUntil("the answer to the new words read") { r.speaker.said.last == "On the server, the disk is full." }
+        XCTAssertEqual(r.speaker.said.filter { $0.contains("Checking") }.count, 1, "the cut part was read again")
+    }
+
+    /// A part the page moves into a row when a tool call begins is said to its end before
+    /// the next part is read.
+    func testAPartMovedIntoARowIsSaidToItsEnd() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        await sentOnce(r)
+        r.voice.observe(rows: [asked], streaming: true, liveText: "Starting. Done with step one.", turnEnds: 0)
+        await waitUntil("read") { r.speaker.said == ["Starting."] }
+        r.voice.observe(rows: [asked, row("run-1", "assistant", "Starting. Done with step one.")],
+                        streaming: true, liveText: "Now step two. ", turnEnds: 0)
+        await waitUntil("both parts read") { r.speaker.said == ["Starting.", "Done with step one.", "Now step two."] }
+    }
+
+    /// A woken agent's turn that ends from its rows is read from its own rows, not from
+    /// the answer before it that ends with the same words.
+    func testAWokenTurnFinishedFromRowsReadsOnlyItsOwnRows() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        await sentOnce(r)
+        r.voice.observe(rows: [asked], streaming: true, liveText: "Worker done. ", turnEnds: 0)
+        await waitUntil("read") { r.speaker.said == ["Worker done."] }
+        r.speaker.finish()
+        let a1 = row("a1", "assistant", "Worker done.")
+        r.voice.observe(rows: [asked, row("provisional-reply-1", "assistant", "Worker done.")], streaming: false, turnEnds: 1)
+        r.voice.observe(rows: [asked, a1], streaming: false, turnEnds: 1)
+        await waitUntil("listening again") { r.voice.phase == .listening && r.mics.count == 2 }
+        r.voice.observe(rows: [asked, a1], streaming: true, liveText: "Worker done. Docs", turnEnds: 1)
+        await waitUntil("the woken turn read") { r.speaker.said == ["Worker done.", "Worker done."] }
+        // Its end is not counted (the page was away): its rows say it ended.
+        r.voice.observe(rows: [asked, a1, row("b1", "assistant", "Worker done. Docs are updated.")], streaming: false, turnEnds: 1)
+        await waitUntil("the rest read") { r.speaker.said.count == 3 }
+        XCTAssertEqual(r.speaker.said.last, "Docs are updated.")
+    }
+
 }

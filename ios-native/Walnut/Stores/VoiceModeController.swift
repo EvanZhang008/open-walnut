@@ -134,6 +134,9 @@ final class VoiceModeController {
     @ObservationIgnored var quietPauseSeconds: TimeInterval = 60
     /// Seconds of sound before the take's start that it holds (a talk-over's pre-roll).
     @ObservationIgnored var takePreRoll: TimeInterval = 0
+    /// The person opened this take (a tap, or talking over the voice): it may hold words
+    /// the detector cannot hear, so nothing on its way gives way over it.
+    @ObservationIgnored var takeFromTap = false
     /// Test seam: opens a take in place of the microphone.
     @ObservationIgnored var micOpener: (() async -> Bool)?
 
@@ -219,6 +222,15 @@ final class VoiceModeController {
         baseline = Set(rows.filter(Self.isAnswer).map(\.id))
         lastAnswer = rows.last(where: Self.isAnswer)
         latestRows = rows
+        // A kept take transcribed on the way back to the front: words said minutes ago
+        // are shown with Send again, never sent on their own.
+        self.recorder.onDrainedText = { [weak self] text in
+            MainActor.assumeIsolated {
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let self, !trimmed.isEmpty, !self.ownerShowsUnsent(trimmed) else { return }
+                self.unsentText = trimmed
+            }
+        }
         activeObserver = notifications.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -333,6 +345,7 @@ final class VoiceModeController {
         unsentText = nil
         let sent = await withBackgroundTime("voice-send") {
             await awaitPendingCut()
+            streamTurnSentDuring()
             return await send(trimmed)
         }
         if !sent {
@@ -407,7 +420,7 @@ final class VoiceModeController {
         // the status line are on the page when the person is back.
         guard let first = fresh.first, isAppActive(), !speaker.isSpeaking, !startingTake else { return }
         // A hands-free take nobody spoke into yet gives way; one with words does not.
-        if handsFree, recorder.state == .recording, !detector.hasSpeech { yieldTake(reason: "gave way to a card") }
+        if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to a card") }
         guard recorder.state == .idle else { return }
         speakingSoon = true
         await speaker.speak(Self.needsAnswerLine, language: "en-US", id: "needs-answer-\(first)")
@@ -538,7 +551,7 @@ final class VoiceModeController {
             lastAnswer = row
             awaitingAnswer = false
             // A hands-free take nobody spoke into yet gives way to the answer.
-            if handsFree, recorder.state == .recording, !detector.hasSpeech { yieldTake(reason: "gave way to an answer") }
+            if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to an answer") }
             // Never over a take: the person is talking. Replay reads it later.
             guard recorder.state == .idle else { return }
             speakingSoon = true

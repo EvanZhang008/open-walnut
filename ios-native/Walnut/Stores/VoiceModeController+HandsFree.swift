@@ -20,10 +20,12 @@ import Foundation
 /// Nothing throws words away. The pause detector only reads loudness, and it can miss a
 /// voice it should hear (2026-12-20: a whole minute of the person talking went unheard,
 /// the key showed "pause", and the tap that paused deleted the take). So a take that ran
-/// a moment (`keepsTakeAfter`) is never deleted on its own: a tap, a quiet minute or
-/// leaving Walnut send it to the engine, which decides (words are sent, none pauses
-/// listening), and a take that gives way to an answer is kept with Retry
-/// (`yieldTake`). Only Cancel deletes one (`discardTake`). Every take's end is logged
+/// a moment (`keepsTakeAfter`) is never deleted on its own: a tap or leaving Walnut send
+/// it to the engine, which decides (words are sent, none pauses listening); a quiet
+/// minute near speech level, a take that gives way to an answer, and one whose sound
+/// stopped under it are kept with Retry (`yieldTake`, `endQuietTake`). A take the person
+/// opened (a tap, talking over) never gives way. Only Cancel or a tap at once deletes one
+/// (`discardTake`). Every take's end is logged
 /// with the detector's readings, so a miss can be read from the phone's log.
 extension VoiceModeController {
     static let monitorTick: Duration = .milliseconds(100)
@@ -87,6 +89,10 @@ extension VoiceModeController {
                 // decides. Words are sent; none, and the tap paused listening.
                 logTakeEnd("tap, nothing heard", seconds: ran)
                 await finishTake(pausesIfEmpty: true)
+            } else if takePreRoll >= Self.bargeInPreRoll {
+                // Opened by talking over the voice: the words are in its pre-roll.
+                logTakeEnd("tap after talking over", seconds: ran)
+                await finishTake(pausesIfEmpty: true)
             } else {
                 // Tapped at once: nobody spoke yet, the tap pauses listening.
                 discardTake(reason: "tap at once")
@@ -102,23 +108,27 @@ extension VoiceModeController {
         }
     }
 
-    /// How much sound a take holds (its pre-roll included) before nothing deletes it but
-    /// Cancel: someone may have spoken in it (a short "yes" takes about half a second).
+    /// How long a take runs (from its own start, not its pre-roll) before nothing deletes
+    /// it but Cancel: someone may have spoken in it (a short "yes" takes about half a second).
     static let keepsTakeAfter: TimeInterval = 0.6
 
-    /// The take holds `keepsTakeAfter` of sound or more.
+    /// The take ran `keepsTakeAfter` or more.
     var takeRanAMoment: Bool {
         guard recorder.state == .recording else { return false }
         let ran = takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0
-        return ran + takePreRoll >= Self.keepsTakeAfter
+        return ran >= Self.keepsTakeAfter
     }
+
+    /// The take may hold words: the detector heard speech, or the person opened it.
+    var takeMayHoldWords: Bool { detector.hasSpeech || takeFromTap }
 
     /// The take gives way (an answer to read, a card to announce, a mic that opened too
     /// late): one that ran a moment is kept, with Retry, in case the detector missed the
     /// person; a shorter one held nobody's words and goes.
     func yieldTake(reason: String) {
         guard recorder.state == .recording else { return }
-        let keep = takeRanAMoment
+        let nearSpeech = detector.loudestDB >= detector.thresholdDB - Self.nearSpeechDB
+        let keep = takeRanAMoment && (takeMayHoldWords || nearSpeech)
         logTakeEnd(keep ? "\(reason), kept" : reason, seconds: takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
         stopMonitor()
         liveWords.clear()
@@ -204,6 +214,7 @@ extension VoiceModeController {
         detector.pauseToSend = pauseToSendSeconds
         detector.noSpeechTimeout = quietPauseSeconds
         self.detector = detector
+        takeFromTap = fromTap
         startMonitor(since: Date())
         // An answer that ended while the mic opened was left for now: read it
         // (the take has heard nothing yet, so it gives way).
@@ -249,12 +260,18 @@ extension VoiceModeController {
                     self.listensOnItsOwn = false
                     return
                 }
+                // The open mic stopped under the take (a call, a headset change): its file
+                // is closed. Kept with Retry; listening waits for a tap.
+                if let duplex = self.duplex, !duplex.isOn {
+                    self.keepStoppedTake("the open mic stopped", seconds: Date().timeIntervalSince(since))
+                    return
+                }
                 guard let level = self.recorder.liveLevel() else {
-                    // Stopped under the take (a call): the recorder kept it.
+                    // Stopped under the take (a call): keep what it holds.
                     unread += 1
                     if unread >= 5 {
                         AppLog.warn("voice-mode", "the take's loudness stopped coming", [:])
-                        self.listensOnItsOwn = false
+                        self.keepStoppedTake("loudness stopped coming", seconds: Date().timeIntervalSince(since))
                         return
                     }
                     continue
@@ -297,10 +314,20 @@ extension VoiceModeController {
         ])
     }
 
+    /// The take's sound stopped under it: keep it with Retry, listen again on a tap.
+    private func keepStoppedTake(_ why: String, seconds: TimeInterval) {
+        logTakeEnd(why, seconds: seconds)
+        stopMonitor()
+        liveWords.clear()
+        listensOnItsOwn = false
+        recorder.preserveAndStop(reason: "voice-mode: \(why)")
+    }
+
     func stopMonitor() {
         monitor?.cancel()
         monitor = nil
         takeStartedAt = nil
+        takeFromTap = false
         if takeHeardSpeech { takeHeardSpeech = false }
     }
 

@@ -123,6 +123,7 @@ const KNOWN: KnownHide[] = [
   k('Stores/TasksStore.swift', 'since $0.createdAt', 'a just-created task the server never listed gives way to the server\'s list'),
   k('Stores/TasksStoreStatusPrediction.swift', 'since p.madeAt', 'a predicted status gives way to the server\'s'),
   k('Stores/VoiceModeController+Decision.swift', 'since since.at', 'how long voice mode waits for the final words before it speaks; nothing shown goes'),
+  k('Core/DuplexSpeaker.swift', 'self.synthesizing = false', 'a watchdog that ends a voice piece whose synthesis never finished; nothing shown goes'),
   k('Core/SpeechOutput.swift', 'self.switchOff = nil', 'the audio session switching off a moment after the voice ran dry, so the next sentence does not wait to switch it on again; nothing shown goes'),
   k('Stores/PasswordsStore.swift', 'since at', 'Passwords lock after the app sat in the background; a lock, not a passing thing'),
   k('Core/OrgNodeLink.swift', 'since since', BUDGET),

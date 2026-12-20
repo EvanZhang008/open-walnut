@@ -32,6 +32,7 @@ final class DuplexSpeaker: VoiceSpeaker {
     /// Pieces not synthesized yet, in order.
     @ObservationIgnored private var pending: [(text: String, language: String, start: Int)] = []
     @ObservationIgnored private var synthesizing = false
+    @ObservationIgnored private var pieceSeq = 0
     @ObservationIgnored private var generation = 0
     /// The reading the person stopped: pieces still on their way for it are not said.
     @ObservationIgnored private var stoppedID: String?
@@ -51,12 +52,16 @@ final class DuplexSpeaker: VoiceSpeaker {
     }
 
     func speak(_ text: String, language: String, id: String) async {
-        guard await running() else {
+        let mine = generation
+        let on = await running()
+        // Stopped (a tap, a take) while the engine switched on: this reading is over.
+        guard generation == mine else { return }
+        guard on else {
             fellBack = true
             await fallback.speak(text, language: language, id: id)
             return
         }
-        fellBack = false
+        leaveFallback()
         say(text, language: language, id: id, replacing: true)
     }
 
@@ -72,8 +77,16 @@ final class DuplexSpeaker: VoiceSpeaker {
             await fallback.enqueue(text, language: language, id: id)
             return
         }
-        fellBack = false
+        leaveFallback()
         say(text, language: language, id: id, replacing: ownReading?.id != id)
+    }
+
+    /// The engine runs again: the system speaker's reading (if any) stops, so two voices
+    /// never read at once.
+    private func leaveFallback() {
+        guard fellBack else { return }
+        fallback.stop(handoff: true)
+        fellBack = false
     }
 
     private func running() async -> Bool {
@@ -108,6 +121,19 @@ final class DuplexSpeaker: VoiceSpeaker {
         guard !synthesizing, !pending.isEmpty, !AudioSilence.isOn else { return }
         synthesizing = true
         let piece = pending.removeFirst()
+        pieceSeq += 1
+        let seq = pieceSeq
+        // A voice that never sends its last, empty buffer would hold the speaker forever:
+        // the piece ends anyway after far longer than it takes to say.
+        let limit = Duration.seconds(max(8, Double(piece.text.count) * 0.25))
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: limit)
+            guard let self, self.pieceSeq == seq, self.synthesizing else { return }
+            AppLog.warn("voice-mode", "a piece's synthesis never ended", ["chars": String(piece.text.count)])
+            self.played.endPiece(generation: self.generation)
+            self.synthesizing = false
+            self.synthesizeNext()
+        }
         let utterance = AVSpeechUtterance(string: piece.text)
         utterance.voice = SpeechOutput.voice(for: piece.language)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
@@ -123,7 +149,7 @@ final class DuplexSpeaker: VoiceSpeaker {
                 // The piece is synthesized whole.
                 ledger.endPiece(generation: mine)
                 Task { @MainActor in
-                    guard let self, self.generation == mine else { return }
+                    guard let self, self.generation == mine, self.pieceSeq == seq else { return }
                     self.synthesizing = false
                     self.synthesizeNext()
                 }
@@ -170,6 +196,13 @@ final class DuplexSpeaker: VoiceSpeaker {
 
     func stop(handoff: Bool) {
         stoppedID = reading?.id
+        halt(handoff: handoff)
+    }
+
+    /// Silence the voice without ending its reading: the system stopped the engine (a
+    /// call, a headset change), and the rest of the answer still comes (through the
+    /// system speaker when the engine will not run again).
+    func halt(handoff: Bool = false) {
         if fellBack {
             fallback.stop(handoff: handoff)
             fellBack = false
