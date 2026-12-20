@@ -44,13 +44,16 @@ export const isBudgetName = (v: unknown): v is BudgetName => typeof v === 'strin
  * script, React's commit or a layout the script forced). The first three add up to `click`:
  *   clickInput       the click's time stamp to the end of its dispatch (every handler, React's
  *                    synchronous render and commit with it)
- *   clickToFrame     from there to the next animation frame (other tasks: timers, a transition's
- *                    render, socket messages)
- *   clickFrame       that frame: its callbacks, style, layout and paint, to a task posted from it
+ *   clickToFrame     from there to the measure's frame callback, the first frame after the click
+ *                    (other tasks: timers, a transition's render, socket messages)
+ *   clickFrame       from that callback to a task posted from it: the frame's style, layout, paint
  *   clickChatRender  a chat's history drawn in that time: from its body to its last child's
  *                    (wall clock, children included), summed over every chat that drew
- *   clickChatCommit  the same chats' commit: their last child's insertion effect to their own
- *                    layout effect (the DOM writes and layout effects of the chat)
+ *   clickChatCommit  the same chats' commit: the DOM writes and layout effects inside the chat
+ *                    (web/src/utils/chat-draw-clock.ts), summed; never another component's
+ * Input, to-frame and frame of one click add up to its paint time. The page records a click's
+ * parts with its paint time, so a part has no more samples than `click`; input and to-frame fewer
+ * when a click's dispatch end was not seen, the chat parts when no chat drew.
  * Only numbers leave the page: no target, no text.
  */
 export const CLICK_PARTS = ['clickInput', 'clickToFrame', 'clickFrame', 'clickChatRender', 'clickChatCommit'] as const
@@ -198,20 +201,25 @@ export function readBudgetReport(raw: unknown): BudgetReport | null {
     const sum = typeof s.sum === 'number' && Number.isFinite(s.sum) && s.sum >= 0 ? Math.min(Math.round(s.sum), n * MAX_SAMPLE_MS) : p50 * n
     stats[name] = { n, p50, p95, max, over, sum, hist: inHist === n ? hist : { [String(bucketOf(max))]: n } }
   }
+  // A click's parts come with its paint time (web/src/utils/client-budgets.ts recordClick): no more
+  // of a part than the window's clicks, in order, the five names alone; a part that is not is left out.
   const parts: Partial<Record<ClickPart, PartStats>> = {}
-  if (r.parts && typeof r.parts === 'object') {
-    for (const [name, v] of Object.entries(r.parts as Record<string, unknown>)) {
-      if (!isClickPart(name) || !v || typeof v !== 'object') continue
+  const clicks = stats.click?.n ?? 0
+  const rawParts = r.parts && typeof r.parts === 'object' ? r.parts as Record<string, unknown> : null
+  if (rawParts && clicks) {
+    for (const name of CLICK_PARTS) {
+      const v = Object.hasOwn(rawParts, name) ? rawParts[name] : undefined
+      if (!v || typeof v !== 'object') continue
       const s = v as Record<string, unknown>
-      const n = count(s.n, MAX_REPORT_N)
+      const n = count(s.n, clicks)
       const [p50, p95, max] = [ms(s.p50), ms(s.p95), ms(s.max)]
-      if (!n || p50 === null || p95 === null || max === null) continue
-      const sum = typeof s.sum === 'number' && Number.isFinite(s.sum) && s.sum >= 0 ? Math.min(Math.round(s.sum), n * MAX_SAMPLE_MS) : p50 * n
+      if (!n || p50 === null || p95 === null || max === null || p50 > p95 || p95 > max) continue
+      const sum = typeof s.sum === 'number' && Number.isFinite(s.sum) && s.sum >= 0 ? Math.min(Math.round(s.sum), n * max) : p50 * n
       parts[name] = { n, p50, p95, max, sum }
     }
   }
   const hasParts = Object.keys(parts).length > 0
-  return Object.keys(stats).length || hasParts ? { windowMs, stats, ...(hasParts ? { parts } : {}) } : null
+  return Object.keys(stats).length ? { windowMs, stats, ...(hasParts ? { parts } : {}) } : null
 }
 
 /** The log line's fields: each budget's numbers beside its budget, in the table's order. */

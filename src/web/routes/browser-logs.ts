@@ -149,6 +149,7 @@ function writeBudgets(raw: unknown, caller: object, limit: number): void {
   const report = readBudgetReport(raw)
   if (!report) return
   const who = raw as Record<string, unknown>
+  const clickParts = partLogFields(report)
   log.browser.info('client budgets', {
     ...(who.client === 'mac-app' ? { client: 'mac-app' } : { client: 'browser' }),
     // What draws the page (web/src/utils/webkit-engine.ts): the Mac app and Safari are WebKit, Chrome is Blink.
@@ -157,7 +158,7 @@ function writeBudgets(raw: unknown, caller: object, limit: number): void {
     windowSec: Math.round(report.windowMs / 1000),
     ...budgetLogFields(report),
     // Where the clicks' time went (CLICK_PARTS): numbers only.
-    ...(partLogFields(report) ? { clickParts: partLogFields(report) } : {}),
+    ...(clickParts ? { clickParts } : {}),
   })
   recordClientBudgets(report)
 }

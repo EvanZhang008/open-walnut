@@ -88,8 +88,11 @@ function browserDeps(): ClientBudgetDeps {
 export interface ClientBudgets {
   /** One finished sample. */
   record(name: BudgetName, ms: number): void;
-  /** One sample of a click's part (CLICK_PARTS: where its first frame's time went). */
-  recordPart(name: ClickPart, ms: number): void;
+  /**
+   * One click's paint time (`click`) and its parts (CLICK_PARTS: where its first frame's time
+   * went) as one sample: into the same window, the parts only with a total the window took.
+   */
+  recordClick(ms: number, parts: Partial<Record<ClickPart, number>>): void;
   /** Runs `then` with the time once the frame after now has been drawn, and the time that frame's callbacks ran. */
   afterPaint(then: (at: number, frameAt: number) => void): void;
   /**
@@ -177,7 +180,11 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
   const api: ClientBudgets = {
     // A window at the most one report may carry (MAX_REPORT_N) leaves at once, so none is refused.
     record: (name, ms) => { if (win.add(name, ms) >= MAX_REPORT_N) api.flush('live'); },
-    recordPart: (name, ms) => { if (win.addPart(name, ms) >= MAX_REPORT_N) api.flush('live'); },
+    recordClick: (ms, parts) => {
+      const n = win.add('click', ms);
+      if (n) for (const [name, v] of Object.entries(parts) as Array<[ClickPart, number]>) win.addPart(name, v);
+      if (n >= MAX_REPORT_N) api.flush('live');
+    },
     afterPaint: (then) => deps.raf(() => { const frameAt = deps.now(); deps.task(() => then(deps.now(), frameAt)); }),
     start(name, startedAt) {
       const t0 = startOf(startedAt);
