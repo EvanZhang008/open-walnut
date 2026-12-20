@@ -5,7 +5,7 @@
  * question was answered elsewhere). Pure.
  *
  * - From empty to words, the field locks on what it would file under then: the open decision (its id and
- *   question), else a reply to the thread's newest message. The lock is kept beside the card's draft
+ *   ask), else a reply to the thread's newest message. The lock is kept beside the card's draft
  *   (thread-box-draft.ts cardTargetKey), so a reload keeps it with his words; emptied or sent, it goes.
  * - While the field has words a quiet line under it says where they go (targetLineOf).
  * - A decision lock whose decision is no longer the open one (answered, changed, a different question)
@@ -16,25 +16,33 @@
 import type { ViewMessage } from '@open-walnut/thread-view';
 import { replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
-/** The decision open in the card now (its slot holds an entry, not held by his choice): decisionOf names it. */
-export interface OpenDecision { id: string; question: string }
+/**
+ * The decision open in the card now (its slot holds an entry, not held by his choice): decisionOf names it.
+ * `id` and `ask` say which decision it is; `question` is only the words its line shows.
+ */
+export interface OpenDecision { id: string; ask: string; question: string }
 
 /**
  * Which decision the card asks, by the thread's own record of it, the same while its drawing changes
- * kind: a held ask stays one ask when it goes a step behind and comes back (thread-card-decision.tsx);
- * a letter, a Board choice or the thread's own ask is another decision. With its question's words.
+ * kind: a held ask stays one ask when it goes a step behind and comes back (thread-card-decision.tsx),
+ * though its field's key changes then (the ask's own, then the thread's decision's: the slot's id is
+ * no name for it); a letter, a Board choice or the thread's own ask is another decision. Named by that
+ * record and the ask's own words where there are some, never by the thread's title (review r3 finding 2:
+ * the node renaming the thread made the same open letter "no longer open"). The title is only the words
+ * the line shows where the decision has none of its own.
  */
 export function decisionOf(t: { ask?: string; title: string; heldAsk?: { id: string; ask: string }; letter?: { id: string }; choice?: { board: string; id: string } }): OpenDecision {
   const id = t.heldAsk ? `ask:${t.heldAsk.id}` : t.letter ? `letter:${t.letter.id}` : t.choice ? `choice:${t.choice.board}:${t.choice.id}` : 'own';
-  return { id, question: t.heldAsk?.ask ?? t.ask ?? t.title };
+  const ask = t.heldAsk?.ask ?? t.ask ?? '';
+  return { id, ask, question: ask || t.title };
 }
 
 /** What his words were begun for. */
-export type FieldLock = { to: 'decision'; id: string; question: string } | { to: 'reply' };
+export type FieldLock = { to: 'decision'; id: string; ask: string; question: string } | { to: 'reply' };
 
 /** The lock his first keystroke takes now. */
 export function lockOf(open: OpenDecision | null): FieldLock {
-  return open ? { to: 'decision', id: open.id, question: open.question } : { to: 'reply' };
+  return open ? { to: 'decision', id: open.id, ask: open.ask, question: open.question } : { to: 'reply' };
 }
 
 /** A lock read back from the drafts store: only a well-formed one. */
@@ -42,8 +50,14 @@ export function parsedLock(v: unknown): FieldLock | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   if (o.to === 'reply') return { to: 'reply' };
-  if (o.to === 'decision' && typeof o.id === 'string' && typeof o.question === 'string') return { to: 'decision', id: o.id, question: o.question };
+  if (o.to === 'decision' && typeof o.id === 'string' && typeof o.ask === 'string' && typeof o.question === 'string') return { to: 'decision', id: o.id, ask: o.ask, question: o.question };
   return null;
+}
+
+/** Two locks say the same (a lock another window wrote, read back here). */
+export function sameLock(a: FieldLock | null, b: FieldLock | null): boolean {
+  if (!a || !b) return a === b;
+  return a.to === 'reply' ? b.to === 'reply' : b.to === 'decision' && a.id === b.id && a.ask === b.ask && a.question === b.question;
 }
 
 export type SendTarget<M extends ViewMessage> =
@@ -59,7 +73,7 @@ export type SendTarget<M extends ViewMessage> =
  */
 export function sendTargetOf<M extends ViewMessage>(lock: FieldLock | null, open: OpenDecision | null, b: Pick<CardBoxes<M>, 'open'>): SendTarget<M> {
   const at = lock ?? lockOf(open);
-  if (at.to === 'decision' && open && open.id === at.id && open.question === at.question) return { to: 'decision' };
+  if (at.to === 'decision' && open && open.id === at.id && open.ask === at.ask) return { to: 'decision' };
   const gone = at.to === 'decision';
   const box = replyBoxOf(b);
   return box ? { to: 'box', box, gone } : { to: 'card', gone };

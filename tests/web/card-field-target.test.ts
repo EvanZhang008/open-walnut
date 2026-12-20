@@ -11,7 +11,7 @@ import { GONE_LINE, REPLY_LINE, decisionOf, filesUnderOf, firstWords, lockOf, pa
 import type { CardBox } from '../../web/src/components/org/thread-card-boxes-model'
 
 const box = (key: string, kind = 'answer'): CardBox => ({ key, kind, ackId: `tm-${key}`, at: '2026-12-20T10:00:00.000Z', messages: [], ack: null } as unknown as CardBox)
-const OPEN: OpenDecision = { id: 'ask:i1', question: 'Mulch the roses with pine bark or with cedar chips this week?' }
+const OPEN: OpenDecision = { id: 'ask:i1', ask: 'Mulch the roses with pine bark or with cedar chips this week?', question: 'Mulch the roses with pine bark or with cedar chips this week?' }
 const BOXES = { open: [box('k-old'), box('k-newest', 'waiting')] }
 
 describe('the card field locks where his words go at his first keystroke', () => {
@@ -44,14 +44,14 @@ describe('the card field locks where his words go at his first keystroke', () =>
 
   it('a different question opens in its place (another decision, or the same field asked anew): never an answer to it', () => {
     const lock = lockOf(OPEN)
-    expect(sendTargetOf(lock, { id: 'letter:l2', question: OPEN.question }, BOXES)).toMatchObject({ to: 'box', gone: true })
-    expect(sendTargetOf(lock, { id: OPEN.id, question: 'Prune the hedge now or in March?' }, BOXES)).toMatchObject({ to: 'box', gone: true })
+    expect(sendTargetOf(lock, { ...OPEN, id: 'letter:l2' }, BOXES)).toMatchObject({ to: 'box', gone: true })
+    expect(sendTargetOf(lock, { id: OPEN.id, ask: 'Prune the hedge now or in March?', question: 'Prune the hedge now or in March?' }, BOXES)).toMatchObject({ to: 'box', gone: true })
   })
 
   it('a decision is named by the thread\'s record of it: a held ask stays one decision a step behind and back, another kind is another', () => {
     const held = { title: 'Roses', ask: 'Mulch now?', heldAsk: { id: 'ask-1', ask: 'Mulch the roses now, or after the rain?' } }
     const lock = lockOf(decisionOf(held))
-    expect(decisionOf(held)).toEqual({ id: 'ask:ask-1', question: 'Mulch the roses now, or after the rain?' })
+    expect(decisionOf(held)).toEqual({ id: 'ask:ask-1', ask: 'Mulch the roses now, or after the rain?', question: 'Mulch the roses now, or after the rain?' })
     // A step behind: drawn as another kind, the thread still holds the same ask.
     expect(sendTargetOf(lock, decisionOf({ ...held }), BOXES)).toEqual({ to: 'decision' })
     // The ask answered, the thread's own decision asked: another decision.
@@ -60,11 +60,26 @@ describe('the card field locks where his words go at his first keystroke', () =>
     expect(decisionOf({ title: 'Roses', choice: { board: 'b', id: 'c1' } }).id).toBe('choice:b:c1')
   })
 
+  // Review r3 finding 2: the question fell back to the title, so the node renaming the thread made the same open decision "no longer open".
+  it('a decision with no words of its own stays the same open decision when the thread is renamed', () => {
+    for (const rec of [{ letter: { id: 'l1' } }, { choice: { board: 'b', id: 'c1' } }, {}]) {
+      const lock = lockOf(decisionOf({ title: 'Roses', ...rec }))
+      const renamed = decisionOf({ title: 'Roses by the gate: mulch', ...rec })
+      expect(sendTargetOf(lock, renamed, BOXES), JSON.stringify(rec)).toEqual({ to: 'decision' })
+      // The line still shows words: the title, where the decision has none.
+      expect(targetLineOf(true, lock, renamed, sendTargetOf(lock, renamed, BOXES))).toBe('Answers: Roses')
+    }
+    // The ask's own words still name it: asked anew in other words, another decision.
+    const lock = lockOf(decisionOf({ title: 'Roses', ask: 'Mulch now?' }))
+    expect(sendTargetOf(lock, decisionOf({ title: 'Roses', ask: 'Prune now?' }), BOXES)).toMatchObject({ to: 'box', gone: true })
+    expect(sendTargetOf(lock, decisionOf({ title: 'Roses renamed', ask: 'Mulch now?' }), BOXES)).toEqual({ to: 'decision' })
+  })
+
   it('no line while the field is empty; a lock read back only when well formed', () => {
     expect(targetLineOf(false, lockOf(OPEN), OPEN, sendTargetOf(lockOf(OPEN), OPEN, BOXES))).toBeNull()
     expect(parsedLock(JSON.parse(JSON.stringify(lockOf(OPEN))))).toEqual(lockOf(OPEN))
     expect(parsedLock({ to: 'reply' })).toEqual({ to: 'reply' })
-    for (const bad of [null, 'reply', { to: 'decision' }, { to: 'decision', id: 3, question: 'x' }, { to: 'box' }]) expect(parsedLock(bad)).toBeNull()
+    for (const bad of [null, 'reply', { to: 'decision' }, { to: 'decision', id: 3, ask: '', question: 'x' }, { to: 'decision', id: 'own', question: 'x' }, { to: 'box' }]) expect(parsedLock(bad)).toBeNull()
     expect(firstWords('Water   the *beans*  today')).toBe('Water the beans today')
   })
 })

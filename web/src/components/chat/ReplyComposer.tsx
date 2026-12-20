@@ -47,9 +47,11 @@ export interface ReplyComposerProps {
   holdOnSend?: boolean;
   /** A thread card's one reply place: usable while its card stays greyed in place (utils/stay-live.ts STAY_LIVE, styles/thread-ack-stay.css). */
   stayLive?: boolean;
+  /** The words the box shows, whenever they change: typed, dictated, restored, come from another window, emptied by a send (ChatInput onValueChange). */
+  onValueChange?: (text: string) => void;
 }
 
-export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false, stayLive = false }: ReplyComposerProps) {
+export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false, stayLive = false, onValueChange }: ReplyComposerProps) {
   // The session's commands are read once the box is used, never for every card on a page.
   const [used, setUsed] = useState(false);
   const commands = useSlashCommands(undefined, undefined, sessionId ?? undefined, !!sessionId && used);
@@ -158,6 +160,7 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
         inputTestId={testId}
         sendTestId={sendTestId}
         sendTitle={sendTitle}
+        {...(onValueChange ? { onValueChange } : {})}
       />
     </div>
   );

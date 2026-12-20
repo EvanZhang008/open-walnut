@@ -7,13 +7,20 @@
  * its own (decisionDraftKey, still the decision's field's with threads_box_input off). Words he left there are not lost: the card's field gathers them into its
  * key once, before its composer first reads it, when its own key holds none (gatherCardDraft).
  */
-import { clearDraft, draftKey, readDraft, shownDraft, writeDraft } from '@/utils/drafts';
+import { clearDraft, draftKey, readDraft, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { lockOf, type OpenDecision } from './card-field-target';
 
 /** The card's one reply field (thread-card-field.tsx CardField, thread-card-answer.tsx FollowUp). */
 export const cardDraftKey = (threadId: string): string => draftKey('thread-follow', threadId);
 
 /** What the card's field's words were begun for (card-field-target.ts FieldLock), beside its draft. */
 export const cardTargetKey = (threadId: string): string => draftKey('thread-follow', threadId, 'to');
+
+/**
+ * The decision field whose words (begun in the Inbox) last moved into the card's (its draft key): they
+ * move once per decision, never again after he empties the card's field (review r3 finding 4).
+ */
+export const cardMovedKey = (threadId: string): string => draftKey('thread-follow', threadId, 'moved');
 
 /** A box's own field of an earlier version: the thread and the box's stable key (read only to gather it). */
 export const boxDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'box', key);
@@ -30,13 +37,19 @@ export const chatCardDraftKey = (threadId: string, rowAt: string): string => dra
  * through the draft door and gone from where it was, so they show once. The others stay where they are
  * (never two drafts joined into one text he did not write). Words of a send still on its way are no
  * draft (shownDraft). Idempotent.
+ *
+ * With them goes what they were begun for (cardTargetKey; review r3 finding 3): a box's words were a
+ * follow-up of that box, never the decision's answer, so a reply; the decision's key's were the answer
+ * to `decision`, the decision the card's thread records (card-field-target.ts decisionOf).
  */
-export function gatherCardDraft(threadId: string, boxKeys: readonly string[]): void {
+export function gatherCardDraft(threadId: string, boxKeys: readonly string[], decision: OpenDecision): void {
   const into = cardDraftKey(threadId);
   if (readDraft(into)) return;
-  for (const from of [decisionDraftKey(threadId), ...boxKeys.map((k) => boxDraftKey(threadId, k))]) {
+  const fromDecision = decisionDraftKey(threadId);
+  for (const from of [fromDecision, ...boxKeys.map((k) => boxDraftKey(threadId, k))]) {
     const words = shownDraft(from);
     if (!words) continue;
+    writeDraftJson(cardTargetKey(threadId), lockOf(from === fromDecision ? decision : null));
     writeDraft(into, words);
     clearDraft(from);
     return;

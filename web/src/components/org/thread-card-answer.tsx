@@ -60,7 +60,12 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
   filesUnder?: string;
   /** A failed send that said its own "Not sent" where it went (an open decision's): this says none. */
   quietFailure?: () => boolean;
-  /** His typing in it, the field's words after each key (the card's one field locks where they go: card-field-target.ts). */
+  /**
+   * The field's words whenever they change, any way they come (his keys, dictation, a draft restored or
+   * written in another window, the send emptying it: ChatInput onValueChange), so the card's one field
+   * locks where they go whenever words appear (card-field-target.ts; review r3 finding 1: his keys alone
+   * left words from another window with no lock and no line).
+   */
   onWords?: (value: string) => void;
   /** A quiet line under it (the card's one field: where its words go while it has words). */
   note?: { text: string; hidden?: boolean } | null;
@@ -82,8 +87,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
   // A box of pictures alone has no words to name: its question, plainly.
   const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
-    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} {...(stayLive ? STAY_LIVE : {})}
-      {...(onWords ? { onInput: (e: { target: EventTarget }) => { const el = e.target as HTMLTextAreaElement; if (el.tagName === 'TEXTAREA') onWords(el.value); } } : {})}>
+    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} {...(stayLive ? STAY_LIVE : {})}>
       <ReplyComposer
         placeholder={placeholder ?? (box ? 'Follow up\u2026' : 'Follow up on this request')}
         draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
@@ -94,6 +98,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
         sendTestId={box ? 'org-thread-box-follow-send' : 'org-thread-follow-send'}
         holdHeight={cardHeld || !!held}
         holdOnSend={mayHold}
+        {...(onWords ? { onValueChange: onWords } : {})}
         onSend={async (text, images) => {
           setFailed(false);
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));

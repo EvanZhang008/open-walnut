@@ -381,7 +381,7 @@ describe('every thread card has one place to reply', () => {
   })
 
   // 2026-12-20, review r2 finding 1: where his words go is fixed at his first keystroke (card-field-target.ts), and a quiet line says it.
-  // The line as he reads it: after a send its room stays, hidden, so nothing below the field moves.
+  // The line as he reads it: after a send that greys the card whole its room stays, hidden, so nothing below the field moves.
   const targetLine = () => host.querySelector('[data-testid="org-thread-field-target"]:not([aria-hidden])')?.textContent ?? null
   type Sent = { text: string; box?: { re: string; at?: string } }
   const recorder = (sent: Sent[]): Follow => async (_id, text, _images, box) => { sent.push({ text, ...(box ? { box: box as Sent['box'] } : {}) }); return true }
@@ -406,7 +406,9 @@ describe('every thread card has one place to reply', () => {
     expect(sent.map((x) => x.text)).toEqual(['Pine bark around the hedge too?'])
     expect(sent[0]!.box?.re, 'filed under the newest box, not as the decision\'s answer').toBeTruthy()
     expect(targetLine(), 'sent: no words, no line to read').toBeNull()
-    expect(host.querySelector('[data-testid="org-thread-field-target"][aria-hidden]'), 'its room kept').toBeTruthy()
+    // A follow-up greys only its box: no room kept, no empty line under the field (review r3 finding 5; the room
+    // kept while the card is greyed whole is guarded in thread-card-field-follows.test.ts).
+    expect(host.querySelector('[data-testid="org-thread-field-target"][aria-hidden]'), 'no room kept').toBeNull()
     expect(readDraft(cardTargetKey(ID)), 'the lock goes with the words').toBe('')
   })
 

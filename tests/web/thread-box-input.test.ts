@@ -26,18 +26,18 @@ vi.hoisted(() => {
 })
 
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
-import { filesUnderOf, sendTargetOf } from '../../web/src/components/org/card-field-target'
-import { boxDraftKey, cardDraftKey, decisionDraftKey, gatherCardDraft } from '../../web/src/components/org/thread-box-draft'
+import { filesUnderOf, parsedLock, sendTargetOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
+import { boxDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey, gatherCardDraft } from '../../web/src/components/org/thread-box-draft'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseBoxes, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
-import { markDraftSent, readDraft, writeDraft } from '../../web/src/utils/drafts'
+import { markDraftSent, readDraft, readDraftJson, writeDraft } from '../../web/src/utils/drafts'
 import { setReadsNothingRead } from '../../src/core/org/reads-nothing'
 import { cardView, exchangesOf, listedForHim } from '../../src/core/org/thread-view'
 import { groupThreads } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 // Where the card's one field files a send no keystroke locked (thread-card-field.tsx calls sendTargetOf at his send).
-const routed = (b: Pick<CardBoxes<any>, 'decision' | 'open'>): string => filesUnderOf(sendTargetOf(null, b.decision ? { id: 'own', question: 'Which mulch?' } : null, b))
+const routed = (b: Pick<CardBoxes<any>, 'decision' | 'open'>): string => filesUnderOf(sendTargetOf(null, b.decision ? { id: 'own', ask: 'Which mulch?', question: 'Which mulch?' } : null, b))
 
 const T0 = Date.parse('2026-12-07T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -96,34 +96,51 @@ describe('what a send from the card\'s field names for its box', () => {
 })
 
 describe('words wait under ONE key per card', () => {
+  // The decision the card's thread records (card-field-target.ts decisionOf).
+  const BAKE: OpenDecision = { id: 'own', ask: 'Bake on Saturday or Sunday?', question: 'Bake on Saturday or Sunday?' }
   it('the card\'s key is apart from every thread\'s, and from the keys an earlier version kept', () => {
     expect(new Set([cardDraftKey('th-1'), cardDraftKey('th-2'), boxDraftKey('th-1', 'tm-a'), decisionDraftKey('th-1')]).size).toBe(4)
   })
   it('words an earlier version left under the decision\'s or a box\'s own key come into the card\'s key once, never over its own words', () => {
     writeDraft(boxDraftKey('th-1', 'tm-b'), 'Rye or spelt for the next loaf?')
-    gatherCardDraft('th-1', ['tm-a', 'tm-b'])
+    gatherCardDraft('th-1', ['tm-a', 'tm-b'], BAKE)
     expect(readDraft(cardDraftKey('th-1'))).toBe('Rye or spelt for the next loaf?')
     expect(readDraft(boxDraftKey('th-1', 'tm-b'))).toBe('')
-    gatherCardDraft('th-1', ['tm-a', 'tm-b'])
+    gatherCardDraft('th-1', ['tm-a', 'tm-b'], BAKE)
     expect(readDraft(cardDraftKey('th-1'))).toBe('Rye or spelt for the next loaf?')
     // The decision's first, then each box in order; the others stay where they are (never joined).
     writeDraft(decisionDraftKey('th-2'), 'Wait for March')
     writeDraft(boxDraftKey('th-2', 'tm-a'), 'Older words')
-    gatherCardDraft('th-2', ['tm-a'])
+    gatherCardDraft('th-2', ['tm-a'], BAKE)
     expect(readDraft(cardDraftKey('th-2'))).toBe('Wait for March')
     expect(readDraft(boxDraftKey('th-2', 'tm-a'))).toBe('Older words')
     // The card's own words stay.
     writeDraft(cardDraftKey('th-3'), 'The card\'s own words')
     writeDraft(boxDraftKey('th-3', 'tm-a'), 'The box\'s words')
-    gatherCardDraft('th-3', ['tm-a'])
+    gatherCardDraft('th-3', ['tm-a'], BAKE)
     expect(readDraft(cardDraftKey('th-3'))).toBe('The card\'s own words')
     expect(readDraft(boxDraftKey('th-3', 'tm-a'))).toBe('The box\'s words')
   })
   it('words of a send still on its way are no draft to gather', () => {
     writeDraft(boxDraftKey('th-4', 'tm-b'), 'Is the oven hot yet?')
     markDraftSent(boxDraftKey('th-4', 'tm-b'), 'Is the oven hot yet?')
-    gatherCardDraft('th-4', ['tm-b'])
+    gatherCardDraft('th-4', ['tm-b'], BAKE)
     expect(readDraft(cardDraftKey('th-4'))).toBe('')
+  })
+  // Review r3 finding 3: gathered words had no lock, so on a card with an open decision a box's follow-up became its answer.
+  it('gathered words keep what they were begun for: a box\'s a reply, the decision\'s key\'s its answer', () => {
+    writeDraft(boxDraftKey('th-5', 'tm-a'), 'Does rye need a longer rest?')
+    gatherCardDraft('th-5', ['tm-a'], BAKE)
+    expect(readDraft(cardDraftKey('th-5'))).toBe('Does rye need a longer rest?')
+    expect(parsedLock(readDraftJson(cardTargetKey('th-5'))), 'a box\'s follow-up stays a reply').toEqual({ to: 'reply' })
+    expect(sendTargetOf(parsedLock(readDraftJson(cardTargetKey('th-5'))), BAKE, { open: [box('answer')] }), 'never the open decision\'s answer').toMatchObject({ to: 'box', gone: false })
+    writeDraft(decisionDraftKey('th-6'), 'Sunday, after the market')
+    gatherCardDraft('th-6', ['tm-a'], BAKE)
+    expect(parsedLock(readDraftJson(cardTargetKey('th-6'))), 'the decision\'s field\'s words answer it').toEqual({ to: 'decision', ...BAKE })
+    expect(sendTargetOf(parsedLock(readDraftJson(cardTargetKey('th-6'))), BAKE, { open: [box('answer')] })).toEqual({ to: 'decision' })
+    // Nothing gathered: no lock written.
+    gatherCardDraft('th-7', ['tm-a'], BAKE)
+    expect(readDraft(cardTargetKey('th-7'))).toBe('')
   })
 })
 
