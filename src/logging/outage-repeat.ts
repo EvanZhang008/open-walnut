@@ -52,6 +52,13 @@
  * window, 30 warns an hour. Such a warn goes at info marked `own-wake` and is not recorded as
  * told (ownWakeExplains, daemon-reconnect-cause.ts).
  *
+ * The remote history storage failing to get its credentials is one outage too. On 2026-12-20
+ * its credential command's own sign-in had expired, and a sweep that read 130 sessions only
+ * the storage held logged two warns per session, the server's and the reader's, and the
+ * log-spike alarm rang. Every such failure's words start with one marker
+ * (history-remote/credential-failure.ts), so a warn carrying it is folded, keyed
+ * `storage:remote-history`.
+ *
  * The memory lives on globalThis, as the logger's sink and tap do (subsystem.ts):
  * a plugin bundle has its own copy of this module and must share one outage.
  * The error-cause helpers it reads are pure.
@@ -59,6 +66,10 @@
 import { causeKeyForError, linkCauseKey, namesLinkDown } from '../core/notifications/error-cause.js';
 import { ownWakeExplains } from '../providers/daemon-reconnect-cause.js';
 import { isLinkFailureKind } from '../providers/link-failure.js';
+import { REMOTE_CREDENTIALS_FAILED } from '../core/history-remote/credential-failure.js';
+
+/** What a repeat of the remote history storage's credential failure is marked with (`outageRepeat`). */
+export const REMOTE_STORAGE_CAUSE = 'storage:remote-history';
 
 /** What a link failure that this machine's own wake explains is marked with (`outageRepeat`). */
 export const OWN_WAKE = 'own-wake';
@@ -177,6 +188,11 @@ export function outageRepeatOf(
     const cause = causeKeyForError({ text, ...(hostHint ? { host: hostHint } : {}) });
     // By level too: a quiet warn told first must not quiet the error that raises the card.
     if (cause) return toldRepeat(`${cause}\u0000${level}\u0000${subsystem}\u0000${message}`, cause, now);
+  }
+  // The remote history storage cannot get its credentials: one outage for every warn of a read
+  // that hit it, whichever reader and process wrote it (history-remote/credential-failure.ts).
+  if (level === 'warn' && text.includes(REMOTE_CREDENTIALS_FAILED)) {
+    return toldRepeat(`${REMOTE_STORAGE_CAUSE}\u0000${level}\u0000${subsystem}\u0000${message}`, REMOTE_STORAGE_CAUSE, now);
   }
   // A name that will not resolve: one outage for every warn that retries it.
   const name = level === 'warn' ? failedLookupName(text) : null;

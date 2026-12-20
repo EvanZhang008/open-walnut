@@ -125,7 +125,9 @@ async function makeClient(r: Pick<ResolvedRemote, 'region' | 'endpoint' | 'force
   const s3: S3Mod = await import('@aws-sdk/client-s3')
   const { fromNodeProviderChain } = await import('@aws-sdk/credential-providers')
   const { namedProfileCredentials } = await import('../aws-named-profile.js')
-  const credentials = r.auth.method === 'profile' ? namedProfileCredentials(r.auth.profile) : fromNodeProviderChain()
+  const { failFastCredentials } = await import('./credential-failure.js')
+  // A source that fails is not run again for every request (credential-failure.ts).
+  const credentials = failFastCredentials(r.auth.method === 'profile' ? namedProfileCredentials(r.auth.profile) : fromNodeProviderChain())
   const c = new s3.S3Client({
     region: r.region,
     credentials,
@@ -256,6 +258,8 @@ export async function testRemote(r: ResolvedRemote): Promise<{ ok: boolean; step
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-remote-test-'))
   let step = 'connect'
   try {
+    // A person's own check asks the credential source again, whatever failed a moment ago.
+    ;(await import('./credential-failure.js')).forgetCredentialFailures()
     const store = await remoteStore(r)
     const file = path.join(dir, 'probe.txt')
     await fsp.writeFile(file, body)
