@@ -11,7 +11,7 @@
  *  - the turn's lines write one thread: it joins that one, as the node's merge line would
  *    (threads-store.ts mergeThread) in the turn's reply: that reply answered them, so the card keeps
  *    the state the node's line gave it, and the reminder tells the node where they went; a join the
- *    store refuses (his own question still waiting...) keeps it as a card, never chat;
+ *    store refuses leaves it chat, as below (Walnut never makes a card of his chat by itself);
  *  - else it is chat: the thread is removed (his words stay in the chat and, for Main and a lead too,
  *    in the unanswered-message record: sessions/user-asks.ts; the benchmark counts them by id and time,
  *    thread-chat-kept.ts). A thread that gained anything since
@@ -19,7 +19,7 @@
  * The session's next message says once where this end put his messages (chatLeftLine). A message the
  * turn never read, and every message of an end with no reply words (cut off, failed, settled only),
  * keeps its mark for the next end that has them. A thread with no message of the session's (filed
- * with no session id) is never removed or joined: the first end with words after it makes it a card.
+ * with no session id) is never joined: the first end with words after it leaves it chat.
  * Any other write that changes a chat-only thread (the
  * node's thread_update, a line, a merge into it...) takes its mark off in the store's one write path
  * (thread-chat-only-write.ts), so it is a card from then on.
@@ -152,11 +152,12 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
     for (const t of marked) {
       const place = places.get(t.id) ?? { how: 'chat' as const };
       if (place.how === 'opened') { opened.push(t.id); row(t.id, { by: 'session', how: 'opened', kept: t.id }); }
-      // No message of this session's (filed with no session id: an engine switch, session-chat.ts fileSwitchedRequest):
-      // no end can tell it read them, so none removes or joins it. After its words came, it is a card; before, it keeps its mark.
+      // No message of this session's (filed with no session id, by an older release or another door): no end can
+      // tell it read them, so none joins it. Before its words came it keeps its mark; after, it stays chat with the
+      // reminder (2026-12-19: Walnut never makes a card of his chat by itself; it made one here).
       else if (!t.messages.some((m) => m.sid === input.turn.sid)) {
         if (t.messages.every((m) => m.at > input.turn.upTo)) row(t.id, { by: 'none', how: 'unread', kept: t.id });
-        else { opened.push(t.id); row(t.id, { by: 'none', how: 'card', kept: t.id }); }
+        else chat.push(t);
       }
       // Still queued, or filed after the end, whenever its mark was set: the turn that reads it places it.
       else if (unreadByTurn(t, input.turn)) row(t.id, { by: 'none', how: 'unread', kept: t.id });
@@ -164,8 +165,9 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
         if (await joinTurn(input, t, place.into)) {
           row(t.id, { by: 'session', how: 'turn', kept: place.into });
           put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);
-        // The store refused it (his own question still waiting, the way rule...): the turn wrote a thread for it, so it is a card, never chat (2026-12-17 QA).
-        } else { opened.push(t.id); row(t.id, { by: 'none', how: 'join_refused', kept: t.id }); }
+        // The store refused it (the way rule, a decision waiting on him...): it stays chat with the reminder, never a card
+        // Walnut made by itself (2026-12-19; it made one here since 2026-12-17 QA). The session opens one with thread_create.
+        } else { row(t.id, { by: 'none', how: 'join_refused', kept: t.id }); chat.push(t); }
       } else chat.push(t);
     }
     if (opened.length) await clear(opened);

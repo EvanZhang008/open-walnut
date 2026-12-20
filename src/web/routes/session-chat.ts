@@ -395,9 +395,11 @@ export function registerSessionChatRpc(): void {
     const switchTo = data.switchEngine as { engine?: unknown; model?: unknown; effort?: unknown; permissionMode?: unknown } | undefined
     if (switchTo && typeof switchTo.engine === 'string' && record?.taskId) {
       // The message starts the task's new session, but it is still the user's request to an Org
-      // node: filed as one of its Threads like any other (core/org/thread-capture.ts).
-      await fileSwitchedRequest(record.taskId, data.message as string)
+      // node: filed as one of its Threads like any other (core/org/thread-capture.ts), with the new
+      // session's id once the switch names it, so that session's turn end places it
+      // (core/org/thread-chat-first.ts reads which session got his words).
       const { requestEngineSwitch } = await import('../../core/sessions/engine-switch.js')
+      const switchTask = record.taskId
       const out = await requestEngineSwitch({
         taskId: record.taskId, engine: switchTo.engine as SessionEngine, message: augmentedMessage, displayText: data.message as string,
         ...(typeof switchTo.model === 'string' && switchTo.model ? { model: switchTo.model } : {}),
@@ -405,7 +407,8 @@ export function registerSessionChatRpc(): void {
         ...(typeof switchTo.permissionMode === 'string' ? { permissionMode: switchTo.permissionMode as SessionMode } : {}),
         ...(dictation ? { dictation } : {}),
         source, detach: true,
-      })
+      }).catch(async (err: unknown) => { await fileSwitchedRequest(switchTask, data.message as string); throw err })
+      await fileSwitchedRequest(switchTask, data.message as string, out.sessionId)
       log.web.info('session:send RPC engine switch', { sessionId: data.sessionId, taskId: record.taskId, engine: switchTo.engine, state: out.state })
       // It starts a session and queues no message, so its dictations are paired here.
       // On the leader only, as the listener (a follower's recordings are the leader's to pair).
@@ -1190,7 +1193,7 @@ function startRemoteTeamAgentPolling(sessionId: string, agentName: string, opts:
 }
 
 /** A message that switches the engine skips the hinted send: it is still filed (an Org node's thread, any other task's ask). Never throws. */
-async function fileSwitchedRequest(taskId: string, message: string): Promise<void> {
+async function fileSwitchedRequest(taskId: string, message: string, sid?: string): Promise<void> {
   // Only the person's words are filed: never a browser under automation's or a test run's.
   const { ambientAutomatedClient } = await import('../../core/sessions/automated-client.js')
   const { ambientTestRun } = await import('../../core/test-run.js')
@@ -1200,7 +1203,7 @@ async function fileSwitchedRequest(taskId: string, message: string): Promise<voi
       import('../../core/task-manager.js'), import('../../core/org/thread-capture.js'),
     ])
     const task = await getTask(taskId)
-    const capture = await prepareThreadCapture({ task, message, inChat: true })
+    const capture = await prepareThreadCapture({ task, message, inChat: true, ...(sid ? { sid } : {}) })
     await capture?.commit({ told: false })
     // The user's words kept as an ask owed an answer, as the hinted send keeps them (core/hints/hint-send.ts
     // captureUserAsk): any other task, and Main or a lead where threads_chat_first acts (user-asks.ts filesUserAsks).
