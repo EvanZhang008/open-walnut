@@ -210,8 +210,12 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
   }
   let first: Record<string, unknown> | undefined
   let firstFailure: string | undefined
+  let firstGone: string | undefined
   const answered: string[] = []
   const notAnswered: string[] = []
+  // Relayed through the companion with no word back in time (hub_timeout): it may be in its asker's
+  // session already, so it is never in notAnswered, which tells the caller to send it again.
+  const mayHaveGone: string[] = []
   let n = 0
   for (const group of byAsker.values()) {
     const [lead, ...rest] = group as [string, ...string[]]
@@ -221,20 +225,31 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
     const mid = n++ ? `qm-${ctx.mid.slice(3, 63)}-${n}` : ctx.mid
     const sent = await replyOne(ctx, find, lead, named, mid, part, rest)
     const ok = !sent.answered && sent.status < 300
+    const error = sent.answered ? undefined : sent.body.error as { code?: unknown; message?: unknown } | undefined
+    if (!ok && error?.code === 'hub_timeout') {
+      firstGone ??= typeof error.message === 'string' ? error.message : ''
+      mayHaveGone.push(...group)
+      continue
+    }
     // Nothing sent yet: the whole call goes on as it is (held, or to the Mac).
-    if (!ok && !first) return sent
+    if (!ok && !first && firstGone === undefined) return sent
     if (!ok) {
-      const err = sent.answered ? undefined : (sent.body.error as { message?: unknown } | undefined)?.message
-      firstFailure ??= typeof err === 'string' ? err : 'it could not be delivered'
+      firstFailure ??= typeof error?.message === 'string' ? error.message : 'it could not be delivered'
       notAnswered.push(...group)
       continue
     }
     first ??= (sent as { body: Record<string, unknown> }).body
     answered.push(...group)
   }
-  if (!first) return refusalAnswer('internal', 'nothing answered')
-  if (!notAnswered.length) return { answered: false, status: 202, body: { ...first, answered } }
   const why = (firstFailure ?? '').slice(0, 300)
-  return { answered: false, status: 202, body: { ...first, answered, notAnswered, notAnsweredWhy: why } }
+  const told = { ...(notAnswered.length ? { notAnswered, notAnsweredWhy: why } : {}), ...(mayHaveGone.length ? { mayHaveGone } : {}) }
+  // Something may have gone and nothing went for sure: never an answer the call is held or sent on
+  // for whole (it would reach the asker it reached a second time). The words say which may be there.
+  if (!first) {
+    if (firstGone === undefined) return refusalAnswer('internal', 'nothing answered')
+    const resend = notAnswered.length ? ` It did NOT settle ${notAnswered.join(', ')} (${why.slice(0, 160)}): send the answer again with in_reply_to ${JSON.stringify(notAnswered)} only.` : ''
+    return refusalAnswer('hub_timeout', `${firstGone} (${mayHaveGone.join(', ')})${resend}`.trim())
+  }
+  return { answered: false, status: 202, body: { ...first, answered, ...told } }
 }
 

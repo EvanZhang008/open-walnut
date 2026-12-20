@@ -22,6 +22,8 @@ export interface CompanionFacts {
   companionRefusesKept: readonly string[]
   /** The ops the host answers itself and never relays (away-host-answers-core.ts HOST_ACTS_OPS). */
   hostActs: readonly string[]
+  /** The ops this host's process manager answers itself while the companion leads (away-host-answers-core.ts CARD_RECORD_OP). */
+  daemonAnswers: readonly string[]
   /** The commands a host's bridge lets the companion send (daemon-standalone.ts BRIDGE_ALLOWED_COMMANDS). */
   bridgeAllowed: readonly string[]
 }
@@ -61,8 +63,12 @@ export function companionClassProblems(table: Readonly<Record<string, AwayOpDeci
     // the host-only refusals are exactly the host's never-relayed list
     if (c.onHost && (c.answer !== 'refused' || !facts.hostActs.includes(op))) out.push(`${op}: refused on the host, but not in HOST_ACTS_OPS (or not a refusal)`)
     if (!c.onHost && facts.hostActs.includes(op)) out.push(`${op}: in HOST_ACTS_OPS, but its row does not say the host refuses it at once`)
+    // `daemon` exactly where the process manager answers the call itself
+    if (c.answer === 'daemon' && !facts.daemonAnswers.includes(op)) out.push(`${op}: companion daemon, but the process manager does not answer it itself`)
+    if (c.answer !== 'daemon' && facts.daemonAnswers.includes(op)) out.push(`${op}: the process manager answers it itself, but the row says companion ${c.answer}`)
   }
   for (const op of facts.hostActs) if (!table[op]) out.push(`${op}: in HOST_ACTS_OPS with no row`)
+  for (const op of facts.daemonAnswers) if (!table[op] || table[op]!.answer === 'host') out.push(`${op}: answered by the process manager while the companion leads, but its row is ${table[op] ? 'a host row (this server does not answer it)' : 'missing'}`)
   // 6. the bridge never gains a command that runs or writes on a host
   for (const cmd of facts.bridgeAllowed) if (BRIDGE_NEVER.some((re) => re.test(cmd))) out.push(`bridge allowlist: ${cmd} runs or writes on a host`)
   return out

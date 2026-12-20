@@ -21,12 +21,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { listOps } from '../../src/ops/index.js'
-import { AWAY_OP_DECISIONS, type AwayOpDecision } from '../../src/replica/away-op-decisions.js'
+import { AWAY_OP_DECISIONS, opsAnsweredHere, type AwayOpDecision } from '../../src/replica/away-op-decisions.js'
 import { OWN_TASK_OPS } from '../../src/replica/kept-local-calls.js'
 import { gatewayTakes, LEADER_OPS } from '../../src/core/leader/backup-gateway.js'
 import { COMPANION_FIELD_OPS } from '../../src/core/offline-merge/companion-task-fields.js'
 import { LED_ASK_OPS } from '../../src/core/leader/led-asks-gateway.js'
-import { HOST_ACTS_OPS } from '../../src/providers/away-host-answers-core.js'
+import { CARD_RECORD_OP, HOST_ACTS_OPS } from '../../src/providers/away-host-answers-core.js'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { holdOptionsOf } from '../../src/providers/follower-gateway-core.js'
 import { companionClassProblems, type CompanionFacts } from '../helpers/away-companion-check.js'
@@ -76,6 +76,7 @@ const facts = (): CompanionFacts => ({
   // The ops the gateway checks for a task kept off the hosts before it runs them (companion-field-calls.ts).
   companionRefusesKept: Object.keys(COMPANION_FIELD_OPS),
   hostActs: HOST_ACTS_OPS,
+  daemonAnswers: [CARD_RECORD_OP],
   bridgeAllowed: bridgeAllowed(),
 })
 
@@ -98,13 +99,15 @@ describe('every call a host cannot answer while the Mac is away says what the co
     expect(f.keptLocalOps).toEqual(expect.arrayContaining(['board_set', 'thread_update', 'approval_request']))
   })
 
-  it('the observed refusals each have their decision: host_list and host_get answered, host_exec and host_copy refused on the host, op_card_record out of the class', () => {
+  it('the observed refusals each have their decision: host_list and host_get answered, host_exec and host_copy refused on the host, op_card_record answered by the process manager', () => {
     expect(AWAY_OP_DECISIONS.host_list!.companion).toMatchObject({ answer: 'answers', taskContent: false })
     expect(AWAY_OP_DECISIONS.host_get!.companion).toMatchObject({ answer: 'answers', taskContent: false })
     expect(AWAY_OP_DECISIONS.host_load!.companion).toMatchObject({ answer: 'refused' })
     for (const op of ['host_exec', 'host_copy']) expect(AWAY_OP_DECISIONS[op]!.companion, op).toMatchObject({ answer: 'refused', onHost: true })
-    expect(AWAY_OP_DECISIONS.op_card_record).toMatchObject({ answer: 'host' })
-    expect(AWAY_OP_DECISIONS.op_card_record!.companion).toBeUndefined()
+    // This server answers it nowhere, so tools.list and walnut_status must not list it as answered
+    // here (2026-12 review: a `host` row said so while a Mac restart with no lead still held it).
+    expect(AWAY_OP_DECISIONS.op_card_record).toMatchObject({ answer: 'leader', companion: { answer: 'daemon' } })
+    expect(opsAnsweredHere()).not.toContain('op_card_record')
     for (const op of ['thread_update', 'usage_watch', 'board_card_set']) expect(AWAY_OP_DECISIONS[op]!.companion, op).toMatchObject({ answer: 'held' })
     // 2026-12-20: a watch and a Brief, held for the Mac before, answered on the companion's copy.
     for (const op of ['task_watch', 'brief_write']) expect(AWAY_OP_DECISIONS[op]!.companion, op).toMatchObject({ answer: 'answers', taskContent: true })
@@ -177,6 +180,15 @@ describe('the checker fails on each rule (doctored tables and facts)', () => {
     }
     // The narrow ones that are there on purpose stay allowed.
     expect(companionClassProblems(AWAY_OP_DECISIONS, { ...f, bridgeAllowed: ['fs.readBounded', 'fs.readImage', 'upload.part'] })).toEqual([])
+  })
+
+  it('daemon exactly where the process manager answers the call itself, and never on a host row', () => {
+    expect(companionClassProblems(AWAY_OP_DECISIONS, { ...f, daemonAnswers: [] }))
+      .toEqual(['op_card_record: companion daemon, but the process manager does not answer it itself'])
+    expect(companionClassProblems(withRow('op_card_record', { answer: 'leader', why, companion: { answer: 'refused', why } }), f))
+      .toEqual(['op_card_record: the process manager answers it itself, but the row says companion refused'])
+    expect(companionClassProblems(withRow('op_card_record', { answer: 'host', why }), f))
+      .toEqual(['op_card_record: answered by the process manager while the companion leads, but its row is a host row (this server does not answer it)'])
   })
 
   it('the host-only refusals are exactly HOST_ACTS_OPS', () => {

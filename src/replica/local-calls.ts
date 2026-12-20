@@ -51,13 +51,10 @@ import { packRelayResult, relayedCallOf, serveRelayedCall, type KeptRelay, type 
 import { gatewayHubTimeoutMs } from '../providers/gateway-core.js'
 import { DaemonFrameTooLargeError, tooLargeGatewayReply } from '../providers/daemon-frame-cap.js'
 import { refreshLocalTasksHere, type LocalTasksHere } from '../core/replication/kinds/local-tasks.js'
-import { keptLocalRefusal, leavesKeptLocalCheck, namesLedAsk, triggerIdOf, type KeptTrigger } from './kept-local-calls.js'
+import { KEPT_LOCAL_CODE, keptLocalRefusal, leavesKeptLocalCheck, namesLedAsk, triggerIdOf, type KeptTrigger } from './kept-local-calls.js'
 import { leaderWords } from '../core/replication/needs-leader.js'
 import { ledAsksSwitchOn } from '../core/approvals/led-asks.js'
-import { HOST_ACTS_WHY, hostActsWords, isHostActsOp } from '../providers/away-host-answers-core.js'
-
-/** A route's refusal code about a task the Mac keeps local (away-sends.ts KEPT_LOCAL_CODE, away-triggers.ts). */
-const KEPT_LOCAL_CODE = 'task_kept_local'
+import { HOST_ACTS_WHY, hostActsOf, hostActsWords } from '../providers/away-host-answers-core.js'
 
 /** The route refusals that go back with their own code: the daemon's away answer, and the two a caller retries. */
 const LIFTED = ['needs_leader', 'queue_full', 'throttled'] as const
@@ -140,13 +137,14 @@ export function awayReply(reply: Record<string, unknown>): Record<string, unknow
  * any other call.
  */
 export function hostActsRefusal(call: RelayedCall, hostKey: string): Record<string, unknown> | null {
-  const p = call.payload as { name?: unknown; args?: unknown } | null
-  if (call.capability !== 'tools.call' || !p || !isHostActsOp(p.name)) return null
-  const args = p.args && typeof p.args === 'object' && !Array.isArray(p.args) ? p.args as Record<string, unknown> : {}
+  const acts = call.capability === 'tools.call' ? hostActsOf(call.payload) : null
+  if (!acts) return null
   return {
     relayId: call.relayId, errorCode: 'needs_leader',
-    error: hostActsWords(String(p.name), args, hostKey || null),
-    detail: { why: HOST_ACTS_WHY, final: true },
+    // This server cannot tell whether a companion leads: the daemon says it again with what it knows
+    // (follower-gateway-core.ts settle), from this host's name in `detail.host`.
+    error: hostActsWords(acts.op, acts.args, hostKey || null),
+    detail: { why: HOST_ACTS_WHY, final: true, ...(hostKey ? { host: hostKey } : {}) },
   }
 }
 

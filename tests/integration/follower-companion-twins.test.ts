@@ -207,7 +207,7 @@ describe.skipIf(!BUN)("standalone daemon: a final refusal of this host's server 
       // of the companion. (One that may wait waits for the Mac as before: leader-back-relay-twins-e2e.test.ts.)
       const outside = await gatewayCall(d, EXTERNAL_CALLER_SID, 'host_exec', { host: alias, command: 'ls' }, 0)
       expect(outside.reply, JSON.stringify(outside.reply)).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
-      expect((outside.reply as { error: { message: string } }).error.message).toContain('the cloud companion never runs commands or copies files on hosts')
+      expect((outside.reply as { error: { message: string } }).error.message).toContain('your Mac, which is away; the cloud companion that leads meanwhile never runs commands or copies files on hosts')
       expect(companionAsked).toEqual(['note_read'])
       // A chat card's record: the daemon's own answer at once, nothing recorded, nobody asked.
       const record = await gatewayCall(d, SID, 'op_card_record', { op: 'task_send', fields: { to: 'x' } })

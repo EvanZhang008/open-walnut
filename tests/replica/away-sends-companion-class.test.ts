@@ -41,13 +41,12 @@ const REPLIES_NOT_HERE: Record<string, Outcome> = {
 /** The routeSend needsPrimary() reasons, as written. */
 const ROUTE_SEND_NEEDS_PRIMARY: Record<string, Outcome> = {
   '\'Answering a request this host does not hold\'': { via: 'held', why: 'an answer is relayed by the host that holds the request (followerRelayReply, opReply); one that reaches here was held by no host, and the host holds the call for the Mac' },
-  '`A message with ${forPrimary.join(\', \')}`': { via: 'held', why: 'a field the plain note would drop (SEND_FIELDS_FOR_PRIMARY): held whole for the Mac, never delivered without it' },
+  '`A message with ${forPrimary.join(\', \')}`': { via: 'held', why: 'a field the plain note would drop (SEND_FIELDS_FOR_PRIMARY, when its value changes the message; a quiet wake:false note too): held whole for the Mac, never delivered without it' },
   '`"${to}" has no running session; starting one`': { via: 'held', why: 'this box runs no sessions: a send to a task with nothing running waits for the Mac to start one' },
 }
 
 /** task_send inputs the plain peer note goes without, and why that is right. */
 const ROUTE_SEND_GOES_WITHOUT: Record<string, string> = {
-  wake: 'a quiet note (wake false) cannot be held for the target\'s next message off the Mac: delivered now, as the host\'s own server delivers it (away-sends.ts)',
   in_reply_to: 'refused whole by routeSend (needsPrimary) before anything is read',
 }
 
@@ -140,6 +139,8 @@ describe('a message not delivered on its host while the Mac is away: every reaso
     expect(op).toBeTruthy()
     const route = bodyOf(read('src/core/leader/backup-gateway.ts'), 'routeSend')
     for (const k of ROUTE_SEND_CARRIES) expect(route, `routeSend carries ${k}`).toMatch(new RegExp(`args\\.${k}\\b`))
+    // Refused through the one test of what changes the message, never a raw presence check.
+    expect(route).toMatch(/sendFieldsForPrimary\(args\)/)
     const known = new Set<string>([...ROUTE_SEND_CARRIES, ...SEND_FIELDS_FOR_PRIMARY, ...Object.keys(ROUTE_SEND_GOES_WITHOUT)])
     const unknown = Object.keys(op!.input).filter((k) => !known.has(k))
     expect(unknown, 'a task_send input the companion\'s plain note would drop: carry it in routeSend, add it to SEND_FIELDS_FOR_PRIMARY, or say why it may go without').toEqual([])

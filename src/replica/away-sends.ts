@@ -53,6 +53,7 @@ import { clampReplyTimeoutSecs } from '../core/session-requests.js'
 import type { Overlay } from './overlay.js'
 import { log } from '../logging/index.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
+import { KEPT_LOCAL_CODE } from './kept-local-calls.js'
 
 /** The daemon capability `follower.peer` rides on. */
 export const PEER_CAP = 'follower-peer-v1'
@@ -64,8 +65,6 @@ const SESSIONS_TIMEOUT_MS = 3_000
  * again under the same op id, and the daemon answers it from the first (handleFollowerPeer).
  */
 const PEER_TIMEOUT_MS = 5_000
-/** The refusal code (and `why`) of a call about a task the Mac keeps local: never relayed to the companion (local-calls.ts awayReply). */
-export const KEPT_LOCAL_CODE = 'task_kept_local'
 const KEPT_LOCAL_SEND_WORDS = 'that task is kept local on your Mac, so this host holds no copy of it and only your Mac delivers a message to it. Nothing was sent; send it again once your Mac is back.'
 /** A plugin job's message takes only these inputs (anything else needs the Mac). */
 const JOB_SEND_KEYS = new Set(['to', 'text', 'title', 'wake', 'expect_reply'])

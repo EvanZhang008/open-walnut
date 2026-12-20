@@ -65,7 +65,7 @@
  * (none configured, below the floors, turned off) answers as before and counts nothing.
  */
 
-import { isHostActsOp } from './away-host-answers-core.js'
+import { HOST_ACTS_WHY, hostActsOf, hostActsWords } from './away-host-answers-core.js'
 
 export const FOLLOWER_GATEWAY_CAPABILITY = 'follower-gateway-v1'
 
@@ -403,9 +403,11 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     // about a task the Mac keeps local (kept-local-calls.ts `task_kept_local`): it waits for the Mac
     // alone, and the companion does not keep host-private tasks out of what it answers.
     const keptLocal = why === 'task_kept_local'
-    // Nor a command or a copy on a host (away-host-answers-core.ts): the companion never runs one, so
-    // asking it only delays the refusal (2026-12-19: host_exec and host_copy came back "took nothing").
-    const neverTaken = isHostActsOp(e.call.payload.name)
+    // Nor a command or a copy on a host, by its op or the `api` route of one (away-host-answers-core.ts
+    // hostActsOf): the companion never runs one, so asking it only delays the refusal (2026-12-19:
+    // host_exec and host_copy came back "took nothing").
+    const acts = e.call.capability === 'tools.call' ? hostActsOf(e.call.payload) : null
+    const neverTaken = acts !== null
     if (final && code === 'needs_leader' && !keptLocal && !neverTaken && e.call.fallback && deps.leaderElsewhere?.(e.call.home) === true) {
       askElsewhere(relayId, e, resp)
       return 'ok'
@@ -417,6 +419,13 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     if (e.call.fallback && !e.call.noOwnAnswer && FALLS_BACK.indexOf(code) !== -1 && !final) {
       deps.log('info', 'gateway: this host\'s Walnut server handed the call back', { relayId, code, op: e.call.payload.name })
       e.call.fallback()
+      return 'ok'
+    }
+    // The follower's refusal of a command or a copy cannot tell whether a companion leads: said
+    // again here, where that is known, so a user with none never reads of one.
+    if (acts && final && code === 'needs_leader' && why === HOST_ACTS_WHY && resp.error) {
+      const host = typeof (detail as { host?: unknown } | undefined)?.host === 'string' ? (detail as { host: string }).host : null
+      e.respond({ ...resp, error: { ...resp.error, message: hostActsWords(acts.op, acts.args, host, deps.leaderElsewhere?.(e.call.home) === true) } })
       return 'ok'
     }
     e.respond(resp)

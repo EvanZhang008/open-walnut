@@ -93,6 +93,7 @@ describe('every answer instruction names one call for one asker', () => {
       // A list answer that could not settle some: it names exactly those, in one list.
       'ops/work.ts',
       'providers/offline-host-core.ts',
+      'replica/away-replies.ts',
     ])
     const found: string[] = []
     const walk = (dir: string) => {

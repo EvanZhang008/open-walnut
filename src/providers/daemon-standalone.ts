@@ -77,7 +77,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
-import { awayCardRecordAnswer, hostActsWords, isCardRecordCall, isHostActsOp } from './away-host-answers-core.js'
+import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
@@ -4900,12 +4900,11 @@ function sendGatewayRequest(
   // a host, which it never runs (away-host-answers-core.ts): it waits for the leader as before (a
   // terminal's call has no other way), and one that may not wait hears why at once.
   if (external && home && !target && !readable) {
-    const hostActs = isHostActsOp(payload.name)
+    const hostActs = capability === 'tools.call' ? hostActsOf(payload) : null
     if (!hostActs && forwardToBackup(home, capability, callerSid, payload, respond)) return
     if (waitHere()) return
     if (hostActs && leaderBook.backupLead(home)) {
-      const args = payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args) ? payload.args as Record<string, unknown> : {}
-      return respond(gatewayError('hub_unreachable', hostActsWords(String(payload.name), args, offlineHost.hostOf(home))))
+      return respond(gatewayError('hub_unreachable', hostActsWords(hostActs.op, hostActs.args, offlineHost.hostOf(home), true)))
     }
     logMsg('info', 'gateway: no server connected', { capability, callerSid })
     return respond(gatewayNoServerError(home))
@@ -4948,9 +4947,16 @@ function sendGatewayRequest(
     void offlineHost.handle(home, callerSid, capability, payload).then((r) => {
       // What this host cannot answer itself goes to the companion while it
       // leads (a message to another host, a task outside the copy).
-      // A command or a copy on a host while the companion leads: it never runs one, so it is not
-      // asked and the caller hears why at once (away-host-answers-core.ts HOST_ACTS_OPS).
-      if (unreachable(r as GatewayResponse) && isHostActsOp(payload.name) && leaderBook.backupLead(home)) return respond(r as GatewayResponse)
+      // A command or a copy on a host (its op, or the `api` route of one): the companion never runs
+      // one, so it is never asked and the caller hears why at once while it leads; with none leading,
+      // the call waits for the server while it has time. Its words say whether a companion leads
+      // (away-host-answers-core.ts hostActsWords): only this daemon knows.
+      const acts = capability === 'tools.call' && unreachable(r as GatewayResponse) ? hostActsOf(payload) : null
+      if (acts) {
+        const leads = !!leaderBook.backupLead(home)
+        if (!leads && waitHere()) return
+        return respond(gatewayError('hub_unreachable', hostActsWords(acts.op, acts.args, offlineHost.hostOf(home), leads)))
+      }
       if (unreachable(r as GatewayResponse)
         && forwardToBackup(home, capability, callerSid, payload, (b) => { if (unreachable(b) && waitHere()) return; heldOr(b) })) return
       // Not this host's to answer, and no server now: wait for one while the call has time.

@@ -40,7 +40,7 @@ import { FIRE_BUDGET_UNLIMITED } from '../providers/trigger-check-core.js'
 import { parseWaitUntil } from '../core/task-wait-clock.js'
 import { log } from '../logging/index.js'
 import { isOwnKeptTask, namesKeptLocal, refreshLocalTasksHere, type LocalTasksHere } from '../core/replication/kinds/local-tasks.js'
-import { KEPT_TRIGGER_UNREAD_RETRY_MS, KEPT_TRIGGER_UNREAD_WHY, KEPT_TRIGGER_UNREAD_WORDS, KEPT_TRIGGER_WORDS, NOT_SAVED, type KeptTrigger } from './kept-local-calls.js'
+import { KEPT_LOCAL_CODE, KEPT_TRIGGER_UNREAD_RETRY_MS, KEPT_TRIGGER_UNREAD_WHY, KEPT_TRIGGER_UNREAD_WORDS, KEPT_TRIGGER_WORDS, NOT_SAVED, type KeptTrigger } from './kept-local-calls.js'
 import { callerUnprovenOf } from '../lib/caller-unproven.js'
 import { rowWithHereChanges, updateHere } from './away-trigger-update.js'
 
@@ -228,7 +228,7 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
   const { hereTriggers, keptOf, keptTrigger } = hostTriggers(deps)
 
   const localTasks = (): Promise<LocalTasksHere> => localTasksOf(deps)
-  const keptAnswer = (): PortAnswer => refusalAnswer('task_kept_local', KEPT_TRIGGER_MESSAGE, { why: 'task_kept_local' })
+  const keptAnswer = (): PortAnswer => refusalAnswer(KEPT_LOCAL_CODE, KEPT_TRIGGER_MESSAGE, { why: KEPT_LOCAL_CODE })
   /** A route's answer to a call naming a trigger, by whose it is: its refusal, or null (the call goes on). */
   function keptRefusal(whose: KeptTrigger): PortAnswer | null {
     switch (whose) {
@@ -314,7 +314,7 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
     if (session === 'this' && !str(me?.taskId)) return refusalAnswer('bad_request', 'no calling session; pass session: <taskId>')
     const targetRef = session === 'this' ? str(me?.taskId) : session
     // A task the Mac keeps local: this host holds none of it, so it arms nothing for it.
-    if (namesKeptLocal(targetRef, await localTasks())) return refusalAnswer('task_kept_local', 'that task is kept local on your Mac, so this host arms no trigger for it. Nothing was done or saved; run it again once your Mac is back.', { why: 'task_kept_local' })
+    if (namesKeptLocal(targetRef, await localTasks())) return refusalAnswer(KEPT_LOCAL_CODE, 'that task is kept local on your Mac, so this host arms no trigger for it. Nothing was done or saved; run it again once your Mac is back.', { why: 'task_kept_local' })
     let task: TaskRow | null
     try { task = await deps.findTask(targetRef) } catch (err) { return refusalAnswer('bad_request', err instanceof Error ? err.message : String(err)) }
     if (!task) return needsLeaderAnswer('target_needs_mac', 'This host does not hold the task the trigger would wake; arming it needs your Mac. Nothing was armed.')

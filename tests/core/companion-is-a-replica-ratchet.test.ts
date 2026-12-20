@@ -61,7 +61,7 @@ const ROWS: Array<[string, number, string]> = [
   ['src/core/diagnostics/probes.ts', 1, BRANCH],
   ['src/core/host-server/replica-run.ts', 1, BRANCH],
   ['src/core/hosts/fleet-refresh.ts', 3, BRANCH],
-  ['src/core/hosts/fleet.ts', 3, BRANCH],
+  ['src/core/hosts/fleet.ts', 1, BRANCH],
   ['src/core/hosts/host-connect-action.ts', 1, BRANCH],
   ['src/core/human-inbox/replica-state.ts', 1, QUEUE],
   ['src/core/notifications/companion-cards.ts', 3, COPY],

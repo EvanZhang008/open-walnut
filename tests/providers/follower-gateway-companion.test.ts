@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { type FollowerGatewayResponse } from '../../src/providers/follower-gateway-core.js'
 import { GATEWAY_MIN_RELAY_MS } from '../../src/providers/gateway-core.js'
-import { HOST_ACTS_OPS } from '../../src/providers/away-host-answers-core.js'
+import { HOST_ACTS_OPS, HOST_ACTS_WHY, hostActsWords } from '../../src/providers/away-host-answers-core.js'
 import { call, setup } from '../helpers/follower-gateway-harness.js'
 
 const refused: FollowerGatewayResponse = { ok: false, error: { code: 'needs_leader', message: 'host_load needs your Mac', detail: { final: true } } }
@@ -65,6 +65,37 @@ describe('follower gateway: a final refusal while the companion leads', () => {
       expect(fallback, name).not.toHaveBeenCalled()
       expect(s.g.ownAnswers().total, name).toBe(0)
     }
+  })
+
+  it('an api call to the route of one is the same call: never relayed (2026-12 review: api {POST .../exec} was)', () => {
+    for (const args of [{ method: 'POST', path: '/api/v1/hosts/box/exec', body: { command: 'ls' } }, { method: 'POST', path: '/api/v1/host-copy', body: { from: '/a', to: '/b' } }]) {
+      const { s, respond } = refusedWhileCompanionLeads({ payload: { name: 'api', args } })
+      expect(s.relayed, args.path).toHaveLength(0)
+      expect(respond, args.path).toHaveBeenCalledWith(refused)
+    }
+    // Any other api route goes to the companion as before.
+    const other = refusedWhileCompanionLeads({ payload: { name: 'api', args: { method: 'GET', path: '/api/v1/hosts/box' } } })
+    expect(other.s.relayed).toHaveLength(1)
+  })
+
+  it('the follower\'s refusal is said again with who leads: the companion named only when it leads', () => {
+    const hostActs: FollowerGatewayResponse = { ok: false, error: { code: 'needs_leader', message: hostActsWords('host_exec', { host: 'devbox' }, 'devbox'), detail: { why: HOST_ACTS_WHY, final: true, host: 'devbox' } } }
+    const said = (companion: boolean) => {
+      const s = setup()
+      s.state.companion = companion
+      const respond = vi.fn()
+      s.g.handOff(call({ fallback: vi.fn(), payload: { name: 'host_exec', args: { host: 'devbox', command: 'ls' } } }), respond)
+      s.g.settle(s.sock, 101, hostActs)
+      expect(s.relayed).toHaveLength(0)
+      return (respond.mock.calls[0]![0] as { error: { message: string; detail: unknown } }).error
+    }
+    const leads = said(true)
+    expect(leads.message).toBe(hostActsWords('host_exec', { host: 'devbox', command: 'ls' }, 'devbox', true))
+    expect(leads.detail).toMatchObject({ why: HOST_ACTS_WHY, final: true })
+    const none = said(false)
+    expect(none.message).toBe(hostActsWords('host_exec', { host: 'devbox', command: 'ls' }, 'devbox', false))
+    expect(none.message).not.toMatch(/companion/)
+    expect(none.message).toContain('devbox is the host you run on')
   })
 
   it('a companion answer that ran (an op error, a timeout that may have run) is the caller\'s as it is', () => {

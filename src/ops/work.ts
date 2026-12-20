@@ -194,6 +194,10 @@ function sendOutcome(body: unknown, args: Record<string, unknown>) {
       + (Array.isArray(b.notAnswered) && b.notAnswered.length
         ? ` It did NOT settle ${b.notAnswered.join(', ')}${b.notAnsweredWhy ? ` (${b.notAnsweredWhy})` : ''}: send the answer again with in_reply_to ${JSON.stringify(b.notAnswered)} only.`
         : '')
+      // Relayed with no word back in time (a host's away answer, replica/away-replies.ts): it may be there.
+      + (Array.isArray(b.mayHaveGone) && b.mayHaveGone.length
+        ? ` The answer to ${b.mayHaveGone.join(', ')} was sent through the cloud companion but no word came back in time: it may have been delivered. Do NOT send it again for ${b.mayHaveGone.length === 1 ? 'it' : 'them'}.`
+        : '')
       + (Array.isArray(b.answeredFor) && b.answeredFor.length
         ? ` It answered ${b.answeredFor.join(', ')} too, so it went straight to the original asker (${b.targetTaskId || target}); the task that handed it to you got one line saying so.`
         : '')

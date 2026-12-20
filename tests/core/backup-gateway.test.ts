@@ -314,6 +314,7 @@ describe('backup gateway: a message to another host', () => {
   it('a message with a field the plain note would drop is refused whole, so the host holds it for the primary', async () => {
     const values: Record<(typeof SEND_FIELDS_FOR_PRIMARY)[number], unknown> = {
       answers_ask: true, withdraw_ask: true, hands_on: 'rq-0123456789ab', result: 'done', evidence: ['a log'], not_done: ['b'], score: { function: 9 }, thread: 'th-1', user_words: 'his words',
+      wake: false,
     }
     for (const field of SEND_FIELDS_FOR_PRIMARY) {
       const h = harness()
@@ -322,6 +323,47 @@ describe('backup gateway: a message to another host', () => {
       expect(String(h.answer()!.error), field).toContain(field)
       expect(h.delivers, field).toHaveLength(0)
     }
+  })
+
+  it('a field whose value changes nothing is delivered as a plain note, never refused for the primary', async () => {
+    // 2026-12 review: answers_ask:false, withdraw_ask:false, thread:null, score:null made the companion
+    // refuse a plain peer message, held for the Mac for no reason.
+    const nothing: Array<Record<string, unknown>> = [
+      { answers_ask: false }, { withdraw_ask: false }, { thread: null }, { score: null }, { result: '  ' }, { evidence: [] }, { not_done: [''] },
+      { user_words: '' }, { hands_on: null }, { score: {} }, { wake: true }, { wake: false, force: true, reason: 'it must start now' },
+    ]
+    for (const extra of nothing) {
+      const h = harness()
+      await h.gw.handle('devbox', h.frame({ ...SEND, args: { ...SEND.args, ...extra } }))
+      expect(h.answer(), JSON.stringify(extra)).toMatchObject({ result: { viaLeader: true } })
+      expect(h.delivers, JSON.stringify(extra)).toHaveLength(1)
+    }
+  })
+
+  it('a quiet note (wake false, not forced) is refused for the primary: the host it would reach has no quiet hold and reads no wake', async () => {
+    // Delivered here it would start a turn at once and open a request nobody asked for
+    // (offline-host-core.ts deliverLeaderOnce reads expect_reply only); the Mac holds it for its target's next message.
+    const h = harness()
+    await h.gw.handle('devbox', h.frame({ ...SEND, args: { ...SEND.args, wake: false } }))
+    expect(h.answer()).toMatchObject({ errorCode: 'hub_unreachable' })
+    expect(String(h.answer()!.error)).toContain('A message with wake')
+    expect(h.delivers).toHaveLength(0)
+  })
+
+  it('its bridge never sends a delivery again once the link closed under it, so a written one always answers hub_timeout, never hub_unreachable', async () => {
+    // 2026-12 review premise: resendThroughSwap retrying a written leader.deliver whose final error is
+    // "no link" (read as nothing sent). It resends after a lost link only a repeatable command.
+    const { resendsAfter, resendThroughSwap } = await import('../../src/providers/daemon-drain-resend.js')
+    expect(resendsAfter('leader.deliver', 'lost')).toBe(false)
+    const { BridgeLostError, BridgeOfflineError } = await import('../../src/web/ws/bridge-registry.js')
+    let tries = 0
+    const link = {
+      once: async () => { tries++; throw tries === 1 ? new BridgeLostError() : new BridgeOfflineError('oldbox') },
+      failure: (err: unknown) => (err instanceof BridgeOfflineError ? 'no-link' as const : err instanceof BridgeLostError ? 'lost' as const : null),
+      swapUnderway: () => true, noteRefusal: () => {}, waitLink: async () => {},
+    }
+    await expect(resendThroughSwap('leader.deliver', link, 10_000)).rejects.toBeInstanceOf(BridgeLostError)
+    expect(tries).toBe(1)
   })
 
   it('a delivery sent with no answer back is hub_timeout (it may have run, never held); a link down before it went is hub_unreachable', async () => {

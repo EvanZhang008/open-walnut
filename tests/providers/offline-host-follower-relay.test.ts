@@ -5,12 +5,17 @@
  *   - the host's own server's answer (`follower.peer {kind: reply, relay: true}`) goes through the
  *     daemon's relay under its message id and settles the request here once, the call's op id on
  *     the settle record: a retry (also while the first still runs) is answered from it, never sent again;
- *   - what it cannot carry (no relay, no host named, answered once already, the companion taking
- *     nothing) is `needs_leader {why: not_relayed}`, nothing written; a relay with no answer in
- *     time is `hub_timeout`, nothing settled;
+ *   - what it cannot carry (no relay, no host named, the companion taking nothing) is
+ *     `needs_leader {why: not_relayed}`, nothing written; a relay with no answer in time is
+ *     `hub_timeout`, nothing settled;
+ *   - a request answered here once is never held for the Mac (its replay would reach the asker a
+ *     second time): the same message again (another op id, a retry of the CLI call) is answered
+ *     from the first's record, a different second answer is refused (`already_answered`), and one
+ *     made while the first is still on its way is refused too (`already_answering`);
  *   - the leader's delivery (`leader.deliver`) is written once per message id;
- *   - the daemon's own answer (opReply) never answers a request it settled already, and a relay
- *     with no answer in time is told as may have run.
+ *   - the daemon's own answer (opReply) keeps the same rules, its message id from the call's id;
+ *     a relay with no answer in time is told as may have run, and in a list of askers it is never
+ *     in `notAnswered` (whose words say to send it again).
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanupJournalDirs, JHOME, journalHost, journalTmpDir, jslice, SID_A, SID_B, TASK_B } from '../helpers/offline-journal-harness.js'
@@ -20,6 +25,8 @@ import { JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
 const T0 = Date.parse('2026-12-20T12:00:00Z')
 /** The asker, on another host (made-up id). */
 const FAR = 'eeeeeeee-3333-4333-8333-333333333333'
+/** A second asker, on a third host (made-up id). */
+const FAR2 = 'ffffffff-4444-4444-8444-444444444444'
 
 afterEach(() => cleanupJournalDirs())
 
@@ -37,7 +44,7 @@ function host(o: { relay?: ((req: RelayReq) => Promise<DeliverResult>) | null; r
   const host = createOfflineHost({
     ...h.deps,
     // The asker runs elsewhere: never live here.
-    isLive: (sid) => sid !== FAR,
+    isLive: (sid) => sid !== FAR && sid !== FAR2,
     deliver: async (sid, text, messageId) => { delivered.push({ sid, text, messageId }); return { ok: true } },
     ...(relay ? { relay } : {}),
   })
@@ -100,11 +107,36 @@ describe('follower.peer: an answer to an asker on another host', () => {
     const unknown = host()
     expect(await unknown.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-7' })).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'not_relayed' } } })
     for (const h of [noRelay, noHost, refused, unknown]) expect(h.journal.records(JHOME)).toEqual([])
-    // Answered once: a second call (another op id) is the Mac's, never relayed again.
+  })
+
+  it('a request answered here once is never held for the Mac: the same message again answers from its record, another answer is refused', async () => {
+    // 2026-12 review: "answered once already" was needs_leader {not_relayed}, which the follower held
+    // and the Mac replayed later: the asker read the answer twice.
     const once = host({ requests: [COPY] })
     expect(await once.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-8' })).toMatchObject({ ok: true })
-    expect(await once.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-9' })).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'not_relayed' } } })
+    // The same message under another op id (the CLI retried the call): its first answer, nothing sent.
+    expect(await once.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-9' }))
+      .toMatchObject({ ok: true, result: { duplicate: true, viaLeader: true, host: 'farbox', targetSessionId: FAR, messageId: RELAY.messageId, repliedTo: COPY.id } })
+    // Another answer: refused, never needs_leader (which the follower would hold for the Mac).
+    const other = await once.host.handleFollowerPeer(JHOME, { ...RELAY, messageId: 'qm-host-relay2', opId: 'op-relay-12' })
+    expect(other).toMatchObject({ ok: false, error: { code: 'already_answered', message: expect.stringContaining('not sent') } })
     expect(once.relayed).toHaveLength(1)
+    expect(once.journal.records(JHOME)).toHaveLength(1)
+  })
+
+  it('two answers to one request at once under different op ids: one is relayed, the other refused, and a retry of it answers from the first', async () => {
+    // 2026-12 review: both passed the "answered here?" check before either settled, and both relayed.
+    let open!: () => void
+    const gate = new Promise<void>((r) => { open = r })
+    const h = host({ requests: [COPY], gate })
+    const first = h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-13' })
+    const second = await h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-14' })
+    expect(second).toMatchObject({ ok: false, error: { code: 'already_answering', message: expect.stringContaining('Do NOT send it again') } })
+    open()
+    expect(await first).toMatchObject({ ok: true, result: { viaLeader: true } })
+    // The refused one's op id, asked again: answered from the first's settle, nothing sent.
+    expect(await h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-14' })).toMatchObject({ ok: true, result: { duplicate: true, repliedTo: COPY.id } })
+    expect(h.relayed).toHaveLength(1)
   })
 
   it('a relay with no answer in time is hub_timeout (it may be there), never settled', async () => {
@@ -159,10 +191,43 @@ describe('the daemon\'s own answer to an asker on another host (opReply)', () =>
   const reply = (h: ReturnType<typeof host>, extra: Record<string, unknown> = {}) =>
     h.host.handle(JHOME, SID_B, 'tools.call', { name: 'task_send', args: { in_reply_to: COPY.id, text: 'done', messageId: 'qm-host-own1', ...extra } })
 
-  it('a second answer to a request it settled already is not sent again: the Walnut server\'s', async () => {
+  it('a request it settled already is never handed on to be held (hub_unreachable): the same message answers from its record, another is refused', async () => {
+    // 2026-12 review: hub_unreachable went to the companion, which refuses in_reply_to, and the
+    // daemon held the call: the Mac's replay answered the asker a second time.
     const h = host({ requests: [COPY] })
     expect(await reply(h)).toMatchObject({ ok: true })
-    expect(await reply(h)).toMatchObject({ ok: false, error: { code: 'hub_unreachable', message: expect.stringContaining('answered on this host already') } })
+    expect(await reply(h)).toMatchObject({ ok: true, result: { duplicate: true, viaLeader: true, host: 'farbox', repliedTo: COPY.id, messageId: 'qm-host-own1' } })
+    expect(await reply(h, { messageId: 'qm-host-own2' })).toMatchObject({ ok: false, error: { code: 'already_answered' } })
+    expect(h.relayed).toHaveLength(1)
+  })
+
+  it('a CLI retry of the call (its call id, no message id) is the same message: sent once, relayed or written here', async () => {
+    const call = (h: ReturnType<typeof host>, callId: string, id = COPY.id) =>
+      h.host.handle(JHOME, SID_B, 'tools.call', { name: 'task_send', callId, args: { in_reply_to: id, text: 'done' } })
+    const far = host({ requests: [COPY] })
+    expect(await call(far, 'oc-retry0000001')).toMatchObject({ ok: true, result: { messageId: 'qm-host-retry0000001' } })
+    expect(await call(far, 'oc-retry0000001')).toMatchObject({ ok: true, result: { duplicate: true, messageId: 'qm-host-retry0000001' } })
+    expect(far.relayed.map((r) => r.messageId)).toEqual(['qm-host-retry0000001'])
+    // Another call (a second answer): refused, nothing sent.
+    expect(await call(far, 'oc-retry0000002')).toMatchObject({ ok: false, error: { code: 'already_answered' } })
+    // An asker that runs here: the delivery record answers the retry.
+    const near = host({ requests: [{ ...COPY, id: 'rq-a2a2a2a2a2a2', fromSessionId: SID_A }] })
+    expect(await call(near, 'oc-retry0000003', 'rq-a2a2a2a2a2a2')).toMatchObject({ ok: true })
+    expect(await call(near, 'oc-retry0000003', 'rq-a2a2a2a2a2a2')).toMatchObject({ ok: true, result: { duplicate: true } })
+    expect(near.delivered).toHaveLength(1)
+    expect(near.relayed).toEqual([])
+  })
+
+  it('a second answer while the first is still being relayed is refused, never relayed twice', async () => {
+    let open!: () => void
+    const gate = new Promise<void>((r) => { open = r })
+    const h = host({ requests: [COPY], gate })
+    const first = reply(h)
+    expect(await reply(h, { messageId: 'qm-host-own3' })).toMatchObject({ ok: false, error: { code: 'already_answering' } })
+    // The host's own server's relay of the same request meanwhile: the same mark.
+    expect(await h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-15' })).toMatchObject({ ok: false, error: { code: 'already_answering' } })
+    open()
+    expect(await first).toMatchObject({ ok: true })
     expect(h.relayed).toHaveLength(1)
   })
 
@@ -170,5 +235,47 @@ describe('the daemon\'s own answer to an asker on another host (opReply)', () =>
     const h = host({ requests: [COPY], relay: async () => ({ ok: false, reason: 'no answer in time', mayHaveRun: true }) })
     expect(await reply(h)).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
     expect(h.journal.records(JHOME)).toEqual([])
+  })
+})
+
+describe('in_reply_to as a list: an answer that may have gone is never told to be sent again', () => {
+  // 2026-12 review: in_reply_to [rqA, rqB], rqB's relay timed out: it went into notAnswered and the
+  // words said "send the answer again with in_reply_to [rqB]", a new call the asker's host does not dedupe.
+  const COPY2 = { ...COPY, id: 'rq-b0b0b0b0b0b0', fromSessionId: FAR2, fromHost: 'otherbox' }
+  const replies = (h: ReturnType<typeof host>) =>
+    h.host.handle(JHOME, SID_B, 'tools.call', { name: 'task_send', callId: 'oc-many00000001', args: { in_reply_to: [COPY.id, COPY2.id], text: 'done' } })
+  const timesOut = (hostName: string) => async (req: RelayReq): Promise<DeliverResult> =>
+    req.toHost === hostName ? { ok: false, reason: 'no answer in time', mayHaveRun: true } : { ok: true }
+
+  it('a later asker\'s relay that timed out: answered for the first, may have gone for it, never in notAnswered', async () => {
+    const h = host({ requests: [COPY, COPY2], relay: timesOut('otherbox') })
+    const r = await replies(h)
+    expect(r).toMatchObject({ ok: true, result: { answered: [COPY.id], mayHaveGone: [COPY2.id] } })
+    const result = (r as { ok: true; result: Record<string, unknown> }).result
+    expect(result.notAnswered).toBeUndefined()
+    expect(String(result.next)).toContain(`Do NOT send it again for it`)
+    expect(String(result.next)).not.toMatch(/send the answer again/)
+    // Neither settled nor held: only the first's settle is journaled.
+    expect(h.journal.records(JHOME)).toEqual([expect.objectContaining({ kind: 'settle', requestId: COPY.id })])
+  })
+
+  it('the first asker\'s relay that timed out: the rest still answered, and the call is never handed on whole to be held', async () => {
+    const h = host({ requests: [COPY, COPY2], relay: timesOut('farbox') })
+    expect(await replies(h)).toMatchObject({ ok: true, result: { answered: [COPY2.id], mayHaveGone: [COPY.id] } })
+    expect(h.relayed.map((x) => x.toHost)).toEqual(['farbox', 'otherbox'])
+  })
+
+  it('nothing answered for sure: hub_timeout naming what may be there and what to send again, never hub_unreachable', async () => {
+    const gone = host({ requests: [COPY, COPY2], relay: timesOut('farbox') })
+    // The second asker's host takes nothing: refused, which alone would hand the call on whole.
+    const refusedAfter = host({ requests: [COPY, COPY2], relay: async (req) => req.toHost === 'farbox' ? { ok: false, reason: 'no answer in time', mayHaveRun: true } : { ok: false, reason: 'not reachable' } })
+    const r = await replies(refusedAfter)
+    expect(r).toMatchObject({ ok: false, error: { code: 'hub_timeout', detail: { mayHaveGone: [COPY.id], notAnswered: [COPY2.id] } } })
+    const message = (r as { ok: false; error: { message: string } }).error.message
+    expect(message).toContain(`Do NOT send it again for it`)
+    expect(message).toContain(`send the answer again with in_reply_to ["${COPY2.id}"] only`)
+    const all = host({ requests: [COPY, COPY2], relay: async () => ({ ok: false, reason: 'no answer in time', mayHaveRun: true }) })
+    expect(await replies(all)).toMatchObject({ ok: false, error: { code: 'hub_timeout', detail: { mayHaveGone: [COPY.id, COPY2.id] } } })
+    for (const h of [gone, refusedAfter, all]) expect(h.journal.records(JHOME).filter((x) => x.kind !== 'settle')).toEqual([])
   })
 })

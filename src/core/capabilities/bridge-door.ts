@@ -63,6 +63,7 @@ export const bridgeDoor = defineCapability({
     macWrite('/bridge/build', 'src/web/routes/bridge-build.ts'),
   ],
   reads: [
+    'src/core/hosts/fleet.ts',
     'src/integrations/git-maintenance.ts',
     'src/web/routes/api-v1.ts',
     'src/web/routes/devices.ts',

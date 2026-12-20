@@ -54,8 +54,10 @@ export type AwayCannotHold = keyof typeof AWAY_CANNOT_HOLD
  *             `onHost`: the host answers it at once and never relays the call (away-host-answers-core.ts
  *             HOST_ACTS_OPS: the companion never acts on a host). The other refusals are still
  *             relayed: a newer companion may take them, and the companion's own list decides
+ *   daemon    never reaches the companion: while it leads, this host's process manager answers the
+ *             call itself before this server sees it (away-host-answers-core.ts CARD_RECORD_OP)
  */
-export type AwayCompanionAnswer = 'answers' | 'held' | 'refused'
+export type AwayCompanionAnswer = 'answers' | 'held' | 'refused' | 'daemon'
 export interface AwayCompanionDecision { answer: AwayCompanionAnswer; why: string; taskContent?: boolean; onHost?: true }
 
 export interface AwayOpDecision { answer: AwayOpAnswer; why: string; by?: string; cannotHold?: AwayCannotHold; companion?: AwayCompanionDecision }
@@ -86,6 +88,12 @@ const C_HOST_LINKS = companionRefuses('it needs the Mac\'s own link to each host
 const C_HOST_ACTS: AwayCompanionDecision = {
   answer: 'refused', onHost: true,
   why: 'the companion never runs commands, copies files or reaches MCP servers or HTTP on a host: a host\'s bridge allowlist (BRIDGE_ALLOWED_COMMANDS) has no exec and no file write, on purpose. This host refuses it at once and never relays it: it runs once the Mac answers (away-host-answers-core.ts)',
+}
+
+/** A chat card's record (op_card_record): the process manager answers it while the companion leads. */
+const C_CARD_RECORD: AwayCompanionDecision = {
+  answer: 'daemon',
+  why: 'while the cloud companion leads, this host\'s process manager answers it at once with success and `kept: false` (nothing recorded, the card shows no words for that call), never relayed to the companion nor asked of this server, so the CLI does not wait on it (away-host-answers-core.ts awayCardRecordAnswer)',
 }
 
 const read = (why = 'a read on this replica\'s copies (the route table\'s read default)'): AwayOpDecision => ({ answer: 'host', why })
@@ -368,7 +376,10 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   subagent_send: macWrite('A message to a subagent', C_SESSIONS),
   subagent_read: leader('subagents run through the leader: its route answers leader_only on every follower', C_SESSIONS, 'src/web/routes/subagents-v1.ts'),
   subagent_stop: macWrite('Stopping a subagent', C_SESSIONS),
-  op_card_record: host('display data for the session\'s chat card: while the cloud companion leads, this host\'s Walnut server answers it with success and `kept: false` (nothing recorded, the card shows no words for that call), never relayed, so the CLI does not wait on it; while the Mac restarts it is held for it as before', 'src/providers/away-host-answers-core.ts'),
+  // Not `host`: this server answers it nowhere (its route has no away row), so tools.list and
+  // walnut_status never list it as answered here; the process manager's answer while the companion
+  // leads is its companion decision (C_CARD_RECORD, `daemon`), and in a Mac restart with no lead the call waits for the Mac.
+  op_card_record: leader('display data for the session\'s chat card: its route has no away row (needs_leader), so while the Mac restarts the call waits for it as before', C_CARD_RECORD, 'src/providers/away-host-answers-core.ts'),
 }
 
 /** The ops a host's follower answers itself while the leader is away (`host` rows). */

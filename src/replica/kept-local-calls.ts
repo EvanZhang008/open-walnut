@@ -43,6 +43,14 @@ import { ownerOfApprovalId } from '../core/approvals/approval-owner.js'
 import { relayedCallerUnproven } from '../lib/caller-unproven.js'
 
 /**
+ * The why (and a route's refusal code) of a call about a task the Mac keeps local: this gate's own
+ * refusal, a route's (away-sends.ts, away-triggers.ts), carried to the daemon by local-calls.ts
+ * awayReply. The daemon never relays it to the cloud companion (follower-gateway-core.ts settle,
+ * which spells it out: it imports nothing).
+ */
+export const KEPT_LOCAL_CODE = 'task_kept_local'
+
+/**
  * The ops that act on the caller's own task (or its team's board, its own session) when none of
  * the listed arguments names another: their routes ask GET /me or the caller's placement. An
  * empty list: always the caller's own (a task_create is filed under it). Guarded by
@@ -209,7 +217,7 @@ function refusal(call: RelayedCall, about: 'own' | 'task' | 'trigger', final: bo
       : 'that task is kept local on your Mac, so this host keeps no copy of it and your Mac answers this call.'
   // Not final, the daemon relays it to the Mac, which answers it now: nothing to run again.
   const error = final ? `${what} ${NOT_SAVED}` : what
-  return { relayId: call.relayId, errorCode: 'needs_leader', error, detail: { why: 'task_kept_local', ...(final ? { final: true } : {}) } }
+  return { relayId: call.relayId, errorCode: 'needs_leader', error, detail: { why: KEPT_LOCAL_CODE, ...(final ? { final: true } : {}) } }
 }
 
 /**

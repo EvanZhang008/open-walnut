@@ -24,6 +24,7 @@
 import { declaredTags } from './capabilities.js'
 import { thisMachine } from '../own-machine.js'
 import { isCompanion } from '../server-role.js'
+import { hasCapability } from '../capabilities.js'
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { servesThisWalnut } from '../../providers/one-service-mode.js'
 import { getConfig } from '../config-manager.js'
@@ -431,9 +432,10 @@ export async function listFleet(opts: { days?: number } = {}): Promise<FleetHost
   const days = clampDays(opts.days)
   const config = await getConfig()
   const now = Date.now()
-  // The companion holds no daemon link: its cards come from the bridges. A host replica never
-  // runs this route (the route table forwards it to the Mac, or answers needs-leader).
-  if (isCompanion()) return cloudFleet(config, now)
+  // A box hosts dial in to (the bridge door) holds no daemon link of its own: its cards come from
+  // the bridges. A host replica never runs this route (the route table forwards it to the Mac, or
+  // answers needs-leader).
+  if (hasCapability('bridge-door')) return cloudFleet(config, now)
   const conns = await fleetConnections()
   const all = fleetEntries(config)
   const [spendNow, loads] = await Promise.all([spend(now), placementViews(placeable(all))])
@@ -452,8 +454,8 @@ export async function getFleetHost(host: string, opts: { days?: number; bucketMi
   const e = fleetEntries(config, { withTwins: true }).find((x) => x.host === host)
   if (!e) return null
   const now = Date.now()
-  // The companion's view of one host, the Mac's own card too (companion-fleet.ts): never a 404 for a host it lists.
-  if (isCompanion()) return companionCard(companionEntry(e), await linkedToThisBox(e), now, await leaderWordsHere())
+  // A bridge box's view of one host, the Mac's own card too (companion-fleet.ts): never a 404 for a host it lists.
+  if (hasCapability('bridge-door')) return companionCard(companionEntry(e), await linkedToThisBox(e), now, await leaderWordsHere())
   const conns = await fleetConnections()
   const bucket = Number.isFinite(opts.bucketMinutes) && (opts.bucketMinutes as number) >= 5 ? Math.round(opts.bucketMinutes as number) : undefined
   const [spendNow, loads] = await Promise.all([spend(now), placementViews(placeable([e]))])

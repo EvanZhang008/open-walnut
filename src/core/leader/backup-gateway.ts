@@ -165,7 +165,27 @@ const DELIVER_TIMEOUT_MS = 15_000
  * delivers a plain peer note, so a message with any of them is refused whole (needsPrimary), and the
  * host holds the call for the primary as it was made: delivered here it would lose them.
  */
-export const SEND_FIELDS_FOR_PRIMARY = ['answers_ask', 'withdraw_ask', 'hands_on', 'result', 'evidence', 'not_done', 'score', 'thread', 'user_words'] as const
+export const SEND_FIELDS_FOR_PRIMARY = ['answers_ask', 'withdraw_ask', 'hands_on', 'result', 'evidence', 'not_done', 'score', 'thread', 'user_words', 'wake'] as const
+
+/**
+ * The SEND_FIELDS_FOR_PRIMARY of `args` whose value changes the message: one that says nothing
+ * (false, null, a blank string, an empty list or object) is left out, so a plain note carrying it is
+ * delivered. `wake` counts only as a quiet note, false and not forced (send-rules.ts holdsQuietly):
+ * the primary holds one for its target's next message and opens no request, and the host this box
+ * delivers to has no such hold, nor reads `wake` at all (offline-host-core.ts deliverLeaderOnce), so
+ * delivered here it would start a turn at once and ask for a reply nobody wanted.
+ */
+export function sendFieldsForPrimary(args: Record<string, unknown>): string[] {
+  return SEND_FIELDS_FOR_PRIMARY.filter((k) => (k === 'wake' ? args.wake === false && args.force !== true : saysSomething(args[k])))
+}
+
+function saysSomething(v: unknown): boolean {
+  if (v === undefined || v === null || v === false) return false
+  if (typeof v === 'string') return v.trim() !== ''
+  if (Array.isArray(v)) return v.some(saysSomething)
+  if (typeof v === 'object') return Object.values(v as Record<string, unknown>).some(saysSomething)
+  return true
+}
 
 /**
  * A `leader.deliver` that went out and got no answer: the target host may have written it. Answered
@@ -250,7 +270,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
   async function routeSend(host: string, frame: GatewayRequestFrame, args: Record<string, unknown>): Promise<Outcome> {
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     if (args.in_reply_to !== undefined) return needsPrimary('Answering a request this host does not hold')
-    const forPrimary = SEND_FIELDS_FOR_PRIMARY.filter((k) => args[k] !== undefined)
+    const forPrimary = sendFieldsForPrimary(args)
     if (forPrimary.length) return needsPrimary(`A message with ${forPrimary.join(', ')}`)
     const to = typeof args.to === 'string' ? args.to.trim() : ''
     const text = typeof args.text === 'string' ? args.text.trim() : ''

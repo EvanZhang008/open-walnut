@@ -293,6 +293,31 @@ describe('an answer to an asker on another host goes through the cloud companion
     expect(late.calls.map((c) => c.kind)).toEqual(['reply'])
   })
 
+  it('in a list of askers, a relay with no answer in time is never in notAnswered (whose words say to send it again)', async () => {
+    // 2026-12 review: in_reply_to [rqA, rqB], rqB's relay timed out and the caller was told to send it again.
+    const FAR2 = 'ffffffff-4444-4444-8444-444444444444'
+    const two = [...pending, { kind: 'row', seq: 2, row: { id: 'rq-b0b0b0000002', fromSessionId: FAR2, toSessionId: B, toTaskId: 'tb', preview: 'q', status: 'pending' } }]
+    const timesOut = (to: string) => (p: Record<string, unknown>): ReplicaWriteResult => (p.toSessionId === to
+      ? { kind: 'refused', code: 'hub_timeout', message: 'it may have been delivered. Do NOT send it again' }
+      : { kind: 'applied', reply: { delivered: true, viaLeader: true, host: 'farbox', targetSessionId: p.toSessionId, messageId: p.messageId, repliedTo: p.requestId } })
+    const later = harness({ capabilities: caps }, { pending: two, peer: timesOut(FAR2) })
+    const r = await later.post({ in_reply_to: ['rq-f0f0f0000001', 'rq-b0b0b0000002'], text: 'done' })
+    expect(r.status).toBe(202)
+    expect(r.body).toMatchObject({ answered: ['rq-f0f0f0000001'], mayHaveGone: ['rq-b0b0b0000002'] })
+    expect(r.body.notAnswered).toBeUndefined()
+    // The first asker's timed out: the second still gets it, and the call is never handed on whole to be held.
+    const first = harness({ capabilities: caps }, { pending: two, peer: timesOut(FAR) })
+    const f = await first.post({ in_reply_to: ['rq-f0f0f0000001', 'rq-b0b0b0000002'], text: 'done' })
+    expect(f.body).toMatchObject({ answered: ['rq-b0b0b0000002'], mayHaveGone: ['rq-f0f0f0000001'] })
+    expect(first.calls.map((c) => c.kind)).toEqual(['reply', 'reply'])
+    // Nothing went for sure: hub_timeout, never a refusal the daemon would hold.
+    const none = harness({ capabilities: caps }, { pending: two, peer: () => ({ kind: 'refused', code: 'hub_timeout', message: 'it may have been delivered. Do NOT send it again' }) })
+    const n = await none.post({ in_reply_to: ['rq-f0f0f0000001', 'rq-b0b0b0000002'], text: 'done' })
+    expect(n.body.error).toMatchObject({ code: 'hub_timeout' })
+    expect(String((n.body.error as { message: string }).message)).toContain('rq-f0f0f0000001, rq-b0b0b0000002')
+    expect(none.calls.map((c) => c.kind)).toEqual(['reply', 'reply'])
+  })
+
   it('a daemon without the relay keeps holding it for the Mac', async () => {
     const h = harness({}, { pending, peer: () => ({ kind: 'applied', reply: { queued: true, held: true } }) })
     await h.post({ in_reply_to: 'rq-f0f0f0000001', text: 'done' })

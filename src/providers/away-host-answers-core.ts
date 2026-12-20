@@ -11,7 +11,8 @@
  *                                   purpose (a compromised cloud box must not run anything on a
  *                                   host). So it runs only once the Mac answers; a command, a copy or
  *                                   an HTTP call whose target is the calling host itself is told to
- *                                   use the session's own shell.
+ *                                   use the session's own shell. The `api` op calling one of their
+ *                                   routes is the same call (hostActsOf: the one rule every side reads).
  *   a chat card's record            op_card_record: display data for the session's chat card
  *                                   (core/sessions/op-call-log.ts). While the companion leads (the
  *                                   Mac away past its takeover window, never a restart the host
@@ -37,6 +38,63 @@ export const HOST_ACTS_WHY = 'host_acts_wait_for_mac'
 
 export function isHostActsOp(name: unknown): boolean {
   return typeof name === 'string' && (HOST_ACTS_OPS as readonly string[]).indexOf(name) !== -1
+}
+
+/**
+ * The API route of each HOST_ACTS_OPS op (its `bind`, under /api/v1): the generic `api` op calling
+ * one IS that op, refused and never relayed the same way (2026-12 review: `api {POST
+ * /api/v1/hosts/x/exec}` was still relayed to the companion). tests/providers/away-host-answers-core.test.ts
+ * holds this to every op's bind, so an op that moves its route or joins the list is caught.
+ */
+export const HOST_ACTS_ROUTES: ReadonlyArray<readonly [op: string, method: string, path: string]> = [
+  ['host_exec', 'POST', '/hosts/:host/exec'],
+  ['host_exec_list', 'GET', '/hosts/:host/exec'],
+  ['host_exec_read', 'GET', '/hosts/:host/exec/:job_id'],
+  ['host_exec_stop', 'POST', '/hosts/:host/exec/:job_id/stop'],
+  ['host_exec_pinned', 'POST', '/host-exec/grants/:grant_id/exec'],
+  ['host_copy', 'POST', '/host-copy'],
+  ['host_copy_result', 'GET', '/host-copy/:copy_id'],
+  ['host_mcp_list', 'GET', '/hosts/:host/mcp'],
+  ['host_mcp_tools', 'GET', '/hosts/:host/mcp/:server/tools'],
+  ['host_mcp_call', 'POST', '/hosts/:host/mcp/:server/call'],
+  ['host_mcp_result', 'GET', '/hosts/:host/mcp-calls/:call_id'],
+  ['host_http', 'POST', '/hosts/:host/http'],
+]
+
+function recordOf(v: unknown): Record<string, unknown> {
+  return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+}
+
+/**
+ * The one rule of what acts on a host: a `tools.call` payload of a HOST_ACTS_OPS op, or an `api`
+ * call to one's route (its body, with the route's own parameters as arguments). Null: any other
+ * call. Express matches paths case-blind, and a trailing slash or a query names the same route.
+ */
+export function hostActsOf(payload: unknown): { op: string; args: Record<string, unknown> } | null {
+  const p = recordOf(payload)
+  const args = recordOf(p.args)
+  if (isHostActsOp(p.name)) return { op: p.name as string, args }
+  if (p.name !== 'api' || typeof args.path !== 'string' || typeof args.method !== 'string') return null
+  const method = args.method.toUpperCase()
+  const path = args.path.split('?')[0]!.split('#')[0]!.replace(/\/{2,}/g, '/').replace(/\/+$/, '')
+  if (path.toLowerCase().indexOf('/api/v1/') !== 0) return null
+  const parts = path.slice('/api/v1'.length).split('/')
+  for (const [op, m, pattern] of HOST_ACTS_ROUTES) {
+    const want = pattern.split('/')
+    if (m !== method || want.length !== parts.length) continue
+    const params: Record<string, unknown> = {}
+    let hit = true
+    for (let i = 0; i < want.length && hit; i++) {
+      const w = want[i]!
+      const part = parts[i]!
+      if (w.charAt(0) === ':') {
+        if (!part) hit = false
+        else try { params[w.slice(1)] = decodeURIComponent(part) } catch { params[w.slice(1)] = part }
+      } else if (w !== part.toLowerCase()) hit = false
+    }
+    if (hit) return { op, args: { ...recordOf(args.body), ...params } }
+  }
+  return null
 }
 
 /** The ops a copy names hosts with; absent, a copy's end is the caller's own host. */
@@ -70,11 +128,18 @@ export function targetsSelf(op: string, args: Record<string, unknown>, selfHost:
  * What the caller reads for a HOST_ACTS_OPS call while no leader takes this host's calls. Nothing
  * ran, and nothing waits: the words promise no wait (the host's own Walnut server answers at once).
  * "your Mac" is the leader's name in Walnut's words; a host's server says it for a leader that is
- * not a Mac (replication/leader-words.ts).
+ * not a Mac (replication/leader-words.ts). `companionLeads`: whether a cloud companion leads this
+ * host now (the daemon knows: leaderBook.backupLead); null where the speaker cannot tell (this
+ * host's own Walnut server, whose words the daemon says again with what it knows:
+ * follower-gateway-core.ts settle). Only a companion that leads is named as one.
  */
-export function hostActsWords(op: string, args: Record<string, unknown>, selfHost: string | null): string {
-  const base = `Not run: ${op} runs only through your Mac, which is not taking this host's calls now; `
-    + 'the cloud companion never runs commands or copies files on hosts. Nothing ran.'
+export function hostActsWords(op: string, args: Record<string, unknown>, selfHost: string | null, companionLeads: boolean | null = null): string {
+  const why = companionLeads === true
+    ? 'which is away; the cloud companion that leads meanwhile never runs commands or copies files on hosts.'
+    : companionLeads === false
+      ? 'which is not answering this host now.'
+      : 'which is not answering this host now (a cloud companion that leads meanwhile never runs commands or copies files on hosts).'
+  const base = `Not run: ${op} runs only through your Mac, ${why} Nothing ran.`
   if (SHELL_OPS.indexOf(op) === -1) return `${base} Try again once your Mac answers.`
   const copy = COPY_OPS.indexOf(op) !== -1
   const self = targetsSelf(op, args, selfHost)
