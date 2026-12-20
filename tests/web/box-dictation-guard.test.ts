@@ -125,14 +125,26 @@ describe('the hook: its places move in one function, its text is written in one,
     const order = ['await stt.finishRecording()', 'await dictation.landed()', 'tookWords()'].map((part) => take.indexOf(part))
     expect(order.every((at) => at >= 0), take).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
-    // The bar's own sends (Enter, Enter while the mic opens, the key during the count) ask the
-    // take's gate, which waits for the message's words still on their way: none calls the bar's
-    // send straight (2026-12-20: the plain Enter did, and sent the text from before them).
+    // The bar's own sends (Enter, Enter while the mic opens, the key during the count, the
+    // count's own end) ask the take's gate, which waits for the message's words still on their
+    // way: none calls the bar's send straight (2026-12-20: the plain Enter did, and sent the
+    // text from before them).
     expect(sourceOf(QUICK_TAKE)).toMatch(/busy: \(\) => dictation\.wordsWait\(\),\s*finish: async \(\) => \{ await dictation\.landed\(\); return \{ error: null \}; \},\s*wordsGoNow: \(\) => dictation\.landNow\(\),/)
     expect(sourceOf(QUICK_TAKE)).toMatch(/const sendGate = useSendAfterDictation\(\[wordsOnTheirWay\], \(\) => bar\.send\(\)\);[\s\S]*?sendNow: sendGate\.send,/)
     const quickBar = sourceOf(QUICK_BAR)
     expect(quickBar.match(/(?<![\w.])send\(\)/g) ?? [], 'a send of the bar that does not wait').toEqual([])
     expect(quickBar.match(/(?<![\w.])sendNow\(\)/g) ?? []).toHaveLength(3)
+    // Each stops the count first: the count's end asks the same gate, and a gate asked a second
+    // time while it waits cancels.
+    expect(quickBar.match(/stopCount\(\);\s+sendNow\(\)/g) ?? []).toHaveLength(3)
+    // In the take itself the bar's send is called in two places only: by the take's end, with
+    // the words it read after `landed()`, and by the gate. The count's own end asks the gate
+    // (2026-12-20: its timer called the bar's send, and a refined final that came during the
+    // count and was not drawn yet was left out of the message).
+    const quickTake = sourceOf(QUICK_TAKE)
+    expect(quickTake.match(/\bbar\.send\(/g) ?? [], 'a send of the bar from the take that does not wait').toHaveLength(2)
+    expect(quickTake).toMatch(/if \(said\) bar\.send\(\{ to, words \}, stay\);/)
+    expect(quickTake).toMatch(/setCountdownAt\(null\); sendGate\.send\(\); \}, SEND_COUNTDOWN_MS\)/)
     // A new caller of the hook that sends its box's words fails here until it waits too.
     for (const file of scannedFiles().page.filter((f) => f !== HOOK && /\buseBoxDictation\(/.test(sourceOf(f)))) expect(sourceOf(file), file).toMatch(/\blanded\b/)
   })

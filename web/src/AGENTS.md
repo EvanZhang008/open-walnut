@@ -207,11 +207,12 @@ show inline after the open ones, other completed hits that show the query fold i
     wait: `BoxMic`'s handle is `busy` while they do and its `finish` resolves once they are in
     (a take begun meanwhile is waited for too), and the quick bar's take awaits `landed()`
     before it reads the box. The bar's own sends (Enter with no take running, the key during
-    the count) go through a gate of their own over the hook's `wordsWait` and `landed`
-    (`useQuickTake`'s `sendNow`), never straight to the bar's send, which reads the text the bar
-    last drew. The gate pressed a second time lets them go (`wordsGoNow`): a leaving waits
-    only once, so a composition's end that is never heard cannot hold a message. Pressed a
-    second time while a take still records or is transcribed, it cancels, as ever.
+    the count, the count's own end) go through a gate of their own over the hook's `wordsWait`
+    and `landed` (`useQuickTake`'s `sendGate`, handed to the bar as `sendNow`), never straight
+    to the bar's send, which reads the text the bar last drew. The gate pressed a second time
+    lets them go (`wordsGoNow`): a leaving waits only once, so a composition's end that is
+    never heard cannot hold a message. Pressed a second time while a take still records or is
+    transcribed, it cancels, as ever.
   - Words handed to the owner are on their way until the owner's commit shows them: the handle
     stays `busy`, and `finish` and `landed()` resolve in that commit. The owner's send reads
     the text it last drew, and one pressed between a landing and that commit went without the

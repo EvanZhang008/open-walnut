@@ -15,12 +15,13 @@
  *   The take's end reads the box for the send only once words that wait for an input method
  *   are in it.
  *
- *   The bar's own send (Enter with no take running, the key during the count) reads the text
- *   the bar last drew, so it waits for words of the message that are still on their way to it:
- *   the take's `sendNow`, a send gate over the hook's `wordsWait` and `landed`. 2026-12-20: a
- *   plain Enter called the bar's send at once. Pressed after words that had waited for an input
- *   method landed, or after a refined final came, and before React drew them, the message went
- *   without them and the emptied box dropped them.
+ *   The bar's own send (Enter with no take running, the key during the count, the count's own
+ *   end) reads the text the bar last drew, so it waits for words of the message that are still
+ *   on their way to it: a send gate over the hook's `wordsWait` and `landed`, which the take
+ *   hands the bar as `sendNow` and its count ends in. 2026-12-20: a plain Enter and the count's
+ *   timer called the bar's send at once. Coming after words that had waited for an input method
+ *   landed, or after a refined final came, and before React drew them, the message went without
+ *   them and the emptied box dropped them.
  *
  * Real React over linkedom, the real useQuickTake and useBoxDictation. Two things are stand-ins:
  * the box, which does what an engine does (tests/web/helpers/dictation-box.ts), and the recorder
@@ -364,6 +365,25 @@ describe('the quick bar\'s take: dictated words and the one box the bar has', ()
     })
     await after()
     expect(sent).toEqual(['b why so slow'])
+  })
+
+  it('a refined final comes during the count, and the count ends before the bar drew it: the message goes with the refined words', async () => {
+    await type('b ')
+    await takeStarts()
+    await takeEndsForTheSend()
+    await inAct(() => { wordsCome('why so') })
+    await after()
+    expect([box.value, sent], 'the words are in the box and nothing is sent yet').toEqual(['b why so', []])
+    expect(bar.take!.countdownAt, 'the count runs').not.toBeNull()
+    await inAct(() => {
+      // The refined final is handed to the bar, and the count ends before React drew it.
+      rec.props!.onRefine!('why so slow', 'why so')
+      vi.advanceTimersByTime(SEND_COUNTDOWN_MS)
+      expect(sent, 'nothing goes with the words from before the refined ones').toEqual([])
+    })
+    await after()
+    expect(sent, 'one message, with the refined words').toEqual(['b why so slow'])
+    expect([bar.text, bar.take!.countdownAt], 'the box is empty and nothing counts down').toEqual(['', null])
   })
 
   it('kept: Enter with nothing on its way sends at the press', async () => {

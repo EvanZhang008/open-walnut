@@ -115,6 +115,23 @@ export function useQuickTake(bar: TakeBar) {
   const takeSettled = dictation.settled;
   useEffect(() => { if (!takeBusy) takeSettled(); }, [takeBusy, takeSettled]);
 
+  // The message's words still on their way to the text the bar last drew: they wait for an input
+  // method, or the bar has not drawn them yet (useBoxDictation). The bar's send reads that text,
+  // so a send of it waits for them, as every other box's does (useSendAfterDictation): the one
+  // the person asks for (`sendNow`), and the one the count ends in. 2026-12-20: a plain Enter
+  // and the count's end sent at once; coming after such words landed (or a refined final came)
+  // and before React drew them, the message went without them and the emptied box dropped
+  // them. A take that records or is being written out is not asked here: Enter has its own
+  // way for it (sendWhenWritten).
+  const [wordsOnTheirWay] = useState<{ current: DictationControl }>(() => ({
+    current: {
+      busy: () => dictation.wordsWait(),
+      finish: async () => { await dictation.landed(); return { error: null }; },
+      wordsGoNow: () => dictation.landNow(),
+    },
+  }));
+  const sendGate = useSendAfterDictation([wordsOnTheirWay], () => bar.send());
+
   const stopCount = useLeanCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -152,7 +169,9 @@ export function useQuickTake(bar: TakeBar) {
     // Two takes ending together (Enter, then the key) arm one count, never two.
     stopCount();
     setCountdownAt(Date.now());
-    timer.current = setTimeout(() => { timer.current = null; setCountdownAt(null); bar.send(); }, SEND_COUNTDOWN_MS);
+    // The count's end is a send like the person's Enter: a refined final may have come during
+    // the count and not be drawn yet, so it asks the gate.
+    timer.current = setTimeout(() => { timer.current = null; setCountdownAt(null); sendGate.send(); }, SEND_COUNTDOWN_MS);
   }, [bar.text, bar.hasPictures]);
 
   const finishTake = useLeanCallback(async () => {
@@ -273,22 +292,6 @@ export function useQuickTake(bar: TakeBar) {
     dictation.reset();
     return false;
   }, [stt, dictation]);
-
-  // The message's words still on their way to the text the bar last drew: they wait for an input
-  // method, or the bar has not drawn them yet (useBoxDictation). The bar's send reads that text,
-  // so a send the person asks for waits for them, as every other box's does
-  // (useSendAfterDictation). 2026-12-20: a plain Enter sent at once; pressed after such words
-  // landed and before React drew them, the message went without them and the emptied box
-  // dropped them. A take that records or is being written out is not asked here: Enter has
-  // its own way for it (sendWhenWritten).
-  const [wordsOnTheirWay] = useState<{ current: DictationControl }>(() => ({
-    current: {
-      busy: () => dictation.wordsWait(),
-      finish: async () => { await dictation.landed(); return { error: null }; },
-      wordsGoNow: () => dictation.landNow(),
-    },
-  }));
-  const sendGate = useSendAfterDictation([wordsOnTheirWay], () => bar.send());
 
   return {
     stt,

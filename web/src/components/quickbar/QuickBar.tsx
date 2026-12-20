@@ -376,7 +376,9 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       if (stt.micOpening && !stt.isRecording) {
         // The mic is not open yet: nothing was said. Cancel the start; typed words go now.
         stt.toggleRecording();
-        if (text.trim() || images.length > 0) sendNow();
+        // The count stops at the press here too: its end asks the same gate, and would cancel
+        // a wait this send is in.
+        if (text.trim() || images.length > 0) { stopCount(); sendNow(); }
         else leave();
         return;
       }
