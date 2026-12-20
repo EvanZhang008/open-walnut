@@ -156,8 +156,6 @@
     ".session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))",
     ".session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :not(:first-child):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))",
     ".session-panel-diff-col.has-terminal-dock > :not(.session-terminal-dock)",
-    ".session-panel-split.is-changed-open .session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))",
-    ".session-panel-split.is-changed-open .session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :not(:first-child):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))",
     ".todo-detail-note.markdown-body > *:last-child",
     ".todo-panel > .todo-panel-toolbar + :not(.todo-pinned-wrapper)",
     ":is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack > *",
