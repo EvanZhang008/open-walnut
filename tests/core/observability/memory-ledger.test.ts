@@ -664,7 +664,7 @@ const NOT_ON_LEDGER: readonly string[] = [
   'src/core/link-tags.ts',
   'src/core/memory-safety.ts',
   'src/core/mention-sources/run.ts',
-  'src/core/org/reflection/records.ts', // the guidance.md text of at most 64 leads (GUIDANCE_TEXTS_KEPT), files the reflection keeps to GUIDANCE_LINES_MAX lines
+  'src/core/org/reflection/records.ts', // the guidance.md text of at most 64 leads (GUIDANCE_TEXTS_KEPT), each at most 64 KB (GUIDANCE_TEXT_KEPT_MAX_BYTES; a larger file is never kept)
   'src/core/org/reply-thread-index.ts',
   'src/core/peers/capability-router.ts',
   'src/core/plugins/plugin-web-module.ts',

@@ -18,42 +18,24 @@
  */
 import fs from 'node:fs/promises'
 import yaml from 'js-yaml'
+import { sameStamp, stampOf, stampSettled, STAMP_SETTLED_MS, type FileStamp } from './file-stamp.js'
 
 export type ConfigFileState = 'ok' | 'missing' | 'empty' | 'unparseable' | 'unreadable'
-
-/** Who the file is right now: a commit replaces only the file it read. */
-export interface ConfigFileId { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }
 
 export interface ConfigSnapshot {
   state: ConfigFileState
   content: string | null
   doc: Record<string, unknown> | null
   /** null when missing or unreadable. */
-  id: ConfigFileId | null
+  id: FileStamp | null
   /** The file changed while it was being read (the bytes may mix two versions). */
   changing: boolean
   error?: string
 }
 
-function idOf(st: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }): ConfigFileId {
-  return { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs }
-}
-
-/**
- * Same file, unchanged. `ctime: false` for the commit check: a backup tool or a
- * sync client that only touches metadata (xattrs) moves ctime alone, and a
- * filesystem with an attribute cache can report it differently on the path than
- * on the descriptor, which would make every commit conflict.
- */
-export function sameFileId(a: ConfigFileId | null, b: ConfigFileId | null, opts: { ctime?: boolean } = {}): boolean {
-  if (a === null || b === null) return a === b
-  return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs
-    && (opts.ctime === false || a.ctimeMs === b.ctimeMs)
-}
-
-/** The file's identity now; null when it does not exist. */
-export async function statFileId(file: string): Promise<ConfigFileId | null> {
-  try { return idOf(await fs.stat(file)) } catch (err) {
+/** The file's identity now (file-stamp.ts); null when it does not exist. A stat that fails otherwise throws. */
+export async function statFileId(file: string): Promise<FileStamp | null> {
+  try { return stampOf(await fs.stat(file)) } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw err
   }
@@ -131,7 +113,7 @@ export function parseConfigMapping(content: string, opts: { shared?: boolean } =
 
 /**
  * The text of the last read that the file's identity alone can vouch for: read whole, unchanged
- * while it was read, and last changed at least KEPT_TEXT_SETTLED_MS before the read. A later read
+ * while it was read, and last changed at least STAMP_SETTLED_MS before the read (file-stamp.ts). A later read
  * whose descriptor shows the same identity takes this text instead of reading the bytes again:
  * getConfig runs some 20 times a second on the live server, and each read made a 25 KB buffer and
  * a 50 KB string (the file holds non-ASCII text) for the same bytes (2026-11-25, the memory bursts
@@ -139,9 +121,8 @@ export function parseConfigMapping(content: string, opts: { shared?: boolean } =
  * the read's clock second, which a stamp that old cannot be even on a filesystem that keeps whole
  * seconds; a replace by rename is a new inode.
  */
-let keptText: { file: string; id: ConfigFileId; content: string } | null = null
-const KEPT_TEXT_SETTLED_MS = 2_000
-let keptTextSettledMs = KEPT_TEXT_SETTLED_MS
+let keptText: { file: string; id: FileStamp; content: string } | null = null
+let keptTextSettledMs = STAMP_SETTLED_MS
 
 /** Read the file and its identity on one descriptor, so the two describe the same bytes. */
 /** `shared`: the parsed mapping is the kept one, read only (parseConfigMapping). */
@@ -161,21 +142,21 @@ export async function readConfigText(file: string): Promise<ConfigText> {
     return { state: 'unreadable', content: null, id: null, changing: false, error: err instanceof Error ? err.message : String(err) }
   }
   let content: string
-  let before: ConfigFileId
-  let after: ConfigFileId
+  let before: FileStamp
+  let after: FileStamp
   try {
     // Taken before the first stat: a write after it moves the file's stamp past this time, so a
     // stamp at least keptTextSettledMs older than it holds even on a 2 s timestamp filesystem.
     const readAt = Date.now()
-    before = idOf(await fh.stat())
+    before = stampOf(await fh.stat())
     const kept = keptText
-    if (kept && kept.file === file && sameFileId(kept.id, before)) {
+    if (kept && kept.file === file && sameStamp(kept.id, before)) {
       content = kept.content
       after = before
     } else {
       content = await fh.readFile('utf-8')
-      after = idOf(await fh.stat())
-      keptText = sameFileId(before, after) && readAt - Math.max(after.mtimeMs, after.ctimeMs) >= keptTextSettledMs
+      after = stampOf(await fh.stat())
+      keptText = sameStamp(before, after) && stampSettled(after, readAt, keptTextSettledMs)
         ? { file, id: after, content } : null
     }
   } catch (err) {
@@ -183,7 +164,7 @@ export async function readConfigText(file: string): Promise<ConfigText> {
   } finally {
     await fh.close().catch(() => {})
   }
-  const changing = !sameFileId(before, after)
+  const changing = !sameStamp(before, after)
   if (!content.trim()) return { state: 'empty', content, id: after, changing }
   return { state: 'ok', content, id: after, changing }
 }
@@ -199,7 +180,7 @@ export function parsedSnapshot(text: ConfigText, opts: { shared?: boolean } = {}
 /** For tests: forget the kept text, as a new process starts; `settledMs` shortens the window (null: the real one). */
 export function _forgetKeptConfigTextForTesting(settledMs: number | null = null): void {
   keptText = null
-  keptTextSettledMs = settledMs ?? KEPT_TEXT_SETTLED_MS
+  keptTextSettledMs = settledMs ?? STAMP_SETTLED_MS
 }
 
 // Not unref'd: a short-lived process (the CLI) waiting here must not exit mid-await.
@@ -213,14 +194,14 @@ const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms) })
  */
 export async function waitForQuietFile(
   file: string,
-  opts: { quietMs: number; deadline: number; from: ConfigFileId | null },
-): Promise<{ id: ConfigFileId | null } | { changed: true } | undefined> {
+  opts: { quietMs: number; deadline: number; from: FileStamp | null },
+): Promise<{ id: FileStamp | null } | { changed: true } | undefined> {
   const step = Math.max(10, Math.min(50, Math.floor(opts.quietMs / 8)))
   const since = Date.now()
   for (;;) {
     // Measured against the state the caller read, so a change that landed just
     // after that read counts as a change, not as the start of the quiet period.
-    if (!sameFileId(await statFileId(file), opts.from, { ctime: false })) return { changed: true }
+    if (!sameStamp(await statFileId(file), opts.from, { ctime: false })) return { changed: true }
     if (Date.now() - since >= opts.quietMs) return { id: opts.from }
     if (Date.now() >= opts.deadline) return undefined
     await sleep(step)
@@ -234,11 +215,11 @@ export async function waitForQuietFile(
  * middle; the commit's identity check is what keeps such a read from replacing
  * what the writer does next.
  */
-export async function isSettled(file: string, id: ConfigFileId, settleMs: number): Promise<boolean> {
+export async function isSettled(file: string, id: FileStamp, settleMs: number): Promise<boolean> {
   const age = Date.now() - Math.max(id.mtimeMs, id.ctimeMs)
   if (age >= settleMs) return true
   await sleep(Math.min(settleMs, Math.max(10, settleMs - age)))
-  return sameFileId(await statFileId(file), id)
+  return sameStamp(await statFileId(file), id)
 }
 
 export type CommitOutcome = 'written' | 'conflict'
@@ -258,7 +239,7 @@ export type CommitOutcome = 'written' | 'conflict'
 export async function commitConfigFile(
   file: string,
   content: string,
-  expected: ConfigFileId | null,
+  expected: FileStamp | null,
   opts: { holdReplaced?: boolean } = {},
 ): Promise<{ outcome: CommitOutcome; replaced?: fs.FileHandle }> {
   const tmp = atomicTempName(file)
@@ -286,9 +267,9 @@ export async function commitConfigFile(
     // Not on Windows: there a rename over a file someone holds open is refused.
     if (opts.holdReplaced && process.platform !== 'win32') {
       held = await fs.open(file, 'r').catch(() => undefined)
-      if (held && !sameFileId(idOf(await held.stat()), expected, { ctime: false })) return { outcome: 'conflict' }
+      if (held && !sameStamp(stampOf(await held.stat()), expected, { ctime: false })) return { outcome: 'conflict' }
     }
-    if (!sameFileId(await statFileId(file), expected, { ctime: false })) return { outcome: 'conflict' }
+    if (!sameStamp(await statFileId(file), expected, { ctime: false })) return { outcome: 'conflict' }
     await fs.rename(tmp, file)
     const replaced = held
     held = undefined
@@ -307,7 +288,7 @@ export async function commitConfigFile(
  */
 export async function watchReplacedFile(
   fh: fs.FileHandle,
-  id: ConfigFileId,
+  id: FileStamp,
   opts: { watchMs: number; settleMs: number; isCancelled?: () => boolean },
 ): Promise<string | null> {
   const end = Date.now() + opts.watchMs
@@ -318,8 +299,8 @@ export async function watchReplacedFile(
     if (changedAt && Date.now() - changedAt >= opts.settleMs) {
       const content = await readWhole(fh, last.size)
       // Written to again while it was read: watch on.
-      const after = idOf(await fh.stat())
-      if (sameFileId(after, last, { ctime: false })) return content
+      const after = stampOf(await fh.stat())
+      if (sameStamp(after, last, { ctime: false })) return content
       last = after
       changedAt = Date.now()
     }
@@ -327,8 +308,8 @@ export async function watchReplacedFile(
     if (!changedAt && Date.now() >= end) return null
     if (Date.now() >= end + opts.watchMs * 4) return readWhole(fh, last.size) // a writer that never stops
     await sleep(25)
-    const cur = idOf(await fh.stat())
-    if (!sameFileId(cur, last, { ctime: false })) { last = cur; changedAt = Date.now() }
+    const cur = stampOf(await fh.stat())
+    if (!sameStamp(cur, last, { ctime: false })) { last = cur; changedAt = Date.now() }
   }
 }
 

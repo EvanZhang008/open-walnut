@@ -44,8 +44,10 @@ export function shortLabelForFqdn(hostname: string): string {
 // ctime) of every file (and Include glob directory) the last parse read: those
 // changing is the ONLY thing that can change the result, and the stamp moves on an
 // edit, a replace or a delete even when the mtime was kept. A parse is kept only
-// when every stamp was settled before it began. One cache entry per config path
-// (~/.ssh/config, or the demo account's).
+// when every stamp was settled before it began; a file or folder it could not read
+// (EMFILE, EIO, EACCES) is stamped 'unreadable', so a parse that missed part of the
+// config is never kept. One cache entry per config path (~/.ssh/config, or the demo
+// account's). Network and FUSE filesystems: see file-stamp.ts.
 interface ScanCacheEntry { stamps: Array<{ path: string; stamp: FileStampRead }>; result: Map<string, DiscoveredHost> }
 const scanCache = new Map<string, ScanCacheEntry>();
 /** Moves with a reset: a read scope's shared scan is of the cache as it is. */
@@ -57,6 +59,18 @@ export function _resetScanCacheForTest(): void {
   scanGen++;
 }
 
+/** A read of `file` failed (not as missing): the parse missed part of the config, so it is never kept. */
+function stampUnreadable(stamps: ScanCacheEntry['stamps'], file: string): void {
+  const at = stamps.find((s) => s.path === file);
+  if (at) at.stamp = 'unreadable';
+  else stamps.push({ path: file, stamp: 'unreadable' });
+}
+
+const missing = (err: unknown): boolean => {
+  const code = (err as NodeJS.ErrnoException).code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+};
+
 /** Every file the entry's parse read is still that file: their stats together, one trip. */
 async function cacheStillValid(entry: ScanCacheEntry): Promise<boolean> {
   const now = await Promise.all(entry.stamps.map((s) => fileStamp(s.path)));
@@ -65,7 +79,7 @@ async function cacheStillValid(entry: ScanCacheEntry): Promise<boolean> {
 
 /**
  * Parse ~/.ssh/config and extract Host entries.
- * Returns a map of alias → host config. Cached by file mtimes — call freely
+ * Returns a map of alias → host config. Cached by file stamps — call freely
  * from hot paths; a re-parse (and its log line) happens only when a file it
  * read actually changed.
  *
@@ -85,30 +99,39 @@ async function cacheStillValid(entry: ScanCacheEntry): Promise<boolean> {
  *    build-box-…) over the raw FQDN. Two aliases of one HostName with another
  *    port or user are two targets (containers, forwards) and both stay.
  */
-export function scanSshConfig(configPath?: string): Promise<Map<string, DiscoveredHost>> {
+export async function scanSshConfig(configPath?: string): Promise<Map<string, DiscoveredHost>> {
   // The home is sshHome(): $HOME, or the account's in Walnut Demo after "Use my SSH hosts".
   const sshConfigPath = configPath ?? path.join(sshDir(), 'config');
   // In one read scope (a send's hints make five getConfig calls) its scans share one check of
-  // the files; the next scope checks them again. A scan that failed is not shared.
+  // the files; the next scope checks them again. A scan a read failed in is not shared: the
+  // next caller reads again.
   const key = `ssh-config-scan\u0000${sshConfigPath}`;
   const scan = onceInRead(key, scanGen, () => scanNow(sshConfigPath));
-  scan.catch(() => forgetInRead(key, scan));
-  return scan;
+  const { result, failed } = await scan.catch((err: unknown) => {
+    forgetInRead(key, scan);
+    throw err;
+  });
+  if (failed) forgetInRead(key, scan);
+  return result;
 }
 
-async function scanNow(sshConfigPath: string): Promise<Map<string, DiscoveredHost>> {
+async function scanNow(sshConfigPath: string): Promise<{ result: Map<string, DiscoveredHost>; failed: boolean }> {
   // The parse's first stamp is the config file itself: a deleted file fails the check.
   const cached = scanCache.get(sshConfigPath);
-  if (cached && await cacheStillValid(cached)) return cached.result;
+  if (cached && await cacheStillValid(cached)) return { result: cached.result, failed: false };
   scanCache.delete(sshConfigPath);
 
   const readAt = Date.now();
-  // No file → no discovered hosts (a single stat, cheap to repeat).
-  if ((await fileStamp(sshConfigPath)) === null) return new Map();
-  const stamps: ScanCacheEntry['stamps'] = [];
+  const top = await fileStamp(sshConfigPath);
+  // No file, or one that cannot be stat'd (EACCES, ELOOP) → no discovered hosts, quietly (a
+  // single stat, cheap to repeat).
+  if (top === null || top === 'unreadable') return { result: new Map(), failed: false };
+  // That stat is the parse's stamp of the file: readInto does not stat it again.
+  const stamps: ScanCacheEntry['stamps'] = [{ path: sshConfigPath, stamp: top }];
   const result = await parseSshConfigFile(sshConfigPath, stamps);
-  if (stamps.length && stamps.every((s) => stampSettled(s.stamp, readAt))) scanCache.set(sshConfigPath, { stamps, result });
-  return result;
+  const failed = stamps.some((s) => s.stamp === 'unreadable');
+  if (!failed && stamps.every((s) => stampSettled(s.stamp, readAt))) scanCache.set(sshConfigPath, { stamps, result });
+  return { result, failed };
 }
 
 /** One block of the config: options before any Host line (`all`), a Host line's patterns, or a Match. */
@@ -169,7 +192,10 @@ async function includeFiles(arg: string, baseDir: string, stamps: ScanCacheEntry
   // A glob in the last part: the directory's stamp changes when a file comes or goes.
   stamps.push({ path: dir, stamp: await fileStamp(dir) });
   let names: string[];
-  try { names = await fs.readdir(dir); } catch { return []; }
+  try { names = await fs.readdir(dir); } catch (err) {
+    if (!missing(err)) stampUnreadable(stamps, dir);
+    return [];
+  }
   return names.filter((n) => !n.startsWith('.') && globMatch(base, n)).sort().map((n) => path.join(dir, n));
 }
 
@@ -186,6 +212,7 @@ async function readInto(
   try {
     content = await fs.readFile(file, 'utf-8');
   } catch (err) {
+    if (!missing(err)) stampUnreadable(ctx.stamps, file);
     if (ctx.depth === 0) throw err;
     return; // an Include that cannot be read is skipped, as ssh skips a glob with no match
   }

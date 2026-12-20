@@ -21,7 +21,7 @@
  *   'off'    every read reads the file (a process with no watch: the CLI, a follower).
  * The text goes the moment this process writes the file (announceConfigWritten, config-store.ts) or
  * any read of the file finds another text (noteConfigRead). Only a good text read whole, unchanged
- * while read and last changed at least SETTLED_MS before the read, is kept; a missing, empty or
+ * while read and last changed at least STAMP_SETTLED_MS (file-stamp.ts) before the read, is kept; a missing, empty or
  * unparseable file never is. A read that began before a drop never keeps what it read.
  *
  * Staleness, kept reads only: after an edit made outside this process, a kept read in 'watch' mode
@@ -35,24 +35,24 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { performance } from 'node:perf_hooks'
 import { log } from '../logging/index.js'
-import { parseConfigMapping, readConfigText, sameFileId, statFileId, type ConfigFileId, type ConfigText } from './config-file-io.js'
+import { parseConfigMapping, readConfigText, statFileId, type ConfigText } from './config-file-io.js'
+import { sameStamp, stampSettled, STAMP_SETTLED_MS, type FileStamp } from './file-stamp.js'
 
 export type ConfigMemoryCheck = 'watch' | 'stat' | 'off'
 
 const TEST_PROCESS = !!(process.env.VITEST || process.env.VITEST_WORKER_ID || process.env.NODE_ENV === 'test')
-/** A text is kept only when its file was last changed this long before the read (config-file-io.ts KEPT_TEXT_SETTLED_MS). */
-const SETTLED_MS = 2_000
-let settledMs = SETTLED_MS
+/** A text is kept only when its file was last changed this long before the read (file-stamp.ts; tests shorten it). */
+let settledMs = STAMP_SETTLED_MS
 /** Polls the watch may miss before its word no longer counts. */
 export const POLLS_MISSED = 3
 /** How often the watch's self-check compares the kept text with the file. */
 export const SELF_CHECK_MS = 10 * 60_000
 
-type KeptText = ConfigText & { id: ConfigFileId; content: string }
+type KeptText = ConfigText & { id: FileStamp; content: string }
 let held: { file: string; gen: number; text: KeptText } | null = null
 let gen = 0
 /** The file's identity as the newest read or poll to answer saw it (undefined: none yet; null: no file). */
-let lastSeen: ConfigFileId | null | undefined
+let lastSeen: FileStamp | null | undefined
 let watch: { pollMs: number; lastPollAt: number } | null = null
 let override: ConfigMemoryCheck | null = null
 let lost = false
@@ -93,8 +93,8 @@ export function forgetConfigMemory(): void {
  * the kept text and moves the generation, held or not: a read still running that opened the file
  * before (an older text) then never keeps what it read.
  */
-function noteSeen(id: ConfigFileId | null): void {
-  if (lastSeen === undefined || !sameFileId(id, lastSeen)) forgetConfigMemory()
+function noteSeen(id: FileStamp | null): void {
+  if (lastSeen === undefined || !sameStamp(id, lastSeen)) forgetConfigMemory()
   lastSeen = id
 }
 
@@ -104,14 +104,14 @@ function noteSeen(id: ConfigFileId | null): void {
  * is that file: compared with the kept text itself, not with the poll before, so the first poll
  * checks too.
  */
-export function noteConfigPoll(stamp: ConfigFileId | null, issuedAt = clock()): void {
+export function noteConfigPoll(stamp: FileStamp | null, issuedAt = clock()): void {
   if (watch && issuedAt > watch.lastPollAt) watch.lastPollAt = issuedAt
   if (lost) {
     lost = false
     log.session.info('config memory: the config.yaml watch polls again')
   }
   noteSeen(stamp)
-  if (held && !sameFileId(stamp, held.text.id)) forgetConfigMemory()
+  if (held && !sameStamp(stamp, held.text.id)) forgetConfigMemory()
 }
 
 /** The config watch starts (config-file-watch.ts, before its first stat): kept text is vouched for by its polls. Returns its stop. */
@@ -144,7 +144,7 @@ function watchPolls(): boolean {
 function keepIfGood(file: string, text: ConfigText, start: number, readAt: number): void {
   const id = text.id
   if (gen === start && text.state === 'ok' && !text.changing && id && text.content !== null
-    && readAt - Math.max(id.mtimeMs, id.ctimeMs) >= settledMs
+    && stampSettled(id, readAt, settledMs)
     // A text that does not parse as a mapping is the file's answer, never kept (the parse is shared by content).
     && parseConfigMapping(text.content, { shared: true }).doc !== null) {
     held = { file, gen: start, text: { ...text, id, content: text.content } }
@@ -180,7 +180,7 @@ async function readAndNote(file: string): Promise<ConfigText> {
 /** A read of the file answered `text`: the kept text goes unless it is that text. */
 export function noteConfigRead(file: string, text: ConfigText): void {
   if (!held || held.file !== file) return
-  if (!text.id || !sameFileId(text.id, held.text.id) || text.content !== held.text.content) forgetConfigMemory()
+  if (!text.id || !sameStamp(text.id, held.text.id) || text.content !== held.text.content) forgetConfigMemory()
 }
 
 /** config.yaml's text for a kept read: the kept text while it is vouched for, else the file's (kept when it may be). */
@@ -193,7 +193,7 @@ export async function configTextFor(file: string): Promise<ConfigText> {
     if (check === 'watch' && watchPolls()) return kept
     if (check === 'stat') {
       const id = await statFileId(file)
-      if (id && sameFileId(id, kept.id) && gen === start) return kept
+      if (id && sameStamp(id, kept.id) && gen === start) return kept
     }
   }
   return readAndNote(file)
@@ -209,7 +209,7 @@ export async function checkConfigMemory(): Promise<'same' | 'differs' | 'none'> 
   try {
     const now = await readConfigText(kept.file)
     if (held !== kept) return 'none'
-    if (now.id && sameFileId(now.id, kept.text.id) && now.content === kept.text.content) return 'same'
+    if (now.id && sameStamp(now.id, kept.text.id) && now.content === kept.text.content) return 'same'
     log.session.error('config memory: the kept config.yaml text was not the file; dropped it')
     forgetConfigMemory()
     return 'differs'
@@ -226,7 +226,7 @@ export async function checkConfigMemory(): Promise<'same' | 'differs' | 'none'> 
 export function _setConfigMemoryForTest(check: ConfigMemoryCheck | null, opts: { clock?: () => number; settledMs?: number } = {}): void {
   override = check
   clock = opts.clock ?? (() => performance.now())
-  settledMs = opts.settledMs ?? SETTLED_MS
+  settledMs = opts.settledMs ?? STAMP_SETTLED_MS
   lost = false
   lastSeen = undefined
   forgetConfigMemory()

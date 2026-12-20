@@ -75,6 +75,12 @@ export async function readGuidance(nodeId: string): Promise<GuidanceLine[]> {
 
 /** How many leads' guidance texts readGuidanceKept keeps: the one read longest ago goes first. */
 export const GUIDANCE_TEXTS_KEPT = 64;
+/**
+ * A guidance file larger than this is read every time, never kept: a person may paste a long text into
+ * it (the reflection keeps its own lines short, a hand edit need not). The kept texts so hold at most
+ * GUIDANCE_TEXTS_KEPT x this many bytes on disk (about twice that as strings).
+ */
+export const GUIDANCE_TEXT_KEPT_MAX_BYTES = 64 * 1024;
 /** Each file's text as read, under the stamp taken before the read (file-stamp.ts). */
 const guidanceTextCache = new Map<string, { stamp: FileStamp; text: string }>();
 
@@ -85,9 +91,12 @@ export function _resetGuidanceTextsForTest(): void {
 
 /**
  * readGuidance for the team-guidance hint a send shows (team-guidance-hint.ts), and only for it: the
- * file's text is kept while the file is the same file, unchanged, so a warm send stats it and reads
- * nothing; an edit, a replace or a delete is seen by the next read. Every reader that writes the file
- * after (the reflection) reads it with readGuidance.
+ * file's text is kept while the file is the same file, unchanged (file-stamp.ts), so a warm send stats
+ * it and reads nothing; an edit, a replace or a delete is seen by the next read. Every reader that
+ * writes the file after (the reflection) reads it with readGuidance. Before, the hint opened the file
+ * on every send, which on NFS also revalidates its attributes; a path stat may be answered from NFS's
+ * attribute cache, so an edit made on another machine can show up to about 60 s late, and on sshfs a
+ * same-size in-place edit that keeps the mtime is not seen until the next real edit (file-stamp.ts).
  */
 export async function readGuidanceKept(nodeId: string): Promise<GuidanceLine[]> {
   const file = guidanceFileOf(nodeId);
@@ -102,7 +111,7 @@ export async function readGuidanceKept(nodeId: string): Promise<GuidanceLine[]> 
   }
   const text = await fsp.readFile(file, 'utf-8').catch(() => null);
   if (text === null) return parseGuidance('');
-  if (stamp !== 'unreadable' && stampSettled(stamp, readAt)) {
+  if (stamp !== 'unreadable' && Buffer.byteLength(text, 'utf8') <= GUIDANCE_TEXT_KEPT_MAX_BYTES && stampSettled(stamp, readAt)) {
     guidanceTextCache.set(file, { stamp, text });
     for (const old of guidanceTextCache.keys()) {
       if (guidanceTextCache.size <= GUIDANCE_TEXTS_KEPT) break;

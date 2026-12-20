@@ -32,13 +32,12 @@ import {
   parseConfigMapping,
   parsedSnapshot,
   readConfigSnapshot,
-  sameFileId,
   waitForQuietFile,
   writeFileAtomic,
-  type ConfigFileId,
   type ConfigFileState,
   type ConfigSnapshot,
 } from './config-file-io.js';
+import { sameStamp, type FileStamp } from './file-stamp.js';
 import { CONFIG_RESTORE_HINT, configHistorySeed, pruneConfigHistory, recordConfigVersion, type ConfigHistorySeed } from './config-history.js';
 import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 
@@ -194,12 +193,12 @@ export async function readConfigDoc(opts: { shared?: boolean } = {}): Promise<Re
 }
 
 /** The unparseable file a write was last refused for. */
-let refusedId: ConfigFileId | null = null;
+let refusedId: FileStamp | null = null;
 
 interface WriteBase {
   doc: Record<string, unknown>;
   /** What the commit must still find: null = the file must still be missing. */
-  expected: ConfigFileId | null;
+  expected: FileStamp | null;
   /** The file stayed missing or empty and the backup filled in: the commit restores it. */
   recovered: BackupDoc | null;
   /** The base is Walnut's own last write (no editor is in the middle of it). */
@@ -225,7 +224,7 @@ async function writeBase(deadline: number): Promise<WriteBase> {
     }
     // The same unparseable file a write was already refused for: refuse at once
     // (boot runs three writers in a row; each would wait the quiet period again).
-    if ((snap.state === 'unparseable' || snap.state === 'unreadable') && snap.id && sameFileId(snap.id, refusedId)) {
+    if ((snap.state === 'unparseable' || snap.state === 'unreadable') && snap.id && sameStamp(snap.id, refusedId)) {
       throw new ConfigUnreadableError(snap.error ?? snap.state);
     }
     // A first run (no file, no backup) has nothing to protect: the create is exclusive.
@@ -234,7 +233,7 @@ async function writeBase(deadline: number): Promise<WriteBase> {
     if (!quiet) throw new ConfigBusyError();
     if ('changed' in quiet) continue; // being written: read it again
     const again = await readConfigSnapshot(CONFIG_FILE);
-    if (again.state === 'ok' || again.changing || !sameFileId(again.id, quiet.id, { ctime: false })) continue;
+    if (again.state === 'ok' || again.changing || !sameStamp(again.id, quiet.id, { ctime: false })) continue;
     if (again.state === 'missing' || again.state === 'empty') {
       // Read after the wait: another process may have refreshed it meanwhile.
       const backup = await readBackup();
@@ -310,7 +309,7 @@ function inBackground(work: Promise<void>): void {
  */
 function remergeLateWrite(
   fh: FileHandle,
-  replacedId: ConfigFileId,
+  replacedId: FileStamp,
   committed: string,
   mutate: (doc: Record<string, unknown>) => Promise<{ write: boolean }> | { write: boolean },
 ): void {
@@ -416,7 +415,7 @@ export function isOwnConfigWrite(hash: string): boolean {
  */
 export async function writeConfigWithBackup(
   content: string,
-  expected?: ConfigFileId | null,
+  expected?: FileStamp | null,
   opts: { holdReplaced?: boolean } = {},
 ): Promise<{ outcome: 'written' | 'conflict'; replaced?: FileHandle }> {
   refuseConfigWriteOnReplica();
@@ -427,7 +426,7 @@ export async function writeConfigWithBackup(
   // to it, since refreshConfigBackup leaves some outside edits to "the next write".
   const now = await readConfigSnapshot(CONFIG_FILE);
   const same = now.state === 'ok' && !now.changing && now.content === content
-    && (expected === undefined || (expected !== null && sameFileId(now.id!, expected)));
+    && (expected === undefined || (expected !== null && sameStamp(now.id!, expected)));
   const privateMode = same && ((await fs.stat(CONFIG_FILE).catch(() => null))?.mode ?? 0o777) % 0o100 === 0;
   if (same && privateMode) {
     const backup = await fs.readFile(CONFIG_BACKUP_FILE, 'utf-8').catch(() => null);

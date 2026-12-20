@@ -28,6 +28,7 @@ import { log } from '../logging/index.js'
 import { announceConfigWritten, configContentHash, isOwnConfigWrite, refreshConfigBackup } from './config-manager.js'
 import { configMemoryClock, noteConfigPoll, startConfigMemoryWatch } from './config-memory.js'
 import { bus, EventNames } from './event-bus.js'
+import { stampOf } from './file-stamp.js'
 
 const POLL_MS = 2_000
 const SETTLE_MS = 500
@@ -82,7 +83,7 @@ export function startConfigFileWatch(opts: ConfigFileWatchOptions = {}): { stop:
     const issuedAt = configMemoryClock()
     const cur = await fsp.stat(file).catch((): null => null)
     if (stopped) return
-    if (file === CONFIG_FILE) noteConfigPoll(cur ? idOf(cur) : null, issuedAt)
+    if (file === CONFIG_FILE) noteConfigPoll(cur ? stampOf(cur) : null, issuedAt)
     const moved = prev !== undefined && !sameStat(prev, cur)
     prev = cur
     if (!moved) return
@@ -107,7 +108,6 @@ export function startConfigFileWatch(opts: ConfigFileWatchOptions = {}): { stop:
   }
 }
 
-const idOf = (st: fs.Stats) => ({ dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs })
 /** What the settle starts on, as fs.watchFile compared it: the size, the mtime or the inode moved. */
 function sameStat(a: fs.Stats | null, b: fs.Stats | null): boolean {
   if (!a || !b) return a === b

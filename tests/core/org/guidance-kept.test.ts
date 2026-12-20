@@ -15,7 +15,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-guidance-kept'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { GUIDANCE_TEXTS_KEPT, _resetGuidanceTextsForTest, guidanceFileOf, readGuidance, readGuidanceKept } from '../../../src/core/org/reflection/records.js'
+import { GUIDANCE_TEXTS_KEPT, GUIDANCE_TEXT_KEPT_MAX_BYTES, _resetGuidanceTextsForTest, guidanceFileOf, readGuidance, readGuidanceKept } from '../../../src/core/org/reflection/records.js'
 import { _setStampSettledForTest } from '../../../src/core/file-stamp.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -35,13 +35,17 @@ const texts = async (node = NODE) => (await readGuidanceKept(node)).map((l) => l
 /**
  * Wait until the filesystem's clock has passed `at`'s ctime (a few ms at most): an edit from here on
  * gets a later ctime, as every edit made after a kept text settled does in use (file-stamp.ts). Here
- * the texts are kept a moment after they were written (settled 0), within one timestamp tick.
+ * the texts are kept a moment after they were written (settled 0), within one timestamp tick. Each
+ * round grows the probe by a byte, so every filesystem moves its times; past 2 s the test fails.
  */
 function afterCtimeOf(at: string): void {
   const probe = path.join(path.dirname(at), '.tick')
   const was = fs.statSync(at).ctimeMs
-  do fs.writeFileSync(probe, '')
-  while (fs.statSync(probe).ctimeMs <= was)
+  const start = Date.now()
+  do {
+    if (Date.now() - start > 2_000) throw new Error(`the filesystem's clock did not move past the ctime of ${at} in 2 s`)
+    fs.appendFileSync(probe, 'x')
+  } while (fs.statSync(probe).ctimeMs <= was)
 }
 
 beforeEach(() => {
@@ -95,8 +99,23 @@ describe('the guidance a send shows is kept only while the file is the one read'
     expect(await texts()).toEqual([])
   })
 
+  it('a file larger than GUIDANCE_TEXT_KEPT_MAX_BYTES is read every time; one at the cap is kept', async () => {
+    const line = (n: number) => `- ${'w'.repeat(n - 3)}\n`
+    writeKeepingMtime(file(), line(GUIDANCE_TEXT_KEPT_MAX_BYTES + 1))
+    await texts()
+    calls = {}
+    await texts()
+    expect(calls.readFile).toBe(1)
+    writeKeepingMtime(file('lead-cap'), line(GUIDANCE_TEXT_KEPT_MAX_BYTES))
+    await texts('lead-cap')
+    calls = {}
+    await texts('lead-cap')
+    expect(calls.readFile ?? 0).toBe(0)
+  })
+
   it('a file changed a moment ago is not kept: each read reads it until it settles', async () => {
-    _setStampSettledForTest(null)
+    // A minute, so a stalled machine cannot let the file settle between its write and the reads.
+    _setStampSettledForTest(60_000)
     fs.writeFileSync(file(), '- Water at dawn.\n')
     expect(await texts()).toEqual(['Water at dawn.'])
     calls = {}
@@ -106,11 +125,15 @@ describe('the guidance a send shows is kept only while the file is the one read'
 
   it(`keeps at most ${GUIDANCE_TEXTS_KEPT} files: the one read longest ago is read again`, async () => {
     for (let i = 0; i <= GUIDANCE_TEXTS_KEPT; i++) writeKeepingMtime(file(`lead-${i}`), `- Line ${i}.\n`)
-    for (let i = 0; i <= GUIDANCE_TEXTS_KEPT; i++) await texts(`lead-${i}`)
+    for (let i = 0; i < GUIDANCE_TEXTS_KEPT; i++) await texts(`lead-${i}`)
+    // lead-0 was put in first, but is read again now: lead-1 is the one read longest ago.
+    await texts('lead-0')
+    await texts(`lead-${GUIDANCE_TEXTS_KEPT}`)
     calls = {}
+    await texts('lead-0')
     await texts(`lead-${GUIDANCE_TEXTS_KEPT}`)
     expect(calls.readFile ?? 0).toBe(0)
-    await texts('lead-0')
+    await texts('lead-1')
     expect(calls.readFile).toBe(1)
   })
 })
@@ -119,13 +142,15 @@ describe('guard: only the hint a send shows reads the kept guidance', () => {
   it('readGuidanceKept is called in src/core/org/reflection/team-guidance-hint.ts and nowhere else', () => {
     const found: string[] = []
     const walk = (dir: string): void => {
+      if (!fs.existsSync(path.join(ROOT, dir))) return
       for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
         const rel = `${dir}/${e.name}`
-        if (e.isDirectory()) walk(rel)
-        else if (e.name.endsWith('.ts') && /\breadGuidanceKept\b/.test(fs.readFileSync(path.join(ROOT, rel), 'utf-8'))) found.push(rel)
+        if (e.isDirectory()) {
+          if (e.name !== 'node_modules' && e.name !== 'dist' && !e.name.startsWith('.')) walk(rel)
+        } else if (/\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(e.name) && /\breadGuidanceKept\b/.test(fs.readFileSync(path.join(ROOT, rel), 'utf-8'))) found.push(rel)
       }
     }
-    walk('src')
+    for (const top of ['src', 'scripts', 'packages', 'web/src']) walk(top)
     expect(found.sort()).toEqual(['src/core/org/reflection/records.ts', 'src/core/org/reflection/team-guidance-hint.ts'])
     const hint = fs.readFileSync(path.join(ROOT, 'src/core/org/reflection/team-guidance-hint.ts'), 'utf-8')
     expect(hint.match(/\breadGuidanceKept\(/g)).toHaveLength(1)

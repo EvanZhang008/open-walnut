@@ -1,47 +1,72 @@
 /**
- * A file's identity, for a cache that answers a file's content without reading it: the content
- * kept is answered only while the file's stamp is still the one taken before it was read.
+ * A file's identity, and when content read under it may be kept: the one home of both, for every
+ * cache that answers a file's content without reading it (config.yaml's kept text in
+ * config-file-io.ts and config-memory.ts, the ssh config scan, the team guidance a send shows).
  *
  * The stamp is the device, inode, size, mtime and ctime. An edit in place moves the mtime and the
  * ctime; a file replaced by rename is another inode (and a rename or a delete moves the old one's
- * ctime too), even when a copy kept the old mtime; a deleted file has no stamp. Only content whose
- * stamp was settled (last changed at least STAMP_SETTLED_MS before the read began) may be kept: on a
- * filesystem with coarse timestamps, two writes of the same size within one tick leave one stamp.
+ * ctime too), even when a copy kept the old mtime; a deleted file has no stamp.
+ *
+ * Only content whose stamp was settled (last changed at least STAMP_SETTLED_MS before the read
+ * began) may be kept, under the stamp taken before the read: any later write gives the file a ctime
+ * at or after the read's start, which a stamp that old cannot have, even on a filesystem that keeps
+ * whole seconds or two; two writes of the same size within one timestamp tick are never hidden.
+ * src/utils/json-kept.ts keeps its stores by git's racy rule (100 ms) instead: it trusts a local
+ * filesystem's fine timestamps, to keep files written a moment ago.
+ *
+ * What a path stat cannot see: on NFS the attribute cache may answer an edit made on another machine
+ * up to about 60 s late (acregmax); on a FUSE filesystem that reports ctime as the mtime and a stable
+ * inode (sshfs), an in-place edit of the same size that keeps the mtime (cp -p, rsync --inplace -t)
+ * is not seen until the next real edit. Accepted: the ssh scan always checked this way, and
+ * config-memory.ts vouches by a path stat too. A file stamped ahead of this machine's clock (a
+ * skewed NFS server, touch -d tomorrow) is never settled, so it is read every time until the clock
+ * passes it: the safe direction.
  */
 import fs from 'node:fs/promises'
 
 export interface FileStamp { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }
-/** A file's stamp: null when it does not exist, 'unreadable' when the stat failed otherwise (never the same as any). */
+/** A file's stamp: null when it does not exist, 'unreadable' when it cannot be told (never the same as any, never settled). */
 export type FileStampRead = FileStamp | null | 'unreadable'
 
 export const STAMP_SETTLED_MS = 2_000
-let settledMs = STAMP_SETTLED_MS
+/** The settle window of the callers that pass none (the ssh scan, the guidance text). */
+let defaultSettledMs = STAMP_SETTLED_MS
 
-/** The file's stamp now. Never throws. */
+/** The stamp of a stat's answer. */
+export function stampOf(st: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }): FileStamp {
+  return { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs }
+}
+
+/** The file's stamp now, by its path. Never throws. */
 export async function fileStamp(file: string): Promise<FileStampRead> {
   try {
-    const s = await fs.stat(file)
-    return { dev: s.dev, ino: s.ino, size: s.size, mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs }
+    return stampOf(await fs.stat(file))
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
     return code === 'ENOENT' || code === 'ENOTDIR' ? null : 'unreadable'
   }
 }
 
-/** Is `a` the same file, unchanged, as `b`? Two missing files are; an unreadable stat never is. */
-export function sameStamp(a: FileStampRead, b: FileStampRead): boolean {
+/**
+ * Same file, unchanged. Two missing files are; an unreadable one never is. `ctime: false` for
+ * config.yaml's commit check: a backup tool or a sync client that only touches metadata (xattrs)
+ * moves ctime alone, and a filesystem with an attribute cache can report it differently on the path
+ * than on the descriptor, which would make every commit conflict.
+ */
+export function sameStamp(a: FileStampRead, b: FileStampRead, opts: { ctime?: boolean } = {}): boolean {
   if (a === 'unreadable' || b === 'unreadable') return false
   if (a === null || b === null) return a === b
-  return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs
+  return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs
+    && (opts.ctime === false || a.ctimeMs === b.ctimeMs)
 }
 
 /** May content read under `stamp`, in a read begun at `readAt` (Date.now()), be kept? A missing file's may. */
-export function stampSettled(stamp: FileStampRead, readAt: number): boolean {
+export function stampSettled(stamp: FileStampRead, readAt: number, settledMs = defaultSettledMs): boolean {
   if (stamp === 'unreadable') return false
   return stamp === null || readAt - Math.max(stamp.mtimeMs, stamp.ctimeMs) >= settledMs
 }
 
-/** Tests: how long ago a file must have changed for its content to be kept (null: the default). */
+/** Tests: the settle window of the callers that pass none (null: STAMP_SETTLED_MS). */
 export function _setStampSettledForTest(ms: number | null): void {
-  settledMs = ms ?? STAMP_SETTLED_MS
+  defaultSettledMs = ms ?? STAMP_SETTLED_MS
 }
