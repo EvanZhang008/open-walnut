@@ -120,10 +120,22 @@ export function findRowDelta(held: Uint32Array, now: Uint32Array, rowChars: Arra
 
 /** A read on its host this slow logs its steps: the host's read and encoding, the link's part, the pages. */
 export const HOST_READ_SLOW_MS = 2_000
+/**
+ * A read on its host this long says where its time went too ('host history read steps'), though it
+ * is not slow: it is past what a click may take. 2026-12-20: of 205 history requests a day outside a
+ * server's start, 30 took 0.3 to 2 s, and no line on either end said on which step. Its time counts
+ * this leader's part before the ask (`beforeAskMs`); what follows the answer here (taking a delta
+ * into the kept copy, keeping it) is in neither line. One line per host each SLOW_LOG_EVERY_MS,
+ * counting those it stands for: on a link whose every round trip is past this, a line per session
+ * and reader would be thousands a day.
+ */
+export const HOST_READ_STEPS_MS = 300
 
 /** The steps of one read on its host (logSlowRead): its calls and their time, what the host spent, what kind of answer, its pages. */
 /** `known`: the read asked with a version it holds (a `full` answer to one is a base the host lacked, or a changed one-off read). */
 export interface ReadSteps { calls: number; callsMs: number; lastMs: number; host?: HostAnswerTiming; kind?: string; delta?: number; pages: number; pagesMs: number; again?: string; known?: boolean
+  /** Before the host was asked: this leader's own part (the kept copy looked up or loaded from disk, its settings read). */
+  beforeAskMs?: number
   /** The last call: when it was sent and when its answer came, by this leader's clock. */
   lastAt?: number; lastDoneAt?: number }
 export const newReadSteps = (): ReadSteps => ({ calls: 0, callsMs: 0, lastMs: 0, pages: 0, pagesMs: 0 })
@@ -246,6 +258,20 @@ async function takePages(first: Extract<HistoryAnswer, { k: 'paged' }>, call: (m
 
 // ── Slow lines ───────────────────────────────────────────────────────────────
 
+/**
+ * A read that waited for a host that did not answer reads yet (a restart's or a reconnect's window):
+ * the load of the copy kept on disk and the wait for the host, which no other line times (the steps of
+ * logSlowRead begin once the host is asked). 2026-12-20: after each of a server's 32 starts in a day
+ * the open sessions' reads took 2.1 to 3.5 s, and only the route's total said so. One line per host
+ * each SLOW_LOG_EVERY_MS: every read of the window waits for the same host and ends with it.
+ */
+export function logHostWait(host: string, sid: string, member: string, diskMs: number, waitMs: number, back: boolean): void {
+  if (diskMs + waitMs < HOST_READ_STEPS_MS) return
+  const lines = slowLineDue(`wait\u0000${host}`)
+  if (!lines) return
+  log.session.info('host history read waited for its host', { host, sessionId: sid, member, diskMs, waitMs, back, ...(lines > 1 ? { slowLines: lines } : {}) })
+}
+
 /** Slow lines are throttled per kind, session and reader: one each SLOW_LOG_EVERY_MS, with how many it stands for. */
 export const SLOW_LOG_EVERY_MS = 30_000
 /** Past this many throttled keys, the ones whose window ended with nothing skipped are forgotten (a skipped count is never lost). */
@@ -293,11 +319,13 @@ function linkLegs(steps: ReadSteps): { outMs?: number; backMs?: number; hostWait
  * answer, `sent` of a delta). A failed read has its own throttle, so a slow success never hides it.
  */
 export function logSlowRead(host: string, sid: string, member: string, ms: number, steps: ReadSteps, answer: HistoryAnswer | null, error?: string): void {
-  const lines = slowLineDue(`${error ? 'failed' : 'read'}\u0000${host}\u0000${sid}\u0000${member}`)
+  // Under HOST_READ_SLOW_MS it is a line of its own name and throttle: the slow line's count stays what it was.
+  const kind = error ? 'failed' : ms >= HOST_READ_SLOW_MS ? 'read' : 'steps'
+  const lines = slowLineDue(kind === 'steps' ? `steps\u0000${host}` : `${kind}\u0000${host}\u0000${sid}\u0000${member}`)
   if (!lines) return
   const hostMs = steps.host ? steps.host.readMs + steps.host.encodeMs : undefined
-  log.session.info(error ? 'host history read failed slowly' : 'host history read slow', {
-    host, sessionId: sid, member, ms, calls: steps.calls, callsMs: steps.callsMs, ...(steps.kind ? { answer: steps.kind } : {}), ...(steps.known !== undefined ? { known: steps.known } : {}),
+  log.session.info(kind === 'failed' ? 'host history read failed slowly' : kind === 'read' ? 'host history read slow' : 'host history read steps', {
+    host, sessionId: sid, member, ms, ...(kind === 'steps' && steps.beforeAskMs !== undefined ? { beforeAskMs: steps.beforeAskMs } : {}), calls: steps.calls, callsMs: steps.callsMs, ...(steps.kind ? { answer: steps.kind } : {}), ...(steps.known !== undefined ? { known: steps.known } : {}),
     ...(steps.host ? { hostReadMs: steps.host.readMs, hostEncodeMs: steps.host.encodeMs, linkMs: Math.max(0, steps.lastMs - hostMs!) } : {}),
     ...linkLegs(steps),
     ...(lines > 1 ? { slowLines: lines } : {}),

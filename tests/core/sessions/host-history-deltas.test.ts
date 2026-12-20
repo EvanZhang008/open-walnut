@@ -32,7 +32,7 @@ import {
   encodeProjectPath, readSessionHistory, readSessionHistoryTail, rewriteHistoryRemoteImages, _resetHistoryCacheForTesting, _settleHistoryWarmupsForTesting,
 } from '../../../src/core/session-history.js'
 import {
-  HOST_READ_SLOW_MS, _resetHostHistoryReadsForTesting, _setStaleWaitForTesting, dropIdleKeptHostHistory, keptHostHistoryOf, keptHostHistoryState,
+  HOST_READ_SLOW_MS, HOST_READ_STEPS_MS, _resetHostHistoryReadsForTesting, _setStaleWaitForTesting, dropIdleKeptHostHistory, keptHostHistoryOf, keptHostHistoryState,
   noteHostReadsHistory, setHostHistoryCaller,
 } from '../../../src/core/sessions/host-history-reads.js'
 import { FRESH_ANSWER_MS, _setFreshAnswerMsForTesting } from '../../../src/core/sessions/host-history-inflight.js'
@@ -464,6 +464,42 @@ describe('an answer this leader forgot is never pulled whole over the link again
     expect(reads()[1]!.read?.known).toBe(reads()[0]!.version)
   })
 
+  // 2026-12-20: after each of the leader's 32 starts in a day, the open sessions' reads took 2.1 to
+  // 3.5 s, and no line said that the time went on this wait (the slow line's clock starts after it).
+  it('a read that waited for its host in the restart window says how long, and whether the host came back', async () => {
+    await writeTurns(10, 500)
+    await tail()
+    await restartLeader({ hostAnswers: false })
+    _setStaleWaitForTesting(3_000)
+    const infos: Array<[string, Record<string, unknown>]> = []
+    vi.spyOn(log.session, 'info').mockImplementation(((m: string, d?: Record<string, unknown>) => { infos.push([m, d ?? {}]) }) as never)
+    const read = tail()
+    // The host is back 1 s after the read began: the copy's load and the wait together are far past
+    // HOST_READ_STEPS_MS whatever this machine's load, and end before the 3 s wait gives up.
+    setTimeout(() => noteHostReadsHistory(HOST, 'answers'), 1_000)
+    await read
+    const waited = infos.filter(([m]) => m === 'host history read waited for its host')
+    expect(waited).toHaveLength(1)
+    const d = waited[0]![1]
+    expect(d).toMatchObject({ host: HOST, sessionId: SID, member: 'readSessionHistoryTail', back: true })
+    // `back: true` above: the wait ended with the host, not at its 3 s limit.
+    expect((d.diskMs as number) + (d.waitMs as number)).toBeGreaterThanOrEqual(HOST_READ_STEPS_MS)
+    expect(d.waitMs as number).toBeGreaterThan(0)
+  })
+
+  it('a read whose host answers at once in the restart window writes no wait line', async () => {
+    await writeTurns(10, 500)
+    await tail()
+    await restartLeader({ hostAnswers: false })
+    _setStaleWaitForTesting(3_000)
+    const infos: string[] = []
+    vi.spyOn(log.session, 'info').mockImplementation(((m: string) => { infos.push(m) }) as never)
+    const read = tail()
+    setTimeout(() => noteHostReadsHistory(HOST, 'answers'), 20)
+    await read
+    expect(infos).not.toContain('host history read waited for its host')
+  })
+
   it('the server\'s stop writes the copies still due, and one-off reads are never kept on disk', async () => {
     const server = await fsp.readFile(path.join(process.cwd(), 'src/web/server.ts'), 'utf8')
     const step = server.slice(server.indexOf("shutdownStep('kept caches flush'"))
@@ -537,6 +573,42 @@ describe('on a slow link a live session\'s poll stays under the history route\'s
     expect(d.outMs as number).toBeGreaterThanOrEqual(0)
     expect(d.outMs as number).toBeLessThan(HOST_READ_SLOW_MS)
     expect(typeof d.hostWaitMs).toBe('number')
+    // One line, under the slow line's own name: its count over a day stays comparable.
+    expect(infos.filter(([m]) => m === 'host history read steps')).toEqual([])
+  }, 20_000)
+
+  // 2026-12-20: 30 of 205 history requests a day took 0.3 to 2 s, with no line saying on which step.
+  it('a read past what a click may take, not yet slow, logs the same steps under its own name', async () => {
+    await writeTurns(5, 100)
+    const infos: Array<[string, Record<string, unknown>]> = []
+    vi.spyOn(log.session, 'info').mockImplementation(((m: string, d?: Record<string, unknown>) => { infos.push([m, d ?? {}]) }) as never)
+    roundTripMs = HOST_READ_STEPS_MS + 100
+    await whole()
+    expect(infos.filter(([m]) => m === 'host history read slow')).toEqual([])
+    const steps = infos.filter(([m]) => m === 'host history read steps')
+    expect(steps).toHaveLength(1)
+    const d = steps[0]![1]
+    expect(d).toMatchObject({ host: HOST, sessionId: SID, member: 'readSessionHistory', answer: 'full', calls: 1 })
+    expect(d.ms as number).toBeGreaterThanOrEqual(HOST_READ_STEPS_MS)
+    expect(d.backMs as number).toBeGreaterThanOrEqual(HOST_READ_STEPS_MS)
+    expect(typeof d.outMs).toBe('number')
+    expect(typeof d.hostReadMs).toBe('number')
+    // This leader's own part before the ask is in the line too.
+    expect(typeof d.beforeAskMs).toBe('number')
+    // One line per host each SLOW_LOG_EVERY_MS: a second such read at once writes none.
+    await append(turn(5, 100))
+    await whole()
+    expect(reads()).toHaveLength(2)
+    expect(infos.filter(([m]) => m === 'host history read steps')).toHaveLength(1)
+  }, 20_000)
+
+  it('a read within what a click may take logs no steps', async () => {
+    await writeTurns(5, 100)
+    const infos: string[] = []
+    vi.spyOn(log.session, 'info').mockImplementation(((m: string) => { infos.push(m) }) as never)
+    roundTripMs = 20
+    await whole()
+    expect(infos.filter((m) => m === 'host history read steps' || m === 'host history read slow')).toEqual([])
   }, 20_000)
 })
 

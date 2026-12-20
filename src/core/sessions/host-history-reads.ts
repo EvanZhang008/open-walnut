@@ -18,7 +18,8 @@
  *             one kept (the rows the kept answer has are taken from it: a live session's poll moves
  *             its new rows, never its whole history again). A large answer comes in pages of rows
  *             (a host with its parking full answers `busy`: this read fails as its reader's failed read).
- *             A read slower than HOST_READ_SLOW_MS logs its steps ('host history read slow').
+ *             A read slower than HOST_READ_SLOW_MS logs its steps ('host history read slow'); one
+ *             past HOST_READ_STEPS_MS, what a click may take, logs them as 'host history read steps'.
  *   stale     the session's judge is that host, the host has answered reads before (on disk, so a
  *             restart remembers it), but its service is not running now (a restart, a stand-down,
  *             no link) or did not answer in time: the session is NEVER parsed here. The read
@@ -60,10 +61,11 @@ import { currentReadAsk, outsideCallerReads } from '../hosts/read-progress.js'
 import { _forgetHostReadsInFlightForTesting, freshHostAnswer, hasFreshAnswer, knowTurnState, noteHostLinkBack, sharedHostRead } from './host-history-inflight.js'
 import { _resetFinalRangesForTesting, finalRangeAnswer } from './host-history-final-range.js'
 import { READ_HERE_MARK, drawsHiddenParts, readOnHost, type AskIo, type Caller } from './host-history-ask.js'
+import { logHostWait } from './host-history-delta.js'
 
 export type { HostHistoryRead }
 export { HOST_HISTORY_ANSWERED, answerHistoryRead } from './host-history-answer.js'
-export { HOST_READ_SLOW_MS } from './host-history-delta.js'
+export { HOST_READ_SLOW_MS, HOST_READ_STEPS_MS } from './host-history-delta.js'
 export { _ageHostReadsForTesting } from './host-history-inflight.js'
 export {
   DISK_LOAD_MS, KEPT_ANSWER_IDLE_MS, KEPT_ONE_OFF_IDLE_MS, STALE_ANSWER_MARGIN_MS, dropIdleKeptHostHistory, keptHostHistoryOf,
@@ -241,10 +243,14 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   if (way === 'stale') {
     // The copy this server kept on disk first: it is what a page with a copy shows at once, and the
     // version to ask about when the host comes back in the wait below.
+    const waitAt = Date.now()
     if (!kept.has(key)) await heldFromDisk(host, sid, member, key)
+    const diskMs = Date.now() - waitAt
     // Back in seconds (a restart's or a reconnect's window): read from it once it answers.
     const ms = staleWaitFor(host, key)
-    if (ms > 0 && await waitBack(host, ms) && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
+    const back = ms > 0 && await waitBack(host, ms)
+    logHostWait(host, sid, member, diskMs, Date.now() - waitAt - diskMs, back)
+    if (back && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
     return await unavailable(sid, host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
   }
   const read = () => sharedHostRead(key, host, () => readOnHost(sid, host, member, extra, key, askIo()),

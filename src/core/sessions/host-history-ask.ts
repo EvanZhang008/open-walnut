@@ -9,7 +9,7 @@ import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { SessionHistoryMessage } from '../session-history.js'
 import type { HistoryAnswer, HistoryReadTag } from './host-history-answer.js'
-import { HOST_READ_SLOW_MS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
+import { HOST_READ_SLOW_MS, HOST_READ_STEPS_MS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
 import { forgetKeptAnswer, keptOnDisk, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
 import { fromWire, heldForAsk, keep, kept, staleLoad, type KeptAnswer, type PendingKept } from './host-history-kept.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
@@ -68,6 +68,7 @@ export async function drawsHiddenParts(): Promise<boolean> {
 
 export async function readOnHost(sid: string, host: string, member: HostHistoryRead, extra: unknown[], key: string, io: AskIo): Promise<unknown> {
   const { deadlineMs, unavailable } = io
+  const enteredAt = Date.now()
   // The change count this read begins at: a read begun later that kept its answer first is not undone,
   // and its answer stands for the next reads only until the session changes.
   const seq = changesNow()
@@ -107,6 +108,7 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
   const startedAt = Date.now()
   // The steps of this read, for the slow-read line: each call's time, what the host spent, what moved.
   const steps = newReadSteps()
+  steps.beforeAskMs = startedAt - enteredAt
   let answer: HistoryAnswer
   try {
     answer = await askHostRead({
@@ -139,7 +141,7 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
   if (answer.k === 'same' || answer.k === 'full') io.recovered(host)
   const ms = Date.now() - startedAt
   countForPage((t) => { countAsk(t, member, extra, ms); countAnswer(t, answer.k) })
-  if (ms >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, ms, steps, answer)
+  if (ms >= HOST_READ_SLOW_MS || ms + steps.beforeAskMs >= HOST_READ_STEPS_MS) logSlowRead(host, sid, member, ms, steps, answer)
   if (answer.k === 'same') {
     const e = sameCopy
     // A `same` with no copy taken (one to a read asked whole): not an answer this read can use.
