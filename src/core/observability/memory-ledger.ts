@@ -23,6 +23,7 @@ import { memoryReadingMb, physFootprintMb } from './footprint.js';
 import { loadJsc } from './jsc.js';
 import { timeRuntimeCall } from '../runtime-calls.js';
 import { OBJECT_BYTES } from './memory-shape.js';
+import { workersNow } from '../../lib/worker-census.js';
 
 // The forced collection lives in gc-nudge.ts; the health tick and the tests reach it from here.
 export {
@@ -532,3 +533,6 @@ export function _resetMemoryLedgerForTesting(): void {
   _resetGcNudgeForTesting();
   recentRss.length = 0;
 }
+
+// Worker threads run JS engines of their own, outside every reading above (lib/worker-census.ts).
+registerBurstContext('workers', () => workersNow());

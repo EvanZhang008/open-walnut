@@ -696,6 +696,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/core/vault/pass-cli.ts',
   'src/lib/tool-use-id.ts',
   'src/lib/wait-through-restart.ts',
+  'src/lib/worker-census.ts',
   'src/providers/replica-sync-gz.ts',
   'src/providers/tool-call-output.ts',
   'src/providers/trigger-unsent-checks.ts',

@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { trackWorker } from '../worker-census.js';
 import { ReaderClosedError } from '../sqlite-read-worker.js';
 import type { SearchDb } from './db.js';
 import { answerSearchOp, type SearchOp, type SearchOpAnswer, type SearchWorkerReply } from './search-worker-core.js';
@@ -243,9 +244,9 @@ export function searchReader(
     const entry = opts.entry !== undefined ? opts.entry : searchWorkerEntry();
     if (!entry) throw new SearchWorkerError(`${theWorker} is not in this build`, 'unavailable', 0);
     const drop = new SharedArrayBuffer(4);
-    const worker = new Worker(entry, {
+    const worker = trackWorker('search-reader', new Worker(entry, {
       workerData: { file, drop, bundleUrl: (globalThis as Record<string, unknown>).__WALNUT_BUNDLE_URL__ },
-    });
+    }));
     started++;
     workersStarted++;
     // Never what keeps the process alive.

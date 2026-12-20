@@ -22,6 +22,7 @@
 
 import { createHash } from 'node:crypto'
 import { Worker } from 'node:worker_threads'
+import { trackWorker } from '../../lib/worker-census.js'
 import { log } from '../../logging/index.js'
 import { sceneText } from './scene-text.js'
 import { DrawingInputError, validateSceneShape, type DrawingScene } from './scene.js'
@@ -156,7 +157,7 @@ function dropWorker(reason: Error): void {
 
 function ensureWorker(): Worker {
   if (worker) return worker
-  const w = new Worker(workerSource(), { eval: true, execArgv: [] })
+  const w = trackWorker('scene-codec', new Worker(workerSource(), { eval: true, execArgv: [] }))
   w.on('message', (reply: { id: number; ok: boolean; value?: unknown; message?: string; status?: number }) => {
     const job = pending.get(reply.id)
     if (!job) return

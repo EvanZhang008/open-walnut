@@ -404,6 +404,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/lib/awake-deadline.ts': { max: 0, why: CLEAN },
   'src/lib/sleep-ledger.ts': { max: 0, why: CLEAN },
   'src/lib/task-dir.ts': { max: 0, why: CLEAN },
+  'src/lib/worker-census.ts': { max: 0, why: CLEAN },
   'src/logging/index.ts': { max: 0, why: CLEAN },
   'src/providers/appended-lines-cache.ts': { max: 0, why: CLEAN },
   'src/providers/conversation-stores.ts': { max: 0, why: CLEAN },

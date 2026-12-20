@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
+import { trackWorker } from '../../lib/worker-census.js'
 import { WALNUT_HOME } from '../../constants.js'
 import { sqliteModuleFile } from '../../lib/sqlite.js'
 import { readJsonFile, updateJsonFile, writeJsonFile } from '../../utils/fs.js'
@@ -152,10 +153,10 @@ export class PluginDatabaseClient implements Disposable {
   /** `existingOnly` is host-internal: open an existing file as it is (no mkdir, chmod or WAL switch); plugins never pass it. */
   constructor(filePath: string, driverPath = SQLITE_DRIVER_PATH, opts: { existingOnly?: boolean } = {}) {
     if (!driverPath) throw new Error('Plugin database driver not found (dist/lib/sqlite.js is missing from this build)')
-    this.worker = new Worker(DB_WORKER_SOURCE, {
+    this.worker = trackWorker('plugin-storage', new Worker(DB_WORKER_SOURCE, {
       eval: true,
       workerData: { file: filePath, driver: driverPath, existingOnly: opts.existingOnly === true },
-    })
+    }))
     this.worker.on('message', (message: { id: number; ok: boolean; value?: unknown; error?: string }) => {
       const pending = this.pending.get(message.id)
       if (!pending) return

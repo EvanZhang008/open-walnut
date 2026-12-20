@@ -365,7 +365,7 @@ export function syncMirrorOffThread(
 ): Promise<SyncResult> {
   const timeoutMs = opts.timeoutMs ?? SYNC_TIMEOUT_MS;
   return new Promise((resolve) => {
-    const worker = sqliteWorker(MIRROR_WORKER, {
+    const worker = sqliteWorker('sqlite-mirror', MIRROR_WORKER, {
       workerData: {
         src, mirror, busyTimeout: opts.busyTimeout ?? 5_000, maxChanged: opts.maxChanged ?? MAX_CHANGED_ROWS,
         stallForTesting: opts.stallForTesting === true,

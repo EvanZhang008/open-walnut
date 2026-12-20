@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { trackWorker } from '../lib/worker-census.js';
 
 /**
  * Load a module once in a throwaway worker thread, so the files it reads and
@@ -20,7 +21,7 @@ export function warmModuleOffThread(entry: string, timeoutMs = 20_000): Promise<
   return new Promise((resolve) => {
     let worker: Worker;
     try {
-      worker = new Worker(WARM_WORKER, { eval: true, workerData: { entry } });
+      worker = trackWorker('warm-module', new Worker(WARM_WORKER, { eval: true, workerData: { entry } }));
     } catch {
       resolve(false);
       return;

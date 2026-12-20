@@ -66,7 +66,7 @@ describe('inspectSqliteOffThread on a WAL copy with no -wal or -shm', () => {
     expect(files.filter((f) => f !== lib && loads.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f))).toEqual([])
     const src = fs.readFileSync(lib, 'utf8')
     expect(src).not.toMatch(/export const WORKER_SQLITE/)
-    expect(src).toMatch(/export function sqliteWorker\([^)]*\): Worker \{\n {2}bunSqlite\(\)\n {2}return new Worker\(`\$\{WORKER_SQLITE\}\\n\$\{source\}`/)
+    expect(src).toMatch(/export function sqliteWorker\([^)]*\): Worker \{\n {2}bunSqlite\(\)\n {2}return trackWorker\(label, new Worker\(`\$\{WORKER_SQLITE\}\\n\$\{source\}`/)
     // In sqlite.ts itself, every worker starts through sqliteWorker (its own start is the one new Worker).
     expect(src.split('\n').filter((l) => /new Worker\b/.test(l)).length).toBe(1)
   })

@@ -5,7 +5,7 @@
  */
 
 import { log } from '../../logging/index.js';
-import { sleepLedgerMonoNow } from '../../lib/sleep-ledger.js';
+import { sleepLedgerMonoNow, sleepLedgerNow } from '../../lib/sleep-ledger.js';
 import { memoryReadingMb } from './footprint.js';
 import { loadJsc, loadedJsc } from './jsc.js';
 import { timeRuntimeCall } from '../runtime-calls.js';
@@ -195,6 +195,46 @@ function askGc(now: number, gc: GcFn, rssMb: number, heapMb: number, via: 'tick'
   // The heap reading after a collection starts over from the next reading.
   heapReadingMb = null;
   heapReadingFromMb = Infinity;
+  followGc(rssMb, lastGcMs ?? 0, via);
+}
+
+/**
+ * Footprint readings right after an ask ends and GC_FOLLOW_AT_MS after it, logged as one
+ * `memory gc after` line. The nudge line's afterMb is read at the next probe or tick, at no fixed
+ * time, so it cannot say what the collection itself did: on the Mac (12-19/20) 3 of the 4 fast
+ * climbs seen while the server ran (not at start) came right after an ask (02:51:08Z: 1,670 to
+ * 2,130 MB within 2 s, the loop nearly idle; 03:31:20Z: 6 MB freed, then 723 MB more in 16 s),
+ * while 47 of its 63 asks lowered the footprint. These readings tell the two apart.
+ */
+export const GC_FOLLOW_AT_MS = [1_000, 2_000, 5_000] as const;
+let followRead: () => number = memoryReadingMb;
+function followGc(beforeMb: number, gcMs: number, via: 'tick' | 'rise'): void {
+  const read = followRead;
+  const endMb = Math.round(read());
+  const askedAt = lastNudgeAt;
+  const wall0 = sleepLedgerNow();
+  const mono0 = sleepLedgerMonoNow();
+  const at: number[] = [];
+  // One timer a reading, all armed now: none arms another (the leader switch's clock table).
+  for (const ms of GC_FOLLOW_AT_MS) {
+    const t = setTimeout(() => {
+      at.push(Math.round(read()));
+      if (at.length < GC_FOLLOW_AT_MS.length) return;
+      // A sleep inside the follow-up (the monotonic clock stops in it) makes a climb read as seconds long.
+      if ((sleepLedgerNow() - wall0) - (sleepLedgerMonoNow() - mono0) > 1_000) return;
+      log.obs.info('memory gc after', {
+        beforeMb: Math.round(beforeMb), endMb, ...Object.fromEntries(GC_FOLLOW_AT_MS.map((s, k) => [`at${s / 1000}sMb`, at[k]])),
+        roseMb: Math.max(...at) - endMb, gcMs, ...(via === 'rise' ? { via } : {}),
+        // Another ask within the follow-up (GC_NUDGE_MIN_GAP_MS is 5 s): later readings include it.
+        ...(lastNudgeAt !== askedAt ? { askedAgainAfterMs: lastNudgeAt - askedAt } : {}),
+      });
+    }, ms);
+    t.unref?.();
+  }
+}
+/** Tests only: the reading the follow-up takes (default the process footprint). */
+export function _setGcFollowReadForTesting(read: (() => number) | null): void {
+  followRead = read ?? memoryReadingMb;
 }
 
 let nudgedVia: 'tick' | 'rise' = 'tick';

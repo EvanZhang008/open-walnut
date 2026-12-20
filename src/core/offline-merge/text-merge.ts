@@ -18,6 +18,7 @@
 
 import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
+import { trackWorker } from '../../lib/worker-census.js';
 import { diffArrays } from 'diff';
 
 /** Edit steps one side's diff may take; beyond it the whole text is one conflict. */
@@ -163,7 +164,7 @@ export async function mergeTextOffLoop(
     return mergeInline(base, mac, replica);
   }
   diffPath ??= createRequire(import.meta.url).resolve('diff');
-  const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { diffPath, maxEdits: TEXT_MERGE_MAX_EDITS, base, mac, replica } });
+  const worker = trackWorker('text-merge', new Worker(WORKER_SOURCE, { eval: true, workerData: { diffPath, maxEdits: TEXT_MERGE_MAX_EDITS, base, mac, replica } }));
   return new Promise<TextMergeResult>((resolve, reject) => {
     let done = false;
     const finish = (fn: () => void): void => {

@@ -55,6 +55,7 @@ import os from 'node:os'
 import path from 'node:path'
 import tty from 'node:tty'
 import { Worker } from 'node:worker_threads'
+import { trackWorker } from '../lib/worker-census.js'
 
 export type TerminalLogMode = 'direct' | 'queued'
 
@@ -450,7 +451,7 @@ function startRing(opts: QueuedOptions): Ring {
     overflow: [], oHead: 0, headMoved: 0, overflowBytes: 0, overflowMax: opts.overflowMaxBytes ?? OVERFLOW_MAX_BYTES,
     timer: null, kept: false,
   }
-  const start = opts.startWorker ?? ((source, workerData) => new Worker(source, { eval: true, execArgv: [], workerData }))
+  const start = opts.startWorker ?? ((source, workerData) => trackWorker('terminal-sink', new Worker(source, { eval: true, execArgv: [], workerData })))
   const worker = start(opts.workerSource ?? WRITER_WORKER, { data, control, fd: ring.fd })
   worker.unref()
   worker.on('error', (err) => fallBack(ring, `error: ${err instanceof Error ? err.message : String(err)}`))

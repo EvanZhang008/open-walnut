@@ -59,7 +59,7 @@ describe('a worker thread ended with a read open', () => {
       // The reader's snapshot is taken with frames in the WAL, as a running server's is.
       add(20)
 
-      const worker = sqliteWorker(HOLDS_A_READ, { workerData: { file } })
+      const worker = sqliteWorker('test-holds-a-read', HOLDS_A_READ, { workerData: { file } })
       const exited = new Promise<void>((resolve) => { worker.once('exit', () => resolve()) })
       const said = await new Promise<{ holding?: boolean; rows?: number }>((resolve, reject) => {
         worker.once('message', resolve)

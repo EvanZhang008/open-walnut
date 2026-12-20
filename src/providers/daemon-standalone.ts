@@ -149,6 +149,7 @@ import { createDaemonProcessGroups } from './daemon-process-groups.js'
 import { createDaemonLeftoverGroup, hostBootTimeSec, psGroupMembers, readPgidFile } from './daemon-leftover-group.js'
 import { settleAnswer, fail, type Answer, type AnswerFn, type Answers } from './daemon-module-deps.js'
 import { Worker as ThreadWorker } from 'node:worker_threads'
+import { trackWorker } from '../lib/worker-census.js'
 import { createHistoryReady, createReadyWorkerExecutor, readyWorkerEntries, type ReadyWorkerLike } from './history-ready-core.js'
 import * as triggerCheck from './trigger-check-core.js'
 import * as triggerClock from './trigger-clock-core.js'
@@ -6884,7 +6885,7 @@ const { daemonPorts, DAEMON_MACHINE_ID, netSupervisor, hubForwards, hubLinksChan
 const historyReadyMain = (globalThis as { Bun?: { main?: string } }).Bun?.main ?? ''
 const historyReadyExecutor = createReadyWorkerExecutor(
   readyWorkerEntries(historyReadyMain, import.meta.url)
-    .map((entry) => () => new ThreadWorker(entry.startsWith('file:') ? new URL(entry) : entry) as unknown as ReadyWorkerLike),
+    .map((entry) => () => trackWorker('history-ready', new ThreadWorker(entry.startsWith('file:') ? new URL(entry) : entry)) as unknown as ReadyWorkerLike),
   { log: (level, msg, data) => logMsg(level, msg, data) },
 )
 const historyReady = createHistoryReady({

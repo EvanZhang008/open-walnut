@@ -14,6 +14,7 @@
  * Any failure answers null, and the run cuts the file itself as before.
  */
 import { Worker } from 'node:worker_threads';
+import { trackWorker } from '../../../lib/worker-census.js';
 import { AVG_CHUNK, GEAR, MASK_LOOSE, MASK_STRICT, MAX_CHUNK, MIN_CHUNK } from './chunker.js';
 
 /** One file's chunks in order: [length, id]. */
@@ -91,7 +92,7 @@ function run(file: string, mac: Buffer, bytes: number): Promise<ChunkMap | null>
     let w: Worker;
     try {
       if (idle) { clearTimeout(idle); idle = null; }
-      w = worker ??= new Worker(WORKER_SOURCE, { eval: true, execArgv: [] });
+      w = worker ??= trackWorker('backup-chunk', new Worker(WORKER_SOURCE, { eval: true, execArgv: [] }));
     } catch { resolve(null); return; }
     const done = (answer: ChunkMap | null, broken: boolean) => {
       clearTimeout(timer);

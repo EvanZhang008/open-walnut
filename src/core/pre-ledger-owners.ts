@@ -21,6 +21,7 @@
  */
 import fs from 'node:fs';
 import { Worker } from 'node:worker_threads';
+import { trackWorker } from '../lib/worker-census.js';
 import { TASK_DB_PRE_V5_BACKUP_PATH } from './task-db.js';
 import { sqliteModuleFile } from '../lib/sqlite.js';
 import { log } from '../logging/index.js';
@@ -99,7 +100,7 @@ function readRows(file: string): Promise<Array<{ id: string; ext: string | null 
   return new Promise((resolve, reject) => {
     const driver = SQLITE_DRIVER_PATH;
     if (!driver) { reject(new Error('SQLite driver not found (dist/lib/sqlite.js is missing from this build)')); return; }
-    const worker = new Worker(READ_WORKER_SOURCE, { eval: true, workerData: { file, driver } });
+    const worker = trackWorker('pre-ledger-owners', new Worker(READ_WORKER_SOURCE, { eval: true, workerData: { file, driver } }));
     const timer = setTimeout(() => {
       void worker.terminate();
       reject(new Error(`reading ${file} took over ${READ_TIMEOUT_MS} ms`));

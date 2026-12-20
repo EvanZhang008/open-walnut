@@ -29,7 +29,7 @@ function tempDir(): string {
 /** A worker thread holding a WAL connection to `file` open until told to close it. */
 async function workerHolding(file: string): Promise<{ close: () => Promise<void> }> {
   // sqliteWorker loads SQLite in this thread first, so the worker's is the same library (src/lib/sqlite.ts).
-  const worker = sqliteWorker(String.raw`
+  const worker = sqliteWorker('test-held-file', String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
 const db = new Database(workerData.file)
 db.exec('PRAGMA journal_mode = WAL')

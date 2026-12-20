@@ -44,6 +44,7 @@ import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
+import { trackWorker } from './worker-census.js'
 import { checkOneStatement, refusePromise } from './sqlite-guards.js'
 
 // The plugin database contract's binding rules (better-sqlite3's), for the plugin database
@@ -595,9 +596,9 @@ const WORKER_SQLITE = "const { Database, constants: sqliteConstants } = require(
  * (Mac rehearsal 6960f5, 2026-12-10: the self-check's inspect was the target job's first open, and
  * Apple's SQLite refused a read-only open of a WAL copy with no -wal). Every SQLite worker starts here.
  */
-export function sqliteWorker(source: string, options: { workerData?: unknown } = {}): Worker {
+export function sqliteWorker(label: string, source: string, options: { workerData?: unknown } = {}): Worker {
   bunSqlite()
-  return new Worker(`${WORKER_SQLITE}\n${source}`, { eval: true, ...options })
+  return trackWorker(label, new Worker(`${WORKER_SQLITE}\n${source}`, { eval: true, ...options }))
 }
 
 /**
@@ -634,7 +635,7 @@ try {
 
 function vacuumIntoOffThread(file: string, temp: string, busyTimeout: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    const worker = sqliteWorker(VACUUM_WORKER, { workerData: { file, temp, busyTimeout } })
+    const worker = sqliteWorker('sqlite-vacuum', VACUUM_WORKER, { workerData: { file, temp, busyTimeout } })
     let settled = false
     const settle = (err?: Error): void => {
       if (settled) return
@@ -718,7 +719,7 @@ const INSPECT_TIMEOUT_MS = 10 * 60_000
  */
 export function inspectSqliteOffThread(file: string, opts: { query?: string; timeoutMs?: number } = {}): Promise<InspectResult> {
   return new Promise((resolve) => {
-    const worker = sqliteWorker(INSPECT_WORKER, { workerData: { file, query: opts.query } })
+    const worker = sqliteWorker('sqlite-inspect', INSPECT_WORKER, { workerData: { file, query: opts.query } })
     let settled = false
     const timeoutMs = opts.timeoutMs ?? INSPECT_TIMEOUT_MS
     const settle = (r: InspectResult): void => {

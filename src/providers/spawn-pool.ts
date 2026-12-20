@@ -31,6 +31,7 @@
  * The Worker's code is the text in spawn-pool-worker.ts, loaded from a blob: no build entry of its own.
  */
 import { AsyncResource } from 'node:async_hooks'
+import { trackWorker } from '../lib/worker-census.js'
 import { EventEmitter } from 'node:events'
 import fsp from 'node:fs/promises'
 import { Readable, Writable } from 'node:stream'
@@ -681,7 +682,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     let w: Worker
     try {
       workerUrl ??= URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'application/javascript' }))
-      w = new Worker(workerUrl)
+      w = trackWorker('spawn-pool', new Worker(workerUrl))
     } catch (err) {
       // Thrown on to the call; told here (once a trip), so a caller that then starts on its own thread
       // is not silent; and the pool is not trusted for POOL_TRIPPED_MS, as after deaths.

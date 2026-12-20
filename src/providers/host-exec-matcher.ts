@@ -28,6 +28,7 @@ import type { ChildProcessUse } from './daemon-child-spawn.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import { Worker } from 'node:worker_threads'
+import { trackWorker } from '../lib/worker-census.js'
 import type { LinePattern } from './host-exec-pattern.js'
 
 /** One line may hold the matcher this long, of its own CPU time, before it is stopped. */
@@ -133,7 +134,7 @@ export function runWaitMatcher(): Promise<void> {
     late.unref?.()
     const up = () => { clearTimeout(late); resolve() }
     try {
-      const watch = new Worker(`(${watchThread.toString()})(${process.ppid}, ${WATCH_MS}, ${REPORT_MIN_MS})`, { eval: true })
+      const watch = trackWorker('host-exec-watch', new Worker(`(${watchThread.toString()})(${process.ppid}, ${WATCH_MS}, ${REPORT_MIN_MS})`, { eval: true }))
       watch.unref()
       watch.once('online', up)
       watch.once('error', up) // no watch: the daemon's stdin still ends it

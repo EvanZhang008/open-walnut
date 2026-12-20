@@ -30,6 +30,7 @@
  */
 
 import { Worker } from 'node:worker_threads';
+import { trackWorker } from '../lib/worker-census.js';
 import path from 'node:path';
 import { LOG_DIR } from '../constants.js';
 import { log } from '../logging/index.js';
@@ -181,7 +182,7 @@ export function startSlowCallSampler(options: SlowCallSamplerOptions = {}): bool
   if (watcher) return true;
   if ((options.platform ?? process.platform) !== 'darwin') return false;
   const source = `const parse = ${parseSampleMainThread.toString()};\n(${watchThread.toString()})(parse);`;
-  const worker = new Worker(source, {
+  const worker = trackWorker('slow-call-sampler', new Worker(source, {
     eval: true,
     workerData: {
       buffer: currentCallBuffer(), pid: process.pid, dir: options.dir ?? path.join(LOG_DIR, 'stall-samples'),
@@ -189,7 +190,7 @@ export function startSlowCallSampler(options: SlowCallSamplerOptions = {}): bool
       seconds: SAMPLE_SECONDS, keep: SAMPLE_KEEP, bin: options.bin ?? '/usr/bin/sample', max: options.max ?? SAMPLE_MAX,
       writeGapMs: options.writeGapMs ?? WRITE_SAMPLE_GAP_MS, writeMax: options.writeMax ?? WRITE_SAMPLE_MAX,
     },
-  });
+  }));
   worker.unref();
   watcherOnline = new Promise<void>((resolve) => { worker.once('online', () => resolve()); worker.once('error', () => resolve()); });
   worker.on('message', (m: { skipped?: 'gap' | 'max'; write?: boolean; perfStart: number; kind: string; budget: string; heldMs: number; file: string | null; top: SampleFrame[]; error?: string }) => {

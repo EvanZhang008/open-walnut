@@ -87,7 +87,7 @@ export interface CheckpointResult { ok: boolean; busy?: number; log?: number; ch
  */
 export function checkpointOffThread(file: string, deadlineMs = CHECKPOINT_DEADLINE_MS, mode: 'PASSIVE' | 'TRUNCATE' = 'PASSIVE'): Promise<CheckpointResult> {
   return new Promise((resolve) => {
-    const worker = sqliteWorker(CHECKPOINT_WORKER, { workerData: { file, mode } })
+    const worker = sqliteWorker('sqlite-wal-checkpoint', CHECKPOINT_WORKER, { workerData: { file, mode } })
     let settled = false
     const settle = (r: CheckpointResult): void => {
       if (settled) return

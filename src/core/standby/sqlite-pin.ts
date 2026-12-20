@@ -146,13 +146,14 @@ export interface PinWorker {
 
 /** A worker with a read-only connection to each database in `files` (absolute paths), not yet pinned. */
 export async function openPinWorker(files: string[]): Promise<PinWorker> {
-  const worker = sqliteWorker(PIN_WORKER)
+  const worker = sqliteWorker('sqlite-pin', PIN_WORKER)
   let pending: { resolve: (m: Record<string, unknown>) => void; reject: (e: Error) => void } | null = null
   let dead: Error | null = null
   const fail = (err: Error): void => { dead = err; pending?.reject(err); pending = null }
   worker.on('message', (m: Record<string, unknown>) => { const p = pending; pending = null; p?.resolve(m) })
   worker.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))))
-  worker.on('exit', (code) => fail(new Error(`the database pin worker exited (${code})`)))
+  const onExit = (code: number): void => fail(new Error(`the database pin worker exited (${code})`))
+  worker.on('exit', onExit)
   const ask = (msg: Record<string, unknown>): Promise<Record<string, unknown>> => {
     if (dead) return Promise.reject(dead)
     return new Promise((resolve, reject) => {
@@ -169,7 +170,8 @@ export async function openPinWorker(files: string[]): Promise<PinWorker> {
     if (closed) return
     closed = true
     await ask({ cmd: 'close' }).catch(() => {})
-    worker.removeAllListeners('exit')
+    // Only its own: the worker census (lib/worker-census.ts) listens for the exit too.
+    worker.off('exit', onExit)
     await worker.terminate()
   }
   try {

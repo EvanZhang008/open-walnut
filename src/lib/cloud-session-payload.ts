@@ -1,5 +1,6 @@
 /** Large companion send bodies are parsed and encoded off the server event loop. */
 import { Worker } from 'node:worker_threads'
+import { trackWorker } from './worker-census.js'
 
 export interface DecodedCloudSessionSend {
   host: string
@@ -89,7 +90,7 @@ function retire(slot: Slot): void {
 }
 
 function newSlot(): Slot {
-  const worker = new Worker(WORKER_SOURCE, { eval: true, execArgv: [] })
+  const worker = trackWorker('cloud-session-payload', new Worker(WORKER_SOURCE, { eval: true, execArgv: [] }))
   const slot: Slot = { worker, job: null, retiring: false }
   slots.add(slot)
   worker.on('message', (reply: { ok?: boolean; value?: unknown }) => {

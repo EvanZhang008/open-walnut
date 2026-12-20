@@ -16,6 +16,7 @@
 
 import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
+import { trackWorker } from '../../lib/worker-census.js';
 import {
   createThreeWayMerge, mergeVersions, INLINE_BUDGET, INLINE_MAX_LINE, MAX_EDIT_LENGTH,
   type MergeVersion, type VersionsOptions, type VersionsResult,
@@ -61,7 +62,7 @@ export async function runWorker(
 ): Promise<VersionsResult & { timedOut?: true }> {
   diffPath ??= createRequire(import.meta.url).resolve('diff');
   const limits = { maxEditLength: opts.maxEditLength ?? MAX_EDIT_LENGTH, inlineMaxLine: INLINE_MAX_LINE, inlineBudget: INLINE_BUDGET };
-  const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { diffPath, limits, base, versions, opts } });
+  const worker = trackWorker('note-merge', new Worker(WORKER_SOURCE, { eval: true, workerData: { diffPath, limits, base, versions, opts } }));
   return new Promise((resolve, reject) => {
     let done = false;
     const finish = (fn: () => void): void => {

@@ -167,7 +167,7 @@ export function readRowDigestsOffThread(db: Database, query: { sql: string; key:
   const parts: BigUint64Array[] = []
   let bytes = 0
   return new Promise((resolve, reject) => {
-    const worker = sqliteWorker(DIGEST_WORKER, { workerData: { file, sql: query.sql, args: query.args ?? [], key: query.key, columns: query.columns, busyTimeout: 5_000, chunkRows } })
+    const worker = sqliteWorker('sqlite-digest', DIGEST_WORKER, { workerData: { file, sql: query.sql, args: query.args ?? [], key: query.key, columns: query.columns, busyTimeout: 5_000, chunkRows } })
     let settled = false
     const deadlineMs = opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS
     const timer = setAwakeTimeout(() => settle(new Error(`the database read did not finish in ${deadlineMs} ms`)), deadlineMs)
@@ -231,7 +231,7 @@ export function readOffThread(db: Database, queries: readonly ReadQuery[], opts:
   const chunkRows = opts.chunkRows && opts.chunkRows > 0 ? Math.floor(opts.chunkRows) : 0
   const parts: ReadRows[] = queries.map(() => [])
   return new Promise((resolve, reject) => {
-    const worker = sqliteWorker(READ_WORKER, { workerData: { file, queries, prelude, tablesSql: TABLES_SQL, busyTimeout: 5_000, chunkRows } })
+    const worker = sqliteWorker('sqlite-read', READ_WORKER, { workerData: { file, queries, prelude, tablesSql: TABLES_SQL, busyTimeout: 5_000, chunkRows } })
     let settled = false
     const deadlineMs = opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS
     // Awake time: a read armed before the Mac slept is not timed out the moment it wakes.
@@ -380,7 +380,7 @@ export function keptReader(db: Database, opts: { cooldownMs?: number; now?: () =
     rejectAll(err)
   }
   const start = (): Worker => {
-    const w = sqliteWorker(KEPT_READ_WORKER, { workerData: { file, tablesSql: TABLES_SQL, busyTimeout: 5_000 } })
+    const w = sqliteWorker('sqlite-kept-read', KEPT_READ_WORKER, { workerData: { file, tablesSql: TABLES_SQL, busyTimeout: 5_000 } })
     started++
     keptWorkersStarted++
     // Never what keeps the process alive.

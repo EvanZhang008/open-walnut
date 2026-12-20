@@ -10,7 +10,8 @@ import path from 'node:path';
  * src/lib/sqlite.ts (which imports nothing from Walnut either), never
  * better-sqlite3 directly, which cannot load on bun; indexes built after the
  * open through src/lib/sqlite-late-index.ts, and reads off the loop thread through
- * src/lib/sqlite-read-worker.ts (the same: SQLite and node only).
+ * src/lib/sqlite-read-worker.ts (the same: SQLite and node only). Its worker threads are counted
+ * through src/lib/worker-census.ts, which imports nothing.
  */
 const LIB_DIR = path.resolve(__dirname, '../../src/lib/hybrid-search');
 
@@ -19,6 +20,7 @@ const ALLOWED = [
   /^\.\.\/sqlite\.js$/,
   /^\.\.\/sqlite-late-index\.js$/,
   /^\.\.\/sqlite-read-worker\.js$/,
+  /^\.\.\/worker-census\.js$/, // counts its worker threads; imports nothing
   /^@huggingface\/transformers$/,
   /^\.\/[^/]+\.js$/, // same-directory siblings only
 ];

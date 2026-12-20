@@ -112,7 +112,7 @@ const pending = new Map<string, Pending>()
 
 function buildOffThread(file: string, indexes: LateIndex[], busyTimeout: number, report?: LateIndexReport): Promise<string[]> {
   return new Promise((resolve) => {
-    const worker = sqliteWorker(LATE_INDEX_WORKER, { workerData: { file, indexes, busyTimeout } })
+    const worker = sqliteWorker('sqlite-late-index', LATE_INDEX_WORKER, { workerData: { file, indexes, busyTimeout } })
     let settled = false
     const settle = (done: string[], error?: string): void => {
       if (settled) return
