@@ -40,8 +40,9 @@ export function transcriptSentBy(row: { role: string; text: string; injected?: b
     if (walnutCommandNotice(row.text)) return 'agent'
     if (settingChangeNotice(row.text)) return 'cli'
   }
-  // The CLI's own `origin` (or another session's mail tag) says a person did not type it: that
-  // holds whatever the text looks like, so a tag nobody listed yet is still not a person.
+  // The CLI's own word on the line (its `origin`, a turn its scheduler began: lib/history-session-envelope.ts
+  // nonHumanLine) or another session's mail tag says a person did not type it: that holds whatever
+  // the text looks like, so a tag nobody listed yet, or a /loop's prompt fired again, is still not a person.
   if (row.agentOrigin && isHistorySentRow(row)) return 'agent'
   if (isHistoryUserTurn(row)) return AUTOMATED_LINE.test(row.text.trimStart()) ? 'agent' : 'person'
   return isHistorySentRow(row) ? 'agent' : 'cli'

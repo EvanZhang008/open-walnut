@@ -50,7 +50,7 @@ import { toolDetail, toolResultPreview, toolResultText } from '../tool-summary.j
 import { clipTranscriptText } from './transcript-clip.js'
 import { projectUserText } from './reference-cards.js'
 import { transcriptSentBy, personTextOf, type TranscriptSentBy } from './transcript-sent-by.js'
-import { nonHumanOrigin, opensTurnLine } from '../../lib/history-session-envelope.js'
+import { nonHumanLine, opensTurnLine } from '../../lib/history-session-envelope.js'
 import { InjectedLines, type InjectedCarrier } from './transcript-injected.js'
 import { hookContextText, walnutAddedOf, type WalnutAddedItem } from '../../lib/walnut-added.js'
 import { settingChangeNotice, walnutCommandNotice } from './walnut-commands.js'
@@ -294,7 +294,7 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
         lastReply = undefined
       }
       for (const text of texts) {
-        if (injected.take(text, messages) === 'message') messages.push(userRow(text.trim(), times.of(i), nonHumanOrigin(parsed.origin)))
+        if (injected.take(text, messages) === 'message') messages.push(userRow(text.trim(), times.of(i), nonHumanLine(parsed)))
       }
       continue
     }
@@ -332,11 +332,11 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
           // A line drained from several sends: each send is its own row with its own author.
           for (const words of queued.splice(run[0], run[1] - run[0] + 1)) {
             const send = words.trim()
-            if (send && !isInterruptMarker(send)) { unsend(); messages.push(userRow(send, times.of(i), drainedSendIsAgent(parsed.origin, send))) }
+            if (send && !isInterruptMarker(send)) { unsend(); messages.push(userRow(send, times.of(i), drainedSendIsAgent(parsed, send))) }
           }
         } else {
           if (!marker) takeQueued(queued, text)
-          if (shown && !isInterruptMarker(shown)) { unsend(); messages.push(withMessageId(userRow(shown, times.of(i), nonHumanOrigin(parsed.origin)), parsed)) }
+          if (shown && !isInterruptMarker(shown)) { unsend(); messages.push(withMessageId(userRow(shown, times.of(i), nonHumanLine(parsed)), parsed)) }
         }
       } else if (Array.isArray(content)) {
         // A line of blocks drained from several sends carries one text block per send; the line's
@@ -345,7 +345,7 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
         for (const block of content) {
           const b = block as { type?: string; text?: string }
           const text = b.type === 'text' ? b.text?.trim() : undefined
-          const agent = drained ? drainedSendIsAgent(parsed.origin, text ?? '') : nonHumanOrigin(parsed.origin)
+          const agent = drained ? drainedSendIsAgent(parsed, text ?? '') : nonHumanLine(parsed)
           if (text && !isInterruptMarker(text)) { unsend(); messages.push(withMessageId(userRow(text, times.of(i), agent), parsed)) }
         }
       }

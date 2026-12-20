@@ -10,7 +10,7 @@
  * Pure: no I/O.
  */
 
-import { nonHumanOrigin, parseSessionEnvelopes } from '../lib/history-session-envelope.js';
+import { nonHumanLine, parseSessionEnvelopes, schedulerFire, type LineSender } from '../lib/history-session-envelope.js';
 
 /** The other sends' uuids on a user line Claude Code merged from several queued sends. */
 export function mergedSendUuidsOf(raw: { mergedSendUuids?: unknown }): string[] | undefined {
@@ -64,8 +64,11 @@ export function joinedRun(queued: readonly string[], lineText: string, sends?: n
 /**
  * Whether one send of a drained line came from an agent. The line carries ONE origin, the
  * last send's, so a person's words drained after a peer's reply would read as the agent's:
- * only a send that is itself a Walnut envelope keeps the line's non-human origin.
+ * only a send that is itself a Walnut envelope keeps the line's non-human origin. That holds for
+ * the line's turn origin too, which follows the same last send (`peer`, `task_notification`). A
+ * line the scheduler fired is the one other case: the fired prompt is plain words with nothing to
+ * tell it from typed ones, so no send of such a line reads as a person's.
  */
-export function drainedSendIsAgent(lineOrigin: unknown, words: string): boolean {
-  return nonHumanOrigin(lineOrigin) && parseSessionEnvelopes(words) !== null;
+export function drainedSendIsAgent(line: LineSender, words: string): boolean {
+  return schedulerFire(line) || (nonHumanLine(line) && parseSessionEnvelopes(words) !== null);
 }

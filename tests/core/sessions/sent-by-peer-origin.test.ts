@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { NATIVE_PEER_TAGS, nonHumanOrigin } from '../../../src/lib/history-session-envelope.js';
+import { NATIVE_PEER_TAGS, nonHumanLine } from '../../../src/lib/history-session-envelope.js';
 import { transcriptSentBy, personTextOf } from '../../../src/core/sessions/transcript-sent-by.js';
 import { parseSessionMessages } from '../../../src/core/session-history.js';
 import { transcriptFromJsonl } from '../../../src/core/sessions/transcript-from-jsonl.js';
@@ -70,13 +70,13 @@ describe('every tag Claude Code wraps a peer in reads as an agent', () => {
 
 describe('the CLI\'s own origin', () => {
   it('only a person\'s origin (or none, an older CLI) is human', () => {
-    expect(nonHumanOrigin({ kind: 'human' })).toBe(false);
-    expect(nonHumanOrigin(undefined)).toBe(false);
-    expect(nonHumanOrigin(null)).toBe(false);
+    expect(nonHumanLine({ origin: { kind: 'human' } })).toBe(false);
+    expect(nonHumanLine({ origin: undefined })).toBe(false);
+    expect(nonHumanLine({ origin: null })).toBe(false);
     for (const kind of ['peer', 'task-notification', 'coordinator', 'channel', 'a-kind-from-a-future-release']) {
-      expect(nonHumanOrigin({ kind }), kind).toBe(true);
+      expect(nonHumanLine({ origin: { kind } }), kind).toBe(true);
     }
-    expect(nonHumanOrigin({}), 'an origin that names no kind is not a person').toBe(true);
+    expect(nonHumanLine({ origin: {} }), 'an origin that names no kind is not a person').toBe(true);
   });
 
   it('a row with a non-human origin is an agent whatever its text says, and a human one reads by its text', () => {
@@ -184,7 +184,7 @@ describe('every place that names a sender reads the origin', () => {
     // A new reader of user rows must pass the line's origin (`agentOrigin`) before it is added here.
     expect(sites).toEqual({
       'core/session-projection.ts': 1,             // sentByOf: the history row carries agentOrigin
-      'core/sessions/transcript-from-jsonl.ts': 1, // userRow: nonHumanOrigin(line.origin)
+      'core/sessions/transcript-from-jsonl.ts': 1, // userRow: nonHumanLine(line), its origin and its turn (sent-by-scheduled-fire.test.ts)
       'core/sessions/transcript-sent-by.ts': 1,    // the definition
       'core/recent-task-touch.ts': 1,              // a send's own row: the queue's sentBy is its origin, read before it
       'core/sessions/engine-switch-context.ts': 1, // unansweredPersonWords: the history row carries agentOrigin

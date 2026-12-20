@@ -18,7 +18,7 @@
 import { hiddenFromChat, sentBackKind, type SentBackKind } from '../lib/hidden-from-chat.js';
 import { AI_ONLY_PLACEHOLDER, hasAiOnly, redactAiOnly } from '../lib/ai-only-envelope.js';
 import { hookContextText } from '../lib/walnut-added.js';
-import { NATIVE_PEER_TAGS, nonHumanOrigin, opensTurnLine } from '../lib/history-session-envelope.js';
+import { NATIVE_PEER_TAGS, nonHumanLine, opensTurnLine, type LineSender } from '../lib/history-session-envelope.js';
 import { drainedSendIsAgent, joinedRun, joinedSendGroups, mergedSendUuidsOf } from './drained-sends.js';
 import type { InPlaceRewindCut } from './types.js';
 import { VALID_SESSION_EFFORT_IDS } from './session-effort.js';
@@ -270,9 +270,9 @@ export interface SessionHistoryMessage {
    *  stdout maps all of those to isSynthetic (QueryEngine emit path). The UI
    *  renders these as a collapsed context row, never a "You" bubble. */
   injected?: boolean;
-  /** User rows: the CLI's own `origin` says a person did not type it (`peer`, `task-notification`,
-   *  any kind but `human`), or its tag is another session's mail. `sentBy` reads `agent` for it
-   *  whatever its text looks like (sessions/transcript-sent-by.ts). */
+  /** User rows: the CLI's own line says a person did not type it (an `origin` of any kind but
+   *  `human`, or a turn its scheduler began: a /loop or cron fire), or its tag is another session's
+   *  mail. `sentBy` reads `agent` for it whatever its text looks like (sessions/transcript-sent-by.ts). */
   agentOrigin?: boolean;
   /** User rows: the message hints Walnut sent with it (hints/hint-format.ts). */
   hints?: CarriedHint[];
@@ -317,6 +317,10 @@ export interface RawJsonlLine {
   subtype?: string;
   /** Where the CLI says a user line came from (`{kind: "human" | "peer" | "task-notification" | …}`). */
   origin?: { kind?: string } | null;
+  /** What began the line's turn (`human`, `sdk`, `scheduled`, `task_notification`): lib/history-session-envelope.ts unattendedTurn. */
+  turnOrigin?: unknown;
+  /** The scheduler fire that began the line's turn (`loop_wakeup`, `schedule_wakeup`). */
+  wakeupSource?: unknown;
   /** Claude Code version that wrote the line (canonical transcript lines). */
   version?: string;
   uuid?: string;
@@ -353,7 +357,7 @@ export interface RawJsonlLine {
   content?: string;
   /** type='attachment' lines; `queued_command` carries a mid-turn send as the model saw it,
    *  and `source_uuid` is the uuid the line was sent under (the CLI writes no user line). */
-  attachment?: { type?: string; prompt?: unknown; source_uuid?: unknown; content?: unknown; hookEvent?: unknown; timestamp?: unknown };
+  attachment?: { type?: string; prompt?: unknown; source_uuid?: unknown; content?: unknown; hookEvent?: unknown; timestamp?: unknown; origin?: unknown };
   message?: {
     id?: string;
     role?: string;
@@ -1405,7 +1409,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
    *  timestamp+content key, computeRewindDeadSet): a live enqueue with identical
    *  text outside the region survives unless it also shares the exact
    *  millisecond, and the synthetic `queue-<timestamp>` id collapses that pair. */
-  const emitQueueRow = (j: number): void => {
+  const emitQueueRow = (j: number, taken?: LineSender): void => {
     const raw = rawMessages[j];
     const text = raw.content || textOfBlocksEnqueue.get(j);
     if (!text || skipEnqueueIndices.has(j)) return;
@@ -1417,6 +1421,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       timestamp: raw.timestamp ?? new Date().toISOString(),
       ...(sourceUuid ? { sourceUuid } : {}),
       ...(stillQueued.has(j) ? { unsettled: true, ...(logsTakes ? { queued: true } : {}) } : {}),
+      // An enqueue names no sender; the attachment that took it mid-turn carries the CLI's `origin` for it.
+      ...(taken && nonHumanLine(taken) ? { agentOrigin: true } : {}),
       contentBlocks: [{ type: 'text' as const, text }],
     });
   };
@@ -1449,7 +1455,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
         timestamp,
         walnutMessageId: raw.walnutMessageId ?? undefined,
         injected: isInjectedLine(raw) || undefined,
-        agentOrigin: drainedSendIsAgent(raw.origin, words) || undefined,
+        agentOrigin: drainedSendIsAgent(raw, words) || undefined,
         ...(last ? {} : { lineUuid: lineId }),
         ...(last && !named && others ? { mergedUuids: others } : {}),
         ...(k === 0 && opensTurnLine(raw) ? { startsTurn: true as const } : {}),
@@ -1486,6 +1492,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       role: 'user',
       timestamp: at,
       ...(sourceUuid ? { sourceUuid } : {}),
+      ...(att && nonHumanLine(att) ? { agentOrigin: true } : {}),
       contentBlocks: [{ type: 'text' as const, text }],
     });
   };
@@ -1649,7 +1656,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // The CLI handed a queued send to the model here: its row goes here.
     if (raw.type === 'attachment' && raw.attachment?.type === 'queued_command') {
       const j = enqueueOfAttachment.get(i);
-      if (j !== undefined) emitQueueRow(j);
+      if (j !== undefined) emitQueueRow(j, raw.attachment);
       else emitCutAwayTake(i);
       continue;
     }
@@ -1763,7 +1770,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
         existing.parentToolUseId = raw.parent_tool_use_id;
       }
       if (isInjectedLine(raw)) existing.injected = true;
-      if (nonHumanOrigin(raw.origin)) existing.agentOrigin = true;
+      if (nonHumanLine(raw)) existing.agentOrigin = true;
       const merged = raw.message.role === 'user' ? mergedSendUuidsOf(raw) : undefined;
       if (merged) existing.mergedUuids = [...new Set([...(existing.mergedUuids ?? []), ...merged])];
     } else {
@@ -1777,7 +1784,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
         walnutMessageId: raw.walnutMessageId ?? undefined,
         mergedUuids: raw.message.role === 'user' ? mergedSendUuidsOf(raw) : undefined,
         injected: isInjectedLine(raw) || undefined,
-        agentOrigin: nonHumanOrigin(raw.origin) || undefined,
+        agentOrigin: nonHumanLine(raw) || undefined,
         ...(opensTurnLine(raw) ? { startsTurn: true as const } : {}),
         contentBlocks: raw.message.content
           ? (typeof raw.message.content === 'string'

@@ -196,7 +196,11 @@ function renderRow(m: SessionHistoryMessage, switchHints = true): string {
       ? '[The conversation was compacted here. The summary below stands for everything before it.]'
       : `[${m.text.trim()}]`;
   }
-  const who = m.role === 'user' ? (m.injected ? 'Context (not typed by the user)' : 'User') : 'Assistant';
+  // A row the CLI says nobody typed (another session's mail, a /loop's prompt fired again) is not the
+  // user saying it again: the next engine reads who a line is from by this label alone.
+  const who = m.role !== 'user' ? 'Assistant'
+    : m.injected ? 'Context (not typed by the user)'
+      : m.agentOrigin ? 'Sent to the session (not typed by the user)' : 'User';
   const parts = [`### ${who}`];
   // The context an earlier switch carried in is part of that session's context
   // (a round trip keeps everything); Walnut's other per-message hints are not.

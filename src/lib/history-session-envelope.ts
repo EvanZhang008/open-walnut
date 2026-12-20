@@ -639,7 +639,7 @@ function parseWalnutTag(text: string, at: number): ParseAt | 'broken' {
  * Agent-team mail has a third, so the family is listed here and every parser and guard reads it
  * (2026-11-02: a message in `<agent-message from=…>` read as the user's own words because only
  * the first tag was known). The CLI's JSONL also marks such a line `origin.kind: "peer"`;
- * `nonHumanOrigin` below is the second net for a tag nobody listed yet.
+ * `nonHumanLine` below is the second net for a tag nobody listed yet.
  */
 export const NATIVE_PEER_TAGS = ['cross-session-message', 'agent-message', 'teammate-message'] as const;
 const NATIVE_TAG_ALT = NATIVE_PEER_TAGS.join('|');
@@ -849,10 +849,55 @@ export function envelopeDirectionGlyph(kind: SessionEnvelopeKind): string {
  * seen. Only `human` (and no origin at all, an older CLI) is a person: an unknown kind is read as
  * not one, the safe side, because `sentBy: "person"` is the word agents take for the user's own.
  */
-export function nonHumanOrigin(origin: unknown): boolean {
+function nonHumanOrigin(origin: unknown): boolean {
   if (!origin || typeof origin !== 'object') return false;
   const kind = (origin as { kind?: unknown }).kind;
   return typeof kind !== 'string' || kind !== 'human';
+}
+
+/** The fields of a JSONL line (or of a `queued_command` attachment) that say who put it there. */
+export interface LineSender { origin?: unknown; turnOrigin?: unknown; wakeupSource?: unknown }
+
+/**
+ * The turn origins a line a person typed can carry: `human` (the CLI's own prompt), `sdk` (its
+ * stdin, the way Walnut hands every send over) and `unknown`, which the CLI writes for a line with
+ * no origin that is neither of those: the same line that carried no mark at all before the CLI
+ * wrote turn origins, and read as a person's then. Every other value of Claude Code 2.1.322
+ * (`scheduled`, `task_notification`, `auto_continuation`, `peer`, `host_synthetic`, `system`)
+ * names something that is not a person typing.
+ */
+const PERSON_TURN_ORIGINS: ReadonlySet<string> = new Set(['human', 'sdk', 'unknown']);
+
+/**
+ * Whether Claude Code's scheduler fired this line: a `wakeupSource` (`loop_wakeup` for a /loop's
+ * ScheduleWakeup, `schedule_wakeup` for a cron job or a missed one), or the `scheduled` turn
+ * origin the CLI derives from it.
+ */
+export function schedulerFire(line: LineSender): boolean {
+  const { wakeupSource } = line;
+  return (wakeupSource !== undefined && wakeupSource !== null && wakeupSource !== '') || line.turnOrigin === 'scheduled';
+}
+
+/**
+ * Whether the line's turn began with something other than a person typing: a scheduler fire, or a
+ * `turnOrigin` that is not a person's (and whatever a later release adds). A fired line repeats
+ * the prompt word for word and carries no `origin`, so only these two fields tell it from the time
+ * the person typed it (2026-12-20: one /loop the user typed once read as 20 messages of his, 19 of
+ * them hourly fires).
+ */
+export function unattendedTurn(line: LineSender): boolean {
+  if (schedulerFire(line)) return true;
+  const { turnOrigin } = line;
+  return turnOrigin !== undefined && turnOrigin !== null && !(typeof turnOrigin === 'string' && PERSON_TURN_ORIGINS.has(turnOrigin));
+}
+
+/**
+ * Whether a JSONL line says a person did not type it: by its `origin`, or by a turn the CLI began
+ * itself. The one question every reader of a user line asks before it names the sender; a field
+ * a later CLI adds for the same thing joins LineSender and is read here.
+ */
+export function nonHumanLine(line: LineSender): boolean {
+  return nonHumanOrigin(line.origin) || unattendedTurn(line);
 }
 
 /**
