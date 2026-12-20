@@ -24,7 +24,7 @@
  * the page was hidden during is dropped: a hidden page draws no frames, so its time is the hiding.
  * No network per sample: a sample is a few array writes.
  */
-import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, type BudgetName, type BudgetReport } from '../../../src/core/usage-watch/client-budgets';
+import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, type BudgetName, type BudgetReport, type ClickPart } from '../../../src/core/usage-watch/client-budgets';
 import { log } from './log';
 import { frameCause, markFrameCause } from './frame-cause';
 import { inputPressedAt } from './input-time';
@@ -88,8 +88,10 @@ function browserDeps(): ClientBudgetDeps {
 export interface ClientBudgets {
   /** One finished sample. */
   record(name: BudgetName, ms: number): void;
-  /** Runs `then` with the time once the frame after now has been drawn. */
-  afterPaint(then: (at: number) => void): void;
+  /** One sample of a click's part (CLICK_PARTS: where its first frame's time went). */
+  recordPart(name: ClickPart, ms: number): void;
+  /** Runs `then` with the time once the frame after now has been drawn, and the time that frame's callbacks ran. */
+  afterPaint(then: (at: number, frameAt: number) => void): void;
   /**
    * A measure from `startedAt` (performance.now() base) that ends at the frame after `done()`, drawn.
    * `mark(step)` notes when a step of it ended: a measure over its budget logs them.
@@ -175,7 +177,8 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
   const api: ClientBudgets = {
     // A window at the most one report may carry (MAX_REPORT_N) leaves at once, so none is refused.
     record: (name, ms) => { if (win.add(name, ms) >= MAX_REPORT_N) api.flush('live'); },
-    afterPaint: (then) => deps.raf(() => deps.task(() => then(deps.now()))),
+    recordPart: (name, ms) => { if (win.addPart(name, ms) >= MAX_REPORT_N) api.flush('live'); },
+    afterPaint: (then) => deps.raf(() => { const frameAt = deps.now(); deps.task(() => then(deps.now(), frameAt)); }),
     start(name, startedAt) {
       const t0 = startOf(startedAt);
       const cause = deps.cause(t0);

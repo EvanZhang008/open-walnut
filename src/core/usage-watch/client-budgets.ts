@@ -37,6 +37,28 @@ export const BUDGET_NAMES = Object.keys(CLIENT_BUDGETS) as BudgetName[]
 
 export const isBudgetName = (v: unknown): v is BudgetName => typeof v === 'string' && Object.hasOwn(CLIENT_BUDGETS, v)
 
+/**
+ * Where a click's time to its first frame went (web/src/utils/click-latency.ts), summed per window
+ * beside the budgets: no budget of their own, only their numbers (2026-12-20: the Mac app's chat
+ * opens spent 193 to 345 ms in the click's own task, and nothing in real use said whether that was
+ * script, React's commit or a layout the script forced). The first three add up to `click`:
+ *   clickInput       the click's time stamp to the end of its dispatch (every handler, React's
+ *                    synchronous render and commit with it)
+ *   clickToFrame     from there to the next animation frame (other tasks: timers, a transition's
+ *                    render, socket messages)
+ *   clickFrame       that frame: its callbacks, style, layout and paint, to a task posted from it
+ *   clickChatRender  a chat's history drawn in that time: from its body to its last child's
+ *                    (wall clock, children included), summed over every chat that drew
+ *   clickChatCommit  the same chats' commit: their last child's insertion effect to their own
+ *                    layout effect (the DOM writes and layout effects of the chat)
+ * Only numbers leave the page: no target, no text.
+ */
+export const CLICK_PARTS = ['clickInput', 'clickToFrame', 'clickFrame', 'clickChatRender', 'clickChatCommit'] as const
+export type ClickPart = (typeof CLICK_PARTS)[number]
+export const isClickPart = (v: unknown): v is ClickPart => typeof v === 'string' && (CLICK_PARTS as readonly string[]).includes(v)
+/** One part over one window: count, percentiles from the kept samples, max and sum. */
+export interface PartStats { n: number; p50: number; p95: number; max: number; sum: number }
+
 /** One budget over one window: exact count, max, sum and over-budget count; percentiles from the kept samples. */
 export interface BudgetStats {
   n: number
@@ -57,6 +79,8 @@ export interface BudgetReport {
   /** The window's length, ms. */
   windowMs: number
   stats: BudgetStatsByName
+  /** Where the clicks' time went (CLICK_PARTS); absent when no click drew. */
+  parts?: Partial<Record<ClickPart, PartStats>>
 }
 
 /** Kept per budget per window for the percentiles; n, max, over and the histogram stay exact past it. */
@@ -75,6 +99,7 @@ const pick = (sorted: number[], p: number) => sorted.length ? sorted[Math.min(so
 /** One window of samples of every budget. */
 export class BudgetWindow {
   private samples = new Map<BudgetName, { kept: number[]; n: number; max: number; over: number; sum: number; hist: Record<string, number> }>()
+  private parts = new Map<ClickPart, { kept: number[]; n: number; max: number; sum: number }>()
   private started: number
 
   constructor(now: number) {
@@ -96,8 +121,20 @@ export class BudgetWindow {
     return s.n
   }
 
+  /** Adds one sample of a click's part; returns how many of it the window holds now (0 for no sample). */
+  addPart(name: ClickPart, ms: number): number {
+    if (!isClickPart(name) || !Number.isFinite(ms) || ms < 0 || ms > MAX_SAMPLE_MS) return 0
+    let s = this.parts.get(name)
+    if (!s) { s = { kept: [], n: 0, max: 0, sum: 0 }; this.parts.set(name, s) }
+    s.n++
+    s.sum += ms
+    if (ms > s.max) s.max = ms
+    if (s.kept.length < MAX_SAMPLES) s.kept.push(ms)
+    return s.n
+  }
+
   get empty(): boolean {
-    return this.samples.size === 0
+    return this.samples.size === 0 && this.parts.size === 0
   }
 
   /** The window so far as a report; null when nothing was measured. */
@@ -111,13 +148,19 @@ export class BudgetWindow {
         max: Math.round(s.max), over: s.over, sum: Math.round(s.sum), hist: { ...s.hist },
       }
     }
-    return { windowMs: Math.max(0, Math.round(now - this.started)), stats }
+    const parts: Partial<Record<ClickPart, PartStats>> = {}
+    for (const [name, s] of this.parts) {
+      const sorted = [...s.kept].sort((a, b) => a - b)
+      parts[name] = { n: s.n, p50: Math.round(pick(sorted, 0.5)), p95: Math.round(pick(sorted, 0.95)), max: Math.round(s.max), sum: Math.round(s.sum) }
+    }
+    return { windowMs: Math.max(0, Math.round(now - this.started)), stats, ...(this.parts.size ? { parts } : {}) }
   }
 
   /** The window's report, and a fresh window from `now`. */
   take(now: number): BudgetReport | null {
     const report = this.report(now)
     this.samples = new Map()
+    this.parts = new Map()
     this.started = now
     return report
   }
@@ -155,7 +198,20 @@ export function readBudgetReport(raw: unknown): BudgetReport | null {
     const sum = typeof s.sum === 'number' && Number.isFinite(s.sum) && s.sum >= 0 ? Math.min(Math.round(s.sum), n * MAX_SAMPLE_MS) : p50 * n
     stats[name] = { n, p50, p95, max, over, sum, hist: inHist === n ? hist : { [String(bucketOf(max))]: n } }
   }
-  return Object.keys(stats).length ? { windowMs, stats } : null
+  const parts: Partial<Record<ClickPart, PartStats>> = {}
+  if (r.parts && typeof r.parts === 'object') {
+    for (const [name, v] of Object.entries(r.parts as Record<string, unknown>)) {
+      if (!isClickPart(name) || !v || typeof v !== 'object') continue
+      const s = v as Record<string, unknown>
+      const n = count(s.n, MAX_REPORT_N)
+      const [p50, p95, max] = [ms(s.p50), ms(s.p95), ms(s.max)]
+      if (!n || p50 === null || p95 === null || max === null) continue
+      const sum = typeof s.sum === 'number' && Number.isFinite(s.sum) && s.sum >= 0 ? Math.min(Math.round(s.sum), n * MAX_SAMPLE_MS) : p50 * n
+      parts[name] = { n, p50, p95, max, sum }
+    }
+  }
+  const hasParts = Object.keys(parts).length > 0
+  return Object.keys(stats).length || hasParts ? { windowMs, stats, ...(hasParts ? { parts } : {}) } : null
 }
 
 /** The log line's fields: each budget's numbers beside its budget, in the table's order. */
@@ -166,4 +222,15 @@ export function budgetLogFields(report: BudgetReport): Record<string, { budget: 
     if (s) out[name] = { budget: CLIENT_BUDGETS[name], n: s.n, p50: s.p50, p95: s.p95, max: s.max, over: s.over }
   }
   return out
+}
+
+/** The log line's `clickParts`: each part's numbers, in CLICK_PARTS order; null when none. */
+export function partLogFields(report: BudgetReport): Record<string, { n: number; p50: number; p95: number; max: number }> | null {
+  if (!report.parts) return null
+  const out: Record<string, { n: number; p50: number; p95: number; max: number }> = {}
+  for (const name of CLICK_PARTS) {
+    const s = report.parts[name]
+    if (s) out[name] = { n: s.n, p50: s.p50, p95: s.p95, max: s.max }
+  }
+  return Object.keys(out).length ? out : null
 }

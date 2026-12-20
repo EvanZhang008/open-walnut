@@ -20,7 +20,10 @@ function harness() {
   const c = createClickLatency({
     now: () => t,
     raf: (cb) => { frames.push(cb); },
-    afterPaint: (then) => { frames.push(() => tasks.push(() => then(t))); },
+    afterPaint: (then) => { frames.push(() => { const frameAt = t; tasks.push(() => then(t, frameAt)); }); },
+    afterDispatch: () => {},
+    recordPart: () => {},
+    chatDraws: () => ({ n: 0, renderMs: 0, commitMs: 0 }),
     hidden: () => hidden,
     record: (name, ms) => { samples.push([name, ms]); },
     note: (message, data) => { notes.push({ message, data }); },

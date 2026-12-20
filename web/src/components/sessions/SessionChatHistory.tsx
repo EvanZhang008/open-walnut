@@ -1,9 +1,10 @@
+import { chatCommitStart, chatDrawDone, chatDrawStart, chatDrawn, newChatDrawMarks, type ChatDrawMarks } from '@/utils/chat-draw-clock';
 import { countRender, countRenderOf } from '@/utils/render-count';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { useCoalescedRefresh } from '@/hooks/useCoalescedRefresh';
 import { sessionReplaced } from '@/stores/session-status-store';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
-import { startTransition, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore, useContext, memo, isValidElement, type MutableRefObject, type ReactNode } from 'react';
+import { startTransition, useState, useEffect, useInsertionEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore, useContext, memo, isValidElement, type MutableRefObject, type ReactNode } from 'react';
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { readsTurnEnds } from '@/cache/session-cache';
 import { pageOfStreamBlock } from '@/utils/stream-block-page';
@@ -803,6 +804,10 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
 
 const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
+  // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
+  // ChatCommitMark, ChatDrawnMark and the layout effect before the return mark the rest.
+  const drawMarks = useState(newChatDrawMarks)[0];
+  chatDrawStart(drawMarks);
   // And by session (`SessionChatHistory@<id>`): a spec can tell Home's chats from the Org node's.
   countRenderOf('SessionChatHistory', sessionId);
   // Render counter per session (a test hook, utils/test-hooks.ts): lets a browser test prove a
@@ -7184,8 +7189,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     into: (el) => drawnFoldBody(el, readerOpened) ?? drawnWordsBody(el, readerOpened),
   });
 
+  // Declared last: after every other layout effect of this chat, its children's included.
+  useLayoutEffect(() => { chatDrawDone(drawMarks); });
+
   return (
     <RowDisclosureScope.Provider value={sessionId}>
+    <ChatCommitMark marks={drawMarks} />
     <ChatCardTimesContext.Provider value={cardTimes}>
     <DrawnCardsContext.Provider value={drawnCards}>
     <ChatCardHoldContext.Provider value={holdAtCard}>
@@ -7615,6 +7624,22 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     </ChatCardHoldContext.Provider>
     </DrawnCardsContext.Provider>
     </ChatCardTimesContext.Provider>
+    <ChatDrawnMark marks={drawMarks} />
     </RowDisclosureScope.Provider>
   );
 });
+
+/**
+ * The chat's first child: its insertion effect runs as React's commit reaches the chat's DOM writes
+ * (children first, in order), so before any of the history's own (chat-draw-clock.ts).
+ */
+function ChatCommitMark({ marks }: { marks: ChatDrawMarks }) {
+  useInsertionEffect(() => { chatCommitStart(marks); });
+  return null;
+}
+
+/** The chat's last child: its body runs once every child before it has drawn (chat-draw-clock.ts). */
+function ChatDrawnMark({ marks }: { marks: ChatDrawMarks }) {
+  chatDrawn(marks);
+  return null;
+}

@@ -25,16 +25,29 @@
  * does not fill the budget with its own work. Nor does a click cut short by the next one.
  *
  * "Drawn" is the shared definition (client-budgets.ts afterPaint: a frame, then a task).
+ * Where the first frame's time went, the click's parts (CLICK_PARTS in
+ * src/core/usage-watch/client-budgets.ts), so real use says whether a slow click was script, React
+ * or the frame's own style and layout (2026-12-20):
+ *   clickInput    the time stamp to the end of the click's dispatch: a click listener on the window,
+ *                 added for this click, runs after every handler of it and after React's commit of
+ *                 what they set (a synchronous update commits in the microtask after React's own
+ *                 listener, before the next listener runs). A handler that stops the click's
+ *                 propagation hides that end: no input or to-frame part then, only the frame part.
+ *   clickToFrame  from there to the frame's callbacks (the afterPaint frame: the first after the click)
+ *   clickFrame    from the frame's callbacks to the task posted from them: style, layout, paint
+ *   The three add up to `click`. Beside them, the chat histories that drew and committed in that
+ *   time (chat-draw-clock.ts): clickChatRender and clickChatCommit.
  * Cheap: a few numbers per click and a frame callback per frame until settled. The samples go
  * into the minute's budget report; a click over either budget logs one `click over budget` line
  * with where its time went, at most MAX_NOTES_PER_MIN a minute. A click the page was hidden
  * during is dropped: a hidden page draws no frames.
  */
-import { CLIENT_BUDGETS, type BudgetName } from '../../../src/core/usage-watch/client-budgets';
+import { CLIENT_BUDGETS, type BudgetName, type ClickPart } from '../../../src/core/usage-watch/client-budgets';
 import { clientBudgets } from './client-budgets';
 import { inputPressedAt } from './input-time';
 import { log } from './log';
 import { frameCause, markFrameCause } from './frame-cause';
+import { chatDrawsBetween } from './chat-draw-clock';
 
 /** A gap between two frames longer than this is work the person could see stall the page. */
 export const LONG_FRAME_MS = 50;
@@ -47,8 +60,17 @@ const MAX_NOTES_PER_MIN = 30;
 export interface ClickLatencyDeps {
   now: () => number;
   raf: (cb: () => void) => void;
-  /** Runs `then` with the time once the frame after now has been drawn (client-budgets.ts). */
-  afterPaint: (then: (at: number) => void) => void;
+  /**
+   * Runs `then` once the frame after now has been drawn (client-budgets.ts): `at` the time then,
+   * `frameAt` the time that frame's callbacks ran.
+   */
+  afterPaint: (then: (at: number, frameAt: number) => void) => void;
+  /** Runs `then` with the time once every handler of this click has run (a window listener); never when its propagation was stopped. */
+  afterDispatch: (e: ClickEventLike, then: (at: number) => void) => void;
+  /** One sample of a click's part (the minute's report). */
+  recordPart: (name: ClickPart, ms: number) => void;
+  /** The chat histories that drew from `since` and were committed by `until`: how many, and their summed render and commit. */
+  chatDraws: (since: number, until: number) => { n: number; renderMs: number; commitMs: number };
   hidden: () => boolean;
   record: (name: BudgetName, ms: number) => void;
   note: (message: string, data: Record<string, unknown>) => void;
@@ -87,6 +109,10 @@ interface Measure {
   target: string;
   action?: string;
   paintMs?: number;
+  /** When the click's dispatch ended (afterDispatch), if seen. */
+  dispatchedAt?: number;
+  /** Its first frame's parts, for its over-budget line. */
+  parts?: Partial<Record<ClickPart, number>>;
   /** The last frame seen, and the first frame after the last long one. */
   prevFrame: number;
   busyUntil: number;
@@ -129,6 +155,25 @@ export function describeClickTarget(target: EventTarget | null): string {
   return (pcls ? `${own} < ${parent!.tagName.toLowerCase()}.${pcls}` : own).slice(0, 120);
 }
 
+/**
+ * A click's first frame in parts: input, to-frame and frame add up to the paint time; input and
+ * to-frame only when the dispatch's end was seen; the chat parts only when a chat drew.
+ */
+export function clickParts(t0: number, dispatchedAt: number | undefined, frameAt: number, painted: number, chats: { n: number; renderMs: number; commitMs: number }): Partial<Record<ClickPart, number>> {
+  const parts: Partial<Record<ClickPart, number>> = {};
+  const frame = Math.min(Math.max(frameAt, t0), painted);
+  if (dispatchedAt !== undefined && dispatchedAt >= t0 && dispatchedAt <= frame) {
+    parts.clickInput = dispatchedAt - t0;
+    parts.clickToFrame = frame - dispatchedAt;
+  }
+  parts.clickFrame = painted - frame;
+  if (chats.n > 0) {
+    parts.clickChatRender = chats.renderMs;
+    parts.clickChatCommit = chats.commitMs;
+  }
+  return parts;
+}
+
 export function createClickLatency(deps: ClickLatencyDeps): ClickLatency {
   let current: Measure | null = null;
   let hiddenAt = -Infinity;
@@ -153,6 +198,7 @@ export function createClickLatency(deps: ClickLatencyDeps): ClickLatency {
       target: m.target,
       ...(m.action ? { action: m.action } : {}),
       paintMs: Math.round(m.paintMs ?? 0),
+      ...(m.parts ? { parts: Object.fromEntries(Object.entries(m.parts).map(([k, v]) => [k, Math.round(v)])) } : {}),
       ...(settledMs !== null ? { settledMs: Math.round(settledMs) } : m.cut ? { cut: true } : { capped: true }),
       budget: { paint: CLIENT_BUDGETS.click, settled: CLIENT_BUDGETS.clickSettled },
       longFrames: m.longFrames,
@@ -206,11 +252,14 @@ export function createClickLatency(deps: ClickLatencyDeps): ClickLatency {
         prevFrame: now, busyUntil: now, longFrames: 0, longestFrameMs: 0, cut: false, ended: false,
       };
       current = m;
-      deps.afterPaint((painted) => {
+      deps.afterDispatch(e, (at) => { if (m.dispatchedAt === undefined && m.paintMs === undefined) m.dispatchedAt = at; });
+      deps.afterPaint((painted, frameAt) => {
         if (m.ended) return;
         if (gone(m)) { end(m, null); return; }
         m.paintMs = painted - m.t0;
         deps.record('click', m.paintMs);
+        m.parts = clickParts(m.t0, m.dispatchedAt, frameAt, painted, deps.chatDraws(m.t0, painted));
+        for (const [name, ms] of Object.entries(m.parts) as Array<[ClickPart, number]>) deps.recordPart(name, ms);
         if (m.cut) { end(m, painted); return; }
         // The first frame's own work is in the paint number; the settle watch starts after it.
         m.prevFrame = painted;
@@ -238,6 +287,19 @@ function browserClickLatency(): ClickLatency {
     now: () => performance.now(),
     raf: (cb) => { requestAnimationFrame(() => cb()); },
     afterPaint: (then) => clientBudgets().afterPaint(then),
+    afterDispatch: (e, then) => {
+      // On the window, bubbling: after every listener of this click on its way up. Added while the
+      // click is still in its capture phase, so this dispatch calls it (DOM: a target's listeners
+      // are read when the event reaches it). Gone at once if it was another event's: a click whose
+      // propagation was stopped never reaches it, and the next click must not end this one.
+      const onDone = (ev: Event) => {
+        window.removeEventListener('click', onDone);
+        if (ev === (e as unknown as Event)) then(performance.now());
+      };
+      window.addEventListener('click', onDone);
+    },
+    recordPart: (name, ms) => clientBudgets().recordPart(name, ms),
+    chatDraws: chatDrawsBetween,
     hidden: () => document.visibilityState === 'hidden',
     record: (name, ms) => clientBudgets().record(name, ms),
     note: (message, data) => log.info('budget', message, data),

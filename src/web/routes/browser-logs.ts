@@ -19,7 +19,7 @@ import { log } from '../../logging/index.js'
 import { writeLogEntry } from '../../logging/logger.js'
 import type { LogLevel } from '../../logging/levels.js'
 import { recordPageLine } from '../../core/usage-watch/page-record.js'
-import { budgetLogFields, readBudgetReport } from '../../core/usage-watch/client-budgets.js'
+import { budgetLogFields, partLogFields, readBudgetReport } from '../../core/usage-watch/client-budgets.js'
 import { recordClientBudgets } from '../../core/usage-watch/record.js'
 
 // ── Types ──
@@ -156,6 +156,8 @@ function writeBudgets(raw: unknown, caller: object, limit: number): void {
     ...(typeof who.tab === 'string' && /^[a-z0-9]{1,16}$/.test(who.tab) ? { tab: who.tab } : {}),
     windowSec: Math.round(report.windowMs / 1000),
     ...budgetLogFields(report),
+    // Where the clicks' time went (CLICK_PARTS): numbers only.
+    ...(partLogFields(report) ? { clickParts: partLogFields(report) } : {}),
   })
   recordClientBudgets(report)
 }
