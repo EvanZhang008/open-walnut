@@ -21354,7 +21354,9 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   /* A column too narrow for every control wraps the actions to a second row
      instead of cutting them off at the edge (the chat beside the diff). */
   flex-wrap: wrap;
-  gap: 6px 10px;
+  /* The column gap by name: the title row's strut takes it back (::before below). */
+  --session-diff-toolbar-gap: 10px;
+  gap: 6px var(--session-diff-toolbar-gap);
   container-type: inline-size;
   container-name: session-diff-toolbar;
   padding: var(--split-bar-pad) 12px;
@@ -21367,6 +21369,9 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   min-height: var(--split-bar-h);
 }
 .session-diff-toolbar-title { white-space: nowrap; }
+/* The title row is at least a key tall (28 px), so on a desktop the line the two-row toolbar
+   draws under it is 43 px down. No width: its margin takes the column gap back. */
+.session-diff-toolbar::before { content: ''; flex: none; width: 0; height: 28px; margin-right: calc(-1 * var(--session-diff-toolbar-gap)); }
 /* Background re-scan indicator next to the file count (SWR stale list). */
 .session-diff-refreshing {
   display: inline-block;
@@ -21383,8 +21388,8 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   flex-wrap: wrap;
   gap: 6px;
 }
-/* Narrower than one row of everything: two predictable rows, the comparison
-   on top and every action below it, never a third row of leftovers. */
+/* Narrower than one row of everything: two rows, the title row and then the
+   comparison with the actions (the container rule below). */
 .session-diff-toolbar-right { display: inline-flex; align-items: center; }
 @container session-diff-toolbar (max-width: 640px) {
   .session-diff-title-long { display: none; }
@@ -21394,9 +21399,14 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 @container session-diff-toolbar (max-width: 1280px) {
   /* Two rows: the title (and the panel's own button, at its end), then the
      comparison filling what the actions leave, the actions after it. A column
-     too narrow for both wraps the actions once more, never the title row. */
+     too narrow for both wraps the actions once more, never the title row.
+     The title row is the view's bar: the break draws the line under it from edge
+     to edge (over the toolbar's 12 px of side padding), 43 px down like every
+     split bar (7 px of padding, a 28 px row, the 6 px row gap and 1 px of margin,
+     then the line), so it meets the line under the chat's bar. The comparison
+     row is a strip under that line. */
   .session-diff-toolbar .session-diff-toolbar-right { order: 1; margin-left: auto; }
-  .session-diff-toolbar-break { display: block; order: 1; flex: 0 0 100%; height: 0; }
+  .session-diff-toolbar-break { display: block; order: 1; flex: 0 0 calc(100% + 24px); height: 1px; margin: 1px -12px; background: var(--border); }
   .session-diff-toolbar .session-diff-base-wrap { order: 2; flex: 1 1 230px; max-width: 460px; margin-right: 0; }
   .session-diff-base-wrap .btn.session-diff-compare-trigger { flex: 1 1 auto; width: auto; }
   .session-diff-toolbar .session-diff-toolbar-actions { order: 3; }

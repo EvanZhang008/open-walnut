@@ -30,6 +30,7 @@ import { openSessionBoard } from './board-view-helpers'
 import { boxesLost, noteBoxes } from './box-kept-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { sessionComposer } from './session-composer'
+import { expectSplitBar, expectSplitLine } from './split-bar'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -45,6 +46,10 @@ interface Opened {
   label: string
   /** The view's own pane in the split's left column, once it is open. */
   pane: string
+  /** The view's bar, at the top of that column: it ends on the line under the chat's bar (a bar in two rows: its `line` does). */
+  bar: string
+  /** For a bar in two rows: the line it draws under its title row, which is the one that meets the chat's. */
+  line?: string
   /** Opens the view beside the chat of `sid`'s panel, which is on the page. */
   open: (page: Page, panel: Locator, request: APIRequestContext, sid: string) => Promise<void>
   /** What the session's task must have for the view to be offered; none: a session with no task. */
@@ -58,6 +63,7 @@ const OPENED: Record<string, Opened> = {
   inbox: {
     label: 'the Inbox',
     pane: '.session-inbox-pane',
+    bar: '.session-inbox-bar',
     open: async (_page, panel, request, sid) => {
       const res = await request.post('/api/v1/human-inbox', {
         headers: { [CALLER_SID_HEADER]: sid },
@@ -71,6 +77,8 @@ const OPENED: Record<string, Opened> = {
   changed: {
     label: 'Changed',
     pane: '.session-diff-view',
+    bar: '.session-diff-toolbar',
+    line: '.session-diff-toolbar-break',
     // Changed opens without the chat where the two together would leave it under 720 px
     // (SessionPanel.tsx CHANGED_COLLAPSE_CHAT_BELOW): at 1280 px it does.
     window: { width: 1680, height: 1000 },
@@ -79,11 +87,13 @@ const OPENED: Record<string, Opened> = {
   files: {
     label: 'Files',
     pane: '.session-file-explorer',
+    bar: '.sfe-tree-head',
     open: async (_page, panel) => { await (await openMoreActions(panel)).getByTestId('session-menu-files').click() },
   },
   threads: {
     label: 'Threads',
     pane: '[data-testid="session-threads-pane"]',
+    bar: '.session-threads-bar',
     needs: 'threads',
     window: { width: 1680, height: 1000 },
     open: async (_page, panel) => { await (await openMoreActions(panel)).getByTestId('session-menu-threads').click() },
@@ -91,6 +101,7 @@ const OPENED: Record<string, Opened> = {
   board: {
     label: 'the Board',
     pane: '[data-testid="task-board-pane"]',
+    bar: '.task-board-bar',
     needs: 'board',
     window: { width: 1680, height: 1000 },
     open: async (page, panel) => { await openSessionBoard(page, panel) },
@@ -199,7 +210,7 @@ test('every view a session can open beside its chat is opened here or named with
     'a view added to SessionSplitView is opened beside a chat in this spec (OPENED), or named with why it cannot be (NOT_OPENED_HERE)').toEqual(views)
 })
 
-for (const [view, { label, pane, open, needs, window }] of Object.entries(OPENED)) {
+for (const [view, { label, pane, bar, line, open, needs, window }] of Object.entries(OPENED)) {
   test(`with ${label} open beside the chat, the send key is there and sends`, async ({ page, request }) => {
     // A real CLI spawn and its echo of the message: past the default.
     test.setTimeout(180_000)
@@ -220,6 +231,11 @@ for (const [view, { label, pane, open, needs, window }] of Object.entries(OPENED
     await expect(panel.locator(`.session-panel-diff-col ${pane}`), `the view's pane (${view})`).toBeVisible({ timeout: 20_000 })
     const chatCol = panel.locator('.session-panel-chat-col')
     await expect(chatCol).toBeVisible()
+
+    // One line across the split: the view's bar ends where the chat's bar ends (split-bar.ts).
+    const viewBar = panel.locator(`.session-panel-diff-col ${bar}`).first()
+    if (line) await expectSplitLine(viewBar, panel.locator(`.session-panel-diff-col ${line}`).first(), label, true)
+    else await expectSplitBar(viewBar, label, undefined, true)
 
     // Every part of the panel that had a box before the view opened, is still on the page and is
     // still drawn by its style, has a box: the send key is one of them, and the fault that took it

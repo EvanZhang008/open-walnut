@@ -17,7 +17,8 @@
  * A bar is found by its style rule (it declares `min-height: var(--split-bar-h)`), so a new view's
  * bar joins by using the token. What this does not see: a key taller than 28 px in a bar (the
  * phone's larger keys make a bar taller there, on purpose), a bar that wraps onto two rows (the
- * Changed view's toolbar in a column of 1280 px or less), a border or a strip that moves a bar's
+ * Changed view's toolbar in a column of 1280 px or less draws its line under the title row, 43 px
+ * down: `expectSplitLine` measures it), a border or a strip that moves a bar's
  * line, a padding set by an inline style or reached through another class of the bar, a name
  * drawn by a component the bar holds, and a bar that does not use the token at all. The height
  * and the line are measured in the browser: tests/e2e/browser/split-bar.ts (`expectSplitBar`).
@@ -233,6 +234,17 @@ describe('split bars: one height, one type for a view\'s name', () => {
     const rule = /(?:^|\n)\.split-bar-title \{([^}]*)\}/.exec(globals)?.[1] ?? '';
     expect(rule).toMatch(/font-size: var\(--font-size-md\);/);
     expect(rule).toMatch(/font-weight: 600;/);
+    // The Changed toolbar in two rows: its break is the line under the title row, edge to edge.
+    const breaks = decls.filter((d) => d.selectors.some((s) => s.trim() === '.session-diff-toolbar-break') && d.atRules.some((a) => a.includes('session-diff-toolbar')));
+    const of = (prop: string) => breaks.filter((d) => d.prop === prop).map((d) => d.value);
+    expect(of('height')).toEqual(['1px']);
+    expect(of('background')).toEqual(['var(--border)']);
+    expect(of('margin')).toEqual(['1px -12px']);
+    // The title row's strut is a key tall and takes back the toolbar's column gap, by its name.
+    const on = (selector: string, prop: string) => decls.filter((d) => d.prop === prop && d.atRules.length === 0 && d.selectors.some((s) => s.trim() === selector)).map((d) => d.value);
+    expect(on('.session-diff-toolbar::before', 'height')).toEqual(['28px']);
+    expect(on('.session-diff-toolbar::before', 'margin-right')).toEqual(['calc(-1 * var(--session-diff-toolbar-gap))']);
+    expect(on('.session-diff-toolbar', 'gap')).toEqual(['6px var(--session-diff-toolbar-gap)']);
   });
 
   it('finds a bar by the token, its padding in each form, and its element', () => {
