@@ -119,6 +119,8 @@ export function useVoiceConversation(
       // Leaving an answer: what the mic heard under it, the numbers the barge-in rules are tuned by.
       const under = current.phase === 'speaking' ? { echo: activityRef.current.levels() } : {};
       log.info('voice', `${current.phase} -> ${step.state.phase}`, { sessionId: sessionRef.current, event: event.type, ...under });
+      // Before the effects reset it: an answer read to its end says what the room leaks, one the mic cut may have been a voice.
+      if (current.phase === 'speaking') activityRef.current.answerOver(event.type === 'speech-done' ? 'read' : event.type === 'barge-in' ? 'cut' : 'stopped');
     }
     // The round's clock starts when the person's words end (a pause, or a tap), and is read when the answer sounds.
     if (step.state.phase === 'transcribing' && current.phase !== 'transcribing') roundRef.current = { at: performance.now(), marks: {} };
@@ -351,7 +353,7 @@ export function useVoiceConversation(
     if (!devices?.addEventListener) return;
     const changed = () => {
       activityRef.current.forgetRoom();
-      if (stateRef.current) log.info('voice', 'audio devices changed: the speaker leak is measured afresh', { sessionId: sessionRef.current });
+      if (stateRef.current) log.info('voice', 'audio devices changed: what the room leaked is forgotten', { sessionId: sessionRef.current });
     };
     devices.addEventListener('devicechange', changed);
     return () => devices.removeEventListener('devicechange', changed);

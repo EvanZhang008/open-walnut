@@ -2,6 +2,7 @@
  * Voice activity from loudness (web/src/voice/voice-activity.ts): when speech
  * starts, when a pause ends a take, and talking over the answer read aloud.
  */
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { BARGE_IN_OPTIONS, ECHO_LEARN_MS, floatRms, LISTEN_OPTIONS, VoiceActivity } from '../../../web/src/voice/voice-activity'
 
@@ -183,19 +184,22 @@ describe('voice activity', () => {
     expect(v.levels()).toMatchObject({ leak: 0, micPeak: 0, outPeak: 0, level: 0 })
   })
 
-  /** A conversation in a room whose speaker leaks `leak`: `answers` read to the end with nobody talking, then a new one about to load. */
+  /** A conversation in a room whose speaker leaks `leak`: `answers` of 3 s read to the end with nobody talking, then a new one about to load. */
   function afterAnswers(answers: number, leak: number): { v: VoiceActivity; t: number } {
     const v = new VoiceActivity(LISTEN_OPTIONS)
     let t = feed(v, 0.003, 1000, 0).t
     for (let i = 0; i < answers; i++) {
       v.reset(BARGE_IN_OPTIONS)
-      t = feedEcho(v, 0.2, leak, 0, 1500, t).t
+      t = feedEcho(v, 0.2, leak, 0, 3000, t).t
+      v.answerOver('read')
       v.reset(LISTEN_OPTIONS)
       t = feed(v, 0.003, 500, t).t
     }
     v.reset(BARGE_IN_OPTIONS)
     return { v, t }
   }
+  /** What the room is taken to leak (the body of the answers read to their end, scaled to the half second's measure). */
+  const roomLeak = (v: VoiceActivity) => v.levels().roomLeak!
 
   it('someone already talking when the answer starts does not pass for the speaker: they are heard right after', () => {
     const { v, t: t0 } = afterAnswers(2, 0.2)
@@ -250,42 +254,116 @@ describe('voice activity', () => {
 
   it('"far over" has an edge: under 2.5 times the room\'s leak plus 0.1 the measure stands, over it the earlier one does', () => {
     const under = afterAnswers(2, 0.05)
-    feedEcho(under.v, 0.2, 0.2, 0, 600, under.t)
+    const edge = roomLeak(under.v) * 2.5 + 0.1
+    feedEcho(under.v, 0.2, edge - 0.03, 0, 600, under.t)
     expect(under.v.levels()).toMatchObject({ leakFromEarlier: false })
     const over = afterAnswers(2, 0.05)
-    feedEcho(over.v, 0.2, 0.25, 0, 600, over.t)
+    feedEcho(over.v, 0.2, edge + 0.03, 0, 600, over.t)
     expect(over.v.levels()).toMatchObject({ leakFromEarlier: true })
-    // A room that leaks more than headphones do is never judged this way (a leak of 0.1 is the last that is).
-    const quiet = afterAnswers(2, 0.08)
-    feedEcho(quiet.v, 0.2, 0.4, 0, 600, quiet.t)
+    // A room taken to leak more than 0.1 (more than headphones do) is never judged this way.
+    const quiet = afterAnswers(2, 0.055)
+    expect(roomLeak(quiet.v)).toBeLessThan(0.1)
+    feedEcho(quiet.v, 0.2, 0.5, 0, 600, quiet.t)
     expect(quiet.v.levels()).toMatchObject({ leakFromEarlier: true })
-    const speaker = afterAnswers(2, 0.12)
+    const speaker = afterAnswers(2, 0.1)
+    expect(roomLeak(speaker.v)).toBeGreaterThan(0.1)
     feedEcho(speaker.v, 0.2, 0.9, 0, 600, speaker.t)
     expect(speaker.v.levels()).toMatchObject({ leakFromEarlier: false })
   })
 
-  it('headphones swapped for a speaker with nobody saying so cuts one answer, and the silence after it teaches the room', () => {
+  it('headphones swapped for a speaker with nobody saying so cuts one answer; the same jump again after a silent take is the room', () => {
     const { v, t: t0 } = afterAnswers(2, 0.05)
     const cut = feedEcho(v, 0.2, 0.4, 0, 1000, t0)
     expect(cut.events).toEqual([expect.stringContaining('speech-start')])
-    // Nobody talks in the take after it: it was the room. The next answer measures 0.4 and is left alone.
+    v.answerOver('cut')
+    // Nobody talks in the take after it, and the next answer measures 0.4 again: it is the room, and the answer is left alone.
     const t = takeThenAnswer(v, 0, cut.t)
     expect(feedEcho(v, 0.2, 0.4, 0, 5000, t).events).toEqual([])
     expect(v.levels()).toMatchObject({ leakFromEarlier: false })
+    expect(roomLeak(v)).toBeCloseTo(0.4, 2)
   })
 
   it('a voice that cut the answer and went on in the take teaches nothing: the next one is heard at the start too', () => {
     const { v, t: t0 } = afterAnswers(2, 0.05)
+    const room = roomLeak(v)
     const first = feedEcho(v, 0.2, 0.05, 0.1, 1200, t0)
     expect(first.events.length).toBe(1)
+    v.answerOver('cut')
     const t = takeThenAnswer(v, 0.1, first.t)
     expect(feedEcho(v, 0.2, 0.05, 0.1, 1200, t).events.length).toBe(1)
+    expect(v.levels()).toMatchObject({ leakFromEarlier: true, roomLeak: room })
+  })
+
+  it('a short phrase that cut the answer, then a silent take, teaches nothing either: the next answer measures the room as it was', () => {
+    const { v, t: t0 } = afterAnswers(2, 0.05)
+    const room = roomLeak(v)
+    const first = feedEcho(v, 0.2, 0.05, 0.1, 1200, t0)
+    expect(first.events.length).toBe(1)
+    v.answerOver('cut')
+    // "Stop", and nothing more: the take hears no speech. The next answer does not jump, so it was a voice.
+    let t = takeThenAnswer(v, 0, first.t)
+    const clean = feedEcho(v, 0.2, 0.05, 0, 3000, t)
+    expect(clean.events).toEqual([])
+    expect(roomLeak(v)).toBeLessThanOrEqual(room)
+    v.answerOver('read')
+    // And a voice at the start of the one after is told from the room as before.
+    t = takeThenAnswer(v, 0, clean.t)
+    expect(feedEcho(v, 0.2, 0.05, 0.1, 1200, t).events.length).toBe(1)
     expect(v.levels()).toMatchObject({ leakFromEarlier: true })
+  })
+
+  it('a jump in an answer that was read to its end is no cut: the same jump in the next answer is still a voice', () => {
+    const { v, t: t0 } = afterAnswers(2, 0.05)
+    const room = roomLeak(v)
+    // A word through the half second only: the measure jumps, nothing cuts the answer, and it is read to its end.
+    const start = feedEcho(v, 0.2, 0.05, 0.1, ECHO_LEARN_MS, t0)
+    const rest = feedEcho(v, 0.2, 0.05, 0, 3000, start.t)
+    expect([...start.events, ...rest.events]).toEqual([])
+    expect(v.levels()).toMatchObject({ leakFromEarlier: true })
+    v.answerOver('read')
+    // Nobody speaks in the take; a voice through the next answer's half second is told from the room as before.
+    const t = takeThenAnswer(v, 0, rest.t)
+    expect(feedEcho(v, 0.2, 0.05, 0.1, 1200, t).events.length).toBe(1)
+    expect(v.levels()).toMatchObject({ leakFromEarlier: true })
+    expect(roomLeak(v)).toBeCloseTo(room, 2)
+  })
+
+  it('a soft voice over the start of an answer, never heard, teaches nothing when the answer is read to its end', () => {
+    const { v, t: t0 } = afterAnswers(2, 0.05)
+    const room = roomLeak(v)
+    // Too soft to count as speech and too little over the room to be flagged: one second of it, then the answer alone.
+    const start = feedEcho(v, 0.2, 0.05, 0.02, 1000, t0)
+    const rest = feedEcho(v, 0.2, 0.05, 0, 4000, start.t)
+    expect([...start.events, ...rest.events]).toEqual([])
+    v.answerOver('read')
+    expect(roomLeak(v)).toBeCloseTo(room, 2)
+    // A voice at the start of the next answer is still told from the room.
+    const t = takeThenAnswer(v, 0, rest.t)
+    expect(feedEcho(v, 0.2, 0.05, 0.1, 1200, t).events.length).toBe(1)
+  })
+
+  it('an answer read to its end says what the room leaks; one stopped by a tap says nothing', () => {
+    const read = afterAnswers(2, 0.2)
+    const before = roomLeak(read.v)
+    // The speaker turned up between two answers.
+    feedEcho(read.v, 0.2, 0.5, 0, 3000, read.t)
+    read.v.answerOver('read')
+    expect(roomLeak(read.v)).toBeCloseTo(before * 2.5, 1)
+    const tapped = afterAnswers(2, 0.2)
+    feedEcho(tapped.v, 0.2, 0.5, 0, 3000, tapped.t)
+    tapped.v.answerOver('stopped')
+    expect(roomLeak(tapped.v)).toBeCloseTo(before, 3)
+    // Too short to say (under 2 s past the half second): nothing either.
+    const short = afterAnswers(2, 0.2)
+    feedEcho(short.v, 0.2, 0.5, 0, 2000, short.t)
+    short.v.answerOver('read')
+    expect(roomLeak(short.v)).toBeCloseTo(before, 3)
   })
 
   it('forgetRoom() (a new conversation, another device) takes the next measure as it is', () => {
     const { v, t } = afterAnswers(2, 0.05)
     v.forgetRoom()
+    expect(v.levels().roomLeak).toBeNull()
     expect(feedEcho(v, 0.2, 0.4, 0, 5000, t).events).toEqual([])
     expect(v.levels()).toMatchObject({ leakFromEarlier: false })
   })
@@ -294,9 +372,13 @@ describe('voice activity', () => {
     const { v, t: t0 } = afterAnswers(0, 0.05)
     // The first answer is talked through from its first sound, with no words before it: nothing says it is a voice.
     const first = feedEcho(v, 0.2, 0.05, 0.3, 1500, t0)
+    v.answerOver(first.events.length ? 'cut' : 'read')
+    expect(v.levels().roomLeak).toBeNull()
     let t = takeThenAnswer(v, 0.3, first.t)
     // A clean answer gives the room its leak.
-    t = takeThenAnswer(v, 0, feedEcho(v, 0.2, 0.05, 0, 1500, t).t)
+    const clean = feedEcho(v, 0.2, 0.05, 0, 3000, t)
+    v.answerOver('read')
+    t = takeThenAnswer(v, 0, clean.t)
     expect(feedEcho(v, 0.2, 0.05, 0.1, 1200, t).events.length).toBe(1)
     expect(v.levels()).toMatchObject({ leakFromEarlier: true })
   })
@@ -339,6 +421,20 @@ describe('voice activity', () => {
   it('floatRms', () => {
     expect(floatRms(new Float32Array([0.5, -0.5, 0.5, -0.5]))).toBeCloseTo(0.5)
     expect(floatRms(new Float32Array(0))).toBe(0)
+  })
+})
+
+describe('the voice mode hook tells the rules what they cannot hear', () => {
+  // The rules learn the room from how each answer ended and forget it when the room changes; only the hook knows either.
+  const hook = readFileSync('web/src/hooks/useVoiceConversation.ts', 'utf8')
+
+  it('how each answer ended: read to its end, cut by the mic, or stopped', () => {
+    expect(hook).toContain("activityRef.current.answerOver(event.type === 'speech-done' ? 'read' : event.type === 'barge-in' ? 'cut' : 'stopped')")
+  })
+
+  it('a new conversation and a change of audio device forget the room', () => {
+    expect(hook.match(/activityRef\.current\.forgetRoom\(\)/g)?.length).toBe(2)
+    expect(hook).toContain("addEventListener('devicechange'")
   })
 })
 
