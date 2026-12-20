@@ -4,6 +4,7 @@ import path from 'node:path'
 import { loadHome } from './draft-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { useDrawingFixture } from './plugin-fixture'
+import { expectDialogTitleType } from './dialog-title'
 import { taskRowFromSearch, waitForSessionLink } from './home-search-open'
 
 // Its own server with the real Drawing plugin linked (plugin-mic-server.ts, PW_PLUGIN_FIXTURE=drawing),
@@ -451,6 +452,7 @@ test.describe('Drawing real plugin acceptance', () => {
     await workspace(page).locator('.library-menu-browse-button').click()
     const browser = page.getByRole('dialog', { name: 'Browse libraries' })
     await expect(browser).toBeVisible()
+    await expectDialogTitleType(browser.locator('.drawing-library-head h2'), 'the drawing libraries')
     await shot(page, 'round2-library-browser-all')
     await browser.getByRole('searchbox', { name: 'Search libraries' }).fill('database')
     await expect(browser.locator('.drawing-library-item')).toHaveCount(1)

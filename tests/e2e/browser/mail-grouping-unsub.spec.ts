@@ -11,6 +11,7 @@ import {
   startGroupsFixture, unsubLog, waitLabeled,
 } from './mail-grouping-helpers'
 import { clipboardReader, shoot, type MailFixture, type MailFixtureServer } from './mail-review-helpers'
+import { expectDialogTitleType } from './dialog-title'
 
 const SHOTS = '/tmp/mail-grouping/shots/v2/chromium'
 test.describe.configure({ mode: 'serial' })
@@ -41,6 +42,7 @@ async function openPlan(page: Page, groupId: string): Promise<Locator> {
   await menu.getByRole('menuitem', { name: 'Unsubscribe\u2026' }).click()
   const dialog = page.getByTestId('mail-unsub-plan')
   await expect(dialog).toBeVisible({ timeout: 20_000 })
+  await expectDialogTitleType(dialog.locator('.mail-unsub-title'), 'the unsubscribe plan')
   return dialog
 }
 

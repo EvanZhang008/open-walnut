@@ -9,7 +9,7 @@
  */
 import { expect, type Locator } from '@playwright/test'
 
-/** `title` is the title element in a dialog's head (`wn-dialog-head`). */
+/** `title` is the title element of a dialog: in its head (`wn-dialog-head`), or at its top when it has none. */
 export async function expectDialogTitleType(title: Locator, what: string): Promise<void> {
   await expect(title, `${what}: the dialog shows its title`).toBeVisible()
   const type = await title.evaluate((el) => {

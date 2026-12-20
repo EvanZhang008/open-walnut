@@ -392,7 +392,7 @@ export function BackgroundTasksPanel({
     <div className={`wf-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onClick={onClose}>
       <div className="wf-modal wf-modal--tasks wn-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="wf-modal-header wn-dialog-head" data-fit-header="">
-          <span className="wf-modal-title" data-fit-title="">Background tasks</span>
+          <span className="app-modal-title wf-modal-title" data-fit-title="">Background tasks</span>
           <span className="wf-modal-meta" data-fit-sub="">
             {[...present.map(k => plural(groups[k].length, KIND_NOUN[k])), allRunning > 0 && `${allRunning} running`].filter(Boolean).join(' · ')}
           </span>

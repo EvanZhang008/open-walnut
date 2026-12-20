@@ -282,7 +282,7 @@
   padding: 14px 16px;
   color: var(--fg);
 }
-.oc-confirm-title { margin: 0 0 6px; font-size: var(--font-size-lg); font-weight: 650; }
+.oc-confirm-title { margin: 0 0 6px; }
 .oc-confirm-lines { margin: 0; padding-left: 18px; font-size: var(--font-size-md); line-height: 1.5; color: var(--fg); }
 .oc-confirm-error { margin: 8px 0 0; font-size: var(--font-size-md); color: var(--error); }
 .oc-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }

@@ -240,7 +240,7 @@ export function MailUnsubscribePlanDialog({ scope, groupId, groupLabel, plan, ac
         aria-labelledby={titleId}
         onKeyDown={onKeyDown}
       >
-        <h2 className="mail-unsub-title" id={titleId}>{dialogTitle(groupLabel)}</h2>
+        <h2 className="app-modal-title mail-unsub-title" id={titleId}>{dialogTitle(groupLabel)}</h2>
         {batch && <p className="mail-unsub-summary" data-testid="mail-unsub-summary">{runSummary(batch.runs.map((one) => one.status))}</p>}
         {listed.length > 0 && !batch && (
           <p className="mail-unsub-note" data-testid="mail-unsub-pick">{PICK_SENTENCE}</p>

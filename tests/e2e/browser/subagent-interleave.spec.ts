@@ -37,6 +37,7 @@
  */
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { openKebabGroup } from './kebab-group-helpers';
+import { expectDialogTitleType } from './dialog-title';
 
 const SESSION_ID = 'pw-normal-session';
 
@@ -329,6 +330,7 @@ test.describe('Inline-subagent interleave (main text integrity)', () => {
     const panel = page.locator('.wf-modal--tasks');
     await expect(panel).toHaveCount(1);
     await expect(panel.locator('.wf-modal-title')).toHaveText('Background tasks');
+    await expectDialogTitleType(panel.locator('.wf-modal-title'), 'Background tasks');
     const rows = panel.locator('.bg-task-row');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toHaveClass(/bg-task-row--selected/);

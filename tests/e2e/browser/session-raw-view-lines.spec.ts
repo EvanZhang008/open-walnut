@@ -13,6 +13,7 @@
 import fs from 'node:fs'
 import { test, expect } from '@playwright/test'
 import { openKebabGroup } from './kebab-group-helpers'
+import { expectDialogTitleType } from './dialog-title'
 
 const SID = 'pw-rawview-session'
 const SHOTS = process.env.RAWVIEW_SHOTS ?? 'test-results/rawview'
@@ -66,6 +67,7 @@ test('the raw view holds every reply word for word, the chat keeps hiding its in
   await debug.getByTestId('session-kebab-raw-view').click()
   const view = page.getByTestId('session-raw-view')
   await expect(view).toBeVisible()
+  await expectDialogTitleType(view.locator('.raw-view-bar .app-modal-title'), 'the raw view')
   for (let i = 0; i < 3; i++) {
     const out = view.getByTestId('raw-turn-output').filter({ hasText: `RAWVIEW_ANSWER_${i + 1}` })
     await expect(out).toHaveCount(1, { timeout: 30_000 })

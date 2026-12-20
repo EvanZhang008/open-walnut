@@ -3545,7 +3545,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   border-bottom: 1px solid var(--border);
   flex: none;
 }
-.wf-modal-title { font-weight: 600; font-size: 14px; color: var(--fg); }
 .wf-modal-meta { font-size: var(--font-size-sm); color: var(--fg-muted); }
 /* The agent is still running: this transcript is partial and re-reads every 8s. */
 .wf-modal-live {
@@ -21081,7 +21080,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   padding: 20px 22px 16px;
   -webkit-font-smoothing: antialiased;
 }
-/* The title of every dialog that is named by words (a dialog's head, `wn-dialog-head`): one type.
+/* The title of every dialog that is named by words, in its head (`wn-dialog-head`) or at its top: one type.
    A dialog never sets a size or a weight of its own on its title (tests/web/dialog-title-guard.test.ts). */
 .app-modal-title {
   font-size: var(--font-size-lg);

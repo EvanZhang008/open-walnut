@@ -17,6 +17,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { expectDialogTitleType } from './dialog-title'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { DEFAULT_ORG_INSTRUCTIONS } from '../../../src/core/org/core-instructions'
 
@@ -80,6 +81,7 @@ test('+ New VP makes a VP with no project, named and instructed as typed', async
   await page.getByTestId('org-chart-new-vp').click()
   const form = page.getByTestId('org-node-editor')
   await expect(form).toContainText('New VP')
+  await expectDialogTitleType(form.locator('.oc-confirm-title'), 'the Org chart\'s New VP form')
   await expect(form.getByTestId('org-node-name')).toBeFocused()
   await expect(form.getByTestId('org-node-save')).toBeDisabled()
   await expect(form.getByTestId('org-node-instructions')).toHaveValue(DEFAULT_ORG_INSTRUCTIONS.lead)

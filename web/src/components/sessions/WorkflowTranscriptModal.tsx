@@ -98,7 +98,7 @@ export function TranscriptOverlay({
         <div className="wf-modal-header wn-dialog-head" data-fit-header="">
           {/* Title, live dot and meta read as one title (the head's first child takes the room). */}
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <span className="wf-modal-title" data-fit-title="">{title}</span>
+            <span className="app-modal-title wf-modal-title" data-fit-title="">{title}</span>
             {live && <span className="wf-modal-live wn-text-icon" title="Agent still running — refreshing while open">{ICON_STATE_DOT}</span>}
             {meta && <span className="wf-modal-meta" data-fit-sub="">{meta}</span>}
           </span>

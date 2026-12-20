@@ -432,7 +432,7 @@ export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick
                 focusStopFrom(btns, e.shiftKey ? (i < 0 ? -1 : i - 1) : i + 1, e.shiftKey);
               }}
             >
-              <h3 className="oc-confirm-title">{pending.title}</h3>
+              <h3 className="app-modal-title oc-confirm-title">{pending.title}</h3>
               <ul className="oc-confirm-lines">
                 {pending.lines.map((l) => <li key={l}>{l}</li>)}
               </ul>

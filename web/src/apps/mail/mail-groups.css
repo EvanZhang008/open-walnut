@@ -364,7 +364,7 @@
   box-sizing: border-box;
 }
 
-.mail-unsub-title { margin: 0; font-size: var(--font-size-lg); font-weight: 600; }
+.mail-unsub-title { margin: 0; }
 .mail-unsub-summary, .mail-unsub-note { margin: 0; font-size: var(--font-size-sm); color: var(--fg-secondary); line-height: 1.45; }
 
 .mail-unsub-list {

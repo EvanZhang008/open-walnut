@@ -335,7 +335,7 @@
   padding: 0 12px 0 20px;
   border-bottom: 1px solid var(--border);
 }
-.drawing-library-head h2 { margin: 0; font-size: 14px; font-weight: 500; }
+.drawing-library-head h2 { margin: 0; }
 .drawing-library-search-field { flex: 1; }
 .drawing-library-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .drawing-library-note { display: flex; align-items: center; gap: 12px; margin: 0; padding: 20px; color: var(--fg-muted); }

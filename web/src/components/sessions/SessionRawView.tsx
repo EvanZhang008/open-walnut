@@ -104,11 +104,11 @@ function RawViewDialog({ sessionId }: { sessionId: string }) {
   return createPortal(
     <div className={`raw-view-backdrop wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={(e) => { if (e.target === e.currentTarget) closeSessionRawView(); }}>
       <div className="raw-view wn-dialog" role="dialog" aria-label="Raw input and output" data-testid="session-raw-view">
-        <div className="raw-view-bar wn-dialog-head">
+        <div className="raw-view-bar wn-dialog-head" data-fit-header="">
           {/* The title and the session id read as one title (the head's first child takes the room). */}
           <span style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-            <strong>Raw input &amp; output</strong>
-            <span className="raw-view-sid">{sessionId}</span>
+            <strong className="app-modal-title" data-fit-title="">Raw input &amp; output</strong>
+            <span className="raw-view-sid" data-fit-sub="">{sessionId}</span>
           </span>
           <button type="button" className="btn btn-icon raw-view-close wn-dialog-close" onClick={closeSessionRawView} aria-label="Close">{ICON_CLOSE}</button>
         </div>
