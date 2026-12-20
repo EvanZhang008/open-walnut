@@ -144,8 +144,10 @@ describe('trigger-check answers shared by both CLIs', () => {
   it('keeps the first since across gaps, and turns into an error after the grace', () => {
     const t = Date.parse('2026-10-21T10:00:00Z')
     const first = templateCheckGap(templateCheckInput('{"state":{"c":1}}', ''), 'unreachable', 'down', t)
+    // Said as a read that did not happen (trigger-unreadable-core.ts), never as nothing new.
     expect('line' in first && JSON.parse(first.line)).toEqual({
-      fire: false, state: { __walnutPending: { since: '2026-10-21T10:00:00.000Z', reason: 'down' }, state: { c: 1 } },
+      fire: false, unreadable: 'Walnut could not run this check: down',
+      state: { __walnutPending: { since: '2026-10-21T10:00:00.000Z', reason: 'down' }, state: { c: 1 } },
     })
     const again = templateCheckInput(JSON.stringify({ state: JSON.parse((first as { line: string }).line).state }), '')
     expect(again.state).toEqual({ c: 1 })
