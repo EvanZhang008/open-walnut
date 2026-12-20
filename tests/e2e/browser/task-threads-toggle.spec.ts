@@ -23,6 +23,7 @@ import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { closeSessionKebab, openSessionKebab } from './session-kebab-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { mainComposer } from './threads-helpers'
+import { expectSplitBar } from './split-bar'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -111,6 +112,7 @@ test('a leader turns Threads on from its menu, files his asks there, and turns t
   await on.click()
   const pane = page.getByTestId('session-threads-pane')
   await expect(pane).toBeVisible({ timeout: 15_000 })
+  await expectSplitBar(pane.locator('.session-threads-bar'), 'the Threads view', pane.locator('.session-threads-bar-title'))
   await expect(chip).toBeVisible()
   await expect(chip).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(async () => (await api<{ task: { threads_on?: boolean } }>('GET', `/api/tasks/${leader}`)).task.threads_on).toBe(true)

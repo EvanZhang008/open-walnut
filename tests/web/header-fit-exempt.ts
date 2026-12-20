@@ -25,6 +25,7 @@ export const HEADER_FIT_EXEMPT: Record<string, string> = {
   'components/routines/RoutinesView.tsx routine-group-heading': 'The whole h2 is one expand button holding the group name and count; no button sits beside it, and the name has its own truncation.',
   'components/sessions/BashToolCall.tsx chat-tool-block-header': 'A tool call row that is one button: "Bash" is a fixed four-letter label that never shrinks, and the command summary cuts with its own cue.',
   'components/org/OrgChartVp.tsx oc-vp-head': 'The row holds one child, the card\'s clickable body (oc-card-btn, a div the scan reads as a button); the name wraps inside it and the actions are below.',
+  'components/sessions/SessionWebView.tsx session-code-header': 'The Web view\'s bar is an address form: its name "Web" is three fixed letters that never shrink (flex-shrink 0), the address field beside it gives way first (down to 80 px), and in a Web view narrower than 480 px the name is hidden (session-servers.css).',
   'components/sessions/ThreadPathBar.tsx tree-path-bar': 'A breadcrumb: every part is a button, there is no title for them to crush.',
   'components/common/MonthGrid.tsx dp-month-head': 'The month name sits between two arrow buttons in a box at least 210 px wide, which holds the longest name ("September 2026") whole.',
 };

@@ -12,6 +12,7 @@
 import fs from 'node:fs/promises'
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 import { PHONE, findSmallTargets } from './phone-helpers'
+import { expectSplitBar } from './split-bar'
 
 const SHOTS = process.env.TERMINAL_MULTI_SHOTS ?? '/tmp/terminal-multi'
 const sidFor = (browserName: string) => `pw-term-multi-${browserName}`
@@ -139,6 +140,7 @@ test('several terminals: tabs, splits, a reload reattaches each, the host list r
   const panel = await openColumn(page, sid)
   await endAll(page, sid)
   const term = await openTerminal(page, panel)
+  await expectSplitBar(term.locator('.session-terminal-header'), 'the terminal beside the chat')
 
   // One terminal: no tab strip, no pane strip.
   await expect(term.getByTestId('terminal-tab')).toHaveCount(0)

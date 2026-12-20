@@ -459,7 +459,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: var(--split-bar-pad) 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-secondary);
   flex-shrink: 0;
@@ -467,12 +467,7 @@
   min-height: var(--split-bar-h);
 }
 
-.session-inbox-bar-title {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--fg);
-  flex-shrink: 0;
-}
+.session-inbox-bar-title { flex-shrink: 0; }
 
 .session-inbox-bar-sub {
   font-size: var(--font-size-xs);

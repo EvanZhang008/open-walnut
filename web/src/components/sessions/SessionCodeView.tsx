@@ -106,7 +106,7 @@ export function SessionCodeView({ sessionId, host, barRightSlot }: SessionCodeVi
     <div className="session-code-panel">
       <div className="session-code-header" data-fit-header="">
         <div className="session-code-title" data-fit-title="">
-          <span className="session-code-label">VS Code</span>
+          <span className="split-bar-title session-code-label">VS Code</span>
           {openLabel && <span className="session-code-target" title={info?.open.path}>{openLabel}</span>}
           {remote && <span className="session-code-host">{remoteHostTag(remote, hostName, hostVia)}</span>}
         </div>

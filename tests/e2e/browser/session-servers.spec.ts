@@ -17,6 +17,7 @@ import { openKebabGroup } from './kebab-group-helpers'
 import { specLock } from './spec-lock'
 import { reservePort as freePort } from './fixture-port'
 import { taskRowFromSearch } from './home-search-open'
+import { expectSplitBar } from './split-bar'
 
 const SESSION_ID = 'pw-servers-session'
 const TASK_ID = 'pw-task-servers'
@@ -220,6 +221,13 @@ test('a session\'s servers are listed, open in the Web view, and stop without to
   const webChip = strip.locator(`[data-testid="session-server-chip"][data-port="${webPort}"]`)
   const termChip = strip.locator(`[data-testid="session-server-chip"][data-port="${termPort}"]`)
   await expect(webChip).toHaveAttribute('data-active', 'true')
+  // The Web view's bar is a split bar, and the strip under it starts where the bar's name starts.
+  await expectSplitBar(view.locator('.session-web-header'), 'the Web view\'s bar', view.locator('.session-code-label'))
+  const starts = await view.evaluate((el) => {
+    const left = (sel: string) => Math.round(el.querySelector(sel)!.getBoundingClientRect().left * 10) / 10
+    return { name: left('.session-code-label'), strip: left('[data-testid="session-servers-strip"] > *') }
+  })
+  expect(starts.strip, 'the strip under the Web bar starts where the bar\'s name starts').toBe(starts.name)
   // The page shown has one Stop, at the row's end (not in a chip, which would move under a click).
   await expect(strip.getByTestId('session-server-stop')).toHaveCount(1)
   await expect(strip.getByTestId('session-server-stop')).toHaveAttribute('aria-label', `Stop the server on port ${webPort}`)

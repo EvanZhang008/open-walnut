@@ -2971,7 +2971,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
             aria-label="Forward to the next jump target"
           >{ICON_CHEVRON_RIGHT}</button>
         </div>
-        <span className="session-diff-toolbar-title" data-fit-title="">
+        <span className="split-bar-title session-diff-toolbar-title" data-fit-title="">
           {data && !switching
             ? (empty ? 'No file changes' /* empty-state-ok: toolbar title */ : <>{shownCount} file{shownCount === 1 ? '' : 's'}<span className="session-diff-title-long"> changed</span></>)
             : error ? "Couldn't load changes" : (loading || switching ? 'Loading…' : 'Changes') /* empty-state-ok: toolbar title */}

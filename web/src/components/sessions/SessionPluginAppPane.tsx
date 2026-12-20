@@ -155,7 +155,7 @@ export function SessionPluginAppPane({
             ))}
           </TabList>
         ) : (
-          <span className="session-app-pane-title" data-fit-title="">
+          <span className="split-bar-title session-app-pane-title" data-fit-title="">
             {app && <PaneAppIcon app={app} size={13} />}
             <span data-fit-cut="">{app?.title ?? 'App'}</span>
           </span>

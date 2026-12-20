@@ -739,6 +739,15 @@ room; Org names were cut at every tree level while right-edge counts stayed.
   the field or button they lead to, never hundreds of pixels away.
 - **Width goes by content.** A list whose rows are cut never sits beside an empty reader or an empty
   form at its full width: the list takes the room first, the empty pane shrinks to its content.
+- **The bars of the views beside the chat are one bar.** On a desktop each is `--split-bar-h`
+  (43 px) tall, with a key in it or not, so the line under it meets the line under the chat's bar:
+  its block padding is at most `--split-bar-pad` (7 px: a 28 px key fills the bar exactly), never
+  8 px. One known exception: the Changed view's toolbar breaks onto two rows in a column of 1280 px
+  or less, so its line stands lower than the chat's. A view's name (Board, Threads, Inbox, Changed,
+  VS Code, Web, an App's name) is `split-bar-title`: 13 px, weight 600, set once in `globals.css`.
+  A bar that names a file or a folder writes it in mono (the terminal) or as crumbs (Files). What
+  stands right under a bar (the Web view's port strip) starts where the bar's name starts.
+  Guard: `tests/web/split-bar-guard.test.ts`; in the browser `tests/e2e/browser/split-bar.ts`.
 
 ## Page grounds
 

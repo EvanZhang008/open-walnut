@@ -12,12 +12,15 @@ export function classWords(open: string): string[] {
   return words.split(/\s+/).filter((c) => /^[A-Za-z][\w-]*$/.test(c));
 }
 
-/** The classes written beside `family` on the same tag, anywhere in one file. */
+/**
+ * The classes written beside `family` on the same tag, anywhere in one file: the words of a
+ * template too, before, inside and after its `${on ? ' x' : ''}`.
+ */
 export function besideIn(src: string, family: string, notALook: readonly string[] = []): string[] {
-  return [...stripComments(src).matchAll(/className=\{?\s*[`'"]([^`'"]*)[`'"]/g)]
-    .map((c) => c[1]!.replace(/\$\{[^}]*\}?/g, ' ').split(/\s+/)) // a template's value, cut at its first quote or whole
+  return [...stripComments(src).matchAll(/className=\{?\s*(?:`[^`]*`|'[^']*'|"[^"]*")/g)]
+    .map((c) => classWords(c[0]))
     .filter((words) => words.includes(family))
-    .flatMap((words) => words.filter((w) => w !== family && !notALook.includes(w) && /^[A-Za-z][\w-]*$/.test(w)));
+    .flatMap((words) => words.filter((w) => w !== family && !notALook.includes(w)));
 }
 
 /** The last compound of a selector: the element the rule styles. */

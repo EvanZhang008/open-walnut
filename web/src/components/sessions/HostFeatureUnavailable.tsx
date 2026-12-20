@@ -90,7 +90,7 @@ export function TerminalUnavailableView({ host, why, barRightSlot }: { host: str
   return (
     <div className="session-code-panel" data-testid="terminal-unavailable">
       <div className="session-code-header">
-        <div className="session-code-title"><span className="session-code-label">Terminal</span></div>
+        <div className="session-code-title"><span className="split-bar-title session-code-label">Terminal</span></div>
         <div className="session-code-actions">{barRightSlot}</div>
       </div>
       <HostFeatureUnavailable host={host} title={`No terminal on ${name} yet`} why={why} testId="terminal-unavailable-card" />

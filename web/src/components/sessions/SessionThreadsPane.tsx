@@ -46,7 +46,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
   return (
     <div className="session-threads-pane" data-testid="session-threads-pane" data-threads-node={task.id}>
       <div className="session-threads-bar" ref={barRef} data-fit-header="">
-        <span className="session-threads-bar-title" data-fit-title="">Threads</span>
+        <span className="split-bar-title session-threads-bar-title" data-fit-title="">Threads</span>
         <span className="session-threads-bar-sub" data-fit-sub="">Your requests to this task, one per subject</span>
         <div className="session-threads-bar-right" data-fit-actions="">
           {failed && <span className="session-threads-error" role="alert">Did not save. Try again.</span>}

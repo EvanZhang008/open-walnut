@@ -117,7 +117,7 @@ export function SessionInboxPane({
   return (
     <div className="session-inbox-pane">
       <div className="session-inbox-bar" data-fit-header="">
-        <span className="session-inbox-bar-title" data-fit-title="">Inbox</span>
+        <span className="split-bar-title session-inbox-bar-title" data-fit-title="">Inbox</span>
         <span className="session-inbox-bar-sub" data-fit-sub="">
           {letters.length === 0
             ? 'letters this session wrote to you'

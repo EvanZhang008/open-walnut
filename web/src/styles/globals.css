@@ -57,6 +57,9 @@
   --sidebar-width: 240px;
   /* Height of every left-view bar, so split views line their bars up. */
   --split-bar-h: 43px;
+  /* The block padding of such a bar: a 28 px key and the bar's 1 px line fill its height exactly,
+     so a bar that holds a key is no taller than one that does not (8 px made it 45). */
+  --split-bar-pad: calc((var(--split-bar-h) - 29px) / 2);
   /* Code/monospace stack — GitHub's, so diffs & code blocks read crisply (and
      never fall back to Courier serif on machines without Consolas). */
   /* The UI's text stack (body and every control that sets a font). */
@@ -20248,7 +20251,7 @@ a.file-link:hover {
   justify-content: space-between;
   /* Keeps the status pill off the End button when the title fills a narrow bar. */
   gap: 8px;
-  padding: 8px 14px;
+  padding: var(--split-bar-pad) 14px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-secondary);
   flex-shrink: 0;
@@ -20614,7 +20617,7 @@ a.file-link:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 14px;
+  padding: var(--split-bar-pad) 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-secondary);
   flex-shrink: 0;
@@ -20630,12 +20633,12 @@ a.file-link:hover {
   overflow: hidden;
 }
 
-.session-code-label {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--fg);
-  flex-shrink: 0;
-}
+/* The name of a view in its bar beside the chat (Board, Threads, Inbox, Changed, Turns, VS Code,
+   Web, an App's name): one type. A bar that names a file or a folder writes it in mono (the
+   terminal) or as crumbs (Files). tests/web/split-bar-guard.test.ts */
+.split-bar-title { font-size: var(--font-size-md); font-weight: 600; color: var(--fg); }
+
+.session-code-label { flex-shrink: 0; }
 
 .session-code-target {
   font-family: var(--font-mono);
@@ -21354,7 +21357,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   gap: 6px 10px;
   container-type: inline-size;
   container-name: session-diff-toolbar;
-  padding: 8px 12px;
+  padding: var(--split-bar-pad) 12px;
   border-bottom: 1px solid var(--border);
   /* bg-secondary (not card-bg) so the bar matches its chat segment and the
      other left views — one continuous strip across the split. */
@@ -21363,12 +21366,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   /* Shared bar height (see .fv-doc-bar in file-doc-bar.css). */
   min-height: var(--split-bar-h);
 }
-.session-diff-toolbar-title {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--fg);
-  white-space: nowrap;
-}
+.session-diff-toolbar-title { white-space: nowrap; }
 /* Background re-scan indicator next to the file count (SWR stale list). */
 .session-diff-refreshing {
   display: inline-block;

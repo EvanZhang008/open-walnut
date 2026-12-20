@@ -30,6 +30,7 @@ import { test, expect, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { openKebabGroup } from './kebab-group-helpers'
 import { sessionComposer } from './session-composer'
+import { expectSplitBar } from './split-bar'
 
 const SCREENSHOT_DIR = '/tmp/human-inbox-tab'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -204,6 +205,7 @@ test('a letter opens in the session Inbox tab beside the live chat, and answerin
   const pane = panel.locator('.session-inbox-pane')
   await expect(pane).toBeVisible({ timeout: 20_000 })
   await expect(pane.locator('.session-inbox-bar-title')).toHaveText('Inbox')
+  await expectSplitBar(pane.locator('.session-inbox-bar'), 'the Inbox view', pane.locator('.session-inbox-bar-title'))
 
   // The letter is open IN PLACE (the deep link carried it), not on the list.
   await expect(pane.locator('.hib-view')).toBeVisible()

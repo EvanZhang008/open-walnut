@@ -323,7 +323,7 @@ export function SessionWebView({ sessionId, host, request, onNavigate, barRightS
     <div className="session-code-panel session-web-panel">
       <div className="session-code-header session-web-header">
         <form className="session-web-address-form" onSubmit={handleSubmit}>
-          <span className="session-code-label">Web</span>
+          <span className="split-bar-title session-code-label">Web</span>
           <input data-no-draft="search"
             ref={addressRef}
             className={`session-web-address is-sm${addressError ? ' session-web-address-invalid' : ''}`}

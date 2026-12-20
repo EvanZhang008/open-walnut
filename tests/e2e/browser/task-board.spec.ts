@@ -34,6 +34,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, draftComposer, openDraftOnCwd } from './draft-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { leadForPage, openSessionBoard, showCustomBoard } from './board-view-helpers'
+import { expectSplitBar } from './split-bar'
 import { USER_STATE_LABELS } from '../../../src/core/user-status'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -177,6 +178,7 @@ test('the Board tab: a lead only, live components, threads, re-render, marks and
   await expect(chip).toHaveAttribute('aria-pressed', 'true')
   const pane = page.getByTestId('task-board-pane')
   await expect(pane.getByTestId('board-status')).toBeVisible({ timeout: 15_000 })
+  await expectSplitBar(pane.locator('.task-board-bar'), 'the Board view', pane.getByTestId('board-title'))
   await expect(pane.locator(`[data-testid="board-status-row"][data-task-id="${worker}"]`)).toBeVisible({ timeout: 15_000 })
   await expect(pane.getByTestId('board-status-solo')).toHaveCount(0)
   // No page yet: Page is off.

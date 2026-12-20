@@ -207,7 +207,7 @@ export function SessionTurnsView({ sessionId, sessionCwd, sessionHost, onComment
   const toolbar = (
     <div className="session-diff-toolbar turns-toolbar" data-fit-header="">
       {toolbarLeadingSlot}
-      <span className="session-diff-toolbar-title" data-fit-title="">
+      <span className="split-bar-title session-diff-toolbar-title" data-fit-title="">
         {data?.supported && data.repoRoot ? `${snapshots.length} ${snapshots.length === 1 ? 'snapshot' : 'snapshots'}` : 'Turns'}
         {loading && data && <span className="session-diff-refreshing wn-text-icon" title="Refreshing">{ICON_REFRESH}</span>}
       </span>

@@ -599,7 +599,7 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
       <div className="task-board-bar" data-fit-header="">
         <span
           data-fit-title=""
-          className={`task-board-bar-title${barTitle.shared ? ' task-board-bar-title-shared' : ''}`}
+          className={`split-bar-title task-board-bar-title${barTitle.shared ? ' task-board-bar-title-shared' : ''}`}
           title={barTitle.tooltip}
           data-testid="board-title"
           data-board-task-id={ownerId}

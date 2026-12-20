@@ -37,7 +37,7 @@ export function TaskViewWaiting({ view, waitsFor = 'task', failed = null, onRetr
   return (
     <div className="session-threads-pane" data-testid="task-view-waiting" data-view={view} data-waits-for={waitsFor} data-state={failed ? 'failed' : 'waits'}>
       <div className="session-threads-bar">
-        <span className="session-threads-bar-title">{VIEW_NAME[view]}</span>
+        <span className="split-bar-title session-threads-bar-title">{VIEW_NAME[view]}</span>
         <div className="session-threads-bar-right">{barRightSlot}</div>
       </div>
       {failed ? (
