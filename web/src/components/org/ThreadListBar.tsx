@@ -32,7 +32,7 @@ import { LIST_BAR } from './thread-focus';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { BAR_ROW, barKeptAtTop, barRow, clearKeyWords, keepFocusAfterClear, keyMayCome, letGoBy, pressLetGo, type ClearDoor, type LetGo } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
-import { BarKeysTight, useBarFit } from './useBarFit';
+import { BarKeysTight, CLEAR_ROOM, useBarFit } from './useBarFit';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import { useHoldsPresses, useStayClear } from './useAckStay';
 import type { ThreadSweep } from './useThreadSweep';
@@ -65,6 +65,7 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   const more = Children.toArray(children);
   const row = barRow(swept, more.length + (clear ? 1 : 0), kept);
   const rowRef = useRef<HTMLDivElement>(null);
+  const lastN = useRef(1);
   const keyRef = useRef<HTMLButtonElement>(null);
   // Three keys or more, counting a Clear all that may come: in a narrow row they are drawn tight, and only
   // a row that still has no room for the count beside them stacks them under it (thread-list-bar-model.ts
@@ -117,6 +118,12 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
     stopFocus.current = keepFocusAfterClear(pressed.list, () => keyRef.current, door, pressed.letGo);
   });
   useLayoutEffect(() => () => stopFocus.current?.(), []);
+  // While Clear all may come, the keys' column keeps its room (the key drawn unseen in its place): what
+  // stands beside it (the count, the decisions key under it when both do not fit) keeps its width, so the
+  // row's height stays as the key comes and goes (2026-12-20, QA on a copy of his data: a row of 442 px, 72
+  // px tall, 95 once the key came, the decisions key gone under the count). Its words read the last count.
+  const slotKept = row === 'bar' && kept;
+  if (clear) lastN.current = clear.n;
   if (row === 'none') return null;
   const press = (key: HTMLButtonElement) => {
     const list = key.closest<HTMLElement>(`.${BAR_ROW}`)?.parentElement ?? null;
@@ -129,9 +136,11 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   return (
     <div ref={rowRef} className={BAR_ROW} {...(tight ? { 'data-fit': fit } : {})} {...(segmented ? { 'data-segmented': '' } : {})} {...(row === 'bar' ? { 'data-testid': 'thread-list-bar', ...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' }) } : { 'data-testid': 'thread-list-bar-room' })}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
-      {(more.length > 0 || clear) && (
+      {(more.length > 0 || clear || slotKept) && (
         <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">
           {clear && <button ref={keyRef} type="button" className={tight ? 'btn btn-sm btn-tight' : 'btn btn-sm'} data-testid="thread-list-clear" aria-label={clearAllName(clear.n)} onClick={(e) => press(e.currentTarget)}>{tight ? CLEAR_ALL_WORD : clearKeyWords(clear.n)}</button>}
+          {/* Its room while it is not there: the same key drawn unseen (thread-list-bar.css), so the keys' column keeps its width. */}
+          {!clear && slotKept && <span className={tight ? 'btn btn-sm btn-tight' : 'btn btn-sm'} {...{ [CLEAR_ROOM]: '' }} aria-hidden="true">{tight ? CLEAR_ALL_WORD : clearKeyWords(lastN.current)}</span>}
           <BarKeysTight.Provider value={tight}>{more}</BarKeysTight.Provider>
         </div>
       )}

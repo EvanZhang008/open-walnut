@@ -15,6 +15,9 @@ export const BarKeysTight = createContext(false);
 const COUNT_GAP = 6;
 const KEY_GAP = 4;
 
+/** Clear all's room in the keys while it is not there: the key drawn unseen (ThreadListBar.tsx). */
+export const CLEAR_ROOM = 'data-clear-room';
+
 /** A tight key's sides and border (buttons.css .btn-sm.btn-tight: 2 x 4 px, and 2 x 1 px). */
 const TIGHT_SIDES = 10;
 
@@ -74,10 +77,11 @@ export function useBarFit(rowRef: RefObject<HTMLElement | null>, many: boolean, 
       if (parts.some((p, i) => p !== watched[i]) || parts.length !== watched.length) { ro.disconnect(); for (const p of parts) ro.observe(p); watched = parts; }
       // A key in a passing state (Organize while it runs) never lays the row out again once it is laid out.
       if (now.current !== 'line' && keys?.querySelector('[aria-busy="true"]')) return;
-      const clear = keys?.querySelector<HTMLElement>('[data-testid="thread-list-clear"]') ?? null;
+      // The key, or its room while it is not there (drawn unseen, the same width).
+      const clear = keys?.querySelector<HTMLElement>(`[data-testid="thread-list-clear"], [${CLEAR_ROOM}]`) ?? null;
       // The key as drawn last, tight: its words never change there, and a read of it drawn otherwise heals at the next.
       if (clear && now.current !== 'line' && clear.classList.contains('btn-tight')) clearDrawn.current = clear.offsetWidth + KEY_GAP;
-      const reserve = !(mayCome || clear) ? 0 : clearDrawn.current || clearEstimate(keys?.querySelector<HTMLElement>('.btn') ?? null) + KEY_GAP;
+      const reserve = !(mayCome || clear) ? 0 : clearDrawn.current || clearEstimate(keys?.querySelector<HTMLElement>('.btn:not([data-clear-room])') ?? null) + KEY_GAP;
       const cs = getComputedStyle(el);
       const row = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       if (row !== width) { width = row; rebreak(el); }

@@ -21,6 +21,9 @@
    tests/e2e/browser/thread-clear-all-top.spec.ts (two keys at 390 px). A narrow row with three keys
    draws them tight, or on a line of their own (`data-fit`, at the end of this file). */
 .thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 28px; margin-left: 8px; }
+/* Clear all's room while it may come and is not there (ThreadListBar.tsx): the key drawn unseen, so the
+   keys' column, and what stands beside it, keep their width as it comes and goes. */
+.thread-list-bar-keys > [data-clear-room] { visibility: hidden; pointer-events: none; }
 
 /* Kept at the top of the list's own scroller while he reads (the row marked as the list's bar:
    thread-focus.ts LIST_BAR; in a short pane the row is not marked and scrolls with the cards,

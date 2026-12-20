@@ -333,15 +333,22 @@ test('a list too short to scroll: the pressed card and the card above it stand w
   expect(f.inView, 'the focused head is in his view').toBe(true)
 })
 
+/** The row's keys hold no key: only Clear all's room while it may come, the key drawn unseen. */
+async function noKeyInRow(p: Page): Promise<void> {
+  const keys = rail(p).getByTestId('thread-list-bar-keys')
+  await expect(keys.locator(':scope > :not([data-clear-room])'), 'no key in the row').toHaveCount(0)
+  await expect(keys.locator(':scope > [data-clear-room]'), 'Clear all\'s room is kept unseen').toBeHidden()
+}
+
 // ── 5. With the sweep on too ───────────────────────────────────────────────────────────────────────────
 
 test('with threads_sweep on too: one row, the count at the left and the key at the right; the count\'s jump lands a card below the row', async ({ page: both }) => {
   await preparePage(both, V, [...ON, SWEEP_ID], [])
   await openLead(both, PROJECT, fresh.both)
   await expect(countKey(both)).toHaveText(/^\d+ (to acknowledge|new)$/, { timeout: 30_000 })
-  // Nothing greyed yet: the row holds the count alone.
+  // Nothing greyed yet: the row holds the count and no key, only Clear all's room kept unseen (ThreadListBar.tsx).
   await expect(row(both)).toHaveCount(1)
-  await expect(rail(both).getByTestId('thread-list-bar-keys')).toHaveCount(0)
+  await noKeyInRow(both)
   await acknowledge(both, A.p[3]!)
   const key = topKey(both)
   await expect(key).toHaveText(`${CLEAR_ALL_WORD} (1)`, { timeout: 30_000 })
@@ -373,7 +380,7 @@ test('with threads_sweep on too: one row, the count at the left and the key at t
   await key.click()
   await expect(card(both, A.p[3]!)).toHaveCount(0, { timeout: 30_000 })
   await expect(topKey(both)).toHaveCount(0)
-  await expect(rail(both).getByTestId('thread-list-bar-keys')).toHaveCount(0)
+  await noKeyInRow(both)
   await expect(row(both)).toHaveCount(1)
   await expect(countKey(both)).toBeVisible()
 })
