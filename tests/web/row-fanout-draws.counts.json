@@ -1,0 +1,32 @@
+{
+  "org channel list": {
+    "click a row": {
+      "Row": 1,
+      "OrgChannelList": 1
+    },
+    "one task:updated": {
+      "Row": 1,
+      "OrgChannelList": 1
+    },
+    "a minute passes": {
+      "Row": 1,
+      "OrgChannelList": 0
+    },
+    "full screen in and out": {
+      "Row": 0,
+      "OrgChannelList": 0
+    }
+  },
+  "sortable list": {
+    "a new array of the same ids": {
+      "SortableRow": 0
+    }
+  },
+  "side bars": {
+    "full screen in and out": {
+      "Sidebar": 0,
+      "HomeCompanionPanel": 0,
+      "CompanionColumn": 0
+    }
+  }
+}
