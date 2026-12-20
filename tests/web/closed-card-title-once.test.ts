@@ -21,12 +21,20 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { experimentalEnabled } from '../../src/core/experimental'
 
 const flags: Record<string, boolean> = {}
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
 vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
 vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k] }))
+// Every read goes through the product's one rule (experimentalEnabled), as a page reads its config:
+// a part of Threads with no saved choice reads the one set (THREADS_PART_VALUES) while Threads are on.
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags,
+  useExperimental: (k: string) => experimentalEnabled(flags, k as never),
+  experimentalOn: (k: string) => experimentalEnabled(flags, k as never),
+}))
 const plain = (text: string) => String(text ?? '').split(/\n\s*\n/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`).join('')
 vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
@@ -101,6 +109,11 @@ function leaves(): string[] {
   return out
 }
 const ON = { threads_conversation_status: true, threads_reply_is_card: true, threads_card_boxes: true, ...Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])) }
+/**
+ * Card names with the reply card and the boxes off: since Threads on is one set (2026-12-19), a config
+ * reaches this card only by saving those two off (config.yaml experimental.<id>); the rest of the set stays on.
+ */
+const NAMES_ONLY = { threads_conversation_status: true, threads_reply_is_card: false, threads_card_boxes: false }
 
 /** Elements whose words are the title, the deepest of each (an element and its only child are one). */
 const titleEls = () => Array.from(host.querySelectorAll('*')).filter((el) => sameWords(words(el), TITLE) && !Array.from(el.children).some((c) => sameWords(words(c), TITLE)))
@@ -111,7 +124,7 @@ const saidInside = () => Array.from(host.querySelectorAll('*'))
 
 describe('every closed card kind draws its title once', () => {
   for (const [kind, t] of Object.entries(KINDS)) {
-    for (const [fl, on] of [['every switch', ON], ['card names only', { threads_conversation_status: true }]] as const) {
+    for (const [fl, on] of [['every switch', ON], ['card names only', NAMES_ONLY]] as const) {
       for (const foldable of [false, true]) {
         it(`${kind}, ${fl}, ${foldable ? 'foldable' : 'open'}`, async () => {
           await draw(t as never, on as never, foldable)
@@ -148,7 +161,7 @@ describe('a title-once rule never hides words that are more than the title (revi
     await draw(t as never, ON as never, false)
     expect(leaves().some((x) => x.includes('Closed by Walnut:'))).toBe(false)
   })
-  it.each([['every switch', ON], ['card names only', { threads_conversation_status: true }]] as const)('an open card keeps his opening message that is its title (%s)', async (_n, on) => {
+  it.each([['every switch', ON], ['card names only', NAMES_ONLY]] as const)('an open card keeps his opening message that is its title (%s)', async (_n, on) => {
     const t = { id: 'th-0000000000e3', title: 'Order compost for the bed', titled: true, state: 'working', createdAt: at(2), updatedAt: at(2), messages: [{ id: 'tm-00000000e003', at: at(2), text: 'Order compost for the bed', via: 'chat' }] }
     await draw(t as never, on as never, false)
     const bubbles = Array.from(host.querySelectorAll('[data-testid="org-thread-bubble"]'))
@@ -172,10 +185,10 @@ describe('a title-once rule never hides words that are more than the title (revi
   })
   it('the stand-in footnote shows only with the stand-in words it names', async () => {
     const only = { ...(KINDS.openerTitle as Record<string, unknown>), id: 'th-0000000000e5', opener: { text: 'Mulch the rose beds', at: at(30), from: 'chat', by: 'agent' } }
-    await draw(only as never, { threads_conversation_status: true } as never, false)
+    await draw(only as never, NAMES_ONLY as never, false)
     expect(host.querySelector('[data-testid="org-thread-stand-in"]'), 'a footnote with no words drawn').toBe(null)
     await act(async () => { root!.unmount() }); root = createRoot(host)
-    await draw(KINDS.openerTitle as never, { threads_conversation_status: true } as never, false)
+    await draw(KINDS.openerTitle as never, NAMES_ONLY as never, false)
     expect(host.querySelector('[data-testid="org-thread-stand-in"]'), 'the footnote under words drawn').not.toBe(null)
   })
 })
