@@ -228,11 +228,20 @@ test('a two-box card: one field, the card\'s after its boxes, none in a box; a s
   await expect(fieldBoxOf(a)).not.toHaveAttribute('inert', '')
   await expect(fieldOf(a)).toBeEditable()
   expect((await a.boundingBox())!.height).toBe(cardHeight)
-  // He types in the greyed card's field: his words go in, and nothing moves.
+  // He types in the greyed card's field: his words go in, and nothing above them moves. The line saying where
+  // they go comes under the field, the one thing that grows the card: his follow-up greyed only its box, so it
+  // kept no hidden room for that line (review r3 finding 5; the room was an empty line under the field till now).
+  const aboveField = await topsAbove(view, a)
+  const fieldTop = (await fieldOf(a).boundingBox())!.y
   await fieldOf(a).click()
   await page.keyboard.type('And the crust?')
   await expect(fieldOf(a)).toHaveValue('And the crust?')
-  expect((await a.boundingBox())!.height).toBe(cardHeight)
+  const line = a.locator('[data-testid="org-thread-field-target"]:not([aria-hidden])')
+  await expect(line).toHaveText('Reply to the newest message')
+  expect(await topsAbove(view, a), 'nothing above his words moved').toEqual(aboveField)
+  expect((await fieldOf(a).boundingBox())!.y, 'the field where it was').toBe(fieldTop)
+  const gap = await fieldBoxOf(a).evaluate((el) => parseFloat(getComputedStyle(el).rowGap) || 0)
+  expect((await a.boundingBox())!.height, 'grown by its line alone').toBeCloseTo(cardHeight + (await line.boundingBox())!.height + gap, 2)
   await still(a, '3b-acknowledged-whole-1440-light')
 })
 
