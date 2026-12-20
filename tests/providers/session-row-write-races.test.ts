@@ -194,6 +194,17 @@ afterEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
 })
 
+/** A person's stop of SID, as the stop coordinator confirms it and terminateSession lets `runner` go. */
+async function stopConfirmed(runner: ClaudeCodeSession): Promise<void> {
+  type StopRequest = NonNullable<SessionRecord['stopRequest']>
+  const request: StopRequest = { id: 'stop-init-race', requestedAt: new Date().toISOString(), state: 'pending' }
+  await tracker.updateSessionRecord(SID, { stopRequest: request })
+  const { sessionStops } = await import('../../src/core/sessions/session-stop.js')
+  const deps = (sessionStops as unknown as { deps: { confirm(sid: string, r: StopRequest): Promise<SessionRecord | null> } }).deps
+  expect((await deps.confirm(SID, { ...request, state: 'confirmed' }))?.process_status).toBe('stopped')
+  runner.detach()
+}
+
 const createRow = (extra: Parameters<typeof tracker.createSessionRecord>[4] = {}) =>
   tracker.createSessionRecord(SID, 'task-write-races', 'proj', '/repo/walnut', { initialProcessStatus: 'running', ...extra })
 
@@ -577,7 +588,6 @@ describe('a send clearing the stale error of the session it resumes', () => {
 })
 
 describe('an init whose status write lands after a stop someone else wrote', () => {
-  type StopRequest = NonNullable<SessionRecord['stopRequest']>
   interface InitInternals {
     _processStatus: string
     _statusCommit: Promise<void>
@@ -600,15 +610,7 @@ describe('an init whose status write lands after a stop someone else wrote', () 
     live._modelCatalog = { models: [], fetchedAt: Date.now() }
   })
 
-  /** A person's stop, as the stop coordinator confirms it and terminateSession lets the runner go. */
-  async function personStops(): Promise<void> {
-    const request: StopRequest = { id: 'stop-init-race', requestedAt: new Date().toISOString(), state: 'pending' }
-    await tracker.updateSessionRecord(SID, { stopRequest: request })
-    const { sessionStops } = await import('../../src/core/sessions/session-stop.js')
-    const deps = (sessionStops as unknown as { deps: { confirm(sid: string, r: StopRequest): Promise<SessionRecord | null> } }).deps
-    expect((await deps.confirm(SID, { ...request, state: 'confirmed' }))?.process_status).toBe('stopped')
-    session.detach()
-  }
+  const personStops = () => stopConfirmed(session)
 
   /** The init line, its model write held behind a gate until `whileHeld` is done. */
   async function initWhile(whileHeld: () => Promise<void>): Promise<void> {
@@ -794,5 +796,38 @@ describe('an init whose status write lands after a stop someone else wrote', () 
     expect((await tracker.getSessionByClaudeId(SID))?.process_status).toBe('running')
     const said = events.filter((e) => e.name === EventNames.SESSION_STATUS_CHANGED && e.data.sessionId === SID)
     expect(said.at(-1)?.data).toMatchObject({ phase: 'IN_PROGRESS', process_status: 'running' })
+  })
+})
+
+describe('a preassigned start whose record persist waits while a person stops it', () => {
+  let daemon: MockDaemon
+  beforeAll(async () => { daemon = await createMockDaemon() })
+  afterAll(async () => { await daemon.stop().catch(() => {}) })
+
+  it('keeps the row stopped with no pid: neither the spawn\'s persist nor its status write brings it back', async () => {
+    // The start's seed, as task-start writes it before the CLI exists.
+    await createRow({ initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
+    const dir = await fsp.mkdtemp(path.join(WALNUT_HOME, 'start-'))
+    const starting = new ClaudeCodeSession('task-write-races', 'proj', MOCK_CLI)
+    ;(starting as unknown as { _testDaemonUrl?: string })._testDaemonUrl = `ws://127.0.0.1:${daemon.port}`
+    // The persist the daemon's confirmed pid sets off (the spawn's, before any init line).
+    const persist = holdTrackerCall((name, args) => name === 'createSessionRecord' && args[0] === SID)
+    try {
+      try {
+        starting.send('hello', dir, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, { preassignedSessionId: SID })
+        await callAfter(0, (c) => c.name === 'createSessionRecord' && c.args[0] === SID)
+        await stopConfirmed(starting)
+      } finally {
+        persist.release()
+      }
+      await starting.sessionReady
+      await (starting as unknown as { _statusCommit: Promise<void> })._statusCommit
+      const row = await tracker.getSessionByClaudeId(SID)
+      expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+      expect(row?.pid).toBeUndefined()
+    } finally {
+      starting.kill()
+    }
   })
 })
