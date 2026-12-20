@@ -125,7 +125,7 @@ export function lateShift(box: HTMLElement, place: LatePlace): number {
  * Holds the reader's place across each commit that draws `drawn` anew (an object that changes when
  * what is drawn late changes: the chat's written replies). `reading`: the reader is somewhere to be
  * held (they left the chat's end, and nothing else lands the box in this commit), asked when the
- * place is read and again when it is put back. `onPut`: the box was scrolled by `by` to put it back.
+ * place is read and again when it is put back. `onPut`: the box was scrolled by `by` to put it back (what it really moved, a clamped write's less).
  *
  * Call it after the component's last layout effect that scrolls the box (see the top of this file).
  */
@@ -144,7 +144,9 @@ export function useLateDrawHold(boxRef: RefObject<HTMLElement | null>, drawn: un
     endLayerRelease(el);
     const by = lateShift(el, place);
     if (Math.abs(by) < 0.5) return;
+    // What the box really moved: a write past its top or its end is clamped.
+    const was = el.scrollTop;
     el.scrollTop += by;
-    onPut?.(by);
+    onPut?.(el.scrollTop - was);
   });
 }

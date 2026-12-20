@@ -30,7 +30,7 @@ interface Chat { box: HTMLElement; rows: HTMLElement[]; lines: HTMLElement[][]; 
  * tall, and above each row's paragraphs `above[i]` px of what was drawn into it late. A row out of
  * the layout for a frame (the layer release) keeps the height it went out with.
  */
-function chat(paragraphs: string[][], scrollTop: number, lineHeight = 100): Chat {
+function chat(paragraphs: string[][], scrollTop: number, lineHeight = 100, clamped = false): Chat {
   const box = document.createElement('div');
   const state = { scrollTop, scrolls: 0 };
   const above = paragraphs.map(() => 0);
@@ -62,7 +62,9 @@ function chat(paragraphs: string[][], scrollTop: number, lineHeight = 100): Chat
   box.getBoundingClientRect = () => rect(0, VIEW);
   Object.defineProperty(box, 'scrollHeight', { get: () => rows.reduce((sum, _r, k) => sum + heightOf(k), 0) });
   Object.defineProperty(box, 'clientHeight', { get: () => VIEW });
-  Object.defineProperty(box, 'scrollTop', { get: () => state.scrollTop, set: (v: number) => { state.scrollTop = v; state.scrolls++; } });
+  // `clamped`: a write lands between the box's top and its end, as in a browser.
+  const fit = (v: number) => clamped ? Math.max(0, Math.min(v, rows.reduce((sum, _r, k) => sum + heightOf(k), 0) - VIEW)) : v;
+  Object.defineProperty(box, 'scrollTop', { get: () => state.scrollTop, set: (v: number) => { state.scrollTop = fit(v); state.scrolls++; } });
   document.body.appendChild(box);
   return { box, rows, lines, state, above };
 }
@@ -209,6 +211,18 @@ describe('useLateDrawHold', () => {
     // The same value again, and a change that draws nothing above: no scroll.
     await draw({ n: 2 }, () => { c.above[5] = 40; });
     expect(c.state.scrolls).toBe(1);
+  });
+
+  // Review of 9bceb9f2 round 2 (F1): the line anchor was told the shift asked for, not the one the
+  // box made, so a clamped write moved its books past the box.
+  it('says what the box really moved when the write is clamped at its top', async () => {
+    const c = chat([0, 1, 2, 3, 4, 5].map(six), 10, 100, true);
+    c.above[0] = 40;
+    const { put, draw } = await mount(c);
+    // What was drawn late above the line read goes: the line comes up 40 px, the box can go up 10.
+    await draw({ n: 1 }, () => { c.above[0] = 0; });
+    expect(c.state.scrollTop).toBe(0);
+    expect(put).toEqual([-10]);
   });
 
   it('holds nothing for a reader at the chat\'s end, and does not hold that change later', async () => {
