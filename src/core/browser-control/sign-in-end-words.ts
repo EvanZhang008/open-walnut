@@ -69,14 +69,24 @@ export function endedWithTheirYes(why: unknown): boolean {
 const HOST = /^[a-z0-9](?:[a-z0-9.-]{0,98}[a-z0-9])?$/i
 const WORD = /^[a-z][a-z0-9_]{0,29}$/
 
+/** The site, when it is a plain host name: the only form Walnut's own words outside a page frame carry. */
+export function plainSite(site: unknown): string | undefined {
+  return typeof site === 'string' && HOST.test(site) ? site : undefined
+}
+
+/** The site of an ask as Walnut's own words name it: the agent's name for it when that is a host name, else the tab's own. */
+export function siteOfAsk(a: { site?: string; page?: string }): string | undefined {
+  return plainSite(a.site) ?? plainSite(a.page)
+}
+
 /**
  * The words for an ask that ended `why`, for the call that reads the end: what happened, then the
  * step. An ending this version does not know (an ask kept by a newer one, after going back a
  * version) is told as not a sign-in, never thrown on.
  */
 export function endWords(why: unknown, a: EndedAsk & { page?: string }): string {
-  const named = a.site ?? a.page
-  const ask: EndedAsk = { ...(typeof a.tab === 'number' ? { tab: a.tab } : {}), ...(named && HOST.test(named) ? { site: named } : {}) }
+  const site = siteOfAsk(a)
+  const ask: EndedAsk = { ...(typeof a.tab === 'number' ? { tab: a.tab } : {}), ...(site ? { site } : {}) }
   if (typeof why === 'string' && Object.hasOwn(END_SAID, why)) return `${END_SAID[why as SignInEnd](ask)} ${END_STEP[why as SignInEnd]}`
   return `The sign-in ask${on(ask)} ended${typeof why === 'string' && WORD.test(why) ? ` (${why})` : ''} without the person's Done, in a way this version of Walnut does not know: ${tabOf(ask)} was not handed back as signed in. ${END_STEP.gone}`
 }

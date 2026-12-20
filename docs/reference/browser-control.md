@@ -233,7 +233,13 @@ extension's Settings, reached from the key's popover in the side panel or the to
   on its window) lets it go the same way. A page that already gave up shows its own "Try again". **Done** hands the tab back and the agent carries on; **Deny** tells it you did
   not sign in. Until then every answer of the agent's in that tab carries `hand_off`
   (`passkey_needs_person`, with the ask's `request`), which tells it to wait for you with
-  `request_sign_in` and not to tell you to press a sensor that shows nothing. The approval is
+  `request_sign_in` and not to tell you to press a sensor that shows nothing. Those words are
+  Walnut's own instruction, so they are the answer's `next`, outside the page frame, and the
+  `walnut browser` command prints them after the step's output. A step of the agent's own that
+  ends the ask (it closes the tab, also by accepting its "Leave site?", or takes it off the site
+  that asked) cannot carry them: its answer says what it ended (`ended_ask`), so the agent still
+  learns that a person was needed. Not told this way: a script that keeps the command's output
+  to itself, and a step that fails. The approval is
   withdrawn when the ask ends another way (you took the tab over in the view, Done, Stop, the tab
   closed or went to another site), and a page that asks again and again rings you three times an
   hour at most. Left to the browser, as before: the passive passkey offer a sign-in field makes

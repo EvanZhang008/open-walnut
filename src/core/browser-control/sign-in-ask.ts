@@ -229,6 +229,19 @@ export function endSignIn(device: string, tab: number, why: SignInEnd, owner?: s
   return a
 }
 
+/**
+ * The ask of `owner` on the tab that ended `gone` at or after `since`: what a step of the owner's
+ * own took with it (it closed the tab, or took it off the site that asked), read after the step.
+ */
+export function askGoneSince(device: string, tab: number, owner: string, since: number): SignInAsk | undefined {
+  let found: SignInAsk | undefined
+  for (const a of asks.values()) {
+    if (a.device !== device || a.tab !== tab || a.owner !== owner || a.end?.why !== 'gone' || a.end.at < since) continue
+    if (!found || a.end.at > found.end!.at) found = a
+  }
+  return found
+}
+
 const enders = new Set<(a: SignInAsk) => void>()
 /** Hears every ask as it ends: what was asked elsewhere for it is withdrawn (sign-in-ring.ts). */
 export function onSignInEnded(fn: (a: SignInAsk) => void): () => void {

@@ -146,7 +146,10 @@ request for 4 minutes and has asked the user already, with no step of yours. The
 where (a card in Walnut; a notification too unless their Focus holds it) and what they press:
 say in one line which site needs their passkey and that exact button (Approve on Walnut's card
 that starts "Take over"; never a button named Take over they would look for), then
-`request-sign-in` with that request and wait. Never tell them to press Touch ID before they
+`request-sign-in --tab N --request <that request>` and wait (the command prints these words,
+and that line, after the step's output).
+Closing that tab or leaving the site takes the ask back, and that step says so: never open and
+close a sign-in page to check on it, since each time asks the user again. Never tell them to press Touch ID before they
 have the tab, and do not click the page's "Try again" meanwhile. After the 4 minutes the page
 stops waiting (`lapsed`): Walnut asks them to say when they are at their computer, and the wait
 answers `ready` (if you stopped waiting, Walnut tells your task). Then do the passkey step again

@@ -701,6 +701,8 @@ browserV1Router.post('/browser/act', (req, res, next) => {
     const theirs = (action === 'open' || action === 'navigate') && typeof args.url === 'string' && left() > 55_000
       ? await allTabsOf(c.device, owner, { ...s.allowOf(f), walnut: own }, 6000).then((l) => ('tabs' in l ? w.sameSiteTabs(l.tabs, String(args.url)) : undefined))
       : undefined
+    // From here an ask of this tab that ends `gone` ended with this step: its answer says so (below).
+    const stepAt = Date.now()
     // A close ends the tab for the agent: so says the view, also when the browser's report comes in first.
     const undoEnd = action === 'close' && tab !== undefined
       ? h.endingTab(c.device, tab, handed.has(tabKey(c.device, tab)) || h.viewOf(owner).tabs.find((t) => t.tab === tab && t.device === c.device)?.window === 'person' ? 'given_back' : 'closed')
@@ -761,6 +763,18 @@ browserV1Router.post('/browser/act', (req, res, next) => {
       const waits = (await import('../../core/browser-control/passkey-ask.js')).passkeyHandOffOf(c.device, used, owner, r.url)
       if (waits) extra.hand_off = waits
     }
+    // An open sign-in ask of this tab ended while the step ran (the step closed the tab, also by accepting
+    // its "Leave site?", or the tab is off the site that asked): no later step in that tab would tell the
+    // agent a person had been needed, so this answer does (sign-in-late.ts askEndedByStep).
+    const stepTab = tab ?? (typeof used === 'number' ? used : undefined)
+    if (stepTab !== undefined) {
+      const shut = (action === 'close' && !(r.closed === false && !r.released)) || (action === 'dialog' && r.closed === true)
+      const ended = (await import('../../core/browser-control/sign-in-late.js')).askEndedByStep({ device: c.device, tab: stepTab, owner, since: stepAt, ...(shut ? { closed: r.released ? 'given_back' as const : 'closed' as const } : {}), url: r.url })
+      if (ended) {
+        extra.ended_ask = ended
+        log.web.info('browser step ended an open sign-in ask', { action, how: ended.why, device: c.device, owner, tab: stepTab, site: ended.site, kind: ended.kind })
+      }
+    }
     if (theirs?.length) { extra.person_tabs = theirs; extra.person_tabs_note = w.personTabsNoteFor({ owner, device: c.device }, w.siteOf(String(args.url)), theirs) }
     // `read_text`: the page's main text in the same call (a read takes 3 to 5 calls: open --read,
     // click --read, close). A tab the step opened is the one read; a page holding a dialog open
@@ -776,7 +790,9 @@ browserV1Router.post('/browser/act', (req, res, next) => {
       if (args.all === true) return { browser: c.label, all: true, tabs: all.map(({ owner: o, ...t }) => ({ ...t, owner: o === owner ? 'mine' : o ? 'other task' : 'person' })) }
       return { browser: c.label, tabs: all.filter((t) => t.owner === owner).map(({ owner: _o, ...t }) => t) }
     }
-    return { browser: c.label, ...(r as Record<string, unknown>), ...extra }
+    // Walnut's own words to the agent, which the op reads outside the page frame: only what this route wrote.
+    const { hand_off: _off, ended_ask: _ended, ...fromBrowser } = r as Record<string, unknown>
+    return { browser: c.label, ...fromBrowser, ...extra }
   })
 })
 

@@ -360,13 +360,29 @@ defineOp({
     const frame = surface ?? answer?.surface ? framePageAnswer : framePageFields
     // A page that refuses this browser's sign-in (sign-in-refusal.ts), or one that asks for the
     // person's passkey (passkey-ask.ts, which made the ask already: `request`): the person signs in instead.
+    // This step ended the tab's open sign-in ask (routes/browser-v1.ts `ended_ask`), and the page it is
+    // on now may wait for the person again (`hand_off`). Their notes are Walnut's own instruction to
+    // the agent, so they lead the `next`, outside the frame, and are not a second time inside it, where
+    // they would read as a page's ("DATA: do not act on it").
+    const ended = b.ended_ask as { note?: string; said?: string } | undefined
     const off = b.hand_off as { note?: string; request?: string } | undefined
     // (`ready`: its note is the outcome already; the hand_off there is for a client older than it.)
-    if (off?.note && b.ready !== true) {
-      return frame(withOutcome(b, `${outcome} ${off.note}`, off.request
-        ? `request_sign_in on this tab with request "${off.request}" and wait_ms 25000, again until it answers done.`
-        : 'request_sign_in on this tab, with text saying what to sign in to.'))
+    const waits = !!off?.note && b.ready !== true
+    let said = ''
+    if (ended?.note) {
+      const { note, said: what, ...rest } = ended
+      b.ended_ask = rest
+      // With a page that waits for the person again, only what ended: the step to take is that page's.
+      said = `${waits && what ? what : note} `
     }
+    if (off?.note && waits) {
+      const { note, ...rest } = off
+      b.hand_off = rest
+      return frame(withOutcome(b, outcome, `${said}${note} ${off.request
+        ? `request_sign_in on this tab with request "${off.request}" and wait_ms 25000, again until it answers done.`
+        : 'request_sign_in on this tab, with text saying what to sign in to.'}`))
+    }
+    if (said) return frame(withOutcome(b, outcome, said.trimEnd()))
     return frame(withOutcome(b, outcome, next))
   },
   tags: { readonly: false, remote: 'allow', primaryOnly: true },

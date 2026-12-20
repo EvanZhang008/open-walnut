@@ -248,8 +248,9 @@ describe('the sign-in hand-off', () => {
     await import('../../src/ops/browser.js')
     const { readPageAnswer } = await import('../../src/core/browser-control/page-frame.js')
     const mapped = readPageAnswer(getOp('browser')!.mapResult!({ body: r.body, args: { action: 'navigate' } } as never) as Record<string, unknown>).fields as { outcome?: string; next?: string }
-    expect(mapped.outcome).toMatch(/Do not try again: call request_sign_in/)
-    expect(mapped.next).toMatch(/^request_sign_in/)
+    // Walnut's own instruction is the next, which stays outside the page frame, and not in the outcome, which quotes the page.
+    expect(mapped.next).toMatch(/^Google refuses to sign in from this browser .* Do not try again: call request_sign_in .* request_sign_in on this tab, with text saying what to sign in to\.$/)
+    expect(mapped.outcome).not.toMatch(/Do not try again/)
     // An ordinary page carries none.
     const plain = await http('POST', '/browser/act', { action: 'navigate', tab, url: 'https://shop.example.test/cart' }, SESSION())
     expect(plain.body.hand_off).toBeUndefined()

@@ -12,13 +12,19 @@
  *     wherever Walnut is open. Approve is their Take over: the tab comes up in their browser, the
  *     held request goes to it, and its passkey prompt shows;
  *   - `hand_off` on every answer of the agent's in that tab while the ask is open, so it waits for
- *     them instead of trying again or telling them to press a sensor that shows nothing.
+ *     them instead of trying again or telling them to press a sensor that shows nothing. Its note
+ *     is Walnut's own instruction: the browser op gives it as the answer's `next` and the `walnut
+ *     browser` command prints it, both outside the page frame (2026-12-20: the command printed
+ *     only the page, so an agent driving by it was never told). A step of the agent's that
+ *     ends the ask (a close, a leave to another site) says so in its own answer (`ended_ask`,
+ *     sign-in-late.ts goneByStepNote).
  */
 import { siteKey } from '../vault/url-match.js'
 import { endSignIn, openAsk, type SignInAsk } from './sign-in-ask.js'
 import { askPerson, type AskInput } from './sign-in-ring.js'
 import { ownerChanged } from './hub.js'
 import { howToAct, lapsedNote, PASSKEY_HOLD_MS, whereAsked } from './sign-in-late.js'
+import { siteOfAsk } from './sign-in-end-words.js'
 
 /** What an act's answer carries while the tab waits for the person's passkey (ops/browser.ts reads it). */
 export interface PasskeyHandOff {
@@ -71,5 +77,7 @@ export function passkeyHandOffOf(device: string, tab: number, owner: string, url
     ownerChanged(owner)
     return null
   }
-  return { why: 'passkey_needs_person', site: a.site ?? a.page ?? '', note: passkeyNote(a.site ?? a.page, { rung: a.rung === true, quiet: a.quiet === true, lapsed: !!a.lapsed }), next: 'request_sign_in', request: a.id }
+  // The note is read outside the page frame (ops/browser.ts): it names the site only as a plain host name.
+  const named = siteOfAsk(a)
+  return { why: 'passkey_needs_person', site: a.site ?? a.page ?? '', note: passkeyNote(named, { rung: a.rung === true, quiet: a.quiet === true, lapsed: !!a.lapsed }), next: 'request_sign_in', request: a.id }
 }

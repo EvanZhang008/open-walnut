@@ -29,8 +29,10 @@
  */
 import { log } from '../../logging/index.js'
 import type { ApprovalRequester } from '../approvals/types.js'
-import { openAsks, type SignInAsk, type SignInEnd } from './sign-in-ask.js'
-import { END_SAID, END_STEP, READY_MS, readyNote } from './sign-in-end-words.js'
+import { askGoneSince, openAsks, type SignInAsk, type SignInEnd } from './sign-in-ask.js'
+import { tabOwner } from './hub.js'
+import { siteKey } from '../vault/url-match.js'
+import { END_SAID, END_STEP, READY_MS, readyNote, siteOfAsk } from './sign-in-end-words.js'
 
 /** How long the extension holds a page's passkey request (packages/browser-extension/src/agent-passkey-page.ts HOLD_MS; a test keeps the two equal). */
 export const PASSKEY_HOLD_MS = 4 * 60_000
@@ -55,7 +57,7 @@ export const END_TOLD: Record<SignInEnd, true | string> = {
   done: true,
   ready: true,
   stopped: true,
-  gone: 'not the person\'s answer: the tab closed, went to another site or to another task, and the agent\'s next step in it says so',
+  gone: 'not the person\'s answer: the tab closed, went to another site or to another task; the agent\'s own step that did it says so in its answer (goneByStepNote), and otherwise its next step in the tab',
 }
 
 /**
@@ -176,6 +178,63 @@ export function whereAsked(a: { rung?: boolean; quiet?: boolean; driving?: boole
   if (!a.rung) return 'Walnut asks them in this task\'s Browser view only (Take over); it sent them no card and no notification this time, so your line in the chat is how they hear of it'
   if (a.quiet) return 'Walnut asked them with a card in Walnut only (bottom left of its window, and under Needs you): their Focus or quiet mode is on, so no notification went to their phone or desktop, and your line in the chat is how they hear of it'
   return 'Walnut asked them already (a card in Walnut, bottom left of its window and under Needs you, and a notification on their devices)'
+}
+
+/** What ended an ask while a step of its owner's ran, as that step's answer says it. */
+export const GONE_BY_STEP = {
+  closed: 'the tab is closed',
+  given_back: 'the tab went back to the person',
+  left_site: 'the tab left the site that asked',
+  ended: 'the tab is no longer held for it',
+} as const
+
+const agoOf = (ms: number) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`)
+
+/**
+ * What happened, when an ask that was still open ended while a step of its owner's ran (the step
+ * closed the tab, also by accepting its "Leave site?", or the tab is off the site that asked). Every
+ * other step in the tab carries the hand-off (passkey-ask.ts); one that ends the ask cannot, and no
+ * later step would say a person had been needed. (2026-12-20: a sign-in page asked for a security
+ * key 0.6 s after the agent's read had answered, the agent's next step was close, and the person
+ * had been rung for an ask that was gone 80 s later.) It says when the ask ended, not who ended it
+ * (the person's Stop on the page ends it the same way), and where they were asked as it was: never
+ * a notification that was not sent.
+ */
+export function goneByStepSaid(a: Pick<SignInAsk, 'tab' | 'kind' | 'rung' | 'quiet' | 'lapsed' | 'at' | 'heldAt' | 'site' | 'page'>, how: keyof typeof GONE_BY_STEP, now = Date.now()): string {
+  const site = siteOfAsk(a)
+  const where = site ? ` on ${site}` : ''
+  const what = a.kind === 'passkey'
+    ? `the page${where} had asked for a passkey (Touch ID, a security key or the person's phone), which only the person can give`
+    : `the person had been asked to sign in${where} themselves`
+  const asked = !a.rung ? 'Walnut had asked them in the task\'s Browser view only'
+    : a.lapsed ? 'Walnut had asked them with a card in Walnut to say when they are ready (the page had stopped waiting)'
+      : a.quiet ? 'Walnut had asked them with a card in Walnut only (their Focus or quiet mode held the notification)'
+        : 'Walnut had asked them with a card in Walnut and a notification on their devices'
+  return `A sign-in ask on tab ${a.tab} that was still open ended while this step ran (${GONE_BY_STEP[how]}): ${agoOf(now - (a.heldAt ?? a.at))} before, ${what}, and ${asked}. `
+    + 'It ended before their Done, and the ask is taken back.'
+}
+
+/** That, and the step after it: the one every ask that ended without the person's answer has. */
+export function goneByStepNote(a: Parameters<typeof goneByStepSaid>[0], how: keyof typeof GONE_BY_STEP, now = Date.now()): string {
+  return `${goneByStepSaid(a, how, now)} ${END_STEP.gone}`
+}
+
+/** What a step's answer carries for it (ops/browser.ts gives the words as the answer's `next`, outside the page frame). */
+export interface EndedByStep { why: keyof typeof GONE_BY_STEP; request: string; site?: string; kind?: 'passkey'; said: string; note: string }
+
+/**
+ * The ask of `owner` on the tab that ended `gone` since the step began, read after the step (so one
+ * made while it ran counts). `closed`: the step itself closed the tab or gave it back; `url`: where
+ * the tab is now.
+ */
+export function askEndedByStep(o: { device: string; tab: number; owner: string; since: number; closed?: 'closed' | 'given_back'; url?: unknown }): EndedByStep | null {
+  const a = askGoneSince(o.device, o.tab, o.owner, o.since)
+  if (!a) return null
+  const at = typeof o.url === 'string' ? siteKey(o.url)?.domain : undefined
+  const how = o.closed ?? (a.page && at && at !== a.page && tabOwner(o.device, o.tab) === o.owner ? 'left_site' : 'ended')
+  const site = siteOfAsk(a)
+  const said = goneByStepSaid(a, how)
+  return { why: how, request: a.id, ...(site ? { site } : {}), ...(a.kind ? { kind: a.kind } : {}), said, note: `${said} ${END_STEP.gone}` }
 }
 
 /** What the agent tells the person to press, by the words on their screen. `lapsed`: the page stopped waiting for their passkey. */

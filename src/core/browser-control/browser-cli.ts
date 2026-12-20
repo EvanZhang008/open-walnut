@@ -116,6 +116,7 @@ export function parseBrowserArgv(argv: string[]): ParsedBrowser {
       else if (w === '--url') args.url = val()
       else if (w === '--text') args.dialogText = val()
       else if (w === '--item') args.item = val()
+      else if (w === '--request') args.request = val()
       else if (w === '--fresh-sign-in') args.fresh_sign_in = true
       else if (w === '--ref') args.ref = val()
       else if (w === '--selector') args.selector = val()
@@ -408,6 +409,10 @@ export async function runBrowser(p: Extract<ParsedBrowser, { ok: true }>, io: Br
       io.out(`${head}${typeof body.tab === 'number' ? `  tab ${body.tab}` : ''}\n${words}\n${page ? `${framePageText(pageFrom, page)}\n` : ''}`)
       return code
     }
+    // The step's page waits for the person, or this close ended their open ask: Walnut's own words,
+    // printed after whatever the step printed and outside its frame (`--json` carries them as `next`).
+    // On stdout, where the ended ask's words go too: agents often drop this command's stderr.
+    const person = p.op === 'browser' && !p.json ? personWords(body, p.args.tab) : ''
     if ((p.args.action === 'screenshot' || p.args.action === 'zoom') && typeof body.image === 'string') {
       const m = /^data:image\/(\w+);base64,(.+)$/.exec(body.image)
       if (!m) { io.say('walnut browser: the browser sent no image'); return BROWSER_EXIT.error }
@@ -426,6 +431,7 @@ export async function runBrowser(p: Extract<ParsedBrowser, { ok: true }>, io: Br
       const labels = labelLines(body)
       if (p.json) io.out(JSON.stringify({ ...shown, file }, null, 2) + '\n')
       else io.out(`${file}\n${pageFrom && labels ? `${framePageText(pageFrom, labels.trimEnd())}\n` : labels}`)
+      if (person) io.out(`${person}\n`)
       return BROWSER_EXIT.ok
     }
     // A step done whose --read failed is not all done: the read's own code (2026-11-11, a review:
@@ -434,8 +440,31 @@ export async function runBrowser(p: Extract<ParsedBrowser, { ok: true }>, io: Br
     const code = read && typeof read.error === 'string' ? exitOf(read.code) : BROWSER_EXIT.ok
     if (p.json) { io.out(JSON.stringify(raw, null, 2) + '\n'); return code }
     io.out(framePageText(pageFrom, render(p.args.action as string | undefined, body)) + '\n')
+    if (person) io.out(`${person}\n`)
     return code
   }
+}
+
+/** A sign-in ask's id (sign-in-ask.ts): the only form of one this command prints as an argument. */
+const ASK_ID = /^si-[0-9a-f-]{36}$/
+
+/**
+ * Walnut's own words on a step whose page waits for the person (`hand_off`: it asks for a passkey,
+ * or refuses a sign-in from this browser) or during which their open ask ended (`ended_ask`): the
+ * op's `next`, which is outside the page frame (ops/browser.ts), then the same wait as a command.
+ * Nothing is lifted out of the frame: from a server older than these words `next` is the bare step.
+ * (2026-12-20: every step printed only the page, so an agent driving by this command was never
+ * told its page waited for the person's passkey.)
+ */
+export function personWords(b: Record<string, unknown>, askedTab?: unknown): string {
+  const off = b.hand_off !== null && typeof b.hand_off === 'object' ? b.hand_off as { request?: unknown } : undefined
+  const ended = b.ended_ask !== null && typeof b.ended_ask === 'object'
+  if ((!off && !ended) || b.ready === true || typeof b.next !== 'string' || !b.next) return ''
+  const tab = typeof b.tab === 'number' ? b.tab : typeof askedTab === 'number' ? askedTab : undefined
+  // The ask Walnut already made, by its id: without it a wait that starts after the person finished would ask them again.
+  const request = typeof off?.request === 'string' && ASK_ID.test(off.request) ? ` --request ${off.request}` : ''
+  const wait = off ? `\nAs a command: walnut browser request-sign-in${tab === undefined ? '' : ` --tab ${tab}`}${request} (it waits for the person, then prints how the ask ended).` : ''
+  return `${b.next}${wait}`
 }
 
 /** The exit code of a failure's code (BROWSER_USAGE says what each means). */
