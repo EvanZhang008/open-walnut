@@ -105,7 +105,7 @@ export function NotesEditorPanel({
       onBreadcrumbNavigate={onBreadcrumbNavigate}
       autoFocus={!readOnly}
       readOnly={readOnly}
-      placeholder="Start writing..."
+      placeholder="Start writing…"
       enableWikiLinks
       enableBlockTools
       onWikiLinkClick={onNavigate}

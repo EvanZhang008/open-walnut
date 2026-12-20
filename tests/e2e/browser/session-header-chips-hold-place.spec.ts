@@ -506,7 +506,7 @@ async function aimAtFilesAcrossNoTask(page: Page, panel: Locator, panelSel: stri
 
   hold.release()
   await expect(panel.locator(TASK_CONTROLS), `${when}: the record says no task`).toHaveCount(0, { timeout: 15_000 })
-  await expect(panel.locator('.session-panel-badge', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 15_000 })
+  await expect(panel.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 15_000 })
   await settle(page)
   const after = await rowBoxes(panel)
   const seen = await stop()
@@ -793,7 +793,7 @@ test('a plan session: Plan is on the row from the first frame, after the chips e
     const box = (await files.boundingBox())!
 
     hold.release()
-    await expect(panel.locator('.session-panel-badge', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 15_000 })
+    await expect(panel.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 15_000 })
     await settle(page)
     const after = await rowBoxes(panel)
     await shootHeader(page, panel, '3-plan')
@@ -870,7 +870,7 @@ test('a plan session in a narrow column: the late Plan chip joins the "..." menu
       await expect(panel.locator('button[data-header-id="plan"]')).toBeAttached({ timeout: 15_000 })
       // The record has landed. (Since one session per task, 2026-10-21, this plan session is a
       // detached one of its task: its record says no task, so it has no Fork.)
-      await expect(panel.locator('.session-panel-badge', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 15_000 })
+      await expect(panel.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 15_000 })
       await settle(page)
       const after = await rowBoxes(panel)
       const diff = moved(before, after)
@@ -943,7 +943,7 @@ test('a session known to have no task shows no Fork or Board, before or after it
     await shootHeader(page, panel, '5-taskless-held')
 
     hold.release()
-    await expect(panel.locator('.session-panel-badge', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 15_000 })
+    await expect(panel.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 15_000 })
     await settle(page)
     await expectNoTaskControls(panel, `${TASKLESS_PX}px, record loaded`)
     const after = await rowBoxes(panel)
@@ -1091,7 +1091,7 @@ test('a prefix chat reference to a session already open folds into its column an
   // The full id, opened from the finder: known to have no task, so no Fork or Board, and no places.
   const openSel = `.main-page-session-column .session-panel[data-session-id="${TASKLESS.id}"]`
   const open = await openViaFinder(page, TASKLESS.query, TASKLESS.id)
-  await expect(open.locator('.session-panel-badge', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 15_000 })
+  await expect(open.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 15_000 })
   await settle(page)
   await expectNoTaskControls(open, 'open from the finder')
   await page.mouse.move(0, 0)
@@ -1145,7 +1145,7 @@ test('a prefix chat reference to a session already open folds into its column an
   // Closed and opened again from the finder: a fresh panel for a session known to have no task.
   await closeAllColumns(page)
   const again = await openViaFinder(page, TASKLESS.query, TASKLESS.id)
-  await expect(again.locator('.session-panel-badge', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 15_000 })
+  await expect(again.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 15_000 })
   await settle(page)
   await expectNoTaskControls(again, 'reopened from the finder')
   await shootHeader(page, again, '12-prefix-reopened')
@@ -1246,7 +1246,7 @@ test('a record that left the server before the task was deleted cannot bring its
     await expect(panel.locator(TASK_CONTROLS)).toHaveCount(0, { timeout: 15_000 })
     // Then the record lands, older and naming the deleted task: the newer status still decides.
     answer()
-    await expect(panel.locator('.session-panel-badge', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 15_000 })
+    await expect(panel.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 15_000 })
     await settle(page)
     await expect(panel.locator(TASK_CONTROLS), 'the stale record does not bring Fork or Board back').toHaveCount(0)
     const after = await rowBoxes(panel)

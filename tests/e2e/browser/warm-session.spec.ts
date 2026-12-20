@@ -122,7 +122,7 @@ for (const shape of ['regular', 'dense'] as const) {
       await expect(panel.getByText('Claude Code is working', { exact: false })).toBeVisible({ timeout: 5000 })
       timings.push(Date.now() - started)
       expect((await record(page, sid)).process_status).toBe('running')
-      await expect(panel.getByText('Waiting for response...', { exact: true })).toHaveCount(0)
+      await expect(panel.getByText('Waiting for response…', { exact: true })).toHaveCount(0)
       expect((await record(page, sid)).pid).toBe(stablePid)
       expect(fs.existsSync(path.join(root, `release-${tag}`))).toBe(false)
       await expect(panel.getByText(`Verified reply ${tag}:`, { exact: false })).toHaveCount(0)

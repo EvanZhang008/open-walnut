@@ -83,7 +83,7 @@ export function PopoutNote() {
         breadcrumbPath={notePath}
         onNavigate={(p) => openPopout('note', { path: p, create: 1 })}
         autoFocus
-        placeholder="Start writing..."
+        placeholder="Start writing…"
         enableWikiLinks
         enableBlockTools
         onWikiLinkClick={handleWikiLinkClick}

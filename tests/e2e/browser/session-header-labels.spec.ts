@@ -94,7 +94,7 @@ async function openTaskSession(page: Page, taskId: string, sessionId: string, se
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
   await expect(panel).toBeVisible({ timeout: 45_000 })
   await expect(panel.locator('.session-panel-title-meta .task-kebab-btn')).toBeVisible()
-  await expect(panel.locator('.session-panel-header-top', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 15_000 })
+  await expect(panel.locator('.session-panel-header-top', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 15_000 })
   return panel
 }
 

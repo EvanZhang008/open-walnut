@@ -96,7 +96,7 @@ export function GlobalNotesSection(props: GlobalNotesSectionProps) {
               here is pure duplication. The row itself stays: it carries the
               saving/error status and the pop-out + fullscreen buttons. */}
           {(!fill || title) && <span className={fill ? 'global-notes-label pane-title' : 'global-notes-label'}>{fill ? title : 'Notes'}</span>}
-          {saving && <span className="global-notes-saving">Saving...</span>}
+          {saving && <span className="global-notes-saving">Saving…</span>}
           {saveError && <span className="global-notes-error" title={saveError}>Save failed</span>}
           {/* Open in a new browser tab (standalone, lightweight) */}
           <button

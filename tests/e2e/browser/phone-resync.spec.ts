@@ -157,7 +157,7 @@ test('offline for 5 s: a row under the bar with Retry; the right slot stays the 
   wire.refuse()
   const row = page.getByTestId('phone-status-offline')
   await expect(row).toBeVisible({ timeout: 15_000 })
-  await expect(row).toContainText('Not connected. Retrying...')
+  await expect(row).toContainText('Not connected. Retrying…')
   const retry = row.getByRole('button', { name: 'Retry' })
   const r = (await retry.boundingBox())!
   expect(r.width).toBeGreaterThanOrEqual(44)

@@ -41,11 +41,11 @@ export const STARTING_AFTER_MS = 5000;
 export const DELIVERED_FADE_AFTER_MS = 2000;
 
 export const DELIVERY_TEXT = {
-  sending: 'Sending...',
+  sending: 'Sending\u2026',
   queued: 'Queued: delivered when this turn ends',
   delivered: 'Delivered',
   failed: 'Not sent. Tap to retry.',
-  starting: 'Starting the session...',
+  starting: 'Starting the session\u2026',
 } as const;
 
 export function deliveryMeta(i: DeliveryMetaInput): DeliveryMeta | null {

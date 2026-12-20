@@ -24,7 +24,7 @@ export function commandSummary(content: string): { text: string; cut: boolean } 
   if (plain.length <= SUMMARY_MAX_CHARS) return { text: plain, cut: false };
   const head = plain.slice(0, SUMMARY_MAX_CHARS);
   const space = head.lastIndexOf(' ');
-  return { text: `${(space > SUMMARY_MAX_CHARS / 2 ? head.slice(0, space) : head).replace(/[\s.,;:]+$/, '')}...`, cut: true };
+  return { text: `${(space > SUMMARY_MAX_CHARS / 2 ? head.slice(0, space) : head).replace(/[\s.,;:]+$/, '')}…`, cut: true };
 }
 
 /** Where a command comes from, in the words the card and the page's filter both use. */

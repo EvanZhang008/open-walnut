@@ -782,7 +782,7 @@ export function AskWalnutSlot({
         ) : view === 'main' && (preparingMain || mainTask?.org_start?.state === 'starting' || (setupReady && orgSettingsLoaded && orgSettings.enabled !== false && !mainSetupAsked.current)) ? (
           <div className="ask-walnut-pending" data-testid="ask-walnut-main-starting">
             {inlineMenuButton && <div className="ask-walnut-bare-header">{inlineMenuButton}</div>}
-            <SetupProgress label="Starting the CEO..." />
+            <SetupProgress label="Starting the CEO…" />
           </div>
         ) : view === 'main' ? (
           <div className="ask-walnut-draft" data-testid="ask-walnut-main-draft">
@@ -823,7 +823,7 @@ export function AskWalnutSlot({
               </>
             ) : (
               <p className="ask-walnut-pending-status">
-                <SetupProgress label={`Starting ${pending.main ? 'the CEO' : questionShown}...`} />
+                <SetupProgress label={`Starting ${pending.main ? 'the CEO' : questionShown}…`} />
               </p>
             )}
             {pending.message && <p className="ask-walnut-pending-echo">{pending.message}</p>}

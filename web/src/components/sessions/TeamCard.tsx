@@ -143,7 +143,7 @@ function TeamChatInput({ teamName, agentName, agentStatus, onSent }: {
         value={message}
         onChange={e => setMessage(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder={isBusy ? `Message ${agentName} (queued)...` : `Message ${agentName}...`}
+        placeholder={isBusy ? `Message ${agentName} (queued)…` : `Message ${agentName}…`}
         disabled={sending}
         className="team-chat-input-field"
       />

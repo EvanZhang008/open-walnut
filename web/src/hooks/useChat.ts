@@ -906,7 +906,7 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
     setMessages((prev) => [...prev, {
       key: nextMessageKey(),
       role: 'assistant',
-      content: 'Compacting conversation history...',
+      content: 'Compacting conversation history…',
       source: 'compacting' as ChatMessage['source'],
       notification: true,
       timestamp: new Date().toISOString(),

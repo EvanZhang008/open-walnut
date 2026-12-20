@@ -19,7 +19,7 @@ import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
 
 const SAVE_TEXT: Record<Exclude<SaveState, 'idle'>, string> = {
-  saving: 'Saving...',
+  saving: 'Saving…',
   saved: 'Saved',
   failed: "Couldn't save. Try again.",
 };

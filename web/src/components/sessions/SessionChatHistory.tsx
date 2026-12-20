@@ -7003,7 +7003,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         return (
           <div key="ind-resuming" className="session-streaming-indicator">
             <span className="session-streaming-dot" />
-            Waiting for response...
+            Waiting for response…
           </div>
         );
       }

@@ -353,7 +353,7 @@ function FixRow({ view, label, pending, error, onFix, repair, secondary, panel =
   /** In the panel: the card family's buttons, the fix the one main action. */
   panel?: boolean;
 }) {
-  if (view.running || pending) return <div className="setup-lead" data-testid="setup-banner-fixing"><SetupProgress label={`${view.running ?? 'Starting setup'}...`} /></div>;
+  if (view.running || pending) return <div className="setup-lead" data-testid="setup-banner-fixing"><SetupProgress label={`${view.running ?? 'Starting setup'}…`} /></div>;
   const manual = view.failed?.command && !onDemo() ? view.failed.command : null;
   return (
     <>
@@ -452,7 +452,7 @@ export function ClaudeSignIn({ command }: { command: string }) {
         setOpening(true);
         setError(null);
         void openClaudeSignIn().catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setOpening(false));
-      }}>{opening ? 'Opening sign-in...' : 'Sign in to Claude Code'}</button>
+      }}>{opening ? 'Opening sign-in…' : 'Sign in to Claude Code'}</button>
       {error && <><span role="alert" className="text-sm text-muted">{error}</span><SignInCopy command={command} /></>}
     </div>
   );

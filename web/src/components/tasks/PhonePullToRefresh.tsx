@@ -26,7 +26,7 @@ type PullState = 'idle' | 'pulling' | 'ready' | 'refreshing' | 'updated';
 const LABELS: Record<Exclude<PullState, 'idle'>, string> = {
   pulling: 'Pull to refresh',
   ready: 'Release to refresh',
-  refreshing: 'Updating...',
+  refreshing: 'Updating…',
   updated: 'Updated',
 };
 

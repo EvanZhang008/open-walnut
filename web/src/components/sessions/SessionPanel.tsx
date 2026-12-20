@@ -3756,7 +3756,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                               style={{ color: 'var(--accent)' }}
                               onClick={(e) => { e.preventDefault(); navigate(`/sessions?id=${plan.sourceSessionId}`); setPlanPopoverOpen(false); }}
                             >
-                              {plan.sourceSessionId.slice(0, 12)}...
+                              {plan.sourceSessionId.slice(0, 12)}…
                             </a>
                           </span>
                         )}
@@ -3804,7 +3804,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                           onInterruptSend={handleInterruptSendRaw}
                           onStop={handleStopTurn}
                           isStreaming={composerStreaming}
-                          placeholder="Send a message while viewing plan..."
+                          placeholder="Send a message while viewing plan…"
                           showCommands={false}
                           onToggleMode={session ? () => {
                             if (engineUi.configModes) {
@@ -3964,7 +3964,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                   joins this row: tests/web/session-header-labels-guard.test.ts. */}
               {!loading && !hostHeader && headerPills}
               {!loading && !hostHeader && <SessionHeaderLabels>{headerTags}</SessionHeaderLabels>}
-              {loading && <span className="badge session-panel-badge">Loading...</span> /* empty-state-ok: header badge beside the title */}
+              {loading && <span className="badge session-panel-badge">Loading…</span> /* empty-state-ok: header badge beside the title */}
               {!loading && sessionId && !kebabSlot && !hostHeader && renderSessionKebab()}
               {/* The host's header (headerSlot): the same pills and the kebab; the folded link tags,
                   Watch, Locate and Minimize are the kebab's first rows (hostTagsInMenu, headerKeys). */}
@@ -4080,7 +4080,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           const hostLabel = session?.hostname || session?.host || '';
           const bannerText = checking
             ? 'Checking connection\u2026'
-            : isReconnecting ? 'Reconnecting to remote host...' : errorText;
+            : isReconnecting ? 'Reconnecting to remote host…' : errorText;
           // Reachable and stopped: the way on is the composer under this notice, so the
           // notice says that and offers no button that would say something else
           // (2026-11-04, the user's screenshot: a Reconnect button beside "Send a
@@ -4146,7 +4146,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             icon={<WarningTriangleIcon size={14} />}
             actions={(
               <button aria-busy={restartBusy ? true : undefined} className="btn btn-sm btn-primary session-retry-btn" onClick={handleRestart} disabled={restartBusy}>
-                {restartBusy ? 'Restarting...' : 'Restart'}
+                {restartBusy ? 'Restarting…' : 'Restart'}
               </button>
             )}
             onClose={closes.empty.dismiss}
@@ -4159,7 +4159,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           <PanelNotice className="session-error-banner session-error-banner--warning" icon={<WarningTriangleIcon size={14} />}
             onClose={closes.denial.dismiss} closeTestId="auto-permission-denial-close"
             actions={<button aria-busy={modeSwitchBusy ? true : undefined} className="btn btn-sm btn-primary session-retry-btn" onClick={() => void askAfterAutoDenial()} disabled={modeSwitchBusy}>
-              {modeSwitchBusy ? 'Switching...' : 'Switch to asking'}
+              {modeSwitchBusy ? 'Switching…' : 'Switch to asking'}
             </button>}>
             <span className="session-error-banner-text panel-notice-prose" data-testid="auto-permission-denial">
               {autoDenialWords(session.autoPermissionDenial)} Switch to asking, then retry the action.

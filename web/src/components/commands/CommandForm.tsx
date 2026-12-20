@@ -121,7 +121,7 @@ export function CommandForm({ command, onSave, onCancel }: CommandFormProps) {
               className="font-mono cmd-form-textarea"
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              placeholder="The instruction/prompt text..."
+              placeholder="The instruction/prompt text…"
               rows={8}
             />
           </MicField>
@@ -133,7 +133,7 @@ export function CommandForm({ command, onSave, onCancel }: CommandFormProps) {
           Cancel
         </button>
         <button aria-busy={saving ? true : undefined} type="submit" className="btn btn-primary" disabled={saving} {...dictationWaitProps(gate)}>
-          {saving ? 'Saving...' : isEditing ? 'Update' : 'Create'}
+          {saving ? 'Saving…' : isEditing ? 'Update' : 'Create'}
         </button>
       </div>
     </form>

@@ -1289,7 +1289,7 @@ export function knownAgentFromTool(tool: SessionHistoryTool): KnownAgent {
   const description = typeof tool.input?.description === 'string'
     ? tool.input.description
     : typeof tool.input?.prompt === 'string'
-      ? (tool.input.prompt as string).slice(0, 80) + ((tool.input.prompt as string).length > 80 ? '...' : '')
+      ? (tool.input.prompt as string).slice(0, 80) + ((tool.input.prompt as string).length > 80 ? '…' : '')
       : tool.name;
   return {
     toolUseId: tool.toolUseId,

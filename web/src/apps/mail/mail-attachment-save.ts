@@ -25,7 +25,7 @@ export function savesThroughServer(): boolean {
 
 /** The line the person reads after pressing Download, or null before they did. */
 export function saveStatusLine(state: AttachmentSaveState): string | null {
-  if (state.kind === 'saving') return `Saving ${state.name} to Downloads...`;
+  if (state.kind === 'saving') return `Saving ${state.name} to Downloads…`;
   if (state.kind === 'saved') return `Saved to Downloads as ${state.name}`;
   if (state.kind === 'failed') return `Could not save ${state.name}: ${state.reason}`;
   return null;

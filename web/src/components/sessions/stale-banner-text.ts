@@ -9,8 +9,8 @@
  */
 export function staleBannerText(reason: string): string {
   const r = reason.trim().replace(/[\s.\u2026]+$/u, '');
-  if (!r) return 'Showing cached history. Reconnecting...';
-  if (/^reconnecting\b/i.test(r)) return `Showing cached history. ${r}...`;
-  if (/\b(?:did not answer in time|is not answering)$/i.test(r)) return `Showing cached history. ${r}. Trying again...`;
-  return `Showing cached history. ${r}. Reconnecting...`;
+  if (!r) return 'Showing cached history. Reconnecting…';
+  if (/^reconnecting\b/i.test(r)) return `Showing cached history. ${r}…`;
+  if (/\b(?:did not answer in time|is not answering)$/i.test(r)) return `Showing cached history. ${r}. Trying again…`;
+  return `Showing cached history. ${r}. Reconnecting…`;
 }

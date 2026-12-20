@@ -30,7 +30,7 @@ export const SubagentBlock = memo(function SubagentBlock({ block }: SubagentBloc
   // Extract prompt from input for header summary
   const prompt = typeof block.input?.prompt === 'string' ? block.input.prompt : '';
   const promptSummary = useMemo(
-    () => prompt.length > 80 ? prompt.slice(0, 80) + '...' : prompt,
+    () => prompt.length > 80 ? prompt.slice(0, 80) + '…' : prompt,
     [prompt],
   );
 

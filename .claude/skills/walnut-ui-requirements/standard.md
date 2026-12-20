@@ -848,6 +848,15 @@ chips" and "org_send". `tests/web/ui-words-ratchet.test.ts` counts what breaks t
    under two paragraphs and a four-point list: "the setting is shit", "no taste"). An experiment's
    line is its `summary` in `src/core/experimental.ts` (its description is the hover); the drawn
    length of every pane's help lines is checked by `tests/e2e/browser/settings-help-short.spec.ts`.
+9. **Words that say something is going on end in one mark** ("Saving…", "Loading…", a field's
+   "Search notes…"): the ellipsis character, one character, never three periods. The one other
+   area is the Settings panes and the Apps page's plugin cards: they hold no symbol (their rule of
+   2026-09-23 counts the ellipsis character with the dashes and arrows), so there the same words
+   end in three periods, and the keys of a host problem ("Retrying...", "Checking...") end in
+   three periods on every screen, as Settings > Hosts writes them. Why: the 2026-12-20 audit found
+   one word both ways ("Checking" 36 and 25 times) and both on one screen, a session's
+   "Loading..." badge over a history's "Loading…". `tests/web/trailing-dots-guard.test.ts` holds
+   the line between the two areas.
 
 ## Tokens (from `globals.css` `:root`)
 

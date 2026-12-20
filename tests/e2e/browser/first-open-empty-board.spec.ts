@@ -435,7 +435,7 @@ test('an npm install also gets Fix Walnut in the Ask Walnut drawer', async ({ pa
   await selfRepairAs(page, npmInstall, null)
   // Past first-run setup: Claude Code here is checked and signed in, so the slot is the Ask slot,
   // not the welcome card (first-use.ts firstUseNeedsSetup), and its menu opens the drawer. This
-  // board's socket is stubbed, so the check's own push never arrives to end "Checking your AI...".
+  // board's socket is stubbed, so the check's own push never arrives to end "Checking your AI…".
   await routeHealth(page, 'ready')
   await page.addInitScript((key) => { if (localStorage.getItem(key) === null) localStorage.setItem(key, 'true') }, CHAT_VISIBLE_KEY)
   await openFirstScreen(page, baseURL!)
@@ -454,7 +454,7 @@ test('no repair possible here: no Fix Walnut chip and no drawer entry', async ({
   await selfRepairAs(page, { ...npmInstall, available: false, reason: 'no-git' }, null)
   // Past first-run setup, as in the drawer test above: with this machine's Claude Code unchecked the
   // reloaded page's Ask slot is the welcome card (first-use.ts firstUseNeedsSetup), which has no
-  // drawer (2026-12-17: "Checking your AI..." in the slot, no menu, on one run in three).
+  // drawer (2026-12-17: "Checking your AI…" in the slot, no menu, on one run in three).
   await routeHealth(page, 'ready')
   await openFirstScreen(page, baseURL!)
   await configRead

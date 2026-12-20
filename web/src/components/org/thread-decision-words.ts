@@ -109,4 +109,4 @@ export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlyS
 }
 
 /** The words the decision's own field shows while empty (its decision box's, thread-card-answer.tsx DecisionChoices). */
-export const DECISION_FIELD = 'Reply to this decision...';
+export const DECISION_FIELD = 'Reply to this decision…';

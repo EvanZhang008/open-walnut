@@ -419,7 +419,7 @@ test('a connected found host still asks for engine setup and disappears only aft
   const events = await openFresh(page, baseURL!);
   const row = foundRow(page, 'devbox-1');
   await row.getByRole('button', { name: 'Connect', exact: true }).click();
-  await expect(row.getByRole('progressbar')).toHaveAccessibleName(`Checking ${fixture.hosts['devbox-1'].label}...`);
+  await expect(row.getByRole('progressbar')).toHaveAccessibleName(`Checking ${fixture.hosts['devbox-1'].label}…`);
   expect(fixture.installs).toEqual([]);
 
   fixture.statuses['devbox-1'] = {
@@ -621,7 +621,7 @@ test('first Main waits for confirmed sign-in, shows queued progress and accepts 
   try {
     const events = await openFresh(page, baseURL!);
     const setup = page.getByTestId('first-use-setup');
-    await expect(setup.getByRole('progressbar')).toHaveAccessibleName('Checking your AI...');
+    await expect(setup.getByRole('progressbar')).toHaveAccessibleName('Checking your AI…');
     expect(fixture.ensures).toEqual([]);
     expect(fixture.starts).toEqual([]);
     const unknown: SystemHealth = {
@@ -638,7 +638,7 @@ test('first Main waits for confirmed sign-in, shows queued progress and accepts 
     await expect(page.getByTestId('ask-walnut-main-draft')).toHaveCount(0);
     await setup.getByRole('button', { name: 'Check again', exact: true }).click();
     await expect.poll(() => fixture.checks).toEqual([{ poll: false }]);
-    await expect(setup.getByRole('progressbar')).toHaveAccessibleName('Checking your AI...');
+    await expect(setup.getByRole('progressbar')).toHaveAccessibleName('Checking your AI…');
     fixture.releaseCheck();
     await expect(setup.getByRole('alert').last()).toHaveText('The sign-in check could not finish. Try again.');
     const installedUnknown: SystemHealth = {
@@ -658,7 +658,7 @@ test('first Main waits for confirmed sign-in, shows queued progress and accepts 
     await expect.poll(() => fixture.ensures).toEqual(['POST']);
     await expect.poll(() => fixture.starts).toEqual([{ auto: true }]);
     const starting = page.getByTestId('ask-walnut-main-starting');
-    await expect(starting.getByRole('progressbar')).toHaveAccessibleName('Starting the CEO...');
+    await expect(starting.getByRole('progressbar')).toHaveAccessibleName('Starting the CEO…');
     await expect(page.getByTestId('ask-walnut-main-draft')).toHaveCount(0);
     await expect(setup).toHaveCount(0);
     // Repeated health and config events must not enqueue a second start.
@@ -702,7 +702,7 @@ test('first Main stays off while Org is disabled and starts once after settings 
   await enabledRead;
   await expect.poll(() => fixture.ensures).toEqual(['POST']);
   await expect.poll(() => fixture.starts).toEqual([{ auto: true }]);
-  await expect(page.getByTestId('ask-walnut-main-starting').getByRole('progressbar')).toHaveAccessibleName('Starting the CEO...');
+  await expect(page.getByTestId('ask-walnut-main-starting').getByRole('progressbar')).toHaveAccessibleName('Starting the CEO…');
   await expect(page.getByTestId('ask-walnut-main-draft')).toHaveCount(0);
   const unchangedRead = page.waitForResponse(response => response.url().endsWith('/api/v1/org/settings'));
   events.push('config:changed', {});

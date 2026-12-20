@@ -127,9 +127,9 @@ describe('setup banner for this machine\'s Claude Code', () => {
     const running = render({ ...ready, claudeCliAvailable: false, localClaude: local({
       claude: { found: false }, problems: [{ ...MISSING, fix: { action: 'install-claude-native', state: 'running', text: 'Installing Claude Code' } }],
     }) })
-    expect(text(running)).toContain('Installing Claude Code...')
+    expect(text(running)).toContain('Installing Claude Code…')
     const bar = parseHTML(running).document.querySelector('[role="progressbar"]')!
-    expect(bar.getAttribute('aria-label')).toBe('Installing Claude Code...')
+    expect(bar.getAttribute('aria-label')).toBe('Installing Claude Code…')
     expect(bar.hasAttribute('aria-valuenow')).toBe(false)
     expect(running).toContain('data-progress="unknown"')
     expect(running).not.toContain('data-testid="setup-banner-fix"')

@@ -802,7 +802,7 @@ export function ReloadBanner({
  */
 function SaveStatusIndicator({ status }: { status: string }) {
   const label =
-    status === 'saving' ? 'Saving...' :
+    status === 'saving' ? 'Saving…' :
     status === 'saved' ? 'Saved' :
     status === 'error' ? 'Save failed' : '';
   return (

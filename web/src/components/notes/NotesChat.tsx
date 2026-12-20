@@ -92,7 +92,7 @@ export function NotesChat({ activeNotePath, headerLeft, conversationId }: {
             {chat.toolActivity && (
               <div className="chat-tool-activity text-sm text-muted">
                 <span className="spinner" style={{ width: 14, height: 14, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle', marginRight: 8 }} />
-                {chat.toolActivity.name}...
+                {chat.toolActivity.name}…
               </div>
             )}
           </ChatPanel>

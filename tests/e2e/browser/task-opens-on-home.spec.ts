@@ -120,7 +120,7 @@ test('opening a task\'s details writes nothing; typing in its description saves'
   await page.waitForTimeout(2_000)
   expect(writes, 'opening the popup wrote the task').toEqual([])
   expect(((await (await request.get(`/api/tasks/${id}`)).json()) as { task: { description: string } }).task.description).toBe(original)
-  await expect(modal.locator('[data-testid="task-detail-description"] .notes-save-status')).not.toHaveText('Saving...')
+  await expect(modal.locator('[data-testid="task-detail-description"] .notes-save-status')).not.toHaveText('Saving…')
 
   await editor.locator('blockquote').click()
   await page.keyboard.press('End')

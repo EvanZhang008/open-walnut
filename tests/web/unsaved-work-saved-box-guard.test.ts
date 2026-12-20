@@ -51,7 +51,7 @@ describe('a box that saves itself is not unsent text while it shows what it save
   it('a title box showing the saved title holds nothing; the same box with typed words does', () => {
     const head = (saved: boolean, text: string) => `<div class="task-detail-modal"><div class="phone-detail-head">
       <textarea data-no-draft="autosave"${saved ? ' data-walnut-saved=""' : ''} aria-label="Title">${text}</textarea></div></div>
-      <div class="scratchpad-host"><div class="global-notes-section"><span class="global-notes-saving">Saving...</span></div></div>`;
+      <div class="scratchpad-host"><div class="global-notes-section"><span class="global-notes-saving">Saving…</span></div></div>`;
     // The restart dialog lists one row per thing a restart loses: here only the Scratchpad.
     expect(list(head(true, 'Finished marmalade task')).map((i) => i.what)).toEqual(['A note that is still saving']);
     expect(list(head(true, 'Finished marmalade task'), 'textarea')).toHaveLength(1);

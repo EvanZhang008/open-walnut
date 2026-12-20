@@ -451,7 +451,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
     : error
       ? `Error: ${error}`
       : isTranscribing
-        ? 'Transcribing...'
+        ? 'Transcribing…'
         : isRecording
           ? (silenceWarning ?? (micLive ? 'Stop recording' : 'Starting the microphone: speak when it turns red'))
           : starting
@@ -639,7 +639,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
               data-draft-key={vocabDraft.key ?? undefined}
               className="mic-vocab-input is-sm"
               type="text"
-              placeholder="Add word..."
+              placeholder="Add word…"
               value={vocabInput}
               onChange={e => setVocabInput(e.target.value)}
               onKeyDown={e => {

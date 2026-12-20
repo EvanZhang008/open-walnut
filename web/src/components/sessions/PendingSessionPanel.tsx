@@ -194,9 +194,9 @@ export function PendingSessionPanel({ cwd, host, hostLabel, label, message, real
 
   // Normal / slow spinner state (including retrying)
   const statusLabel = retrying
-    ? 'Retrying...'
-    : (label || (phase === 'slow' ? 'Taking longer than expected...' : 'Starting session...'));
-  const headerStatus = retrying ? 'Retrying...' : (phase === 'slow' ? 'Slow...' : 'Starting...');
+    ? 'Retrying…'
+    : (label || (phase === 'slow' ? 'Taking longer than expected…' : 'Starting session…'));
+  const headerStatus = retrying ? 'Retrying…' : (phase === 'slow' ? 'Slow…' : 'Starting…');
 
   return (
     <div className="session-panel pending-session-panel">

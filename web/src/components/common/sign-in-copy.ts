@@ -54,7 +54,7 @@ export interface SignInCopy {
   codeFirst: boolean;
 }
 
-export const SIGN_IN_PENDING_TITLE = 'Signing in...';
+export const SIGN_IN_PENDING_TITLE = 'Signing in…';
 /**
  * The code section's heading after a scanned sign-in link failed (N23, N2-25):
  * one of the two section 3.2 headings; the error line under the field says
@@ -99,7 +99,7 @@ export function signInCopy({ state, touch, standalone, reason = null }: SignInCo
     inputLabel: 'Sign-in code',
     placeholder: 'XXXX-XXXX',
     submit: 'Sign in',
-    submitBusy: 'Signing in...',
+    submitBusy: 'Signing in…',
     // A phone is never the computer Walnut runs on, and a note about cookies was noise on a
     // first visit (two reviewers): it has none. A signed-out page says why in its own line.
     footer: touch ? null : 'On the computer Walnut runs on? Open Walnut there; it needs no code.',

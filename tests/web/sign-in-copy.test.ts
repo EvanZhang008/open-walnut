@@ -29,7 +29,7 @@ describe('signInCopy', () => {
     expect(c.codeHeading).toBe('Sign-in code')
     expect(c.codeHint).toBe(HINT)
     expect(c.submit).toBe('Sign in')
-    expect(c.submitBusy).toBe('Signing in...')
+    expect(c.submitBusy).toBe('Signing in…')
     // No note on a phone: it is never the computer Walnut runs on (2026-11-04, two reviewers).
     expect(c.footer).toBeNull()
     // A computer's browser may be the one Walnut runs on.
@@ -121,7 +121,7 @@ describe('signInCopy', () => {
   })
 
   it('pending and field lines', () => {
-    expect(SIGN_IN_PENDING_TITLE).toBe('Signing in...')
+    expect(SIGN_IN_PENDING_TITLE).toBe('Signing in…')
     expect(SIGN_IN_PENDING_LINE).toBe('Checking the code from your link.')
     expect(SIGN_IN_PENDING_SLOW).toBe('Still waiting for Walnut. The connection may be slow.')
     expect(SIGN_IN_BAD_CHARS).toBe('Codes never use 0, 1, I, L or O.')

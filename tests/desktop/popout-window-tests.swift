@@ -189,7 +189,7 @@ struct PopoutWindowTests {
         print("Command-Shift-W closed parent without closing children")
         precondition(!final.isVisible)
         let finalView = final.contentView as! WKWebView
-        try await wait { (try? await js(finalView, "!document.querySelector('.session-panel-header').textContent.includes('Loading...')")) as? Bool == true }
+        try await wait { (try? await js(finalView, "!document.querySelector('.session-panel-header').textContent.includes('Loading…')")) as? Bool == true }
         let finalTitle = try await js(finalView, "document.title")
         precondition(finalTitle is String)
         if let output = ProcessInfo.processInfo.environment["WALNUT_TEST_SCREENSHOT"] {

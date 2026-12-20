@@ -159,7 +159,7 @@ describe('the Mac app', () => {
 
   it("says where the file went, and a failure in the server's own words", () => {
     expect(saveStatusLine({ kind: 'idle' })).toBeNull()
-    expect(saveStatusLine({ kind: 'saving', id: '2', name: 'survey.pdf' })).toBe('Saving survey.pdf to Downloads...')
+    expect(saveStatusLine({ kind: 'saving', id: '2', name: 'survey.pdf' })).toBe('Saving survey.pdf to Downloads…')
     expect(saveStatusLine({ kind: 'saved', id: '2', name: 'survey (1).pdf' })).toBe('Saved to Downloads as survey (1).pdf')
     const refused = Object.assign(new Error('no_downloads_folder'), { body: { error: 'no_downloads_folder', message: 'There is no Downloads folder at /Users/robin/Downloads, so Walnut did not save the attachment.' } })
     const reason = mailRequestFailure(refused)

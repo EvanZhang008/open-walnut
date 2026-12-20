@@ -246,7 +246,7 @@ test('E: a session with no task has no Watch or Locate button (and no new-tab bu
   const panel = await openSessionFromFinder(page, TASKLESS.query, TASKLESS.id)
   const header = panel.locator('.session-panel-header')
   await expect(header.locator('[data-header-id="close"]')).toBeVisible({ timeout: 30_000 })
-  await expect(header.locator('.session-panel-badge', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 15_000 })
+  await expect(header.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 15_000 })
   // At most an inert spacer keeps a place the panel drew before it knew (header-record-gate.ts).
   const live = header.locator('button[data-header-id="watch"]:not([data-header-spacer]), button[data-header-id="locate"]:not([data-header-spacer])')
   await expect(live).toHaveCount(0)

@@ -70,7 +70,7 @@ export function splitItemsOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'message
   if (b.messages.length <= 1) return b.messages.map((m) => ({ id: m.id, label: 'Split out' }));
   return b.messages.map((m) => {
     const words = flat(m.text);
-    const head = words.length > 32 ? `${words.slice(0, 32).replace(/\s+\S*$/, '')}...` : words;
+    const head = words.length > 32 ? `${words.slice(0, 32).replace(/\s+\S*$/, '')}…` : words;
     return { id: m.id, label: `Split out "${head}"` };
   });
 }

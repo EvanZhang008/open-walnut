@@ -3,7 +3,7 @@
  * real routes (a task, its session, its report) with the stored threads written as a node's file:
  *
  * Every decision is one box (round 2, B1): its question where the title does not say it, its
- * description, its choices and its own field ("Reply to this decision..."), the card's tools outside
+ * description, its choices and its own field ("Reply to this decision…"), the card's tools outside
  * it in the card's foot, and no general "Reply..." field anywhere on the card (S1).
  *  X. a task's ask on a thread whose summary is the node's words for the decision (long), three
  *     options, no follow-ups: the question once (the title says it), the summary once in the decision
@@ -226,7 +226,7 @@ const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid=
 const boxesOf = (card: Locator) => card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
 const fieldOf = (box: Locator) => box.getByTestId('org-thread-box-follow-input')
 const decisionOf = (card: Locator) => card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
-const DECISION_FIELD = 'Reply to this decision...'
+const DECISION_FIELD = 'Reply to this decision…'
 /** One decision box holding its choices and its own field; no general "Reply..." anywhere; the tools outside it. */
 async function oneDecisionBox(card: Locator, options: number): Promise<Locator> {
   const box = decisionOf(card)
@@ -798,7 +798,7 @@ test('Part 2: X has its description as its first box (no field, no Acknowledge),
   const lastBox = (await boxesOf(card).last().boundingBox())!
   expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(optionsTop + 1)
   const bottom = card.getByTestId('org-thread-decision-bottom')
-  await expect(bottom.getByPlaceholder('Reply to this decision...')).toBeVisible()
+  await expect(bottom.getByPlaceholder('Reply to this decision…')).toBeVisible()
   await expect(bottom.getByTestId('org-answer-option')).toHaveCount(3)
   await expect(bottom.getByTestId('action-snooze')).toHaveCount(1)
   await expect(first.getByTestId('org-answer-option')).toHaveCount(0)

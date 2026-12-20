@@ -85,7 +85,7 @@ export function KanbanCardStart({ card, leader, laneName }: KanbanCardStartProps
         aria-disabled={busy ? true : undefined}
         title={`Start a worker session on this task in ${leader.title}'s folder`}
         onClick={() => void start()}
-      >{busy === 'start' ? 'Starting...' : 'Start worker'}</button>
+      >{busy === 'start' ? 'Starting…' : 'Start worker'}</button>
       <button
         type="button"
         className="btn btn-link btn-sm kanban-text-btn"
@@ -93,7 +93,7 @@ export function KanbanCardStart({ card, leader, laneName }: KanbanCardStartProps
         aria-disabled={!leaderSid || !!busy || undefined}
         title={leaderSid ? 'Tell the leader about this card' : NO_LEADER_SESSION_TITLE}
         onClick={() => void tell()}
-      >{told ? 'Told the leader' : busy === 'tell' ? 'Telling...' : 'Tell the leader'}</button>
+      >{told ? 'Told the leader' : busy === 'tell' ? 'Telling…' : 'Tell the leader'}</button>
       {error && <span className="kanban-card-start-error" data-testid="kanban-card-start-error" role="alert">{error}</span>}
     </span>
   );

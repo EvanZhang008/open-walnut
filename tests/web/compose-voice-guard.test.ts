@@ -111,7 +111,7 @@ const EXACT: Record<string, Exact> = {
   'components/apps-page/PluginAddFlows.tsx|input id="plugin-source-url"': MACHINE,
   'components/commands/CommandForm.tsx|input id="cmd-name"': MACHINE,
   'components/common/DatePicker.tsx|input placeholder="3:30 PM"': MACHINE,
-  'components/common/MicButton.tsx|input placeholder="Add word..."': MACHINE,
+  'components/common/MicButton.tsx|input placeholder="Add word…"': MACHINE,
   'components/repositories/RepoForm.tsx|input id="repo-slug"': MACHINE,
   'components/repositories/RepoForm.tsx|input placeholder="local"': MACHINE,
   'components/repositories/RepoForm.tsx|input placeholder="ssh host (optional)"': MACHINE,
@@ -198,7 +198,7 @@ const DELEGATED: Record<string, { markers: string[]; elsewhere?: Record<string, 
     markers: ['box.current = el;', 'return away.current ? null : box.current;', 'boxRef={dictationBox}', 'handleRef={mic}', 'onTranscribe={dictation.onTranscribe}'],
     why: 'MicInput uses a focus-aware view of the same input ref, so dictation does not refocus a field left while its words arrive',
   },
-  "components/chat/ChatInput.tsx|textarea placeholder=placeholder ?? (focusedTaskTitle ? `Ask about '${focusedTaskTitle}'...` : '')": {
+  "components/chat/ChatInput.tsx|textarea placeholder=placeholder ?? (focusedTaskTitle ? `Ask about '${focusedTaskTitle}'…` : '')": {
     markers: ['<MicButton', 'onTranscribe={(text) => writeDictation(text, false)}', 'ref={textareaRef}'],
     why: "the chat composer's MicButton writes through writeDictation into textareaRef",
   },

@@ -157,7 +157,7 @@ export function streamAgentDescription(taskBlock: ToolBlock): string {
   return typeof taskBlock.input?.description === 'string'
     ? taskBlock.input.description
     : typeof taskBlock.input?.prompt === 'string'
-      ? (taskBlock.input.prompt as string).slice(0, 80) + ((taskBlock.input.prompt as string).length > 80 ? '...' : '')
+      ? (taskBlock.input.prompt as string).slice(0, 80) + ((taskBlock.input.prompt as string).length > 80 ? '…' : '')
       : 'Task';
 }
 

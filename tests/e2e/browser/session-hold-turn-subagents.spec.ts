@@ -231,7 +231,7 @@ test('a resumed background agent stays running until its new invocation ends', a
   await expect(panel.getByText('The same background agent is running its second verification pass.', { exact: false }).first()).toBeVisible()
   const backgroundWorking = panel.getByRole('button', { name: '1 subagent is working…' })
   await expect(backgroundWorking).toBeVisible()
-  await expect(panel.getByText('Waiting for response...', { exact: true })).toHaveCount(0)
+  await expect(panel.getByText('Waiting for response…', { exact: true })).toHaveCount(0)
   await backgroundWorking.click()
   await expect(page.locator('.bg-task-row-running')).toContainText('Second verification pass')
   await page.keyboard.press('Escape')
@@ -642,7 +642,7 @@ test('waiting follows the versioned status when session details arrive after per
       } else {
         await observer.reload()
       }
-      await expect(observerPanel.getByText('Loading...', { exact: true })).toBeVisible()
+      await expect(observerPanel.locator('.session-panel-badge', { hasText: 'Loading…' })).toBeVisible()
       await expect.poll(() => held).toBeGreaterThan(0)
       if (stage === 'request') {
         await panel.locator('.chat-input-textarea').fill('status-permission-test:Bash')
@@ -656,7 +656,7 @@ test('waiting follows the versioned status when session details arrive after per
       }
       release()
       await observer.unrouteAll({ behavior: 'wait' })
-      await expect(observerPanel.getByText('Loading...', { exact: true })).toHaveCount(0)
+      await expect(observerPanel.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0)
       // The header has no status badge: Waiting is the open permission card, Idle a panel with no Stop.
       if (stage === 'request') await expect(observerPanel.locator('.permission-request-card').getByRole('button', { name: 'Allow', exact: true })).toBeVisible()
       else await expectPanelRunning(observerPanel, false)

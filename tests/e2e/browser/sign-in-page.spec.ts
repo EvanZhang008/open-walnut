@@ -239,7 +239,7 @@ test.describe('on an iPhone', () => {
       await new Promise((r) => requestAnimationFrame(r))
       return { text: btn.textContent, disabled: field.disabled, ariaBusy: btn.getAttribute('aria-busy') }
     })
-    expect(busy.text).toBe('Signing in...')
+    expect(busy.text).toBe('Signing in…')
     expect(busy.disabled).toBe(true)
     expect(busy.ariaBusy).toBe('true')
     await shot(page, 'phone-submitting')
@@ -296,7 +296,7 @@ test.describe('on an iPhone', () => {
     })
     await page.goto(`/#pair=${code}`)
     const notice = page.getByTestId('unpaired-notice')
-    await expect(notice.locator('h1')).toHaveText('Signing in...', { timeout: 30_000 })
+    await expect(notice.locator('h1')).toHaveText('Signing in…', { timeout: 30_000 })
     await expect(notice).toContainText('Checking the code from your link.')
     await expect(page.getByTestId('unpaired-code-form')).toHaveCount(0)
     await expect(page.getByTestId('unpaired-pending-ring')).toBeVisible()

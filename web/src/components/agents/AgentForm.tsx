@@ -240,7 +240,7 @@ export function AgentForm({ agent, cloneFrom, onSave, onCancel }: AgentFormProps
                 id="agent-prompt"
                 value={systemPrompt}
                 onChange={(e) => setSystemPrompt(e.target.value)}
-                placeholder="Custom instructions for this agent..."
+                placeholder="Custom instructions for this agent…"
                 rows={6}
                 style={{ resize: 'vertical', fontFamily: 'var(--font-mono)' }}
               />
@@ -303,7 +303,7 @@ export function AgentForm({ agent, cloneFrom, onSave, onCancel }: AgentFormProps
             Cancel
           </button>
           <button aria-busy={saving ? true : undefined} type="submit" className="btn btn-primary" disabled={saving} {...dictationWaitProps(gate)}>
-            {saving ? 'Saving...' : isEdit ? 'Update' : 'Create'}
+            {saving ? 'Saving…' : isEdit ? 'Update' : 'Create'}
           </button>
         </div>
       </form>

@@ -58,10 +58,10 @@ export function FirstUseSetup({ health, loading, onClose }: { health: SystemHeal
         <h1>Welcome to Walnut</h1>
         <p className="first-use-intro">Connect your AI once, then ask a quick question or start a task.</p>
         {health.hasReadyProvider && health.claudeCliAvailable && health.claudeCodeNeeded !== false && !health.localClaude?.checkedAt
-          ? <SetupProgress label="Checking your AI..." />
+          ? <SetupProgress label="Checking your AI…" />
           : localAnswerUnsettled(health)
             ? <section className="setup-banner">
-                {checking ? <SetupProgress label="Checking your AI..." /> : <p>{health.localClaude?.claude.unknown ? 'Walnut could not check your AI.' : 'Walnut could not confirm your AI sign-in.'}</p>}
+                {checking ? <SetupProgress label="Checking your AI…" /> : <p>{health.localClaude?.claude.unknown ? 'Walnut could not check your AI.' : 'Walnut could not confirm your AI sign-in.'}</p>}
                 {health.localClaude?.checkError && <p role="alert">{health.localClaude.checkError}</p>}
                 {health.localClaude?.claude.unknown && <p>{health.localClaude.claude.unknown}</p>}
                 {health.localClaude?.claude.found && <>
@@ -71,7 +71,7 @@ export function FirstUseSetup({ health, loading, onClose }: { health: SystemHeal
                 <button aria-busy={checking ? true : undefined} type="button" className="btn" disabled={checking} onClick={() => {
                   setChecking(true); setError(null);
                   void checkLocalClaude(false).catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setChecking(false));
-                }}>{checking ? 'Checking...' : 'Check again'}</button>
+                }}>{checking ? 'Checking…' : 'Check again'}</button>
                 {error && <p role="alert">{error}</p>}
               </section>
             : <SetupBanner health={health} loading={loading} firstUse onNavigateSettings={hash => navigate(`/settings${hash ?? ''}`)} />}

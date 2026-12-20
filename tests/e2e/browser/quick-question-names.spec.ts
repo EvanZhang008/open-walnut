@@ -209,7 +209,7 @@ test('task dependency references show current display names and preserve real ti
   const modal = page.locator('.task-detail-modal')
   await expect(modal).toBeVisible()
   await pointAt(page, modal.getByTestId('task-detail-add-dependency'))
-  const pickerSearch = modal.getByPlaceholder('Search tasks to depend on...')
+  const pickerSearch = modal.getByPlaceholder('Search tasks to depend on…')
   await typeKeys(page, 'Quick question')
   await expect(modal.locator('.tdp-dep-result').filter({ hasText: /^Quick question$/ }).first()).toBeVisible()
   await pickerSearch.fill('Ask Walnut')

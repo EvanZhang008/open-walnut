@@ -149,7 +149,7 @@ export function TaskDependencies({ task, detail, onChanged, onError }: {
             type="text"
             value={query}
             setText={search}
-            placeholder="Search tasks to depend on..."
+            placeholder="Search tasks to depend on…"
             autoFocus
           />
           {results.map((t) => (
@@ -212,7 +212,7 @@ export function TaskNoteAdd({ taskId, onAdded, onError }: {
         value={draft.text}
         onChange={(e) => draft.setText(e.target.value)}
         onKeyDown={(e) => { if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') gate.send(); }}
-        placeholder="Add to note..."
+        placeholder="Add to note…"
       />
       <BoxMic boxRef={box} text={draft.text} setText={draft.setText} handleRef={mic} />
       <button type="button" className="btn" onClick={gate.send} {...dictationWaitProps(gate)}>Add</button>

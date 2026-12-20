@@ -144,7 +144,7 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
                 data-draft-key={form.key ?? undefined}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Optional note..."
+                placeholder="Optional note…"
                 rows={3}
                 style={{ flex: 1 }}
               />

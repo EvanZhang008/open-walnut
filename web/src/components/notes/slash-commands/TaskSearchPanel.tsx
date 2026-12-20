@@ -120,7 +120,7 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
           type="text"
           value={query}
           setText={setQuery}
-          placeholder="Search tasks..."
+          placeholder="Search tasks…"
           autoComplete="off"
           spellCheck={false}
         />

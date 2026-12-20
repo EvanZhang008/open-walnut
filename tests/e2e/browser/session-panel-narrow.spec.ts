@@ -152,7 +152,7 @@ async function openNarrowHome(page: Page, waitFor: (panel: Locator) => Promise<v
   await expect(columns, 'three session columns on Home').toHaveCount(3, { timeout: 60_000 })
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${TARGET}"]`)
   await expect(panel).toBeVisible({ timeout: 30_000 })
-  await expect(panel.locator('.session-panel-header-top', { hasText: 'Loading...' })).toHaveCount(0, { timeout: 20_000 })
+  await expect(panel.locator('.session-panel-header-top', { hasText: 'Loading…' })).toHaveCount(0, { timeout: 20_000 })
   await waitFor(panel)
   return panel
 }

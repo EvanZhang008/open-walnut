@@ -60,7 +60,7 @@ export function GlobalNotesPopup({ content, onDirty, saving, onClose, tasks, foc
         <div className="notes-popup-header wn-dialog-head" data-fit-header="">
           <span className="notes-popup-title pane-title" data-fit-title="">Scratchpad</span>
           <div className="notes-popup-actions" data-fit-actions="">
-            {saving && <span className="notes-popup-saving">Saving...</span>}
+            {saving && <span className="notes-popup-saving">Saving…</span>}
             <button className="btn btn-icon notes-popup-close wn-dialog-close" onClick={onClose} aria-label="Exit full screen" title="Exit full screen (Esc)">{ICON_COLLAPSE}</button>
           </div>
         </div>

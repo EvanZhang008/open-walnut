@@ -97,7 +97,7 @@ export function NoteLinkPanel({ notes, onSelect, onBack }: NoteLinkPanelProps) {
           type="text"
           value={query}
           setText={setQuery}
-          placeholder="Link to note..."
+          placeholder="Link to note…"
           autoComplete="off"
           spellCheck={false}
         />

@@ -82,7 +82,7 @@ export function AgentWaitNote({ reason, waitsFor, local, onRetry, onDiscard }: {
           "Installing Claude Code" while the install ran for minutes). */}
       {view?.kind === 'install' && (view.running || starting) && (
         <div className="session-msg-agent-wait-progress" data-testid="agent-wait-install-progress">
-          <SetupProgress label={`${view.running ?? 'Starting install'}...`} />
+          <SetupProgress label={`${view.running ?? 'Starting install'}…`} />
         </div>
       )}
       {view?.kind === 'install' && !view.running && view.failed && <div className="text-sm text-muted" role="alert">{view.failed.text}</div>}

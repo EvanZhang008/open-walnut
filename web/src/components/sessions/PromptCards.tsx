@@ -240,7 +240,7 @@ function AskUserQuestionCard({ questions, onSubmit, onDismiss, onFold, status, b
               </div>
             )}
             <AskOtherInput
-              placeholder={q.options.length > 0 ? 'Other (type your own answer)...' : 'Type your answer...'}
+              placeholder={q.options.length > 0 ? 'Other (type your own answer)\u2026' : 'Type your answer\u2026'}
               value={otherText[q.question] ?? ''}
               disabled={locked}
               onChange={(v) => setOtherText(prev => ({ ...prev, [q.question]: v }))}
@@ -275,7 +275,7 @@ function AskUserQuestionCard({ questions, onSubmit, onDismiss, onFold, status, b
           aria-busy={busy || undefined}
           {...dictationWaitProps(gate)}
         >
-          {busy ? 'Sending...' : 'Submit'}
+          {busy ? 'Sending\u2026' : 'Submit'}
         </button>
         <button
           className="btn btn-sm permission-request-btn permission-request-btn--deny"
@@ -701,7 +701,7 @@ function PhoneCommandPreview({ command }: { command: string }) {
   return (
     <div className="permission-command-preview" data-testid="permission-command-preview">
       <pre className="permission-command-text">
-        {all || !fold.folded ? command : `${fold.head.join('\n')}\n...\n${fold.tail.join('\n')}`}
+        {all || !fold.folded ? command : `${fold.head.join('\n')}\n\u2026\n${fold.tail.join('\n')}`}
       </pre>
       {fold.folded && (
         <button type="button" className="permission-command-showall" data-arm-exempt onClick={() => setAll((v) => !v)}>

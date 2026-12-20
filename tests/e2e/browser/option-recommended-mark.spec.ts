@@ -203,7 +203,7 @@ test.describe('locked, at a phone width', () => {
       fail = false
       await pausePageClock(page, { leadMs: 20 })
       await submit.click()
-      await expect(submit).toHaveText('Sending...')
+      await expect(submit).toHaveText('Sending…')
       await expect(submit).toHaveAttribute('aria-busy', 'true')
       await expect(best).toBeDisabled()
       await page.mouse.move(0, 0)

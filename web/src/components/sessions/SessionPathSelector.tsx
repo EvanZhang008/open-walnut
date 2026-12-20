@@ -896,7 +896,7 @@ export function SessionPathSelector({
           value={editMode ? shownFieldPath(editingPath, fieldHome) : query}
           ghost={ghost}
           editing={editMode}
-          placeholder={editMode ? 'Type your path... (Enter select, ⇧Enter use it, Esc back)' : 'Type a folder path, or pick one below'}
+          placeholder={editMode ? 'Type your path… (Enter select, ⇧Enter use it, Esc back)' : 'Type a folder path, or pick one below'}
           onChange={v => {
             // A hand edit forgets the row the user took: a typed folder takes the tab's first row.
             takenRowRef.current = null;

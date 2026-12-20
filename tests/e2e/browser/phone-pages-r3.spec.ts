@@ -242,7 +242,7 @@ test('N2-22: in dark mode the cached-history line is a dark box with one clean s
   await page.goto(`/?s1=${sid}`)
   const banner = page.locator(`.session-panel.is-phone-layer[data-session-id="${sid}"] .session-history-stale-banner`)
   await expect(banner).toBeVisible({ timeout: 30_000 })
-  await expect(banner).toHaveText('Showing cached history. Reconnecting to Garden box...')
+  await expect(banner).toHaveText('Showing cached history. Reconnecting to Garden box…')
   const look = await banner.evaluate((el) => {
     const cs = getComputedStyle(el)
     return { bg: cs.backgroundColor, fg: cs.color, page: getComputedStyle(document.body).backgroundColor }

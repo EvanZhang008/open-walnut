@@ -28,7 +28,7 @@ interface TagEditorProps {
  * the ones the rules keep off task pills, and the task's own dates, fold behind "N hidden", so
  * a hidden tag can still be seen and removed.
  */
-export function TagEditor({ tags, onAdd, onRemove, derived = [], placeholder = 'Add tags...' }: TagEditorProps) {
+export function TagEditor({ tags, onAdd, onRemove, derived = [], placeholder = 'Add tags…' }: TagEditorProps) {
   const { compiled } = useTagDisplay();
   const [input, setInput] = useState('');
   const [problem, setProblem] = useState<string | null>(null);

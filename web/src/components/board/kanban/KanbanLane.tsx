@@ -125,7 +125,7 @@ function KanbanLaneInner(p: KanbanLaneProps) {
           {p.pending.map((a) => (
             <div key={a.key} className="kanban-card kanban-card-pending" data-testid="kanban-card-pending" aria-busy="true">
               <div className="kanban-card-title wn-title">{a.title}</div>
-              <div className="kanban-card-status kanban-tone-grey"><span className="kanban-card-dot" aria-hidden="true" /><span className="kanban-card-status-text">Adding...</span></div>
+              <div className="kanban-card-status kanban-tone-grey"><span className="kanban-card-dot" aria-hidden="true" /><span className="kanban-card-status-text">Adding…</span></div>
             </div>
           ))}
           {!p.loading && drawn.length === 0 && p.pending.length === 0 && !p.filterEmpty && (

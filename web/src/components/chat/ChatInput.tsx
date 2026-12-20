@@ -2483,7 +2483,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
             onBlur={(e) => { caretLeft.current = e.currentTarget.value.length > 0; boxLeft(); }}
             // An empty box carries no hint text (SKILL.md rule 20); its name stays for a screen reader.
             {...(label || !(placeholder || focusedTaskTitle) ? { 'aria-label': label ?? 'Message' } : {})}
-            placeholder={placeholder ?? (focusedTaskTitle ? `Ask about '${focusedTaskTitle}'...` : '')}
+            placeholder={placeholder ?? (focusedTaskTitle ? `Ask about '${focusedTaskTitle}'…` : '')}
             disabled={disabled}
             rows={1}
             {...NO_AUTOFILL_PROPS}

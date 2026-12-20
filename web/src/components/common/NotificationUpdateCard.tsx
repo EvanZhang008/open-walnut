@@ -14,7 +14,7 @@ import { ICON_ARROW_UP, ICON_CHECK, ICON_PHASE_TODO } from './Icons';
 
 
 
-const CHECK_LABELS = ['Check now', 'Checking...'];
+const CHECK_LABELS = ['Check now', 'Checking…'];
 
 /** The command chip plus Copy / Copied (the same shape the setup banner uses). */
 function CopyCommand({ command }: { command: string }) {

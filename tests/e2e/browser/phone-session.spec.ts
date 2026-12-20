@@ -464,7 +464,7 @@ test('send: Return is a newline, the 44 px send button sends, the line says how 
   expect(await input.inputValue()).toBe('')
   const appearedMs = await page.evaluate(() => { const w = window as unknown as { __sentAt: number; __rowAt: number }; return w.__rowAt - w.__sentAt })
   expect(appearedMs, `appeared after ${Math.round(appearedMs)} ms`).toBeLessThanOrEqual(300)
-  await expect(row.locator('.session-delivery-meta')).toHaveText(/^Sending\.\.\./)
+  await expect(row.locator('.session-delivery-meta')).toHaveText(/^Sending\u2026/)
   await expect.poll(() => tap.sends.length).toBe(1)
   tap.push('session:messages-delivered', { sessionId: SID, count: 1, messageIds: ['qm-phone-1'] })
   await expect(row.locator('.session-delivery-meta')).toHaveText('Delivered')
@@ -893,7 +893,7 @@ test('a reply during a running turn reads Queued; offline and back, it is sent o
     await input.fill('after this turn')
     await sendButton(page).click()
     const row = overlay(page).locator('.session-msg-queued, .session-msg-received, .session-msg-delivered', { hasText: 'after this turn' })
-    await expect(row.locator('.session-delivery-meta')).toHaveText(/^Sending\.\.\./)
+    await expect(row.locator('.session-delivery-meta')).toHaveText(/^Sending\u2026/)
     // In flight: the phone drops off the network, is put away and comes back.
     await page.evaluate(() => {
       const vis = (v: 'hidden' | 'visible') => {

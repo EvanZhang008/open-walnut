@@ -64,7 +64,7 @@ export function PhoneStatusRow() {
   }
   return (
     <div ref={ref} className="phone-status-row is-offline" role="status" data-testid="phone-status-offline">
-      <span className="phone-status-row-text">Not connected. Retrying...</span>
+      <span className="phone-status-row-text">Not connected. Retrying…</span>
       <button
         type="button"
         className="phone-status-row-btn"

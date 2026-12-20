@@ -4,15 +4,15 @@ import { staleBannerText } from '../../web/src/components/sessions/stale-banner-
 
 describe('staleBannerText', () => {
   it('does not say Reconnecting twice', () => {
-    expect(staleBannerText('Reconnecting to Garden box')).toBe('Showing cached history. Reconnecting to Garden box...')
+    expect(staleBannerText('Reconnecting to Garden box')).toBe('Showing cached history. Reconnecting to Garden box…')
   })
   it('keeps one period after a reason that ends a sentence', () => {
-    expect(staleBannerText("Can't reach Garden box right now.")).toBe("Showing cached history. Can't reach Garden box right now. Reconnecting...")
-    expect(staleBannerText('Daemon unreachable\u2026 ')).toBe('Showing cached history. Daemon unreachable. Reconnecting...')
+    expect(staleBannerText("Can't reach Garden box right now.")).toBe("Showing cached history. Can't reach Garden box right now. Reconnecting…")
+    expect(staleBannerText('Daemon unreachable\u2026 ')).toBe('Showing cached history. Daemon unreachable. Reconnecting…')
   })
   it('never says Reconnecting for a host whose link is up (it did not answer in time)', () => {
-    expect(staleBannerText('Garden box did not answer in time')).toBe('Showing cached history. Garden box did not answer in time. Trying again...')
-    expect(staleBannerText('Garden box is not answering')).toBe('Showing cached history. Garden box is not answering. Trying again...')
+    expect(staleBannerText('Garden box did not answer in time')).toBe('Showing cached history. Garden box did not answer in time. Trying again…')
+    expect(staleBannerText('Garden box is not answering')).toBe('Showing cached history. Garden box is not answering. Trying again…')
   })
   it('has no brackets and no doubled punctuation', () => {
     for (const r of ['Reconnecting to X.', 'Timed out.', '', 'X did not answer in time.']) {

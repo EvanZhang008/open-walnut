@@ -104,7 +104,7 @@ test('C17 C74: Add task parses tags, lands at the bottom of its lane, a subtask 
   await expect(body.getByTestId('kanban-add-task-tags').locator('.tag-chip, [data-tag]')).toHaveCount(2)
   const created = page.waitForResponse((r) => r.request().method() === 'POST' && /\/board\/cards$/.test(new URL(r.url()).pathname))
   await input.press('Enter')
-  await expect(body.getByTestId('kanban-card-pending')).toHaveText(/Adding\.\.\./)
+  await expect(body.getByTestId('kanban-card-pending')).toHaveText(/Adding…/)
   await expect(input).toBeFocused()
   const res = await created
   expect(res.status()).toBe(201)

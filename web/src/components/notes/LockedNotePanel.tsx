@@ -141,7 +141,7 @@ export function LockedNotePanel({ notePath, onNavigate, onLocate, onBreadcrumbNa
         autoFocus={!readOnly}
         readOnly={readOnly || note.removing}
         dictation={false}
-        placeholder="Start writing..."
+        placeholder="Start writing…"
         enableWikiLinks
         enableBlockTools
         onWikiLinkClick={onNavigate}

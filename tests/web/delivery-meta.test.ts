@@ -1,6 +1,6 @@
 /**
  * The delivery line under a just-sent message on a phone (spec 4.4, C71):
- * one reading per state, `Starting the session...` after 5 s, `Delivered`
+ * one reading per state, `Starting the session…` after 5 s, `Delivered`
  * fades after 2 s, a failure is the retry. Nothing here ever resends.
  */
 import { readFileSync } from 'node:fs'
@@ -14,9 +14,9 @@ import { promptsWaitingLabel } from '../../web/src/components/sessions/PhoneTime
 const ROOT = join(__dirname, '..', '..')
 
 describe('deliveryMeta', () => {
-  it('an RPC in flight reads Sending...', () => {
+  it('an RPC in flight reads Sending…', () => {
     expect(deliveryMeta({ status: 'pending', turnRunning: false, ageMs: 100 })).toMatchObject({
-      kind: 'sending', text: 'Sending...', retry: false,
+      kind: 'sending', text: 'Sending…', retry: false,
     })
   })
 
@@ -26,9 +26,9 @@ describe('deliveryMeta', () => {
   })
 
   it('a queued line with no turn running is still on its way (a cold resume)', () => {
-    expect(deliveryMeta({ status: 'received', turnRunning: false, ageMs: 1000 })?.text).toBe('Sending...')
+    expect(deliveryMeta({ status: 'received', turnRunning: false, ageMs: 1000 })?.text).toBe('Sending…')
     expect(deliveryMeta({ status: 'received', turnRunning: false, ageMs: STARTING_AFTER_MS })?.text)
-      .toBe('Sending... Starting the session...')
+      .toBe('Sending… Starting the session…')
     expect(deliveryMeta({ status: 'pending', turnRunning: false, ageMs: STARTING_AFTER_MS + 1 })?.text)
       .toBe(`${DELIVERY_TEXT.sending} ${DELIVERY_TEXT.starting}`)
   })

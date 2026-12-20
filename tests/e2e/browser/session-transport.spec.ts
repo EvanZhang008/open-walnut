@@ -82,7 +82,7 @@ test('Codex cold attach does not block the durable session title', async ({ page
     timeout: 5_000,
   })
   await expect(panel.getByText('Untitled session', { exact: true })).toHaveCount(0)
-  await expect(panel.getByText('Loading...', { exact: true })).toHaveCount(0)
+  await expect(panel.locator('.session-panel-badge', { hasText: 'Loading…' })).toHaveCount(0)
 
   await panel.screenshot({ path: '/tmp/codex-session-detail-fix/title-loaded-isolated.png' })
 })

@@ -541,7 +541,7 @@ function buildInputSummary(
   for (let i = 0; i < entries.length; i++) {
     const [k, v] = entries[i];
     const val = typeof v === 'string' ? v : JSON.stringify(v);
-    const truncated = val.length > 60 ? val.slice(0, 60) + '...' : val;
+    const truncated = val.length > 60 ? val.slice(0, 60) + '…' : val;
 
     // Check if this key is a task ID and we can resolve it
     if (TASK_ID_KEYS.has(k) && typeof v === 'string' && taskLookup) {
@@ -1377,7 +1377,7 @@ function specialChatRow({ role, content, timestamp, source, notification }: Chat
           <span className="chat-compaction-divider-line" />
           <span className="chat-compaction-divider-text" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="spinner" style={{ width: 12, height: 12, borderWidth: 2, display: 'inline-block', verticalAlign: 'middle' }} />
-            Compacting conversation history...
+            Compacting conversation history…
           </span>
           <span className="chat-compaction-divider-line" />
         </div>

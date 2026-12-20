@@ -98,7 +98,7 @@ export function KanbanCardPrompt({ request, onAnswered }: KanbanCardPromptProps)
       <PermissionAskDetail n={n} detail={answer.detail} clamp />
       {answer.busy && (
         <div className="kanban-prompt-busy" data-testid="kanban-prompt-busy" role="status">
-          <span className="kanban-spinner" aria-hidden /> Answering...
+          <span className="kanban-spinner" aria-hidden /> Answering…
         </div>
       )}
       {(answer.resolved || stale) && !answer.busy && (
