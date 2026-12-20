@@ -206,7 +206,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Every whole text the card draws besides its title (its question row only while it decides nothing): its line says none again whole (thread-tldr.ts).
   // Its Description (thread-description.ts), decided once here for its head and its boxes: the head's TLDR is none of its sentences (review r1, P3).
   // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
-  const description = useStayHeld(t.id, useMemo(() => (names && boxed ? cardDescriptionOf(t, boxes) : null), [names, boxed, t, boxes]));
+  const description = useStayHeld(t.id, useMemo(() => (names && boxed ? cardDescriptionOf(t) : null), [names, boxed, t]));
   // Its body drawn without boxes is its entries (thread-reply-body.tsx), each its own row, its detail not drawn then.
   const replyBody = !boxed && replyCard && !!card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole);
   const entriesDrawn = replyBody && card ? entryWords(card.entries ?? [], card.waiting.filter(isInterim)) : null;

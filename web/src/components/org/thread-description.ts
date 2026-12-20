@@ -40,10 +40,9 @@ export const isSummaryBox = (b: Pick<CardBox, 'key' | 'kind' | 'history'>): bool
  * The card's Description, decided ONCE per card (review r1 of 2026-12-18, P3): the card hands it to its
  * head (thread-tldr.ts drawnOnNodeCard / drawnOnPoppedCard `description`, so the TLDR is never one of
  * its sentences) and to its boxes (ThreadCardBoxes `description`: withDescription). The thread's own
- * field alone (ownDescriptionOf), never its summary; `_boxes`, the card's boxes, decide nothing (its
- * callers memo on them). Null with no words. Pure.
+ * field alone (ownDescriptionOf), never its summary. Null with no words. Pure.
  */
-export function cardDescriptionOf(t: object, _boxes?: CardBoxes): ThreadDescription | null {
+export function cardDescriptionOf(t: object): ThreadDescription | null {
   const own = ownDescriptionOf(t);
   return own ? { text: own, from: 'description' } : null;
 }
@@ -69,7 +68,7 @@ export function withDescription<B extends CardBoxes>(boxes: B, d: ThreadDescript
 
 /** The Description row's words and the boxes the conversations then draw, in one step (cardDescriptionOf, then withDescription). Pure. */
 export function describedBoxes<B extends CardBoxes>(t: object, boxes: B): { description: ThreadDescription | null; boxes: B } {
-  return withDescription(boxes, cardDescriptionOf(t, boxes));
+  return withDescription(boxes, cardDescriptionOf(t));
 }
 
 /**

@@ -10,9 +10,9 @@
  *     Earlier), the card's head says the thread's, the most urgent: For your information.
  *  2. The chat card of that reply: its head says the thread's status, its conversation its own.
  *  3. The switch off: no conversation word, and the head reads today's word again.
- *  Amendment 1: on both, the head shows the thread's title and one TLDR line: on the chat card its
- *  summary's first sentence; on the Threads card, which draws that summary in its folded Description
- *  row, the next line of the fallback (thread-tldr.ts headTldrOf), his first message.
+ *  Amendment 1: on both, the head shows the thread's title and one TLDR line, its summary's first
+ *  sentence (thread-tldr.ts headTldrOf): the thread has no description of its own, so the Threads card
+ *  draws no Description row (a summary is never one, thread-description.ts), and never his first message.
  *
  * The chat's rows and stream are mocked (mock-session-harness.ts) over a real lead task whose threads
  * file is written before its first read, as chat-thread-cards.spec.ts does.

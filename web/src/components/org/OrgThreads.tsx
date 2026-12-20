@@ -350,7 +350,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // A formal thread's Description (thread-description.ts), decided once here for its head and its boxes:
   // the head's TLDR is none of its sentences, the boxes draw it as its row (review r1 of 2026-12-18, P3).
   // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
-  const description = useStayHeld(t.id, useMemo(() => (names && boxed && !compact ? cardDescriptionOf(t, boxes) : null), [names, boxed, compact, t, boxes]));
+  const description = useStayHeld(t.id, useMemo(() => (names && boxed && !compact ? cardDescriptionOf(t) : null), [names, boxed, compact, t]));
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the

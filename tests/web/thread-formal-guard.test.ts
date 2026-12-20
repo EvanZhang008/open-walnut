@@ -74,7 +74,7 @@ describe('the Description row: its words, never a box too', () => {
   // 2026-12-19 (the user's 12-18 correction): a Description says what the request is and why, never a reply.
   it('a thread with no description draws no row on any card kind, its summary still once in a box', () => {
     for (const k of KINDS.filter((x) => !ownDescriptionOf(x.t))) {
-      expect(cardDescriptionOf(k.t, k.boxes), k.name).toBeNull()
+      expect(cardDescriptionOf(k.t), k.name).toBeNull()
       const out = describedBoxes(k.t, k.boxes)
       expect(out, k.name).toEqual({ description: null, boxes: k.boxes })
       const had = texts(k.boxes).filter((x) => x.trim() === SUMMARY).length
@@ -135,7 +135,7 @@ describe('a thread with its own description always has its Description row (2026
   it('the head still has its TLDR when the opener is the description and no latest is stored', () => {
     const opened = { title: 'Broad beans', description: OWN, opener: { text: OWN } }
     const boxes: CardBoxes = { decision: null, open: [], earlier: [box('opener', 'opener', OWN, '2026-12-05T07:00:00.000Z')] }
-    const d = cardDescriptionOf(opened, boxes)!
+    const d = cardDescriptionOf(opened)!
     expect(headTldrOf(opened, { drawn: drawnOnNodeCard({ description: d.text }) })).toBe(OWN)
   })
   it('the folded row and the open card say the same line: an explicit open with no latest, a reply on it', () => {
@@ -214,7 +214,7 @@ describe('the head\'s TLDR is never a sentence of the Description (review r1, P3
   ] as const)('%s: the card\'s one Description goes to its head too', (_name, drawn) => {
     const boxes: CardBoxes = { decision: null, open: [his(4)], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }
     // A description that says the summary's sentences (its own field: the only words a row draws).
-    const d = cardDescriptionOf({ ...t, description: SUMMARY }, boxes)!
+    const d = cardDescriptionOf({ ...t, description: SUMMARY })!
     expect(d.text).toBe(SUMMARY)
     const line = headTldrOf(t, { drawn: drawn(d.text) })
     expect(line).not.toBeNull()
@@ -225,12 +225,12 @@ describe('the head\'s TLDR is never a sentence of the Description (review r1, P3
   })
   it('the boxes draw the same Description the card decided: none from a summary, which stays behind Earlier or in the decision box', () => {
     const boxes: CardBoxes = { decision: null, open: [his(4)], earlier: [his(1), box('description', 'update', SUMMARY, '2026-12-05T08:00:00.000Z')] }
-    const d = cardDescriptionOf({}, boxes)
+    const d = cardDescriptionOf({})
     expect(d).toBeNull()
     expect(withDescription(boxes, d)).toEqual({ description: null, boxes })
     // The decision box took the summary as its words (decisionTakesSummary): no row, the words are in that box.
     const taken: CardBoxes = { decision: box('decision', 'decision', SUMMARY, '2026-12-05T09:00:00.000Z'), open: [his(4)], earlier: [his(1)] }
-    expect(withDescription(taken, cardDescriptionOf({}, taken))).toEqual({ description: null, boxes: taken })
+    expect(withDescription(taken, cardDescriptionOf({}))).toEqual({ description: null, boxes: taken })
   })
 })
 
@@ -257,11 +257,11 @@ describe('every surface draws the formal thread', () => {
     expect(boxes).toContain('formal ? withDescription(given, described)')
     // Decided once per card and handed to its head and its boxes (review r1, P3).
     const node = read('web/src/components/org/OrgThreads.tsx')
-    expect(node).toContain('cardDescriptionOf(t, boxes)')
+    expect(node).toContain('cardDescriptionOf(t)')
     expect(node).toContain('description: description?.text,')
     expect(node).toMatch(/const boxProps = \{[^\n]*\bdescription,/)
     const popped = read('web/src/components/org/PoppedThreadCard.tsx')
-    expect(popped).toContain('cardDescriptionOf(t, boxes)')
+    expect(popped).toContain('cardDescriptionOf(t)')
     expect(popped).toContain('description: description?.text }')
     expect(popped).toContain('<ThreadCardBoxes t={t} boxes={boxes} description={description}')
     // Drawn before the ground, so it is above every conversation.
