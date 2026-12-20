@@ -175,6 +175,10 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // Clear all's room in a Threads list's bar while it may come (ThreadListBar.tsx): the key drawn unseen, aria-hidden, only to keep its width.
   'web/src/styles/thread-list-bar.css :: .thread-list-bar-keys > [data-clear-room]': 'an unseen copy of a key that only keeps its room (aria-hidden): no words in the page a painter marks',
   'web/src/styles/thread-ack-stay.css :: .org-thread-state-stay::before': 'generated content that only sizes a box: no words in the page a painter marks',
+  // The sweep's key hint on the card it holds (thread-sweep-frame.tsx SweepKeys), its room kept by the frame's mark, seen only with the focus.
+  'web/src/styles/thread-sweep.css :: .org-thread[data-sweep-at=\'ack\'] .thread-sweep-keys[data-keys=\'ack\'], .org-thread[data-sweep-at=\'pick\'] .thread-sweep-keys[data-keys=\'pick\']': CONTROL,
+  // The number beside each option of that card: generated content in a key's own badge.
+  'web/src/styles/thread-sweep.css :: .org-thread[data-sweep-at] .org-answer-options .org-answer-option-n': CONTROL,
   // The same greyed card's actions rows: the stuck row itself stays painted (it lies over the card's words), the keys and field a row holds are hidden.
   'web/src/styles/org-threads.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label)': CONTROL,
   // A control the answer being written brings keeps its room hidden until the store has it (threads_card_stream, LiveRoom),

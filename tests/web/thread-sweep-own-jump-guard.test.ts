@@ -50,7 +50,7 @@ describe('the numbers beside the options', () => {
 
   it('are counted over the options the number keys press', () => {
     expect(SWEEP_OPTION).toBe('.org-answer-options > .btn')
-    expect(css).toContain('.org-thread[data-sweep-at]:focus .org-answer-options .org-answer-option-n::before { counter-increment: sweep-option; content: counter(sweep-option); }')
+    expect(css).toContain('.org-thread[data-sweep-at] .org-answer-options .org-answer-option-n::before { counter-increment: sweep-option; content: counter(sweep-option); }')
     // The options AskOptions draws are exactly that selector's, each with one room for its number, only with the switch on.
     expect(row).toMatch(/<div className="org-answer-options"[^>]*>\s*\{ordered\.map\(\(o\) => \(\s*<button[\s\S]*?className=\{`btn btn-sm/)
     expect(row.match(/org-answer-option-n/g)).toHaveLength(1)
@@ -61,7 +61,19 @@ describe('the numbers beside the options', () => {
     expect(readFileSync(join(STYLES, 'inline-answer.css'), 'utf8')).toMatch(/\.org-answer-option-n \{ display: none; \}/)
     const shown = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => m[1]!.trim()).filter((sel) => sel.includes('.org-answer-option-n'))
     expect(shown.length).toBeGreaterThan(0)
-    for (const sel of shown) expect(sel.startsWith('.org-thread[data-sweep-at]:focus ')).toBe(true)
+    for (const sel of shown) expect(sel.startsWith('.org-thread[data-sweep-at]')).toBe(true)
+    // Seen only with the focus; their room is the mark's, so it never goes in the middle of a press elsewhere (2026-12-20).
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
+    for (const r of rules.filter((x) => x.sel.includes('.org-answer-option-n') && /visibility:\s*visible/.test(x.body))) expect(r.sel.startsWith('.org-thread[data-sweep-at]:focus ')).toBe(true)
+    expect(rules.find((r) => r.sel === '.org-thread[data-sweep-at] .org-answer-options .org-answer-option-n')?.body).toMatch(/visibility:\s*hidden/)
+  })
+
+  it('the sweep\'s own lines and numbers keep their room with the frame\'s mark, never with the focus alone', () => {
+    // A rule that takes room by :focus drops it at the press of a key elsewhere (the focus leaves at
+    // pointerdown) and moves every row below in the middle of that press, so the release meets no key.
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
+    const roomByFocus = rules.filter((r) => /:focus/.test(r.sel) && /(^|[;{\s])(display|content|flex(-[a-z]+)?|grid(-[a-z]+)?|(margin|padding|border|inset)(-[a-z]+)*|(min-|max-)?(height|width)|line-height|font(-size)?|(row-|column-)?gap|position|top|bottom)\s*:/.test(r.body))
+    expect(roomByFocus.map((r) => r.sel)).toEqual([])
   })
 
   it('cannot move to the option\'s own pseudo-elements: both are taken', () => {

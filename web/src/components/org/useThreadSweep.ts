@@ -47,6 +47,7 @@ import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focu
 import { serverShows } from './thread-group-folds';
 import { SWEEP_LIST, inViewNow, markSweepFrame, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame } from './thread-sweep-frame';
 import { NOTHING_TO_ACK, NO_FRESH, NO_SWEEP, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, freshCount, nextSweepCard, pageSweep, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepFresh, type SweepPress, type SweepRun } from './thread-sweep-page-model';
+import { boxSeen, sweepBoxOf, sweepPullsBack, type BoxSeen } from './thread-sweep-pull-back';
 import type { WriteFailure } from './thread-write-failure';
 
 /** What the list hands the sweep: its own rows and how it draws them. */
@@ -256,6 +257,11 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     let his = false;
     const landed = performance.now();
     const mine = () => { his = true; };
+    // The card's box as read when the card was last on screen: a scroll of it since that the page did
+    // not mark as its own is his (thread-sweep-pull-back.ts). The box is read once: a list still filling
+    // has no range, and the box picked by its range then is not the one that scrolls once it fills.
+    const box = sweepBoxOf(frame);
+    let seen: BoxSeen | null = null;
     let looking = 0;
     const look = () => {
       looking = 0;
@@ -263,6 +269,9 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
       // While the jump that landed here still holds the card, it is the one that brings it.
       if (!Number.isFinite(at.shown) && performance.now() - landed < JUMP_HOLD_MS) return;
       const onScreen = inViewNow(frame, barFloorOf(root.current));
+      const now = boxSeen(box);
+      if (onScreen) seen = now;
+      else if (!his && !sweepPullsBack(seen, now)) his = true;
       if (!onScreen && !his) { align(at.id); return; }
       if (!Number.isFinite(at.shown)) { if (!frames) frames = requestAnimationFrame(drawn); return; }
       if (!onScreen && !at.away) { at.away = true; window.clearTimeout(arm); saySweepKeys(frame, 'arming'); }
@@ -308,9 +317,30 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     }) : null;
     mo?.observe(frame, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'data-live-room'] });
     // The window losing the focus is not the card losing it: the mark stays for when he comes back.
-    const onBlur = () => { if (frame.ownerDocument.hasFocus() && held.current === at) release(); };
+    // The focus leaving at his press elsewhere: the frame keeps its mark, and with it the room of its
+    // lines (thread-sweep.css), until that press is over and a task later, so nothing below moves
+    // before his click lands on the key he pressed (2026-12-20: a box's Acknowledge below a swept card
+    // moved 21 px up mid-press and sent nothing). A mouse moves the focus at pointerdown, in the middle
+    // of the press; a tap at its compatibility mousedown, after pointerup and in the same task as its
+    // click: the release a task later comes after the click either way. A press whose end never comes
+    // (a context menu, a drag, the window left) ends with those.
+    let pressing = false;
+    let afterPress = 0;
+    const letGo = () => { afterPress = 0; if (held.current === at && frame.ownerDocument.activeElement !== frame) release(); };
+    const later = () => { if (!afterPress || afterPress === -1) afterPress = window.setTimeout(letGo, 0); };
+    const down = () => { pressing = true; };
+    const up = () => { pressing = false; if (afterPress === -1) later(); };
+    const onBlur = () => {
+      if (!frame.ownerDocument.hasFocus() || held.current !== at) return;
+      if (pressing) afterPress = -1;
+      else later();
+    };
+    const ENDS = ['pointerup', 'pointercancel', 'contextmenu', 'dragstart'] as const;
+    doc.addEventListener('pointerdown', down, { capture: true, passive: true });
+    for (const kind of ENDS) doc.addEventListener(kind, up, { capture: true, passive: true });
+    win.addEventListener('blur', up);
     frame.addEventListener('blur', onBlur);
-    at.stop = () => { if (frames) cancelAnimationFrame(frames); if (looking) cancelAnimationFrame(looking); doc.removeEventListener('scroll', moved, { capture: true }); for (const kind of HIS_MOVES) doc.removeEventListener(kind, mine, { capture: true }); win.removeEventListener('resize', moved); grew?.disconnect(); window.clearTimeout(arm); window.clearTimeout(holdOver); io?.disconnect(); mo?.disconnect(); frame.removeEventListener('blur', onBlur); unmarkSweepFrame(frame); };
+    at.stop = () => { if (afterPress > 0) window.clearTimeout(afterPress); afterPress = 0; doc.removeEventListener('pointerdown', down, { capture: true }); for (const kind of ENDS) doc.removeEventListener(kind, up, { capture: true }); win.removeEventListener('blur', up); if (frames) cancelAnimationFrame(frames); if (looking) cancelAnimationFrame(looking); doc.removeEventListener('scroll', moved, { capture: true }); for (const kind of HIS_MOVES) doc.removeEventListener(kind, mine, { capture: true }); win.removeEventListener('resize', moved); grew?.disconnect(); window.clearTimeout(arm); window.clearTimeout(holdOver); io?.disconnect(); mo?.disconnect(); frame.removeEventListener('blur', onBlur); unmarkSweepFrame(frame); };
     held.current = at;
     last.current = id;
     // He is on the card whose refusal the bar said: its own line says it from here.
