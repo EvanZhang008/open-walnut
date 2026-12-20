@@ -28,6 +28,7 @@ import { micBoxSetters, placesFollowed, sampleSetters } from './box-setter-scan'
 const HOOK = 'web/src/hooks/useBoxDictation.ts'
 const BOX_MIC = 'web/src/components/common/BoxMic.tsx'
 const QUICK_TAKE = 'web/src/components/quickbar/useQuickTake.ts'
+const QUICK_BAR = 'web/src/components/quickbar/QuickBar.tsx'
 const COMPOSER = 'web/src/components/chat/ChatInput.tsx'
 const RULES = 'web/src/utils/dictation-landing.ts'
 
@@ -124,6 +125,14 @@ describe('the hook: its places move in one function, its text is written in one,
     const order = ['await stt.finishRecording()', 'await dictation.landed()', 'tookWords()'].map((part) => take.indexOf(part))
     expect(order.every((at) => at >= 0), take).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
+    // The bar's own sends (Enter, Enter while the mic opens, the key during the count) ask the
+    // take's gate, which waits for the message's words still on their way: none calls the bar's
+    // send straight (2026-12-20: the plain Enter did, and sent the text from before them).
+    expect(sourceOf(QUICK_TAKE)).toMatch(/busy: \(\) => dictation\.wordsWait\(\),\s*finish: async \(\) => \{ await dictation\.landed\(\); return \{ error: null \}; \},\s*wordsGoNow: \(\) => dictation\.landNow\(\),/)
+    expect(sourceOf(QUICK_TAKE)).toMatch(/const sendGate = useSendAfterDictation\(\[wordsOnTheirWay\], \(\) => bar\.send\(\)\);[\s\S]*?sendNow: sendGate\.send,/)
+    const quickBar = sourceOf(QUICK_BAR)
+    expect(quickBar.match(/(?<![\w.])send\(\)/g) ?? [], 'a send of the bar that does not wait').toEqual([])
+    expect(quickBar.match(/(?<![\w.])sendNow\(\)/g) ?? []).toHaveLength(3)
     // A new caller of the hook that sends its box's words fails here until it waits too.
     for (const file of scannedFiles().page.filter((f) => f !== HOOK && /\buseBoxDictation\(/.test(sourceOf(f)))) expect(sourceOf(file), file).toMatch(/\blanded\b/)
   })

@@ -126,7 +126,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     send: (taken, stay) => send(taken, stay),
     setNotice,
   });
-  const { stt, recording, voiceOff, countdownAt, stopCount, finishing, takeDue, startTake, finishTake, switchVoice, micOn } = take;
+  const { stt, recording, voiceOff, countdownAt, stopCount, finishing, takeDue, startTake, finishTake, switchVoice, micOn, sendNow } = take;
 
   const sections = useMemo(() => sectionPeople(people, readRecents()), [people]);
   const picks = useMemo(() => flatPicks(sections), [sections]);
@@ -287,7 +287,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     voice: (on) => switchVoice(on ?? !micOn()),
     hotkey: () => {
       if (recording) { void finishTake(); return; }
-      if (countdownAt !== null) { send(); return; }
+      if (countdownAt !== null) { stopCount(); sendNow(); return; }
       if (!text.trim() && images.length === 0) { leave(); return; }
       startTake();
     },
@@ -295,7 +295,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     attach: (image) => { if (!take.sending()) pictures.set([...pictures.images, { ...image, name: 'screenshot.png' }]); },
     restore: restoreWords,
     close: () => close(),
-  }), [close, stopCount, loadPeople, startTake, finishTake, recording, countdownAt, send, text, images, leave, people, switchVoice, micOn, restoreWords, enterMode]);
+  }), [close, stopCount, loadPeople, startTake, finishTake, recording, countdownAt, sendNow, text, images, leave, people, switchVoice, micOn, restoreWords, enterMode]);
 
 
   /** A person chosen by hand (the list, a number key, Shift-Tab; null is the CEO when the list did not load): kept for the next open. */
@@ -376,7 +376,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       if (stt.micOpening && !stt.isRecording) {
         // The mic is not open yet: nothing was said. Cancel the start; typed words go now.
         stt.toggleRecording();
-        if (text.trim() || images.length > 0) send();
+        if (text.trim() || images.length > 0) sendNow();
         else leave();
         return;
       }
@@ -389,12 +389,15 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
         leave();
         return;
       }
-      send();
+      // Words of the message that are still on their way to the text drawn here go with it:
+      // the send waits for them (useQuickTake's sendNow). The count stops at the press.
+      stopCount();
+      sendNow();
       return;
     }
     // Any other key during the count is an edit: the words wait for Enter.
     if (countdownAt !== null && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) stopCount();
-  }, [picks, pick, picking, countdownAt, close, recording, stt, finishTake, send, onCapture, mode, query, typedMode, enterMode, openResult, asking, leave, text, images, shownFor, switchVoice, openChatOf, onOpen]);
+  }, [picks, pick, picking, countdownAt, close, recording, stt, finishTake, sendNow, stopCount, onCapture, mode, query, typedMode, enterMode, openResult, asking, leave, text, images, shownFor, switchVoice, openChatOf, onOpen]);
 
   // The box grows with the words, up to five lines.
   useEffect(() => {

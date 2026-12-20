@@ -206,9 +206,12 @@ show inline after the open ones, other completed hits that show the query fold i
   - A box's words leave through its send gate, so whoever sends them waits for the words that
     wait: `BoxMic`'s handle is `busy` while they do and its `finish` resolves once they are in
     (a take begun meanwhile is waited for too), and the quick bar's take awaits `landed()`
-    before it reads the box. The gate pressed a second time lets them go (`wordsGoNow`): a
-    leaving waits only once, so a composition's end that is never heard cannot hold a message.
-    Pressed a second time while a take still records or is transcribed, it cancels, as ever.
+    before it reads the box. The bar's own sends (Enter with no take running, the key during
+    the count) go through a gate of their own over the hook's `wordsWait` and `landed`
+    (`useQuickTake`'s `sendNow`), never straight to the bar's send, which reads the text the bar
+    last drew. The gate pressed a second time lets them go (`wordsGoNow`): a leaving waits
+    only once, so a composition's end that is never heard cannot hold a message. Pressed a
+    second time while a take still records or is transcribed, it cancels, as ever.
   - Words handed to the owner are on their way until the owner's commit shows them: the handle
     stays `busy`, and `finish` and `landed()` resolve in that commit. The owner's send reads
     the text it last drew, and one pressed between a landing and that commit went without the
@@ -233,7 +236,7 @@ show inline after the open ones, other completed hits that show the query fold i
   `tests/web/box-dictation-typing.test.ts` runs the rules and these lines in the hook,
   `tests/web/box-dictation-caret.test.ts` its caret, `tests/web/box-dictation-run.test.ts` the
   seeded sequences and the sends that wait over the real `BoxMic` and send gate,
-  `tests/web/quickbar-take-dictation.test.ts` the quick bar's take over the hook,
+  `tests/web/quickbar-take-dictation.test.ts` the quick bar's take and its Enter over the hook,
   `tests/web/mic-input-submit-waits.test.ts` the Enter and the blur that wait, and
   `tests/e2e/browser/box-dictation-typing*.spec.ts` hold three of these boxes in the engines
   (a one-line box with a send, a textarea, the quick bar).

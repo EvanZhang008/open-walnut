@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useLineClose } from '@/utils/notice-dismiss';
 import { useSpeechToText } from '@/hooks/useSpeechToText';
 import { useBoxDictation } from '@/hooks/useBoxDictation';
+import { useSendAfterDictation, type DictationControl } from '@/hooks/useSendAfterDictation';
 import { useSttStatus, sttBlocksMic } from '@/hooks/useSttStatus';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { QuickPerson } from './quickbar-people';
@@ -273,6 +274,22 @@ export function useQuickTake(bar: TakeBar) {
     return false;
   }, [stt, dictation]);
 
+  // The message's words still on their way to the text the bar last drew: they wait for an input
+  // method, or the bar has not drawn them yet (useBoxDictation). The bar's send reads that text,
+  // so a send the person asks for waits for them, as every other box's does
+  // (useSendAfterDictation). 2026-12-20: a plain Enter sent at once; pressed after such words
+  // landed and before React drew them, the message went without them and the emptied box
+  // dropped them. A take that records or is being written out is not asked here: Enter has
+  // its own way for it (sendWhenWritten).
+  const [wordsOnTheirWay] = useState<{ current: DictationControl }>(() => ({
+    current: {
+      busy: () => dictation.wordsWait(),
+      finish: async () => { await dictation.landed(); return { error: null }; },
+      wordsGoNow: () => dictation.landNow(),
+    },
+  }));
+  const sendGate = useSendAfterDictation([wordsOnTheirWay], () => bar.send());
+
   return {
     stt,
     recording,
@@ -294,6 +311,9 @@ export function useQuickTake(bar: TakeBar) {
     micOn,
     switchVoice,
     sendWhenWritten,
+    /** The person sends the box's words (Enter, the key during the count): now, or, when words of
+     *  the message are still on their way to the text the bar drew, once they are in it. */
+    sendNow: sendGate.send,
     /** The bar left: no take starts behind it once the words on their way are gone. */
     dropNext: (): void => due(takeAfterSend, false),
     park,

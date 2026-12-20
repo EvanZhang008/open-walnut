@@ -15,6 +15,13 @@
  *   The take's end reads the box for the send only once words that wait for an input method
  *   are in it.
  *
+ *   The bar's own send (Enter with no take running, the key during the count) reads the text
+ *   the bar last drew, so it waits for words of the message that are still on their way to it:
+ *   the take's `sendNow`, a send gate over the hook's `wordsWait` and `landed`. 2026-12-20: a
+ *   plain Enter called the bar's send at once. Pressed after words that had waited for an input
+ *   method landed, or after a refined final came, and before React drew them, the message went
+ *   without them and the emptied box dropped them.
+ *
  * Real React over linkedom, the real useQuickTake and useBoxDictation. Two things are stand-ins:
  * the box, which does what an engine does (tests/web/helpers/dictation-box.ts), and the recorder
  * (useSpeechToText). The owner is the bar's shape: the message and the query in its state, one
@@ -108,6 +115,8 @@ const bar = {
   setText: (_: string) => {},
   setQuery: (_: string) => {},
   enter: (_: Mode) => {},
+  /** The bar's send, as QuickBar.tsx's is: it reads the text the bar last drew. */
+  send: () => {},
   take: null as ReturnType<typeof useQuickTake> | null,
 }
 let sent: string[] = []
@@ -150,14 +159,15 @@ function Bar() {
     onScreen: () => true,
     address: (value) => ({ to: null, words: value }),
     onNewMessage: () => {},
-    send: () => {
-      sent.push(bar.text)
-      bar.take!.sent()
-      setText('')
-    },
+    send: () => bar.send(),
     setNotice: () => {},
   })
-  Object.assign(bar, { text, query, mode, setText, setQuery, enter, take })
+  const send = () => {
+    sent.push(bar.text)
+    bar.take!.sent()
+    setText('')
+  }
+  Object.assign(bar, { text, query, mode, setText, setQuery, enter, send, take })
   return createElement(Shows, { value: mode === 'send' ? text : query })
 }
 
@@ -188,6 +198,17 @@ const wordsCome = (words: string) => {
   rec.transcribing = false
   rec.redraw()
   for (const heard of rec.waiters.splice(0)) heard({ error: null })
+}
+/**
+ * Enter in the bar with no take running, as QuickBar.tsx's key handler does it: the count stops
+ * and the take's `sendNow` is asked. Until 2026-12-20 the handler called the bar's send at once:
+ * a take that has no `sendNow` is that code, and this runs what it ran. Call inside an act.
+ */
+const enterNow = () => {
+  bar.take!.stopCount()
+  const sendNow = (bar.take as { sendNow?: () => void }).sendNow
+  if (sendNow) sendNow()
+  else bar.send()
 }
 const takeStarts = () => inAct(() => { bar.take!.startTake() })
 /** The take stopped as Esc and the mic's key stop it: its words stay in the box, no count follows. */
@@ -301,5 +322,55 @@ describe('the quick bar\'s take: dictated words and the one box the bar has', ()
     expect(bar.take!.countdownAt, 'the count runs now').not.toBeNull()
     await after(SEND_COUNTDOWN_MS)
     expect(sent, 'one message, with the characters and the words').toEqual([`${HELLO} why so`])
+  })
+
+  it('Enter after words that waited for an input method landed and before the bar drew them: one message, with the words', async () => {
+    await takeStarts()
+    box.composeStart()
+    box.emit('compositionstart')
+    await type('n', true)
+    await takeStopsQuietly()
+    await inAct(() => { wordsCome('why so') })
+    await after()
+    expect([box.value, sent], 'nothing is written under the composition').toEqual(['n', []])
+    box.composeCommit(HELLO)
+    box.emit('input', { isComposing: true })
+    await inAct(() => { bar.setText(box.value) })
+    await inAct(() => {
+      // The input method's end is heard, and the words that waited land in the task behind it.
+      box.emit('compositionend')
+      vi.advanceTimersByTime(0)
+      expect(box.value, 'the words are in the box, which the hook writes itself').toBe(`${HELLO} why so`)
+      // Enter, before React drew them.
+      enterNow()
+      expect(sent, 'nothing goes with the text from before the words').toEqual([])
+    })
+    await after()
+    expect(sent, 'one message, with the characters and the words').toEqual([`${HELLO} why so`])
+    expect([bar.text, bar.take!.countdownAt], 'the box is empty and nothing counts down').toEqual(['', null])
+  })
+
+  it('Enter after a refined final came and before the bar drew it: the message goes with the refined words', async () => {
+    await type('b ')
+    await takeStarts()
+    await takeStopsQuietly()
+    await inAct(() => { wordsCome('why so') })
+    await after()
+    expect(box.value).toBe('b why so')
+    await inAct(() => {
+      rec.props!.onRefine!('why so slow', 'why so')
+      enterNow()
+      expect(sent, 'nothing goes with the words from before the refined ones').toEqual([])
+    })
+    await after()
+    expect(sent).toEqual(['b why so slow'])
+  })
+
+  it('kept: Enter with nothing on its way sends at the press', async () => {
+    await type('hello')
+    await inAct(() => {
+      enterNow()
+      expect(sent, 'in the press, not a draw later').toEqual(['hello'])
+    })
   })
 })
