@@ -93,7 +93,7 @@ const OBSERVERS: Record<string, Entry> = {
   'components/sessions/useStackedTitle.ts': { kinds: ['asks if its row is out'], note: 'a subagent chip\'s title: at 0 it read as no room and went stacked' },
   'hooks/useMoreBelow.ts': { kinds: ['asks if its row is out'], note: 'a capped list\'s fade, in a card\'s palettes: at 0 it read as nothing below' },
   'utils/inline-overlay-fit.ts': { kinds: ['asks if its row is out'], note: 'an open inline pop-up: at 0 it read as closed, its fit undone and no longer watched' },
-  'components/org/stay-label.tsx': { kinds: ['asks if its row is out', 'not made today'], via: 'components/org/stay-label-clear.ts', madeOnlyWith: /StayKeysInViewContext(\.Provider|\s+value=)|<StayKeysInViewContext\b/, note: 'the place observer (:257): clearOfFields keeps the label\'s place off the reply field; the press observer (:240) is made only under StayKeysInViewContext, which no Provider gives (madeOnlyWith)' },
+  'components/org/stay-label.tsx': { kinds: ['asks if its row is out', 'not made today'], via: 'components/org/stay-label-clear.ts', madeOnlyWith: /StayKeysInViewContext(\.Provider|\s+value=)|<StayKeysInViewContext\b/, note: 'the place observer (:257): clearOfFields keeps the label\'s place off the reply field; the press observer (:240) is made only under StayKeysInViewContext, which no Provider gives (madeOnlyWith)', users: ['components/approvals/ThreadApprovals.tsx', 'components/org/OrgThreads.tsx', 'components/org/PoppedThreadCard.tsx', 'components/org/ThreadCompactBox.tsx', 'components/org/stay-said.tsx', 'components/org/thread-card-answer.tsx', 'components/org/thread-card-boxes.tsx', 'components/org/thread-decision-box.tsx', 'components/org/thread-reply-entries.tsx', 'components/sessions/chat-thread-card.tsx'] },
 
   // In a row, harmless at 0.
   'components/sessions/cut-cue.ts': { kinds: ['harmless at 0'], note: 'data-cut comes off at 0 and the size reported when the row is back puts it on in the same callback, before that frame paints', users: ['components/sessions/BashToolCall.tsx', 'components/sessions/MessageCard.tsx', 'components/sessions/SessionMessage.tsx', 'components/sessions/StepRows.tsx'] },
@@ -261,9 +261,10 @@ describe('size and sight observers while a chat row is out', () => {
       }
     }
     for (const [file, o] of Object.entries(OBSERVERS)) {
-      if (!o.users) continue;
+      if (o.kinds.every((k) => k === 'asks if its row is out')) continue;
+      expect(o.users, `${file}: an entry whose observers do not all ask lists its users (an empty list when none uses it)`).toBeDefined();
       const now = [...(usedBy.get(file) ?? [])].sort();
-      expect(now, `${file} has a new user, or lost one. Its observers measure an element the user places: if a new user can draw it inside a chat history row (a message, a card, a tool run), that observer must ask insideLayerRelease before it measures (a row the layer release has out reports 0 for all it holds), or the use must show why 0 does no harm; then list the user here`).toEqual([...o.users].sort());
+      expect(now, `${file} has a new user, or lost one. Its observers measure an element the user places: if a new user can draw it inside a chat history row (a message, a card, a tool run), that observer must ask insideLayerRelease before it measures (a row the layer release has out reports 0 for all it holds), or the use must show why 0 does no harm; then list the user here`).toEqual([...o.users!].sort());
     }
   });
 });

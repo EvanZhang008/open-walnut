@@ -52,16 +52,35 @@ function keepFrameAroundCode(frame: Element, pre: Element): void {
 /** Blocks to measure again on the next frame (see the observer). */
 const refits = new Set<Element>();
 /**
+ * How many frames a block asked while its row is out waits for the row to come back: a layer release
+ * batch is out for two (release-offscreen-layers.ts). Past it the block is let go from the queue, so a
+ * row left marked (a pass that threw) asks no frame for ever; the size its observer reports when the
+ * row does come back still measures it.
+ */
+const OUT_WAIT_FRAMES = 30;
+/** The frames each block asked while its row is out has waited, in the refits and in the first measures. */
+const refitWaited = new WeakMap<Element, number>();
+const measureWaited = new WeakMap<Element, number>();
+/** Still to wait for its row: counts the frame; false once it waited OUT_WAIT_FRAMES (let it go). */
+function waitsForRow(waited: WeakMap<Element, number>, f: Element): boolean {
+  const n = (waited.get(f) ?? 0) + 1;
+  if (n > OUT_WAIT_FRAMES) { waited.delete(f); return false; }
+  waited.set(f, n);
+  return true;
+}
+/**
  * Refits the blocks asked (refits) on the next frame. A block whose row is out stays asked and is
- * refitted on a later frame, once it is back: while any is asked, a frame is asked for.
+ * refitted on a later frame, once it is back (up to OUT_WAIT_FRAMES): while any is asked, a frame is
+ * asked for.
  */
 function refitNextFrame(): void {
   requestAnimationFrame(() => {
     const live: Element[] = [];
     for (const f of [...refits]) {
-      if (f.isConnected && !measurable(f)) continue;
+      if (f.isConnected && !measurable(f) && waitsForRow(refitWaited, f)) continue;
       refits.delete(f);
-      if (f.isConnected) live.push(f);
+      refitWaited.delete(f);
+      if (f.isConnected && measurable(f)) live.push(f);
     }
     markFits(live);
     for (const f of live) placeWhy(f);
@@ -135,7 +154,9 @@ interface FitBlock { frame: Element; pre: HTMLElement | null }
  * display: none. There it measures 0 wide and 0 tall: it was marked short and fitting, and came back
  * for a frame with no Wrap and its header unstuck, the row 6 px shorter (2026-12-20, WebKit, the
  * heavy Home: rows of code and tables above the view, after every batch). It is not measured and
- * keeps its marks; its size observer reports it again once the row is back.
+ * keeps its marks. Its size observer reports it again when the row comes back after a layout that
+ * reported it at 0; a row put back before that layout reports nothing, so a measure asked while it was
+ * out stays queued for it (refitNextFrame, measureAfterLayout).
  */
 function measurable(frame: Element): boolean {
   return !insideLayerRelease(frame);
@@ -383,10 +404,11 @@ function measureAfterLayout(fresh: Element[]): void {
     const live: FitBlock[] = [];
     for (const f of [...toMeasure]) {
       // A block whose row is out stays asked: measured on a later frame, once it is back (its row
-      // can come back before a layout that would report its size again).
-      if (f.isConnected && !measurable(f)) continue;
+      // can come back before a layout that would report its size again), up to OUT_WAIT_FRAMES.
+      if (f.isConnected && !measurable(f) && waitsForRow(measureWaited, f)) continue;
       toMeasure.delete(f);
-      if (f.isConnected && !basePad.has(f.querySelector(':scope > pre') as Element)) live.push({ frame: f, pre: f.querySelector('pre') });
+      measureWaited.delete(f);
+      if (f.isConnected && measurable(f) && !basePad.has(f.querySelector(':scope > pre') as Element)) live.push({ frame: f, pre: f.querySelector('pre') });
     }
     if (toMeasure.size > 0) requestAnimationFrame(() => measureAfterLayout([]));
     return live.length > 0 ? { live, fits: readFits(live) } : undefined;

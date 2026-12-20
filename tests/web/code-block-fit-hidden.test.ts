@@ -189,4 +189,22 @@ describe('a code block inside a row the layer release has out', () => {
     frame()
     expect(b.hasAttribute('data-fits'), 'refitted once back: its code no longer fits').toBe(false)
   })
+
+  it('lets a block go after a bounded wait when its row stays marked (a pass that threw)', async () => {
+    const { r, b } = await row('f')
+    frame()
+    r.setAttribute('data-layer-release', '')
+    resized(b)
+    // Its refit waits for the row, a frame at a time, and then stops asking for frames.
+    let asked = 0
+    for (let i = 0; i < 100 && frames.length; i++) { asked++; frame() }
+    expect(frames.length, 'no frame asked for ever for a row left marked').toBe(0)
+    expect(asked, 'a bounded wait').toBeLessThan(100)
+    // The size its observer reports when the row does come back still measures it.
+    b.setAttribute('data-wide', '')
+    r.removeAttribute('data-layer-release')
+    resized(b)
+    frame()
+    expect(b.hasAttribute('data-fits'), 'measured once back').toBe(false)
+  })
 })
