@@ -17,6 +17,8 @@ export interface StartData {
   engine?: import('../core/types.js').SessionEngine
   profile?: import('../core/types.js').SessionProfile
   appendSystemPromptExact?: string | null
+  /** The engine split's default subagent model this start sets (claude-session-settings.ts subagentModelEnv). */
+  subagentModel?: string
   largePromptFile?: { localPath: string; originalLength: number }
 }
 
@@ -47,7 +49,7 @@ export async function startBundle(data: StartData): Promise<StartBundle> {
   if (native && !data.profile?.slim && data.appendSystemPromptExact === undefined) {
     try {
       const { buildSessionContext } = await sessionPort().launch.loadSessionContext()
-      const ctx = await buildSessionContext(data.taskId ?? '', data.cwd, data.host)
+      const ctx = await buildSessionContext(data.taskId ?? '', data.cwd, data.host, { subagentModel: data.subagentModel })
       if (ctx.systemPrompt) bundle.sessionContext = { systemPrompt: ctx.systemPrompt }
     } catch (err) {
       log.session.warn('host start: the session context was left out of the start bundle', { taskId: data.taskId, error: err instanceof Error ? err.message : String(err) })

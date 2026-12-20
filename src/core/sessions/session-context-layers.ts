@@ -215,7 +215,7 @@ async function startLayers(record: SessionRecord, task: Task | undefined, caps: 
   // No boundaries of its own: today's blocks for this task, found word for word.
   const composed = await attempt('Today\'s parts, to name its own', (async () => {
     const { composeSessionContext } = await import('./session-context.js')
-    return (await composeSessionContext(record.taskId ?? '', record.host, task ? { task } : undefined)).composed
+    return (await composeSessionContext(record.taskId ?? '', record.host, { ...(task ? { task } : {}), subagentModel: record.subagentModel })).composed
   })(), COMPOSE_MS)
   // Not read: the stored prompt still shows, whole, as one row (its split says why); not a gap of a preview.
   const blocks = composed.ok ? composed.value.blocks : []

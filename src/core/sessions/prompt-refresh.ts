@@ -42,7 +42,7 @@ export const TASK_CONTEXT_JOIN = TASK_CONTEXT_SEPARATOR;
 const PROMPT_MAX_BYTES = 65_536;
 
 export type RefreshRecord = Pick<SessionRecord, 'appliedAppendSystemPrompt' | 'engine'> & Partial<Pick<SessionRecord, 'appliedAppendSystemPromptRef'>>
-  & Partial<Pick<SessionRecord, 'taskId' | 'lane' | 'promptCache' | 'lastCompactUuid' | 'promptRefresh'>>;
+  & Partial<Pick<SessionRecord, 'taskId' | 'lane' | 'promptCache' | 'lastCompactUuid' | 'promptRefresh' | 'subagentModel'>>;
 /** The longest prompt cache lifetime there is: no entry of the last request outlives it. */
 const MAX_CACHE_TTL_MS = 3_600_000;
 
@@ -206,7 +206,7 @@ export async function freshResumePrompt(
   await (await import('./prompt-inputs.js')).refreshPromptInputs();
   if (!opts.decided && !refreshOnResume(record, task, now, facts)) return null;
   const { buildSessionContext } = await import('./session-context.js');
-  const ctx = await buildSessionContext(record.taskId, record.cwd ?? undefined, record.host ?? undefined);
+  const ctx = await buildSessionContext(record.taskId, record.cwd ?? undefined, record.host ?? undefined, { subagentModel: record.subagentModel });
   if (!ctx.systemPrompt) return null;
   // A session that held the old tagged form keeps being told, in its new prompt, what the tags were.
   const walnut = parseInstructions(stored).legacyTags || stored.includes(LEGACY_TAGS_AFTER_REFRESH)
@@ -244,7 +244,7 @@ export function promptOwedOnResume(record: MissingPromptRecord): boolean {
 export async function missingResumePrompt(record: MissingPromptRecord): Promise<string | null> {
   if (!promptOwedOnResume(record)) return null;
   const { buildSessionContext } = await import('./session-context.js');
-  const ctx = await buildSessionContext(record.taskId!, record.cwd ?? undefined, record.host ?? undefined);
+  const ctx = await buildSessionContext(record.taskId!, record.cwd ?? undefined, record.host ?? undefined, { subagentModel: record.subagentModel });
   const prompt = ctx.systemPrompt;
   return prompt && Buffer.byteLength(prompt, 'utf8') <= PROMPT_MAX_BYTES ? prompt : null;
 }

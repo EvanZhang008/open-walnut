@@ -98,6 +98,7 @@
  */
 
 import { ownReadbackEnabled } from './own-readback-mark.js'
+import { CLI_VALUE_RE } from '../../providers/host-start-core.js'
 import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
 import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
@@ -813,9 +814,10 @@ export async function composeSessionContext(
       // The engine split's subagent model is a default only (claude-session-settings.ts subagentModelEnv): the session
       // is told, so a subagent on a model it did not pick is never a surprise. Read from the launch, never the task's
       // pick: a fallback, a named engine or an ACP engine starts with no such env.
-      if (opts?.subagentModel) {
+      const subagentModel = opts?.subagentModel && CLI_VALUE_RE.test(opts.subagentModel) ? opts.subagentModel : undefined
+      if (subagentModel) {
         taskLine += `Agent-tool subagents that nothing names a model for (your call, a hook or their agent type) run on `
-          + `${opts.subagentModel}, this task's engine split default.\n\n`
+          + `${subagentModel}, this task's engine split default.\n\n`
       }
       // Its isolated workspace (workspaces/scripts.ts): where it is, and what its setup script already installed, or why not.
       if (task.workspace && !task.workspace.left) {

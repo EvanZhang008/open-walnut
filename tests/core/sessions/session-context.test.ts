@@ -252,6 +252,8 @@ describe('buildSessionContext (identity note)', () => {
     const { task } = await addTask({ title: 'Price list', project: 'acme' })
     const line = 'Agent-tool subagents that nothing names a model for (your call, a hook or their agent type) run on sonnet, this task\'s engine split default.'
     expect((await buildSessionContext(task.id, undefined, undefined, { subagentModel: 'sonnet' })).systemPrompt).toContain(line)
+    // A value that is not one CLI value gets no env (subagentModelEnv), so the prompt names none either.
+    expect((await buildSessionContext(task.id, undefined, undefined, { subagentModel: 'a b' })).systemPrompt).not.toContain('Agent-tool subagents that nothing names')
     // A launch with none (a fallback, a named or ACP engine) says nothing, whatever the task's pick holds.
     await updateTaskRaw(task.id, { engine_pick: { key: 'claude:opus>sonnet', engine: 'claude', model: 'opus', subagent_model: 'sonnet', at: '2026-12-19T00:00:00.000Z' } })
     expect((await buildSessionContext(task.id)).systemPrompt).not.toContain('Agent-tool subagents that nothing names')

@@ -16542,7 +16542,7 @@ export class SessionRunner {
       // prompt is the caller's alone (an app's ai.run lane).
       if (!data.profile?.slim) try {
         const { buildSessionContext } = await sessionPort().launch.loadSessionContext()
-        const ctx = await buildSessionContext(taskId ?? '', cwd, data.host, { subagentModel: subagentModelEnv(data.subagentModel).CLAUDE_CODE_SUBAGENT_MODEL })
+        const ctx = await buildSessionContext(taskId ?? '', cwd, data.host, { subagentModel: data.subagentModel })
         if (ctx.systemPrompt) {
           const callerPrompt = appendSystemPrompt
           // Combine: caller-provided prompt takes priority, task context appended after
