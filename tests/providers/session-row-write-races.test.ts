@@ -799,6 +799,53 @@ describe('an init whose status write lands after a stop someone else wrote', () 
   })
 })
 
+describe('a turn end the runner reads after an outside end cleared the row\'s pid', () => {
+  interface TurnInternals {
+    _processStatus: string
+    _statusCommit: Promise<void>
+    _transport: unknown
+    _initEffortRead: boolean
+    _modelCatalog: unknown
+    pid: number | null
+    handleStreamLine(line: string): void
+  }
+
+  it('does not write the ended process\'s pid back, nor say the row running again', async () => {
+    await createRow({ pid: 4242 })
+    const live = session as unknown as TurnInternals
+    const feed = (obj: Record<string, unknown>) => live.handleStreamLine(JSON.stringify(obj))
+    live._processStatus = 'running'
+    live._initEffortRead = true
+    live._modelCatalog = { models: [], fetchedAt: Date.now() }
+    live.pid = 4242
+    feed({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-opus-4-1' })
+    await session.sessionReady
+    await live._statusCommit
+    // A reconcile that found the CLI gone ends the row and clears its pid; the runner stays attached
+    // and still holds that pid, its turn's result line still in the stream it reads.
+    const ended = await tracker.updateSessionRecordConditionally(SID, {
+      process_status: 'stopped', activity: undefined, pid: undefined,
+      status_reason: 'reconciled_authoritative', status_changed_by: 'reconciler',
+    } as never, () => true)
+    expect(ended).toMatchObject({ process_status: 'stopped' })
+    live._transport = {
+      isRemote: true, hasPipe: true, processName: 'claude', pid: null, outputFile: null, host: null,
+      fileSize: 0, imageCache: new Map(), lastEventAt: 0, tailOffset: 0, detach() {}, stopTail() {},
+      processInbound: (text: string) => text,
+    }
+    const from = calls.length
+    feed({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: SID, num_turns: 1, duration_ms: 5 })
+    const persisted = await callAfter(from, (c) => c.name === 'createSessionRecord' && c.args[0] === SID)
+    expect((persisted.args[4] as { pid?: number }).pid).toBe(4242)
+    // The row as the turn end's persist left it: still ended, no pid.
+    expect(await persisted.result).toMatchObject({ process_status: 'stopped' })
+    expect((await persisted.result as SessionRecord).pid).toBeUndefined()
+    await allSettled()
+    await live._statusCommit
+    expect((await tracker.getSessionByClaudeId(SID))?.pid).toBeUndefined()
+  })
+})
+
 describe('a preassigned start whose record persist waits while a person stops it', () => {
   let daemon: MockDaemon
   beforeAll(async () => { daemon = await createMockDaemon() })
