@@ -1442,6 +1442,7 @@ interface SortableGroupItemProps {
 }
 
 function SortableGroupItem({ id, children }: SortableGroupItemProps) {
+  countRender('SortableGroupItem');
   const {
     attributes,
     listeners,
@@ -1524,6 +1525,7 @@ function ProjectHeaderRow({
   onMoveUp?: (project: string) => void;
   onMoveDown?: (project: string) => void;
 }) {
+  countRender('ProjectHeaderRow');
   const projectMenu = useProjectContextMenu({
     onToggleCollapse,
     onNewTask: onAddTask,
