@@ -295,7 +295,11 @@ describe('off, with nothing held: every answer as before led asks', () => {
 
 describe('off, with an ask the Mac never heard of', () => {
   it('the companion says in its drain answer that it still holds one: the Mac names the kind in that same drain, hears of the ask, and relays it', async () => {
-    // Taken while the Mac was away; the switch is turned off before the Mac's first drain.
+    // Taken while the Mac was away; the switch is turned off before the Mac's first drain. This is
+    // also the Mac that turned it off and went away at once, with the companion's copy of the
+    // settings still on: the companion took the ask with the switch on, and nothing it does for the
+    // Mac's return (its drain answer, its door, its store) reads the switch (the guard test's
+    // "the Mac's return" case), so its copy being behind changes none of the steps below.
     const { approval: y, waitToken } = await w.ask('Push the release')
     await w.setExperiment(false)
     expect(await w.mac.mirrors.ledMirror(y.id)).toBeUndefined()

@@ -28,8 +28,13 @@ import { LED_ASK_OPS, ownsLedAskCall, planLedAsk, type LedAskCall, type LedAskDe
 
 const ROOT = path.resolve(__dirname, '../../..')
 
-/** The names by which the source reads the switch, or what follows from it on the other box. */
-const READ = ['takesLedAsks', 'ledAsksSwitchOn', 'LED_ASKS_EXPERIMENT', 'companion_owns_asks', 'keepsLedMirrors', 'macTakesLedAsksBack'] as const
+/**
+ * The names by which the source reads the switch, or what follows from it on the other box.
+ * SWITCHED_V2_KINDS is the drain's map from a kind to its experiment: a reader of the switch through
+ * it names neither the switch nor its id. A reader that reaches the switch by a new name of its
+ * own is not seen here: give that name a row in this list when you add it.
+ */
+const READ = ['takesLedAsks', 'ledAsksSwitchOn', 'LED_ASKS_EXPERIMENT', 'companion_owns_asks', 'keepsLedMirrors', 'macTakesLedAsksBack', 'SWITCHED_V2_KINDS'] as const
 type Read = (typeof READ)[number]
 
 interface Reader {
@@ -65,7 +70,7 @@ const READERS: Record<string, Reader> = {
     why: 'the wiring of `takes` and `macTakesBack`, which only a new ask and "ask again" read; an ask that exists goes by `serves` (case 2 below)',
   },
   'src/core/offline-merge/apply-v2.ts': {
-    reads: { companion_owns_asks: 1, keepsLedMirrors: 1 }, decides: 'kept', keptBy: /LED_ASKS_CLOSING/,
+    reads: { companion_owns_asks: 1, keepsLedMirrors: 1, SWITCHED_V2_KINDS: 7 }, decides: 'kept', keptBy: /LED_ASKS_CLOSING/,
     why: 'the Mac names the kind while it is on, or while a mirror is still open, then with the "no new ask" name beside it',
   },
   'src/core/push/push-test.ts': { reads: { LED_ASKS_EXPERIMENT: 3 }, decides: 'new', why: 'the words of the push test: which switch to turn on' },
@@ -108,6 +113,19 @@ describe('every reader of the led asks\' switch is known, and none strands an as
       expect(r.keptBy, `${file}: a reader an existing ask passes through names what keeps it served`).toBeInstanceOf(RegExp)
       expect(src.code(file), `${file}: ${r.keptBy}`).toMatch(r.keptBy!)
     }
+  })
+
+  it('the Mac\'s return reads no switch on the companion: its drain answer, its two doors and the states it writes go by what it holds', async () => {
+    // The companion reads its own copy of the Mac's settings, which is behind for a Mac that turned
+    // the switch off and went away at once. That copy must not decide what the Mac hears when it
+    // is back: a reader added to one of these files would let a stale "on" or "off" hide an ask.
+    const src = await loadSources(ROOT, ['src'])
+    for (const file of ['src/core/companion-journal.ts', 'src/web/routes/bridge-journal.ts', 'src/web/routes/bridge-approvals.ts', 'src/core/approvals/store.ts']) {
+      expect(src.files, file).toContain(file)
+      expect(READERS[file], `${file} reads the led asks' switch`).toBeUndefined()
+    }
+    // The states' writer reads only whether the Mac takes a new ask back, never the switch itself.
+    expect(READERS['src/core/approvals/led-state.ts']!.reads).toEqual({ macTakesLedAsksBack: 1 })
   })
 
   it('whether the Mac takes a new ask back is read in one place, with the "no new ask" name beside the kind', async () => {
