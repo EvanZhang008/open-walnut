@@ -67,21 +67,30 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
   const row = barRow(swept, more.length + (clear ? 1 : 0), kept);
   const rowRef = useRef<HTMLDivElement>(null);
   const keyRef = useRef<HTMLButtonElement>(null);
+  // Three keys or more, counting a Clear all that may come: in a narrow row they are drawn tight, and only
+  // a row that still has no room for the count beside them stacks them under it (thread-list-bar-model.ts
+  // barFit). Counted with the key that may come, so its coming and going never changes the layout.
+  const fit = useBarFit(rowRef, row === 'bar' && more.length + (clear || kept ? 1 : 0) >= 3, kept, !!clear);
+  const tight = fit !== 'line';
   // Kept at the top of the list's view only while it takes no more than its share of it (barKeptAtTop):
   // in a short pane it is the list's first row and scrolls away with the cards. Read as the row and
   // the view change size; sticky or not, the row stands in the same place, so the reading moves nothing.
-  // Only the row's own change of size keeps to the band (barKeptAtTop `was`); a new view size decides afresh.
+  // Only the row's own change of height keeps to the band (barKeptAtTop `was`); a new view size, row width or layout of its keys decides afresh.
   const [atTop, setAtTop] = useState(true);
   useLayoutEffect(() => {
     const el = rowRef.current;
     // A document with no styles to read (a unit test's) has no box: the row stays at the top, as before.
     const view = row === 'bar' && el && typeof getComputedStyle === 'function' ? scrollBoxOf(el) : null;
     if (!el || !view) { setAtTop(true); return; }
-    let seen = { view: -1, kept: true };
+    // A new width, or a new layout of its keys (barFit, a frame after the width: this effect runs again),
+    // is a new layout too: the window resized (2026-12-20, from 359 to 1256 px the view kept its 312 px by
+    // chance, and the row, 72 px of it on one line, stayed unkept from the 192 px it took stacked at 359).
+    let seen = { view: -1, width: -1, kept: true };
     const read = () => {
       const h = view.clientHeight;
-      const kept = barKeptAtTop(el.offsetHeight, h, h === seen.view ? seen.kept : undefined);
-      seen = { view: h, kept };
+      const w = el.offsetWidth;
+      const kept = barKeptAtTop(el.offsetHeight, h, h === seen.view && w === seen.width ? seen.kept : undefined);
+      seen = { view: h, width: w, kept };
       setAtTop(kept);
     };
     read();
@@ -90,13 +99,8 @@ export function ThreadListBar({ sweep, clear, kept = false, segmented = false, d
     ro.observe(el);
     ro.observe(view);
     return () => ro.disconnect();
-  }, [row]);
+  }, [row, fit]);
   const keptAtTop = row === 'bar' && atTop;
-  // Three keys or more, counting a Clear all that may come: in a narrow row they are drawn tight, and only
-  // a row that still has no room for the count beside them stacks them under it (thread-list-bar-model.ts
-  // barFit). Counted with the key that may come, so its coming and going never changes the layout.
-  const fit = useBarFit(rowRef, row === 'bar' && more.length + (clear || kept ? 1 : 0) >= 3, kept, !!clear);
-  const tight = fit !== 'line';
   // Cards scrolled under it: only a row kept at the top has any.
   useBarStuck(keptAtTop ? rowRef : NO_ROW);
   // His press on Clear all: the list it was pressed in and the cards it let go (letGoBy, read before it runs), read once the press is drawn (the key gone or still there).

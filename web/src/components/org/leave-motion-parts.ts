@@ -6,6 +6,7 @@
  */
 import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from '@/hooks/scroll-anchor';
 import { focusReads } from './useThreadsHold';
+import { LIST_BAR } from './thread-focus';
 import { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT } from './leave-motion-names';
 import { hovered, pointerNow, windowHis } from './leave-input';
 // The names and his input, each in its own file now; still given from here for every reader of the parts.
@@ -236,11 +237,20 @@ export function readAt(root: HTMLElement): Element | null {
   const p = pointerNow();
   if (p && !p.touch && windowHis()) {
     const hit = document.elementFromPoint(p.x, p.y);
-    if (hit && root.contains(hit) && hovered(hit)) return hit;
+    if (hit && root.contains(hit) && hovered(hit)) return overList(hit) ? null : hit;
   }
   const a = document.activeElement;
-  return a && a !== document.body && root.contains(a) && focusReads(a) ? a : null;
+  return a && a !== document.body && root.contains(a) && focusReads(a) && !overList(a) ? a : null;
 }
+
+/**
+ * In the list's bar kept at the top of its view (thread-focus.ts LIST_BAR): it stands over the cards he
+ * reads, first in the page though it is no row of theirs, so it names no place among them. Read as a
+ * place, every card that left under it let the cards in his view glide up (2026-12-20, with made-up
+ * cards: his Clear all in that bar, his pointer resting on it, took a card out above his view and the
+ * card in it glided 337 px up; by the keyboard, or his pointer moved off, the scroll took the gap).
+ */
+const overList = (el: Element): boolean => !!el.closest(`[${LIST_BAR}]`);
 
 /**
  * The scroll takes the gap `el` leaves, so what he reads keeps its place (2026-12-05, a recording:

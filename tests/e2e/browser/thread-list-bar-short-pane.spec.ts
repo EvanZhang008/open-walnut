@@ -43,6 +43,8 @@ const ON = [...PROD, SWEEP_ID, 'threads_cards_tree', 'threads_ack_clear', 'threa
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, threads_ack_stays: true, [SWEEP_ID]: true }
 const PLAIN = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `th-00000000d7a${n}`)
 const OLD = ['th-00000000d781', 'th-00000000d782']
+/** Two cards that wait on his decision: the row draws its "2 decisions open" key beside the count (QA on a copy of his data had one). */
+const NEED = ['th-00000000d7f1', 'th-00000000d7f2']
 const RAIL = '[data-testid="org-rail"]'
 /** thread-list-bar-model.ts BAR_KEPT_SHARE (its module draws in the app's styles, which the test runner cannot load). */
 const BAR_KEPT_SHARE = 0.25
@@ -72,6 +74,7 @@ test.beforeAll(async ({ request }) => {
     // Unread from before the sweep's switch came on: the row's older cards' line.
     cardBefore(STAMP, OLD[0]!, 'The old water butt'),
     cardBefore(STAMP, OLD[1]!, 'The shed gutter'),
+    ...NEED.map((id, i) => ({ ...cardBase(STAMP, id, `Bed plan ${i + 1}`, 'needs', 40 + i), reply: `Bed plan ${i + 1}: which crop goes in?`, replyAt: new Date(Date.now() - (42 + i) * 60_000).toISOString(), options: [{ id: 'o-rocket', label: 'Rocket, sown now', recommended: true }, { id: 'o-lettuce', label: 'Lettuce under glass' }], messages: [m(`tm-${id.slice(3)}`, 46 + i, 'Plan the bed.')] })),
   ]
   fs.mkdirSync(`${home}/org/threads`, { recursive: true })
   fs.writeFileSync(`${home}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
@@ -205,7 +208,7 @@ const keysAt = (page: Page) => page.evaluate((rail) => {
   const keys = ['thread-list-clear', 'org-threads-view-list', 'thread-organize-key'].map((t) => row.querySelector(`[data-testid="${t}"]`)!)
   const apart = keys.every((k) => { const r = k.getBoundingClientRect(); return r.right <= c.left + 0.5 || r.left >= c.right - 0.5 || r.bottom <= c.top + 0.5 || r.top >= c.bottom - 0.5 })
   const phone = window.innerWidth <= 768
-  const named = ['thread-sweep-key', 'thread-list-clear', 'org-threads-view-list', 'org-threads-view-tree', 'thread-organize-key', 'thread-sweep-older-ack']
+  const named = ['thread-sweep-key', 'thread-sweep-decisions', 'thread-list-clear', 'org-threads-view-list', 'org-threads-view-tree', 'thread-organize-key', 'thread-sweep-older-ack']
   const targets = named.flatMap((t) => { const el = row.querySelector<HTMLElement>(`[data-testid="${t}"]`); if (!el) return []; const r = el.getBoundingClientRect(); const h = phone ? Math.max(r.height, 44) : r.height; const m = r.top + r.height / 2; return [{ t, left: r.left, right: r.right, top: m - h / 2, bottom: m + h / 2 }] })
   const meet: string[] = []
   for (let i = 0; i < targets.length; i++) for (let j = i + 1; j < targets.length; j++) {
@@ -217,7 +220,9 @@ const keysAt = (page: Page) => page.evaluate((rail) => {
   // What one line needs: the count, its gap and the keys (thread-list-bar.css: 6 px in a tight row), against the row's width inside.
   const cs = getComputedStyle(row)
   const keysBox = row.querySelector<HTMLElement>('.thread-list-bar-keys')!.getBoundingClientRect()
-  const need = Math.ceil(c.width + 6 + keysBox.width)
+  // The count's side holds its widest key, as useBarFit.ts counts it (the decisions key goes under the count where both do not fit).
+  const side = Math.max(c.width, row.querySelector<HTMLElement>('[data-testid="thread-sweep-decisions"]')?.getBoundingClientRect().width ?? 0)
+  const need = Math.ceil(side + 6 + keysBox.width)
   const inner = Math.floor(row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight))
   return { need, inner, countBottom: Math.round(c.bottom), keysTop: Math.round(Math.min(...keys.map((k) => k.getBoundingClientRect().top))), fit: row.getAttribute('data-fit'), spill: count.scrollWidth - count.clientWidth, inPane: c.left >= v.left - 0.5 && c.right <= v.right + 0.5, countMid: mid(count), mids: keys.map(mid), apart, meet, words: keys[0]!.textContent }
 }, RAIL)
@@ -232,6 +237,27 @@ function keysHold(k: Awaited<ReturnType<typeof keysAt>>, oneLine: boolean): void
   expect(k.meet, 'no two tap targets of the row meet').toEqual([])
   expect(Math.max(...k.mids) - Math.min(...k.mids), 'the row\'s keys stand on one middle line (px)').toBeLessThanOrEqual(1)
   if (oneLine) expect(Math.abs(k.countMid - k.mids[0]!), 'the count stands on the keys\' middle line (px)').toBeLessThanOrEqual(1)
+}
+
+
+/**
+ * The keyboard's ring on every key of the row (standard.md: every button keeps a visible 2 px ring for
+ * the keyboard): Tab from the list's own header through the row, each key it reaches drawn with it.
+ */
+async function ringsHold(page: Page, name: string): Promise<void> {
+  await page.locator(`${RAIL} [data-testid="org-rail-close"]`).focus()
+  await page.keyboard.press('Shift')
+  const want = ['thread-sweep-key', 'thread-sweep-decisions', 'thread-sweep-older-ack', 'org-threads-view-list', 'thread-organize-key']
+  const seen: Record<string, string> = {}
+  for (let i = 0; i < 12 && Object.keys(seen).length < want.length; i++) {
+    await page.keyboard.press('Tab')
+    const r = await page.evaluate(() => { const e = document.activeElement as HTMLElement | null; if (!e) return null; const cs = getComputedStyle(e); return { id: e.dataset.testid ?? e.tagName, ring: e.matches(':focus-visible') && cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2 ? 'ring' : `none: ${cs.outlineStyle} ${cs.outlineWidth}` } })
+    if (r && want.includes(r.id)) seen[r.id] = r.ring
+  }
+  console.log(`[thread-list-bar-short-pane] ${name}: the keyboard's ring on the row's keys: ${JSON.stringify(seen)}`)
+  expect(seen, `${name}: every key of the row reached by Tab, each with the keyboard's ring`).toEqual(Object.fromEntries(want.map((k) => [k, 'ring'])))
+  // The keyboard's focus leaves the list (a key he Tabbed to holds its card in his view: useThreadsHold), as his next click would take it.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 }
 
 test('a short pane: the bar row scrolls away with the cards; beside the chat it is kept at the top; every part is there at the list\'s top', async ({ page }) => {
@@ -300,6 +326,7 @@ test('a short pane: the bar row scrolls away with the cards; beside the chat it 
   const phoneKeys = await keysAt(page)
   console.log(`[thread-list-bar-short-pane] 390 with Clear all: ${JSON.stringify(phoneKeys)}`)
   keysHold(phoneKeys, true)
+  await ringsHold(page, '390')
   // A window 20 px too narrow for one line with Clear all, wide enough without it (the key and its gap
   // take more than 32 px): the count stays first and the keys take a line of their own under it, no tap
   // target of one line meets one of the other, and the key's going and coming keeps the row so (the room
@@ -340,5 +367,39 @@ test('a short pane: the bar row scrolls away with the cards; beside the chat it 
   expect((await keysAt(page)).fit, 'the row is still stacked').toBe('stacked')
   await page.locator(`${RAIL} [data-testid="thread-list-clear"]`).click()
   await expect(page.locator(cardSel(PLAIN[3]!))).toHaveCount(0, { timeout: 15_000 })
+
+  // His window (1256 x 775): the list above the chat, its row wide enough for one line (no tight keys).
+  // A Clear all in the row kept at the top, pressed with his pointer and left resting on it, lets a
+  // greyed card above his view go: the scroll takes its gap, so the card in his view stays where it is
+  // (leave-motion-parts.ts readAt: the bar names no place among the cards).
+  // Unkept here (the row takes more than its share): the window that grows next decides afresh.
+  check((await read(page)).kept, `at ${narrow} the row is not kept at the top`).toBe(false)
+  await page.setViewportSize({ width: 1256, height: 775 })
+  await expect(rail).toHaveAttribute('data-placement', 'top')
+  await expect.poll(fitAt, { timeout: 10_000 }).toBe(null)
+  const his = await rowHolds(page, 'his-1256')
+  expect(his.kept, 'at 1256 the row is kept at the top of the list\'s view').toBe(true)
+  await ringsHold(page, '1256')
+  const above = PLAIN[4]!
+  await ackHolds(page, above)
+  await expect(page.locator(cardSel(above))).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
+  // The greyed card wholly above his view, the card after it at the view's top.
+  await page.evaluate(([rail, id]) => { const body = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!; const g = body.querySelector<HTMLElement>(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)!; body.scrollTop += Math.round(g.getBoundingClientRect().bottom - body.getBoundingClientRect().top) + 20 }, [RAIL, above] as const)
+  await frames(page, 10)
+  const clearKey = page.locator(`${RAIL} [data-testid="thread-list-clear"]`)
+  const kb = (await clearKey.boundingBox())!
+  const on = { x: kb.x + kb.width / 2, y: kb.y + kb.height / 2 }
+  await page.mouse.move(on.x, on.y)
+  // His pointer is on the key, in the row kept at the top, right before the press.
+  await expect(page.locator(`${RAIL} [data-testid="thread-list-bar"]`), 'the row is kept at the top as he presses').toHaveAttribute('data-thread-list-bar', '')
+  expect(await clearKey.evaluate((el, p) => { const hit = document.elementFromPoint(p.x, p.y); return hit === el || el.contains(hit) }, on), 'his pointer rests on Clear all').toBe(true)
+  await watchCards(page)
+  await page.mouse.down(); await page.mouse.up()
+  await page.waitForFunction(() => (window as unknown as { __mv?: { done?: boolean } }).__mv?.done === true)
+  const restOut = await page.evaluate(() => (window as unknown as { __mv: Held }).__mv)
+  console.log(`[thread-list-bar-short-pane] 1256: Clear all with his pointer resting on it, a greyed card above his view, 3 s of frames: ${JSON.stringify(restOut)}`)
+  await expect(page.locator(cardSel(above))).toHaveCount(0, { timeout: 15_000 })
+  expect(restOut.tracked, 'a card was in his view').toBeGreaterThan(0)
+  expect(restOut.moved, 'the cards in his view as a card above it goes, his pointer on the bar (px, every frame for 3 s)').toBeLessThanOrEqual(1)
   expect(errors).toEqual([])
 })
