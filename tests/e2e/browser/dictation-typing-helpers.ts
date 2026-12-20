@@ -33,20 +33,27 @@
  * One reading judges nothing: what one undo does after words landed and more was typed (what an
  * engine's own undo keeps of a value written by script is the engine's).
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { DRAFTED, FULL, type Dictation } from './stt-failure-helpers'
 import { openPressComposer } from './mic-press-first-frame-helpers'
 
-interface Gate { open: () => void; opened: Promise<void> }
-const gate = (): Gate => {
+/**
+ * What a scenario reads and presses: a text box and its mic button. The composer's is one, and
+ * so is every plain box with a mic (box-dictation-typing-helpers.ts drives those with the same
+ * steps).
+ */
+export interface TypedBox { textarea: Locator; mic: Locator }
+
+export interface Gate { open: () => void; opened: Promise<void> }
+export const gate = (): Gate => {
   let open!: () => void
   const opened = new Promise<void>((done) => { open = done })
   return { open, opened }
 }
 
-interface Engine { draft: Gate; final: Gate }
+export interface Engine { draft: Gate; final: Gate }
 
-interface Box { value: string; from: number; to: number; focused: boolean }
+export interface Box { value: string; from: number; to: number; focused: boolean }
 
 /** The frames of the page can be held and let go. Call before the page loads. */
 async function watchFrames(page: Page): Promise<void> {
@@ -95,13 +102,13 @@ async function openTyping(page: Page): Promise<{ d: Dictation; engine: Engine }>
   return { d, engine }
 }
 
-const read = (d: Dictation): Promise<Box> => d.textarea.evaluate((el) => {
+export const read = (d: TypedBox): Promise<Box> => d.textarea.evaluate((el) => {
   const box = el as HTMLTextAreaElement
   return { value: box.value, from: box.selectionStart, to: box.selectionEnd, focused: document.activeElement === box }
 })
 
 /** Read without waiting on a frame: the box may be read while the page's frames are held. */
-async function until(d: Dictation, what: string, holds: (box: Box) => boolean, timeout = 20_000): Promise<Box> {
+export async function until(d: TypedBox, what: string, holds: (box: Box) => boolean, timeout = 20_000): Promise<Box> {
   const end = Date.now() + timeout
   let box = await read(d)
   while (!holds(box) && Date.now() < end) {
@@ -112,7 +119,7 @@ async function until(d: Dictation, what: string, holds: (box: Box) => boolean, t
   return box
 }
 
-const say = (scenario: string, step: string, box: Box): void => {
+export const say = (scenario: string, step: string, box: Box): void => {
   const line = `[dictation-typing] ${scenario}: ${step}: ${JSON.stringify(box)}`
   test.info().annotations.push({ type: 'dictation-typing', description: line })
   console.log(line)
@@ -126,7 +133,7 @@ const say = (scenario: string, step: string, box: Box): void => {
  * its floor (a column's scaleY of 0.167) with the first sound the page samples. An engine whose
  * recorder is a stand-in hands over a part at every stop, heard or not: nothing to wait for.
  */
-async function record(d: Dictation): Promise<void> {
+export async function record(d: TypedBox): Promise<void> {
   await d.mic.click()
   await expect(d.mic).toHaveClass(/mic-recording/, { timeout: 20_000 })
   const standIn = await d.mic.page().evaluate(() => !!(window as unknown as { __standInRecorder?: boolean }).__standInRecorder)
@@ -138,13 +145,13 @@ async function record(d: Dictation): Promise<void> {
 }
 
 /** The take is stopped and its words are on their way. */
-async function stop(d: Dictation): Promise<void> {
+export async function stop(d: TypedBox): Promise<void> {
   await d.mic.click()
   await expect(d.mic).toHaveClass(/mic-transcribing/, { timeout: 20_000 })
 }
 
 /** A live draft is in the box, which then holds `shown`. An engine whose recorder is a stand-in may give none: no conclusion there. */
-async function draftIn(page: Page, d: Dictation, engine: Engine, shown: string): Promise<void> {
+export async function draftIn(page: Page, d: TypedBox, engine: Engine, shown: string): Promise<void> {
   engine.draft.open()
   const end = Date.now() + 15_000
   while (Date.now() < end && (await read(d)).value !== shown) await page.waitForTimeout(100)
@@ -155,11 +162,39 @@ async function draftIn(page: Page, d: Dictation, engine: Engine, shown: string):
 
 const BEFORE = 'before '
 /** Test data: the letters a pinyin input method shows for "hello" while composing, and the two Chinese characters it commits for them. */
-const PINYIN = 'nihao'
-const CHARACTERS = '\u4f60\u597d'
+export const PINYIN = 'nihao'
+export const CHARACTERS = '\u4f60\u597d'
 
 /** The caret to a place in the box, as a click there puts it. */
-const caretTo = (d: Dictation, pos: number) => d.textarea.evaluate((el, at) => (el as HTMLTextAreaElement).setSelectionRange(at, at), pos)
+export const caretTo = (d: TypedBox, pos: number) => d.textarea.evaluate((el, at) => (el as HTMLTextAreaElement).setSelectionRange(at, at), pos)
+
+/** A composition as an engine makes it: its start, then each letter as an input event that says "composing". */
+export const composeLetters = (d: TypedBox, letters: string) => d.textarea.evaluate((el, typed) => {
+  const box = el as HTMLTextAreaElement
+  box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+  for (const letter of typed) {
+    box.setRangeText(letter, box.selectionStart, box.selectionEnd, 'end')
+    box.dispatchEvent(new InputEvent('input', { bubbles: true, data: letter, inputType: 'insertCompositionText', isComposing: true }))
+  }
+}, letters)
+
+/**
+ * The input method commits `characters` over its `letters`. `end`: the engines send the
+ * composition's end behind the last input event or in front of it; 'never': no end follows, and
+ * the last input event still says "composing" (as Chromium's does).
+ */
+export const composeCommit = (d: TypedBox, letters: string, characters: string, end: 'last' | 'first' | 'never') => d.textarea.evaluate((el, given) => {
+  const box = el as HTMLTextAreaElement
+  const start = box.selectionStart - given.letters.length
+  const commit = () => {
+    box.setRangeText(given.characters, start, start + given.letters.length, 'end')
+    box.dispatchEvent(given.end === 'never'
+      ? new InputEvent('input', { bubbles: true, data: given.characters, inputType: 'insertCompositionText', isComposing: true })
+      : new InputEvent('input', { bubbles: true, data: given.characters, inputType: 'insertFromComposition' }))
+  }
+  const ended = () => box.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: given.characters }))
+  if (given.end === 'first') { ended(); commit() } else { commit(); if (given.end === 'last') ended() }
+}, { letters, characters, end })
 
 export function registerDictationTypingScenarios(): void {
   test('nobody typing: the words land at the caret, and the caret is behind them in the box', async ({ page }) => {
@@ -389,14 +424,7 @@ export function registerDictationTypingScenarios(): void {
       await record(d)
       await stop(d)
       // The composition as an engine makes it: its start, then each letter as an input event.
-      await d.textarea.evaluate((el, letters) => {
-        const box = el as HTMLTextAreaElement
-        box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-        for (const letter of letters) {
-          box.setRangeText(letter, box.selectionStart, box.selectionEnd, 'end')
-          box.dispatchEvent(new InputEvent('input', { bubbles: true, data: letter, inputType: 'insertCompositionText', isComposing: true }))
-        }
-      }, PINYIN)
+      await composeLetters(d, PINYIN)
       engine.final.open()
       // The take is over for the mic: its words were handed to the composer, which holds them.
       await expect(d.mic).not.toHaveClass(/mic-recording|mic-transcribing/, { timeout: 20_000 })
@@ -404,16 +432,7 @@ export function registerDictationTypingScenarios(): void {
       say(`composing, ${order}`, 'the words arrived during the composition', held)
       expect(held.value, 'nothing is written under the composition').toBe(BEFORE + PINYIN)
       // The input method commits its characters over the letters.
-      await d.textarea.evaluate((el, { letters, characters, endFirst }) => {
-        const box = el as HTMLTextAreaElement
-        const start = box.selectionStart - letters.length
-        const commit = () => {
-          box.setRangeText(characters, start, start + letters.length, 'end')
-          box.dispatchEvent(new InputEvent('input', { bubbles: true, data: characters, inputType: 'insertFromComposition' }))
-        }
-        const end = () => box.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: characters }))
-        if (endFirst) { end(); commit() } else { commit(); end() }
-      }, { letters: PINYIN, characters: CHARACTERS, endFirst: order === 'the end, then the last input' })
+      await composeCommit(d, PINYIN, CHARACTERS, order === 'the end, then the last input' ? 'first' : 'last')
       const end = await until(d, 'the words are in the box', (box) => box.value.includes(FULL))
       say(`composing, ${order}`, 'the composition ended and the words landed', end)
       expect(end.value, 'no letter of the composition is left, the characters are whole, the words are behind them').toBe(`${BEFORE}${CHARACTERS} ${FULL}`)
@@ -431,17 +450,8 @@ export function registerDictationTypingScenarios(): void {
     await stop(d)
     // A composition starts, its letters go in, the characters are committed over them, and no
     // compositionend follows (the last input event still says "composing", as Chromium's does).
-    await d.textarea.evaluate((el, { letters, characters }) => {
-      const box = el as HTMLTextAreaElement
-      box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-      for (const letter of letters) {
-        box.setRangeText(letter, box.selectionStart, box.selectionEnd, 'end')
-        box.dispatchEvent(new InputEvent('input', { bubbles: true, data: letter, inputType: 'insertCompositionText', isComposing: true }))
-      }
-      const start = box.selectionStart - letters.length
-      box.setRangeText(characters, start, start + letters.length, 'end')
-      box.dispatchEvent(new InputEvent('input', { bubbles: true, data: characters, inputType: 'insertCompositionText', isComposing: true }))
-    }, { letters: PINYIN, characters: CHARACTERS })
+    await composeLetters(d, PINYIN)
+    await composeCommit(d, PINYIN, CHARACTERS, 'never')
     engine.final.open()
     await expect(d.mic).not.toHaveClass(/mic-recording|mic-transcribing/, { timeout: 20_000 })
     const held = await read(d)

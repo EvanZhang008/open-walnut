@@ -190,9 +190,13 @@ show inline after the open ones, other completed hits that show the query fold i
   - It writes the box itself, as the composer does (`put`, the one place): the text, the
     selection and the focus in the task the words land in, and only then the text to the
     owner. When the owner's commit was the first to show the words, a key typed before it went
-    into the old text, the owner stored that, and the words were gone. A box React wrote twice
-    (its owner drew the text from before the words in between) gets its caret back in the
-    commit that shows them; a box that has no selection (`type="email"`) is given none.
+    into the old text, the owner stored that, and the words were gone. In the app that key is
+    one in the middle of a typing burst: at the key that begins a burst the typing watch
+    (`utils/typing-now.ts`) tells its readers, and React draws what waits together with that,
+    before the letter goes in. A test of this types one key before the words and the next one
+    right after them. A box React wrote twice (its owner drew the text from before the words in
+    between) gets its caret back in the commit that shows them; a box that has no selection
+    (`type="email"`) is given none.
   - `follow` is the ONE place its places follow the text. "During a take" is the recorder's own
     answer, handed in as `takeRuns` (a take begun by Retry is one; a press that never recorded
     is none), as the composer asks `micControlRef.current.busy()`.
@@ -205,8 +209,12 @@ show inline after the open ones, other completed hits that show the query fold i
     before it reads the box. The gate pressed a second time lets them go (`wordsGoNow`): a
     leaving waits only once, so a composition's end that is never heard cannot hold a message.
     Pressed a second time while a take still records or is transcribed, it cancels, as ever.
-  - A box that shows another text than the hook is given (the quick bar in a search mode) is
-    not read, written, focused or given a caret: the words go to the end of the text.
+  - A box that holds another text for a while is handed to the hook as no box meanwhile
+    (`boxRef.current` null: the quick bar in a search, `useQuickTake`'s `messageBox`; a
+    `MicInput` the person left): it is not read, written, focused or given a caret, and the
+    words go to the end of the text. The owner has to say so: reading the box cannot tell two
+    equal texts apart (an empty query, an empty message), and the message's words were written
+    into the query. A box handed over that shows another text is left alone too.
   - The hook needs `setText` to hold the words when it returns (React state, or a store that
     tells its listeners in the call): one that stores them later lets React put the old text
     back in the box. `tests/web/box-dictation-guard.test.ts` reads that for every box, through
@@ -215,8 +223,11 @@ show inline after the open ones, other completed hits that show the query fold i
     calls the hook.
   `tests/web/box-dictation-typing.test.ts` runs the rules and these lines in the hook,
   `tests/web/box-dictation-caret.test.ts` its caret, `tests/web/box-dictation-run.test.ts` the
-  seeded sequences and the sends that wait over the real `BoxMic` and send gate, and
-  `tests/web/mic-input-submit-waits.test.ts` the Enter and the blur that wait.
+  seeded sequences and the sends that wait over the real `BoxMic` and send gate,
+  `tests/web/quickbar-take-dictation.test.ts` the quick bar's take over the hook,
+  `tests/web/mic-input-submit-waits.test.ts` the Enter and the blur that wait, and
+  `tests/e2e/browser/box-dictation-typing*.spec.ts` hold three of these boxes in the engines
+  (a one-line box with a send, a textarea, the quick bar).
 - Optimistic bubble dedup is two-tier (`optimistic-dedup.ts`): non-committed messages only dedup
   against history since the turn watermark; committed against all. Id-first
   (`walnutMessageId`), then count-based multiset text matching.

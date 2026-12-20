@@ -89,7 +89,16 @@ export function useQuickTake(bar: TakeBar) {
   // "A take runs" is the recorder's own answer, as in the composer (the recorder is made
   // below, with the hook's callbacks).
   const takeRuns = useRef<() => boolean>(() => false);
-  const dictation = useBoxDictation(bar.boxRef, bar.text, bar.setText, () => takeRuns.current());
+  // The box is the dictation's only while it holds the message. In a search or a question it
+  // holds the query, and reading it cannot tell the two apart when they are equal (both empty):
+  // the message's late words would be written into the query.
+  const inSend = useRef(bar.inSend);
+  inSend.current = bar.inSend;
+  const [messageBox] = useState(() => {
+    const box = bar.boxRef;
+    return { get current() { return inSend.current() ? box.current : null; } };
+  });
+  const dictation = useBoxDictation(messageBox, bar.text, bar.setText, () => takeRuns.current());
   const stt = useSpeechToText({ onDraft: dictation.onDraft, onTranscribe: dictation.onTranscribe, onRefine: dictation.onRefine });
   takeRuns.current = stt.isBusy;
   // The microphone's own line (its failure, a silent mic, a stalled live draft) is the STT hook's to

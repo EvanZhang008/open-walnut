@@ -19,10 +19,13 @@
  *           is the send asked a second time (it waits only once), and a hook that goes hands
  *           the words that still wait to the owner's text.
  *
- * The box is read and written only while it shows the text the hook is given. One that shows
- * another text (the quick bar in a search mode shows the query, not the message) is not where
- * the person types these words: they go to the end of the text, and that box's text, caret and
- * focus are left alone.
+ * The box is read and written only while it shows the text the hook is given. An owner whose
+ * box holds another text for a while hands the hook no box meanwhile (`boxRef.current` null:
+ * the quick bar in a search holds the query, not the message): that is not where the person
+ * types these words, so they go to the end of the text, and the box's text, caret and focus
+ * are left alone. The owner has to say so: reading the box cannot tell two texts apart that
+ * are equal (both empty), and the words would be written into the other one. A box that is
+ * handed over and shows another text all the same is left alone too.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { notifyDictationActivity } from '@/hooks/useSendAfterDictation';

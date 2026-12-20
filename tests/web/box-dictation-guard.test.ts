@@ -103,12 +103,12 @@ describe('the hook: its places move in one function, its text is written in one,
 
   it('whoever holds the hook hands it the recorder\'s own answer to "a take runs", and tells it when the mic is idle again', () => {
     // What is typed while the recorder runs is typed during the take (tests/web/box-dictation-run.test.ts
-    // runs a take begun by Retry through BoxMic). The quick bar's two lines have no run of their own.
+    // runs a take begun by Retry through BoxMic, tests/web/quickbar-take-dictation.test.ts the quick bar's lines).
     const mic = sourceOf(BOX_MIC)
     expect(mic).toMatch(/useBoxDictation\(boxRef, text, setText, \(\) => micControl\.current\?\.busy\(\) \?\? false\)/)
     expect(mic).toMatch(/onSettled=\{dictation\.settled\}/)
     const take = sourceOf(QUICK_TAKE)
-    expect(take).toMatch(/useBoxDictation\(bar\.boxRef, bar\.text, bar\.setText, \(\) => takeRuns\.current\(\)\);[\s\S]{0,200}?takeRuns\.current = stt\.isBusy;/)
+    expect(take).toMatch(/useBoxDictation\(messageBox, bar\.text, bar\.setText, \(\) => takeRuns\.current\(\)\);[\s\S]{0,200}?takeRuns\.current = stt\.isBusy;/)
     expect(take).toMatch(/const takeSettled = dictation\.settled;\s*useEffect\(\(\) => \{ if \(!takeBusy\) takeSettled\(\); \}, \[takeBusy, takeSettled\]\);/)
   })
 
