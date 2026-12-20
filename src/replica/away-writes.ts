@@ -34,9 +34,6 @@ import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type W
 import { noActorAnswer } from './write-actor.js'
 import type { TierBody } from './away-reads.js'
 import { applyVoiceReply } from '../core/sessions/voice-reply.js'
-import { requestSentFrom } from '../core/sessions/sent-from.js'
-import { recentlyDictated } from '../core/stt/learn-from-sends.js'
-import { composeUpstream } from '../core/sessions/upstream-blocks.js'
 import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
 import { routeIsPerson } from '../core/sessions/send-sent-by.js'
 import { PIN_TIER_POLICY, migrateFocusTier } from '../core/types.js'
@@ -199,14 +196,10 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     const message = text(b, 'text', 'message')
     if (message === undefined || !message.trim()) return refusalAnswer('bad_request', 'text must be a non-empty string')
     // A voice-mode send asks for a spoken answer, as on the Mac (session-send-v1.ts).
+    const words = b.voice === true ? applyVoiceReply(message.trim()) : message
     const threadId = followUpThreadOf(b.threadId)
     // Kept for the leader's Threads only as the person's words: a paired device's request the leader's route would judge his (send-sent-by.ts).
     const person = actor.kind === 'device' && routeIsPerson(req)
-    // A person's words say which app they came from, as on the Mac (session-send-v1.ts, core/sessions/sent-from.ts).
-    const said = b.input === 'typed' || b.input === 'dictated' ? b.input : undefined
-    const input = b.voice === true ? 'voice' as const : said ?? (recentlyDictated(message) ? 'dictated' as const : 'typed' as const)
-    const words = person ? composeUpstream(b.voice === true ? message.trim() : message, { voice: b.voice === true, from: requestSentFrom(input) })
-      : b.voice === true ? applyVoiceReply(message.trim()) : message
     return port.send(w, sid, words, typeof b.messageId === 'string' ? b.messageId : undefined, { ...(threadId ? { threadId, ...threadBoxOf(b) } : {}), ...(person ? { person } : {}) })
   }
   const permission: Handler = async (req, w, _actor, p) => {

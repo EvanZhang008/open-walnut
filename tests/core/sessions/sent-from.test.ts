@@ -8,7 +8,8 @@ import {
   sentFromOfArg, sentFromOfHints, sentFromOfText, withSendClient, type SentFrom,
 } from '../../../src/core/sessions/sent-from.js'
 import { composeHinted, parseHinted, splitHinted } from '../../../src/core/hints/hint-format.js'
-import { composeUpstream, upstreamPersonBlocks } from '../../../src/core/sessions/upstream-blocks.js'
+import { upstreamPersonBlocks } from '../../../src/core/sessions/upstream-blocks.js'
+import { sendInputOf } from '../../../src/core/sessions/sent-from.js'
 import { voiceReplyBlock } from '../../../src/core/sessions/voice-reply.js'
 
 // The user agents each app's requests carry (iOS names an app request `<app>/<build> CFNetwork/ Darwin/`).
@@ -28,6 +29,10 @@ describe('which app a request comes from', () => {
   it('the iPhone app by the user agent iOS gives its requests, or by its own word', () => {
     expect(sendClientOf({ 'user-agent': IPHONE_UA })).toBe('iphone')
     expect(sendClientOf({ 'x-walnut-client': 'iphone' })).toBe('iphone')
+    // The Mac app's native calls carry the same agent string, to their own Mac's loopback only.
+    expect(sendClientOf({ 'user-agent': IPHONE_UA }, undefined, { loopback: true })).toBe('mac')
+    // What the app said wins, wherever it came from (the companion's forward names the phone).
+    expect(sendClientOf({ 'user-agent': IPHONE_UA, 'x-walnut-client': 'iphone' }, undefined, { loopback: true })).toBe('iphone')
   })
 
   it('a request no app named says nothing: a browser alone, a script, an unknown name', () => {
@@ -59,7 +64,7 @@ describe('the sent-from block', () => {
       expect(sentFromOfArg(sentFromArg(from))).toEqual(from)
       expect(sentFromOfHints(parseHinted(`hello\n\n${block}`).hints)).toEqual(from)
     }
-    expect(sentFromBlock({ client: 'iphone', input: 'voice' })).toContain('the iPhone app, spoken in voice mode')
+    expect(sentFromBlock({ client: 'iphone', input: 'voice' })).toContain('the iPhone app, in voice mode')
     expect(sentFromBlock({ client: 'mac', input: 'dictated' })).toContain('the Mac app, dictated by voice')
     expect(sentFromBlock({ client: 'web', input: 'typed' })).toContain('the web console in a browser, typed')
     expect(allSentFromBlocks()).toHaveLength(every.length)
@@ -80,19 +85,21 @@ describe('the sent-from block', () => {
   })
 })
 
-describe('a send relayed by the companion', () => {
-  it('carries the block before voice mode\'s, which stays last, and the receiver keeps both as Walnut\'s', () => {
-    const relayed = composeUpstream('what failed?', { voice: true, from: { client: 'iphone' } })
-    expect(relayed.endsWith(voiceReplyBlock())).toBe(true)
-    expect(sentFromOfText(relayed)).toEqual({ client: 'iphone', input: 'voice' })
-    const split = splitHinted(relayed, upstreamPersonBlocks())
+describe('a relayed line that already carries the block', () => {
+  it('its receiver keeps it and voice mode\'s as Walnut\'s, never as his words', () => {
+    const line = composeHinted('what failed?', { before: [], after: [sentFromBlock({ client: 'iphone', input: 'voice' }), voiceReplyBlock()] })
+    const split = splitHinted(line, upstreamPersonBlocks())
     expect(split?.text).toBe('what failed?')
     expect(split?.kinds).toEqual(['sent-from', 'voice-reply'])
   })
+})
 
-  it('no app named and no voice: the words go as they are', () => {
-    expect(composeUpstream('hi', { voice: false, from: null })).toBe('hi')
-    expect(composeUpstream('/compact', { voice: true, from: { client: 'iphone' } })).toBe('/compact')
+describe('how a phone send\'s words were entered', () => {
+  it('voice mode, then what the app said, else nothing is claimed', async () => {
+    expect(await sendInputOf({ voice: true, input: 'typed', text: 'x' })).toBe('voice')
+    expect(await sendInputOf({ voice: false, input: 'dictated', text: 'x' })).toBe('dictated')
+    expect(await sendInputOf({ voice: false, input: 'typed', text: 'x' })).toBe('typed')
+    expect(await sendInputOf({ voice: false, input: 'shouted', text: 'nothing like any take' })).toBeUndefined()
   })
 })
 
@@ -105,7 +112,7 @@ describe('task_history names the app on his row', () => {
     const { transcriptRowsFromJsonl } = await import('../../../src/core/sessions/transcript-from-jsonl.js')
     const { shapeHistory } = await import('../../../src/ops/task-history-shape.js')
     const jsonl = [
-      line(composeUpstream('why does voice mode stop?', { voice: true, from: { client: 'iphone' } }), 1),
+      line(composeHinted('why does voice mode stop?', { before: [], after: [sentFromBlock({ client: 'iphone', input: 'voice' }), voiceReplyBlock()] }), 1),
       line(composeHinted('typed on the Mac', { before: [], after: [sentFromBlock({ client: 'mac', input: 'typed' })] }), 2),
       line('<walnut-message kind="peer-note" from="Docs lead [aaaaaaaa]">\nDone.\n</walnut-message>', 3),
     ].join('\n')

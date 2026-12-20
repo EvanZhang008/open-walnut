@@ -130,7 +130,7 @@ export function isTunnelPort(port: number | undefined): boolean {
   return port !== undefined && tunnelPorts.has(port)
 }
 
-interface RequestLike {
+export interface RequestLike {
   socket?: { remoteAddress?: string; localPort?: number }
   headers: IncomingHttpHeaders
 }

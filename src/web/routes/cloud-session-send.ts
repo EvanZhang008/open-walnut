@@ -95,6 +95,8 @@ const sendsInFlight = new Map<string, Promise<void>>()
 /** What a send route heard of its sender (cloudSend). */
 export interface SendHeard {
   threadId?: string; person?: boolean
+  /** The app the person sent it from, as the `sent-from` hint's argument (core/sessions/sent-from.ts): rides every hop to the leader, which an older one ignores. */
+  sentFrom?: string
   /** The box of the thread's card it was typed in (threads_box_input): rides every hop below, so the leader files it with its box (core/org/thread-box-follow-up.ts). */
   threadBox?: BoxRef
 }
@@ -176,7 +178,8 @@ async function cloudSendOnce(
   order: { behind: boolean; answerBy: number },
   heard: SendHeard,
 ): Promise<void> {
-  const { threadId, person, threadBox } = heard
+  const { threadId, person, threadBox, sentFrom } = heard
+  const from = person && sentFrom ? { sentFrom } : {}
   // The box rides as the wire's two fields (session-chat.ts threadRe, threadReAt).
   const box = threadId ? boxWire(threadBox) : {}
   const projected = await resolveHostOrAnswer(res, sessionId)
@@ -210,7 +213,7 @@ async function cloudSendOnce(
   }
   const queue = await import('../../core/send-queue.js')
   // A held send keeps its thread on its row (send-queue.ts), so the sweep's relay names it too.
-  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true as const } : {}) }
+  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true as const } : {}), ...from }
   // A held answer names the hop the message actually waits on (send-queue.ts heldFor).
   const held = async (): Promise<Record<string, unknown>> => ({
     messageId, queued: true,
@@ -338,7 +341,7 @@ async function cloudSendOnce(
     // The thread rides the frame: the leader files it there, its announce or not (daemon-connection.ts);
     // and whether the person sent it: only then do his words answer the decision it holds (org/follow-up-answer.ts).
     const relayPromise = bridgeRequest(host, 'session.message', {
-      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true } : {}),
+      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true } : {}), ...from,
     }, 50_000).catch((err: unknown) => {
       if (err instanceof BridgeOfflineError) throw err
       // Transport-level failure mid-relay (bridge WS died, request timer):

@@ -24,7 +24,8 @@ import { generateId } from '../session-queue-store.js';
 import { ambientTestRun } from '../test-run.js';
 import { ambientAutomatedClient } from '../sessions/automated-client.js';
 import { requestSentFrom, sentFromArg, sentFromBlock, sentFromOfText, SENT_FROM_KIND, type SentFrom } from '../sessions/sent-from.js';
-import { composeHinted, parseHinted, renderHintBlock, splitHinted, type CarriedHint } from './hint-format.js';
+import { composeEscaped, composeHinted, parseHinted, renderHintBlock, splitHinted, type CarriedHint } from './hint-format.js';
+import { voiceReplyBlock } from '../sessions/voice-reply.js';
 import { effectiveHints, hintApplies, needsTaskForAudience, type EffectiveHint, type HintTarget } from './hint-registry.js';
 import { dueReasons } from './hint-schedule.js';
 import { hookStatementVoid } from '../sessions/hook-statement.js';
@@ -488,6 +489,19 @@ export function sentFromRequested(
 }
 
 /**
+ * `blocks` after `text`, but before a trailing voice-reply block, which stays last: it overrides the
+ * output style for that reply (docs/reference/message-hints.md).
+ */
+export function appendBeforeVoice(text: string, blocks: readonly string[]): string {
+  if (!blocks.length) return text;
+  const voice = voiceReplyBlock();
+  const at = text.lastIndexOf(voice);
+  return at >= 0 && !text.slice(at + voice.length).trim()
+    ? `${text.slice(0, at)}${blocks.join('\n')}\n${text.slice(at)}`
+    : `${text}\n\n${blocks.join('\n')}`;
+}
+
+/**
  * The net under every way a person's words reach a session's queue (session-message-queue.ts): a
  * line of his that carries no `sent-from` block yet gets one, of the current request's app, so a
  * send path that never ran the pipeline (or a new one) still says where it came from. `text` is
@@ -499,15 +513,10 @@ export async function withSentFromNet(text: string, from: SentFrom | null = requ
   try {
     const config = await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
     if (!effectiveHints(config).some((h) => h.kind === SENT_FROM_KIND && h.enabled)) return text;
-    // Voice mode's own block says how the words were entered, and stays last (it overrides the output style).
-    const { voiceReplyBlock } = await import('../sessions/voice-reply.js');
-    const voiceBlock = voiceReplyBlock();
-    const at = text.lastIndexOf(voiceBlock);
-    const block = sentFromBlock(at >= 0 ? { ...from, input: 'voice' } : from);
+    // Voice mode's own block says how the words were entered.
+    const voice = text.includes(voiceReplyBlock());
     log.session.info('sent-from: a person\'s line reached the queue without the block, added by the net', { client: from.client });
-    return at >= 0 && !text.slice(at + voiceBlock.length).trim()
-      ? `${text.slice(0, at)}${block}\n\n${text.slice(at)}`
-      : `${text}\n\n${block}`;
+    return appendBeforeVoice(text, [sentFromBlock(voice ? { ...from, input: 'voice' } : from)]);
   } catch {
     return text;
   }
@@ -668,15 +677,22 @@ export async function previewNextSendHints(sessionId: string, record: HintRecord
  * (`on_request`), rendered by the registry and composed the way every send composes them.
  * Never throws: a failure leaves the message as it is.
  */
-export async function requestedHintBlocks(message: string, requested: RequestedHints, opts: { config?: HintConfig } = {}): Promise<string> {
+export async function requestedHintBlocks(
+  message: string,
+  requested: RequestedHints,
+  /** `escaped`: the message is escaped already (a quick start's). `last`: Walnut's blocks that close it (voice mode's). */
+  opts: { config?: HintConfig; escaped?: boolean; last?: readonly string[] } = {},
+): Promise<string> {
+  const last = opts.last ?? [];
+  const compose = opts.escaped ? composeEscaped : composeHinted;
   try {
     const config = opts.config !== undefined ? opts.config : await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);
     const plan = planHints({ hints: effectiveHints(config), target: { sessionId: '' }, record: null, config, requested, only: new Set(['on_request']) });
-    if (!plan.before.length && !plan.after.length) return message;
-    return composeHinted(message, { before: plan.before, after: plan.after });
+    if (!plan.before.length && !plan.after.length && !last.length) return message;
+    return compose(message, { before: plan.before, after: [...plan.after, ...last] });
   } catch (err) {
     log.session.warn('message hints: first message carries no requested hint', { error: err instanceof Error ? err.message : String(err) });
-    return message;
+    return last.length ? compose(message, { before: [], after: [...last] }) : message;
   }
 }
 
@@ -731,7 +747,8 @@ export async function prepareStartHints<T extends StartHintData>(data: T, opts: 
       message: parseHinted(data.message).text,
     });
     if (!plan.carried.length) return none;
-    const message = [...(plan.before.length ? [plan.before.join('\n')] : []), data.message, ...(plan.after.length ? [plan.after.join('\n')] : [])].join('\n\n');
+    // After the launcher's text, but before a voice-reply block it ends with: that one stays last.
+    const message = appendBeforeVoice([...(plan.before.length ? [plan.before.join('\n')] : []), data.message].join('\n\n'), plan.after);
     const now = opts.now ?? Date.now;
     return {
       data: { ...data, message },

@@ -78,7 +78,11 @@ export interface ComposedHints {
  * escaped, so a hint-free message keeps the invariant every reader relies on.
  */
 export function composeHinted(message: string, hints: ComposedHints): string {
-  const body = escapeHintTags(message);
+  return composeEscaped(escapeHintTags(message), hints);
+}
+
+/** composeHinted for a body already escaped (escapeHintTags): escaping it again would garble his words. */
+export function composeEscaped(body: string, hints: ComposedHints): string {
   const parts: string[] = [];
   if (hints.before.length) parts.push(hints.before.join('\n'));
   parts.push(body);

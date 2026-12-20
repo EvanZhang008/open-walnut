@@ -9,9 +9,11 @@
  *   - the web app says `x-walnut-client: web | mac` on its `/api/` calls and `?client=` on its socket
  *     (web/src/api/send-client.ts): `mac` inside the Mac app's web view (web/src/utils/mac-app.ts);
  *   - the iPhone app is the `Walnut/<version> ... CFNetwork/` user agent iOS gives every app request
- *     (the same test ui-prefs.ts reads), or `x-walnut-client: iphone`;
+ *     (the same test ui-prefs.ts reads), or `x-walnut-client: iphone`. The Mac app's own native calls
+ *     (Siri, shortcuts, dictation) carry the same agent string, but only to their own Mac's loopback,
+ *     which no phone reaches (local-person-proof.ts): there it is the Mac app;
  *   - the companion forwards what it decided to the Mac in `x-walnut-client` (v1-forward/policy.ts), and
- *     a send it relays carries the block itself (applySentFrom).
+ *     a send it relays names it in the relay frame (`sentFrom`, cloud-session-send.ts), never in the words.
  * A request no app named (a script, the CLI, an older page until it reloads) carries no block: the
  * hint says only what an app said.
  *
@@ -22,6 +24,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { renderHintBlock } from '../hints/hint-format.js';
+import { SEND_CLIENT_HEADER, SEND_CLIENT_PARAM } from '../../lib/send-client-wire.js';
 
 export const SEND_CLIENTS = ['iphone', 'web', 'mac'] as const;
 export type SendClient = (typeof SEND_CLIENTS)[number];
@@ -32,9 +35,7 @@ export interface SentFrom { client: SendClient; input?: SendInput }
 
 /** The hint kind (hints/hint-registry.ts). */
 export const SENT_FROM_KIND = 'sent-from';
-export const SEND_CLIENT_HEADER = 'x-walnut-client';
-/** The socket's query parameter: browsers cannot set a header on a WebSocket. */
-export const SEND_CLIENT_PARAM = 'client';
+export { SEND_CLIENT_HEADER, SEND_CLIENT_PARAM };
 
 type HeaderBag = Record<string, string | string[] | undefined>;
 
@@ -45,8 +46,11 @@ export const isSendInput = (v: unknown): v is SendInput => typeof v === 'string'
 /** The iPhone app's requests: iOS names every app request `<app>/<build> CFNetwork/<v> Darwin/<v>`. */
 const IPHONE_UA = /^Walnut\/[^ ]+ .*CFNetwork\//;
 
-/** Pure: the app a request (its headers, and for a socket its URL) comes from, undefined when it does not say. */
-export function sendClientOf(headers: HeaderBag | undefined, url?: string): SendClient | undefined {
+/**
+ * Pure: the app a request (its headers, and for a socket its URL) comes from, undefined when it does
+ * not say. `loopback`: the request came to this leader from its own machine (the Mac app's native calls).
+ */
+export function sendClientOf(headers: HeaderBag | undefined, url?: string, opts: { loopback?: boolean } = {}): SendClient | undefined {
   const said = first(headers?.[SEND_CLIENT_HEADER]);
   if (isClient(said)) return said;
   if (url) {
@@ -56,7 +60,8 @@ export function sendClientOf(headers: HeaderBag | undefined, url?: string): Send
     } catch { /* an unreadable URL says nothing */ }
   }
   const ua = (Array.isArray(headers?.['user-agent']) ? headers?.['user-agent'][0] : headers?.['user-agent']) ?? '';
-  return IPHONE_UA.test(ua) ? 'iphone' : undefined;
+  if (!IPHONE_UA.test(ua)) return undefined;
+  return opts.loopback ? 'mac' : 'iphone';
 }
 
 const ambient = new AsyncLocalStorage<{ client: SendClient; live: () => boolean }>();
@@ -101,8 +106,8 @@ const CLIENT_WORDS: Record<SendClient, string> = {
 };
 
 const INPUT_WORDS: Record<SendInput, string> = {
-  voice: 'spoken in voice mode (a speech transcript, the user hears the answer)',
-  dictated: 'dictated by voice into the composer (a speech transcript), then sent',
+  voice: 'in voice mode',
+  dictated: 'dictated by voice (a speech transcript)',
   // The system's own dictation (the OS keyboard's) types into the box: Walnut cannot tell it from typing.
   typed: 'typed (not through Walnut\'s voice input)',
 };
@@ -134,4 +139,17 @@ export function sentFromOfText(raw: string | undefined): SentFrom | undefined {
 export function sentFromOfHints(hints: ReadonlyArray<{ kind: string; arg?: string }> | undefined): SentFrom | undefined {
   const h = hints?.find((x) => x.kind === SENT_FROM_KIND);
   return h ? sentFromOfArg(h.arg) : undefined;
+}
+
+/**
+ * How a send's words were entered, from what its app said: voice mode is `voice`; the app's own
+ * `input` ('typed' | 'dictated'); else `dictated` when the words are a take this server transcribed
+ * lately (stt/learn-from-sends.ts). Otherwise undefined: a take transcribed on another server (the
+ * companion while the send went to the Mac) leaves nothing here to compare, so nothing is claimed.
+ */
+export async function sendInputOf(o: { voice: boolean; input: unknown; text: string }): Promise<SendInput | undefined> {
+  if (o.voice) return 'voice';
+  if (o.input === 'typed' || o.input === 'dictated') return o.input;
+  const { recentlyDictated } = await import('../stt/learn-from-sends.js');
+  return recentlyDictated(o.text) ? 'dictated' : undefined;
 }

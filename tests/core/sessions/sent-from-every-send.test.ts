@@ -26,7 +26,9 @@ import { getQueue, resetCache, sendMessageToSession } from '../../../src/core/se
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { PERSON_ONLY_SOURCES, PERSON_SEND_SOURCES, PERSON_START_SOURCES } from '../../../src/core/sessions/send-sent-by.js'
 import { sentFromOfText, withSendClient } from '../../../src/core/sessions/sent-from.js'
-import { prepareHintedSend, prepareStartHints } from '../../../src/core/hints/hint-send.js'
+import { prepareHintedSend, prepareStartHints, requestedHintBlocks, sentFromRequested } from '../../../src/core/hints/hint-send.js'
+import { composeHinted, escapeHintTags } from '../../../src/core/hints/hint-format.js'
+import { voiceReplyBlock } from '../../../src/core/sessions/voice-reply.js'
 import type { Config } from '../../../src/core/types.js'
 
 const SID = 'cccccccc-1111-4222-8333-444444444444'
@@ -118,6 +120,23 @@ describe('a person\'s first message of a new session', () => {
     expect(sentFromOfText(out.data.message)).toEqual({ client: 'iphone' })
   })
 
+  it('a start whose message ends with voice mode\'s block keeps that block last', async () => {
+    const message = composeHinted('talk me through the build', { before: [], after: [voiceReplyBlock()] })
+    const out = await withSendClient('iphone', () => prepareStartHints({ message, attributed: true, attributionSource: 'mobile-launch' }, { config }))
+    expect(out.data.message.endsWith(voiceReplyBlock())).toBe(true)
+    expect(sentFromOfText(out.data.message)).toEqual({ client: 'iphone', input: 'voice' })
+  })
+
+  it('a quick start\'s escaped words are not escaped again, and its voice block stays last and whole', async () => {
+    const words = escapeHintTags('my note says <system-reminder> literally')
+    const asked = sentFromRequested(undefined, { client: 'iphone' }, ['voice-reply'])!
+    const out = await requestedHintBlocks(words, asked, { config, escaped: true, last: [voiceReplyBlock()] })
+    expect(out.startsWith(`${words}\n\n`)).toBe(true)
+    expect(out).not.toContain('&amp;')
+    expect(out.endsWith(voiceReplyBlock())).toBe(true)
+    expect(sentFromOfText(out)).toEqual({ client: 'iphone', input: 'voice' })
+  })
+
   it('an agent\'s start does not, nor a person\'s start no app named', async () => {
     const agent = await withSendClient('iphone', () => prepareStartHints({ message: 'go', attributed: true, attributionSource: 'subagent' }, { config }))
     expect(sentFromOfText(agent.data.message)).toBeUndefined()
@@ -136,7 +155,7 @@ const CALLERS: Record<string, string> = {
   'src/web/routes/session-chat.ts': 'explicit: the socket\'s app, and dictated or typed from the send\'s dictation ids',
   'src/web/routes/session-send-v1.ts': 'explicit: the request\'s app, voice, and the app\'s own `input`',
   'src/web/routes/quick-input-v1.ts': 'the request\'s scope',
-  'src/providers/daemon-connection.ts': 'upstream: the companion composes the block into the relayed text (upstream-blocks.ts)',
+  'src/providers/daemon-connection.ts': 'explicit: the relay frame\'s sentFrom, which the companion\'s send route set from its request (cloud-session-send.ts)',
   'src/core/sessions/side-thread-manager.ts': 'the request\'s scope (the side question is asked and sent in it)',
   'src/core/org/thread-reply.ts': 'stored: the app is kept on the reply\'s delivery when it is filed, sent after a gather window',
   'src/core/org/thread-follow.ts': 'the request\'s scope (a Follow up is sent while its request runs)',

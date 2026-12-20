@@ -6,8 +6,7 @@
  */
 import { inMacApp } from '@/utils/mac-app';
 
-export const SEND_CLIENT_HEADER = 'x-walnut-client';
-export const SEND_CLIENT_PARAM = 'client';
+export { SEND_CLIENT_HEADER, SEND_CLIENT_PARAM } from '../../../src/lib/send-client-wire';
 
 export function sendClientName(w: Window = window): 'mac' | 'web' {
   return inMacApp(w) ? 'mac' : 'web';

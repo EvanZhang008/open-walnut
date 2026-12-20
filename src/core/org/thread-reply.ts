@@ -267,9 +267,11 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
   const { frameAsTaskWriter } = await import('../sessions/send-frame.js');
   clock.mark('words');
   // Already filed (under its key): the capture finds it filed and only names the thread.
-  const { requestSentFrom, sentFromOfArg } = await import('../sessions/sent-from.js');
-  // The app he sent it from, kept on its delivery when it was filed: this send runs after its request ended.
-  const sentFrom = human ? sentFromOfArg(first.message.delivery?.from) ?? requestSentFrom() : null;
+  const { sentFromOfArg } = await import('../sessions/sent-from.js');
+  // The app he sent them from, kept on each delivery when it was filed: this send runs after its request
+  // ended. Replies gathered from different apps name none: one block cannot say two.
+  const froms = new Set(going.map((g) => g.message.delivery?.from));
+  const sentFrom = human ? (froms.size === 1 ? sentFromOfArg([...froms][0]) ?? null : null) : null;
   const prepared = await prepareHintedSend(sid, s, body, { sentBy: human ? 'person' : 'agent', sentFrom, threadId: first.thread.id, ...(first.message.key ? { threadKey: first.message.key } : {}), clock });
   // A task's reply is that task's note, named as its task_send names it (send-frame.ts), its hints
   // inside the one envelope as the queue's frame holds them; a writer Walnut cannot name (no task

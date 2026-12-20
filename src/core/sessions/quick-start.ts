@@ -595,14 +595,16 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     sessionMessage = escapeHintTags(sessionMessage);
     // Last of the human-side text, after the cards: a reply-style line is read
     // best nearest the end (the same placement the send path uses).
-    if (params.messageSuffix && message.trim()) sessionMessage = `${sessionMessage}\n\n${params.messageSuffix}`;
+    const suffix = params.messageSuffix && message.trim() ? params.messageSuffix : undefined;
     // A person's words say which app they came from (sessions/sent-from.ts); voice mode's line is voice.
-    const { requestSentFrom } = await import('./sent-from.js');
-    const { requestedHintBlocks, sentFromRequested } = await import('../hints/hint-send.js');
-    const voiced = !!params.messageSuffix?.includes('Walnut (voice-reply)');
+    const [{ requestSentFrom }, { requestedHintBlocks, sentFromRequested }, { voiceReplyBlock }] = await Promise.all([
+      import('./sent-from.js'), import('../hints/hint-send.js'), import('./voice-reply.js'),
+    ]);
     const from = isPersonSource(params.source) && message.trim() ? (params.sentFrom !== undefined ? params.sentFrom : requestSentFrom()) : null;
-    const asked = sentFromRequested(params.hints, from, voiced ? ['voice-reply'] : undefined);
-    if (asked) sessionMessage = await requestedHintBlocks(sessionMessage, asked);
+    const asked = sentFromRequested(params.hints, from, suffix === voiceReplyBlock() ? ['voice-reply'] : undefined);
+    // The words are escaped already, and the suffix (voice mode's block) closes the message, after the hints.
+    if (asked) sessionMessage = await requestedHintBlocks(sessionMessage, asked, { escaped: true, ...(suffix ? { last: [suffix] } : {}) });
+    else if (suffix) sessionMessage = `${sessionMessage}\n\n${suffix}`;
   }
   if (messagePrefix) {
     sessionMessage = messagePrefix + sessionMessage;

@@ -3814,8 +3814,7 @@ primary box the same endpoints serve directly — no bridge involved.
     session's model and `task_history` read which app sent each message and how (the `sent-from` hint,
     docs/reference/message-hints.md); `voice: true` always reads as voice mode. Any other value is
     ignored, never refused. An app that sends none (the iPhone app today) reads as `dictated` when its
-    words are a take this server transcribed in the last 15 minutes (`/stt/transcribe`, the recordings),
-    else `typed`.
+    words are a take this server transcribed in the last 15 minutes, and says nothing of how otherwise.
   - `messageId` (additive) — a client-supplied stable id (`qm-…`, ≤64 chars of
     `[A-Za-z0-9-]`) that makes the send IDEMPOTENT: a retry after a lost 202
     reuses the original id and collapses onto the already-queued/delivered

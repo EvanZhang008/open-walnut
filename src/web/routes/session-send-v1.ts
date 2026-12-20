@@ -16,8 +16,7 @@ import { CLOUD_MODE } from '../../constants.js'
 import { prepareHintedSend } from '../../core/hints/hint-send.js'
 import { routeIsPerson, routeSource } from '../../core/sessions/send-sent-by.js'
 import { applyVoiceReply } from '../../core/sessions/voice-reply.js'
-import { requestSentFrom } from '../../core/sessions/sent-from.js'
-import { composeUpstream } from '../../core/sessions/upstream-blocks.js'
+import { requestSentFrom, sendInputOf, sentFromArg } from '../../core/sessions/sent-from.js'
 import { withImagePaths, type SessionImage } from '../../core/sessions/cloud-images.js'
 import { cloudSend } from './cloud-session-send.js'
 import { sendError } from './cloud-send-words.js'
@@ -103,15 +102,9 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       return
     }
     const voice = rawVoice === true
-    // Additive: `input` = how the composer's words were entered ('typed' or 'dictated'); voice mode is
-    // `voice`. With the app the request came from, every send says where it came from (core/sessions/sent-from.ts).
-    // Anything else is ignored, never refused: an older app says nothing of it.
-    // An app that does not say (the phone today) is `dictated` when its words are a take this server
-    // transcribed lately (stt/learn-from-sends.ts: the phone's voice input is transcribed by the server
-    // its sends reach), else `typed`, as the web's composer is without Walnut's voice input.
-    const rawInput = req.body?.input
-    const said = rawInput === 'typed' || rawInput === 'dictated' ? rawInput : undefined
-    const sentFrom = requestSentFrom(voice ? 'voice' : said ?? ((await import('../../core/stt/learn-from-sends.js')).recentlyDictated(text) ? 'dictated' : 'typed'))
+    // Additive: `input` = how the composer's words were entered ('typed' or 'dictated'); with the app the
+    // request came from, a person's send says where it came from (core/sessions/sent-from.ts).
+    const sentFrom = routeIsPerson(req) ? requestSentFrom(await sendInputOf({ voice, input: req.body?.input, text })) : null
     // Additive: `interrupt: true` = stop the running turn and deliver this message in a
     // fresh one (the console's "Interrupt & send"); without it a message sent mid-turn
     // joins the turn or waits behind it.
@@ -191,8 +184,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       }
       // The voice hint rides IN the relayed text: the primary keeps the block
       // where it is when it adds its own hints (hint-format.ts splitHinted).
-      const relayed = routeIsPerson(req) ? composeUpstream(text, { voice, from: sentFrom }) : voice ? applyVoiceReply(text) : text
-      await cloudSend(res, sessionId, relayed, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}) })
+      // The app it was sent from rides beside the words, never in them: an older leader ignores the field.
+      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}) })
       return
     }
 

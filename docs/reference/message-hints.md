@@ -161,20 +161,28 @@ carries one threads note: a cleanup due beside a filing note joins that block, i
 `sent-from` (every message a person sends; since 2026-12-20, after an agent handed the user's
 voice-mode questions to the web's work while he had used the iPhone app): which app the words came
 from (`iphone`, `web`, `mac`) and how they were entered (`voice` in voice mode, `dictated` through
-Walnut's voice input, `typed`; a phone send is `dictated` when its words are a take the server
-transcribed in the last 15 minutes, `stt/learn-from-sends.ts recentlyDictated`), as
-`Walnut (sent-from iphone.voice): the user sent this from the iPhone app, ...` after the words and
-before voice mode's block, about 130 bytes. The app comes from the request: the web app's
-`x-walnut-client: web | mac` header and `?client=` socket parameter (`web/src/api/send-client.ts`),
-the iPhone app's `Walnut/<build> CFNetwork/` user agent, and the companion forwards what it read
-(`v1-forward/policy.ts`) or composes the block into a relayed send (`src/core/sessions/upstream-blocks.ts`).
-A request no app named carries none. Walnut asks for it itself on each person's send
-(`hint-send.ts sentFromRequested`; a client's own ask of the kind is dropped), the queue adds it to
-a person's line that reached it without one (`withSentFromNet`), and a thread reply keeps its app
-on its delivery for the send after the gather window. task_history and the transcript read it back
-as the row's `sentFrom` (`{ client, input? }`). Limits: the system keyboard's own dictation reads as
-typed, and a phone take sent more than 15 minutes after it was transcribed reads as typed; an
-engine switch's first message names no app. Guard: `tests/core/sessions/sent-from-every-send.test.ts`.
+Walnut's voice input, `typed`; left out when the app does not say), as
+`Walnut (sent-from iphone.voice): the user sent this from the iPhone app, in voice mode.` after the
+words and before voice mode's block, which stays last (110 to 160 bytes). The app comes from the
+request (`src/core/sessions/sent-from.ts`): the web app's `x-walnut-client: web | mac` header and
+`?client=` socket parameter (`web/src/api/send-client.ts`, `src/lib/send-client-wire.ts`), else the
+`Walnut/<build> CFNetwork/` user agent: the iPhone app, or the Mac app's own native calls when they
+come to their own Mac's loopback. The companion forwards what it read (`v1-forward/policy.ts`) and
+names it in the relay frame of a send it relays (`sentFrom`, `cloud-session-send.ts`, the bank and
+its sweep, the bridge's `session.message`): never inside the words, which an older Mac or host would
+show as his text. A request no app named carries none. Walnut asks for it itself on each person's
+send (`hint-send.ts sentFromRequested`; a client's own ask of the kind is dropped), the queue adds it
+to a person's line that reached it without one (`withSentFromNet`, which also guards a new send
+path), and a thread reply keeps its app on its delivery for the send after the gather window
+(replies from two apps gathered in one message name none). How a phone send's words were entered:
+voice mode, the app's own `input` field (docs/reference/api-v1.md), else `dictated` when they are a
+take this server transcribed in the last 15 minutes (`stt/learn-from-sends.ts recentlyDictated`),
+else nothing is claimed. task_history and the transcript read it back as the row's `sentFrom`
+(`{ client, input? }`). Limits: the system keyboard's own dictation reads as typed on the web; a
+phone take transcribed on the companion while its send went to the Mac is not matched; a send the
+companion hands straight to the session's host (the Mac away), and an engine switch's first message,
+name no app. Not behind an experimental flag: nothing on screen changes (the hint is drawn nowhere;
+Settings lists it with its switch). Guard: `tests/core/sessions/sent-from-every-send.test.ts`.
 
 `voice-interrupted` (every session; since 2026-12-20, the user: the AI should know where he
 interrupted, as the Claude app's voice mode does): voice mode reads an answer aloud, and the person

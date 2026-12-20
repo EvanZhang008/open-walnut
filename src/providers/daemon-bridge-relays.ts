@@ -324,6 +324,8 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
       relayId, sessionId: targetSid, message, messageId, stopFence: cmd.stopFence ?? null,
       ...(typeof cmd.threadId === 'string' ? { threadId: cmd.threadId, ...boxWire(boxOfWire(cmd)) } : {}),
       ...(cmd.person === true ? { person: true } : {}),
+      // The app the person sent it from (core/sessions/sent-from.ts argument): an older server ignores it.
+      ...(cmd.person === true && typeof cmd.sentFrom === 'string' && cmd.sentFrom.length <= 32 ? { sentFrom: cmd.sentFrom } : {}),
     }
     messageRelayPending.set(relayId, { ws, id, timer, target, request, hops: 0, home })
     logMsg('info', 'session.message: relaying to primary server', { relayId, sid: targetSid, messageId, to: wsId(target) })

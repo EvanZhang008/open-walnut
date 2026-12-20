@@ -4713,7 +4713,7 @@ export class DaemonConnection {
     const message = (event as unknown as { message?: unknown }).message
     const messageId = (event as unknown as { messageId?: unknown }).messageId
     const stopFence = (event as unknown as { stopFence?: unknown }).stopFence ?? null
-    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown }
+    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; sentFrom?: unknown }
     if (typeof relayId !== 'number') return
     const revoked = this.revokedReach('message-request')
     if (revoked) { try { await this.send('message-result', { relayId, error: revoked, errorKind: 'host_revoked' }) } catch { /* the daemon times it out */ } return }
@@ -4761,7 +4761,7 @@ export class DaemonConnection {
   /** The decision for one valid relayed message (the caller holds its lock and answers errors). */
   private async enqueueRelayedMessage(
     relayId: number, sessionId: string, message: string, messageId: string, stopFence: string | null,
-    framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown } = {},
+    framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; sentFrom?: unknown } = {},
   ): Promise<Record<string, unknown>> {
     let reply: Record<string, unknown>
     const fate = await (await mobileRelayLedger()).relayFate(messageId)
@@ -4805,8 +4805,11 @@ export class DaemonConnection {
         const clock = (await import('../core/sessions/send-steps.js')).sendSteps('relay:send', { log: 'session' })
         try {
           const { prepareHintedSend } = await import('../core/hints/hint-send.js')
-          // The companion composes the voice and sent-from hints into the send; they are kept (sessions/upstream-blocks.ts).
+          // The companion composes the voice hint into a voice send; it is kept (sessions/upstream-blocks.ts).
           const { upstreamPersonBlocks } = await import('../core/sessions/upstream-blocks.js')
+          // The app the person sent it from rides the frame (core/sessions/sent-from.ts): no request scope here.
+          const { sentFromOfArg } = await import('../core/sessions/sent-from.js')
+          const sentFrom = framed.person === true && typeof framed.sentFrom === 'string' ? sentFromOfArg(framed.sentFrom) ?? null : null
           // A Follow up is filed under its thread, as the primary box's send route files one: the
           // thread the frame carries, else the one the phone announced for this id (an older daemon in
           // the middle drops the frame's field: org/thread-follow-up-intent.ts); the id dedupes a retry.
@@ -4828,7 +4831,7 @@ export class DaemonConnection {
           const leftBlock = left && pictures ? pictures.decisionPicturesBlock(left) : null
           const outputMode = await prepareHintedSend(sessionId, record, left && pictures ? pictures.withDecisionPicturesBlock(message, left) : message, {
             // With the thread the frame names, the box of its card it was typed in (org/box-ref.ts).
-            sentBy: 'person', upstreamBlocks: [...upstreamPersonBlocks(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), clock,
+            sentBy: 'person', sentFrom, upstreamBlocks: [...upstreamPersonBlocks(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), clock,
           })
           clock.mark('hints')
           const { sendMessageToSession } = await import('../core/session-message-queue.js')

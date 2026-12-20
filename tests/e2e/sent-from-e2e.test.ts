@@ -55,7 +55,8 @@ function rpc(ws: WebSocket, method: string, payload: unknown): Promise<{ ok?: bo
 
 async function phoneSend(text: string, body: Record<string, unknown> = {}): Promise<void> {
   const res = await fetch(`http://127.0.0.1:${port}/api/v1/sessions/${SID}/messages`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': IPHONE_UA }, body: JSON.stringify({ text, ...body }),
+    // Off the Mac's own loopback, so the phone names itself as the companion's forward does (v1-forward/policy.ts).
+    method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': IPHONE_UA, 'x-walnut-client': 'iphone' }, body: JSON.stringify({ text, ...body }),
   })
   expect(res.status, await res.clone().text()).toBe(202)
 }
@@ -78,7 +79,9 @@ const CASES: Array<{ words: string; send: () => Promise<void>; from: SentFrom }>
     const ws = await connectWs('mac'); try { expect((await rpc(ws, 'session:send', { sessionId: SID, message: 'spoken in the Mac app voice mode', hints: { 'voice-reply': {} } })).ok).toBe(true) } finally { ws.close() }
   } },
   { words: 'spoken in voice mode on the phone', from: { client: 'iphone', input: 'voice' }, send: () => phoneSend('spoken in voice mode on the phone', { voice: true }) },
-  { words: 'typed on the phone keyboard', from: { client: 'iphone', input: 'typed' }, send: () => phoneSend('typed on the phone keyboard') },
+  { words: 'typed on the phone keyboard', from: { client: 'iphone', input: 'typed' }, send: () => phoneSend('typed on the phone keyboard', { input: 'typed' }) },
+  // An app that does not say how, and no take of this server's matches: only the app is named.
+  { words: 'an older phone build says nothing of how', from: { client: 'iphone' }, send: () => phoneSend('an older phone build says nothing of how') },
   { words: 'why does voice mode stop after the first answer on my phone', from: { client: 'iphone', input: 'dictated' }, send: async () => {
     // The phone's voice input: the server transcribed this take a moment ago (stt/learn-from-sends.ts).
     noteDictation('why does voice mode stop after the first answer on my phone')

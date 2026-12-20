@@ -23,6 +23,7 @@ import { leanShaper, newLeanState, wantsLean, type LeanState } from './lean-fram
 import { SocketTraffic } from './traffic.js'
 import { automatedClientIsAgent, automatedClientIsAgentNow, automatedClientOf, withAutomatedClient, type AutomatedClientKind } from '../../core/sessions/automated-client.js'
 import { sendClientOf, withSendClient, type SendClient } from '../../core/sessions/sent-from.js'
+import { ownLoopback } from '../middleware/send-client.js'
 import { asPersonCall } from '../../core/session-channel/person-call.js'
 import { isPersonCaller } from '../routes/person-caller.js'
 import { withRpcCaller } from './rpc-caller.js'
@@ -66,7 +67,7 @@ interface Client {
   /** The entry bundle a web window runs (`/ws?bundle=<id>`, web/src/utils/running-bundle.ts); unset for other clients. */
   bundle?: string
   /** The app that opened the socket (`/ws?client=web|mac`, core/sessions/sent-from.ts): a person's send says it. */
-  sendClient?: Exclude<SendClient, 'unknown'>
+  sendClient?: SendClient
 }
 
 /** Close code of a socket whose device was signed out (revoked) while it was open. */
@@ -747,7 +748,7 @@ export function attachWss(server: HttpServer): WebSocketServer {
     } catch { /* a bad URL asks for nothing */ }
     const socketId = `${process.pid}-${++socketCounter}`
     const automated = automatedClientOf(request?.headers, request?.url)
-    const sendClient = sendClientOf(request?.headers, request?.url)
+    const sendClient = request ? sendClientOf(request.headers, request.url, { loopback: ownLoopback(request) }) : undefined
     // A browser under automation's socket is never the person's, as its HTTP request is not
     // (routes/person-caller.ts): decided here once, so no reader of client.person has to add it.
     const person = !!request && !(automated && automatedClientIsAgentNow()) && isPersonCaller(request)

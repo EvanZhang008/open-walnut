@@ -147,6 +147,8 @@ export interface QueuedSessionSend {
    * builds lack it and are saved for nobody's Threads, delivered as before.
    */
   person?: true;
+  /** With person: the app it was sent from (core/sessions/sent-from.ts argument), for the sweep's relay. */
+  sentFrom?: string;
 }
 
 export interface BankOptions {
@@ -164,6 +166,7 @@ export interface BankOptions {
   threadReAt?: string;
   threadReplies?: string;
   person?: true;
+  sentFrom?: string;
 }
 
 export async function bindSessionSendFence(sessionId: string, messageId: string, candidate: string | null): Promise<string | null> {
@@ -239,6 +242,7 @@ export async function enqueueSessionSend(
     ...(images.length ? { heldImages: images.map((img) => img.mediaType) } : {}),
     ...(opts.threadId ? { threadId: opts.threadId, ...boxWire(boxOfWire(opts)) } : {}),
     ...(opts.person === true ? { person: true as const } : {}),
+    ...(opts.person === true && typeof opts.sentFrom === 'string' ? { sentFrom: opts.sentFrom } : {}),
   };
   try {
     // Durable: the phone is told "held" on the strength of this file.
