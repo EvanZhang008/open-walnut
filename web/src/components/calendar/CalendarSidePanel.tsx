@@ -8,7 +8,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_COLLAPSE, ICON_EXPAND } from '@/components/common/Icons';
-import { DndContext } from '@dnd-kit/core';
+import { DndContext, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { PointerSensor } from '@/utils/dnd-pointer-sensor';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useUndoableTaskActions } from '@/undo/TaskUndoContext';
@@ -77,6 +78,8 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
   // start_date, above the grid (all-day strip) → date-only.
   const [busPreview, setBusPreview] = useState<DropPreview | null>(null);
   const actions = useCalendarItemActions();
+  // dnd-kit's own defaults (a pointer and a keyboard sensor), with the app's pointer sensor (dnd-pointer-sensor.ts).
+  const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor));
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const dayRef = useRef(day);
@@ -230,7 +233,7 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
       {away && <CalendarAwayNeeds away={away} />}
       {status}
       <div className="cal-side-body">
-      <DndContext>
+      <DndContext sensors={sensors}>
         <TimeGrid
           days={1}
           anchor={anchor}

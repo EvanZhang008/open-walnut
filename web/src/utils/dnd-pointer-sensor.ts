@@ -14,7 +14,7 @@
  * come and gone, so the click that follows it is the person's. The release's click is still
  * stopped as before (no press comes between a release and its click), and the timer still ends
  * the guard when no press comes. Guard: tests/web/dnd-pointer-sensor.test.ts (also: no file in
- * web/src uses dnd-kit's own PointerSensor).
+ * web/src uses dnd-kit's own pointer, mouse or touch sensor, and every DndContext names its sensors).
  */
 import { PointerSensor as DndPointerSensor, type PointerSensorProps } from '@dnd-kit/core';
 

@@ -13,13 +13,16 @@
  *   shows here);
  * - the app's sensor stops the release's click, lets the click after a new press through, and
  *   ends the guard by the timer when no press comes;
- * - no file in web/src uses dnd-kit's own PointerSensor.
+ * - no file in web/src uses dnd-kit's own PointerSensor, MouseSensor or TouchSensor (one base
+ *   class, the same guard), by name or through a namespace import, and no DndContext goes without
+ *   `sensors` (it would fall back to dnd-kit's own PointerSensor).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import { code, files } from './helpers/source-reading'
+import { openingTags, topLevelProps } from './jsx-scan'
 
 // The document before dnd-kit loads: it reads `window` as it does (sortable-same-order.test.ts).
 const dom = parseHTML('<!DOCTYPE html><html><head></head><body><button id="card">Card</button></body></html>')
@@ -106,12 +109,39 @@ describe('a click after a drag', () => {
 })
 
 describe('every drag in the app uses the sensor that ends the guard at a press', () => {
-  it("no file in web/src takes dnd-kit's own PointerSensor", () => {
-    const own = path.join(ROOT, 'web/src/utils/dnd-pointer-sensor.ts')
-    const offenders = files(path.join(ROOT, 'web/src'))
-      .filter((f) => f !== own)
-      .filter((f) => [...code(readFileSync(f, 'utf8')).matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@dnd-kit\/core['"]/g)].some((m) => /(^|[\s,])PointerSensor\b/.test(m[1])))
-      .map((f) => path.relative(ROOT, f))
+  const own = path.join(ROOT, 'web/src/utils/dnd-pointer-sensor.ts')
+  const sources = files(path.join(ROOT, 'web/src')).filter((f) => f !== own).map((f) => ({ file: path.relative(ROOT, f), src: code(readFileSync(f, 'utf8')) }))
+  // dnd-kit's pointer-like sensors share AbstractPointerSensor and its 50 ms click guard.
+  const SENSOR = /(^|[\s,])(PointerSensor|MouseSensor|TouchSensor)\b/
+
+  it("no file in web/src takes dnd-kit's own pointer, mouse or touch sensor", () => {
+    const offenders = sources
+      .filter(({ src }) => [...src.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@dnd-kit\/core['"]/g)].some((m) => SENSOR.test(m[1])))
+      .map(({ file }) => file)
     expect(offenders, "import PointerSensor from '@/utils/dnd-pointer-sensor'").toEqual([])
+  })
+
+  it('no file reaches those sensors through a namespace import of dnd-kit', () => {
+    const offenders = sources.flatMap(({ file, src }) => [...src.matchAll(/import\s+\*\s+as\s+(\w+)\s+from\s*['"]@dnd-kit\/core['"]/g)]
+      .filter((m) => new RegExp(`\\b${m[1]}\\s*\\.\\s*(PointerSensor|MouseSensor|TouchSensor)\\b`).test(src))
+      .map((m) => `${file} (${m[1]})`))
+    expect(offenders).toEqual([])
+  })
+
+  it("every DndContext names its sensors (without them dnd-kit falls back to its own PointerSensor)", () => {
+    const offenders = sources.flatMap(({ file, src }) => {
+      const names = ['DndContext', ...[...src.matchAll(/import\s+\*\s+as\s+(\w+)\s+from\s*['"]@dnd-kit\/core['"]/g)].map((m) => `${m[1]}\\.DndContext`)]
+      return names.flatMap((name) => openingTags(src, name, true))
+        .filter((tag) => !topLevelProps(tag).has('sensors'))
+        .map((tag) => `${file}: ${tag.slice(0, 60)}`)
+    })
+    expect(offenders, 'pass sensors={useSensors(useSensor(PointerSensor), ...)} with PointerSensor from @/utils/dnd-pointer-sensor').toEqual([])
+  })
+
+  it('the checks see the shapes they are for', () => {
+    expect(SENSOR.test(' DndContext, MouseSensor, useSensor ')).toBe(true)
+    expect(SENSOR.test(' type PointerSensorOptions ')).toBe(false)
+    expect(topLevelProps(openingTags('<DndContext onDragEnd={end}>', 'DndContext', true)[0]).has('sensors')).toBe(false)
+    expect(topLevelProps(openingTags('<DndContext\n  sensors={sensors}\n  onDragEnd={end}\n>', 'DndContext', true)[0]).has('sensors')).toBe(true)
   })
 })

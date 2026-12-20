@@ -10,9 +10,14 @@
  * where the check expected "Loading this task" and then "Couldn't load this task".
  *
  * The class, two ways:
- * - holdTaskArrival (tests/e2e/browser/task-arrival-hold.ts) holds a frame of every task event the
- *   page listens to, whole or lean, in every shape that names the task; a new task event the
- *   page takes in is held too, or this fails.
+ * - holdTaskArrival (tests/e2e/browser/task-arrival-hold.ts) holds every frame the server can send
+ *   that names the task. The shapes come from the server itself: every `task:` event emitted in
+ *   src/ must have its payload declared in EventPayloadMap (src/core/event-types.ts, the type its
+ *   emitters are checked against), each field of a declared payload that can carry the task (a
+ *   Task, a list of them, an id) is filled with it, and the payload is framed as the socket does
+ *   (src/web/ws/handler.ts) and shaped by the real lean shaper (src/web/ws/lean-frames.ts): whole,
+ *   lean, and to a socket that never asked for lean frames. A new task event, a new field that
+ *   carries a task, or a payload the guard cannot read fails here.
  * - A browser spec or helper that routes the board's list and fails a task's own record read
  *   (the way a check withholds a task) uses holdTaskArrival instead of its own two routes.
  */
@@ -20,50 +25,130 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { code, files } from './helpers/source-reading'
-import { LEAN_TASK_EVENTS } from '../../src/lib/ws-lean-protocol'
+import { leanShaper, newLeanState } from '../../src/web/ws/lean-frames.js'
+import { LEAN_FIELD_MIN_BYTES } from '../../src/lib/ws-lean-protocol.js'
+import type { WsFrame } from '../../src/web/ws/protocol.js'
 import { bringsTask } from '../e2e/browser/task-arrival-hold'
 
 const ROOT = path.resolve(__dirname, '../..')
 const TASK = 'mx1abcde-0f1a'
 const OTHER = 'mx9zyxwv-7e6d'
+const read = (rel: string) => readFileSync(path.join(ROOT, rel), 'utf8')
 
-/** Every `task:` event a page listens to: useEvent('task:...') anywhere in the SPA, and the ones a lean socket rebuilds. */
-function pageTaskEvents(): string[] {
-  const names = new Set<string>(LEAN_TASK_EVENTS.filter((n) => n.startsWith('task:')))
-  for (const f of files(path.join(ROOT, 'web/src'))) {
-    for (const m of readFileSync(f, 'utf8').matchAll(/\buseEvent\(\s*['"`](task:[\w:-]+)['"`]/g)) names.add(m[1])
-  }
-  return [...names].sort()
+/** EventNames' task constants (src/core/event-bus.ts): `TASK_UPDATED` -> `task:updated`. */
+function taskEventNames(): Map<string, string> {
+  const src = read('src/core/event-bus.ts')
+  const block = src.slice(src.indexOf('export const EventNames'))
+  return new Map([...block.matchAll(/\b(TASK_\w+):\s*'(task:[\w:-]+)'/g)].map((m) => [m[1], m[2]]))
 }
 
-const frame = (name: string, data: unknown) => JSON.stringify({ type: 'event', name, data, seq: 7 })
+/** Every `task:` event the server sends: emitted on the bus (which the socket relays) or broadcast to the sockets. */
+function emittedTaskEvents(): string[] {
+  const consts = taskEventNames()
+  const out = new Set<string>()
+  for (const f of files(path.join(ROOT, 'src'))) {
+    for (const m of code(readFileSync(f, 'utf8')).matchAll(/\b(?:emit|broadcastEvent|sendToClient)\(\s*(?:\w+\s*,\s*)??(?:EventNames\.(TASK_\w+)|'(task:[\w:-]+)')/g)) {
+      const name = m[1] ? consts.get(m[1]) : m[2]
+      expect(name, `${path.relative(ROOT, f)}: EventNames.${m[1]} is not a task event name`).toBeTruthy()
+      out.add(name!)
+    }
+  }
+  return [...out].sort()
+}
 
-describe('holdTaskArrival holds every task event that names the task', () => {
-  const events = pageTaskEvents()
+/** The declared payload of each `task:` event (EventPayloadMap): its type name and its fields. */
+function declaredTaskEvents(): Map<string, { type: string; fields: Array<{ name: string; type: string }> | null }> {
+  const src = read('src/core/event-types.ts')
+  const bodies = new Map<string, string>()
+  for (const m of src.matchAll(/export interface (\w+)\s*\{([^]*?)\n?\}/g)) bodies.set(m[1], m[2])
+  for (const m of src.matchAll(/export type (\w+)\s*=\s*\{([^]*?)\n?\}/g)) bodies.set(m[1], m[2])
+  // A payload with no fields at all (`Record<string, never>`).
+  for (const m of src.matchAll(/export type (\w+)\s*=\s*Record<string,\s*never>/g)) bodies.set(m[1], '')
+  const map = src.slice(src.indexOf('export interface EventPayloadMap'))
+  const out = new Map<string, { type: string; fields: Array<{ name: string; type: string }> | null }>()
+  for (const m of map.matchAll(/'(task:[\w:-]+)':\s*(\w+);/g)) {
+    const body = bodies.get(m[2])
+    const fields = body === undefined ? null : [...body.replace(/\/\*[^]*?\*\/|\/\/.*$/gm, '').matchAll(/(\w+)\??:\s*([^;\n]+?)\s*(?:;|$)/gm)].map((f) => ({ name: f[1], type: f[2].trim() }))
+    out.set(m[1], { type: m[2], fields })
+  }
+  return out
+}
 
-  it('finds the task events the page takes in', () => {
-    // The store's own: a row comes in by these (useTasks.ts).
-    expect(events).toEqual(expect.arrayContaining(['task:created', 'task:updated', 'task:completed']))
+/** A value of a field's declared type that names `id`, or null when that type cannot carry a task. */
+function naming(field: { name: string; type: string }, id: string): unknown {
+  const row = { id, title: 'Plum tree', phase: 'TODO', note: 'n'.repeat(LEAN_FIELD_MIN_BYTES + 10) }
+  const t = field.type.replace(/\s*\|\s*(null|undefined)\b/g, '')
+  if (/^Task$/.test(t)) return row
+  if (/^(readonly\s+)?Task\[\]$|^(Readonly)?Array<Task>$/.test(t)) return [row]
+  if (t === 'string' && /^(id|taskId)$|TaskId$/.test(field.name)) return id
+  if (/^(readonly\s+)?string\[\]$/.test(t) && /^taskIds$|TaskIds$/.test(field.name)) return [id]
+  // A type of its own whose rows have an id (TaskMergedInto): another task's row, held anyway.
+  return null
+}
+
+/** The frames a socket gets for one payload, as src/web/ws/handler.ts frames them: plain, then lean (first and repeated). */
+function framesOf(name: string, data: unknown): string[] {
+  const plain: WsFrame = { type: 'event', name, data, seq: 1 }
+  const out = [JSON.stringify(plain)]
+  const state = newLeanState()
+  for (let seq = 2; seq <= 3; seq++) {
+    const shaper = leanShaper(name, data)
+    const frame: WsFrame = { type: 'event', name, data: shaper ? shaper(state) : data, seq }
+    out.push(JSON.stringify(frame))
+  }
+  return out
+}
+
+describe('holdTaskArrival holds every frame the server sends that names the task', () => {
+  const declared = declaredTaskEvents()
+  const emitted = emittedTaskEvents()
+
+  it('every task event the server sends has its payload declared', () => {
+    expect(emitted).toEqual(expect.arrayContaining(['task:created', 'task:updated', 'task:completed']))
+    expect(emitted.filter((n) => !declared.has(n)), 'declare its payload in EventPayloadMap (src/core/event-types.ts)').toEqual([])
+    expect([...declared].filter(([, d]) => d.fields === null).map(([n, d]) => `${n}: ${d.type}`), 'a payload type this guard cannot read').toEqual([])
   })
 
-  it.each(events)('%s, in every shape that names the task', (name) => {
-    expect(bringsTask(frame(name, { task: { id: TASK, title: 'Plum tree' } }), TASK)).toBe(true)
-    expect(bringsTask(frame(name, { id: TASK }), TASK)).toBe(true)
-    expect(bringsTask(Buffer.from(frame(name, { task: { id: TASK } })), TASK)).toBe(true)
-    expect(bringsTask(frame(name, { taskId: TASK }), TASK)).toBe(true)
-    // A lean frame (src/web/ws/lean-frames.ts): the row's id with what was left out.
-    expect(bringsTask(frame(name, { task: { id: TASK, note: null }, lean: { v: 1, kind: 'task', omit: ['note'], keep: [] } }), TASK)).toBe(true)
+  it('every task event the page listens to is one the server declares', () => {
+    const heard = new Set<string>()
+    for (const f of files(path.join(ROOT, 'web/src'))) {
+      for (const m of readFileSync(f, 'utf8').matchAll(/\b(?:useEvent|onEvent)\(\s*['"`](task:[\w:-]+)['"`]/g)) heard.add(m[1])
+    }
+    expect(heard.size).toBeGreaterThan(0)
+    expect([...heard].filter((n) => !declared.has(n))).toEqual([])
   })
 
-  it.each(events)('%s of another task passes', (name) => {
-    expect(bringsTask(frame(name, { task: { id: OTHER, title: `Under ${TASK}` } }), TASK)).toBe(false)
+  it('every field that can carry a task is one the guard can fill', () => {
+    // A field whose type names Task in a way `naming` does not build (a map, a nested row) is a
+    // shape the hold was never checked against.
+    const unread = [...declared].flatMap(([n, d]) => (d.fields ?? [])
+      .filter((f) => /\bTask\b/.test(f.type) && naming(f, TASK) === null)
+      .map((f) => `${n}.${f.name}: ${f.type}`))
+    expect(unread).toEqual([])
+  })
+
+  const samples = [...declared].flatMap(([n, d]) => (d.fields ?? [])
+    .filter((f) => naming(f, TASK) !== null)
+    .map((f) => ({ label: `${n} ${f.name}: ${f.type}`, name: n, field: f.name, of: (id: string) => naming(f, id) })))
+
+  it('finds the rows the store takes in', () => {
+    for (const n of ['task:created', 'task:updated', 'task:completed']) expect(samples.some((s) => s.name === n && s.field === 'task')).toBe(true)
+  })
+
+  it.each(samples)('$label: held, plain and lean', ({ name, field, of }) => {
+    for (const frame of framesOf(name, { [field]: of(TASK) })) expect(bringsTask(frame, TASK), frame.slice(0, 200)).toBe(true)
+    expect(bringsTask(Buffer.from(framesOf(name, { [field]: of(TASK) })[0]), TASK)).toBe(true)
+  })
+
+  it.each(samples)('$label: another task passes', ({ name, field, of }) => {
+    for (const frame of framesOf(name, { [field]: of(OTHER) })) expect(bringsTask(frame, TASK)).toBe(false)
   })
 
   it('a frame that only mentions the task, or is no event, passes', () => {
-    expect(bringsTask(frame('session:turn-settled', { sessionId: 's-1', taskId: TASK }), TASK)).toBe(false)
+    expect(bringsTask(JSON.stringify({ type: 'event', name: 'session:turn-settled', data: { sessionId: 's-1', taskId: TASK }, seq: 4 }), TASK)).toBe(false)
     expect(bringsTask(JSON.stringify({ type: 'res', id: '1', ok: true, payload: { task: { id: TASK } } }), TASK)).toBe(false)
     expect(bringsTask(`not json ${TASK}`, TASK)).toBe(false)
-    expect(bringsTask(frame('task:updated', { task: { id: TASK } }), '')).toBe(false)
+    expect(bringsTask(framesOf('task:updated', { task: { id: TASK } })[0], '')).toBe(false)
   })
 })
 
