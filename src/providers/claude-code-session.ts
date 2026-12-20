@@ -14574,8 +14574,12 @@ export class SessionRunner {
             // After this session's own status commits issued before the turn's end (statusCommitsBefore),
             // so the write and the turn-end commit that decides on it come last, as when that commit
             // wrote last; a commit issued after the turn's end (the CLI's exit) still comes after both.
+            // With nothing to wait for (a session this runner does not hold, or one with no such commits)
+            // the write is queued at once, as before: a wait of even one turn of the event loop let it land
+            // after the turn-end commit it used to precede, and for a session the runner does not hold
+            // (liveStatus 'stopped') that left the row 'stopped' after a turn that ended idle.
             const before = result ? cliSession?.statusCommitsBefore(result.turnGen) : undefined
-            const verdict = keepStoreWork((before ?? Promise.resolve()).then(() => trackerLater(({ updateSessionRecord }) => {
+            const write = (): Promise<SessionRecord> => trackerLater(({ updateSessionRecord }) => {
               // The CLI may exit between this result and the write: its quiet exit already wrote
               // 'stopped', and this turn's 'idle' or 'running' (background work, an armed wakeup)
               // landing after it described the dead CLI as live again. Its own status since then wins.
@@ -14591,7 +14595,8 @@ export class SessionRunner {
                   : (status === 'idle' ? 'turn_completed' : 'normal_completion'),
                 status_changed_by: 'session-runner',
               })
-            })))
+            })
+            const verdict = keepStoreWork(before ? before.then(write) : write())
             // The same turn's status commit waits for this write and skips its own when the row
             // then holds its values (ClaudeCodeSession.noteTurnVerdictWrite).
             if (result) cliSession?.noteTurnVerdictWrite(result.turnGen, verdict)
