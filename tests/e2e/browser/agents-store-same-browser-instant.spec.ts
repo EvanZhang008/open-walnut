@@ -1,14 +1,19 @@
 /**
  * One browser, one agent-definition store.
  *
- * /agents (the management page) and the homepage chat's agent switcher held
- * independent private copies with no event between them, so renaming an agent on
- * /agents left the switcher showing the old name until a full page reload —
- * MainPage never unmounts, so its own mount fetch never ran again.
+ * /agents (the management page) and Home's agent switcher held independent
+ * private copies with no event between them, so renaming an agent on /agents
+ * left Home showing the old name until a full page reload: MainPage never
+ * unmounts, so its own mount fetch never ran again.
+ *
+ * Home shows the console agents in the quick question slot: its ≡ opens the
+ * asks drawer, whose title is the agent switcher, and the switcher unfolds one
+ * row per agent with its name (web/src/components/chat/AskWalnutDrawer.tsx).
  *
  * Both assertions navigate with real sidebar clicks and never reload.
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { openAskWalnutDrawer, openChatOnLoad } from './draft-helpers'
 import { expectTitleOnKeysLine } from './header-line'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
@@ -29,14 +34,33 @@ async function deleteAgentViaApi(id: string): Promise<void> {
   await fetch(`${API}/api/agents/${id}`, { method: 'DELETE' }).catch(() => {})
 }
 
-/** Open the home chat's agent switcher and return its dropdown rows. */
-async function openAgentSwitcher(page: Page) {
-  const combo = page.locator('.agent-tab-combo')
-  await expect(combo).toBeVisible()
-  await combo.click()
-  const rows = page.locator('.agent-dd-row')
-  await expect(rows.first()).toBeVisible()
-  return { combo, rows }
+// The quick question slot is shown on Home (it is the agent switcher's home).
+test.beforeEach(async ({ page }) => { await openChatOnLoad(page) })
+
+/** Home's quick question slot: the drawer is an overlay inside it, never a portal. */
+const slot = (page: Page): Locator => page.locator('.main-page-chat [data-testid="ask-walnut-slot"]')
+
+/**
+ * Open Home's agent switcher (the ≡ drawer's title) and return the agent's row name.
+ * Every row of the unfolded list is one console agent; the fixture agent is one.
+ */
+async function openAgentSwitcher(page: Page, agentId: string): Promise<Locator> {
+  await expect(slot(page)).toBeVisible({ timeout: 30_000 })
+  const drawer = await openAskWalnutDrawer(page)
+  const agentSwitch = slot(page).getByTestId('ask-walnut-agent-switch')
+  await expect(agentSwitch).toBeVisible()
+  await agentSwitch.click()
+  await expect(agentSwitch).toHaveAttribute('aria-expanded', 'true')
+  await expect(drawer.getByTestId('ask-walnut-agent-list')).toBeVisible()
+  return drawer.locator(`[data-testid="ask-walnut-agent-item"][data-agent-id="${agentId}"] .ask-walnut-agent-name`)
+}
+
+/** Escape peels the drawer one layer at a time: the agent list folds, then the drawer closes. */
+async function closeAgentSwitcher(page: Page): Promise<void> {
+  await page.keyboard.press('Escape')
+  await expect(slot(page).getByTestId('ask-walnut-agent-list')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(slot(page).getByTestId('ask-walnut-drawer')).toHaveCount(0)
 }
 
 async function gotoAgentsPage(page: Page): Promise<void> {
@@ -63,9 +87,9 @@ test('renaming an agent on /agents reaches the home switcher without a reload', 
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    const first = await openAgentSwitcher(page)
-    await expect(first.rows.filter({ hasText: original })).toHaveCount(1)
-    await page.keyboard.press('Escape')
+    const before = await openAgentSwitcher(page, agent.id)
+    await expect(before).toHaveText(original)
+    await closeAgentSwitcher(page)
 
     await gotoAgentsPage(page)
     const card = page.locator(`.agent-card[data-agent-id="${agent.id}"]`)
@@ -80,13 +104,13 @@ test('renaming an agent on /agents reaches the home switcher without a reload', 
     await expect(form).toHaveCount(0, { timeout: 15_000 })
     await expect(page.locator(`.agent-card[data-agent-id="${agent.id}"]`)).toContainText(renamed)
 
-    // Back home through the sidebar — no reload, so the switcher can only be
+    // Back home through the sidebar, no reload, so the switcher can only be
     // right if it reads the same list the page just wrote.
     await page.locator('.sidebar a[href="/"]').first().click()
-    const second = await openAgentSwitcher(page)
-    await expect(second.rows.filter({ hasText: renamed })).toHaveCount(1)
-    await expect(second.rows.filter({ hasText: new RegExp(`${original}$`) })).toHaveCount(0)
-    await page.keyboard.press('Escape')
+    const after = await openAgentSwitcher(page, agent.id)
+    await expect(after).toHaveText(renamed)
+    await expect(slot(page).locator('.ask-walnut-agent-name').filter({ hasText: new RegExp(`^${original}$`) })).toHaveCount(0)
+    await closeAgentSwitcher(page)
   } finally {
     await deleteAgentViaApi(agent.id)
   }

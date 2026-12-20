@@ -2,10 +2,10 @@
  * Agent definitions store — ONE in-browser truth for the agent list.
  *
  * Two surfaces read it and both can be live at once: /agents (the management
- * page) and the homepage chat's agent switcher (`AgentTabBar`, rendered from
- * MainPage which never unmounts). They used to hold independent private copies
- * with no shared event, so creating or renaming an agent on /agents left the tab
- * bar showing the old list until a full page reload.
+ * page) and Home's agent switcher (the quick question drawer's title in
+ * `AskWalnutSlot`, rendered from MainPage which never unmounts). They used to
+ * hold independent private copies with no shared event, so creating or renaming
+ * an agent on /agents left Home showing the old list until a full page reload.
  */
 import * as agentsApi from '@/api/agents';
 import type { AgentDefinition, CreateAgentInput, UpdateAgentInput } from '@/api/agents';

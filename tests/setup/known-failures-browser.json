@@ -1,11 +1,10 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 196,
+  "count": 195,
   "failures": [
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
     "agent-search-open-session.webkit.spec.ts :: at the task panel's narrowest width nothing is clipped, in either AI-lane state",
-    "agents-store-same-browser-instant.spec.ts :: renaming an agent on /agents reaches the home switcher without a reload",
     "ask-drawer-order.spec.ts :: a real board: the drawer equals GET /api/v1/asks, and rows hold still while it is open",
     "ask-user-question-recovery.spec.ts :: AskUserQuestion survives server attach gaps and reopening the session column",
     "ask-user-question-stale-open.spec.ts :: a question asked >5 min ago is on screen the moment the session opens, and survives reopen + reload",
@@ -203,7 +202,6 @@
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back": "Error: expect(locator).toContainText(expected) failed",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)": "Error: the empty card must stay at most two lines",
     "agent-search-open-session.webkit.spec.ts :: at the task panel's narrowest width nothing is clipped, in either AI-lane state": "Test timeout of 180000ms exceeded.",
-    "agents-store-same-browser-instant.spec.ts :: renaming an agent on /agents reaches the home switcher without a reload": "Error: expect(locator).toBeVisible() failed",
     "ask-drawer-order.spec.ts :: a real board: the drawer equals GET /api/v1/asks, and rows hold still while it is open": "Error: expect(received).toEqual(expected) // deep equality",
     "ask-user-question-recovery.spec.ts :: AskUserQuestion survives server attach gaps and reopening the session column": "Error: expect(locator).toBeVisible() failed",
     "ask-user-question-stale-open.spec.ts :: a question asked >5 min ago is on screen the moment the session opens, and survives reopen + reload": "Error: expect(locator).toBeVisible() failed",
