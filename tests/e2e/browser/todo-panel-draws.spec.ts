@@ -1,6 +1,6 @@
 /**
  * What the task panel (TodoPanel) and the rows of its list draw for the clicks, keys and server
- * frames of a page as heavy as the user's (2026-12-20, task 9bceb9f2).
+ * frames of a page as heavy as the user's (2026-12-20).
  *
  * Read at the source in a CPU profile of one Org node's open on this page: the task panel drew
  * there with nothing of its own to show. The click writes "recently opened" (OrgPage's select,
@@ -9,10 +9,18 @@
  * memo) new children, so every project row drew with it: 469 draws for one click, none of them for
  * anything the panel showed.
  *
- * Counted (web/src/utils/render-count.ts): TodoPanel's body, and the list's rows, each project's
- * group (SortableGroupItem) and header (ProjectHeaderRow), and each task row (TaskRowBody). Each
- * step's draws are read from before it until the page is at rest again (click-draws-page.ts
- * drawsDuring) and printed (TODO-DRAWS <engine> <step> {json}).
+ * Read after that, by what started each draw (React's own record of who asked for it, and the
+ * props, state and contexts that changed): the panel's useNavigate() read the router location, so
+ * the URL's move ran its body once more (drawing nothing); the projects' handlers changed identity
+ * with their deps (the Home filters on a task write, the folds on a task link), handing all 72 new
+ * props; and each header's right-click menu read the whole task store, so a task write drew every
+ * header.
+ *
+ * Counted (web/src/utils/render-count.ts): each run of TodoPanel's body (one that then draws
+ * nothing counts too), and the list's rows: each project's group (SortableGroupItem) and header
+ * (ProjectHeaderRow), and each task row (TaskRowBody). Each step's draws are read from before it
+ * until the page is at rest again (click-draws-page.ts drawsDuring) and printed
+ * (TODO-DRAWS <engine> <step> {json}).
  *
  * Judged:
  *  - an Org node opened again (its task already in Recent, the tab not on screen) draws neither
