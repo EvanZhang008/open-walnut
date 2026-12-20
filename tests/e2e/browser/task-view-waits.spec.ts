@@ -8,13 +8,17 @@
  * (the board's list, or the task's own record), nothing said so meanwhile, and a task read that
  * failed once was never tried again, so the column could stay blank for good.
  *
- * Against the real server and the real page: a real task with Threads on and its session. Only
- * the two reads that bring the task are held or failed, so the order is exact.
+ * Against the real server and the real page: a real task with Threads on and its session. Every
+ * way the task reaches the page is held or failed (the board's list, its own record, and the
+ * socket's events of it: task-arrival-hold.ts), so the order is exact. 2026-12-19: with only the
+ * two reads held, a task:updated the server sent as the session's turn settled brought the task
+ * in over the socket, and the pane drew where this check expected it to wait.
  */
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { holdTaskArrival } from './task-arrival-hold'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -27,26 +31,6 @@ async function call<T>(request: APIRequestContext, method: 'post' | 'patch', url
   const res = await request[method](url, { data })
   expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
   return (await res.json()) as T
-}
-
-/** The two reads that bring a panel its task: the board's list (held) and the task's own record (failing). */
-interface TaskReads { hold: boolean; fail: boolean; ownReads: number; release: () => void }
-async function holdTaskReads(page: Page): Promise<TaskReads> {
-  let open!: () => void
-  const released = new Promise<void>((r) => { open = r })
-  const reads: TaskReads = { hold: false, fail: false, ownReads: 0, release: () => open() }
-  await page.route((url) => url.pathname === '/api/tasks', async (route) => {
-    if (route.request().method() !== 'GET' || !reads.hold) return route.continue().catch(() => {})
-    await released
-    await route.continue().catch(() => {})
-  })
-  await page.route((url) => url.pathname === `/api/tasks/${ids.task}`, async (route) => {
-    if (route.request().method() !== 'GET') return route.continue().catch(() => {})
-    reads.ownReads++
-    if (reads.fail) return route.abort('failed').catch(() => {})
-    await route.continue().catch(() => {})
-  })
-  return reads
 }
 
 test.beforeAll(async ({ request }) => {
@@ -68,7 +52,7 @@ test.afterAll(async ({ request }) => {
 
 test('a panel reopened on its Threads view says what it waits for, offers Retry when the task read failed, and draws the threads once it is read', async ({ page, request }) => {
   await isolateUiPrefs(page)
-  const reads = await holdTaskReads(page)
+  const reads = await holdTaskArrival(page, () => ids.task)
   await seedColumns(page, [ids.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`)
@@ -81,7 +65,8 @@ test('a panel reopened on its Threads view says what it waits for, offers Retry 
   // With the task in hand there is no waiting state.
   await expect(waiting).toHaveCount(0)
 
-  // The page loads again while neither read brings the task: the list is held, the task's own read fails.
+  // The page loads again while nothing brings the task: the list and the socket's events of it are
+  // held, the task's own read fails.
   reads.hold = true
   reads.fail = true
   reads.ownReads = 0
@@ -120,9 +105,8 @@ test('a panel reopened on its Threads view says what it waits for, offers Retry 
   await expect(waiting).toHaveCount(0)
   await expect(panel.getByTestId('session-threads-chip')).toHaveAttribute('aria-pressed', 'true')
 
-  // The list arrives: the pane stays as it is.
+  // The list arrives (and the socket's events of the task held meanwhile): the pane stays as it is.
   reads.release()
-  reads.hold = false
   await expect(pane.getByText(`The plum tree ${STAMP}`).first()).toBeVisible()
   await expect(waiting).toHaveCount(0)
 
