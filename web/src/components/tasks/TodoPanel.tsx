@@ -1482,6 +1482,27 @@ function DroppableHeader({ id, project, disabled, children }: DroppableHeaderPro
   return <>{children({ isOver, setNodeRef })}</>;
 }
 
+// ── ProjectGroup (one project of the grouped list) ──
+// Its drag group, its header, and its rows when it is unfolded, as a memo: a draw of the task
+// panel that left the project as it was draws none of it. A folded project's `rows` is null, so
+// only what its header shows draws it again; an unfolded one's rows come with each draw of the
+// panel (every row a memo of its own, SortableTaskItem). Before, every draw of the panel drew
+// every project's group and header: 72 of each on the user's page weight for a server frame about
+// one task of a folded project (2026-12-20, tests/e2e/browser/todo-panel-draws.spec.ts).
+type ProjectGroupProps = Omit<Parameters<typeof ProjectHeaderRow>[0], 'dragHandleProps'> & { rows: ReactNode };
+const ProjectGroup = memo(function ProjectGroup({ rows, ...header }: ProjectGroupProps) {
+  return (
+    <SortableGroupItem id={`proj:${header.project}`}>
+      {({ dragHandleProps }: { dragHandleProps: Record<string, unknown> }) => (
+        <div className="todo-group-project">
+          <ProjectHeaderRow {...header} dragHandleProps={dragHandleProps} />
+          {rows}
+        </div>
+      )}
+    </SortableGroupItem>
+  );
+});
+
 // ── Project header row (main list) — names one project group, folds it, and
 // carries the project actions ──
 //
@@ -7077,6 +7098,10 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     if (target === undefined) return;
     handleLabelDrop(project, target, seq);
   }, [handleLabelDrop]);
+  // The grouped list's neighbours, in the order it draws: one identity each, so a project's row
+  // (ProjectGroup, a memo) is not drawn again for a new function.
+  const moveListProjectUp = useLeanCallback((project: string) => moveProjectBy(allGroupKeys, project, -1), []);
+  const moveListProjectDown = useLeanCallback((project: string) => moveProjectBy(allGroupKeys, project, 1), []);
 
   // ── Separators (divider lines / headings inside a tier) ── Two lives:
   //
@@ -8881,37 +8906,35 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
             onDragCancel={handleMainDragCancel}
           >
             <SameOrderSortableContext items={grouped.map((g) => `proj:${g.project}`)} strategy={verticalListSortingStrategy}>
-              {grouped.map(({ project, tasks: projTasks }) => (
-                <SortableGroupItem key={`proj:${project}`} id={`proj:${project}`}>
-                  {({ dragHandleProps }: { dragHandleProps: Record<string, unknown> }) => (
-                    <div className="todo-group-project">
-                      <ProjectHeaderRow
-                        project={project}
-                        taskCount={projTasks.length}
-                        collapsed={isListProjectCollapsed(project)}
-                        source={projectRegistry.sourceByName.get(project.toLowerCase())}
-                        droppableDisabled={activeDragType !== 'task'}
-                        dragHandleProps={dragHandleProps}
-                        isFavorite={favorites?.isProjectFavorite(project)}
-                        onToggleFavorite={favorites ? favorites.toggleFavoriteProject : undefined}
-                        onToggleCollapse={toggleListProject}
-                        onViewDetails={showProjectDetail}
-                        // handleHeaderAddTask, not a raw signal write: it unfolds the
-                        // project first, so the ghost row can never open inside a group
-                        // whose rows are unmounted.
-                        onAddTask={handleHeaderAddTask}
-                        onAddFolder={onCreateFolder ? handleCreateFolder : undefined}
-                        onAddSession={onOpenLauncherForProject}
-                        // Neighbours from the order this list DRAWS, so "up" is the
-                        // header directly above — not a slot in the stored order that
-                        // may hold a project with no tasks in view.
-                        onMoveUp={(p) => moveProjectBy(allGroupKeys, p, -1)}
-                        onMoveDown={(p) => moveProjectBy(allGroupKeys, p, 1)}
-                        sort={sortForProject(project)}
-                        onSetSort={setProjectSort}
-                        onFilterToProject={filterToProject}
-                      />
-                      {!isListProjectCollapsed(project) && (() => {
+              {grouped.map(({ project, tasks: projTasks }) => {
+                const collapsed = isListProjectCollapsed(project);
+                return (
+                <ProjectGroup
+                  key={`proj:${project}`}
+                  project={project}
+                  taskCount={projTasks.length}
+                  collapsed={collapsed}
+                  source={projectRegistry.sourceByName.get(project.toLowerCase())}
+                  droppableDisabled={activeDragType !== 'task'}
+                  isFavorite={favorites?.isProjectFavorite(project)}
+                  onToggleFavorite={favorites ? favorites.toggleFavoriteProject : undefined}
+                  onToggleCollapse={toggleListProject}
+                  onViewDetails={showProjectDetail}
+                  // handleHeaderAddTask, not a raw signal write: it unfolds the
+                  // project first, so the ghost row can never open inside a group
+                  // whose rows are unmounted.
+                  onAddTask={handleHeaderAddTask}
+                  onAddFolder={onCreateFolder ? handleCreateFolder : undefined}
+                  onAddSession={onOpenLauncherForProject}
+                  // Neighbours from the order this list DRAWS, so "up" is the
+                  // header directly above — not a slot in the stored order that
+                  // may hold a project with no tasks in view.
+                  onMoveUp={moveListProjectUp}
+                  onMoveDown={moveListProjectDown}
+                  sort={sortForProject(project)}
+                  onSetSort={setProjectSort}
+                  onFilterToProject={filterToProject}
+                  rows={collapsed ? null : (() => {
                         const batch = cutRows(project, projTasks.filter((t) => !isChildHidden(t.id)));
                         const row = (task: Task) => (
                               <SortableTaskItem
@@ -8995,10 +9018,9 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
                         </SameOrderSortableContext>
                         );
                       })()}
-                    </div>
-                  )}
-                </SortableGroupItem>
-              ))}
+                />
+                );
+              })}
             </SameOrderSortableContext>
             {/* By project design: projects with only waiting tasks here. */}
             {projectFoldsOn && leftoverFoldProjects(foldRegions.get('list') ?? new Map(), new Set(grouped.map((g) => g.project)))
