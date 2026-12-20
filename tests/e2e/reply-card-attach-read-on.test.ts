@@ -79,6 +79,10 @@ async function freshTask(): Promise<{ sid: string; pid: number }> {
   old.delete(flow.sid)
   flow.sid = sid
   flow.taskId = (await addTask({ title: `Greenhouse helper ${sidSeq}`, project: 'Garden' })).task.id
+  // The daemon holds the CLI before its row says it runs, as a real start's row is written after the
+  // daemon spawned it: a liveness read in between (the fleet reads a host when its link connects)
+  // finds the process, never a running row with no process (writeStream writes its stream later).
+  daemon.seedSession(sid, { pid, alive: true })
   await createSessionRecord(sid, flow.taskId, 'Garden', WALNUT_HOME, { pid, outputFile: `remote://__local__/${sid}` })
   await updateSessionRecord(sid, { process_status: 'running' })
   await updateTaskRaw(flow.taskId, { phase: 'IN_PROGRESS', session_id: sid }, { source: 'test' })
