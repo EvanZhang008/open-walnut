@@ -9,24 +9,23 @@
  *     options, no follow-ups: the question once (the title says it), the summary once in the decision
  *     box above the options, nothing under its field, Snooze in the foot;
  *  Y. a task's ask with a detail and two follow-ups he typed in its field, the first read, the second
- *     unread: no flat text, the read answer behind Earlier, the unread one a box with its own Follow
- *     up field, then the decision box with the ask's detail (B2), his bubble without the frame; a
- *     Follow up from that box (Enter, then the send button of the new box) greys it "Followed up",
- *     his question a new box after the decision with the focus in its field, and the card keeps the
- *     decision while the session answers it (C2); a question typed in the decision's own field is
+ *     unread: no flat text, the read answer behind Earlier, the unread one a box with no field (one
+ *     field per card, 2026-12-19), then the decision box with the ask's detail (B2) and the card's one
+ *     field, his bubble without the frame; his words in that field keep it, its words and the focus
+ *     while the held ask goes a step behind and back, and over a reload; a question typed in the decision's own field is
  *     his reply (greyed in place saying "Replied" for the stay while the server holds it as
  *     working; then, its word Working, kept in the group it was drawn in while its turn runs and
  *     until his next input in the list, nothing above the box he typed in moving; then in the group
  *     its stored word names; back in Needs you when the task asks again), and
- *     a follow-up from a box after that and the re-ask keeps the decision too (review P4);
+ *     after the re-ask the card holds the decision with its one field there, none in a box (review P4);
  *  N. card V: a thread's own decision (no held ask), old exchanges read, his follow-up typed in its
  *     description box and answered: the decision box first (asked before it) with its question, its
- *     choices and its own field, the answer box with an Acknowledge and its field of the same look
- *     (S2), the tools in the card's foot; words typed in the decision's field stay there through a
- *     remount, never in the follow-up box (C3);
+ *     choices and its own field (the card's one), the answer box with an Acknowledge and no field, the
+ *     tools in the card's foot; words typed in the decision's field stay there through a remount,
+ *     never in the follow-up box (C3);
  *  Z. a card in its review group with an update of the node's and an answered reply, then the task
- *     asks: the same two boxes in the same order and at the same height, both with their fields, the
- *     decision box after them (B3); the foot keeps Snooze, Watch and the menu (review P3);
+ *     asks: the same two boxes in the same order and place, the card's one field moving from the newest
+ *     box into the decision box after them (B3); the foot keeps Snooze, Watch and the menu (review P3);
  *  W. a task's ask with a detail, then the node's reply on its thread: the reply is the description,
  *     drawn as the chat draws it (headings, lists), and the ask's detail is not drawn;
  *  a letter decision and a Board choice: each one decision box with its buttons and its own field,
@@ -226,6 +225,10 @@ const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid=
 const boxesOf = (card: Locator) => card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
 const fieldOf = (box: Locator) => box.getByTestId('org-thread-box-follow-input')
 const decisionOf = (card: Locator) => card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
+/** The card's one field beside a decision (2026-12-19: exactly one usable reply place per card): the decision's own, in its answer area. */
+const decisionFieldOf = (card: Locator) => decisionOf(card).locator('[data-testid="org-thread-decision-answer"] textarea')
+/** Every field on the card he can type in now. */
+const fieldsOf = (card: Locator) => card.locator('textarea:visible')
 const DECISION_FIELD = 'Reply to this decision…'
 /** One decision box holding its choices and its own field; no general "Reply..." anywhere; the tools outside it. */
 async function oneDecisionBox(card: Locator, options: number): Promise<Locator> {
@@ -368,7 +371,10 @@ test('Y: all boxes, the decision last with the ask\'s detail; Earlier', async ({
   if (!PART2) await expect(boxes.last()).toHaveAttribute('data-kind', 'decision')
   await expect(unread.getByTestId('org-thread-bubble')).toHaveText('And the beans?')
   await expect(unread).toContainText(BEANS)
-  await expect(fieldOf(unread)).toBeVisible()
+  // One field per card: none in the unread box, the decision's own in its answer area (2026-12-19).
+  await expect(fieldOf(unread)).toHaveCount(0)
+  await expect(fieldsOf(card)).toHaveCount(1)
+  await expect(decisionFieldOf(card)).toBeVisible()
   // The summary is the first follow-up's answer (behind Earlier): the decision keeps its own words, the ask's detail (B2).
   await expect(box).toContainText('the frost is due in ten days')
   await expect(box).not.toContainText(TOMATO)
@@ -383,59 +389,50 @@ test('Y: all boxes, the decision last with the ask\'s detail; Earlier', async ({
   if (PART2) await still(card, 'a-Y-earlier-open')
 })
 
-test('Y: a Follow up from the unread box by Enter and by the send button keeps the decision while the session answers it; a reload', async ({ page, request }) => {
+test('Y: the card\'s one field is the decision\'s; his words in it stay, with the focus, while the held ask goes a step behind and back, and over a reload', async ({ page, request }) => {
   test.skip(!WALK, 'stills only')
-  // The task asks again first: the fixture's CLI never reports, so a recheck of its ask meanwhile lets it go.
+  // Before 2026-12-19 each box of a decision card had its own Follow up field, and this test sent a
+  // follow-up from the unread box. One field per card now: the box draws none, and his words go in the
+  // decision's own field (the next test: his reply to the decision). Here: that one field keeps its words
+  // and the focus when the card's kind changes under him (decision-field-carry.ts), and over a reload.
   await ask(request, cards.y.task, Y_ASK, Y_OPTIONS, Y_MORE)
   await heldOn(request, cards.y.task, cards.y.id)
+  const threadNow = async () => ((await (await request.get(`/api/v1/tasks/${cards.y.task}/threads`)).json()) as { threads: Array<{ id: string; heldAsk?: { id: string } }> }).threads.find((t) => t.id === cards.y.id)!
+  const held = (await threadNow()).heldAsk!.id
   const view = await open(page, cards.y.sid)
   const card = cardIn(view, cards.y.id)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
-  const boxes = boxesOf(card)
-  const unread = PART2 ? boxes.nth(1) : boxes.first()
-  const optionsBefore = await card.getByTestId('org-answer-option').allInnerTexts()
-  // A Follow up from the unread box, by Enter.
-  await fieldOf(unread).click()
+  await expect(card.locator(`[data-item-id="${held}"]`), 'held: the ask card\'s own parts').toHaveCount(1)
+  await expect(card.getByTestId('org-thread-box-follow-input')).toHaveCount(0)
+  await expect(fieldsOf(card)).toHaveCount(1)
+  await decisionFieldOf(card).click()
   await page.keyboard.type('How deep for the beans?')
-  await page.keyboard.press('Enter')
-  const threadNow = async () => ((await (await request.get(`/api/v1/tasks/${cards.y.task}/threads`)).json()) as { threads: Array<{ id: string; state: string; heldAsk?: unknown; messages: Array<{ text: string; re?: string }> }> }).threads.find((t) => t.id === cards.y.id)!
-  const taskNow = async () => ((await (await request.get(`/api/tasks/${cards.y.task}`)).json()) as { task: { user_status?: { state?: string }; status_report?: { state?: string; ask?: string } } }).task
-  // What he sees once the server holds his question.
-  await expect.poll(async () => (await threadNow()).messages.some((m) => m.text === 'How deep for the beans?'), { timeout: 30_000 }).toBe(true)
-  // While the session answers it, the card keeps the decision (review C2): every look while the task's
-  // report still asks it finds the decision box, its options, and the card in Needs you.
-  const looks: Array<{ status: string; asks: boolean; held: boolean; box: number }> = []
-  for (let i = 0; i < 16; i++) {
-    const task = await taskNow()
-    const asks = task.status_report?.state === 'needs' && task.status_report?.ask === Y_ASK
-    looks.push({ status: task.user_status?.state ?? '', asks, held: !!(await threadNow()).heldAsk, box: await decisionOf(card).count() })
-    await page.waitForTimeout(400)
+  const snooze = (until: string | null) => send(request, 'put', `/api/v1/tasks/${cards.y.task}/actions/${held}/snooze`, { until })
+  const kept = async (what: string) => {
+    await expect(fieldsOf(card), `${what}: one field`).toHaveCount(1)
+    await expect(decisionFieldOf(card), `${what}: his words in it`).toHaveValue('How deep for the beans?')
+    await expect(decisionFieldOf(card), `${what}: the focus in it`).toBeFocused()
   }
-  console.log(`Y box follow-up looks: ${JSON.stringify(looks)}`)
-  for (const l of looks.filter((x) => x.asks)) expect(l, JSON.stringify(looks)).toMatchObject({ held: true, box: 1 })
-  await still(card, `${TAG}-Y-after-box-follow-up`)
-  await expect(unread.getByTestId('thread-ack-stay-label')).toHaveText('Followed up')
-  // His question is a new box after the decision (typed after it was asked), the focus in its field.
-  await expect(boxes).toHaveCount(3)
-  const mine = boxes.last()
-  await expect(mine.getByTestId('org-thread-bubble')).toHaveText('How deep for the beans?')
-  await expect(fieldOf(mine)).toBeFocused()
-  await expect(PART2 ? boxes.first() : boxes.nth(1)).toHaveAttribute('data-kind', 'decision')
-  // The decision stays: the card holds the ask, its options as they were.
+  // A step behind: the task's ask item put aside, the thread still holding the ask (OrgThreads.tsx heldItem).
+  await snooze(new Date(Date.now() + 3_600_000).toISOString())
+  await expect(card.locator(`[data-item-id="${held}"]`), 'a step behind: no item of the ask').toHaveCount(0, { timeout: 30_000 })
   await expect(card).toHaveAttribute('data-held-ask', /.+/)
-  expect(await card.getByTestId('org-answer-option').allInnerTexts()).toEqual(optionsBefore)
-  // The send button of the new box.
-  await page.keyboard.type('And for the peas?')
-  await mine.getByTestId('org-thread-box-follow').getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(mine.getByTestId('org-thread-bubble').last()).toHaveText('And for the peas?', { timeout: 10_000 })
-  const stored = await threadNow()
-  expect(stored.messages.find((m) => m.text === 'How deep for the beans?')?.re).toBe('tm-00000000d2a2')
-  if ((await taskNow()).status_report?.ask === Y_ASK) { expect(stored.state).toBe('needs'); expect(stored.heldAsk).toBeTruthy() }
-  // A reload draws the same.
+  await kept('a step behind')
+  // And back: held again.
+  await snooze(null)
+  await expect(card.locator(`[data-item-id="${held}"]`), 'held again').toHaveCount(1, { timeout: 30_000 })
+  await kept('held again')
+  await still(card, `${TAG}-Y-one-field-kept`)
+  // A reload: his words wait in the one field (its draft).
+  const key = await decisionFieldOf(card).getAttribute('data-draft-key')
+  expect(key).toBeTruthy()
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', key!), { timeout: 10_000 }).toContain('How deep for the beans?')
   const again = cardIn(await open(page, cards.y.sid), cards.y.id)
   await expect(again.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
   expect(await flatText(again)).toEqual([])
-  await expect(boxesOf(again).last().getByTestId('org-thread-bubble').last()).toHaveText('And for the peas?')
+  await expect(fieldsOf(again)).toHaveCount(1)
+  await expect(decisionFieldOf(again)).toHaveValue('How deep for the beans?')
+  await decisionFieldOf(again).fill('')
 })
 
 test('a question typed in the decision\'s own field is his reply: greyed in place for the stay, kept in its group while the session answers, back in Needs you when the task asks again', async ({ page, request }) => {
@@ -648,23 +645,11 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   expect(body.split(FROST_TAIL.trim()).length - 1).toBe(1)
   console.log(`Y decision field, back: ${JSON.stringify(await boxesOf(back).evaluateAll((els) => els.map((e) => e.getAttribute('data-kind'))))}`)
   await still(back, `${TAG}-Y-decision-field-back`)
-  // Review P4: his words in the decision's field came after the ask was first placed, then the task
-  // asked again; a follow-up from a box now keeps the decision while the session answers it (the
-  // hold counts from when the current report began asking, not from the first placement).
-  await fieldOf(exchange).click()
-  await page.keyboard.type('Is Thursday too late for the peas?')
-  await page.keyboard.press('Enter')
-  await expect.poll(async () => (await threadNow()).messages.some((m) => m.text === 'Is Thursday too late for the peas?'), { timeout: 30_000 }).toBe(true)
-  const taskNow = async () => ((await (await request.get(`/api/tasks/${cards.y.task}`)).json()) as { task: { user_status?: { state?: string }; status_report?: { state?: string; ask?: string } } }).task
-  const looks: Array<{ status: string; asks: boolean; held: boolean; box: number }> = []
-  for (let i = 0; i < 16; i++) {
-    const task = await taskNow()
-    looks.push({ status: task.user_status?.state ?? '', asks: task.status_report?.state === 'needs' && task.status_report?.ask === Y_ASK, held: !!(await threadNow()).heldAsk, box: await decisionOf(back).count() })
-    await page.waitForTimeout(400)
-  }
-  console.log(`Y box follow-up after a decision-field reply and a re-ask, looks: ${JSON.stringify(looks)}`)
-  expect(looks.filter((x) => x.asks).length, JSON.stringify(looks)).toBeGreaterThan(0)
-  for (const l of looks.filter((x) => x.asks)) expect(l, JSON.stringify(looks)).toMatchObject({ held: true, box: 1 })
+  // Review P4 sent a follow-up from his exchange's box here. One field per card (2026-12-19): the box
+  // draws none; the card's one place is the decision's own field, and the card holds the ask.
+  await expect(fieldOf(exchange)).toHaveCount(0)
+  await expect(fieldsOf(back)).toHaveCount(1)
+  await expect(decisionFieldOf(back)).toBeVisible()
   await expect(back).toHaveAttribute('data-held-ask', /.+/)
 })
 
@@ -809,7 +794,7 @@ test('Part 2: X has its description as its first box (no field, no Acknowledge),
   await still(card, 'a-X-folded')
 })
 
-test('N (card V): a thread\'s own decision: every box has its field of one look, the decision box first with its question; the tools outside', async ({ page }) => {
+test('N (card V): a thread\'s own decision: one field, the decision\'s, the decision box first with its question; the tools outside', async ({ page }) => {
   for (const width of [1440, 800]) {
     const card = cardIn(await open(page, cards.n.sid, width), cards.n.id)
     await expect(card.getByTestId('org-answer-option')).toHaveCount(3, { timeout: 30_000 })
@@ -831,9 +816,11 @@ test('N (card V): a thread\'s own decision: every box has its field of one look,
     await expect(box.getByTestId('org-thread-decision-question')).toHaveText('Deep, flat or some of each?')
     // The card's tools in its foot: Snooze and the Watch eye, outside the box.
     await expect(card.getByTestId('org-thread-watch')).toHaveCount(1)
-    // One field look in every box (S2): the follow-up box's field as tall as the decision's, its send key there at rest.
+    // One field per card (2026-12-19; before, each box had its own, of one look: S2): the follow-up box
+    // draws none, the decision's own field is the card's one, its send key there at rest.
     const answer = boxes.last()
-    await expect(fieldOf(answer)).toBeVisible()
+    await expect(fieldOf(answer)).toHaveCount(0)
+    await expect(fieldsOf(card)).toHaveCount(1)
     // The field he sees: the frame around the text and its send key (the nearest one holding both).
     const look = async (b: Locator) => b.locator('textarea').first().evaluate((ta) => {
       let el = ta.parentElement!
@@ -841,10 +828,9 @@ test('N (card V): a thread\'s own decision: every box has its field of one look,
       const cs = getComputedStyle(el), r = el.getBoundingClientRect(), wrap = ta.closest('.reply-composer')!.getBoundingClientRect()
       return { h: Math.round(r.height), bg: cs.backgroundColor, radius: cs.borderRadius, font: getComputedStyle(ta).fontSize, send: getComputedStyle(el.querySelector('.chat-input-controls')!).display !== 'none', wrap: Math.round(wrap.height) }
     })
-    const [mine, its] = [await look(answer), await look(box)]
-    console.log(`N field look at ${width}: follow-up ${JSON.stringify(mine)} decision ${JSON.stringify(its)}`)
-    const { wrap: _a, ...seen } = mine, { wrap: _b, ...seenIts } = its
-    expect(seen, `at ${width}`).toEqual(seenIts)
+    const its = await look(box)
+    console.log(`N field look at ${width}: decision ${JSON.stringify(its)}`)
+    expect(its.send, `at ${width}: its send key at rest`).toBe(true)
   }
   if (PART2) return
   const card = cardIn(await open(page, cards.n.sid), cards.n.id)
@@ -859,7 +845,8 @@ test('N (card V): a thread\'s own decision: every box has its field of one look,
   const again = cardIn(await open(page, cards.n.sid), cards.n.id)
   await expect(again.getByTestId('org-answer-option')).toHaveCount(3, { timeout: 30_000 })
   await expect(decisionOf(again).locator('textarea')).toHaveValue('Deep, but only twelve')
-  await expect(fieldOf(boxesOf(again).last())).toHaveValue('')
+  // Never in the follow-up box: it draws no field.
+  await expect(fieldOf(boxesOf(again).last())).toHaveCount(0)
   await decisionOf(again).locator('textarea').fill('')
   await boxesOf(again).last().getByTestId('org-thread-entry-ack').click()
   await expect(boxesOf(again).last()).toHaveAttribute('data-ack-stay-box', '')
@@ -867,7 +854,7 @@ test('N (card V): a thread\'s own decision: every box has its field of one look,
   await expect(again.getByTestId('org-answer-option')).toHaveCount(3)
 })
 
-test('Z: turning into a decision changes no box: the same two boxes, in the same order and place, both with fields; the decision last', async ({ page, request }) => {
+test('Z: turning into a decision changes no box: the same two boxes, in the same order and place; the card\'s one field moves into the decision; the decision last', async ({ page, request }) => {
   test.skip(!WALK, 'stills only')
   const view = await open(page, cards.z.sid)
   const card = cardIn(view, cards.z.id)
@@ -902,7 +889,8 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
   }
   const before = await read()
   expect(before.kinds).toEqual(['update', 'answer'])
-  expect(before.fields).toEqual([true, true])
+  // One field per card (2026-12-19): the newest box's.
+  expect(before.fields).toEqual([false, true])
   expect(before.foot).toEqual(['snooze', 'watch', 'menu'])
   await still(card, `${TAG}-Z-before-needs-1440-light`)
   await ask(request, cards.z.task, Z_ASK, [{ id: 'yes', label: 'Buy one', recommended: true }, { id: 'no', label: 'Not this year' }])
@@ -912,7 +900,10 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
   console.log(`Z boxes before ${JSON.stringify(before.tops)} after ${JSON.stringify(after.tops)}; foot before ${JSON.stringify(before.foot)} after ${JSON.stringify(after.foot)}`)
   const off = PART2 ? 1 : 0
   expect(after.kinds.slice(off, off + 2)).toEqual(before.kinds)
-  expect(after.fields.slice(off, off + 2)).toEqual(before.fields)
+  // The card's one field is now the decision's own: no box beside it draws one.
+  expect(after.fields.slice(off, off + 2)).toEqual([false, false])
+  await expect(fieldsOf(card)).toHaveCount(1)
+  await expect(decisionFieldOf(card)).toBeVisible()
   expect(after.acks.slice(off, off + 2)).toEqual(before.acks)
   expect(await flatText(card)).toEqual([])
   // The foot keeps every tool it had: Snooze (now the ask's), Watch and the menu (review P3).
