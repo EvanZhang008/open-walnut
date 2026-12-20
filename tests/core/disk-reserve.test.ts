@@ -140,11 +140,17 @@ describe('a heavy temporary writer reserves its room under the disk floor', () =
     expect(await diskStopReason(root, 'writer A', async () => null)).toBeNull()
   })
 
-  it('a CI runner nobody works on has no floor', async () => {
+  it("a CI runner nobody works on has no floor on its own disk, and a disk handed in is judged there too", async () => {
     process.env.GITHUB_ACTIONS = 'true'
-    free = 1
-    expect((await reserve(50, 'writer A')).ok).toBe(true)
+    // Its own disk (no reading handed in): never refused, no line, no stop.
+    const own = await reserveDisk({ path: root, needBytes: 1024 * 1024 * GiB, label: 'writer A', dir: ledger })
+    expect(own.ok).toBe(true)
     expect(fs.existsSync(ledger)).toBe(false)
+    expect(await diskStopReason(root, 'writer A')).toBeNull()
+    // A stand-in disk: the floor holds as anywhere.
+    free = 1
+    expect(await reserve(50, 'writer A')).toMatchObject({ ok: false, reason: expect.stringMatching(/^writer A did not start/) })
+    expect(await diskStopReason(root, 'writer A', disk)).toMatch(/^writer A was stopped/)
   })
 })
 

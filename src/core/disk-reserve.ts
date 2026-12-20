@@ -25,7 +25,10 @@
  * A line's process must still run and must not have started after the line (a pid reused); a
  * folder lock (.lock) is held over the read of the others' lines and the write of a new one.
  *
- * GITHUB_ACTIONS=true (a CI runner nobody works on): no floor, as in disk-floor.sh.
+ * GITHUB_ACTIONS=true (a CI runner nobody works on): no floor on the runner's own disk, as in
+ * disk-floor.sh. A disk reading the caller hands in (freeBytes: a stand-in disk) is judged there too,
+ * so what the floor promises holds on CI as anywhere (2026-12-19: the drill's floor tests passed on
+ * the Mac and failed on the Linux runner, where every reserve answered yes).
  * Ratchet: tests/core/disk-reserve-ratchet.test.ts (every temporary folder in src/ is either known
  * small or reserves through this module).
  */
@@ -164,10 +167,15 @@ export interface ReserveOptions {
  * Null while there is room, or when the free space cannot be read.
  */
 export async function diskStopReason(where: string, label: string, readFree: (dir: string) => Promise<number | null> = freeBytesAt): Promise<string | null> {
-  if (process.env.GITHUB_ACTIONS === 'true') return null;
+  if (noFloorHere(readFree)) return null;
   const f = await readFree(where);
   if (f === null || f >= stopFloorBytes()) return null;
   return `${label} was stopped: the disk fell to ${gb(f)} free while it ran, under the ${gb(stopFloorBytes())} floor a run keeps (the Walnut server stops writing under 5 GiB); free space and run it again`;
+}
+
+/** No floor: a CI runner's own disk (a reading handed in is judged everywhere). */
+function noFloorHere(readFree: (dir: string) => Promise<number | null>): boolean {
+  return process.env.GITHUB_ACTIONS === 'true' && readFree === freeBytesAt;
 }
 
 export interface DiskReservation {
@@ -193,7 +201,7 @@ export async function reserveDisk(opts: ReserveOptions): Promise<ReserveResult> 
   const readFree = opts.freeBytes ?? freeBytesAt;
   const dir = opts.dir ?? reserveDir();
   const noop: DiskReservation = { stopReason: async () => null, handTo: async () => {}, release: async () => {} };
-  if (process.env.GITHUB_ACTIONS === 'true') return { ok: true, reservation: noop };
+  if (noFloorHere(readFree)) return { ok: true, reservation: noop };
   const free = await readFree(opts.path);
   let dev = 0;
   try { dev = (await fsp.stat(opts.path)).dev } catch { /* a folder not made yet: judged by its parent below */ }

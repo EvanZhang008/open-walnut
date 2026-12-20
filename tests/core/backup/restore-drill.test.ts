@@ -315,6 +315,12 @@ describe('read-only on the data home and the destination', () => {
 });
 
 describe('the drill is never what fills the disk', () => {
+  // As on a CI runner (GITHUB_ACTIONS=true, the runner's own disk has no floor): the stand-in disks
+  // below are judged there too (2026-12-19: these passed on the Mac and failed on the Linux runner).
+  const savedGha = process.env.GITHUB_ACTIONS;
+  beforeEach(() => { process.env.GITHUB_ACTIONS = 'true'; });
+  afterEach(() => { if (savedGha === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = savedGha; });
+
   it('refuses before it fetches a byte or makes a folder when the backup would not fit with room to spare', async () => {
     await runEncryptedBackup(plainCfg, { dataDir: home, store });
     const reads: string[] = [];
