@@ -486,7 +486,7 @@ final class VoiceModeStreamingTests: XCTestCase {
         r.voice.observe(rows: [asked, row("provisional-reply-1", "assistant", live)], streaming: false, turnEnds: 1)
         // The canonical rows: two answers with a tool call between them.
         let rows = [asked, row("a1", "assistant", "Looking at the file now. It has two parts."),
-                    ChatMessage(id: "t1", role: "assistant", text: "Read config.swift", createdAt: "2026-12-20T05:00:02Z", kind: "tool"),
+                    ChatMessage(id: "t1", role: "assistant", text: "Read config.swift", createdAt: "2026-12-20T05:00:02Z", kind: .tool),
                     row("a2", "assistant", "The second part is the config loader.")]
         r.voice.observe(rows: rows, streaming: false, turnEnds: 1)
         try? await Task.sleep(for: .milliseconds(300))
