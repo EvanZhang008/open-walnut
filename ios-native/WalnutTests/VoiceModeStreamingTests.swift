@@ -369,6 +369,8 @@ final class VoiceModeStreamingTests: XCTestCase {
         XCTAssertEqual(r.speaker.said, [], "the answer was read over the person")
         XCTAssertEqual(r.voice.phase, .listening, "the person's take gave way")
         r.words = "Also the second one"
+        // A tap at once deletes the take; this one has run a moment.
+        await waitUntil("the take ran a moment") { r.voice.takeRanAMoment }
         await r.voice.micTapped()
         await waitUntil("sent") { r.sent == ["Turn on the lights", "Also the second one"] }
     }
@@ -503,7 +505,8 @@ final class VoiceModeStreamingTests: XCTestCase {
         r.voice.stopSpeaking()
         XCTAssertEqual(r.cuts, [], "the card line is Walnut's, not the answer")
         r.voice.observe(rows: [asked], streaming: true, liveText: "Let me check the file. It is fine. ", turnEnds: 0)
-        await waitUntil("the answer read") { r.speaker.said.last == "It is fine." }
+        // Both sentences came at once: one piece.
+        await waitUntil("the answer read") { r.speaker.said.last?.hasSuffix("It is fine.") == true }
     }
 
     func testWithHandsFreeOffNothingIsReadAsItIsWrittenAndNoCutIsReported() async {
