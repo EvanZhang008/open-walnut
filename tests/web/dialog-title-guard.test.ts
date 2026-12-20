@@ -45,6 +45,7 @@ import path from 'node:path';
 import { scanCss, walk } from './css-scan';
 import { WEB_SRC } from './ui-standard-scan';
 import { stripComments } from './source-text-scan';
+import { besideIn, classWords, classesOf, subjectOf, TYPE_PROPS } from './class-words-scan';
 
 const TITLE_CLASS = 'app-modal-title';
 
@@ -55,13 +56,6 @@ function titleTagsIn(markup: string): string[] {
   return [...markup.matchAll(/<([A-Za-z][\w.]*)\b[^<>]*?className=\{?\s*[`'"]([^`'"]*)[`'"]/g)]
     .filter((m) => m[2]!.split(/\s+/).includes(TITLE_CLASS))
     .map((m) => m[1]!.toLowerCase());
-}
-
-/** The class words written in the first `className` of an open tag, `${on ? ' x' : ''}` words too. */
-function classWords(open: string): string[] {
-  const literal = /className=\{?\s*(`[^`]*`|'[^']*'|"[^"]*")/.exec(open)?.[1] ?? '';
-  const words = literal.slice(1, -1).replace(/\$\{[^}]*\}/g, (expr) => ` ${[...expr.matchAll(/['"]([^'"]*)['"]/g)].map((q) => q[1]).join(' ')} `);
-  return words.split(/\s+/).filter((c) => /^[A-Za-z][\w-]*$/.test(c));
 }
 
 /** Every element of one file that wears `wn-dialog-head`, with what it holds up to its close key. */
@@ -174,31 +168,6 @@ const OWN_TYPE: Record<string, string> = {
   'styles/first-run.css | .fr-head .app-modal-title': 'the first-run dialog is headed by an uppercase section label over its steps ("SET UP WALNUT"), the look of every section label',
 };
 
-/** The classes written beside the title class on the same tag, anywhere in one file. */
-function besideIn(src: string): string[] {
-  return [...stripComments(src).matchAll(/className=\{?\s*[`'"]([^`'"]*)[`'"]/g)]
-    .map((c) => c[1]!.split(/\s+/))
-    .filter((words) => words.includes(TITLE_CLASS))
-    .flatMap((words) => words.filter((w) => w !== TITLE_CLASS && w !== 'wn-dialog-head' && /^[A-Za-z][\w-]*$/.test(w)));
-}
-
-const TYPE_PROPS = new Set(['font-size', 'font-weight', 'line-height', 'font']);
-
-/** The last compound of a selector: the element the rule styles. */
-function subjectOf(selector: string): string {
-  let depth = 0;
-  let from = 0;
-  for (let i = 0; i < selector.length; i++) {
-    const c = selector[i];
-    if (c === '(' || c === '[') depth++;
-    else if (c === ')' || c === ']') depth--;
-    else if (depth === 0 && (c === ' ' || c === '>' || c === '+' || c === '~')) from = i + 1;
-  }
-  return selector.slice(from);
-}
-
-const classesOf = (s: string) => [...s.matchAll(/\.([A-Za-z][\w-]*)/g)].map((m) => m[1]!);
-
 interface TypeRule { file: string; line: number; selector: string; decl: string }
 
 /**
@@ -257,7 +226,7 @@ describe('dialog titles: one type', () => {
   for (const d of wordBare) scope(d.classes, d.titleTags);
   // Every class written beside the title class on a title's tag, in a head or not. `wn-title` is
   // the text-fit family's mark (a title that wraps), not a look of this title.
-  const besideClasses = new Set(sources.flatMap((s) => besideIn(s.src)).filter((c) => c !== 'wn-title'));
+  const besideClasses = new Set(sources.flatMap((s) => besideIn(s.src, TITLE_CLASS, ['wn-dialog-head'])).filter((c) => c !== 'wn-title'));
   const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => ({ file: path.relative(WEB_SRC, f).split(path.sep).join('/'), css: fs.readFileSync(f, 'utf8') }));
   const found = sheets.flatMap((s) => ownTypes(s.file, s.css, scopes, besideClasses));
   const key = (r: TypeRule) => `${r.file} | ${r.selector}`;
@@ -345,7 +314,7 @@ describe('dialog titles: one type', () => {
       [2, 'r-ask', ['r-shell', 'r-ask'], false, true],
       [3, 's-view', ['s-view', 's-embedded'], false, false],
     ]);
-    expect(besideIn(three)).toEqual(['r-title']);
+    expect(besideIn(three, TITLE_CLASS, ['wn-dialog-head'])).toEqual(['r-title']);
     expect(dialogsIn('c.tsx', three).map((d) => d.titleTags)).toEqual([[], ['h3'], []]);
     const css = [
       '.app-modal-title { font-size: var(--font-size-lg); font-weight: 600; line-height: 1.4; }',
