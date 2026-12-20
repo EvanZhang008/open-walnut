@@ -11,6 +11,15 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 
 const cfg = vi.hoisted(() => ({ hosts: {} as Record<string, unknown>, session_limits: undefined as Record<string, number> | undefined, placement_weights: undefined as Record<string, number> | undefined }));
 vi.mock('../../../src/constants.js', () => createMockConstants('placement'));
+// The session runner as this server's would read with no session of its own (isInTurn null: unknown,
+// so counted). hostLoads and the admission import the real one lazily, and that first import (about
+// 20,000 lines and their graph) was the whole of the first hostLoads test's 6 to 8 s, past its 15 s at
+// load 100 (2026-12-20). A test that needs a session in a turn spies on this one.
+vi.mock('../../../src/providers/claude-code-session.js', () => ({
+  sessionRunner: { isInTurn: (_sid: string): boolean | null => null },
+}));
+// The session store hostLoads scans, loaded with the file's imports rather than by the first test that asks.
+import '../../../src/core/session-tracker.js';
 vi.mock('../../../src/core/config-manager.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/config-manager.js')>();
   return { ...real, getConfig: async () => ({ ...(await real.getConfig()), hosts: cfg.hosts, ...(cfg.session_limits ? { session_limits: cfg.session_limits } : {}), ...(cfg.placement_weights ? { placement_weights: cfg.placement_weights } : {}) }) };

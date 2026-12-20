@@ -33,6 +33,9 @@ vi.mock('../../../src/providers/daemon-connection.js', async (orig) => {
 })
 
 import { WALNUT_HOME } from '../../../src/constants.js'
+// Loaded with the file's imports: the real placement and admission read the session runner through a
+// lazy import, and its first load is seconds of one test's timeout (tests/core/hosts/placement-runner-load-guard.test.ts).
+import '../../../src/providers/claude-code-session.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { __setHostLoadProberForTesting } from '../../../src/core/hosts/host-loads.js'
