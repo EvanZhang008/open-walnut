@@ -10,11 +10,12 @@
  * foot. It sits among the card's boxes by when the decision was asked (boxesInTimeOrder).
  * Guard: tests/web/thread-decision-body-guard.test.ts.
  */
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { DECISION_FIELD } from './thread-decision-words';
 import { DECISION_BOX } from './ack-stay';
 import { AtPressRoot, DECISION_ROWS } from './stay-label';
+import { useDecisionFieldCarry } from './decision-field-carry';
 
 /**
  * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
@@ -45,9 +46,12 @@ export interface DecisionParts {
  */
 export function DecisionBox({ parts, description, lead, label, stay, status }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode }) {
   const { controls } = parts;
+  // His words and focus in its one field stay when its kind draws another field (decision-field-carry.ts).
+  const box = useRef<HTMLLIElement>(null);
+  useDecisionFieldCarry(box);
   return (
     // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
-    <li {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...stay?.attrs}>
+    <li ref={box} {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...stay?.attrs}>
       {/* Its slot for his choice's label drawn at his press (stay-label.tsx StayLabel `roots`; review ov6 r2 m4). */}
       <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={DECISION_FIELD}>
         {/* `status`: its conversation's status word (threads_conversation_status), in the same head row. */}

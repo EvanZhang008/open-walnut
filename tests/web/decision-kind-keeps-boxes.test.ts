@@ -25,6 +25,21 @@ import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
+// Drafts wait in localStorage: a store of its own here (this DOM gives none), so a field's words can move to another's key.
+vi.hoisted(() => {
+  class StorageShim {
+    #m = new Map<string, string>()
+    getItem(k: string) { return this.#m.has(k) ? this.#m.get(k)! : null }
+    setItem(k: string, v: string) { this.#m.set(k, String(v)) }
+    removeItem(k: string) { this.#m.delete(k) }
+    clear() { this.#m.clear() }
+    key(i: number) { return [...this.#m.keys()][i] ?? null }
+    get length() { return this.#m.size }
+  }
+  const g = globalThis as unknown as Record<string, unknown>
+  Object.defineProperty(g, 'Storage', { value: StorageShim, configurable: true, writable: true })
+  Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
+})
 const flags: Record<string, boolean> = {}
 // The socket is never reached: a call waits for ever, a subscription hands back its own undo.
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_o, k) => (k === 'sendRpc' ? () => new Promise(() => {}) : () => () => {}) }) }))
@@ -192,6 +207,29 @@ describe('a boxed card keeps every box and its field while its decision kind cha
       expect(document.activeElement, `${kind}: the focus in it`).toBe(field)
       expect(field.value, `${kind}: his words in it`).toBe(TYPED)
     }
+  })
+
+  it('held to behind and back while he types: his words and his focus stay in the card\'s one field (2026-12-19)', async () => {
+    // Two fields (the ask card's answer row, the thread's own): the decision box carries his words and focus over (decision-field-carry.ts).
+    await draw('held')
+    const field = oneField()
+    field.focus()
+    await type(field, TYPED)
+    for (const kind of ['behind', 'held', 'behind', 'needs', 'held'] as const) {
+      await draw(kind)
+      await act(async () => { await Promise.resolve() })
+      const now = oneField()
+      expect(now.value, `${kind}: his words in it`).toBe(TYPED)
+      expect(document.activeElement, `${kind}: the focus in it`).toBe(now)
+    }
+    // Typed on in the step-behind field, then back to held: the newer words, never the older ones.
+    await draw('behind')
+    await type(oneField(), `${TYPED} and pine bark`)
+    await draw('held')
+    await act(async () => { await Promise.resolve() })
+    expect(oneField().value).toBe(`${TYPED} and pine bark`)
+    expect(document.activeElement).toBe(oneField())
+    localStorage.clear()
   })
 
   it('after his Follow up the focus in the decision\'s field: the task\'s state changing at any time later keeps it there', async () => {
