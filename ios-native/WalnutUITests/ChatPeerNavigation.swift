@@ -21,6 +21,21 @@ extension XCUIApplication {
                       file: file, line: line)
     }
 
+    /// The row `identifier` of the chat drawer's Org view, tapped, from any chat (a chat opened over
+    /// the chat names its sidebar button chat.session.menu; the chat itself chat.menu).
+    func tapDrawerOrgRow(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
+        let menu = buttons.matching(NSPredicate(format: "identifier IN %@", ["chat.session.menu", "chat.menu"])).firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), "the chat has no sidebar button", file: file, line: line)
+        menu.tap()
+        let picker = segmentedControls["chat.drawer.viewSwitch"]
+        if picker.waitForExistence(timeout: 5), picker.buttons["Org"].exists, !picker.buttons["Org"].isSelected {
+            picker.buttons["Org"].tap()
+        }
+        let row = buttons[identifier]
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "no \(identifier) in the drawer's Org view", file: file, line: line)
+        row.tap()
+    }
+
     /// Main's chat (the org's CEO node) with its Threads, Tasks and Brief bar, opened from the
     /// chat drawer's Org view, or already open from a last run. The bar is known by its Tasks
     /// button: with Threads off as a whole it has no Threads one. A failure says what was on screen

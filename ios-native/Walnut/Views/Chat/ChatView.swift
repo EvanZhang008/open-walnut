@@ -689,16 +689,29 @@ struct ChatView: View {
     /// time: a session the node started since the last look is the one to open. A node not made
     /// yet (no Main, a project still without its VP) is asked for first, the way the web Org page
     /// reaches it; one with no session at all takes its first message here.
+    ///
+    /// The chat the phone already holds for the node opens at the tap (`OrgOpenPlan`), and the
+    /// read moves to a newer chat only when the node has one. 2026-12-20, build 303: a VP's chat
+    /// from the drawer came up 0.6 to 1.6 s after the tap, the time of that read, though the
+    /// phone held the chat and drew its rows 0.1 s after the page was up.
     private func openOrgNode(_ row: ChatOrgModel.Row) {
         var instant = Transaction()
         instant.disablesAnimations = true
         withTransaction(instant) { drawer = 0 }
         let token = UUID()
-        orgOpening = OrgOpening(token: token, name: row.name, shows: true)
+        let local = row.contactId.flatMap { taskId in
+            OrgOpenPlan.localSession(
+                taskId: taskId, shown: openedAskSession,
+                knownIds: tasks?.knownSessionIds(for: taskId), sessions: tasks?.sessions ?? [])
+        }
+        orgOpening = OrgOpening(token: token, name: row.name, shows: local == nil)
         orgOpenNotice = nil
         // The sidebar opens over a session too: the page under the tap is what a later open
         // replaces, and a change meanwhile is the user moving on.
         let shownAtTap = openedAskSession?.id
+        if let local, let taskId = row.contactId {
+            presentOnRequest(local.claimed(byTask: taskId, title: tasks?.tasks.first { $0.id == taskId }?.title))
+        }
         Task {
             defer { if orgOpening?.token == token { orgOpening = nil } }
             let api = WalnutAPI()
@@ -713,8 +726,16 @@ struct ChatView: View {
                 }
                 let detail = try await api.taskDetail(id: taskId)
                 tasks?.noteSessionIds(taskId: taskId, ids: detail.sessionIds ?? [])
-                // The user moved on (another tap, another chat) while this was asked: drop it.
-                guard orgOpening?.token == token, openedAskSession?.id == shownAtTap else { return }
+                guard orgOpening?.token == token else { return }
+                if let local {
+                    // Open from what the phone holds: only a newer chat of the node replaces it,
+                    // and only while he is still on it.
+                    guard OrgOpenPlan.follows(current: detail.currentSessionId, local: local.id,
+                                              shown: (swap?.target ?? openedAskSession)?.id) else { return }
+                } else if openedAskSession?.id != shownAtTap {
+                    // The user moved on (another tap, another chat) while this was asked: drop it.
+                    return
+                }
                 guard let sessionId = detail.currentSessionId else {
                     // His first words for this node, from a dialog a push closed, come back: they
                     // are kept per node (`orgFirstMessageKey`).
@@ -724,6 +745,13 @@ struct ChatView: View {
                 await openOrgSession(sessionId, taskId: taskId, name: row.name, token: token, detail: detail)
             } catch {
                 guard orgOpening?.token == token else { return }
+                if local != nil, case APIError.network = error {
+                    // Opened from what the phone holds, the chat stays up and the app hears that
+                    // the server could not be reached.
+                    connection.reportReachability(false, source: "org-open-rest", endpoint: "/api/v1/tasks/:id", error: error)
+                    return
+                }
+                // Any other answer (the node is gone, the server failed) says so over the chat.
                 orgOpenFailed(Self.orgFailure(row.name, error))
             }
         }
@@ -821,7 +849,9 @@ struct ChatView: View {
                     }
                     return
                 }
-                if held != nil, !OrgOpenPlan.follows(current: sessionId, local: held?.id, shown: openedAskSession?.id) {
+                // What is up is the swap's chat while a page over the old one is still coming down.
+                if held != nil, !OrgOpenPlan.follows(current: sessionId, local: held?.id,
+                                                     shown: (swap?.target ?? openedAskSession)?.id) {
                     return
                 }
                 if await openOrgSession(sessionId, taskId: request.taskId, name: name, token: token,
@@ -867,17 +897,25 @@ struct ChatView: View {
     }
 
     /// The CEO chat Talk to CEO wrote into: the CEO's current session (it may have restarted
-    /// since), else the one the server named, the way the web opens Main's chat.
+    /// since), else the one the server named, the way the web opens Main's chat. The chat the
+    /// phone already holds opens at once (`openOrgNode`); the read moves to a newer one.
     private func openContentChat() {
         guard let request = contentLink.consumeChat() else { return }
         var instant = Transaction()
         instant.disablesAnimations = true
         withTransaction(instant) { drawer = 0 }
         let token = UUID()
-        orgOpening = OrgOpening(token: token, name: "CEO", shows: true)
+        let held = tasks?.sessions.first { $0.id == request.sessionId }
+            ?? request.taskId.flatMap { taskId in
+                OrgOpenPlan.localSession(
+                    taskId: taskId, shown: openedAskSession,
+                    knownIds: tasks?.knownSessionIds(for: taskId), sessions: tasks?.sessions ?? [])
+            }
+        orgOpening = OrgOpening(token: token, name: "CEO", shows: held == nil)
         orgOpenNotice = nil
+        if let held { presentOnRequest(held.claimed(byTask: request.taskId ?? "", title: nil)) }
         Task {
-            var opened = false
+            var opened = held != nil
             defer { openEnded(token, opened: opened) }
             var sessionId = request.sessionId
             var taskId = request.taskId ?? ""
@@ -891,12 +929,23 @@ struct ChatView: View {
                 failure = error
             }
             guard orgOpening?.token == token else { return }
+            if let held {
+                if failure != nil {
+                    // The read failed: the chat Talk to CEO wrote into is still the one to show,
+                    // unless it is the one already up.
+                    guard held.id != request.sessionId else { return }
+                } else {
+                    // Up from what the phone holds: only a newer chat, while he is still on it.
+                    guard OrgOpenPlan.follows(current: sessionId, local: held.id,
+                                              shown: (swap?.target ?? openedAskSession)?.id) else { return }
+                }
+            }
             guard let sessionId, !sessionId.isEmpty, !taskId.isEmpty else {
                 orgOpenFailed(failure.map { Self.orgFailure("the CEO", $0) }
                     ?? "The CEO chat is starting. Open it again in a moment.")
                 return
             }
-            opened = await openOrgSession(sessionId, taskId: taskId, name: "CEO", token: token)
+            opened = await openOrgSession(sessionId, taskId: taskId, name: "CEO", token: token) || opened
         }
     }
 
