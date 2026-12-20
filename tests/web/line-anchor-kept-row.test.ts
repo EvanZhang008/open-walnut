@@ -78,10 +78,34 @@ describe('the row of the line a change of size waits to put back', () => {
     page.resized(c.box);
     frames();
     page.clock += 1000;
+    // Away, a hold moves the box a whole row on (told through the door: no move of the reader), and the
+    // anchor is read again there: the line kept for the column's width is still the one read in it.
+    c.box.scrollTop += 630;
+    door.held(630);
+    c.box.dispatchEvent(new window.Event('scroll'));
+    page.frame();
+    page.clock += 1000;
+    expect(readLineAnchor(c.box)?.row, 'the line read in full screen now').toBe('m6');
     // Full screen's scrollTop in the column's layout: another row is at the top.
     laidOut(c, 500, 600);
     expect(readLineAnchor(c.box)?.row, 'the row the browser left at the top').not.toBe('m5');
     expect(door.keptRow()).toBe('m5');
+  });
+
+  it('away from the width the box left: the row of the line read there', async () => {
+    const { c, door } = await open();
+    laidOut(c, 900, 30);
+    page.resized(c.box);
+    frames();
+    page.clock += 1000;
+    c.box.scrollTop += 630;
+    door.held(630);
+    c.box.dispatchEvent(new window.Event('scroll'));
+    page.frame();
+    page.clock += 1000;
+    // Another width again (not the column's): the line read in full screen goes back.
+    laidOut(c, 700, 60);
+    expect(door.keptRow()).toBe('m6');
   });
 
   it('a box that follows the end keeps no row', async () => {

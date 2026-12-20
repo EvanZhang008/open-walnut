@@ -379,11 +379,20 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       if (widthChanged && !origin) origin = { w: from, a, at: top };
       chase(() => putBack(a), a);
     };
-    // The border box: what `resized` compares (clientWidth, clientHeight) changes with it, also when
-    // only the box's padding moves (the content box the same). Watched by its content box, a box 4 px
-    // shorter by its bottom padding alone was never told (2026-12-20, WebKit, the exit of full screen),
-    // and the reader anchor, which compares the same sizes, left the next growth above to this hook.
+    // Both boxes: what `resized` compares (clientWidth, clientHeight) changes with either alone. The
+    // padding moves the border box only: watched by its content box alone, a box 4 px shorter by its
+    // bottom padding was never told (2026-12-20, WebKit, the exit of full screen), and the reader
+    // anchor, which compares the same sizes, left the next growth above to this hook. The scroll bar
+    // coming or going (6 px, no scrollbar-gutter) moves the content box only: watched by its border
+    // box alone, every read after it stopped at "a change of size not seen yet" (tests/web/
+    // line-anchor-scrollbar.test.ts). One element observed twice by one observer keeps the last box
+    // only, so a second observer; a delivery that finds the size it last saw does nothing.
     ro.observe(el, { box: 'border-box' });
+    const inner = new ResizeObserver(() => {
+      resized();
+      settledNow();
+    });
+    inner.observe(el, { box: 'content-box' });
     // Rows change (a stream, a row opening, older rows above): the anchor is read again.
     // A new row after a kept line lets go of it: the box shows what came since. Older rows drawn in
     // above it (the review column's reach back, a window step, "Load earlier turns") came before it
@@ -397,7 +406,8 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     const cameAfter = (a: LineAnchor, records: MutationRecord[]) => {
       const at = keptAt(a);
       return records.some((r) => r.type === 'childList' && Array.from(r.addedNodes).some((n) =>
-        isTimelineRow(n) && (!at || (at.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)));
+        // A row added and gone again in the same batch is no news (its position says nothing).
+        n.isConnected && isTimelineRow(n) && (!at || (at.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)));
     };
     const mo = new MutationObserver((records) => {
       if (held && cameAfter(held, records)) held = null;
@@ -416,15 +426,16 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // after a round of full screen the chat stood 183368 px from its end, 908 before).
     door.current = (by) => { if (origin) origin.at += by; topAtRead += by; clampTop += by; if (chasing) chaseHeld(by); };
     clampedDoor.current = (top) => { if (top < topAtRead) clampTop = top; };
-    // The line `resized` puts back for the size the box has now: the one kept for that width, a
-    // held one, or the one read (see `keptRow`).
+    // The line `resized` puts back for the size the box has now: the one kept for that width, or the
+    // one read (see `keptRow`). A held line is the one read too: a chase that holds a line reads it as
+    // its anchor, and nothing reads another while one is held.
     keptRowDoor.current = () => {
       if (w < 0) return null;
       const nw = el.clientWidth;
       const nh = el.clientHeight;
       if (nw === 0 || nh === 0 || (nw === w && nh === h)) return null;
       const back = nw !== w && origin && Math.abs(origin.w - nw) <= 1 ? origin.a : null;
-      return (back ?? held ?? (following ? null : anchor))?.row ?? null;
+      return (back ?? (following ? null : anchor))?.row ?? null;
     };
     settledDoor.current = (run) => {
       drawnAs();
@@ -441,6 +452,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       keptRowDoor.current = () => null;
       unwatch?.();
       ro.disconnect();
+      inner.disconnect();
       mo.disconnect();
       el.removeEventListener('scroll', readSoon);
       el.removeEventListener('load', readSoon, true);

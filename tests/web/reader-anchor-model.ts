@@ -157,6 +157,11 @@ export const page = {
   paddingChanged(el: Element) {
     for (const o of page.sizeObservers) if (o.boxes.get(el) === 'border-box') o.cb([{ target: el }]);
   },
+  /** A box whose content box alone changed (its scroll bar came or went, its border box the same): told
+   *  to whoever watches its content box. `resized` is a change of both boxes. */
+  contentChanged(el: Element) {
+    for (const o of page.sizeObservers) if (o.boxes.get(el) === 'content-box') o.cb([{ target: el }]);
+  },
   /** Rows that came to or left `parent`, told to whoever watches its children. */
   changed(parent: Element, addedNodes: Element[], removedNodes: Element[] = []) {
     for (const o of page.rowObservers) if (o.targets.has(parent)) o.cb([{ type: 'childList', addedNodes, removedNodes }]);
