@@ -8732,9 +8732,12 @@ export class ClaudeCodeSession {
           const initModel = rawModel
           // The record and status written below are read after awaits: an end another writer
           // makes from now on (a person's stop) is newer than this line, and stays. What the row
-          // says now is the decision they are judged by (ended-since.ts); the row is the old id's
-          // on a resume that got a new one.
-          const decidedOn = this.rowAtDecision(expectedId && expectedId !== newId ? expectedId : newId)
+          // says now is the decision they are judged by (ended-since.ts), each write judged by the
+          // row it lands on: on a resume that got a new id, the old id's row (the rename moves it),
+          // or the new id's own row when the rename moves nothing (no old row, the new id taken).
+          const renameFrom = expectedId && expectedId !== newId ? expectedId : null
+          const decidedOnNew = this.rowAtDecision(newId)
+          let decidedOn = renameFrom ? this.rowAtDecision(renameFrom) : decidedOnNew
           void keepStoreWork((async () => {
             try {
               if (expectedId && expectedId !== newId) {
@@ -8760,6 +8763,7 @@ export class ClaudeCodeSession {
                 }, { decidedOn })
                 if (!renamed) {
                   // Original record not found — fall back to creating a fresh record
+                  decidedOn = decidedOnNew
                   await this.persistSessionRecord(newId, this._cwd ?? undefined, undefined, { decidedOn })
                 }
                 // Move any still-queued messages to the new identity. Without

@@ -15,8 +15,14 @@
  * Neither a clock nor the status revision decides it: both move on every change of the row's status
  * projection (mode, activity, errorMessage, a prompt), so an edit of a row ended long before (the
  * init's own persist writes its mode) would read as a new end, and two clocks can disagree.
- * Known gap: a row ended at the decision, made live and ended again inside one write's wait reads as
- * ended then (it needs a new process, whose own init decides again).
+ * Known gaps:
+ * - A row ended at the decision, made live and ended again inside one write's wait reads as ended
+ *   then (it needs a new process, whose own init decides again).
+ * - The rule cannot tell who wrote the end. The runner's own end still waiting for the write lock
+ *   when the decision is made (a start's spawn_outcome_unknown error, queued as a late buffered
+ *   start's init line comes) reads as another writer's: the init's persist then drops the live
+ *   CLI's pid and keeps the error, where the pid write used to reset the row to running. The window
+ *   is one queued write; the recovery for spawn_outcome_unknown adopts the live CLI after it.
  *
  * Pure and import-free (type-only imports vanish): the tracker's createSessionRecord and
  * renameSessionId and the session runner's status commit all ask it.

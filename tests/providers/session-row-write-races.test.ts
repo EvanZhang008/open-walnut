@@ -26,7 +26,8 @@
  *
  * Each race test holds the tracker's write lock, queues the first write behind it, runs the second
  * until it has made its decision, and only then lets the lock go. The init tests hold the init's
- * model write instead (holdTrackerCall), and run the turn's end and the stop while it waits. Real: the tracker and its SQLite
+ * model write instead (holdTrackerCall), and run the turn's end and the stop while it waits; one
+ * holds the write lock with the stop queued behind it and feeds the init line then. Real: the tracker and its SQLite
  * store, the runner's own code paths, a mock daemon for the attach. Faked: the session port's
  * tracker is the real one, wrapped to see each call; the mount's control request and server list.
  */
@@ -694,6 +695,55 @@ describe('an init whose status write lands after a stop someone else wrote', () 
     await live._statusCommit
     expect(await tracker.getSessionByClaudeId(SID)).toBeNull()
     const row = await tracker.getSessionByClaudeId(NEW)
+    expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+    expect(row?.pid).toBeUndefined()
+  })
+
+  it('a resume that got a new id whose rename moves nothing writes the new id\'s ended row running with its pid', async () => {
+    const NEW = '7a000000-0000-4000-8000-0000000000b3'
+    // No row under the id the runner expected; an ended row already under the id the CLI came back with.
+    await tracker.deleteSessionRecords(new Set([SID]), 'test')
+    await tracker.createSessionRecord(NEW, 'task-write-races', 'proj', '/repo/walnut', { initialProcessStatus: 'running' })
+    await tracker.updateSessionRecord(NEW, { process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' } as never)
+    Object.assign(session as unknown as { pid: number | null; _expectedSessionId: string | null }, { pid: 4242, _expectedSessionId: SID })
+    const from = calls.length
+    feed({ ...initLine, session_id: NEW })
+    const rename = await callAfter(from, (c) => c.name === 'renameSessionId' && c.args[0] === SID && c.args[1] === NEW)
+    expect(await rename.result).toBeNull()
+    await session.sessionReady
+    await live._statusCommit
+    expect(await tracker.getSessionByClaudeId(NEW)).toMatchObject({ process_status: 'running', pid: 4242 })
+  })
+
+  it('a stop already waiting for the write lock when the init line comes keeps the row stopped and its pid cleared', async () => {
+    await tracker.updateSessionRecord(SID, { pid: 4242 })
+    ;(session as unknown as { pid: number | null }).pid = 4242
+    type StopRequest = NonNullable<SessionRecord['stopRequest']>
+    const request: StopRequest = { id: 'stop-queued-before-init', requestedAt: new Date().toISOString(), state: 'pending' }
+    await tracker.updateSessionRecord(SID, { stopRequest: request })
+    const { sessionStops } = await import('../../src/core/sessions/session-stop.js')
+    const deps = (sessionStops as unknown as { deps: { confirm(sid: string, r: StopRequest): Promise<SessionRecord | null> } }).deps
+    const lock = holdTrackerLock()
+    let confirmed: Promise<SessionRecord | null>
+    const from = calls.length
+    try {
+      // The person's stop, confirmed and queued for the lock, not yet written.
+      confirmed = deps.confirm(SID, { ...request, state: 'confirmed' })
+      await new Promise<void>((resolve) => { setImmediate(resolve) })
+      expect(tracker.readStatusSync(SID)?.process_status).toBe('running')
+      // The init line comes while the stop waits: its row still reads running.
+      feed(initLine)
+    } finally {
+      await lock.release()
+    }
+    expect((await confirmed)?.process_status).toBe('stopped')
+    // The init's persist queued behind the stop: it found the row stopped, and left it so.
+    const persisted = await callAfter(from, (c) => c.name === 'createSessionRecord' && c.args[0] === SID)
+    expect(await persisted.result).toMatchObject({ process_status: 'stopped' })
+    session.detach()
+    await session.sessionReady
+    await live._statusCommit
+    const row = await tracker.getSessionByClaudeId(SID)
     expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
     expect(row?.pid).toBeUndefined()
   })
