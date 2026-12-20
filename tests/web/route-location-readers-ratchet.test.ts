@@ -110,7 +110,10 @@ describe('the chat history reads no router location', () => {
 })
 
 /** The task panel and the pieces every row and project of it keeps mounted (the files, not what
- *  they open: a menu, the detail pane and the phone's search layer mount only while open). */
+ *  they open: the router readers under a menu and the detail pane mount only while it is open; a
+ *  header keeps its menu's hooks mounted, and they read no router). Not the phone's search layer:
+ *  on a phone layout TodoSearchBar keeps PhoneSearchLayer mounted, open or not, and it calls
+ *  useNavigate() before it returns nothing while closed; on a wide layout it is not mounted. */
 const TASK_PANEL_PIECES = [
   'components/tasks/TodoPanel.tsx', 'components/tasks/TodoSearchBar.tsx', 'components/tasks/StatusSections.tsx',
   'components/tasks/LeaderPill.tsx', 'components/tasks/SubtaskPill.tsx', 'components/tasks/PrPill.tsx', 'components/tasks/WatchToggle.tsx',
