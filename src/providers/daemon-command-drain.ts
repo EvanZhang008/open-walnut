@@ -37,6 +37,50 @@ export const STOP_WHY = {
 /** A signal's reason: whoever sent it is not known here (a service manager, a deploy script, a person). */
 export const stopWhyOfSignal = (signal: 'SIGTERM' | 'SIGINT'): string => `the signal ${signal}`
 
+/** How long a signal that came while the server was still starting waits for that start to end, from when its handler ran. */
+export const SIGNAL_START_WAIT_MS = 10_000
+
+/**
+ * A process's SIGTERM and SIGINT, handled from before its runtime exists (daemon-standalone.ts
+ * runDaemonProcess). 2026-12-20: the handlers went on only once start() had returned, and the port
+ * is printed inside it: a parent that read the port and signalled at once ended the process by the
+ * signal's default action, with no stop line and no cleanup (35 of 40 tries).
+ *
+ * A signal the runtime cannot take yet (`requestStop` answers false: it is still starting) is
+ * kept and asked again when the start has ended (`started()`), so what that start made is stopped
+ * the normal way. A start that does not end within `waitMs` ends the process by that signal, as the
+ * signal alone would have (`endBySignal`): a service manager reads a death by SIGTERM as a clean stop
+ * and an exit code 143 as a failure to restart.
+ */
+export function stopOnSignals(port: {
+  on(signal: 'SIGTERM' | 'SIGINT', handler: () => void): void
+  requestStop(why: string): boolean
+  endBySignal(signal: 'SIGTERM' | 'SIGINT'): void
+  waitMs?: number
+}): { started(): void } {
+  let kept: string | null = null
+  let giveUp: ReturnType<typeof setTimeout> | null = null
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    port.on(signal, () => {
+      const why = stopWhyOfSignal(signal)
+      // The first signal's reason stands, as the first ask's does (sayWhyItStops).
+      if (kept || port.requestStop(why)) return
+      kept = why
+      giveUp = setTimeout(() => port.endBySignal(signal), port.waitMs ?? SIGNAL_START_WAIT_MS)
+      giveUp.unref?.()
+    })
+  }
+  return {
+    started() {
+      if (giveUp) clearTimeout(giveUp)
+      giveUp = null
+      const why = kept
+      kept = null
+      if (why) port.requestStop(why)
+    },
+  }
+}
+
 export interface DaemonCommandDrainOptions {
   /**
    * The commands an open request of does not refuse a pause: the leader's own reads, waits and

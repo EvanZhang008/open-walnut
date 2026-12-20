@@ -1588,6 +1588,15 @@ its own sockets; that was read as an outage of the link. The gateway no longer w
 link this server closes as it stops. Every ask to stop names a reason
 (`tests/providers/daemon-stop-why.test.ts` reads every module for one that does not).
 
+**A signal is the server's to handle from the moment its entry begins** (`stopOnSignals`, installed
+before the runtime is created). The port is printed inside `start()`: while the handlers went on only
+after it returned, a parent that read the port and sent SIGTERM at once ended the process by the
+signal's default action, with no stop line and no cleanup (2026-12-20: 35 of 40 tries). A signal that
+comes while the server still starts is kept and asked when the start has ended, so what the start made
+is stopped the normal way; a start that does not end within 10 s of the handler's run ends the process
+by that signal, as the signal alone would have (a service manager reads a death by SIGTERM as a clean
+stop, an exit code 143 as a failure).
+
 To have it now (a task that just fixed host-side code): `host_daemon_update <host>` (POST
 `/api/v1/hosts/:host/daemon-update`), for an SSH host and a host network machine alike. It goes past the
 gap, a shared daemon kept, the busy clock, the cooldown after a try and a build's day off, never past

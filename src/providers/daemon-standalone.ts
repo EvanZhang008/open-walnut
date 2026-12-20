@@ -233,7 +233,7 @@ import { linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from 
 import { FOLD_PREWARM_REGISTRY_ENV, programRegistryFile, sessionRegistryFile } from './session-registry-path.js'
 import { DAEMON_SERVICE_UNIT_NAME, readDaemonServiceDir, serviceConfigRunsAs } from './daemon-service-config.js'
 import { writeBackDoorFiles } from './daemon-lost-files.js'
-import { STOP_LINE, STOP_WHY, createDaemonCommandDrain, stopWhyOfSignal } from './daemon-command-drain.js'
+import { STOP_LINE, STOP_WHY, createDaemonCommandDrain, stopOnSignals } from './daemon-command-drain.js'
 import { passesUpdatePause, yieldsToUpdatePause } from './daemon-repeatable-commands.js'
 import { busyOpenWords } from './daemon-busy-words.js'
 import { goesWhilePaused, handoverRelayHold, relayStopAnswersAsRead, type OpenGatewayRelay } from './daemon-relay-hold.js'
@@ -8528,6 +8528,18 @@ export async function runDaemonProcess(argv: string[] = process.argv): Promise<v
     process.on('unhandledRejection', (reason) => { report('unhandledRejection', reason); process.exit(1) })
   }
 
+  // A server's signals, from before its runtime exists: the port is printed inside start(), and
+  // whoever reads it may signal at once (daemon-command-drain.ts stopOnSignals). The one-shot
+  // actions (--stop, --status, --prewarm-folds) end on a signal as any command does.
+  const signals = action === '--start' || action === '--service'
+    ? stopOnSignals({
+      on: (signal, handler) => { process.on(signal, handler) },
+      requestStop: (why) => runtime?.requestStop(why) ?? false,
+      // Its default action, as if no handler had been on.
+      endBySignal: (signal) => { process.removeAllListeners(signal); process.kill(process.pid, signal) },
+    })
+    : null
+
   runtime = await createDaemonRuntime({
     env: process.env,
     mode: action === '--service' ? 'service' : 'start',
@@ -8559,9 +8571,8 @@ export async function runDaemonProcess(argv: string[] = process.argv): Promise<v
     console.log(started.port)
     process.exit(0)
   }
-  // Handle signals
-  process.on('SIGTERM', () => { runtime!.requestStop(stopWhyOfSignal('SIGTERM')) })
-  process.on('SIGINT', () => { runtime!.requestStop(stopWhyOfSignal('SIGINT')) })
+  // A signal that came while it started is asked now: it stops the normal way.
+  signals?.started()
 
   // Detach from terminal (close stdin so SSH doesn't hold)
   if (process.stdin.isTTY === false) {
