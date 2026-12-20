@@ -51,7 +51,7 @@ export function useFolderContextMenu(actions: FolderMenuActions): FolderContextM
   // The picker keeps its own copy of the target + the cursor point (in state, so it stays
   // referentially stable for `useMenuPlacement`) because the menu has closed by the time it opens.
   const picker = useCursorFlyout<FolderMenuTarget>();
-  const settings = useBulkTaskSettings();
+  const settings = useBulkTaskSettings(menu.state !== null);
   const { onMoveToProject } = actions;
 
   const open = menu.state;

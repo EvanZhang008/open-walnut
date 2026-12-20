@@ -33,7 +33,7 @@ const m = vi.hoisted(() => ({
   typedName: null as string | null,
   alerts: [] as string[],
 }))
-vi.mock('@/contexts/TasksContext', () => ({ useTasksContextSafe: () => m.store }))
+vi.mock('@/contexts/TasksContext', () => ({ useTasksContextSafe: () => m.store, useTaskStoreLatest: () => () => m.store }))
 vi.mock('@/hooks/useConfirm', () => ({
   useConfirm: () => async () => true,
   useAlert: () => async (a: { title: string; message: string }) => { m.alerts.push(`${a.title}: ${a.message}`) },

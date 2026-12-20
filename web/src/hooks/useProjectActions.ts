@@ -25,7 +25,7 @@ import { INBOX_PROJECT, isInboxProject, type Task } from '@open-walnut/core';
 import { useConfirm, useAlert, usePrompt } from '@/hooks/useConfirm';
 import { fetchProjectDetail, renameProject, deleteProject } from '@/api/projects';
 import { renameProjectLocal, removeProjectLocal } from '@/hooks/useProjectRegistry';
-import { useTasksContextSafe, type TasksContextValue } from '@/contexts/TasksContext';
+import { useTaskStoreLatest, type TasksContextValue } from '@/contexts/TasksContext';
 import { projectDisplayName } from '@/utils/project-display';
 
 /**
@@ -82,7 +82,7 @@ export function useProjectActions({ onChanged }: ProjectActionsOptions = {}): Pr
   const confirm = useConfirm();
   const alert = useAlert();
   const prompt = usePrompt();
-  const tasksStore = useTasksContextSafe();
+  const tasksStore = useTaskStoreLatest();
   const [busy, setBusy] = useState(false);
 
   const applyRename = useCallback(async (project: string, target: string, failTitle: string) => {
@@ -91,7 +91,7 @@ export function useProjectActions({ onChanged }: ProjectActionsOptions = {}): Pr
     // title) then the loaded task rows (board group header). Both settle on the
     // route's verdict.
     const settleRegistry = renameProjectLocal(project, target);
-    const movedTasks = moveLoadedTasks(tasksStore, project, target);
+    const movedTasks = moveLoadedTasks(tasksStore(), project, target);
     try {
       await renameProject(project, target);
       settleRegistry(true);
@@ -176,7 +176,7 @@ export function useProjectActions({ onChanged }: ProjectActionsOptions = {}): Pr
     // Only a LOCAL claim has a knowable destination (Inbox). A cascade can land
     // its tasks in the plugin's fallback project instead ('grouping-removed'), so
     // guessing here would show the wrong group for a second — let the refetch say.
-    const movedTasks = isClaimed ? null : moveLoadedTasks(tasksStore, project, INBOX_PROJECT);
+    const movedTasks = isClaimed ? null : moveLoadedTasks(tasksStore(), project, INBOX_PROJECT);
     try {
       await deleteProject(project, isClaimed ? { remote: true } : undefined);
       settleRegistry(true);

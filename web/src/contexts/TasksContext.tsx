@@ -126,6 +126,8 @@ interface TaskRows {
   listeners: Set<() => void>;
   /** The provider's newest value: for event handlers (update, has), never read during render. */
   store: TasksContextValue | null;
+  /** Reads `store`, made once with the rows (useTaskStoreLatest). */
+  latestStore: () => TasksContextValue | null;
   /** Made once with the rows, so a hook hands React the same function every render. */
   subscribe: (listener: () => void) => () => void;
   actions: TaskStoreActions;
@@ -162,6 +164,7 @@ function makeTaskRows(tasks: readonly Task[], loading: boolean, error: string | 
   const rows: TaskRows = {
     latest: tasks, loading, error, indexed: null, byId: new Map(), listeners: new Set(), store: null,
     subscribe: (listener) => { rows.listeners.add(listener); return () => { rows.listeners.delete(listener); }; },
+    latestStore: () => rows.store,
     actions: {
       has: (taskId) => rowOf(rows, taskId) !== null,
       storedTasks: () => rows.store?.liveTasks() ?? rows.latest,
@@ -407,6 +410,17 @@ export function useTasksContextSafe(): TasksContextValue | null {
   return useContext(TasksContext);
 }
 
+/**
+ * useTasksContextSafe only while `shown` (a menu open on screen): closed, its component neither
+ * reads the store nor draws for a task write. `use` reads a context only in the renders that call
+ * it, so the subscription comes and goes with `shown`. A project header's right-click menu needs
+ * the rows only while it shows them; mounted in every header of the task list, the whole store drew
+ * all 72 headers of the user's page weight on each task write.
+ */
+export function useTasksContextWhile(shown: boolean): TasksContextValue | null {
+  return shown ? use(TasksContext) : null;
+}
+
 const NO_SUBSCRIPTION = () => () => {};
 
 /**
@@ -493,4 +507,17 @@ function sameDeps(a: readonly unknown[], b: readonly unknown[]): boolean {
  */
 export function useTaskStoreActions(): TaskStoreActions | null {
   return useContext(TaskRowsContext)?.actions ?? null;
+}
+
+const NO_STORE = (): TasksContextValue | null => null;
+
+/**
+ * The whole store as it is now, for an event handler (a menu opened, a name typed), without
+ * subscribing to it: call the answer in the handler, never while drawing. A hook every project
+ * header of the task list mounts (its right-click menu) took the store with useTasksContextSafe,
+ * so all 72 headers of the user's page weight drew again on each task write. The same function
+ * every render; it answers null outside a TasksProvider.
+ */
+export function useTaskStoreLatest(): () => TasksContextValue | null {
+  return useContext(TaskRowsContext)?.latestStore ?? NO_STORE;
 }

@@ -38,7 +38,7 @@ const READERS = new Set([
   'components/tasks/TaskDetailEdits.tsx', 'components/tasks/TaskDetailPane.tsx',
   'components/tasks/TaskViewSurface.tsx', 'components/tasks/TeamMenuItems.tsx',
   'components/tasks/TodoPanel.tsx',
-  'contexts/TasksContext.tsx', 'hooks/useFocusBar.ts', 'hooks/useProjectActions.ts',
+  'contexts/TasksContext.tsx', 'hooks/useFocusBar.ts',
   'pages/CalendarPage.tsx', 'pages/DashboardPage.tsx', 'pages/MainPage.tsx', 'pages/OrgPage.tsx',
   'popout/ExtHomeTasks.tsx', 'popout/ExtTaskDetail.tsx', 'popout/PopoutExtPanel.tsx', 'popout/PopoutExtTasks.tsx', 'popout/useExtAsks.ts',
   'undo/TaskUndoContext.tsx',
@@ -57,7 +57,7 @@ function sourceFiles(dir: string): string[] {
   return out
 }
 
-const CALL = /\buseTasksContext(?:Safe)?\(/
+const CALL = /\buseTasksContext(?:Safe|While)?\(/
 
 function readers(): string[] {
   return sourceFiles(WEB_SRC)
@@ -112,8 +112,7 @@ const ROW_REACHED_READERS: Record<string, string> = {
   'components/tasks/TeamMenuItems.tsx': 'a task menu\'s rows, mounted while the menu is open',
   'components/tasks/ReleaseWorkerFlyout.tsx': 'a task menu\'s flyout, mounted while it is open',
   'components/tasks/PluginFieldPicker.tsx': 'a task or project menu\'s picker, mounted while it is open',
-  'components/tasks/BulkTaskSettings.tsx': 'a project menu\'s dialog, mounted while it is open',
-  'hooks/useProjectActions.ts': 'a project menu\'s writes, mounted while the menu is open',
+  'components/tasks/BulkTaskSettings.tsx': 'a project or folder menu\'s rows: reads it only while the menu is open (useTasksContextWhile)',
   'components/tasks/ProjectDetailPane.tsx': 'one project\'s detail, mounted while it is open',
   'components/tasks/AgentSearchResultRows.tsx': 'search results, mounted while a search runs',
   'components/tasks/ThreadSearchRows.tsx': 'search results, mounted while a search runs',

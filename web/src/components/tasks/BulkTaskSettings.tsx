@@ -12,7 +12,7 @@ import { type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { ContextMenuItem } from '@/utils/context-menu';
 import type { FocusTier } from '@/api/focus';
-import { useTasksContextSafe } from '@/contexts/TasksContext';
+import { useTaskStoreLatest, useTasksContextWhile } from '@/contexts/TasksContext';
 import { useFocusBarContextSafe } from '@/contexts/FocusBarContext';
 import { useConfirm } from '@/hooks/useConfirm';
 import { folderSubtreeIds } from '@/hooks/useTasks';
@@ -42,8 +42,13 @@ export interface BulkTaskSettingsHandle {
 
 const fieldId = (field: PluginTaskField) => `${field.pluginId}.${field.key}`;
 
-export function useBulkTaskSettings(): BulkTaskSettingsHandle {
-  const store = useTasksContextSafe();
+/** `menuOpen`: the host's menu is on screen, so `rows` is asked for while drawing it. */
+export function useBulkTaskSettings(menuOpen: boolean): BulkTaskSettingsHandle {
+  // While the host's menu shows the rows they follow the store, drawn again on each task write;
+  // closed, the host (every project header of the task list) does not draw for one. A handler
+  // reads the store as it is when it runs.
+  const shownStore = useTasksContextWhile(menuOpen);
+  const latestStore = useTaskStoreLatest();
   const focusBar = useFocusBarContextSafe();
   const fields = usePluginTaskFields();
   const confirm = useConfirm();
@@ -54,6 +59,7 @@ export function useBulkTaskSettings(): BulkTaskSettingsHandle {
   // list on screen, a task the server had moved out of the project meanwhile was pinned with the
   // others, and one it had made there was left out (review r3 R3-I1).
   const membersOf = (scope: BulkScope): Task[] => {
+    const store = shownStore ?? latestStore();
     if (!store) return [];
     const held = store.liveTasks();
     return scope.kind === 'folder'
@@ -91,7 +97,7 @@ export function useBulkTaskSettings(): BulkTaskSettingsHandle {
         },
       })
       : [];
-    const fieldRows = store
+    const fieldRows = (shownStore ?? latestStore())
       ? buildFieldRows({
         fields: fields.map((field) => ({
           id: fieldId(field),
@@ -123,6 +129,7 @@ export function useBulkTaskSettings(): BulkTaskSettingsHandle {
         const { field, ids, common } = open.payload;
         // Re-picking what every task already has is a dismiss, not a write.
         const unchanged = common.kind === 'same' ? value === common.value : common.kind === 'none' && value === null;
+        const store = latestStore();
         if (!store || unchanged) return;
         void asked(bulkConfirmCopy({ kind: 'field', fieldLabel: field.label, valueLabel: value }, ids.length))
           .then((ok) => { if (ok) void store.batchSetPluginField(ids, field, value); });

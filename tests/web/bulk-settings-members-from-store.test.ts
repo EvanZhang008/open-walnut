@@ -25,7 +25,7 @@ const m = vi.hoisted(() => ({
   pinned: [] as Array<{ ids: string[]; tier: string | null }>,
   opened: [] as Array<{ ids: string[] }>,
 }))
-vi.mock('@/contexts/TasksContext', () => ({ useTasksContextSafe: () => m.store }))
+vi.mock('@/contexts/TasksContext', () => ({ useTasksContextWhile: (shown: boolean) => (shown ? m.store : null), useTaskStoreLatest: () => () => m.store }))
 vi.mock('@/contexts/FocusBarContext', () => ({
   useFocusBarContextSafe: () => ({ tierOf: () => null, customTiers: [], setTierBulk: async (ids: string[], tier: string | null) => { m.pinned.push({ ids, tier }) } }),
 }))
@@ -59,7 +59,7 @@ beforeAll(() => {
 describe('the rows a folder\'s or a project\'s menu acts on', () => {
   let root: ReturnType<typeof createRoot> | undefined
   let settings: ReturnType<typeof useBulkTaskSettings>
-  const Menu = () => { settings = useBulkTaskSettings(); return null }
+  const Menu = () => { settings = useBulkTaskSettings(true); return null }
   const at = { x: 0, y: 0 }
 
   beforeEach(async () => {

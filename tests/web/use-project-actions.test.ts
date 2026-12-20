@@ -90,7 +90,7 @@ const patchTasksLocal = vi.fn((patches: Record<string, { project?: string }>, op
   return () => { order.push('settle-tasks') }
 })
 let tasksStore: { tasks: { id: string; project: string }[]; liveTasks: () => { id: string; project: string }[]; patchTasksLocal: typeof patchTasksLocal } | null = null
-vi.mock('@/contexts/TasksContext', () => ({ useTasksContextSafe: () => tasksStore }))
+vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreLatest: () => () => tasksStore }))
 
 const { useProjectActions } = await import('@/hooks/useProjectActions')
 

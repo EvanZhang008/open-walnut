@@ -65,7 +65,7 @@ export function useProjectContextMenu(actions: ProjectMenuActions): ProjectConte
   // The pickers outlive the menu that opened them (running a row closes the menu).
   const sortPicker = useCursorFlyout<{ project: string; current: SortBy }>();
   const projectPicker = useCursorFlyout<string>();
-  const settings = useBulkTaskSettings();
+  const settings = useBulkTaskSettings(menu.state !== null);
   const [scriptsOf, setScriptsOf] = useState<string | null>(null);
 
   const open = menu.state;

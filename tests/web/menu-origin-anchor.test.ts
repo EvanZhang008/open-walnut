@@ -110,8 +110,8 @@ describe('cursor menus and their pickers know the row they were opened on', () =
       if (rel === 'components/tasks/CursorFlyout.tsx') continue;
       // `const picker = useCursorFlyout<...>()` -> picker.open(payload, point, origin)
       const pickers = [...src.matchAll(/const (\w+) = useCursorFlyout\b/g)].map((m) => ({ name: m[1], method: 'open', args: 3 }));
-      // `const settings = useBulkTaskSettings()` -> settings.rows(scope, point, origin)
-      const bulk = [...src.matchAll(/const (\w+) = useBulkTaskSettings\(\)/g)].map((m) => ({ name: m[1], method: 'rows', args: 3 }));
+      // `const settings = useBulkTaskSettings(menuOpen)` -> settings.rows(scope, point, origin)
+      const bulk = [...src.matchAll(/const (\w+) = useBulkTaskSettings\([^)]*\)/g)].map((m) => ({ name: m[1], method: 'rows', args: 3 }));
       for (const h of [...pickers, ...bulk]) {
         for (const m of src.matchAll(new RegExp(`\\b${h.name}\\.${h.method}\\(`, 'g'))) {
           opens++;
