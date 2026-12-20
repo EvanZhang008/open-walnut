@@ -333,6 +333,8 @@ export function useVoiceConversation(
       if (!mic || !current()) { mic?.close(); return; }
       speakerRef.current = speaker;
       micRef.current = mic;
+      // A new conversation may be in another room or on other devices: what the last one measured of the speaker is not kept.
+      activityRef.current.forgetRoom();
       const step = openVoice();
       stateRef.current = step.state;
       setState(step.state);
@@ -342,6 +344,18 @@ export function useVoiceConversation(
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stop]);
+
+  // Headphones plugged in or out, another speaker or mic: how much of the output reaches the mic is another number now.
+  useEffect(() => {
+    const devices = navigator.mediaDevices;
+    if (!devices?.addEventListener) return;
+    const changed = () => {
+      activityRef.current.forgetRoom();
+      if (stateRef.current) log.info('voice', 'audio devices changed: the speaker leak is measured afresh', { sessionId: sessionRef.current });
+    };
+    devices.addEventListener('devicechange', changed);
+    return () => devices.removeEventListener('devicechange', changed);
+  }, []);
 
   // A take that picked up sound is never dropped by a tap (conversation-machine.ts).
   const tap = useLeanCallback(() => dispatch({ type: 'tap', sound: activityRef.current.sound }), [dispatch]);

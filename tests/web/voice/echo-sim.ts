@@ -139,17 +139,21 @@ export interface RoomResult {
   /** How long after their last word that take ended (ms). */
   endedAfterMs: number[];
   /**
-   * The person is already talking when the answer starts to sound (from 200 ms before it): runs
-   * where they were not heard within 2 s. `first`: the conversation's first answer; `later`: after
-   * two answers nobody talked over; `inside`: they start 200 ms after the sound does, a later answer.
+   * A raised voice at the start of an answer: runs where it was not heard within 2 s. `first`: already
+   * talking 250 ms before the conversation's first answer sounds; `later`: the same after two answers
+   * nobody talked over; `inside`: from 200 ms after the sound, a later answer; `again`: the same, when
+   * the answer before was talked over that way too.
    */
-  startMissed: { first: number; later: number; inside: number };
+  startMissed: { first: number; later: number; inside: number; again: number };
   /**
-   * The speaker was turned up between two answers and nobody talks: runs where the first answer at
-   * the new volume cut itself, twice as loud (`twice`) and three times (`thrice`), and the answer
-   * after the one three times as loud (`next`).
+   * The room changes between two answers and nobody talks: runs where an answer cut itself. `twice`:
+   * the speaker turned up twice as loud. `told`: headphones swapped for this room's speaker, and the
+   * browser said so. `cutTwice`: headphones swapped for this speaker with nobody saying so, then
+   * five answers: runs where more than one of them cut itself.
    */
-  louderCut: { twice: number; thrice: number; next: number };
+  roomChangeCut: { twice: number; told: number; cutTwice: number };
+  /** The price of telling a voice from the room: the one answer right after an unannounced change (three times as loud; headphones swapped for this speaker). */
+  untoldChangeCut: { thrice: number; swapped: number };
 }
 
 /** The hook listens before the first answer, so the room is known when it starts. */
@@ -164,7 +168,7 @@ function listenThenAnswer(r: () => number, room: Room, rules: Rules): { act: Voi
 /** One room, one loudness of the person's voice, `runs` made-up answers. */
 export function simulate(room: Room, talk: number, rules: Rules, runs: number, seed: number): RoomResult {
   const names = Object.keys(NOISES) as Noise[];
-  const res: RoomResult = { runs, cutBy: Object.fromEntries(names.map((n) => [n, 0])) as Record<Noise, number>, cutBeforeSound: 0, missed: 0, heardAfterMs: [], takeMissed: 0, endedAfterMs: [], startMissed: { first: 0, later: 0, inside: 0 }, louderCut: { twice: 0, thrice: 0, next: 0 } };
+  const res: RoomResult = { runs, cutBy: Object.fromEntries(names.map((n) => [n, 0])) as Record<Noise, number>, cutBeforeSound: 0, missed: 0, heardAfterMs: [], takeMissed: 0, endedAfterMs: [], startMissed: { first: 0, later: 0, inside: 0, again: 0 }, roomChangeCut: { twice: 0, told: 0, cutTwice: 0 }, untoldChangeCut: { thrice: 0, swapped: 0 } };
   for (let run = 0; run < runs; run++) {
     const r = seeded(seed * 7919 + run);
     const out = voice(r, 20000, 0.08 + r() * 0.17, [250, 600]);
@@ -195,40 +199,60 @@ export function simulate(room: Room, talk: number, rules: Rules, runs: number, s
       }
     }
 
-    // An answer after earlier ones in the same conversation: each loads for 400 ms (the phase is
-    // `speaking`, nothing sounds), then sounds; between two answers the hook listens. `earlier`
-    // holds how loud the speaker was for each earlier answer (1: as the room says). `talkFrom`
-    // is where the person starts, in samples from the first sound (negative: before it); null: nobody talks.
+    // An answer after earlier ones in the same conversation, fed the way the hook does: each loads
+    // for 400 ms (the phase is `speaking`, the output measured and silent), then sounds; a speech
+    // start stops it; between two answers the hook listens. Its own generator, so the cases above
+    // and below keep their rooms when this one changes.
+    const r2 = seeded(seed * 7919 + run + 1_000_003);
     const LOADING = 400 / STEP_MS;
-    const later = (earlier: number[], loudness: number, talkFrom: number | null): 'heard' | 'missed' | 'cut' | 'quiet' => {
-      const { act, now: from } = listenThenAnswer(r, room, rules);
-      let now = from;
-      for (const was of earlier) {
-        const before = voice(r, 1500, 0.08 + r() * 0.17, [250, 600]);
-        const leak = leaked(r, before, { ...room, gain: room.gain * was });
-        for (let i = 0; i < LOADING; i++, now += STEP_MS) act.push(noise(), now, room.blind ? null : 0);
-        for (let i = 0; i < before.rms.length; i++, now += STEP_MS) act.push(mix(noise(), leak[i]!), now, room.blind ? null : before.rms[i]!);
-        act.reset(rules.listen);
-        for (let i = 0; i < 10; i++, now += STEP_MS) act.push(noise(), now);
-        act.reset(rules.bargeIn);
+    const HEADPHONES = 0.05;
+    interface Answer { gain?: number; talkFrom?: number | null; forget?: boolean }
+    /** Feed one answer (its first 2 s after the talk, or all 20 s with nobody talking); returns the sample of the speech start, or null. */
+    const play = (act: VoiceActivity, at: { now: number }, a: Answer, sound: Voice, leak: number[]): number | null => {
+      const words = a.talkFrom == null ? [] : voice(r2, 3000, talk, [150, 300]).rms;
+      const last = a.talkFrom == null ? sound.rms.length : Math.max(a.talkFrom, 0) + 2000 / STEP_MS;
+      let heardAt: number | null = null;
+      for (let i = -LOADING; i < last && heardAt === null; i++, at.now += STEP_MS) {
+        const p = a.talkFrom != null && i >= a.talkFrom ? words[i - a.talkFrom] ?? 0 : 0;
+        if (act.push(mix(noise(), i >= 0 ? leak[i]! : 0, p), at.now, room.blind ? null : i >= 0 ? sound.rms[i]! : 0) === 'speech-start') heardAt = i;
       }
-      const words = talkFrom === null ? [] : voice(r, 3000, talk, [150, 300]).rms;
-      const last = talkFrom === null ? out.rms.length : Math.max(talkFrom, 0) + 2000 / STEP_MS;
-      for (let i = -LOADING; i < last; i++, now += STEP_MS) {
-        const p = talkFrom !== null && i >= talkFrom ? words[i - talkFrom] ?? 0 : 0;
-        const leak = i >= 0 ? echo[i]! * loudness : 0;
-        if (act.push(mix(noise(), leak, p), now, room.blind ? null : i >= 0 ? out.rms[i]! : 0) === 'speech-start') {
-          return talkFrom === null ? 'cut' : i >= talkFrom ? 'heard' : 'missed';
-        }
+      // The take after it: the rest of their words when they talked, the room when the answer cut itself or ended.
+      act.reset(rules.listen);
+      for (let k = 0; k < 20; k++, at.now += STEP_MS) {
+        const i = (heardAt ?? last) + 1 + k;
+        act.push(mix(noise(), a.talkFrom != null && heardAt !== null ? words[i - a.talkFrom] ?? 0 : 0), at.now);
       }
-      return talkFrom === null ? 'quiet' : 'missed';
+      return heardAt;
     };
-    if (later([], 1, -4) === 'missed') res.startMissed.first++;
-    if (later([1, 1], 1, -4) === 'missed') res.startMissed.later++;
-    if (later([1, 1], 1, 4) === 'missed') res.startMissed.inside++;
-    if (later([1, 1], 2, null) === 'cut') res.louderCut.twice++;
-    if (later([1, 1], 3, null) === 'cut') res.louderCut.thrice++;
-    if (later([1, 1, 3], 3, null) === 'cut') res.louderCut.next++;
+    /** `earlier` answers of 3 s each, then `now` (the 20 s answer of this run): what came of `now`, and how many of them all cut themselves. */
+    const conversation = (earlier: Answer[], now: Answer): { last: 'heard' | 'missed' | 'cut' | 'quiet'; cuts: number } => {
+      const { act, now: from } = listenThenAnswer(r2, room, rules);
+      const at = { now: from };
+      let cuts = 0;
+      for (const a of [...earlier, now]) {
+        if (a.forget) act.forgetRoom();
+        act.reset(rules.bargeIn);
+        const last = a === now;
+        const sound = last ? out : voice(r2, 3000, 0.08 + r2() * 0.17, [250, 600]);
+        const heardAt = play(act, at, a, sound, leaked(r2, sound, { ...room, gain: a.gain ?? room.gain }));
+        if (a.talkFrom == null && heardAt !== null) cuts++;
+        if (!last) continue;
+        if (a.talkFrom == null) return { last: heardAt === null ? 'quiet' : 'cut', cuts };
+        return { last: heardAt !== null && heardAt >= a.talkFrom ? 'heard' : 'missed', cuts };
+      }
+      return { last: 'quiet', cuts };
+    };
+    const CLEAN: Answer[] = [{}, {}];
+    if (conversation([], { talkFrom: -5 }).last === 'missed') res.startMissed.first++;
+    if (conversation(CLEAN, { talkFrom: -5 }).last === 'missed') res.startMissed.later++;
+    if (conversation(CLEAN, { talkFrom: 4 }).last === 'missed') res.startMissed.inside++;
+    if (conversation([...CLEAN, { talkFrom: 4 }], { talkFrom: 4 }).last === 'missed') res.startMissed.again++;
+    if (conversation(CLEAN, { gain: room.gain * 2 }).last === 'cut') res.roomChangeCut.twice++;
+    const onHeadphones: Answer[] = [{ gain: HEADPHONES }, { gain: HEADPHONES }];
+    if (conversation(onHeadphones, { forget: true }).last === 'cut') res.roomChangeCut.told++;
+    if (conversation([...onHeadphones, {}, {}, {}, {}], {}).cuts > 1) res.roomChangeCut.cutTwice++;
+    if (conversation(CLEAN, { gain: room.gain * 3 }).last === 'cut') res.untoldChangeCut.thrice++;
+    if (conversation(onHeadphones, {}).last === 'cut') res.untoldChangeCut.swapped++;
 
     const { act, now: start } = listenThenAnswer(r, room, rules);
     let now = start;
@@ -291,9 +315,11 @@ export function measure(room: Room, rules: Rules, runs: number, seed: number) {
     missedRaised: raised.missed / runs,
     takeMissed: normal.takeMissed + raised.takeMissed,
     ended,
-    startMissed: Math.max(raised.startMissed.first, raised.startMissed.later, raised.startMissed.inside) / runs,
-    louderCut: Math.max(normal.louderCut.twice, normal.louderCut.next, raised.louderCut.twice, raised.louderCut.next) / runs,
-    row: `| ${room.name} | ${cutBy.map(pct).join(' / ')} | ${pct(Math.max(normal.cutBeforeSound, raised.cutBeforeSound) / runs)} | ${pct(normal.missed / runs)} | ${pct(raised.missed / runs)} | ${median(normal.heardAfterMs) ?? '-'} | ${median(raised.heardAfterMs) ?? '-'} | ${median(ended) ?? '-'} | ${[raised.startMissed.first, raised.startMissed.later, raised.startMissed.inside].map((n) => pct(n / runs)).join(' / ')} | ${pct(normal.louderCut.twice / runs)} / ${pct(normal.louderCut.thrice / runs)} / ${pct(normal.louderCut.next / runs)} |`,
+    startMissed: Math.max(raised.startMissed.first, raised.startMissed.later) / runs,
+    insideMissed: Math.max(raised.startMissed.inside, raised.startMissed.again) / runs,
+    roomChangeCut: Math.max(...Object.values(normal.roomChangeCut)) / runs,
+    untoldChangeCut: Math.max(...Object.values(normal.untoldChangeCut)) / runs,
+    row: `| ${room.name} | ${cutBy.map(pct).join(' / ')} | ${pct(Math.max(normal.cutBeforeSound, raised.cutBeforeSound) / runs)} | ${pct(normal.missed / runs)} | ${pct(raised.missed / runs)} | ${median(normal.heardAfterMs) ?? '-'} | ${median(raised.heardAfterMs) ?? '-'} | ${median(ended) ?? '-'} | ${Object.values(raised.startMissed).map((n) => pct(n / runs)).join(' / ')} | ${Object.values(normal.roomChangeCut).map((n) => pct(n / runs)).join(' / ')} | ${Object.values(normal.untoldChangeCut).map((n) => pct(n / runs)).join(' / ')} |`,
   };
 }
-export const HEADER = [`| room | answer cut by: ${NAMES.join(' / ')} | cut before it sounds | normal voice missed | raised voice missed | normal heard after ms | raised heard after ms | take ends after ms | raised voice missed when talking as it starts: first answer / a later one / from 200 ms in | cut after the speaker is turned up: 2x / 3x / the answer after 3x |`, '|---|---|---|---|---|---|---|---|---|---|'];
+export const HEADER = [`| room | answer cut by: ${NAMES.join(' / ')} | cut before it sounds | normal voice missed | raised voice missed | normal heard after ms | raised heard after ms | take ends after ms | raised voice missed at the start of an answer: first answer / a later one / from 200 ms in / the same again | after the room changed: cut when twice as loud / when swapped and told / cut more than once in five answers after an untold swap | cut by an untold change: 3x as loud / headphones swapped for this speaker |`, '|---|---|---|---|---|---|---|---|---|---|---|'];

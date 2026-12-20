@@ -22,22 +22,26 @@ interface Limits {
   missedNormal: number;
   /** The same in a raised voice. */
   missedRaised: number;
-  /** Of raised voices already talking as the answer starts to sound (or from 200 ms in), at most this share goes unheard for 2 s. */
+  /** Of raised voices already talking when the answer starts to sound, at most this share goes unheard for 2 s. */
   startMissed: number;
-  /** Of answers after the speaker was turned up twice as loud, and of the answer after one three times as loud, at most this share cuts itself. */
-  louderCut: number;
+  /** The same for a voice that starts 200 ms after the sound: told from the leak only where next to nothing leaks (headphones). */
+  insideMissed: number;
+  /** Of answers after the room changed in a way the rules allow for (echo-sim.ts roomChangeCut), at most this share cuts itself. */
+  roomChangeCut: number;
+  /** Of the one answer right after a change nobody announced (three times as loud, headphones swapped for this speaker), at most this share cuts itself. */
+  untoldChangeCut: number;
 }
 
 // Measured on these rules, plus a few points: the made-up rooms are the same on every run.
 const ROOMS: Array<[Room, Limits]> = [
-  [{ name: 'headphones', gain: 0, delayMs: 0, noise: 0.004 }, { noise: 0.03, beforeSound: 0.02, missedNormal: 0.08, missedRaised: 0.03, startMissed: 0.32, louderCut: 0.02 }],
-  [{ name: 'headphones that bleed', gain: 0.05, delayMs: 100, noise: 0.004 }, { noise: 0.03, beforeSound: 0.02, missedNormal: 0.13, missedRaised: 0.03, startMissed: 0.25, louderCut: 0.02 }],
-  [{ name: 'a soft speaker', gain: 0.15, delayMs: 100, noise: 0.004 }, { noise: 0.04, beforeSound: 0.02, missedNormal: 0.5, missedRaised: 0.07, startMissed: 0.25, louderCut: 0.04 }],
-  [{ name: 'a laptop speaker', gain: 0.3, delayMs: 100, noise: 0.004 }, { noise: 0.08, beforeSound: 0.02, missedNormal: 0.93, missedRaised: 0.37, startMissed: 0.97, louderCut: 0.04 }],
-  [{ name: 'a loud speaker', gain: 0.6, delayMs: 100, noise: 0.004 }, { noise: 0.06, beforeSound: 0.02, missedNormal: 1, missedRaised: 0.92, startMissed: 1, louderCut: 1 }],
-  [{ name: 'a loud speaker beside the mic', gain: 1, delayMs: 200, noise: 0.004 }, { noise: 0.16, beforeSound: 0.02, missedNormal: 1, missedRaised: 0.88, startMissed: 0.93, louderCut: 1 }],
-  [{ name: 'a noisy room', gain: 0.15, delayMs: 100, noise: 0.015 }, { noise: 0.03, beforeSound: 0.02, missedNormal: 0.9, missedRaised: 0.12, startMissed: 0.52, louderCut: 0.02 }],
-  [{ name: 'the device voice', gain: 0.15, delayMs: 100, noise: 0.004, blind: true }, { noise: 0.03, beforeSound: 0.02, missedNormal: 1, missedRaised: 0.93, startMissed: 0.93, louderCut: 0.13 }],
+  [{ name: 'headphones', gain: 0, delayMs: 0, noise: 0.004 }, { noise: 0.03, beforeSound: 0.02, missedNormal: 0.08, missedRaised: 0.03, startMissed: 0.38, insideMissed: 0.04, roomChangeCut: 0.02, untoldChangeCut: 0.03 }],
+  [{ name: 'headphones that bleed', gain: 0.05, delayMs: 100, noise: 0.004 }, { noise: 0.03, beforeSound: 0.02, missedNormal: 0.13, missedRaised: 0.03, startMissed: 0.29, insideMissed: 0.06, roomChangeCut: 0.03, untoldChangeCut: 0.03 }],
+  [{ name: 'a soft speaker', gain: 0.15, delayMs: 100, noise: 0.004 }, { noise: 0.04, beforeSound: 0.02, missedNormal: 0.5, missedRaised: 0.07, startMissed: 0.36, insideMissed: 1, roomChangeCut: 0.03, untoldChangeCut: 0.03 }],
+  [{ name: 'a laptop speaker', gain: 0.3, delayMs: 100, noise: 0.004 }, { noise: 0.08, beforeSound: 0.02, missedNormal: 0.93, missedRaised: 0.37, startMissed: 0.8, insideMissed: 1, roomChangeCut: 0.03, untoldChangeCut: 0.92 }],
+  [{ name: 'a loud speaker', gain: 0.6, delayMs: 100, noise: 0.004 }, { noise: 0.06, beforeSound: 0.02, missedNormal: 1, missedRaised: 0.92, startMissed: 0.4, insideMissed: 1, roomChangeCut: 0.1, untoldChangeCut: 1 }],
+  [{ name: 'a loud speaker beside the mic', gain: 1, delayMs: 200, noise: 0.004 }, { noise: 0.16, beforeSound: 0.02, missedNormal: 1, missedRaised: 0.88, startMissed: 0.3, insideMissed: 0.9, roomChangeCut: 1, untoldChangeCut: 1 }],
+  [{ name: 'a noisy room', gain: 0.15, delayMs: 100, noise: 0.015 }, { noise: 0.03, beforeSound: 0.02, missedNormal: 0.9, missedRaised: 0.12, startMissed: 0.65, insideMissed: 1, roomChangeCut: 0.02, untoldChangeCut: 0.03 }],
+  [{ name: 'the device voice', gain: 0.15, delayMs: 100, noise: 0.004, blind: true }, { noise: 0.03, beforeSound: 0.02, missedNormal: 1, missedRaised: 0.93, startMissed: 0.87, insideMissed: 0.95, roomChangeCut: 0.02, untoldChangeCut: 0.12 }],
 ];
 
 const RULES = { listen: LISTEN_OPTIONS, bargeIn: BARGE_IN_OPTIONS };
@@ -50,8 +54,10 @@ describe('echo bench: the voice activity rules on made-up rooms', () => {
     expect(got.beforeSound, 'answers stopped before they sound').toBeLessThanOrEqual(limits.beforeSound);
     expect(got.missedNormal, 'normal voice not heard').toBeLessThanOrEqual(limits.missedNormal);
     expect(got.missedRaised, 'raised voice not heard').toBeLessThanOrEqual(limits.missedRaised);
-    expect(got.startMissed, 'raised voice at the start of an answer not heard').toBeLessThanOrEqual(limits.startMissed);
-    expect(got.louderCut, 'answers cut after the speaker was turned up').toBeLessThanOrEqual(limits.louderCut);
+    expect(got.startMissed, 'raised voice already talking as the answer starts not heard').toBeLessThanOrEqual(limits.startMissed);
+    expect(got.insideMissed, 'raised voice from 200 ms into the answer not heard').toBeLessThanOrEqual(limits.insideMissed);
+    expect(got.roomChangeCut, 'answers cut after the room changed').toBeLessThanOrEqual(limits.roomChangeCut);
+    expect(got.untoldChangeCut, 'answers cut right after an unannounced change').toBeLessThanOrEqual(limits.untoldChangeCut);
     // The take that follows a talk-over hears the rest of it and ends on the pause after the last word.
     expect(got.takeMissed, 'takes after a talk-over that reported no speech').toBe(0);
     for (const ms of got.ended) expect(ms).toBeLessThanOrEqual(LISTEN_OPTIONS.endSilenceMs + 400); // wall-clock-ok: simulated time, 50 ms a made-up sample; no clock is read

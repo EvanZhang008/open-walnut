@@ -201,7 +201,7 @@ describe('voice activity', () => {
     const { v, t: t0 } = afterAnswers(2, 0.2)
     // They talk while the answer loads (the output is measured and silent) and through the half second its leak is measured in.
     let t = t0
-    for (; t < t0 + 200; t += 50) expect(v.push(0.1, t, 0)).toBeNull()
+    for (; t < t0 + 300; t += 50) expect(v.push(0.1, t, 0)).toBeNull()
     const start = feedEcho(v, 0.2, 0.2, 0.1, ECHO_LEARN_MS, t)
     expect(start.events).toEqual([])
     // Still talking, in the same voice: heard. Measured as the room's leak, that voice read as 0.7 of the output and never passed.
@@ -209,19 +209,96 @@ describe('voice activity', () => {
     expect(v.levels().leakFromEarlier).toBe(true)
   })
 
-  it('a voice that begins inside that half second reads far over the room\'s leak, and is heard too', () => {
-    const { v, t } = afterAnswers(2, 0.2)
-    const start = feedEcho(v, 0.2, 0.2, 0.1, ECHO_LEARN_MS, t)
-    expect(feedEcho(v, 0.2, 0.2, 0.1, 600, start.t).events.length).toBe(1)
+  it('a voice through that half second, with no words before the sound, reads far over the room\'s leak, and is heard too', () => {
+    // With headphones, where next to nothing leaks, a voice stands far out of the measure.
+    const { v, t } = afterAnswers(2, 0.05)
+    const start = feedEcho(v, 0.2, 0.05, 0.1, ECHO_LEARN_MS, t)
+    expect(feedEcho(v, 0.2, 0.05, 0.1, 600, start.t).events.length).toBe(1)
     expect(v.levels().leakFromEarlier).toBe(true)
+  })
+
+  it('through a speaker a jump in the measure is taken for the volume, never for a voice: turned up three times, the answer does not cut itself', () => {
+    const { v, t } = afterAnswers(2, 0.2)
+    expect(feedEcho(v, 0.2, 0.6, 0, 5000, t).events).toEqual([])
+    expect(v.levels()).toMatchObject({ leakFromEarlier: false })
   })
 
   it('on the first answer, with no earlier measure, a voice at its start is still heard', () => {
     const { v, t: t0 } = afterAnswers(0, 0.2)
     let t = t0
-    for (; t < t0 + 200; t += 50) v.push(0.1, t, 0)
+    for (; t < t0 + 300; t += 50) v.push(0.1, t, 0)
     const start = feedEcho(v, 0.2, 0.2, 0.1, ECHO_LEARN_MS, t)
     expect(feedEcho(v, 0.2, 0.2, 0.1, 600, start.t).events.length).toBe(1)
+  })
+
+  /** The take after an answer: `voice` for half a second (0: nobody), then quiet, then the next answer about to load. */
+  function takeThenAnswer(v: VoiceActivity, voice: number, t0: number): number {
+    v.reset(LISTEN_OPTIONS)
+    let t = feed(v, voice || 0.003, 500, t0).t
+    t = feed(v, 0.003, 1500, t).t
+    v.reset(BARGE_IN_OPTIONS)
+    return t
+  }
+
+  it('a cough right before the sound is not someone talking: the answer keeps its own measure', () => {
+    const { v, t: t0 } = afterAnswers(0, 0.3)
+    let t = t0
+    for (; t < t0 + 150; t += 50) v.push(0.15, t, 0)
+    expect(feedEcho(v, 0.2, 0.3, 0, 5000, t).events).toEqual([])
+    expect(v.levels()).toMatchObject({ leakFromEarlier: false })
+  })
+
+  it('"far over" has an edge: under 2.5 times the room\'s leak plus 0.1 the measure stands, over it the earlier one does', () => {
+    const under = afterAnswers(2, 0.05)
+    feedEcho(under.v, 0.2, 0.2, 0, 600, under.t)
+    expect(under.v.levels()).toMatchObject({ leakFromEarlier: false })
+    const over = afterAnswers(2, 0.05)
+    feedEcho(over.v, 0.2, 0.25, 0, 600, over.t)
+    expect(over.v.levels()).toMatchObject({ leakFromEarlier: true })
+    // A room that leaks more than headphones do is never judged this way (a leak of 0.1 is the last that is).
+    const quiet = afterAnswers(2, 0.08)
+    feedEcho(quiet.v, 0.2, 0.4, 0, 600, quiet.t)
+    expect(quiet.v.levels()).toMatchObject({ leakFromEarlier: true })
+    const speaker = afterAnswers(2, 0.12)
+    feedEcho(speaker.v, 0.2, 0.9, 0, 600, speaker.t)
+    expect(speaker.v.levels()).toMatchObject({ leakFromEarlier: false })
+  })
+
+  it('headphones swapped for a speaker with nobody saying so cuts one answer, and the silence after it teaches the room', () => {
+    const { v, t: t0 } = afterAnswers(2, 0.05)
+    const cut = feedEcho(v, 0.2, 0.4, 0, 1000, t0)
+    expect(cut.events).toEqual([expect.stringContaining('speech-start')])
+    // Nobody talks in the take after it: it was the room. The next answer measures 0.4 and is left alone.
+    const t = takeThenAnswer(v, 0, cut.t)
+    expect(feedEcho(v, 0.2, 0.4, 0, 5000, t).events).toEqual([])
+    expect(v.levels()).toMatchObject({ leakFromEarlier: false })
+  })
+
+  it('a voice that cut the answer and went on in the take teaches nothing: the next one is heard at the start too', () => {
+    const { v, t: t0 } = afterAnswers(2, 0.05)
+    const first = feedEcho(v, 0.2, 0.05, 0.1, 1200, t0)
+    expect(first.events.length).toBe(1)
+    const t = takeThenAnswer(v, 0.1, first.t)
+    expect(feedEcho(v, 0.2, 0.05, 0.1, 1200, t).events.length).toBe(1)
+    expect(v.levels()).toMatchObject({ leakFromEarlier: true })
+  })
+
+  it('forgetRoom() (a new conversation, another device) takes the next measure as it is', () => {
+    const { v, t } = afterAnswers(2, 0.05)
+    v.forgetRoom()
+    expect(feedEcho(v, 0.2, 0.4, 0, 5000, t).events).toEqual([])
+    expect(v.levels()).toMatchObject({ leakFromEarlier: false })
+  })
+
+  it('a first measure that may be a voice is used and not kept: later answers still tell a voice from the room', () => {
+    const { v, t: t0 } = afterAnswers(0, 0.05)
+    // The first answer is talked through from its first sound, with no words before it: nothing says it is a voice.
+    const first = feedEcho(v, 0.2, 0.05, 0.3, 1500, t0)
+    let t = takeThenAnswer(v, 0.3, first.t)
+    // A clean answer gives the room its leak.
+    t = takeThenAnswer(v, 0, feedEcho(v, 0.2, 0.05, 0, 1500, t).t)
+    expect(feedEcho(v, 0.2, 0.05, 0.1, 1200, t).events.length).toBe(1)
+    expect(v.levels()).toMatchObject({ leakFromEarlier: true })
   })
 
   it('a speaker turned up twice as loud between two answers is the room, not a voice: the answer does not cut itself', () => {
