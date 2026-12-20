@@ -10,8 +10,9 @@
  * the key is there for each view.
  *
  * So, for each view this spec can open on the fixture: a live session, the view opened beside its
- * chat, and the send key has a box, lies inside the window, is what stands at its own centre, and a
- * press sends what was typed (the words reach the chat and the box empties). The checks of the box
+ * chat, every part of the panel that had a box before still has one (box-kept-helpers.ts), and the
+ * send key has a box, lies inside the window, is what stands at its own centre, and a press sends
+ * what was typed (the words reach the chat and the box empties). The checks of the box
  * come first and say what is missing, so a key that is not there fails at once and not as a click
  * that timed out. The views it cannot open here are named with the reason, and a view added to
  * SessionSplitView that is in neither list fails the first test: the list stays whole.
@@ -26,6 +27,7 @@ import path from 'node:path'
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { openSessionBoard } from './board-view-helpers'
+import { boxesLost, noteBoxes } from './box-kept-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { sessionComposer } from './session-composer'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -207,6 +209,8 @@ for (const [view, { label, pane, open, needs, window }] of Object.entries(OPENED
     if (window) await page.setViewportSize(window)
     const sid = needs ? await startTaskSession(request, needs) : await startSession(request)
     const panel = await openSession(page, sid)
+    await expect(sessionComposer(panel)).toBeVisible()
+    await noteBoxes(panel)
     await open(page, panel, request, sid)
 
     // The view beside the chat: both columns of the one split.
@@ -216,6 +220,14 @@ for (const [view, { label, pane, open, needs, window }] of Object.entries(OPENED
     await expect(panel.locator(`.session-panel-diff-col ${pane}`), `the view's pane (${view})`).toBeVisible({ timeout: 20_000 })
     const chatCol = panel.locator('.session-panel-chat-col')
     await expect(chatCol).toBeVisible()
+
+    // Every part of the panel that had a box before the view opened, is still on the page and is
+    // still drawn by its style, has a box: the send key is one of them, and the fault that took it
+    // would take any other child of a query container the same way.
+    const boxes = await boxesLost(panel)
+    expect(boxes.kept, 'parts of the panel noted before the view opened are still on the page').toBeGreaterThan(0)
+    expect(boxes.containersKept, 'a query container is among them (the composer\'s controls row)').toBeGreaterThan(0)
+    expect(boxes.lost, `parts of the panel drawn by their style with no box, with ${label} open beside the chat`).toEqual([])
 
     const words = `Send key guard ${view} ${NONCE}`
     const composer = sessionComposer(panel)
