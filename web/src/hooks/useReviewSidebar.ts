@@ -27,6 +27,15 @@ export interface ReviewSidebarArgs {
   containerRef: RefObject<HTMLElement | null>;
   conversationMode: boolean;
   hasQuestions: boolean;
+  /**
+   * The panel is full screen, as the render that draws its class has it (SessionPanel's
+   * `shownFullscreen`): the column goes in the commit that takes the class away. Left out, the
+   * panel's class is followed, a commit after it changes: the exit then lays the narrow box out
+   * once with the column's gutter still in it, its padding wider than the box (2026-12-19, WebKit,
+   * the heavy Home: 382 px wide, 673932 px high), and a hold of that commit kept the reader's
+   * place in that layout.
+   */
+  fullscreen?: boolean | undefined;
 }
 
 export interface ReviewSidebar {
@@ -110,7 +119,10 @@ function inFullscreen(el: HTMLElement | null): boolean {
 
 export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   const { containerRef, conversationMode, hasQuestions } = a;
+  const told = a.fullscreen !== undefined;
+  /** The panel's class as followed (when `a.fullscreen` is left out). */
   const [fullscreen, setFullscreen] = useState(false);
+  const full = a.fullscreen ?? fullscreen;
   // Only whether the box is wide enough, and only measured in fullscreen: a
   // width in state re-rendered the whole timeline on every frame of a column
   // drag (React bails out on an unchanged boolean).
@@ -118,7 +130,7 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   const [want, setWant] = usePageView('session', 'reviewWidth', REVIEW_CARD_W, isReviewWidth);
   const wantRef = useRef(want);
   wantRef.current = want;
-  const available = reviewSidebarOn({ fullscreen, boxWidth: wide ? reviewMinBox(want) : 0, conversationMode, hasQuestions, cardWidth: want });
+  const available = reviewSidebarOn({ fullscreen: full, boxWidth: wide ? reviewMinBox(want) : 0, conversationMode, hasQuestions, cardWidth: want });
   const [collapsed, setCollapsed] = useReviewSidebarCollapsed();
 
   // The width drawn: the one wanted, clamped to what the box leaves the text.
@@ -174,21 +186,21 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   // run when the view, full screen or the column's width change, never on a send.
   useLayoutEffect(() => {
     const el = containerRef.current;
-    if (!el || !conversationMode || !hasQuestions) return;
+    if (told || !el || !conversationMode || !hasQuestions) return;
     const panel = el.closest('.session-panel') ?? el.parentElement;
     const read = () => setFullscreen(inFullscreen(el));
     read();
     const mo = new MutationObserver(read);
     if (panel) mo.observe(panel, { attributes: true, attributeFilter: ['class'] });
     return () => mo.disconnect();
-  }, [containerRef, conversationMode, hasQuestions]);
+  }, [told, containerRef, conversationMode, hasQuestions]);
   // The box's width, while fullscreen only. Its visible height (inside the
   // header and composer padding) goes straight to a CSS variable on the bar's
   // slot (paintBoxes), never into state: a column drag must not re-render the
   // timeline per frame.
   useLayoutEffect(() => {
     const el = containerRef.current;
-    if (!el || !fullscreen) { setWide(false); return; }
+    if (!el || !full) { setWide(false); return; }
     const read = () => {
       setWide(el.clientWidth >= reviewMinBox(wantRef.current));
       const cs = getComputedStyle(el);
@@ -209,14 +221,14 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
       hostRef.current?.style.removeProperty(REVIEW_WIDTH_VAR);
       hostRef.current = null;
     };
-  }, [containerRef, fullscreen, paintBoxes]);
+  }, [containerRef, full, paintBoxes]);
   // A width picked here or in another panel: draw it, and see whether the box still fits.
   useLayoutEffect(() => {
     const el = containerRef.current;
-    if (!el || !fullscreen) return;
+    if (!el || !full) return;
     setWide(el.clientWidth >= reviewMinBox(want));
     fit();
-  }, [want, fullscreen, containerRef, fit]);
+  }, [want, full, containerRef, fit]);
 
   const resize = useMemo<ReviewResize>(() => ({
     width: () => appliedRef.current,

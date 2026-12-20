@@ -4597,6 +4597,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             key={keptChatKey(!!keptChain, `${sessionId}:${rewindEpoch}`)}
             {...(keptChain ? { kept: keptChain, remountKey: `${sessionId}:${rewindEpoch}` } : {})}
             sessionId={sessionId}
+            // The review column comes and goes with the full screen class, in the same commit.
+            fullscreen={shownFullscreen}
             emptyHistory={emptyHistory}
             {...(onHistoryShown ? { onHistoryShown } : {})}
             publishTimeline={treeGrid || reader.shown ? timelineShare : undefined}

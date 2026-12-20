@@ -26,6 +26,8 @@ export interface ThreadReviewPaneArgs {
   containerRef: RefObject<HTMLDivElement | null>;
   conversationMode: boolean;
   hasQuestions: boolean;
+  /** The panel is full screen, as its own render has it (useReviewSidebar `fullscreen`). */
+  fullscreen?: boolean | undefined;
   tree: ThreadTree;
   metaIndex: ThreadMetaIndex;
   numbers: ReadonlyMap<string, string>;
@@ -68,7 +70,7 @@ export interface ThreadReviewPane {
 }
 
 export function useThreadReviewPane(a: ThreadReviewPaneArgs): ThreadReviewPane {
-  const review = useReviewSidebar({ containerRef: a.containerRef, conversationMode: a.conversationMode, hasQuestions: a.hasQuestions });
+  const review = useReviewSidebar({ containerRef: a.containerRef, conversationMode: a.conversationMode, hasQuestions: a.hasQuestions, fullscreen: a.fullscreen });
   const [selected, setSelected] = useSetOnChange<string | null>(null);
   useEffect(() => { setSelected(null); }, [a.sessionId, review.on]);
 
