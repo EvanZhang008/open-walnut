@@ -96,7 +96,8 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   const store = await import('./threads-store.js');
   // A thread handed on keeps a moved copy here: it is written where it lives now (review 2026-12-18 F4).
   const own = new Set((await store.readThreads(task.id)).threads.filter((t) => !t.movedTo).map((t) => t.id));
-  const foreign = cards.filter((c) => !own.has(c.thread));
+  // A decision a merge line carried (`rides`) is the merge's, written with it or told with it (reply-card-merged.ts writeMerges).
+  const foreign = cards.filter((c) => !own.has(c.thread) && !c.rides);
   if (!foreign.length) return cards;
   const elsewhere = await import('./thread-elsewhere.js');
   // Every foreign id of the turn in one pass (thread-holder-find.ts findThreadHolders).
@@ -160,13 +161,14 @@ type StopVerdict = { there: { node: string; thread: OrgThread }; no: Awaited<Ret
 /**
  * The Stop check's judge of the turn's lines for threads `file` does not hold: their holders found in
  * one pass (thread-elsewhere.ts holdersOf), then each line judged as the turn's end writes it
- * (belowAtStop); null for a line no node holds.
+ * (belowAtStop); null for a line no node holds, and for a decision a merge line carried (`rides`),
+ * which the Stop check reads as before (reply-card-stop.ts).
  */
 export async function judgeAtStop(taskId: string, file: ThreadsFile, cards: CardTag[], nowMs: number): Promise<(c: CardTag) => Promise<StopVerdict | null>> {
-  const foreign = [...new Set(cards.filter((c) => notOpenReason(file, c.thread) && !file.threads.some((t) => t.id === c.thread && !t.movedTo)).map((c) => c.thread))];
+  const foreign = [...new Set(cards.filter((c) => !c.rides && notOpenReason(file, c.thread) && !file.threads.some((t) => t.id === c.thread && !t.movedTo)).map((c) => c.thread))];
   const holders = foreign.length ? await (await import('./thread-elsewhere.js')).holdersOf(taskId, foreign) : new Map<string, { node: string; thread: OrgThread } | null>();
   return async (c) => {
-    const there = holders.get(c.thread);
+    const there = c.rides ? undefined : holders.get(c.thread);
     return there ? { there, no: await belowAtStop(taskId, there, c, nowMs) } : null;
   };
 }

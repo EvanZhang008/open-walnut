@@ -987,7 +987,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // A thread of another node: changed on its one record, where it lives. Any node may write any
   // thread, whoever holds it (2026-12-19, the user: "every task can change the thread status"); one
   // this node does not hold and no view of it shows is found by its id alone (thread-holder-find.ts).
-  const there = named !== undefined && !mergeInto ? (Object.keys(patch).length ? named : null) : Object.keys(patch).length && !mergeInto ? await threadWhereItLives(task.id, id) : null
+  const there = named !== undefined && !mergeInto ? (Object.keys(patch).length ? named : null) : Object.keys(patch).length && !mergeInto ? await threadWhereItLives(task.id, id, !!(patch.reopen || patch.watch)) : null
   // threads_card_full: the card as it stood, so a summary this call puts in his sight is read alone (core/org/card-full.ts).
   const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
   const cardRead = async (node: string, after: OrgThread) => (await import('../../core/org/card-full.js')).opCardRead({ taskId: node, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: was, after, door: 'thread_update' })
