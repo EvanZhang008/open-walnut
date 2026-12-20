@@ -32,6 +32,15 @@ export interface SpokenReply {
   rest?: string;
 }
 
+/**
+ * The person cut the reading of this session's answer short (talked over it, or a tap);
+ * `heard` is what was said before that. The session is told with its next message, so it
+ * knows what they did not hear. Best effort: an older server has no such route.
+ */
+export function voiceCut(sessionId: string, heard: string): Promise<{ ok: boolean }> {
+  return apiPost<{ ok: boolean }>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/voice/cut`, { heard: heard.slice(-4000) }, { timeoutMs: 8000 });
+}
+
 export function voiceStatus(): Promise<VoiceStatus> {
   return apiGet<VoiceStatus>('/api/v1/voice/status', undefined, { timeoutMs: 8000 });
 }

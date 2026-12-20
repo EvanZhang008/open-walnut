@@ -15,6 +15,11 @@
  * and the voice then listens once it is done. Talking over it mutes the rest of
  * that turn (`mute-turn`).
  *
+ * A tap never drops words. A tap while listening sends what was heard; with no
+ * speech reported it pauses, but a take that picked up any sound (`tap.sound`:
+ * soft speech, a few short words the voice activity did not call speech) is
+ * transcribed first: its words are sent, and only a take with none pauses.
+ *
  * The reducer returns the next state and the effects to run (open a take, send,
  * speak, stop speaking); useVoiceConversation runs them. Keeping the decisions
  * here, with no timers or browser calls, is what lets tests walk every path.
@@ -43,6 +48,9 @@ export interface VoiceState {
   /** The person asked to talk (talked over the voice, or tapped while it worked): nothing
    *  starts speaking into this take; an answer waits as `pending`. */
   listenFirst?: boolean;
+  /** In `transcribing`: the take was ended by a tap that meant to pause (no speech was
+   *  reported, but it held sound). With no words in it the mic pauses instead of listening on. */
+  pauseIfEmpty?: boolean;
 }
 
 export type VoiceEffect =
@@ -84,8 +92,8 @@ export type VoiceEvent =
   | { type: 'speak-failed'; error: string }
   /** The mic did not open again (after a pause). */
   | { type: 'mic-failed'; error: string }
-  /** The big button. */
-  | { type: 'tap' }
+  /** The big button. `sound`: the take running now picked up something louder than the room. */
+  | { type: 'tap'; sound?: boolean }
   /** Listening with nothing heard for a long while: stop listening. */
   | { type: 'idle-timeout' };
 
@@ -109,7 +117,7 @@ function speak(state: VoiceState, spoken: string): Step {
 function listen(state: VoiceState, extra: VoiceEffect[] = [], patch: Partial<VoiceState> = {}): Step {
   const take = state.take + 1;
   return {
-    state: { ...state, listenFirst: false, ...patch, phase: 'listening', heard: false, take },
+    state: { ...state, listenFirst: false, ...patch, phase: 'listening', heard: false, pauseIfEmpty: false, take },
     effects: [...extra, { type: 'start-take', take }],
   };
 }
@@ -174,15 +182,20 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
     case 'transcribed': {
       if (state.phase !== 'transcribing' || event.take !== state.take) return same(state);
       const text = event.text.trim();
+      // The tap meant to pause and the take held no words after all: paused, as asked. An answer
+      // that came meanwhile is kept for Replay, as any answer that ends while paused.
+      if (!text && state.pauseIfEmpty) {
+        return same({ ...state, phase: 'paused', heard: false, pauseIfEmpty: false, pending: null, lastSpoken: state.pending ?? state.lastSpoken });
+      }
       // Noise, a cough: nothing to send; an answer that came meanwhile is read, else keep listening.
       if (!text) return state.pending ? speak(state, state.pending) : listen(state);
       // They said something new: an answer that came while they talked is stale now.
-      return { state: { ...state, phase: 'waiting', lastHeard: text, error: null, pending: null, turn: true, streamed: false, listenFirst: false }, effects: [{ type: 'send', text }] };
+      return { state: { ...state, phase: 'waiting', lastHeard: text, error: null, pending: null, turn: true, streamed: false, listenFirst: false, pauseIfEmpty: false }, effects: [{ type: 'send', text }] };
     }
 
     case 'transcribe-failed':
       if (state.phase !== 'transcribing' || event.take !== state.take) return same(state);
-      return { state: { ...state, phase: 'paused', error: event.error }, effects: [] };
+      return { state: { ...state, phase: 'paused', error: event.error, pauseIfEmpty: false }, effects: [] };
 
     case 'send-failed':
       if (state.phase !== 'waiting') return same(state);
@@ -251,7 +264,7 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
       return listen(state, [], { error: event.error });
 
     case 'mic-failed':
-      return { state: { ...state, phase: 'paused', heard: false, error: event.error }, effects: [] };
+      return { state: { ...state, phase: 'paused', heard: false, pauseIfEmpty: false, error: event.error }, effects: [] };
 
     case 'idle-timeout':
       if (state.phase === 'listening' && !state.heard) return { state: { ...state, phase: 'paused' }, effects: [{ type: 'discard-take' }] };
@@ -259,11 +272,13 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
 
     case 'tap':
       switch (state.phase) {
-        // Done talking before the pause came: send now. Nothing said: stop listening.
+        // Done talking before the pause came: send now. Nothing said: stop listening. A take
+        // with sound in it but no speech reported may still hold words: it is transcribed, and
+        // pauses only when it holds none (words are never dropped by a tap).
         case 'listening':
-          return state.heard
-            ? { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] }
-            : { state: { ...state, phase: 'paused' }, effects: [{ type: 'discard-take' }] };
+          if (state.heard) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
+          if (event.sound) return { state: { ...state, phase: 'transcribing', pauseIfEmpty: true }, effects: [{ type: 'finish-take', take: state.take }] };
+          return { state: { ...state, phase: 'paused' }, effects: [{ type: 'discard-take' }] };
         case 'transcribing':
           return same(state);
         // Say more while it works (the message queues behind the running turn).

@@ -29,6 +29,7 @@ import {
 import { planHints, hintTargetOf } from '../../core/hints/hint-send.js'
 import type { MessageHintSettings } from '../../core/types.js'
 import { cleanHintContext, putHintContext } from '../../core/hints/hint-context.js'
+import { pendingVoiceCut } from '../../core/sessions/voice-cut.js'
 
 export const hintsV1Router = Router()
 
@@ -43,7 +44,7 @@ async function sessionView(sessionId: string) {
     const { listTasksByIds } = await import('../../core/task-manager.js')
     task = (await listTasksByIds([record.taskId]).catch(() => []))[0] ?? null
   }
-  const plan = planHints({ hints: effectiveHints(config), target: hintTargetOf(sessionId, task), record, config })
+  const plan = planHints({ hints: effectiveHints(config), target: hintTargetOf(sessionId, task), record, config, voiceCut: pendingVoiceCut(sessionId) })
   const state = record.hintState
   return {
     session_id: sessionId,

@@ -18,6 +18,8 @@ import { injectEvent, MOCK_SESSION_ID, mockSession, open, waitForStream, waitFor
 
 const LOUD = 0.3
 const QUIET = 0.0005
+/** Louder than the room, below what voice activity calls speech: a few soft words. */
+const SOFT = 0.012
 
 /** A short silent WAV: decodable by Web Audio, so the server-voice path plays it (into the muted sink). */
 function silentWav(ms: number): Buffer {
@@ -35,10 +37,10 @@ function silentL16(ms: number): Buffer {
   return Buffer.alloc(Math.round(24 * ms) * 2)
 }
 
-interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[] }
+interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; cuts: { path: string; heard: unknown }[] }
 
 async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean }): Promise<Captured> {
-  const captured: Captured = { sends: [], speaks: [], streamAsked: [] }
+  const captured: Captured = { sends: [], speaks: [], streamAsked: [], cuts: [] }
   await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined })
   // The session:send RPC is answered here, so the message is "accepted" with no server session.
   await page.addInitScript(() => {
@@ -74,6 +76,11 @@ async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boole
     if (!opts.serverVoice) return route.fulfill({ status: 503, json: { error: { code: 'tts_unavailable', message: 'No voice engine on this server' } } })
     if (opts.pcm) return route.fulfill({ status: 200, contentType: 'audio/L16; rate=24000; channels=1', body: silentL16(1500) })
     return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: silentWav(1500) })
+  })
+  // The reading cut short: what the person heard of it goes to the server (the session is told with its next message).
+  await page.route('**/api/v1/sessions/*/voice/cut', async (route) => {
+    captured.cuts.push({ path: new URL(route.request().url()).pathname, heard: JSON.parse(route.request().postData() ?? '{}').heard })
+    await route.fulfill({ json: { ok: true } })
   })
   await mockSession(page, [], 'idle')
   return captured
@@ -147,20 +154,53 @@ export function registerVoiceConversationScenarios(): void {
     await expect(column.getByTestId('voice-talk-entry')).toBeVisible()
   })
 
-  test('talking over the answer stops it and listens', async ({ page }) => {
-    await setup(page, { serverVoice: true })
+  test('talking over the answer stops it and listens; the line shows how far it read, and the server is told what was heard', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true })
     await openVoice(page)
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     await answer(page, 'This is a long answer. '.repeat(8))
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    // The piece being said stands over the composer, and the said part of it grows.
+    const line = page.getByTestId('voice-reading')
+    await expect(line).toHaveText('This is a long answer.')
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
     await micGain(page, LOUD)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
+    await expect(line).toHaveCount(0)
+    // Told once, for this session, with words of the answer and not the whole of it.
+    await expect.poll(() => captured.cuts.length).toBe(1)
+    expect(captured.cuts[0]!.path).toBe(`/api/v1/sessions/${MOCK_SESSION_ID}/voice/cut`)
+    const heard = String(captured.cuts[0]!.heard)
+    expect('This is a long answer. '.repeat(8)).toContain(heard)
+    expect(heard.length).toBeLessThan('This is a long answer. '.repeat(8).length)
     // Still talking: the new take is heard and goes out after the pause.
     await page.waitForTimeout(500)
     await micGain(page, QUIET)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     expect(await sends(page)).toHaveLength(2)
+  })
+
+  test('a tap on soft words the voice activity did not call speech sends them; a tap on silence pauses', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const column = await openVoice(page)
+    // Soft words: no speech is reported (the bar still says it listens for a pause), but the take holds sound.
+    await micGain(page, SOFT)
+    await page.waitForTimeout(700)
+    await micGain(page, QUIET)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
+    await column.getByTestId('voice-orb').click()
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const sent = await sends(page)
+    expect(sent).toHaveLength(1)
+    expect(JSON.stringify(sent[0])).toContain('What is on today?')
+    // The answer is read and it listens again; now nothing at all is said, and the tap pauses with nothing sent.
+    await answer(page, 'Noted.')
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    await page.waitForTimeout(400)
+    await column.getByTestId('voice-orb').click()
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'paused')
+    expect(await sends(page)).toHaveLength(1)
   })
 
   test('a server with no voice: the device speaks, and the bar says which voice', async ({ page }) => {

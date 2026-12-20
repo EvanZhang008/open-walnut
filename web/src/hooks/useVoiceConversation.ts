@@ -9,19 +9,21 @@
  * `voice-reply` hint, so the session answers with a short spoken part first), the
  * answer read as it streams (voice/voice-answer.ts, fed the session's stream here),
  * and the speaker (voice/voice-speaker.ts, which asks /api/v1/voice for the speech
- * and plays the waiting cue while the turn works).
+ * and plays the waiting cue while the turn works). It shows how far the voice has
+ * read (`reading`), and when the person cuts the reading short it tells the server
+ * what they heard (api/voice.ts voiceCut), so the session knows with its next message.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { useLeanCallback } from './useLeanCallback';
 import { transcribeAudio, warmupStt } from '../api/stt';
-import { voiceStatus, warmUpVoice, type TtsEngineId, type VoiceStatus } from '../api/voice';
+import { voiceCut, voiceStatus, warmUpVoice, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
 import { BARGE_IN_OPTIONS, LISTEN_OPTIONS, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
 import { VoiceAnswer } from '../voice/voice-answer';
-import { VoiceSpeaker, type SpeakOutcome } from '../voice/voice-speaker';
+import { VoiceSpeaker, type Reading, type SpeakOutcome } from '../voice/voice-speaker';
 import { log } from '../utils/log';
 import { useEvent } from './useWebSocket';
 
@@ -46,6 +48,8 @@ export interface VoiceConversation {
   micWarning: string | null;
   /** What the person is saying now, drafted while they talk (shown in the composer); null between takes. */
   liveText: string | null;
+  /** The piece of the answer being read aloud and how many of its characters were said; null when silent. */
+  reading: Reading | null;
   start: () => void;
   stop: () => void;
   tap: () => void;
@@ -73,6 +77,7 @@ export function useVoiceConversation(
   const [micWarning, setMicWarning] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [liveText, setLiveText] = useState<string | null>(null);
+  const [reading, setReading] = useState<Reading | null>(null);
 
   const stateRef = useRef<VoiceState | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
@@ -91,6 +96,12 @@ export function useVoiceConversation(
   const drainRef = useRef<Promise<SpeakOutcome> | null>(null);
   const answerRef = useRef<VoiceAnswer | null>(null);
   const liveRef = useRef<LiveWords | null>(null);
+  /** One round's clock, from the end of the person's words to the first sound of the answer (logged once per round). */
+  const roundRef = useRef<{ at: number; marks: Record<string, number> } | null>(null);
+  const mark = (name: string, extraMs = 0) => {
+    const round = roundRef.current;
+    if (round && round.marks[name] === undefined) round.marks[name] = Math.round(performance.now() - round.at + extraMs);
+  };
   const live = () => (liveRef.current ??= new LiveWords((text) => setLiveText((prev) => (prev === text ? prev : text))));
 
   // One place every event goes through: reduce, keep, run the effects.
@@ -101,6 +112,11 @@ export function useVoiceConversation(
     stateRef.current = step.state;
     setState(step.state);
     if (step.state.phase !== current.phase) log.info('voice', `${current.phase} -> ${step.state.phase}`, { sessionId: sessionRef.current, event: event.type });
+    // The round's clock starts when the person's words end (a pause, or a tap), and is read when the answer sounds.
+    if (step.state.phase === 'transcribing' && current.phase !== 'transcribing') roundRef.current = { at: performance.now(), marks: {} };
+    else if (event.type === 'transcribed') mark('transcribedMs');
+    else if (event.type === 'piece' || event.type === 'reply') mark('answerMs');
+    if (step.state.phase === 'paused' || step.state.phase === 'listening') roundRef.current = null;
     if (step.state.phase === 'paused' && current.phase !== 'paused') closeMic();
     for (const effect of step.effects) runEffect(effect);
     // The soft cue while the turn works and nothing is said; any speech, a pause or a close stops it.
@@ -181,8 +197,10 @@ export function useVoiceConversation(
         return;
       }
       case 'send':
+        speakerRef.current?.forget();
         answer().sent();
         void sendRef.current(effect.text).then((ok) => {
+          if (ok) mark('sentMs');
           if (!ok && genRef.current === gen) dispatch({ type: 'send-failed', error: 'The message did not go out. Tap and say it again.' });
         }, (err) => { if (genRef.current === gen) dispatch({ type: 'send-failed', error: err instanceof Error ? err.message : String(err) }); });
         return;
@@ -195,9 +213,18 @@ export function useVoiceConversation(
         watchDrain(effect.type === 'speak' ? speaker.say(reply) : speaker.enqueue(reply), speaker, gen);
         return;
       }
-      case 'stop-speaking':
-        speakerRef.current?.stop();
+      case 'stop-speaking': {
+        // The person cut the reading short: the session learns what they heard of it.
+        const speaker = speakerRef.current;
+        if (speaker && !speaker.idle) {
+          const sessionId = sessionRef.current;
+          const heard = speaker.heard();
+          log.info('voice', 'the reading was cut short', { sessionId, heardChars: heard.length });
+          void voiceCut(sessionId, heard).catch((err) => log.warn('voice', 'the cut was not recorded', { sessionId, error: err instanceof Error ? err.message : String(err) }));
+        }
+        speaker?.stop();
         return;
+      }
       case 'mute-turn':
         answer().mute();
         return;
@@ -234,6 +261,7 @@ export function useVoiceConversation(
     setOpening(false);
     setLevel(0);
     setMicWarning(null);
+    setReading(null);
   }, []);
 
   const start = useLeanCallback(() => {
@@ -262,7 +290,14 @@ export function useVoiceConversation(
         if (genRef.current !== gen) return;
         setEngine(next);
         setEngineNote(`Using this device's voice: ${why}`);
-      }, status?.byLanguage ?? {});
+      }, status?.byLanguage ?? {}, (inSeconds) => {
+        // The first sound of the answer: how long the round took, step by step (read these lines to tune it).
+        const round = roundRef.current;
+        if (genRef.current !== gen || !round || round.marks.answerMs === undefined) return;
+        mark('soundMs', inSeconds * 1000);
+        roundRef.current = null;
+        log.info('voice', 'round timings', { sessionId: sessionRef.current, engine: speakerRef.current?.currentEngine ?? tts, ...round.marks });
+      });
       let mic: VoiceMic | null;
       try {
         // After a frame, like a press: the warm-up above is answered by this machine, so it may be
@@ -291,7 +326,8 @@ export function useVoiceConversation(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stop]);
 
-  const tap = useLeanCallback(() => dispatch({ type: 'tap' }), [dispatch]);
+  // A take that picked up sound is never dropped by a tap (conversation-machine.ts).
+  const tap = useLeanCallback(() => dispatch({ type: 'tap', sound: activityRef.current.sound }), [dispatch]);
 
   const stoppedRun = useLeanCallback(() => {
     answer().runStopped();
@@ -311,6 +347,14 @@ export function useVoiceConversation(
     const timer = setInterval(() => {
       const mic = micRef.current;
       const s = stateRef.current;
+      // How far the voice has read, for the line over the composer (the same object while nothing moved).
+      // Between two pieces the last one stays, read to its end, so the line does not blink.
+      const speaking = s?.phase === 'speaking';
+      const at = speaking ? speakerRef.current?.reading() ?? null : null;
+      setReading((prev) => {
+        const next = at ?? (speaking && prev ? { text: prev.text, at: prev.text.length } : null);
+        return prev?.text === next?.text && prev?.at === next?.at ? prev : next;
+      });
       if (!mic || !s) return;
       const { rms, warning } = mic.sample();
       setMicWarning((prev) => (prev === warning ? prev : warning));
@@ -343,5 +387,5 @@ export function useVoiceConversation(
     return () => stop();
   }, [sessionId, stop]);
 
-  return { open: state !== null || opening, state, level, engine, engineNote, micError, micWarning, liveText, start, stop, tap, replay, stoppedRun };
+  return { open: state !== null || opening, state, level, engine, engineNote, micError, micWarning, liveText, reading, start, stop, tap, replay, stoppedRun };
 }

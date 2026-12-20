@@ -246,7 +246,7 @@ import { useReaderSplit } from './useReaderSplit';
 import { experimentalOn, useExperimental, useThreadsKnown, useThreadsOn } from '@/hooks/useExperimental';
 import { afterPaint } from '@/utils/after-paint';
 import { useVoiceConversation } from '@/hooks/useVoiceConversation';
-import { VoiceKeys, VoiceTalkButton, voiceNotice } from './VoiceConversationBar';
+import { VoiceKeys, VoiceReadingLine, VoiceTalkButton, voiceNotice } from './VoiceConversationBar';
 import { placeKeyOf } from './reading-place';
 import { TreeHalfContext, type TreeHalf } from './tree-half-context';
 import { pathBarHeading, pathBarLevelItems, pathBarSegments } from './tree-path-model';
@@ -4674,8 +4674,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             sendSlot={voiceOn && !plainChat && !ownComposerLight && !macSessionAway
               ? (voice.open ? <VoiceKeys voice={voice} /> : <VoiceTalkButton onClick={voice.start} />)
               : undefined}
-            // Voice conversation: what is being said stands in the box while it is heard.
+            // Voice conversation: what is being said stands in the box while it is heard, and the
+            // passage being read aloud stands right over the box (it belongs to the voice keys in it).
             voiceText={voice.open ? voice.liveText : null}
+            overBoxSlot={voice.open ? <VoiceReadingLine voice={voice} /> : undefined}
             // Any file goes to this session's host (api/file-upload.ts).
             fileTarget={{ sessionId }}
             drawingTarget={{ taskId: session?.taskId ?? liveStatus?.taskId ?? undefined, sessionId }}

@@ -9,6 +9,8 @@
  *   POST /voice/speak  { text, language?, previousText?, nextText?, stream? }
  *                                   → 200 audio/mpeg (ElevenLabs, streamed as it is made) or audio/wav (the local voice, whole);
  *                                     with stream: true the local voice answers audio/L16 as it is made
+ *   POST /sessions/:id/voice/cut { heard }
+ *                                   → { ok: true }: the person cut the reading of this session's answer short
  *
  * `spoken` turns a reply into what is said (src/core/tts/spoken-text.ts: the part
  * before `---`, no code, tables or paths, about 40 seconds at most) and cuts it in
@@ -38,6 +40,14 @@
  * since the chunked body is cut). The cache keeps the whole piece as WAV, so a
  * cached one answers `audio/wav`, whole. Without `stream` nothing changes.
  *
+ * `cut`: the person stopped the reading of a session's answer (talked over it, or a tap), and
+ * `heard` is what was read aloud before that (a string, may be empty, at most 4,000 characters). It
+ * only notes the cut (src/core/sessions/voice-cut.ts); the session's next message, from anyone,
+ * carries the `voice-interrupted` hint with the end of `heard`, once, so its next answer does not
+ * assume they heard the rest. `404 not_found` for a session this server does not know. On the cloud
+ * companion the call is carried to the Mac like any other and also noted on the companion under
+ * the same id (web/v1-forward/proxy.ts), since either box may prepare that next message.
+ *
  * Errors: `bad_request` (400), `tts_unavailable` (503: no engine on this server, or
  * the engine cannot be reached; the client falls back to its own voice), `tts_quota`
  * (503: the cloud voice's credits are used up), `tts_failed` (502).
@@ -52,6 +62,8 @@ import { log } from '../../logging/index.js'
 import { prepareSpokenPiece, prepareSpokenText } from '../../core/tts/spoken-text.js'
 import { enginesFor, isTtsError, speakWithFallback, ttsStatus, SPEAK_DEADLINE_MS } from '../../core/tts/index.js'
 import { kickLocalVoice } from '../../core/tts/local-voice.js'
+import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
+import { isFollower } from '../../core/server-role.js'
 
 export const voiceV1Router = Router()
 
@@ -62,6 +74,8 @@ const MAX_PIECE_CHARS = 2_000
 function sendError(res: Response, status: number, code: string, message: string): void {
   res.status(status).json({ error: { code, message } })
 }
+
+const SID_RE = /^[A-Za-z0-9_-]+$/
 
 function optionalString(v: unknown, max: number): string | undefined {
   return typeof v === 'string' && v.trim() !== '' ? v.slice(0, max) : undefined
@@ -172,4 +186,35 @@ voiceV1Router.post('/voice/speak', async (req: Request, res: Response, next: Nex
     }
     next(err)
   }
+})
+
+/** The reading of this session's answer was cut: note what was heard, for its next message's hint. */
+voiceV1Router.post('/sessions/:id/voice/cut', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const sessionId = String(req.params.id ?? '')
+    if (!SID_RE.test(sessionId)) {
+      sendError(res, 400, 'bad_request', 'Invalid session id')
+      return
+    }
+    const { heard, id } = (req.body ?? {}) as { heard?: unknown; id?: unknown }
+    if (typeof heard !== 'string') {
+      sendError(res, 400, 'bad_request', 'heard (string, may be empty) is required')
+      return
+    }
+    if (heard.length > VOICE_CUT_HEARD_MAX) {
+      sendError(res, 400, 'bad_request', `heard is longer than ${VOICE_CUT_HEARD_MAX} characters: send its end`)
+      return
+    }
+    const { getSessionByClaudeId } = await import('../../core/session-tracker.js')
+    const record = await getSessionByClaudeId(sessionId)
+    // A replica answering alone may hold no record of a session on another machine: it notes the
+    // cut for the sends it prepares itself, and the leader is the one that says a session is unknown.
+    if (!record && !isFollower()) {
+      sendError(res, 404, 'not_found', `Session not found: ${sessionId}`)
+      return
+    }
+    // `id`: the id the companion noted this cut under before it carried the call here (v1-forward/proxy.ts).
+    noteVoiceCut(record?.claudeSessionId ?? sessionId, heard, Date.now(), typeof id === 'string' ? id : undefined)
+    res.json({ ok: true })
+  } catch (err) { next(err) }
 })

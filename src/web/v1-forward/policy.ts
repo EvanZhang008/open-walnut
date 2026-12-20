@@ -219,6 +219,22 @@ export function ownAskIdOf(method: string, rel: string): string | null {
   return ownerOfApprovalId(id) === 'companion' ? id : null
 }
 
+/**
+ * A voice cut (routes/voice-v1.ts, `POST /sessions/:id/voice/cut`), with its session, or null. The
+ * Mac answers it like any route not listed above, and the companion notes it too before it carries
+ * it (proxy.ts): the hint it becomes is added by the box that prepares the session's next message,
+ * and that is not always the Mac (a phone's send is relayed and prepared there, the console's
+ * `session:send` here is prepared here). `rel` is the path under /api/v1, as it came.
+ */
+export function voiceCutCallOf(method: string, rel: string): { sessionId: string } | null {
+  if (method.toUpperCase() !== 'POST') return null
+  const m = /^\/sessions\/([^/]+)\/voice\/cut$/i.exec(rel)
+  if (!m) return null
+  let sessionId: string
+  try { sessionId = decodeURIComponent(m[1]!) } catch { return null }
+  return /^[A-Za-z0-9_-]+$/.test(sessionId) ? { sessionId } : null
+}
+
 /** Why the companion answers this call itself, or null when the Mac should. `rel` is the path under /api/v1. */
 export function companionAnswers(method: string, rel: string): CompanionReason | null {
   // Express answers a HEAD with the GET handler, so a GET route kept here keeps its HEAD.

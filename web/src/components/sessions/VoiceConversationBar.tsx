@@ -106,6 +106,24 @@ export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
   );
 }
 
+/**
+ * How far the voice has read, right over the composer while an answer is read aloud: the passage
+ * being said (a sentence, one clause of a very long one, or a few short ones: the piece the voice
+ * was given), in full, with the words already said in the text colour and the rest of it quiet.
+ * The whole answer is in the transcript; this line is only where the voice is now. Nothing
+ * announces it (the voice itself is the announcement), but a screen reader can read it.
+ */
+export function VoiceReadingLine({ voice }: { voice: VoiceConversation }) {
+  const reading = voice.reading;
+  if (!reading || voice.state?.phase !== 'speaking') return null;
+  return (
+    <div className="voice-reading" data-testid="voice-reading" data-at={reading.at} role="group" aria-label="Being read aloud">
+      <span className="voice-reading-said" data-testid="voice-reading-said">{reading.text.slice(0, reading.at)}</span>
+      <span className="voice-reading-rest">{reading.text.slice(reading.at)}</span>
+    </div>
+  );
+}
+
 /** A line over the composer when voice mode has something to say about itself (an error, a silent mic, the voice it fell back to). */
 export function voiceNotice(voice: VoiceConversation): string | null {
   return voice.state?.error ?? voice.micWarning ?? voice.engineNote ?? null;

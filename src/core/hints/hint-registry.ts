@@ -28,6 +28,7 @@ import {
   RICH_OUTPUT_MODE_OFF_INSTRUCTION, RICH_OUTPUT_MODE_ON_INSTRUCTION, RICH_OUTPUT_MODE_REMINDER, resolveEffectiveOutputMode,
 } from '../sessions/output-mode.js';
 import { VOICE_REPLY_TEXT } from '../sessions/voice-reply.js';
+import { voiceCutText, type VoiceCut } from '../sessions/voice-cut.js';
 import { getHintContext, hintContextText } from './hint-context.js';
 import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js';
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
@@ -85,6 +86,8 @@ export interface HintContentInput {
   teamGuidance?: TeamGuidanceState | null;
   /** The ORG rules and memory of the nodes above the session's task (org/org-rules-hint.ts). */
   orgRules?: OrgRulesState | null;
+  /** The reading of this session's last spoken answer was cut, and it was not told yet (sessions/voice-cut.ts). */
+  voiceCut?: Pick<VoiceCut, 'id' | 'heard'> | null;
 }
 
 export interface HintRender { text: string; arg?: string }
@@ -155,6 +158,18 @@ const BUILT_IN: readonly HintSpec[] = [
     defaults: { enabled: true, triggers: ['on_request'], placement: 'after' },
     identity: (i) => (i.request ? 'voice' : null),
     render: (i) => (i.request ? { text: VOICE_REPLY_TEXT } : null),
+  },
+  {
+    kind: 'voice-interrupted',
+    label: 'Spoken answer cut short',
+    description: 'After the person cut the reading of an answer short (voice mode on the phone or the web, by talking over it or a tap): the next message says how much of it they heard. Once for a cut.',
+    // Its identity is the cut's id, so the two triggers together send it once: `session_start` for a
+    // session never told one, `on_change` for a cut after one it was told (hint-schedule.ts). No
+    // other trigger fits: any of them would say the same cut again.
+    allowed: ['session_start', 'on_change'],
+    defaults: { enabled: true, triggers: ['session_start', 'on_change'], placement: 'after' },
+    identity: (i) => i.voiceCut?.id ?? null,
+    render: (i) => (i.voiceCut ? { text: voiceCutText(i.voiceCut) } : null),
   },
   {
     kind: 'object-context',

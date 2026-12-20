@@ -86,3 +86,17 @@
 @container (max-width: 240px) {
   .chat-input-controls:has(> .voice-keys) > .mic-btn-wrapper { display: none; }
 }
+
+/* How far the voice has read (VoiceReadingLine), in the composer's notice place: the piece being
+   said, in full. The words said are in the text colour; the rest waits in the quiet one. */
+.voice-reading {
+  padding: 2px 14px 4px;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.voice-reading-said {
+  color: var(--fg);
+}

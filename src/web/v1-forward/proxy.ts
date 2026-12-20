@@ -30,7 +30,8 @@ import { setLeaderPresence } from '../../core/server-role.js'
 import { LEADER_HEARTBEAT_MS } from '../../core/leader/protocol.js'
 import { picturesGoInline } from './inline-pictures.js'
 import type { RelayFailure } from '../routes/v1-control-relay.js'
-import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isTaskCopyWrite, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf } from './policy.js'
+import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isTaskCopyWrite, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf, voiceCutCallOf } from './policy.js'
+import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
 import { HELD_WHY, companionHeldFor, type HeldCall } from './held.js'
 import { refuseWhenDiskFull } from '../middleware/disk-guard.js'
 import { forwardOnStream, passLeaderHeaders } from './stream-forward.js'
@@ -182,6 +183,18 @@ export function createV1Forward(deps: ForwardDeps) {
     return !!parseConsoleTaskWrite(method, req.originalUrl) || !!parseConsoleCopyCall(method, req.originalUrl)
   }
 
+  /**
+   * A voice cut on its way to the Mac is noted here too (policy.ts voiceCutCallOf), and its body
+   * takes the id it was noted under, so the Mac (or this box's own route, the Mac away) holds the
+   * same cut under the same id: whichever box prepares the session's next message tells it.
+   */
+  function noteVoiceCutHere(method: string, req: Request): void {
+    const cut = voiceCutCallOf(method, req.path)
+    const body = req.body as { heard?: unknown; id?: unknown } | null | undefined
+    if (!cut || !body || typeof body !== 'object' || typeof body.heard !== 'string' || body.heard.length > VOICE_CUT_HEARD_MAX) return
+    body.id = noteVoiceCut(cut.sessionId, body.heard, deps.now(), typeof body.id === 'string' ? body.id : undefined).id
+  }
+
   async function keptReadOff(method: string, rel: string): Promise<boolean> {
     const read = phoneCopyReadOf(method, rel)
     if (!read) return false
@@ -200,6 +213,7 @@ export function createV1Forward(deps: ForwardDeps) {
     // A kept read of a copy turned off for this box (policy.ts phoneCopyReadOf): the Mac's while it answers.
     if (kept && !(await keptReadOff(method, req.path))) return answerHere(kept, req, res, next)
     const call: HeldCall | null = isTaskCopyWrite(method, req.path) ? { family: 'task-writes' } : heldCallOf(method, req.path)
+    noteVoiceCutHere(method, req)
     return toMac(req, res, next, method, call)
   }
 

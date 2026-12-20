@@ -11,6 +11,12 @@
  * half second), and after that only a voice clearly louder than that leak counts.
  * When the output cannot be measured (the device's own voice), a fixed, louder
  * level stands in for it.
+ *
+ * The room's floor is learned only while nothing plays. What the mic hears under
+ * an answer is the answer, not the room: learned as the room, it left the level
+ * for speech too high right after the person talked over it, so their first
+ * words were not heard (and a tap then dropped them). The steady level under an
+ * answer has a floor of its own, used only while that answer plays.
  */
 
 export interface VoiceActivityOptions {
@@ -41,6 +47,11 @@ const MAX_LEAK = 1;
 /** However loud the output, a voice this loud always counts (a raised voice near the mic). */
 const MAX_ECHO_THRESHOLD = 0.15;
 
+/** A sample this fraction of the speech level, over the room, counts as sound (see `sound`). */
+const SOUND_FACTOR = 0.5;
+/** That many such samples in a take (about 150 ms in all, not in a row) and it may hold words. */
+const SOUND_MIN_SAMPLES = 3;
+
 export type ActivityEvent = 'speech-start' | 'end-of-speech' | null;
 
 export class VoiceActivity {
@@ -53,12 +64,26 @@ export class VoiceActivity {
   private echoSince: number | null = null;
   /** The output's recent peak: the room's echo trails the sound that made it. */
   private echoEnv = 0;
+  /** The steady level under the answer being read (the room plus what leaks), for this answer only. */
+  private echoFloor: number | null = null;
+  /** Samples since the last reset that were louder than the room, speech or not. */
+  private soundSamples = 0;
 
   constructor(private opts: VoiceActivityOptions) {}
 
   /** The loudness above which a sample counts as voice now. */
   threshold(): number {
-    return Math.max(this.opts.minSpeechRms, (this.floor ?? 0) * this.opts.floorFactor);
+    return Math.max(this.opts.minSpeechRms, Math.max(this.floor ?? 0, this.echoFloor ?? 0) * this.opts.floorFactor);
+  }
+
+  /**
+   * Something louder than the room was picked up since the last reset, for
+   * SOUND_MIN_SAMPLES samples in all: the take may hold words even though no
+   * speech start was reported (soft speech, a few short words). A take like that
+   * is transcribed before it is dropped.
+   */
+  get sound(): boolean {
+    return this.soundSamples >= SOUND_MIN_SAMPLES;
   }
 
   get inSpeech(): boolean {
@@ -89,10 +114,13 @@ export class VoiceActivity {
     // The floor drops fast to the quiet between words and climbs slowly under a steady
     // sound, so a fan or a hum stops counting as speech after a few seconds while real
     // speech, with its gaps, keeps the floor down. It starts low, so speech already
-    // going when the mic opens still counts.
+    // going when the mic opens still counts. Under an answer being read the same rule
+    // runs on that answer's own floor, and the room's is left as it was.
     const start = this.opts.minSpeechRms / this.opts.floorFactor;
-    const floor = this.floor ?? Math.min(rms, start);
-    this.floor = rms < floor ? floor * 0.7 + rms * 0.3 : floor * 0.997 + rms * 0.003;
+    const follow = (floor: number) => (rms < floor ? floor * 0.7 + rms * 0.3 : floor * 0.997 + rms * 0.003);
+    if (echo === undefined) this.floor = follow(this.floor ?? Math.min(rms, start));
+    else this.echoFloor = follow(this.echoFloor ?? this.floor ?? Math.min(rms, start));
+    if (rms > Math.max(this.opts.minSpeechRms * SOUND_FACTOR, (this.floor ?? 0) * 1.5)) this.soundSamples++;
     if (!this.speaking) {
       if (loud) {
         this.loudSince ??= nowMs;
@@ -129,6 +157,8 @@ export class VoiceActivity {
     this.leak = 0;
     this.echoSince = null;
     this.echoEnv = 0;
+    this.echoFloor = null;
+    this.soundSamples = 0;
   }
 }
 

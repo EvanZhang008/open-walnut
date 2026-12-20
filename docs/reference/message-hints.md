@@ -2,7 +2,7 @@
 
 A message hint is Walnut text that rides a message to a session's model without
 being part of what the person wrote: the question number of a conversation
-thread, the rich output instruction, the voice-reply ask, the notes Main and the
+thread, the rich output instruction, the voice-reply ask, where a spoken answer was cut, the notes Main and the
 leads get (their Threads, Brief, the user away),
 and any custom hint a person or an agent adds. All of them live in one registry
 and go through one send pipeline. Adding a hint is adding a registry entry (or a
@@ -158,6 +158,24 @@ kept, since it is the newest state (`dropRepeatedHintBlocks` in `hint-format.ts`
 its own row (its thread, its question) stays unless it is word for word the same. A message
 carries one threads note: a cleanup due beside a filing note joins that block, in one row
 (`planHints`) and across merged rows (`foldTidyIntoThreads`).
+`voice-interrupted` (every session; since 2026-12-20, the user: the AI should know where he
+interrupted, as the Claude app's voice mode does): voice mode reads an answer aloud, and the person
+can cut the reading short by talking over it or by a tap. The client then says what was read before
+the cut (`POST /api/v1/sessions/:id/voice/cut { heard }`, `src/web/routes/voice-v1.ts`), the server
+keeps the newest cut of each session in memory for 10 minutes (`src/core/sessions/voice-cut.ts`),
+and the session's next message carries one line after its words: that its last spoken answer was
+cut, and the last 300 characters the person heard of it (or that they heard none of it). The send
+does not ask for it: the pipeline looks the cut up itself (`hint-send.ts` `voiceCutOf`), so a
+phone's send relayed by the companion, which asks for nothing, carries it too, as does a message
+nobody typed. Once for a cut: its identity is the cut's id, its triggers are `session_start` (a
+session never told one) and `on_change` (a cut after one it was told), the only two it can take,
+and the send that told it drops the cut. A host's own delivery never carries it (the host could
+not record it as told). What was heard is the client's text: it is put on one line, its double
+quotes become single ones so it cannot end the hint's quotation, and the block escapes its tags
+like any hint body. Measured 2026-12-20: 174 bytes plus what was heard (about 480 bytes with 300
+English characters, at most 1,078 with 300 Chinese ones), 68 bytes when nothing was heard, 65 more
+as a block, and only on the one message after a cut. On the cloud companion the cut is noted on both boxes under one
+id (`src/web/v1-forward/proxy.ts`), since either may prepare that next message.
 `brief` (Main and the leads only) at session start, after a compaction, every 3 messages and
 when the node's team moved since its Brief was written (`src/core/sessions/brief-hint.ts`): one
 line, how old the Brief is or what moved; a node with no Brief hears to write one. A Brief that is current and only its write changed says nothing (2026-10-31, the user:
@@ -322,7 +340,7 @@ _Moved from the root `AGENTS.md` on 2026-11-11; the root file keeps a one-line s
 
 ### Walnut text that rides a message is a message hint, defined in ONE registry
 
-- **Walnut text that rides a message is a message hint, defined in ONE registry** (`src/core/hints/`, [docs](./docs/reference/message-hints.md); 2026-10-27, the user: rich and reply-language lines rode every message, "a generic feature to define these hidden messages ... per round, per x round, per compaction"). Question number, rich output, voice reply, the org notes and custom hints are registry entries (built-in, or config `session.hints`), each with its triggers (`every_turn`, `every_n_turns`, `session_start`, `after_compaction`, `on_change`, `on_request`), audience and placement; every send path calls `prepareHintedSend`, none knows which hints exist. Each hint is a Claude Code style `<system-reminder>` block opening `Walnut (<kind>):`; the message's own `<system-reminder` tags are escaped first, so display takes hints off by structure and never matches the person's words. History rows carry `hints` and `rawText`; the session menu's "Raw input & output" shows what the model received. People and agents change hints the same way (`/api/v1/hints`, ops `hint_list/hint_set/hint_reset`). Standing rules are not hints: they live in the system prompt and the instruction notice. The user's Reply language setting is one of those rules: a line of every session's prompt (`src/core/sessions/reply-language-context.ts`), never a hint (2026-11-06, the user: "just remove reply language"), and nothing corrects a reply for its language (2026-11-20).
+- **Walnut text that rides a message is a message hint, defined in ONE registry** (`src/core/hints/`, [docs](./docs/reference/message-hints.md); 2026-10-27, the user: rich and reply-language lines rode every message, "a generic feature to define these hidden messages ... per round, per x round, per compaction"). Question number, rich output, voice reply, a cut spoken answer, the org notes and custom hints are registry entries (built-in, or config `session.hints`), each with its triggers (`every_turn`, `every_n_turns`, `session_start`, `after_compaction`, `on_change`, `on_request`), audience and placement; every send path calls `prepareHintedSend`, none knows which hints exist. Each hint is a Claude Code style `<system-reminder>` block opening `Walnut (<kind>):`; the message's own `<system-reminder` tags are escaped first, so display takes hints off by structure and never matches the person's words. History rows carry `hints` and `rawText`; the session menu's "Raw input & output" shows what the model received. People and agents change hints the same way (`/api/v1/hints`, ops `hint_list/hint_set/hint_reset`). Standing rules are not hints: they live in the system prompt and the instruction notice. The user's Reply language setting is one of those rules: a line of every session's prompt (`src/core/sessions/reply-language-context.ts`), never a hint (2026-11-06, the user: "just remove reply language"), and nothing corrects a reply for its language (2026-11-20).
 
 ### Text Walnut adds to every message, or every few, costs every session on every turn
 

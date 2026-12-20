@@ -149,3 +149,70 @@ describe('voice activity', () => {
     expect(floatRms(new Float32Array(0))).toBe(0)
   })
 })
+
+describe('the room is learned only while nothing plays', () => {
+  /** A quiet room, then `seconds` of an answer read aloud: the output at 0.1, `leak` of it reaching the mic. */
+  function afterAnAnswer(seconds: number, leak: number): { v: VoiceActivity; t: number; room: number } {
+    const v = new VoiceActivity(LISTEN_OPTIONS)
+    let t = feed(v, 0.002, 2000, 0).t
+    const room = v.threshold()
+    v.reset(BARGE_IN_OPTIONS)
+    for (let i = 0; i < seconds * 20; i++) { t += 50; v.push(0.1 * leak, t, 0.1) }
+    v.reset(LISTEN_OPTIONS)
+    return { v, t, room }
+  }
+
+  // The class: whatever played before a take, the level for speech in that take is the room's.
+  // (2026-12-20: the answer leaking into the mic was learned as the room, so the first words
+  // said after talking over it were not heard, and a tap then dropped them.)
+  it.each([[5, 0.2], [20, 0.3], [60, 0.5], [120, 0.8]])('after %i s of an answer leaking at %f, the level for speech is the room\'s and speech is heard at once', (seconds, leak) => {
+    const { v, t, room } = afterAnAnswer(seconds, leak)
+    expect(v.threshold()).toBeCloseTo(room, 6)
+    expect(feed(v, 0.04, 400, t).events).toEqual(['speech-start@200'])
+  })
+
+  it('the device\'s own voice (not measurable) leaves the room alone too', () => {
+    const v = new VoiceActivity(LISTEN_OPTIONS)
+    let t = feed(v, 0.002, 2000, 0).t
+    const room = v.threshold()
+    v.reset(BARGE_IN_OPTIONS)
+    for (let i = 0; i < 400; i++) { t += 50; v.push(0.05, t, null) }
+    v.reset(LISTEN_OPTIONS)
+    expect(v.threshold()).toBeCloseTo(room, 6)
+  })
+
+  it('under the answer its own steady level still stops counting as a voice', () => {
+    const v = new VoiceActivity(BARGE_IN_OPTIONS)
+    let t = 0
+    const events: string[] = []
+    // A leak the first half second under-measured: the mic then hears 0.06 under an output of 0.1.
+    for (let i = 0; i < 10; i++) { t += 50; v.push(0.01, t, 0.1) }
+    for (let i = 0; i < 1200; i++) { t += 50; const e = v.push(0.06, t, 0.1); if (e) events.push(e) }
+    // It may be taken for a voice once, never again once its level is learned.
+    expect(events.filter((e) => e === 'speech-start').length).toBeLessThanOrEqual(1)
+    expect(v.threshold()).toBeGreaterThan(0.06)
+  })
+})
+
+describe('sound in a take', () => {
+  it('soft speech below the speech level is sound; a quiet room is not', () => {
+    const v = new VoiceActivity(LISTEN_OPTIONS)
+    let r = feed(v, 0.001, 1000, 0)
+    expect(v.sound).toBe(false)
+    r = feed(v, 0.008, 300, r.t)
+    expect(r.events).toEqual([])
+    expect(v.sound).toBe(true)
+  })
+
+  it('one click is not sound, and a new take starts with none', () => {
+    const v = new VoiceActivity(LISTEN_OPTIONS)
+    let r = feed(v, 0.001, 500, 0)
+    r = feed(v, 0.3, 50, r.t)
+    r = feed(v, 0.001, 500, r.t)
+    expect(v.sound).toBe(false)
+    feed(v, 0.05, 300, r.t)
+    expect(v.sound).toBe(true)
+    v.reset(LISTEN_OPTIONS)
+    expect(v.sound).toBe(false)
+  })
+})

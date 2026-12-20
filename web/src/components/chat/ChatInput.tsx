@@ -273,6 +273,8 @@ interface ChatInputProps {
   onSaveForLater?: (text: string, images?: ImageAttachment[]) => Promise<boolean>;
   /** What sits right above the composer card (the saved messages, SavedStrip). */
   savedSlot?: React.ReactNode;
+  /** One line right over the box, under every strip above it (voice conversation: the passage being read aloud). */
+  overBoxSlot?: React.ReactNode;
   disabled?: boolean;
   /**
    * Nothing can be sent right now (a host replica's console while the Mac that
@@ -515,7 +517,7 @@ function replaceBox(dictationRef: { current: ComposerDictation }, shownTextRef: 
   if (waitsForComposition(dictationRef.current)) landAfterComposition(end);
 }
 
-function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
+function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, overBoxSlot, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
   const [value, setValue] = useState(initialDraft.body);
@@ -2440,6 +2442,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
           spacer · mic · send. Mic stays next to send. */}
       <ComposerCamera camera={camera} />
       {savedSlot}
+      {overBoxSlot}
       <div className="chat-input-row">
         <div className={`chat-input-box wn-input${light || compact ? ' is-line' : ''}`} data-mic-bubble-anchor="" data-light={light ? 'true' : undefined}>
           {noteSlot}

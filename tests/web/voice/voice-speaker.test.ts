@@ -431,3 +431,144 @@ describe('a streamed piece (the local voice, audio/L16)', () => {
     expect(speaker.currentEngine).toBe('elevenlabs')
   })
 })
+
+describe('how far it has read', () => {
+  it('nothing while idle; the piece playing by the share of its time; whole pieces once they ended', async () => {
+    expect(speaker.reading()).toBeNull()
+    expect(speaker.heard()).toBe('')
+    void speaker.enqueue(reply('One two three four.', 'Five six.'))
+    // Its audio is still on its way: the piece is known, none of it said.
+    expect(speaker.reading()).toEqual({ text: 'One two three four.', at: 0 })
+    fetches[0]!.resolve()
+    await settle()
+    // 30 s of audio (the fake decode): 12 s in, the voice is inside the second of four words, which does not count yet.
+    ctx.currentTime = 12
+    expect(speaker.reading()).toEqual({ text: 'One two three four.', at: 4 })
+    expect(speaker.heard()).toBe('One')
+    // It never goes back within a piece, and never past the piece's own sound.
+    ctx.currentTime = 5
+    expect(speaker.reading()!.at).toBe(4)
+    ctx.currentTime = 500
+    expect(speaker.reading()!.at).toBe(19)
+    ctx.currentTime = 10
+    endPlaying()
+    fetches[1]!.resolve()
+    await settle()
+    expect(speaker.reading()).toEqual({ text: 'Five six.', at: 0 })
+    expect(speaker.heard()).toBe('One two three four.')
+    ctx.currentTime = 10 + 15
+    expect(speaker.heard()).toBe('One two three four. Five')
+  })
+
+  it('stop and a new message forget what was said', async () => {
+    void speaker.enqueue(reply('Said whole.', 'Cut.'))
+    fetches[0]!.resolve()
+    await settle()
+    endPlaying()
+    await settle()
+    expect(speaker.heard()).toBe('Said whole.')
+    speaker.forget()
+    expect(speaker.heard()).toBe('')
+    speaker.stop()
+    expect(speaker.reading()).toBeNull()
+    void speaker.enqueue(reply('Again.'))
+    fetches.at(-1)!.resolve()
+    await settle()
+    endPlaying()
+    await settle()
+    expect(speaker.heard()).toBe('Again.')
+    speaker.stop()
+    expect(speaker.heard()).toBe('')
+  })
+
+  it('Chinese is placed by the character, with no word to finish', async () => {
+    void speaker.enqueue({ text: '今天有两个会议。', language: 'zh-CN', truncated: false, chunks: [] })
+    fetches[0]!.resolve()
+    await settle()
+    ctx.currentTime = 15
+    expect(speaker.reading()!.at).toBe(3)
+    expect(speaker.heard()).toBe('今天有')
+  })
+
+  it('a piece stopped part way is not counted as said', async () => {
+    void speaker.enqueue(reply('Never finished.'))
+    fetches[0]!.resolve()
+    await settle()
+    speaker.stop()
+    void speaker.enqueue(reply('Next.'))
+    expect(speaker.heard()).toBe('')
+  })
+})
+
+describe('how far a streamed piece has read', () => {
+  it('counts only sound that played: the wait for the next chunk and the gap before it do not move it', async () => {
+    void speaker.enqueue(reply('Aaaa bbbb cccc dddd.'))
+    const s = pcmStream()
+    s.push(100)
+    await answerStream(0, s)
+    // 0.1 s of sound from 0.2 on; its words are about 1.6 s. The stream then falls behind.
+    ctx.currentTime = 5
+    const stalled = speaker.reading()!.at
+    ctx.currentTime = 50
+    expect(speaker.reading()!.at).toBe(stalled)
+    expect(stalled).toBe(0)
+    // The rest comes (1.5 s): it starts a lead from now, and the place follows the sound again.
+    ctx.sources[0]!.onended?.()
+    s.push(1500)
+    await settle()
+    const start = ctx.sources[1]!.at!
+    ctx.currentTime = start + 0.75
+    // The stream still runs and already outlasts its estimate: more is taken to be coming, so the place stays behind.
+    expect(speaker.heard()).toBe('Aaaa')
+    s.end()
+    await settle()
+    // It ended: 1.6 s of sound in all, 0.85 s of it played.
+    expect(speaker.heard()).toBe('Aaaa bbbb')
+    ctx.currentTime = start + 1.5
+    expect(speaker.reading()).toEqual({ text: 'Aaaa bbbb cccc dddd.', at: 20 })
+  })
+})
+
+describe('where a share of the sound falls in the words', () => {
+  it('a long English word in a Chinese sentence does not pull the place ahead', async () => {
+    const { charsSaid, saidUpTo } = await import('../../../web/src/voice/voice-speaker')
+    // Seven Chinese characters and one long word: the word is one beat and a half, not seventeen characters.
+    const text = '我们先看 internationalization 这个问题。'
+    const half = charsSaid(text, 0.5)
+    expect(text.slice(0, saidUpTo(text, half))).toBe('我们先看 ')
+    expect(charsSaid(text, 0)).toBe(0)
+    expect(charsSaid(text, 1)).toBe(text.length)
+    expect(charsSaid('...', 0.5)).toBe(0)
+  })
+
+  it('a place inside a word goes back to its start; a place at its edge stays', async () => {
+    const { saidUpTo } = await import('../../../web/src/voice/voice-speaker')
+    expect(saidUpTo('One two', 5)).toBe(4)
+    expect(saidUpTo('One two', 3)).toBe(3)
+    expect(saidUpTo('One two', 7)).toBe(7)
+    expect(saidUpTo('今天开会', 2)).toBe(2)
+  })
+})
+
+describe('the device voice says where it is', () => {
+  it('nothing counts before it starts to speak, and its word marks place it once they come', async () => {
+    const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
+    vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
+    vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => [] })
+    try {
+      const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
+      void device.enqueue(reply('One two three four.'))
+      await settle()
+      // Asked to speak, not speaking yet: time passing moves nothing.
+      ctx.currentTime = 30
+      expect(device.reading()).toEqual({ text: 'One two three four.', at: 0 })
+      utterances[0]!.onstart!()
+      utterances[0]!.onboundary!({ charIndex: 4 })
+      expect(device.heard()).toBe('One')
+      // A mark is the truth from then on, whatever the clock says.
+      ctx.currentTime = 300
+      expect(device.heard()).toBe('One')
+      device.stop()
+    } finally { vi.unstubAllGlobals() }
+  })
+})

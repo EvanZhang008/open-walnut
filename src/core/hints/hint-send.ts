@@ -35,6 +35,7 @@ import type { OrgRulesState } from '../org/org-rules-hint.js';
 import type { ThreadCapture, ThreadHintState, ThreadsTidyState } from '../org/thread-capture.js';
 import type { ThreadsHeldState } from '../org/threads-held.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
+import { pendingVoiceCut, settleVoiceCut, type VoiceCut } from '../sessions/voice-cut.js';
 import { hearsAway, keepsThreads } from '../org/keeps-threads.js';
 import { reserveFiling } from '../org/thread-filings.js';
 import { withReadScope } from '../read-scope.js';
@@ -137,6 +138,8 @@ export function planHints(input: {
   teamGuidance?: TeamGuidanceState | null;
   /** The ORG rules and memory above this task (org/org-rules-hint.ts). */
   orgRules?: OrgRulesState | null;
+  /** The cut of this session's last spoken answer it was not told yet (sessions/voice-cut.ts). */
+  voiceCut?: Pick<VoiceCut, 'id' | 'heard'> | null;
 }): HintPlan {
   const state = seededState(input.record);
   const send = state.sends + 1;
@@ -157,6 +160,7 @@ export function planHints(input: {
       ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at } : {}),
       ...(input.teamGuidance ? { teamGuidance: input.teamGuidance } : {}),
       ...(input.orgRules ? { orgRules: input.orgRules } : {}),
+      ...(input.voiceCut ? { voiceCut: input.voiceCut } : {}),
       ...(input.target.role ? { role: input.target.role } : {}),
       ...(input.target.pureLeader ? { pureLeader: true } : {}),
     };
@@ -336,6 +340,15 @@ async function captureUserAsk(record: HintRecord | null | undefined, task: Task 
     log.session.warn('user asks: message not planned', { sessionId: record.claudeSessionId, error: err instanceof Error ? err.message : String(err) });
     return null;
   }
+}
+
+/** The cut this session was not told yet (sessions/voice-cut.ts), under the id the send names or the record's own. */
+function voiceCutOf(sessionId: string, record: HintRecord | null | undefined, now: number): (VoiceCut & { sessionId: string }) | null {
+  for (const sid of new Set([sessionId, record?.claudeSessionId])) {
+    const cut = pendingVoiceCut(sid, now);
+    if (cut && sid) return { ...cut, sessionId: sid };
+  }
+  return null;
 }
 
 /** Main's or a lead's Brief state, for the `brief` hint (sessions/brief-hint.ts); null elsewhere. */
@@ -520,6 +533,9 @@ async function hintedSendInScope(
     // A task with Threads on keeps them too (filesUserAsks): its close and compaction read them there.
     const userAsk = usersWords ? await captureUserAsk(record, task, words, opts) : null;
     opts.clock?.mark('hints.userAsk')
+    // The reading of its last answer was cut (voice mode): whatever message comes next says so, asked
+    // for or not (the phone's send through the companion asks for nothing).
+    const voiceCut = voiceCutOf(sessionId, record, now());
     const plan = planHints({
       // His words just turned this task's Threads off (org/threads-word-switch.ts): no cleanup line rides with them.
       hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, orgRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
@@ -529,6 +545,7 @@ async function hintedSendInScope(
       ...(opts.sentBy ? { sentBy: opts.sentBy } : {}),
       // A filing with no threads hint (an ask thread of a task with no Threads of its own: org/ask-threads.ts).
       ...(thread && !thread.silent ? { thread: thread.hint } : {}),
+      ...(voiceCut ? { voiceCut } : {}),
     });
     const carriesHints = plan.before.length + plan.after.length + (upstream ? upstream.before.length + upstream.after.length : 0) > 0;
     const body = carriesHints && !words.trim() ? (opts.emptyBodyLine ?? EMPTY_BODY_LINE) : words;
@@ -549,6 +566,8 @@ async function hintedSendInScope(
       async commit(intoSessionId?: string): Promise<void> {
         const sid = intoSessionId ?? sessionId;
         const at = now();
+        // Told with this message: the cut is not kept for another one, whatever the record's write does.
+        if (voiceCut && plan.told['voice-interrupted'] === voiceCut.id) settleVoiceCut(voiceCut.sessionId, voiceCut.id);
         // The plain filing goes after the send answers, in the place it reserved; the store's readers
         // wait for it (org/thread-filings.ts). The rest (a Threads switch, another node's thread) finishes first.
         if (thread) {
