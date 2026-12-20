@@ -297,8 +297,18 @@ const cardSel = (id: string) => `[data-testid="org-thread"][data-thread-id="${id
 
 async function still(card: Locator, name: string): Promise<void> {
   fs.mkdirSync(STILLS, { recursive: true })
+  // A still never moves what a walk measures: the list's scroll is put back after the picture (a card taller
+  // than the view's room was scrolled 32 px to be pictured, and read as the list moving under him).
+  const scroll = (top?: number) => card.evaluate((el, top) => {
+    let b: HTMLElement | null = el.parentElement
+    while (b && !/auto|scroll/.test(getComputedStyle(b).overflowY)) b = b.parentElement
+    if (b && top !== undefined && b.scrollTop !== top) b.scrollTop = top
+    return b?.scrollTop
+  }, top)
+  const was = await scroll()
   await card.scrollIntoViewIfNeeded()
   await card.screenshot({ path: `${STILLS}/${name}.png`, animations: 'disabled' })
+  if (was !== undefined) await scroll(was)
 }
 /** The words drawn on the card outside its boxes and its ask's own rows: the flat text. */
 async function flatText(card: Locator): Promise<string[]> {
@@ -352,7 +362,8 @@ test('X: one decision box: the question once, the summary once above the options
   // The card's first and only box: nothing else open on X.
   if (!PART2) await expect(boxesOf(card)).toHaveCount(1)
   // Nothing of the decision under its field (with Part 2 the field is in the card's bottom row).
-  const field = (PART2 ? card.getByTestId('org-thread-decision-bottom') : box).getByPlaceholder(DECISION_FIELD)
+  // The card's one field, after the decision box (thread-card-field.tsx); with Part 2 in the card's bottom row.
+  const field = (PART2 ? card.getByTestId('org-thread-decision-bottom') : cardFieldOf(card)).getByPlaceholder(DECISION_FIELD)
   const fieldBottom = (await field.boundingBox())!.y
   const below = await card.evaluate((el, y) => [...el.querySelectorAll('.markdown-body, [data-testid="org-thread-reply"]')].filter((n) => n.getBoundingClientRect().top > y + 40).length, fieldBottom)
   expect(below).toBe(0)
@@ -554,10 +565,18 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   // Nothing above the box he typed in moves at his press or the turn it starts (thread-fold.tsx: the
   // head's latest line is drawn, or not, as it was when the turn began).
   await unmoved('the turn\'s start')
+
   await still(card, `${TAG}-Y-decision-field-replied`)
-  // The stay runs out (the way a page shown again after a sleep sees it): nothing of the card is greyed.
+  // The stay runs out (the way a page shown again after a sleep sees it). The card's one field never goes
+  // (thread-card-field.tsx), so his focus is still in it: a card he is writing in keeps its stay past the
+  // timer (stay-writing.ts), and lets go once he leaves that field empty. Then nothing of the card is greyed.
   expect(await endTimer(page)).toBeGreaterThan(0)
   const ycard = `[data-testid="org-thread"][data-thread-id="${cards.y.id}"]`
+  const own = decisionFieldOf(card)
+  if (await own.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))) {
+    await expect(own).toHaveValue('')
+    await own.evaluate((el) => (el as HTMLElement).blur())
+  }
   await expect(page.locator(`${ycard}[data-ack-stay], ${ycard} [data-ack-stay-box]`)).toHaveCount(0, { timeout: 15_000 })
   const view = panelOf(page, cards.y.sid).getByTestId('threads-only-view')
   // A card in a turn (its session runs with his message waiting on it) stays in the group it was drawn

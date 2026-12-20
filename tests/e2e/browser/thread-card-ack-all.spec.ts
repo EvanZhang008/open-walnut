@@ -383,7 +383,11 @@ for (const where of WHERES) {
     await page.mouse.down()
     await framesDrawn(page, 1)
     await page.mouse.up()
-    await expect.poll(() => sends.length, { timeout: 10_000 }).toBe(1)
+    await expect.poll(() => sends.length, { timeout: 10_000 }).toBeGreaterThan(0)
+    await framesDrawn(page, 30)
+    // One message of his: a refused send is tried once more as the same message (its userUuid, confirmLetterAnswer).
+    const messages = new Set(sends.map((x) => (JSON.parse(x) as { userUuid?: string }).userUuid))
+    expect(messages.size, JSON.stringify(sends)).toBe(1)
     expect(sends[0]).toContain('Are the tall rows tied?')
   })
 

@@ -445,6 +445,10 @@ for (const width of WIDTHS) {
     // (QA 2026-12-10 at 1440 px: drawn nowhere for 2.5 s, then back in Needs you).
     const next = ((await page.locator('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])').evaluateAll((els, id) => { const i = els.findIndex((e) => e.getAttribute('data-thread-id') === id); return els[i + 1]?.getAttribute('data-thread-id') ?? els[i - 1]?.getAttribute('data-thread-id') ?? '' }, pressed)))
     await card.evaluate((el) => { (el as HTMLElement & { keptMark?: true }).keptMark = true })
+    // His Undo key in the middle of the list's view first: at 390 px the centred card (its decision box shorter
+    // since 2026-12-20, no field in it) left the key under the view's sticky list bar, and Chrome scrolled the
+    // key it focused clear of the bar: the press's own scroll, not the list moving.
+    await card.getByTestId('thread-ack-stay-undo').evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await watchPlace(page, pressed, next, 4_000, card.getByTestId('thread-ack-stay-undo'))
     await card.getByTestId('thread-ack-stay-undo').click()
     await expect(card, 'live again').not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
@@ -638,6 +642,18 @@ for (const width of WIDTHS) {
     // landed in the chat under the panel, no input in the list at all): the card goes to its new group.
     // The wheel turns toward that card's side: Chromium reads a wheel's target once the list has scrolled
     // under the pointer, and a wheel down over a card 36 px above the held one was read in the held card.
+    // At 390 px the held card, grown by the news, can fill the list's view (since 2026-12-20 its one field
+    // stands after its boxes): the list is scrolled by script (no input of his) until the card below is in sight.
+    await page.evaluate(([pressed, next, sel]) => {
+      const held = document.querySelector<HTMLElement>(sel.replace('ID', pressed))!
+      const below = document.querySelector<HTMLElement>(sel.replace('ID', next))
+      let box: HTMLElement = held.parentElement!
+      while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+      const v = box.getBoundingClientRect()
+      const r = below?.getBoundingClientRect()
+      if (r && r.top > v.bottom - 24) box.scrollTop += Math.ceil(r.top - v.bottom + 48)
+    }, [pressed, next, cardSel('ID')] as const)
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
     const at = await page.evaluate(([pressed, next, sel]) => {
       const held = document.querySelector<HTMLElement>(sel.replace('ID', pressed))!
       let box: HTMLElement = held.parentElement!
@@ -733,18 +749,19 @@ for (const width of WIDTHS) {
     const card = await openCard(page, pressed)
     const own = card.locator('.org-thread-follow.is-card-field')
     const field = own.getByTestId('org-thread-follow-input')
-    const sendFrom = async (words: string, by: 'click' | 'enter') => {
+    // `answered`: the box it files under is an answer, which greys "Followed up"; his own question still waiting is not greyed.
+    const sendFrom = async (words: string, by: 'click' | 'enter', answered = false) => {
       const box = card.locator(`[data-testid="org-thread-entry"][data-entry="${await own.getAttribute('data-files-under')}"]`)
       await expect(field).toBeVisible({ timeout: 15_000 })
       await field.click()
       await field.pressSequentially(words)
       if (by === 'enter') await page.keyboard.press('Enter')
       else await own.getByTestId('org-thread-follow-send').click()
-      await expect(box.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first()).toBeVisible({ timeout: 5_000 })
+      if (answered) await expect(box.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first()).toBeVisible({ timeout: 5_000 })
     }
     // His first words: a new box at the card's end, waiting for an answer, the focus kept in the card's field (main's rule).
     const first = `Seal the pear cuts too ${STAMP}`
-    await sendFrom(first, 'enter')
+    await sendFrom(first, 'enter', true)
     const waiting = card.locator('[data-testid="org-thread-entry"]').filter({ hasText: first })
     await expect(waiting, 'his first words a box of their own').toHaveCount(1, { timeout: 5_000 })
     await expect(field).toBeFocused()
