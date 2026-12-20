@@ -263,6 +263,13 @@ extension VoiceModeController {
         readStream(final: true, fromRows: true)
     }
 
+    /// A turn still being written whose newest text could not be read when it came
+    /// (Walnut away, a take opening).
+    func readWaitingStream() {
+        guard latestStreaming, let turn = streamTurn, !turn.over, !turn.done, !turn.stopped, !turn.held else { return }
+        readStream(final: false)
+    }
+
     /// A turn that ended while its end could not be read (Walnut away, a take opening).
     func readPendingStreamEnd() {
         guard let turn = streamTurn, turn.over, !turn.done else { return }

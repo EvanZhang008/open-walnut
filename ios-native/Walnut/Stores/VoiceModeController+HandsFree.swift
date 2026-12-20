@@ -71,7 +71,8 @@ extension VoiceModeController {
     /// Listen now, as a tap of the mic does (after Stop).
     func listenNow() {
         listensOnItsOwn = true
-        Task { await startTake(fromTap: true) }
+        // Not a take the person opened to talk: an answer still coming is read over it.
+        Task { await startTake(fromTap: true, byPerson: false) }
     }
 
     func handsFreeMicTapped() async {
@@ -127,7 +128,7 @@ extension VoiceModeController {
     /// person; a shorter one held nobody's words and goes.
     func yieldTake(reason: String) {
         guard recorder.state == .recording else { return }
-        let nearSpeech = detector.loudestDB >= detector.thresholdDB - Self.nearSpeechDB
+        let nearSpeech = takeCameNearSpeech
         let keep = takeRanAMoment && (takeMayHoldWords || nearSpeech)
         logTakeEnd(keep ? "\(reason), kept" : reason, seconds: takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
         stopMonitor()
@@ -144,7 +145,7 @@ extension VoiceModeController {
     /// (an engine can find words in a quiet room); a take of a quiet room goes.
     func endQuietTake(seconds: TimeInterval) {
         guard recorder.state == .recording else { return }
-        let nearSpeech = detector.loudestDB >= detector.thresholdDB - Self.nearSpeechDB
+        let nearSpeech = takeCameNearSpeech
         logTakeEnd(nearSpeech ? "quiet minute, kept" : "quiet minute", seconds: seconds)
         stopMonitor()
         liveWords.clear()
@@ -157,6 +158,13 @@ extension VoiceModeController {
 
     /// How far under the speech threshold a sound still counts as maybe a voice.
     static let nearSpeechDB: Float = 6
+
+    /// The take's loudest sound came near speech: near the threshold, or near the
+    /// quietest speech at all (the floor may have learned a soft voice that started at
+    /// once, which lifts the threshold above it).
+    var takeCameNearSpeech: Bool {
+        detector.loudestDB >= min(detector.thresholdDB, detector.minSpeechDB) - Self.nearSpeechDB
+    }
 
     /// Delete the take in progress, nothing sent: the person's Cancel, or a tap before
     /// anything could be said. The one way voice mode deletes a take.
@@ -187,7 +195,9 @@ extension VoiceModeController {
     /// How much of what the mic heard before a talk-over was noticed starts the take.
     static let bargeInPreRoll: TimeInterval = 0.8
 
-    private func startTake(fromTap: Bool, preRoll: TimeInterval = 0.2) async {
+    /// `byPerson`: the person opened this take to talk (a tap of the mic, talking over the
+    /// voice), so nothing arriving makes it give way (`takeMayHoldWords`).
+    private func startTake(fromTap: Bool, byPerson: Bool = true, preRoll: TimeInterval = 0.2) async {
         guard recorder.state == .idle, !startingTake else { return }
         guard fromTap ? handsFree && listensOnItsOwn && isAppActive() : mayListenOnItsOwn else { return }
         startingTake = true
@@ -214,8 +224,9 @@ extension VoiceModeController {
         detector.pauseToSend = pauseToSendSeconds
         detector.noSpeechTimeout = quietPauseSeconds
         self.detector = detector
-        takeFromTap = fromTap
         startMonitor(since: Date())
+        // After the monitor starts: starting it clears the last take's.
+        takeFromTap = fromTap && byPerson
         // An answer that ended while the mic opened was left for now: read it
         // (the take has heard nothing yet, so it gives way).
         startingTake = false

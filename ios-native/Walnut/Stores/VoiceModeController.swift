@@ -488,6 +488,9 @@ final class VoiceModeController {
     func evaluate(now: Date) {
         // The rest of a turn that ended while Walnut was away or a take was opening.
         readPendingStreamEnd()
+        // What a turn still being written showed while a take was opening or Walnut was
+        // away waits for this: read it now.
+        readWaitingStream()
         let decision = Self.nextToSpeak(
             rows: latestRows, streaming: latestStreaming, baseline: baseline,
             spokenIDs: spokenIDs, provisionalTexts: provisionalTexts,
