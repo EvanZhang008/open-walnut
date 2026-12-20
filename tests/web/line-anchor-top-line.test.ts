@@ -61,7 +61,7 @@ beforeAll(() => {
   const dom = parseHTML('<html><body></body></html>');
   Object.assign(globalThis, {
     window: dom.window, document: dom.document, Node: dom.window.Node, NodeFilter, HTMLElement: dom.window.HTMLElement,
-    getComputedStyle: () => ({ position: 'static' }),
+    getComputedStyle: (el: Element) => ({ position: el.getAttribute('data-position') ?? 'static' }),
   });
   Object.assign(document, { createRange: () => new FakeRange(), createTreeWalker: treeWalker });
 });
@@ -128,6 +128,26 @@ describe('readLineAnchor', () => {
     const b = readLineAnchor(el)!;
     expect(b.node).toBe(img);
     expect(b.dy).toBe(-4);
+  });
+
+  // 2026-12-20, Chromium, the heavy Home (fullscreen-reading-place-walk.ts, exit from mid-history):
+  // in full screen the anchor was a line of a review column card, whose layer is drawn before the rows;
+  // the exit took the column away with that line, and the chat kept no line at all.
+  it('passes over a box laid over the text out of its flow: the line is the chat\'s, not a card\'s beside it', () => {
+    const { el, second } = box(5);
+    const layer = document.createElement('div');
+    layer.getBoundingClientRect = () => rect(0, 0);
+    const card = document.createElement('div');
+    card.setAttribute('data-position', 'absolute');
+    card.getBoundingClientRect = () => rect(2, 3 * LINE);
+    const t = document.createTextNode('c'.repeat(3 * LINE_CHARS));
+    card.appendChild(t);
+    lineTops.set(t, 2);
+    layer.appendChild(card);
+    el.insertBefore(layer, el.firstChild);
+    const a = readLineAnchor(el)!;
+    expect(a.node).toBe(second);
+    expect(a.dy).toBe(5);
   });
 
   it('takes a paragraph\'s first line when the one above ends wholly behind the edge', () => {

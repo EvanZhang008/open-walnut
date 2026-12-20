@@ -161,9 +161,13 @@ export function topLineIn(root: Node, edge: number, bottom: number): { node: Nod
       // (display:contents and inline wrappers measure 0 and are walked into.)
       if (r.height > 0 && r.bottom <= edge) return NodeFilter.FILTER_REJECT;
       if (r.height > 0 && r.top >= bottom) return NodeFilter.FILTER_REJECT;
-      // A sticky or fixed box does not move with the scroll: no anchor for it.
+      // A sticky or fixed box does not move with the scroll: no anchor for it. Nor does a box laid
+      // over the text out of its flow (position absolute: the full screen review column's cards, the
+      // comment card, a passage's live line). Those layers come before the rows in the chat box, so a
+      // card's text under the edge was taken before the row's beside it, and the column's cards go
+      // when full screen ends: the line went with them (2026-12-20, exit from mid-history).
       const pos = getComputedStyle(n as Element).position;
-      if (pos === 'sticky' || pos === 'fixed') return NodeFilter.FILTER_REJECT;
+      if (pos === 'sticky' || pos === 'fixed' || pos === 'absolute') return NodeFilter.FILTER_REJECT;
       // A picture is the top line by the same rule as text: more than half of it below the edge.
       if (REPLACED.has((n as Element).tagName)) return r.height > 0 && showsBelow(r, edge) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_SKIP;
