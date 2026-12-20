@@ -6,7 +6,7 @@ import { mapLimit } from '../utils/map-limit.js';
 import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js';
 import { log } from '../logging/index.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
-import { endedSince, isEndedProcessEcho, isEndedStatus, type EndedPidRow, type RowAtDecision } from './sessions/ended-since.js';
+import { endedByPerson, endedSince, isEndedProcessEcho, isEndedStatus, type EndedPidRow, type RowAtDecision } from './sessions/ended-since.js';
 import { countHostOverviews, hostsWithOverviews, newestHostOverviews, type HostSessionLine } from './sessions/host-overviews.js';
 import type {
   AcpSessionCapabilities,
@@ -2484,7 +2484,8 @@ export async function createSessionRecord(
      *  nor the status a pid change resets lands (sessions/ended-since.ts). */
     decidedOn?: RowAtDecision;
     /** The caller has just found the process of `pid` alive (a turn end's own liveness check): the
-     *  pid is a live process's, never read as the echo of an end that cleared it (isEndedProcessEcho). */
+     *  pid is a live process's, never read as the echo of a machine's end that cleared it
+     *  (isEndedProcessEcho); a person's end keeps it as the echo (endedByPerson). */
     liveProcess?: boolean;
     /** Why the row starts in `initialProcessStatus` (e.g. 'awaiting_spawn' for a
      *  record seeded before its CLI process exists). */
@@ -2518,7 +2519,7 @@ export async function createSessionRecord(
         // again on the still-ended row (the runner's echo of the process it ended): neither written
         // back nor read as a new process (sessions/ended-since.ts).
         const pid = (extra?.decidedOn && endedSince(existing, extra.decidedOn))
-          || (!extra?.liveProcess && isEndedProcessEcho(existing, extra?.pid))
+          || (!(extra?.liveProcess && !endedByPerson(existing)) && isEndedProcessEcho(existing, extra?.pid))
           ? undefined : extra?.pid;
         initializeStatusVersion(existing);
         const beforeStatus = canonicalStatusProjection(existing);

@@ -10536,7 +10536,8 @@ export class ClaudeCodeSession {
         }
         if (this.claudeSessionId) {
           // A CLI this runner has just found alive is no ended process's echo: its pid stays on the
-          // row, or a false outside verdict leaves it running behind a row with no pid (ended-since.ts).
+          // row, or a false outside verdict leaves it running behind a row with no pid. A person's
+          // end keeps the row ended: the CLI they stopped is alive only until it exits (ended-since.ts).
           const liveProcess = !!this._transport?.hasPipe && processStillAlive
           this.persistSessionRecord(this.claudeSessionId, this._cwd ?? undefined, undefined, { liveProcess }).catch((err) => {
             log.session.warn('persistSessionRecord failed (result handler)', { sessionId: this.claudeSessionId, error: err instanceof Error ? err.message : String(err) })

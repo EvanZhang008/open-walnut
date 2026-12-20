@@ -64,3 +64,14 @@ export interface EndedPidRow { endedPid?: number }
 export function isEndedProcessEcho(row: Pick<SessionRecord, 'process_status' | 'pid'>, pid: number | undefined): boolean {
   return pid != null && row.pid == null && isEndedStatus(row.process_status) && (row as EndedPidRow).endedPid === pid
 }
+
+/**
+ * Was the row's end a person's (status_changed_by 'user': a Stop the host confirmed, the runner's
+ * own Stop, a restart they asked for)? A caller that has just found the process alive (a turn end's
+ * liveness check) lifts the echo rule only for a machine's verdict, which can be wrong; a person's
+ * end is never wrong that way: the live process is the one they ended, about to exit, so its pid is
+ * still the echo of that end and the row keeps it.
+ */
+export function endedByPerson(row: Pick<SessionRecord, 'status_changed_by'>): boolean {
+  return row.status_changed_by === 'user'
+}
