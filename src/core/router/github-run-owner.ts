@@ -36,6 +36,7 @@ export interface GithubRunFacts {
   event: string;
   branch: string;
   title: string;
+  /** The workflow's own name, as a notice's subject gives it ('' when GitHub did not say). */
   workflow: string;
   /** The whole commit the run tested. */
   sha: string;
@@ -93,6 +94,7 @@ const FACTS_TTL_MS = 24 * 3600_000;
 const MISS_TTL_MS = 10 * 60_000;
 const CACHE_MAX = 500;
 const runCache = new Map<string, { facts: GithubRunFacts | null; at: number }>();
+const workflowCache = new Map<string, { name: string | null; at: number }>();
 
 export interface GithubRunReadDeps {
   exec?: ExecFn;
@@ -110,9 +112,40 @@ function factsOf(raw: unknown, repo: string, runId: string): GithubRunFacts | nu
   const login = (v: unknown) => str((v as { login?: unknown } | null)?.login);
   return {
     runId, url: `https://github.com/${repo}/actions/runs/${runId}`,
-    event: run.event, branch: str(run.head_branch), title: str(run.display_title), workflow: str(run.name),
+    // A run's `name` is its run-name (its title) when the workflow sets one: the workflow's own name is read apart.
+    event: run.event, branch: str(run.head_branch), title: str(run.display_title), workflow: '',
     sha: str(run.head_sha).toLowerCase(), actor: login(run.triggering_actor) || login(run.actor),
   };
+}
+
+/** Asks GitHub one path, with gh when it answers, else the public API; the parsed answer or null. */
+async function askGithub(path: string, deps: GithubRunReadDeps): Promise<unknown> {
+  const gh = await import('../pull-requests/providers.js');
+  const out = await (deps.exec ?? gh.realGhExec)((deps.gh ?? gh.ghBinary)(), ['api', path], { timeoutMs: GH_TIMEOUT_MS, env: gh.ghEnv() })
+    .catch(() => null);
+  if (out && out.code === 0) {
+    try { return JSON.parse(out.stdout); } catch { /* the public API below */ }
+  }
+  try {
+    const res = await (deps.fetch ?? fetch)(`https://api.github.com/${path}`, {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'open-walnut-router' },
+      signal: awakeTimeoutSignal(FETCH_TIMEOUT_MS),
+    });
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+}
+
+/** The workflow's own name (the one a run notice's subject carries), kept a day; null when GitHub did not say. */
+async function workflowName(repo: string, workflowId: unknown, deps: GithubRunReadDeps, now: number): Promise<string | null> {
+  if (typeof workflowId !== 'number' && !(typeof workflowId === 'string' && /^\d{1,20}$/.test(workflowId))) return null;
+  const key = `${repo.toLowerCase()}#${workflowId}`;
+  const cached = workflowCache.get(key);
+  if (cached && now - cached.at < (cached.name !== null ? FACTS_TTL_MS : MISS_TTL_MS)) return cached.name;
+  const raw = await askGithub(`repos/${repo}/actions/workflows/${workflowId}`, deps) as { name?: unknown } | null;
+  const name = raw && typeof raw.name === 'string' ? raw.name.slice(0, 500) : null;
+  workflowCache.set(key, { name, at: now });
+  while (workflowCache.size > CACHE_MAX) workflowCache.delete(workflowCache.keys().next().value!);
+  return name;
 }
 
 /**
@@ -126,23 +159,10 @@ export async function readGithubRun(repo: string, runId: string, deps: GithubRun
   const key = `${repo.toLowerCase()}#${runId}`;
   const cached = runCache.get(key);
   if (cached && now - cached.at < (cached.facts ? FACTS_TTL_MS : MISS_TTL_MS)) return cached.facts;
-  let facts: GithubRunFacts | null = null;
-  // No gh (it answers missing) or signed out: the public API below.
-  const gh = await import('../pull-requests/providers.js');
-  const out = await (deps.exec ?? gh.realGhExec)((deps.gh ?? gh.ghBinary)(), ['api', `repos/${repo}/actions/runs/${runId}`], { timeoutMs: GH_TIMEOUT_MS, env: gh.ghEnv() })
-    .catch(() => null);
-  if (out && out.code === 0) {
-    try { facts = factsOf(JSON.parse(out.stdout), repo, runId); } catch { facts = null; }
-  }
-  if (!facts) {
-    try {
-      const res = await (deps.fetch ?? fetch)(`https://api.github.com/repos/${repo}/actions/runs/${runId}`, {
-        headers: { accept: 'application/vnd.github+json', 'user-agent': 'open-walnut-router' },
-        signal: awakeTimeoutSignal(FETCH_TIMEOUT_MS),
-      });
-      if (res.ok) facts = factsOf(await res.json(), repo, runId);
-    } catch { facts = null; }
-  }
+  // No gh (it answers missing) or signed out: the public API.
+  const raw = await askGithub(`repos/${repo}/actions/runs/${runId}`, deps);
+  let facts = factsOf(raw, repo, runId);
+  if (facts) facts = { ...facts, workflow: await workflowName(repo, (raw as { workflow_id?: unknown }).workflow_id, deps, now) ?? '' };
   runCache.set(key, { facts, at: now });
   while (runCache.size > CACHE_MAX) runCache.delete(runCache.keys().next().value!);
   return facts;
@@ -150,6 +170,7 @@ export async function readGithubRun(repo: string, runId: string, deps: GithubRun
 
 export function clearGithubRunCache(): void {
   runCache.clear();
+  workflowCache.clear();
   noticeFacts.clear();
 }
 
@@ -172,7 +193,8 @@ export interface GithubRunOwnerDeps extends GithubRunReadDeps {
  */
 export function runMatchesNotice(facts: GithubRunFacts, notice: GithubRunNotice): boolean {
   return !!facts.sha && facts.sha.startsWith(notice.sha)
-    && facts.workflow.trim().toLowerCase() === notice.workflow.toLowerCase()
+    // The workflow GitHub could not name is no mismatch: its commit and branch still have to agree.
+    && (!facts.workflow || facts.workflow.trim().toLowerCase() === notice.workflow.toLowerCase())
     && (!facts.branch || facts.branch === notice.branch);
 }
 

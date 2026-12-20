@@ -29,9 +29,17 @@ const SUBJECT = `[${REPO}] Run failed: iOS fleet run - main (1fd97d2)`
 const runUrl = (id: string) => `https://github.com/${REPO}/actions/runs/${id}`
 const BODY = (id: string) => `[${REPO}] iOS fleet run workflow run\n\nRepository: ${REPO}\nWorkflow: iOS fleet run\n\nView results: ${runUrl(id)}\n\nJobs:\n  * iOS fleet run (ui) failed`
 
+/** Workflow ids, as GitHub numbers them; their names come from the workflows endpoint. */
+const WORKFLOWS: Record<number, string> = { 444645983: 'iOS fleet run', 501: 'CI', 502: 'Release' }
+const workflowId = (name: string) => Number(Object.entries(WORKFLOWS).find(([, one]) => one === name)![0])
+
+/**
+ * A run as GitHub's API answers it: its `name` is its run-name (the same as its title) when the
+ * workflow sets one, and the workflow's own name sits behind `workflow_id`. `name` here is the workflow.
+ */
 function ghRun(id: string, event: string, title: string, over: { sha?: string; name?: string; actor?: string } = {}) {
   return {
-    id: Number(id), event, head_branch: 'main', display_title: title, name: over.name ?? 'iOS fleet run',
+    id: Number(id), event, head_branch: 'main', display_title: title, name: title, workflow_id: workflowId(over.name ?? 'iOS fleet run'),
     head_sha: over.sha ?? '1fd97d2aa0c4e5b6d7f8091a2b3c4d5e6f708192', triggering_actor: { login: over.actor ?? 'pat-marina' },
   }
 }
@@ -45,6 +53,9 @@ function deps(runs: Record<string, ReturnType<typeof ghRun>>, tasks: OwnerTask[]
     exec: async (_file, args) => {
       ghCalls.push(args)
       const id = args[1]!.split('/').pop()!
+      if (args[1]!.includes('/actions/workflows/')) {
+        return WORKFLOWS[Number(id)] ? { code: 0, stdout: JSON.stringify({ id: Number(id), name: WORKFLOWS[Number(id)] }), stderr: '' } : { code: 1, stdout: '', stderr: 'HTTP 404' }
+      }
       return runs[id] ? { code: 0, stdout: JSON.stringify(runs[id]), stderr: '' } : { code: 1, stdout: '', stderr: 'HTTP 404' }
     },
     fetch: (async () => ({ ok: false, json: async () => ({}) })) as unknown as typeof fetch,
@@ -117,7 +128,7 @@ describe('githubRunOwner', () => {
     const found = await githubRunOwner(notice, d)
     expect(found.owner).toEqual({ taskId: UUID, by: 'title' })
     expect(found.facts?.event).toBe('workflow_dispatch')
-    expect(d.ghCalls).toEqual([['api', `repos/${REPO}/actions/runs/101`]])
+    expect(d.ghCalls).toEqual([['api', `repos/${REPO}/actions/runs/101`], ['api', `repos/${REPO}/actions/workflows/444645983`]])
   })
 
   it('a push\'s run never goes by its title: the title is a commit message', async () => {
@@ -174,6 +185,25 @@ describe('githubRunOwner', () => {
     expect(reason).toContain('started by workflow_dispatch (pat-marina) on main')
     expect(reason).toContain(UUID)
     expect(text).toContain(runUrl('101'))
+  })
+})
+
+describe('the workflow is read apart from the run', () => {
+  // 2026-12-20: a fleet run titled "iOS fleet run mv1r0dds-0599-...-unit" went to another task: GitHub's
+  // run `name` is its run-name, so the workflow check compared the title with "iOS fleet run" and failed.
+  it('a run whose name is its run-name still names its owner, the workflow read from its workflow id', async () => {
+    const d = deps({ 101: ghRun('101', 'workflow_dispatch', `iOS fleet run ${SHORT}-20261220T173047Z-unit`) }, [{ id: SHORT }])
+    const found = await githubRunOwner(githubRunNotice(SENDER, SUBJECT, BODY('101'))!, d)
+    expect(found.owner).toEqual({ taskId: SHORT, by: 'title' })
+    expect(found.facts?.workflow).toBe('iOS fleet run')
+    expect(d.ghCalls.map((one) => one[1])).toEqual([`repos/${REPO}/actions/runs/101`, `repos/${REPO}/actions/workflows/444645983`])
+  })
+
+  it('a workflow GitHub does not name is no mismatch: commit and branch still decide', async () => {
+    const run = { ...ghRun('101', 'workflow_dispatch', `iOS fleet run ${UUID}-x`), workflow_id: 999 }
+    const found = await githubRunOwner(githubRunNotice(SENDER, SUBJECT, BODY('101'))!, deps({ 101: run }, [{ id: UUID }]))
+    expect(found.owner?.taskId).toBe(UUID)
+    expect(found.facts?.workflow).toBe('')
   })
 })
 

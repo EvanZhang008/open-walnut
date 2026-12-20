@@ -13,6 +13,7 @@ import {
 import type { RouteItemInput, RouteItemResult } from './service.js';
 import type { RouterItemContent } from './source-registry.js';
 import { setAwakeTimeout } from '../../lib/awake-deadline.js';
+import { log } from '../../logging/index.js';
 
 /** How long one wake spends on it: the rest go to the router as before. */
 export const RUN_OWNER_PASS_BUDGET_MS = 30_000;
@@ -97,6 +98,11 @@ export async function routeNamedOwners(areaId: string, routerTaskId: string, sou
     const found = await githubRunOwner(notice, ownerDeps).catch(() => ({ owner: undefined, facts: undefined }));
     if (found.facts) rememberRunFacts(source, found.facts);
     if (!found.owner) {
+      // Said once per item, so a run notice the router decided alone can be told apart from one GitHub never answered.
+      log.task.info('router: a GitHub run notice names no owner here; its router decides it', {
+        areaId, message: source.message, runId: notice.runId, answered: !!found.facts,
+        ...(found.facts ? { event: found.facts.event, workflow: found.facts.workflow, title: found.facts.title.slice(0, 120) } : {}),
+      });
       // GitHub did not answer: asked again next wake (its miss is cached for 10 minutes).
       if (found.facts) remember(key);
       continue;
