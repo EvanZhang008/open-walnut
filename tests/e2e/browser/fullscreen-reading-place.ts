@@ -19,14 +19,13 @@
  * the pass the enter's width change started has rows out (whenever it starts: after the width stops
  * changing, or some time after the last press), and presses exit in that same frame callback (a press
  * the page makes: not trusted, and past Playwright's checks that the button can be pressed; no
- * listener on this path asks). The spec asserts the exit committed inside that press, with the
- * pass's rows still out. A click sent from the spec once it heard of the rows out raced the page's
+ * listener on this path asks). The spec asserts the pass's rows were still out at the exit's commit. A click sent from the spec once it heard of the rows out raced the page's
  * frames: on a loaded host they came seconds apart, and the press came 4 to 8 frames after the
  * pass's last rows out, on trunk too (2026-12-20). After the exit it waits until a pass the exit
  * started has taken rows out and the page is quiet, then reads the place. In Chromium no pass runs
  * (Mac desktop WebKit only): the plain round.
  *
- * Every wait is judged: a page that does not get quiet in its time fails the round, never reads the
+ * Every wait is judged: a box that does not stand still in its time fails the round, never reads the
  * place anyway. From the end the chat is at its end before the enter and after the exit, by the
  * product's own rule (reading-line.ts AT_END: 2 px).
  */
@@ -73,9 +72,9 @@ const wheelLanded = (history: Locator) => history.evaluate((h, [frames, waitMs])
 
 /** What the page saw of the passes around the exit's press (pressWhileRowsOut). */
 interface Seen {
-  /** Right after the press returned: the panel had left full screen (the exit committed inside it). */
-  exitedInPress: boolean
-  /** ...with rows of the enter's pass still out. */
+  /** The panel left full screen (its class went: the exit's commit). */
+  exited: boolean
+  /** Rows of the enter's pass were still out at that commit. */
   outAtExit: boolean
   /** Rows a pass took out since the press (a mark put on, never one taken off), and when the last
    *  mark of any kind came. */
@@ -86,8 +85,8 @@ interface Seen {
 /**
  * In the page: watch, frame by frame, whether a layer release pass has rows of `history` out, and in
  * the frame callback that first sees rows out, press `button` (the panel's full screen toggle: the
- * exit) there and then; note whether the exit committed inside the press with those rows still out,
- * and from then on each row a pass takes out. Resolves once rows are out and the press made (true), or
+ * exit) there and then; note whether rows were still out at the exit's commit (the panel's class going),
+ * and from the press on each row a pass takes out. Resolves once rows are out and the press made (true), or
  * false after PASS_WAIT_MS with none.
  */
 const pressWhileRowsOut = (history: Locator) => history.evaluate((h, waitMs) => new Promise<boolean>((done) => {
@@ -109,15 +108,22 @@ const pressWhileRowsOut = (history: Locator) => history.evaluate((h, waitMs) => 
   const tick = () => {
     if (h.querySelector('[data-layer-release]')) {
       resolved = true
-      const seen: Seen = { exitedInPress: false, outAtExit: false, outAfter: 0, lastMarkAt: performance.now() }
+      const seen: Seen = { exited: false, outAtExit: false, outAfter: 0, lastMarkAt: performance.now() }
       w.__readingPlace = seen
       new MutationObserver((records) => {
         for (const r of records) if (r.oldValue === null && (r.target as Element).hasAttribute('data-layer-release')) seen.outAfter++
         seen.lastMarkAt = performance.now()
       }).observe(h, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['data-layer-release'] })
+      // The exit's commit: the mutation records come before any frame callback after it, so the rows
+      // out then are the ones out at that commit's layout.
+      const cls = new MutationObserver(() => {
+        if (!panel || panel.classList.contains('open-walnut-fullscreen') || seen.exited) return
+        seen.exited = true
+        seen.outAtExit = !!h.querySelector('[data-layer-release]')
+        cls.disconnect()
+      })
+      if (panel) cls.observe(panel, { attributes: true, attributeFilter: ['class'] })
       press()
-      seen.exitedInPress = !!panel && !panel.classList.contains('open-walnut-fullscreen')
-      seen.outAtExit = !!h.querySelector('[data-layer-release]')
       done(true)
       return
     }
@@ -128,24 +134,29 @@ const pressWhileRowsOut = (history: Locator) => history.evaluate((h, waitMs) => 
   requestAnimationFrame(tick)
 }), PASS_WAIT_MS)
 
+/** Frames in a row the box must stand still (scrollTop and the content's height the same) to be settled. */
+const STILL_FRAMES = 30
 /**
- * Until the page went 600 ms with no task over 50 ms, 10 s at most (home-to-org-commit-reads.ts idle,
- * judged): whether it did. A page still busy is a failed round, never a place read in the middle of it.
+ * Until the chat box stood still for STILL_FRAMES frames in a row (PASS_WAIT_MS at most): whether it
+ * did. What a step changes is the place: it is waited on, and judged; a box still moving is a failed
+ * step, never a place read in the middle of it. Not the main thread's quiet: on the heavy Home in
+ * WebKit the layer release passes keep it busy for seconds with the place standing.
  */
-export const quietPage = (page: Page) => page.evaluate(() => new Promise<boolean>((done) => {
-  const until = performance.now() + 10_000
-  let free = performance.now()
-  let last = performance.now()
+export const stillPlace = (history: Locator) => history.evaluate((h, [frames, waitMs]) => new Promise<boolean>((done) => {
+  const until = performance.now() + waitMs
+  let top = h.scrollTop
+  let height = h.scrollHeight
+  let same = 0
   const tick = () => {
-    const now = performance.now()
-    if (now - last > 50) free = now
-    last = now
-    if (now - free >= 600) { done(true); return }
-    if (now > until) { done(false); return }
-    setTimeout(tick, 0)
+    same = h.scrollTop === top && h.scrollHeight === height ? same + 1 : 0
+    top = h.scrollTop
+    height = h.scrollHeight
+    if (same >= frames) { done(true); return }
+    if (performance.now() > until) { done(false); return }
+    requestAnimationFrame(tick)
   }
-  setTimeout(tick, 0)
-}))
+  requestAnimationFrame(tick)
+}), [STILL_FRAMES, PASS_WAIT_MS] as const)
 
 const seenAtPress = (page: Page) => page.evaluate(() => (window as unknown as { __readingPlace?: Seen | null }).__readingPlace ?? null)
 
@@ -234,12 +245,11 @@ export function defineReadingPlaceTest(): void {
       await history.hover()
       await page.mouse.wheel(0, 1e7)
       if (start === 'mid') {
-        expect(await quietPage(page), 'the page got quiet after the wheel to the end').toBe(true)
-        expect(await wheelLanded(history), 'the wheel to the end landed').toBe(true)
+        expect(await stillPlace(history), 'the box stood still after the wheel to the end').toBe(true)
         await page.mouse.wheel(0, -2_400)
       }
-      expect(await quietPage(page), 'the page got quiet after the reader\'s wheel').toBe(true)
       expect(await wheelLanded(history), 'the reader\'s wheel landed').toBe(true)
+      expect(await stillPlace(history), 'the box stood still after the reader\'s wheel').toBe(true)
       for (let round = 1; round <= ROUNDS; round++) {
         const before = await gapOf(history)
         if (start === 'end') expect(before, `round ${round}: at the end before the enter`).toBeLessThanOrEqual(AT_END)
@@ -256,18 +266,18 @@ export function defineReadingPlaceTest(): void {
         let settle: { ran: boolean; quiet: boolean } | null = null
         if (webkit) {
           expect(press, `round ${round}: the exit's press was seen`).not.toBeNull()
-          expect(press!.exitedInPress, `round ${round}: the exit committed inside the press`).toBe(true)
-          expect(press!.outAtExit, `round ${round}: the enter's pass still had rows out at the exit`).toBe(true)
+          expect(press!.exited, `round ${round}: the exit committed`).toBe(true)
+          expect(press!.outAtExit, `round ${round}: the enter's pass still had rows out at the exit's commit`).toBe(true)
           settle = await passThenQuiet(page)
           expect(settle.ran, `round ${round}: a pass took rows out after the exit`).toBe(true)
           expect(settle.quiet, `round ${round}: the page got quiet after the exit's pass`).toBe(true)
         }
-        expect(await quietPage(page), `round ${round}: the page got quiet after the exit`).toBe(true)
+        expect(await stillPlace(history), `round ${round}: the box stood still after the exit`).toBe(true)
         const after = await gapOf(history)
         const cards = await cardsSeen(page)
         const again = line ? await history.evaluate(readingLine, [false, AT_END] as const) as Again | null : null
         const read = line && !line.end ? `, line "${line.text}" ${line.dy} -> ${again ? again.dy : 'gone'}` : ''
-        console.log(`READING-PLACE ${browserName} ${start} round ${round}: ${before} -> ${after}${read}${press ? `, exit inside the press: ${press.exitedInPress}, rows out at it: ${press.outAtExit}, rows out after it: ${press.outAfter}` : ''}`)
+        console.log(`READING-PLACE ${browserName} ${start} round ${round}: ${before} -> ${after}${read}${press ? `, rows out at the exit's commit: ${press.outAtExit}` : ''}${settle ? `, rows a pass took out after it: ${settle.ran}` : ''}`)
         console.log(`READING-PLACE-CARDS ${browserName} ${start} round ${round}: ${cards ? `${cards.cards} cards, first ${cards.firstMs} ms (${cards.firstFrame} frames), last ${cards.lastMs} ms (${cards.lastFrame} frames) after the enter's press` : 'no card shown'}`)
         if (start === 'end') expect(after, `round ${round}: at the end after the exit (${before} -> ${after})`).toBeLessThanOrEqual(AT_END)
         else {

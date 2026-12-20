@@ -16,11 +16,11 @@
  * round the chat stood 944 px from its end, from the end and from 2400 px above it alike
  * (fullscreen-reading-place.ts has that case fixed; this walks the places between).
  */
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Locator } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { openHeavyHome } from './home-to-org-commit-reads'
-import { PASS_WAIT_MS, QUIET_MS, SLACK, gapOf, quietPage } from './fullscreen-reading-place'
+import { PASS_WAIT_MS, QUIET_MS, SLACK, gapOf, stillPlace } from './fullscreen-reading-place'
 import { AT_END, readingLine, type Again, type Place } from './reading-line'
 
 export const SEED = 0x2026_1219
@@ -70,11 +70,11 @@ const quiet = (history: Locator) => history.evaluate((h, [waitMs, quietMs]) => n
   setTimeout(tick, 0)
 }), [PASS_WAIT_MS, QUIET_MS] as const)
 
-/** The page quiet, and in WebKit the passes too: each judged, so a page that never settles fails the step. */
-async function settle(page: Page, history: Locator, webkit: boolean, what: string): Promise<void> {
-  expect(await quietPage(page), `${what}: the page got quiet`).toBe(true)
+/** The box still, and in WebKit the passes too: each judged, so a step that never settles fails. */
+async function settle(history: Locator, webkit: boolean, what: string): Promise<void> {
+  expect(await stillPlace(history), `${what}: the box stood still`).toBe(true)
   if (webkit) expect(await quiet(history), `${what}: no pass marked rows for ${QUIET_MS} ms`).toBe(true)
-  expect(await quietPage(page), `${what}: the page got quiet again`).toBe(true)
+  expect(await stillPlace(history), `${what}: the box stood still again`).toBe(true)
 }
 
 /**
@@ -98,8 +98,8 @@ export function defineReadingPlaceWalk(): void {
     await history.hover()
     await page.mouse.wheel(0, 1e7)
     const start = random() < 0.3 ? 0 : between(300, 6000)
-    if (start > 0) { expect(await quietPage(page), 'the page got quiet after the wheel to the end').toBe(true); await page.mouse.wheel(0, -start) }
-    await settle(page, history, webkit, 'the start')
+    if (start > 0) { expect(await stillPlace(history), 'the box stood still after the wheel to the end').toBe(true); await page.mouse.wheel(0, -start) }
+    await settle(history, webkit, 'the start')
     const say = (step: number, what: string) => console.log(`READING-PLACE-WALK ${browserName} seed ${SEED} step ${step}: ${what}`)
     say(0, `start ${start} px above the end, gap ${await gapOf(history)}`)
     let heldAtEndSteps = 0
@@ -110,14 +110,14 @@ export function defineReadingPlaceWalk(): void {
       const wheel = step <= RANDOM_CLICKS ? (roll < 0.2 ? 1e7 : roll < 0.6 ? -by : by) : READ_ON[step - RANDOM_CLICKS - 1]!
       await history.hover()
       await page.mouse.wheel(0, wheel)
-      await settle(page, history, webkit, `step ${step}, the wheel`)
+      await settle(history, webkit, `step ${step}, the wheel`)
       const before = await place(history, true) as Place | null
       expect(before, `step ${step}: a line to keep was found at the top of the box`).not.toBeNull()
       if (step > RANDOM_CLICKS) expect(before!.end, `step ${step}: a fixed step starts mid-history`).toBe(false)
       await expand.click()
       if (full) await expect(panel).not.toHaveClass(/open-walnut-fullscreen/)
       else await expect(panel).toHaveClass(/open-walnut-fullscreen/)
-      await settle(page, history, webkit, `step ${step}, the click`)
+      await settle(history, webkit, `step ${step}, the click`)
       const gap = await gapOf(history)
       const what = full ? 'exit' : 'enter'
       if (before!.end) {
