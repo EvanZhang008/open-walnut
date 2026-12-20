@@ -26,45 +26,19 @@
  * own shallow compare does (or the component's own compare) and notes the props that differ.
  */
 
-type AnyFn = (...args: never[]) => unknown
+// The tree React commits, and the hook it is read through: shared with the tests that only count (commit-read.ts).
+import { ANONYMOUS, BODY_TAGS, MEMO, PERFORMED_WORK, hearCommits, nameOfType, walkCommit, type Fiber } from './commit-read'
 
-/** As much of a React fiber as this reads (react-dom's own record of one mounted component). */
-interface Fiber {
-  tag: number
-  type: unknown
-  return: Fiber | null
-  child: Fiber | null
-  sibling: Fiber | null
-  alternate: Fiber | null
-  flags: number
-  lanes: number
-  memoizedState: { next: unknown; queue?: { pending?: unknown } | null } | null
-  memoizedProps: Record<string, unknown> | null
-  pendingProps: Record<string, unknown> | null
-  dependencies: { firstContext: ContextRead | null } | null
-}
-interface ContextRead { context: { _currentValue: unknown }; memoizedValue: unknown; next: ContextRead | null }
+type AnyFn = (...args: never[]) => unknown
 
 const PROFILER = 12
 const PROVIDER = 10
-/** The fibers whose body React runs: a function, a class, a forwardRef, a memo with or without a compare. */
-const BODY_TAGS = new Set([0, 1, 11, 14, 15])
-/** The flag React leaves on a fiber whose body it ran (its developer tools read the same). */
-const PERFORMED_WORK = 1
 
 /** React's own handle on the component it is rendering: set by `wrapReact`, there in a development build only. */
 let internals: { A?: { getOwner?: () => Fiber | null } | null } | null = null
 
 /** The fiber React is rendering now, or null outside a render (or in a production build). */
 const fiberNow = (): Fiber | null => internals?.A?.getOwner?.() ?? null
-
-/** A component's name from its fiber's type: a function, or a forwardRef's render function. */
-const nameOfType = (type: unknown): string | null => {
-  const t = type as { displayName?: string; name?: string; render?: { displayName?: string; name?: string } } | null
-  if (typeof type === 'function') return t!.displayName || t!.name || null
-  if (t && typeof t === 'object' && typeof t.render === 'function') return t.displayName || t.render.displayName || t.render.name || null
-  return null
-}
 
 export interface HookRead {
   kind: string
@@ -289,10 +263,6 @@ function noteIn(into: Map<string, Map<string, number>>, scope: string, name: str
   names.set(name, (names.get(name) ?? 0) + 1)
 }
 const noteName = (scope: string, name: string) => noteIn(probe.trace!, scope, name)
-/** How a component with no name of its own is listed. */
-const ANONYMOUS = '(anonymous)'
-/** A memo with a compare of its own: its fiber has no name, and the component it wraps is the fiber under it. */
-const MEMO = 14
 
 /** The React Profiler a fiber sits under, by its id ('' under none). */
 function scopeOf(fiber: Fiber): string {
@@ -304,10 +274,9 @@ const HOST_ROOT = 3
 const KINDS: Record<number, string> = { 5: 'an element', 9: 'Context.Consumer', 10: 'a context provider', 12: 'Profiler', 13: 'Suspense', 16: 'a lazy component', 22: 'a hidden part (Offscreen)', 31: 'Activity' }
 
 /**
- * One commit, read from the tree React committed, as its developer tools read it: a fiber is
- * reached only through a parent React worked on in this commit (a parent it passed over keeps the
- * very child it had), so each fiber seen was made or cloned for this commit. It carries the
- * "performed work" flag when its body ran and changed something.
+ * One commit, read from the tree React committed, as its developer tools read it (commit-read.ts
+ * walkCommit: each fiber seen was made or cloned for this commit). It carries the "performed work"
+ * flag when its body ran and changed something.
  *  - It started a draw when it ran with the props it had: no parent handed it new ones, so it
  *    heard something itself. One that ran with new props (or mounted) ran because its parent did,
  *    and is listed only when no component above it under the same Profiler ran (`above`): what
@@ -315,38 +284,34 @@ const KINDS: Record<number, string> = { 5: 'an element', 9: 'Context.Consumer', 
  *  - What is no component, held lanes before the commit and has worked them off was passed
  *    through (`takePasses`): a boundary trying again, a hidden part put off.
  */
-function noteCommit(fiber: Fiber, scope: string, above: boolean): void {
-  if (fiber.tag === PROFILER && typeof fiber.memoizedProps?.id === 'string') { scope = fiber.memoizedProps.id; above = false }
-  const before = fiber.alternate
-  const body = BODY_TAGS.has(fiber.tag) && fiber.tag !== MEMO
-  const name = body ? nameOfType(fiber.type)?.replace(/\d+$/, '') || ANONYMOUS : undefined
-  const ran = !!name && (fiber.flags & PERFORMED_WORK) !== 0
-  if (ran) {
-    noteIn(probe.all, scope, name!)
-    if ((before && before.memoizedProps === fiber.memoizedProps) || !above) noteName(scope, name!)
-  } else if (!BODY_TAGS.has(fiber.tag) && before && (before.lanes & ~fiber.lanes) !== 0 && fiber.tag !== HOST_ROOT) {
-    const kind = KINDS[fiber.tag] ?? `fiber tag ${fiber.tag}`
-    let kinds = probe.passes.get(scope)
-    if (!kinds) probe.passes.set(scope, (kinds = new Map()))
-    kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
-  }
-  if (before && before.child === fiber.child) return
-  for (let child = fiber.child; child; child = child.sibling) noteCommit(child, scope, above || ran)
+function noteCommit(root: Fiber): void {
+  walkCommit(root, { scope: '', above: false }, (fiber, { scope, above }) => {
+    if (fiber.tag === PROFILER && typeof fiber.memoizedProps?.id === 'string') { scope = fiber.memoizedProps.id; above = false }
+    const before = fiber.alternate
+    const body = BODY_TAGS.has(fiber.tag) && fiber.tag !== MEMO
+    const name = body ? nameOfType(fiber.type)?.replace(/\d+$/, '') || ANONYMOUS : undefined
+    const ran = !!name && (fiber.flags & PERFORMED_WORK) !== 0
+    if (ran) {
+      noteIn(probe.all, scope, name!)
+      if ((before && before.memoizedProps === fiber.memoizedProps) || !above) noteName(scope, name!)
+    } else if (!BODY_TAGS.has(fiber.tag) && before && (before.lanes & ~fiber.lanes) !== 0 && fiber.tag !== HOST_ROOT) {
+      const kind = KINDS[fiber.tag] ?? `fiber tag ${fiber.tag}`
+      let kinds = probe.passes.get(scope)
+      if (!kinds) probe.passes.set(scope, (kinds = new Map()))
+      kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
+    }
+    return { scope, above: above || ran }
+  })
 }
 
-interface CommitHook { onCommitFiberRoot?: (id: number, root: { current: Fiber }, ...rest: unknown[]) => void; drawCause?: boolean }
-
 /**
- * Hear every commit, through the hook react-dom looks for once, as it loads (the one React's
- * developer tools install): so this runs from `wrapReact`, before react-dom is imported. Each
- * call points the hook at this module's own record, so a second test file in the same process
- * (its own copy of this module) is heard by its own.
+ * Hear every commit (commit-read.ts hearCommits: the hook react-dom looks for once, as it loads):
+ * so this runs from `wrapReact`, before react-dom is imported.
  */
 function watchCommits(): void {
-  const g = globalThis as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: CommitHook & Record<string, unknown> }
-  const heard = (_id: number, root: { current: Fiber }) => {
+  hearCommits((root) => {
     if (!probe.trace) return
-    noteCommit(root.current, '', false)
+    noteCommit(root.current)
     // A body that called a hook and has no work to show ran for nothing (React takes the lanes
     // it was asked in off both of its fibers as it bails out, so the tree does not tell).
     for (const fiber of probe.ran) {
@@ -354,20 +319,7 @@ function watchCommits(): void {
       if (name) { const scope = scopeOf(fiber); noteName(scope, `${name}${RAN_FOR_NOTHING}`); noteIn(probe.all, scope, `${name}${RAN_FOR_NOTHING}`) }
     }
     probe.ran.clear()
-  }
-  const there = g.__REACT_DEVTOOLS_GLOBAL_HOOK__
-  if (there?.drawCause) { there.onCommitFiberRoot = heard; return }
-  if (there) {
-    // Another tool's hook: it keeps hearing, and so does this.
-    const theirs = there.onCommitFiberRoot
-    there.onCommitFiberRoot = (id, root, ...rest) => { theirs?.call(there, id, root, ...rest); heard(id, root) }
-    return
-  }
-  g.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
-    drawCause: true, isDisabled: false, supportsFiber: true, checkDCE: () => {}, inject: () => 1,
-    onScheduleFiberRoot: () => {}, onCommitFiberUnmount: () => {}, onPostCommitFiberRoot: () => {}, setStrictMode: () => {},
-    onCommitFiberRoot: heard,
-  }
+  })
 }
 
 /**

@@ -399,6 +399,8 @@ describe('the slow-tier guards of a changed source file', () => {
       'web/src/contexts/TasksContext.tsx', 'web/src/contexts/notifications/NotificationProvider.tsx', 'web/src/utils/drafts.ts', 'web/src/utils/view-memory.ts',
       // The rig itself.
       'tests/web/helpers/panel-rig.ts', 'tests/web/helpers/panel-actions.ts', 'tests/web/helpers/panel-clock.ts', 'tests/web/helpers/draw-cause.ts',
+      // The commit reader the rig counts with.
+      'tests/web/helpers/commit-read.ts',
     ]) expect(guardsOf(file), file).toEqual(draws)
     // Not for the server's files, nor for a page no panel reaches.
     for (const file of ['src/core/session-db.ts', 'web/src/main.tsx']) expect(guardsOf(file), file).toEqual([])
