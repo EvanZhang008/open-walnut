@@ -27,7 +27,8 @@
  * are equal (both empty), and the words would be written into the other one. A box that is
  * handed over and shows another text all the same is left alone too.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { notifyDictationActivity } from '@/hooks/useSendAfterDictation';
 import {
   arrive, composingSaid, compositionEnded, compositionStarted, followEdit, landRefined, landWords, noDictation, takeSettled, waitsForComposition,
@@ -73,10 +74,10 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   const dropLate = useRef(false);
   // The hook's owner is gone: the box is not its to read, write or listen on any more.
   const gone = useRef(false);
-  const boxOf = useCallback((): Box | null => (gone.current ? null : boxRef.current), [boxRef]);
+  const boxOf = useLeanCallback((): Box | null => (gone.current ? null : boxRef.current), [boxRef]);
 
   /** The text changed and no dictation wrote it (the person's edit, or the owner's for them): the dictation's places follow it. */
-  const follow = useCallback((next: string) => {
+  const follow = useLeanCallback((next: string) => {
     if (next === shownRef.current) return;
     const el = boxOf();
     const caret = el && el.value === next && document.activeElement === el ? el.selectionStart : null;
@@ -104,7 +105,7 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
    * The one place a dictation writes: the box (the text, then the selection, then the focus, in
    * this task), then the text to the owner. `el` null: the words go to the owner's text alone.
    */
-  const put = useCallback((write: BoxWrite, el: Box | null) => {
+  const put = useLeanCallback((write: BoxWrite, el: Box | null) => {
     const box = el && el.value === textRef.current ? el : null;
     textRef.current = write.text;
     shownRef.current = write.text;
@@ -124,7 +125,7 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   // Words that wait for an input method (R4), as the box's send sees them.
   const waiting = useRef(false);
   const waiters = useRef<Array<() => void>>([]);
-  const waitingChanged = useCallback(() => {
+  const waitingChanged = useLeanCallback(() => {
     const now = dRef.current.held.length > 0;
     if (now === waiting.current) return;
     waiting.current = now;
@@ -134,7 +135,7 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   }, []);
 
   /** Words land now, in `el` (null: in the owner's text alone). Whether they are in the text after it (a refined final may find its words gone). */
-  const landArrival = useCallback((arrival: Arrival, el: Box | null): boolean => {
+  const landArrival = useLeanCallback((arrival: Arrival, el: Box | null): boolean => {
     follow(textRef.current);
     const value = textRef.current;
     const box = boxNow(el, value);
@@ -158,7 +159,7 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   }, [follow, put]);
 
   /** No input method composes in the box any more, or what waited for one can wait no longer: the words that waited land, in the order they came. Whether any did. */
-  const landHeld = useCallback((el: Box | null): boolean => {
+  const landHeld = useLeanCallback((el: Box | null): boolean => {
     const ended = compositionEnded(dRef.current);
     dRef.current = ended.d;
     for (const arrival of ended.due) landArrival(arrival, el);
@@ -171,7 +172,7 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   // An input method composing in the box. Each composition has a number, so what waited for
   // one lands in a task after its end only if no new one began meanwhile.
   const composition = useRef(0);
-  const landAfterComposition = useCallback(() => {
+  const landAfterComposition = useLeanCallback(() => {
     const seq = composition.current;
     setTimeout(() => { if (composition.current === seq && !gone.current) landHeld(boxOf()); }, 0);
   }, [boxOf, landHeld]);
@@ -179,7 +180,7 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   // The box's own events (the hook has no hand in its props). Kept on the last box seen: a
   // MicInput the person left hides its box from the writer, and is still the one composed in.
   const heard = useRef<{ el: Box; off: () => void } | null>(null);
-  const listen = useCallback(() => {
+  const listen = useLeanCallback(() => {
     const el = boxOf();
     if (!el || heard.current?.el === el) return;
     const replaced = !!heard.current;
@@ -228,7 +229,7 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   useEffect(() => { listen(); });
 
   /** Words arrived: they land now, or wait for the input method that is composing in the box. */
-  const take = useCallback((arrival: Arrival): boolean => {
+  const take = useLeanCallback((arrival: Arrival): boolean => {
     listen();
     follow(textRef.current);
     if (arrival.kind !== 'refine') {
@@ -245,7 +246,7 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   }, [boxOf, follow, landArrival, listen, waitingChanged]);
 
   /** The mic was pressed to start a recording (not the press that stops one). */
-  const started = useCallback(() => {
+  const started = useLeanCallback(() => {
     pressed.current = true;
     dropLate.current = false;
     listen();
@@ -254,7 +255,7 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   /** The box was sent or moved to another question: no dictation owns any of it, and neither a
    *  take still on its way (pressed for, recording, or being transcribed, a Retry too) nor words
    *  that wait for an input method land in it. */
-  const reset = useCallback(() => {
+  const reset = useLeanCallback(() => {
     dRef.current = noDictation();
     if (pressed.current || takeRunsRef.current()) dropLate.current = true;
     pressed.current = false;
@@ -264,29 +265,29 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
   /** The mic is idle again: a recording that ended without words (a failure) leaves nothing
    *  pressed for, nothing late is still owed to be dropped, and nothing typed from here on is
    *  typed during the take. */
-  const settled = useCallback(() => {
+  const settled = useLeanCallback(() => {
     pressed.current = false;
     dropLate.current = false;
     dRef.current = takeSettled(dRef.current);
   }, []);
 
   return {
-    onDraft: useCallback((t: string) => { take({ kind: 'draft', words: t }); }, [take]),
-    onTranscribe: useCallback((t: string) => { take({ kind: 'final', words: t }); }, [take]),
+    onDraft: useLeanCallback((t: string) => { take({ kind: 'draft', words: t }); }, [take]),
+    onTranscribe: useLeanCallback((t: string) => { take({ kind: 'final', words: t }); }, [take]),
     /** Whether the text now holds `finalText` where `provisional` was, or will once an input method is done. */
-    onRefine: useCallback((finalText: string, provisional: string): boolean => take({ kind: 'refine', words: finalText, provisional }), [take]),
+    onRefine: useLeanCallback((finalText: string, provisional: string): boolean => take({ kind: 'refine', words: finalText, provisional }), [take]),
     started,
     reset,
     settled,
     /** Final words wait for an input method to finish composing in the box (R4). */
-    wordsWait: useCallback((): boolean => dRef.current.held.length > 0, []),
+    wordsWait: useLeanCallback((): boolean => dRef.current.held.length > 0, []),
     /** Resolves once no words wait: at once when none do. A hook that is gone holds none. */
-    landed: useCallback((): Promise<void> => (dRef.current.held.length === 0 ? Promise.resolve() : new Promise<void>((resolve) => { waiters.current.push(resolve); })), []),
+    landed: useLeanCallback((): Promise<void> => (dRef.current.held.length === 0 ? Promise.resolve() : new Promise<void>((resolve) => { waiters.current.push(resolve); })), []),
     /**
      * The box's words were asked to leave a second time while some still wait (R4: a leaving
      * waits only once). They land now, under the composition if one is really still open: its
      * letters go as the person sees them. Whether any did.
      */
-    landNow: useCallback((): boolean => (dRef.current.held.length === 0 ? false : landHeld(boxOf())), [boxOf, landHeld]),
+    landNow: useLeanCallback((): boolean => (dRef.current.held.length === 0 ? false : landHeld(boxOf())), [boxOf, landHeld]),
   };
 }
