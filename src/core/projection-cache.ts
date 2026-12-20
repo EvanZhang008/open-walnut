@@ -242,10 +242,38 @@ export async function readProjectionCache(which: ProjectionKind): Promise<unknow
   }
 }
 
+/** One write of a session's tail at a time in this process (the only writer of these files). */
+const transcriptWrites = new Map<string, Promise<void>>();
+function withTranscriptWrite<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const before = transcriptWrites.get(sessionId) ?? Promise.resolve();
+  const run = before.then(fn, fn);
+  const settled = run.then(() => undefined, () => undefined);
+  transcriptWrites.set(sessionId, settled);
+  void settled.then(() => { if (transcriptWrites.get(sessionId) === settled) transcriptWrites.delete(sessionId); });
+  return run;
+}
+
 /** Atomic write of one session's transcript tail. Rejects unsafe ids. */
 export async function writeTranscriptCache(sessionId: string, payload: unknown): Promise<void> {
   if (!SAFE_ID_RE.test(sessionId)) return;
-  await writeJsonFile(transcriptCachePath(sessionId), payload);
+  await withTranscriptWrite(sessionId, () => writeJsonFile(transcriptCachePath(sessionId), payload));
+}
+
+/**
+ * Writes the tail only while the file still holds `expectedRaw`, the text a caller read before it
+ * changed its copy: the check and the write are one step among this process's writes, so a tail
+ * another writer saved meanwhile (the export sweep) is never written over with an older copy
+ * (sessions/archive-sender-repair.ts). False when the file changed, is gone, or the id is unsafe.
+ */
+export async function writeTranscriptCacheIf(sessionId: string, expectedRaw: string, payload: unknown): Promise<boolean> {
+  if (!SAFE_ID_RE.test(sessionId)) return false;
+  return withTranscriptWrite(sessionId, async () => {
+    const file = transcriptCachePath(sessionId);
+    const now = await fsp.readFile(file, 'utf-8').catch(() => null);
+    if (now !== expectedRaw) return false;
+    await writeJsonFile(file, payload);
+    return true;
+  });
 }
 
 export async function readTranscriptCache(sessionId: string): Promise<unknown | null> {

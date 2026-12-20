@@ -16,6 +16,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
@@ -23,7 +24,7 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-scheduled-fire'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { WALNUT_HOME, CLAUDE_HOME, SESSIONS_FILE } from '../../src/constants.js'
+import { WALNUT_HOME, CLAUDE_HOME, SESSIONS_FILE, TRANSCRIPT_CACHE_DIR } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { encodeProjectPath } from '../../src/core/session-history.js'
 
@@ -93,8 +94,15 @@ beforeAll(async () => {
   port = typeof address === 'object' && address ? address.port : 0
 }, 60_000)
 
+const BACKUP = path.join(os.homedir(), `.walnut-test-sender-backup-${process.pid}`)
+const post = async (p: string, body: unknown) => {
+  const res = await fetch(`http://localhost:${port}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  return { status: res.status, body: await res.json() as Record<string, any> }
+}
+
 afterAll(async () => {
   await stopServer()
+  await fs.rm(BACKUP, { recursive: true, force: true }).catch(() => {})
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
@@ -121,4 +129,48 @@ describe('a scheduler fire in what the server answers', () => {
       ['16:10', false], ['16:20', true], ['16:30', true], ['16:40', true], ['16:50', false],
     ])
   }, 30_000)
+})
+
+describe('a tail saved before the fix (POST /api/maintenance/archive-senders)', () => {
+  const file = path.join(TRANSCRIPT_CACHE_DIR, `${SID}.json`)
+  type Row = { role: string; text: string; sentBy?: string; timestamp: string }
+  const senders = (rows: Row[]) => rows.filter((m) => m.role === 'user' && (m.text.includes(PROMPT) || m.text === PLAIN)).map((m) => m.sentBy)
+
+  it('takes the sender the parse gives now for each fire, changes nothing else, and keeps the file as it was', async () => {
+    // The tail as an older build saved it: the rows of today's read, every user row the person's.
+    const now = (await get(`/api/v1/sessions/${SID}/transcript?fresh=1`)).body
+    const old = { ...now, exportedAt: '2026-12-19T17:00:00.000Z', messages: (now.messages as Row[]).map((m) => (m.role === 'user' && m.sentBy ? { ...m, sentBy: 'person' } : m)) }
+    const oldText = JSON.stringify(old, null, 2)
+    await fs.mkdir(TRANSCRIPT_CACHE_DIR, { recursive: true })
+    await fs.writeFile(file, oldText)
+    expect(senders(old.messages)).toEqual(['person', 'person', 'person', 'person', 'person'])
+
+    const refused = await post('/api/maintenance/archive-senders', { backup_dir: '/tmp/not-under-home' })
+    expect(refused.status).toBe(400)
+    expect(refused.body.error).toBe('bad_backup_dir')
+
+    const dry = await post('/api/maintenance/archive-senders', { backup_dir: BACKUP, dry_run: true })
+    expect(dry.status, JSON.stringify(dry.body)).toBe(200)
+    expect(dry.body).toMatchObject({ dryRun: true, done: true, rowsChanged: 3, changed: [{ sessionId: SID }] })
+    expect(await fs.readFile(file, 'utf8')).toBe(oldText)
+
+    const real = await post('/api/maintenance/archive-senders', { backup_dir: BACKUP })
+    expect(real.status, JSON.stringify(real.body)).toBe(200)
+    expect(real.body).toMatchObject({ dryRun: false, done: true, rowsChanged: 3, unreadable: [], unmatchedPersonRows: 0 })
+    expect(real.body.before.person - real.body.after.person).toBe(3)
+    expect(real.body.after.agent - real.body.before.agent).toBe(3)
+
+    const repaired = JSON.parse(await fs.readFile(file, 'utf8')) as { exportedAt: string; messages: Row[] }
+    expect(senders(repaired.messages)).toEqual(['person', 'agent', 'agent', 'agent', 'person'])
+    // Nothing but those three senders differs from what was saved.
+    const expected = JSON.parse(oldText) as { messages: Row[] }
+    for (const m of expected.messages) if (m.role === 'user' && m.text.includes(PROMPT) && !m.timestamp.startsWith('2026-12-19T16:10')) m.sentBy = 'agent'
+    expect(repaired).toEqual(expected)
+    expect(await fs.readFile(path.join(BACKUP, `${SID}.json`), 'utf8')).toBe(oldText)
+
+    // The saved copy is what a read that asks for no live read gets.
+    const savedRead = await get(`/api/v1/sessions/${SID}/transcript`)
+    expect(savedRead.status).toBe(200)
+    expect(senders(savedRead.body.messages)).toEqual(['person', 'agent', 'agent', 'agent', 'person'])
+  }, 60_000)
 })

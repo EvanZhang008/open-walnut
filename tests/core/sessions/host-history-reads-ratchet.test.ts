@@ -182,6 +182,7 @@ const ACP_BRANCH_FILES: Record<string, { reads: true } | { reads: false; why: st
   'src/core/sessions/history-not-written.ts': { reads: false, why: 'an ACP session is never "not written yet"; answers false before any read' },
   'src/core/sessions/session-find.ts': { reads: false, why: 'an ACP journal has no older pages; the history it searches came from the routed reader' },
   'src/core/sessions/history-unavailable.ts': { reads: false, why: 'the wording of an unavailable history' },
+  'src/web/routes/maintenance.ts': { reads: false, why: 'the repair of saved tails leaves an ACP session out before any read (its journal holds no scheduler fire)' },
   'src/core/agents/fallback-engine-words.ts': { reads: false, why: 'names the custom engine in a sentence; reads no history' },
   'src/providers/claude-code-session.ts': { reads: false, why: 'a Codex draft model at a start; reads no history' },
   'src/core/sessions/engine-switch-setting.ts': { reads: false, why: 'whether a setting refuses a Codex start before a switch; reads no history' },

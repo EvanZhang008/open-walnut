@@ -212,6 +212,7 @@ const BUILDERS: Record<string, string> = {
   'src/core/routines/offline-run.ts': 'a routine run reads the whole conversation it ran (full)',
   'src/web/routes/api-v1.ts': 'answers a client that asked for the transcript',
   'src/web/routes/session-transcript-relay.ts': 'answers the companion\'s relay for a client',
+  'src/web/routes/maintenance.ts': 'the repair of saved tails reads a stopped session\'s tail again, one session at a time, when asked (sessions/archive-sender-repair.ts)',
 }
 /** The last-words readers: each reads through turnEndTranscript. */
 const LAST_WORDS_READERS = ['src/core/sessions/session-request-notify.ts', 'src/core/sessions/reply-language-stop.ts', 'src/core/approvals/asker-context.ts']

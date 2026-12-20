@@ -71,6 +71,7 @@ import { registerBrowserLogsRpc, browserLogsRouter } from './routes/browser-logs
 import { pageVisitsRouter } from './routes/page-visits.js'
 import { bugReportRouter } from './routes/bug-report.js'
 import { diagnosticsRouter } from './routes/diagnostics.js'
+import { maintenanceRouter } from './routes/maintenance.js'
 import { usageRouter } from './routes/usage.js'
 import { timeRouter, startTimeTracking, stopTimeTracking } from './routes/time.js'
 import { imagesRouter } from './routes/images.js'
@@ -3893,6 +3894,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/bug-report', bugReportRouter)
   // `open-walnut doctor` report (Settings > Copy diagnostics; also curl-able).
   app.use('/api/diagnostics', diagnosticsRouter)
+  // Repairs of what Walnut derived and saved, run when asked (a saved tail's senders).
+  app.use('/api/maintenance', maintenanceRouter)
   app.use('/api/components', componentsRouter)
   app.use('/api/audio', audioRouter)
   app.use('/api/history-remote', (await import('./routes/history-remote.js')).historyRemoteRouter)
