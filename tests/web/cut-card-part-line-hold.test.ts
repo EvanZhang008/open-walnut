@@ -61,7 +61,7 @@ beforeAll(() => {
   const dom = parseHTML('<html><body></body></html>')
   Object.assign(globalThis, {
     window: dom.window, document: dom.document, Node: dom.window.Node, NodeFilter, HTMLElement: dom.window.HTMLElement,
-    getComputedStyle: () => ({ position: 'static' }),
+    getComputedStyle: (e: Element) => ({ position: e.getAttribute('data-position') ?? 'static' }),
   })
   Object.assign(document, { createRange: () => new FakeRange(), createTreeWalker: treeWalker })
 })
@@ -128,6 +128,25 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     card.at.height += 60
     expect(partSeen(held)?.moved).toBe(0)
     expect(cutReadTop(-900, 1200, 1260, 400, false, partSeen(held))).toBe(-900)
+  })
+
+  // Review of 9bceb9f2 round 2 (F3): the stay label (stay-label.tsx, thread-ack-stay.css: position
+  // absolute in the box it greys, drawn at his press and gone after) lies over the part's words. Its
+  // words are not the ones he reads, and they go with it: the line held is the part's own.
+  it('passes over a label laid over the part: the line at the edge is the part\'s own words', () => {
+    const { box, card, entry, p, text } = page()
+    const label = el('span', null, -10, 28)
+    label.setAttribute('data-position', 'absolute')
+    const words = document.createTextNode('Acknowledged')
+    lineTops.set(words, -5)
+    label.appendChild(words)
+    entry.insertBefore(label, p)
+    const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [] })!
+    const { holds } = lookedPart(card, { parts: PARTS, pressed: [] }, 0, 400)
+    expect(holds[0]?.node).toBe(text)
+    // The label goes: the line held is still drawn, and it did not move.
+    entry.removeChild(label)
+    expect(partSeen(held)?.moved).toBe(0)
   })
 
   it('the line drawn anew, the part still there: the part holds, as before', () => {
