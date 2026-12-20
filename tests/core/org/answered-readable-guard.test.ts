@@ -469,12 +469,32 @@ function openHelpers(files: Array<[string, string]>): Map<string, string> {
   }
   return out
 }
+/** A door in raw text, comments and all: a file without one opens nothing through a door. */
+const RAW_DOOR = /openNodeThread|\/open\b|(['"])thread_create\1/
+/** Comments out, their lines kept, so a hit names its line. */
+const uncommented = (c: string) => c.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, '')).replace(/^\s*\/\/.*$/gm, '')
+/**
+ * The files that can hold such an open, comments out: those with a door, and those naming a test's
+ * helper around one (a helper is only ever in a file with a door). The rest are never read as code:
+ * the scan read all of src/ and tests/ (15,000 files, 146 MB) that way and compiled a pattern for each
+ * helper in each, 10 s of the test's 15 s timeout at load 78 (2026-12-20, failed once in a land).
+ */
+function mayOpen(raw: Array<[string, string]>): Array<[string, string]> {
+  const doors = raw.filter(([, c]) => RAW_DOOR.test(c)).map(([f, c]): [string, string] => [f, uncommented(c)])
+  // A helper reaches a file only through an import from its file: one pattern of those files, one
+  // pass over each text (a search per helper per file cost 5 s of its own).
+  const helpers = [...openHelpers(doors.filter(([f]) => f.startsWith('tests/')))]
+  if (!helpers.length) return doors
+  const from = new RegExp(`from\\s*['"][^'"]*/(?:${[...new Set(helpers.map(([, at]) => path.basename(at).replace(/\.tsx?$/, '')))].join('|')})(?:\\.js|\\.ts)?['"]`)
+  const imports = (c: string) => from.test(c) && helpers.some(([name]) => c.includes(name))
+  return [...doors, ...raw.filter(([, c]) => !RAW_DOOR.test(c) && imports(c)).map(([f, c]): [string, string] => [f, uncommented(c)])]
+}
 /** `file:line` of every open through a door that passes state answered and no reply. */
 function answeredOpensWithoutReply(files: Array<[string, string]>): string[] {
   const helpers = openHelpers(files.filter(([f]) => f.startsWith('tests/')))
   const out: string[] = []
   for (const [f, c] of files) {
-    const mine = [...helpers].filter(([name, at]) => at === f || new RegExp(`import\\s*(?:type\\s*)?\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"][^'"]*/${path.basename(at).replace(/\.tsx?$/, '')}(?:\\.js|\\.ts)?['"]`).test(c)).map(([name]) => name)
+    const mine = [...helpers].filter(([name, at]) => at === f || c.includes(name) && new RegExp(`import\\s*(?:type\\s*)?\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"][^'"]*/${path.basename(at).replace(/\.tsx?$/, '')}(?:\\.js|\\.ts)?['"]`).test(c)).map(([name]) => name)
     const doors = mine.length ? new RegExp(`${OPEN_DOOR.source}|\\b(?:${mine.join('|')})\\s*\\(`, 'g') : OPEN_DOOR
     const seen = new Set<number>()
     for (const m of c.matchAll(doors)) {
@@ -493,9 +513,10 @@ describe('(c) every open of state answered passes its reply', () => {
   it('no open in src/ or tests/ through a door of openNodeThreadChecks passes state answered without reply', () => {
     // This file's own examples are strings for the scan, not opens.
     const self = path.relative(ROOT, __filename)
-    // Comments out, their lines kept, so a hit names its line.
-    const lined = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, '')).replace(/^\s*\/\/.*$/gm, '')
-    const files = [...walk('src'), ...walk('tests')].filter((f) => f !== self).map((f): [string, string] => [f, lined(f)])
+    const raw = [...walk('src'), ...walk('tests')].filter((f) => f !== self).map((f): [string, string] => [f, fs.readFileSync(path.join(ROOT, f), 'utf8')])
+    const files = mayOpen(raw)
+    // The scan's cost is the files it reads as code: a few in a hundred of the tree, never all of it.
+    expect(files.length, 'files read as code').toBeLessThan(raw.length / 10)
     expect(answeredOpensWithoutReply(files), 'an open of state answered with no reply is refused at every door (openNodeThreadChecks): give it its reply, readable on its own').toEqual([])
   })
 
@@ -510,5 +531,20 @@ describe('(c) every open of state answered passes its reply', () => {
     expect(scan("await openNodeThread(id, { title: 'Hose', state: 'answered', reply: 'The hose is fixed.' }, by)\nawait openNodeThread(id, { title: 'Hose', state: 'answered', reply }, by)")).toEqual([])
     expect(scan("await openNodeThread(id, { title: 'Hose', state: 'needs' }, by)\nupdateThread(f, id, { state: 'answered' }, by, at)")).toEqual([])
     expect(scan("async function lead(r: R, state: 'answered' | 'working') {\n  return post(r, `/x/threads/open`, { state: 'answered', reply: 'Handed on.' })\n}")).toEqual([])
+  })
+
+  it('the files left out could hold no such open: no door, and no helper around one named', () => {
+    const helper: [string, string] = ['tests/helpers.ts', "export async function nodeThread(o: X) {\n  return post(`/api/v1/tasks/1/threads/open`, o)\n}"]
+    const raw: Array<[string, string]> = [
+      helper,
+      ['tests/a.test.ts', "import { nodeThread } from './helpers.js'\nawait nodeThread({ state: 'answered' })"],
+      ['tests/b.test.ts', "await openNodeThread(id, { title: 'Hose', state: 'answered' }, by)"],
+      ['tests/c.test.ts', "await run('thread_create', { title: 'Hose', state: 'answered' })"],
+      ['src/d.ts', "export const a = 1 // a word about threads that opens nothing"],
+    ]
+    expect(mayOpen(raw).map(([f]) => f).sort()).toEqual(['tests/a.test.ts', 'tests/b.test.ts', 'tests/c.test.ts', 'tests/helpers.ts'])
+    // The same answer from the files kept as from the whole list.
+    expect(answeredOpensWithoutReply(mayOpen(raw)).sort()).toEqual(answeredOpensWithoutReply(raw.map(([f, c]) => [f, uncommented(c)])).sort())
+    expect(answeredOpensWithoutReply(mayOpen(raw)).sort()).toEqual(['tests/a.test.ts:2', 'tests/b.test.ts:1', 'tests/c.test.ts:1'])
   })
 })
