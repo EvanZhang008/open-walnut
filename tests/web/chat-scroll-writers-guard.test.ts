@@ -321,6 +321,15 @@ describe('every scroll write in a session chat\'s code', () => {
         expect(told(chat, at, col), `${h} at ${CHAT}:${at + 1}`).toBeNull()
       })
     }
+    // An older hold in a file of its own, wired here: its callback, which hears what it scrolled the
+    // box by, tells the line anchor. Every such file is listed; a new one fails until it is.
+    const WIRED: Record<string, RegExp> = {
+      'web/src/components/sessions/late-draw-hold.ts': /useLateDrawHold\([\s\S]*?\(by\) => \{([\s\S]*?)\n {2}\}\);/,
+    }
+    const elsewhere = [...new Set(withRole('older hold').map((w) => w.file).filter((f) => f !== CHAT && f !== 'web/src/components/sessions/reader-row.ts' && f !== 'web/src/components/sessions/fold-reader-hold.ts'))]
+    expect(elsewhere.sort(), 'an older hold in a file of its own: list how the chat tells the line anchor what it scrolled').toEqual(Object.keys(WIRED).sort())
+    const chatText = chat.join('\n')
+    for (const [file, call] of Object.entries(WIRED)) expect(call.exec(chatText)?.[1], `${file}: its callback in the chat`).toMatch(/\blineAnchor\.held\(by\);/)
     // The guard's own cases: a write inside the call, one on the call's line, one after the call, none.
     const lines = (code: string) => code.split('\n')
     expect(told(lines('toldAsHeld(lineAnchor, el, () => {\n  el.scrollTop = 1;\n});'), 1, 2)).toBeNull()

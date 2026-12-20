@@ -5354,6 +5354,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // following the end was taken for one who left it, and that place was held while the rows came
     // in above (2026-12-19, the heavy Home: 0 and 2400 px from the end, both 944 after a round).
     // So the place is read once the line anchor is done (useLineAnchor `settled`).
+    // Nothing to reach back for: no wait, and no read of the box's size for it (each streamed reply
+    // runs this effect while the column is on).
+    if (windowEnd.endTaken.current || anchorsForReview.length === 0) return;
     lineAnchor.settled(runReviewReach);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lineAnchor and runReviewReach are one object each for the component's life
   }, [review.on, messages, anchorsForReview, metaForReview, hiddenCount, truncationOffset, olderHidden, olderWindowed, phase2Pending, loadFullHistory, sessionId]);
@@ -6357,6 +6360,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // the box where it is on purpose), a jump lands the box, or the pass takes it to the end.
   useLateDrawHold(containerRef, writtenReplies, () => !readerAnchorOn && !isAtBottom.current && !stepPlace.current && !windowEnd.focus.current && !windowEvents.toEnd, (by) => {
     ignoreScrollUntil.current = Date.now() + 100;
+    // It kept the reader's line: told to the line anchor as a hold, as every older hold's write is.
+    lineAnchor.held(by);
     scrollLog('content', `LATE-DRAW by=${Math.round(by)}`, containerRef.current);
   });
   // With the experiment chat_reader_anchor on, one hold keeps the reader's place across everything
