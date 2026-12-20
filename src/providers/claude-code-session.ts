@@ -10515,12 +10515,6 @@ export class ClaudeCodeSession {
           }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
         }
 
-        if (this.claudeSessionId) {
-          this.persistSessionRecord(this.claudeSessionId, this._cwd ?? undefined).catch((err) => {
-            log.session.warn('persistSessionRecord failed (result handler)', { sessionId: this.claudeSessionId, error: err instanceof Error ? err.message : String(err) })
-          })
-        }
-
         // Process liveness check for deciding FIFO-alive vs exited.
         // Local: process.kill(pid, 0) — quick and reliable.
         // Remote: local PID check is meaningless (PID is on the remote host).
@@ -10536,6 +10530,15 @@ export class ClaudeCodeSession {
           // (A host replica runs no session of its own: it never probes a pid.)
           try { process.kill(this.pid, 0); processStillAlive = true } catch { /* dead */ }
         }
+        if (this.claudeSessionId) {
+          // A CLI this runner has just found alive is no ended process's echo: its pid stays on the
+          // row, or a false outside verdict leaves it running behind a row with no pid (ended-since.ts).
+          const liveProcess = !!this._transport?.hasPipe && processStillAlive
+          this.persistSessionRecord(this.claudeSessionId, this._cwd ?? undefined, undefined, { liveProcess }).catch((err) => {
+            log.session.warn('persistSessionRecord failed (result handler)', { sessionId: this.claudeSessionId, error: err instanceof Error ? err.message : String(err) })
+          })
+        }
+
         if (this._transport?.hasPipe && processStillAlive) {
           // stream-json FIFO mode: process is still alive between turns.
           // Works for both local and remote sessions now that remote uses hasPipe
@@ -13604,8 +13607,9 @@ export class ClaudeCodeSession {
     claudeSessionId: string, cwd?: string,
     /** The status a NEW record starts in, when it is not the spawn's own (a refused start: stopped). */
     initial?: { status: SessionRecord['process_status']; reason: StatusReason },
-    /** `decidedOn`: what the row said when the caller decided this persist (createSessionRecord's). */
-    opts?: { decidedOn?: RowAtDecision },
+    /** `decidedOn`: what the row said when the caller decided this persist (createSessionRecord's).
+     *  `liveProcess`: the caller has just found this.pid's process alive (createSessionRecord's). */
+    opts?: { decidedOn?: RowAtDecision; liveProcess?: boolean },
   ): Promise<void> {
     // Kept (src/lib/kept-work.ts): four of its callers drop it (the result handler at every turn end).
     await keepStoreWork((async () => {
@@ -13638,6 +13642,7 @@ export class ClaudeCodeSession {
         initialProcessStatus: initial?.status ?? (this._processStatus === 'idle' ? 'idle' : undefined),
         ...(initial ? { initialStatusReason: initial.reason } : {}),
         ...(opts?.decidedOn ? { decidedOn: opts.decidedOn } : {}),
+        ...(opts?.liveProcess ? { liveProcess: true } : {}),
       })
     })())
   }

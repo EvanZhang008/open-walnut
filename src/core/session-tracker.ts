@@ -2483,6 +2483,9 @@ export async function createSessionRecord(
      *  an await (an init line's): a row another writer ended since keeps its end, so neither this pid
      *  nor the status a pid change resets lands (sessions/ended-since.ts). */
     decidedOn?: RowAtDecision;
+    /** The caller has just found the process of `pid` alive (a turn end's own liveness check): the
+     *  pid is a live process's, never read as the echo of an end that cleared it (isEndedProcessEcho). */
+    liveProcess?: boolean;
     /** Why the row starts in `initialProcessStatus` (e.g. 'awaiting_spawn' for a
      *  record seeded before its CLI process exists). */
     initialStatusReason?: import('./types.js').StatusReason;
@@ -2514,7 +2517,8 @@ export async function createSessionRecord(
         // An end newer than the caller's decision (a person's stop), or the pid an end cleared named
         // again on the still-ended row (the runner's echo of the process it ended): neither written
         // back nor read as a new process (sessions/ended-since.ts).
-        const pid = (extra?.decidedOn && endedSince(existing, extra.decidedOn)) || isEndedProcessEcho(existing, extra?.pid)
+        const pid = (extra?.decidedOn && endedSince(existing, extra.decidedOn))
+          || (!extra?.liveProcess && isEndedProcessEcho(existing, extra?.pid))
           ? undefined : extra?.pid;
         initializeStatusVersion(existing);
         const beforeStatus = canonicalStatusProjection(existing);
