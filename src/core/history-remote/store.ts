@@ -16,6 +16,7 @@ import { pipeline } from 'node:stream/promises'
 import { Writable, type Readable } from 'node:stream'
 import type { HistoryRemoteConfig } from '../types.js'
 import type { FetchStore, OffloadStore } from '../../providers/transcript-offload.js'
+import { REMOTE_CREDENTIALS_FAILED } from './credential-failure.js'
 
 export const DEFAULT_REMOTE_DAYS = 180
 export const DEFAULT_REMOTE_PREFIX = 'walnut-history'
@@ -144,6 +145,8 @@ async function makeClient(r: Pick<ResolvedRemote, 'region' | 'endpoint' | 'force
   return { s3, c }
 }
 
+const unmarked = (m: string) => m.split(`${REMOTE_CREDENTIALS_FAILED}: `).join('')
+
 const notFound = (e: unknown) => {
   const x = e as { name?: string; $metadata?: { httpStatusCode?: number } }
   return x?.name === 'NotFound' || x?.name === 'NoSuchKey' || x?.$metadata?.httpStatusCode === 404
@@ -213,7 +216,9 @@ export async function remoteStore(r: ResolvedRemote): Promise<OffloadStore & Fet
       try {
         await read((await client(at)).c, remote.bucket, key, sink, range)
       } catch (again) {
-        throw new Error(`${(again as Error).message} (and the way its upload recorded failed: ${(e as Error).message})`)
+        // The cause is the second try's: the first one's credential failure, kept in words only, carries
+        // no marker, so a refusal (AccessDenied) is never folded as a sign-in outage (credential-failure.ts).
+        throw new Error(`${(again as Error).message} (and the way its upload recorded failed: ${unmarked((e as Error).message)})`)
       }
     }
   }
@@ -251,6 +256,18 @@ export async function remoteStore(r: ResolvedRemote): Promise<OffloadStore & Fet
 }
 
 /**
+ * A person's own act on the setting (Test, Set up): the credential source is asked again whatever
+ * failed a moment ago, and its next failure is told at warn (a profile changed meanwhile).
+ */
+async function askCredentialsAfresh(): Promise<void> {
+  const [{ forgetCredentialFailures }, { REMOTE_STORAGE_CAUSE, releaseOutageRepeats }] = await Promise.all([
+    import('./credential-failure.js'), import('../../logging/outage-repeat.js'),
+  ])
+  forgetCredentialFailures()
+  releaseOutageRepeats([REMOTE_STORAGE_CAUSE])
+}
+
+/**
  * Test the setting: write, check, read back and remove one small object under the prefix.
  * Answers what failed in plain words; never the credentials.
  */
@@ -262,8 +279,7 @@ export async function testRemote(r: ResolvedRemote): Promise<{ ok: boolean; step
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-remote-test-'))
   let step = 'connect'
   try {
-    // A person's own check asks the credential source again, whatever failed a moment ago.
-    ;(await import('./credential-failure.js')).forgetCredentialFailures()
+    await askCredentialsAfresh()
     const store = await remoteStore(r)
     const file = path.join(dir, 'probe.txt')
     await fsp.writeFile(file, body)
@@ -316,6 +332,7 @@ export async function setupAwsBucket(r: ResolvedRemote): Promise<{ created: bool
 /** The setup itself, at whatever endpoint `r` names (tests point it at a fake S3). */
 export async function setupBucket(r: ResolvedRemote): Promise<{ created: boolean; steps: string[] }> {
   if (!r.bucket) throw new Error('No bucket is set.')
+  await askCredentialsAfresh()
   const { s3, c } = await client(r)
   // One deadline per call. Typed loosely: the client's send overloads take each command's own types.
   const sendAny = c.send.bind(c) as unknown as (cmd: unknown, o: { abortSignal: AbortSignal }) => Promise<unknown>

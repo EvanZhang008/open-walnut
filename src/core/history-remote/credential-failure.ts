@@ -40,6 +40,17 @@ function marked(err: unknown): Error {
   return e
 }
 
+/**
+ * A failure of the network on the way to the credential source (an instance metadata or STS call
+ * that timed out or was reset): the next call may well work, so it is not remembered. Errno codes
+ * only: words like "timed out" are also how a sign-in itself fails.
+ */
+export function isNetworkBlip(err: unknown): boolean {
+  const x = err as { code?: unknown; message?: unknown } | null
+  const text = `${typeof x?.code === 'string' ? x.code : ''} ${typeof x?.message === 'string' ? x.message : ''}`
+  return /\b(ETIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)\b|socket hang up/.test(text)
+}
+
 /** `inner` (an AWS credential provider), answering with its last failure for CREDENTIAL_RETRY_MS after it fails. */
 export function failFastCredentials<A extends unknown[], T>(
   inner: (...args: A) => Promise<T>,
@@ -55,7 +66,8 @@ export function failFastCredentials<A extends unknown[], T>(
       return v
     } catch (e) {
       const err = marked(e)
-      failed = { at: now(), forgotten, err }
+      if (isNetworkBlip(e)) failed = undefined
+      else failed = { at: now(), forgotten, err }
       throw err
     }
   }

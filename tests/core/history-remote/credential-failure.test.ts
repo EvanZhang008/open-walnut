@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 vi.mock('../../../src/logging/logger.js', () => ({ writeLogEntry: vi.fn() }))
 
-import { CREDENTIAL_RETRY_MS, REMOTE_CREDENTIALS_FAILED, failFastCredentials, forgetCredentialFailures } from '../../../src/core/history-remote/credential-failure.js'
+import { CREDENTIAL_RETRY_MS, REMOTE_CREDENTIALS_FAILED, failFastCredentials, forgetCredentialFailures, isNetworkBlip } from '../../../src/core/history-remote/credential-failure.js'
 import { remoteStore, resolveRemote } from '../../../src/core/history-remote/store.js'
 import { createSubsystemLogger, setLogLevelTap } from '../../../src/logging/subsystem.js'
 import { writeLogEntry } from '../../../src/logging/logger.js'
@@ -61,6 +61,21 @@ describe('a credential source that fails', () => {
   })
 })
 
+describe('a network blip on the way to the credential source', () => {
+  it('is not remembered: the next call asks again', async () => {
+    const inner = vi.fn(async () => { throw Object.assign(new Error('connect ETIMEDOUT 169.254.169.254:80'), { code: 'ETIMEDOUT' }) })
+    const p = failFastCredentials(inner)
+    for (let i = 0; i < 3; i++) await p().catch(() => {})
+    expect(inner).toHaveBeenCalledTimes(3)
+  })
+
+  it('is told apart by errno only: a sign-in that says it timed out is remembered', () => {
+    expect(isNetworkBlip(Object.assign(new Error('x'), { code: 'ECONNRESET' }))).toBe(true)
+    expect(isNetworkBlip(new Error('socket hang up'))).toBe(true)
+    expect(isNetworkBlip(new Error('Command failed: cred-helper print\nthe sign-in timed out'))).toBe(false)
+  })
+})
+
 describe('the storage, with a profile whose credential_process fails', () => {
   let dir: string
   const saved: Record<string, string | undefined> = {}
@@ -90,6 +105,32 @@ describe('the storage, with a profile whose credential_process fails', () => {
     }
     expect(fs.readFileSync(path.join(dir, 'runs'), 'utf8').trim().split('\n')).toHaveLength(1)
   }, 30_000)
+
+  it('a read whose recorded way failed to sign in but whose second try failed otherwise carries no marker', async () => {
+    process.env.AWS_ACCESS_KEY_ID = 'AKIAEXAMPLEEXAMPLE00'
+    process.env.AWS_SECRET_ACCESS_KEY = 'example-secret-not-real'
+    try {
+      forgetCredentialFailures()
+      const r = resolveRemote({ enabled: true, bucket: 'b', endpoint: 'http://127.0.0.1:9', region: 'us-east-1', auth: { method: 'aws_chain' } })
+      const store = await remoteStore(r)
+      // Put in another bucket, the way its upload recorded: the failing profile.
+      const e = await store.getBytes!({ bucket: 'old', endpoint: 'http://127.0.0.1:9', region: 'us-east-1', auth: { method: 'profile', profile: 'walnut-cred-fail' } }, 'k.gz', 0, 10).catch((x) => x)
+      expect(String(e?.message)).toContain('and the way its upload recorded failed: Command failed')
+      expect(String(e?.message)).not.toContain(REMOTE_CREDENTIALS_FAILED)
+    } finally {
+      delete process.env.AWS_ACCESS_KEY_ID
+      delete process.env.AWS_SECRET_ACCESS_KEY
+    }
+  }, 60_000)
+
+  it('a person\'s Test and Set up ask the source afresh and tell its next failure', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/core/history-remote/store.ts'), 'utf8')
+    for (const fn of ['testRemote', 'setupBucket']) {
+      const body = src.slice(src.indexOf(`export async function ${fn}(`))
+      expect(body.slice(0, body.indexOf('\n}\n')), fn).toMatch(/await askCredentialsAfresh\(\)/)
+    }
+    expect(src).toMatch(/function askCredentialsAfresh[\s\S]{0,400}forgetCredentialFailures\(\)[\s\S]{0,80}releaseOutageRepeats\(\[REMOTE_STORAGE_CAUSE\]\)/)
+  })
 
   it('every credential source the storage builds goes through failFastCredentials', () => {
     const hdir = path.join(ROOT, 'src/core/history-remote')
