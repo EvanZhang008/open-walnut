@@ -7,6 +7,12 @@
  * cough, typing beside the mic, and a person talking. The numbers are relative:
  * they compare one set of rules with another on the same rooms, and they are not
  * a measurement of any real room.
+ *
+ * Where it is known to differ from a real mic: the hook reads a short snapshot
+ * every 50 ms (about 21 ms of mic, 43 ms of output), not a 50 ms average, so real
+ * samples jump more and catch fewer key presses; and a browser's automatic gain
+ * may move the mic's level in the middle of an answer. The log line the hook
+ * writes on leaving an answer (`echo`) is what real use corrects these rooms by.
  */
 import { VoiceActivity, type VoiceActivityOptions } from '../../../web/src/voice/voice-activity';
 
@@ -81,13 +87,50 @@ const mix = (...parts: number[]) => Math.hypot(...parts);
 
 export interface Rules { listen: VoiceActivityOptions; bargeIn: VoiceActivityOptions }
 
+/** Sounds beside the mic that are not the person talking to Walnut; each must leave the answer alone. */
+export const NOISES = {
+  /** Three clicks and one cough of 200 ms, anywhere in the answer. */
+  'clicks and a cough': (r: () => number, samples: number) => {
+    const at = new Map<number, number>();
+    for (let k = 0; k < 3; k++) at.set(Math.floor(r() * samples), 0.2);
+    burst(at, Math.floor(20 + r() * (samples - 40)), [[4, 0.15]]);
+    return at;
+  },
+  /** Five seconds of typing, five to nine keys a second. */
+  typing: (r: () => number) => {
+    const at = new Map<number, number>();
+    const first = Math.floor(40 + r() * 200);
+    for (let i = first; i < first + 5000 / STEP_MS;) {
+      const level = 0.05 + r() * 0.15;
+      at.set(i, level);
+      if (r() < 0.3) at.set(i + 1, level * 0.6);
+      i += Math.max(2, Math.round(1000 / (5 + r() * 4) / STEP_MS + (r() - 0.5)));
+    }
+    return at;
+  },
+  /** Two coughs of 250 ms with 50 ms between them. */
+  'two coughs': (r: () => number) => burst(new Map(), Math.floor(40 + r() * 300), [[5, r() < 0.5 ? 0.15 : 0.05], [1, 0], [5, 0.12]]),
+  /** A throat cleared for 300 ms, then a cough. */
+  'a cleared throat and a cough': (r: () => number) => burst(new Map(), Math.floor(40 + r() * 300), [[6, 0.1], [2, 0], [4, 0.15]]),
+  /** A laugh: six bursts of 150 ms with 100 ms between them. */
+  'a laugh': (r: () => number) => burst(new Map(), Math.floor(40 + r() * 300), Array.from({ length: 6 }, () => [[3, 0.1], [2, 0]] as Array<[number, number]>).flat()),
+} satisfies Record<string, (r: () => number, samples: number) => Map<number, number>>;
+export type Noise = keyof typeof NOISES;
+
+/** Lay runs of [samples, level] one after another from sample `from`. */
+function burst(at: Map<number, number>, from: number, runs: Array<[number, number]>): Map<number, number> {
+  let i = from;
+  for (const [n, level] of runs) for (let k = 0; k < n; k++, i++) if (level) at.set(i, level);
+  return at;
+}
+
 export interface RoomResult {
   runs: number;
-  /** The answer alone for 20 s, with three clicks and a cough: runs where it was taken for the person. */
-  selfInterrupted: number;
-  /** The same while the person types for 5 s. */
-  interruptedByTyping: number;
-  /** The person talks over the answer for 3 s: runs where they were not heard within 2 s. */
+  /** The answer alone for 20 s with one of the noises: runs where it was taken for the person, by noise. */
+  cutBy: Record<Noise, number>;
+  /** A voice across the room (0.03) for 2 s before the answer sounds: runs where it stopped the answer. */
+  cutBeforeSound: number;
+  /** The person talks over the answer for 3 s: runs where they were not heard within 2 s, or the answer cut itself before they spoke. */
   missed: number;
   /** How long after their first word they were heard (ms), in the runs they were. */
   heardAfterMs: number[];
@@ -108,36 +151,37 @@ function listenThenAnswer(r: () => number, room: Room, rules: Rules): { act: Voi
 
 /** One room, one loudness of the person's voice, `runs` made-up answers. */
 export function simulate(room: Room, talk: number, rules: Rules, runs: number, seed: number): RoomResult {
-  const res: RoomResult = { runs, selfInterrupted: 0, interruptedByTyping: 0, missed: 0, heardAfterMs: [], takeMissed: 0, endedAfterMs: [] };
+  const names = Object.keys(NOISES) as Noise[];
+  const res: RoomResult = { runs, cutBy: Object.fromEntries(names.map((n) => [n, 0])) as Record<Noise, number>, cutBeforeSound: 0, missed: 0, heardAfterMs: [], takeMissed: 0, endedAfterMs: [] };
   for (let run = 0; run < runs; run++) {
     const r = seeded(seed * 7919 + run);
     const out = voice(r, 20000, 0.08 + r() * 0.17, [250, 600]);
     const echo = leaked(r, out, room);
     const noise = () => room.noise * (0.7 + r() * 0.6);
     const fed = (i: number) => (room.blind ? null : out.rms[i]!);
-    const alone = (extra: Map<number, number>): boolean => {
+
+    for (const name of names) {
+      const extra = NOISES[name](r, out.rms.length);
       const { act, now: from } = listenThenAnswer(r, room, rules);
       for (let i = 0, now = from; i < out.rms.length; i++, now += STEP_MS) {
-        if (act.push(mix(noise(), echo[i]!, extra.get(i) ?? 0), now, fed(i)) === 'speech-start') return true;
+        if (act.push(mix(noise(), echo[i]!, extra.get(i) ?? 0), now, fed(i)) === 'speech-start') {
+          res.cutBy[name]++;
+          break;
+        }
       }
-      return false;
-    };
-
-    const bumps = new Map<number, number>();
-    for (let k = 0; k < 3; k++) bumps.set(Math.floor(r() * out.rms.length), 0.2);
-    const cough = Math.floor(20 + r() * (out.rms.length - 40));
-    for (let k = 0; k < 4; k++) bumps.set(cough + k, 0.15);
-    if (alone(bumps)) res.selfInterrupted++;
-
-    const keys = new Map<number, number>();
-    const first = Math.floor(40 + r() * 200);
-    for (let i = first; i < first + 5000 / STEP_MS;) {
-      const level = 0.05 + r() * 0.15;
-      keys.set(i, level);
-      if (r() < 0.3) keys.set(i + 1, level * 0.6);
-      i += Math.max(2, Math.round(1000 / (5 + r() * 4) / STEP_MS + (r() - 0.5)));
     }
-    if (alone(keys)) res.interruptedByTyping++;
+
+    // The answer is still loading (the phase is `speaking`, nothing sounds yet) while someone else talks in the room.
+    {
+      const { act, now: from } = listenThenAnswer(r, room, rules);
+      const other = voice(r, 2000, 0.03, [150, 300]).rms;
+      for (let i = 0, now = from; i < other.length; i++, now += STEP_MS) {
+        if (act.push(mix(noise(), other[i]!), now, room.blind ? null : 0) === 'speech-start') {
+          res.cutBeforeSound++;
+          break;
+        }
+      }
+    }
 
     const { act, now: start } = listenThenAnswer(r, room, rules);
     let now = start;
@@ -151,8 +195,9 @@ export function simulate(room: Room, talk: number, rules: Rules, runs: number, s
         break;
       }
     }
-    if (heardAt === null) res.missed++;
-    else if (heardAt >= from) {
+    // Cut before they said a word: the answer stopped itself, and they were not heard.
+    if (heardAt === null || heardAt < from) res.missed++;
+    else {
       res.heardAfterMs.push((heardAt - from) * STEP_MS);
       // The answer stops, its tail dies out, and the take listens to the rest of what they say.
       act.reset(rules.listen);
@@ -179,3 +224,27 @@ export function median(xs: number[]): number | null {
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.floor(s.length / 2)]!;
 }
+
+/** The person's voice at the mic: normal, raised. */
+const NORMAL = 0.06;
+const RAISED = 0.12;
+const NAMES = Object.keys(NOISES) as Noise[];
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+/** One room on one set of rules: the shares the limits are about, and the table's row. */
+export function measure(room: Room, rules: Rules, runs: number, seed: number) {
+  const normal = simulate(room, NORMAL, rules, runs, seed * 10 + 1);
+  const raised = simulate(room, RAISED, rules, runs, seed * 10 + 2);
+  const cutBy = NAMES.map((n) => Math.max(normal.cutBy[n], raised.cutBy[n]) / runs);
+  const ended = [...normal.endedAfterMs, ...raised.endedAfterMs];
+  return {
+    noise: Math.max(...cutBy),
+    beforeSound: Math.max(normal.cutBeforeSound, raised.cutBeforeSound) / runs,
+    missedNormal: normal.missed / runs,
+    missedRaised: raised.missed / runs,
+    takeMissed: normal.takeMissed + raised.takeMissed,
+    ended,
+    row: `| ${room.name} | ${cutBy.map(pct).join(' / ')} | ${pct(Math.max(normal.cutBeforeSound, raised.cutBeforeSound) / runs)} | ${pct(normal.missed / runs)} | ${pct(raised.missed / runs)} | ${median(normal.heardAfterMs) ?? '-'} | ${median(raised.heardAfterMs) ?? '-'} | ${median(ended) ?? '-'} |`,
+  };
+}
+export const HEADER = [`| room | answer cut by: ${NAMES.join(' / ')} | cut before it sounds | normal voice missed | raised voice missed | normal heard after ms | raised heard after ms | take ends after ms |`, '|---|---|---|---|---|---|---|---|'];

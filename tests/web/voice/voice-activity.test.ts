@@ -71,11 +71,11 @@ describe('voice activity', () => {
     const v = new VoiceActivity(BARGE_IN_OPTIONS)
     // The answer leaking into the mic at 0.02: never an interruption.
     expect(feed(v, 0.02, 3000, 0).events).toEqual([])
-    // 200 ms of a real voice is not yet enough; 300 ms is.
-    expect(feed(v, 0.15, 200, 3000).events).toEqual([])
+    // 300 ms of a real voice is not yet enough; 350 ms is.
+    expect(feed(v, 0.15, 300, 3000).events).toEqual([])
     const v2 = new VoiceActivity(BARGE_IN_OPTIONS)
     feed(v2, 0.02, 3000, 0)
-    expect(feed(v2, 0.15, 400, 3000).events).toEqual(['speech-start@350'])
+    expect(feed(v2, 0.15, 450, 3000).events).toEqual(['speech-start@400'])
   })
 
   /** Mic and output together: `leak` of the output reaches the mic, plus the person's voice. */
@@ -127,8 +127,8 @@ describe('voice activity', () => {
   it('a voice that dips between syllables still interrupts: loud most of a stretch, not every sample of it', () => {
     const v = new VoiceActivity(BARGE_IN_OPTIONS)
     const t = feedEcho(v, 0.2, 0, 0, 1000, 0).t
-    // Three samples of voice, one dip, again and again: an unbroken 300 ms never comes.
-    expect(feedPattern(v, repeat([0.08, 0.08, 0.08, 0.005], 5), t)).toEqual(['speech-start'])
+    // Five samples of voice, one dip, again and again: the unbroken stretch the old rule needed never comes.
+    expect(feedPattern(v, repeat([0.08, 0.08, 0.08, 0.08, 0.08, 0.005], 5), t)).toEqual(['speech-start'])
   })
 
   it('key presses and clicks, loud less than half the time, never add up to a voice', () => {
@@ -141,6 +141,24 @@ describe('voice activity', () => {
     const events: string[] = []
     repeat([0.2, 0.2, 0.001], 20).forEach((rms, i) => { const ev = l.push(rms, i * 50); if (ev) events.push(ev) })
     expect(events).toEqual([])
+  })
+
+  it('two coughs with a breath between them are not a voice; nor is a laugh', () => {
+    const v = new VoiceActivity(BARGE_IN_OPTIONS)
+    const t = feedEcho(v, 0.2, 0, 0, 1000, 0).t
+    expect(feedPattern(v, [...repeat([0.15], 5), 0.005, ...repeat([0.15], 5), ...repeat([0.005], 10)], t)).toEqual([])
+    expect(feedPattern(v, repeat([0.1, 0.1, 0.1, 0.005, 0.005], 6), t + 2000)).toEqual([])
+  })
+
+  it('with nothing sounding yet, a voice across the room does not stop the answer', () => {
+    const v = new VoiceActivity(BARGE_IN_OPTIONS)
+    // The answer is still loading: the output is measured and silent, so the lower level for a measured leak does not apply.
+    const events: string[] = []
+    for (let t = 0; t < 3000; t += 50) { const ev = v.push(0.03, t, 0); if (ev) events.push(ev) }
+    expect(events).toEqual([])
+    // Once it sounds and its leak is known (none here), the same voice near the mic counts.
+    const t = feedEcho(v, 0.2, 0, 0, 1000, 3000).t
+    expect(feedEcho(v, 0.2, 0, 0.03, 600, t).events.length).toBe(1)
   })
 
   it('a speaker louder at the mic than any fixed level does not interrupt itself', () => {
@@ -157,6 +175,10 @@ describe('voice activity', () => {
     expect(levels.micPeak).toBeCloseTo(0.1, 3)
     expect(levels.outPeak).toBeCloseTo(0.2, 3)
     expect(levels.level).toBeGreaterThan(0.1)
+    // More of the same answer after a gap keeps the peaks; an answer after listening starts over.
+    v.reset(BARGE_IN_OPTIONS)
+    expect(v.levels()).toMatchObject({ leak: 0, micPeak: levels.micPeak, outPeak: levels.outPeak, level: levels.level })
+    v.reset(LISTEN_OPTIONS)
     v.reset(BARGE_IN_OPTIONS)
     expect(v.levels()).toMatchObject({ leak: 0, micPeak: 0, outPeak: 0, level: 0 })
   })

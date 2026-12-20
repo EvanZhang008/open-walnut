@@ -15,8 +15,8 @@
  * Talking over the answer is judged by how much of a stretch was loud, not by an
  * unbroken run: speech dips between syllables, and a rule that started over at
  * every dip missed a third of ordinary talk-overs even with headphones. A quiet
- * sample takes time off instead (`quietCost`), so key presses and clicks, loud
- * less than half the time, still never add up. The numbers here are tuned on
+ * sample takes time off instead (`quietCost`), so key presses, clicks and a
+ * cough or two, loud less than about 70% of a stretch, still never add up. The numbers here are tuned on
  * made-up rooms (tests/web/voice/echo-bench.test.ts), which no speaker plays.
  *
  * The room's floor is learned only while nothing plays. What the mic hears under
@@ -43,11 +43,19 @@ export interface VoiceActivityOptions {
    * come in a row (a single quiet one starts over).
    */
   quietCost?: number;
+  /**
+   * The lowest level for speech while the output sounds and its leak is measured:
+   * what reaches the mic is accounted for, so a normal voice need not be raised.
+   * With nothing playing (the answer still loading, a gap between pieces) or an
+   * output nobody can measure, `minSpeechRms` holds: a voice across the room
+   * must not stop an answer.
+   */
+  measuredMinRms?: number;
 }
 
 export const LISTEN_OPTIONS: VoiceActivityOptions = { minSpeechRms: 0.012, floorFactor: 3, startMs: 150, endSilenceMs: 1200 };
 /** Talking over the answer: louder than what leaks from the speaker, and held longer. */
-export const BARGE_IN_OPTIONS: VoiceActivityOptions = { minSpeechRms: 0.02, floorFactor: 2.5, startMs: 300, endSilenceMs: 1200, blindMinRms: 0.08, quietCost: 2 };
+export const BARGE_IN_OPTIONS: VoiceActivityOptions = { minSpeechRms: 0.035, measuredMinRms: 0.02, floorFactor: 2.5, startMs: 350, endSilenceMs: 1200, blindMinRms: 0.08, quietCost: 2.5 };
 
 /** Output this quiet is no sound (a pause between pieces). */
 const ECHO_MIN_RMS = 0.003;
@@ -55,7 +63,11 @@ const ECHO_MIN_RMS = 0.003;
 export const ECHO_LEARN_MS = 500;
 /** The leak expected is taken this much larger than measured, then added to the level for speech as power. */
 const ECHO_MARGIN = 1.25;
-/** The leak measured is never taken above this: someone talking at once must not lock barge-in out. */
+/**
+ * The leak measured is never taken above this. Someone talking through the half
+ * second it is measured in reads as a leak this high, and only a voice louder
+ * than the output then counts for the rest of that answer (a tap still stops it).
+ */
 const MAX_LEAK = 1;
 /**
  * A voice this loud always counts (a raised voice near the mic), unless the leak
@@ -75,7 +87,6 @@ export type ActivityEvent = 'speech-start' | 'end-of-speech' | null;
 
 export class VoiceActivity {
   private floor: number | null = null;
-  private loudSince: number | null = null;
   private quietSince: number | null = null;
   private speaking = false;
   /** How much of the output reaches the mic (mic RMS / output RMS), measured per answer. */
@@ -87,17 +98,17 @@ export class VoiceActivity {
   private echoFloor: number | null = null;
   /** Samples since the last reset that were louder than the room, speech or not. */
   private soundSamples = 0;
-  /** Loud time counted toward a speech start, less what quiet samples took off. */
-  private loudMs = 0;
+  /** Loud time counted toward a speech start, less what quiet samples took off; null with no loud sample to count from. */
+  private loudMs: number | null = null;
   private lastAt: number | null = null;
   /** What was heard under the answer since the last reset, for the log line real use tunes these numbers by. */
   private heard = { micPeak: 0, outPeak: 0, level: 0 };
 
   constructor(private opts: VoiceActivityOptions) {}
 
-  /** The loudness above which a sample counts as voice now. */
-  threshold(): number {
-    return Math.max(this.opts.minSpeechRms, Math.max(this.floor ?? 0, this.echoFloor ?? 0) * this.opts.floorFactor);
+  /** The loudness above which a sample counts as voice now (`min`: the lowest it may be, the options' own by default). */
+  threshold(min = this.opts.minSpeechRms): number {
+    return Math.max(min, Math.max(this.floor ?? 0, this.echoFloor ?? 0) * this.opts.floorFactor);
   }
 
   /**
@@ -138,20 +149,21 @@ export class VoiceActivity {
         this.echoSince ??= nowMs;
         if (nowMs - this.echoSince < ECHO_LEARN_MS) {
           this.leak = Math.min(MAX_LEAK, Math.max(this.leak, rms / this.echoEnv));
-          this.loudSince = null;
+          this.loudMs = null;
           this.lastAt = nowMs;
           return null;
         }
         // The voice and the leak add as power, so the level for speech rises by the leak expected
         // instead of jumping to a multiple of it: a normal voice over a soft speaker still counts.
+        const base = this.threshold(this.opts.measuredMinRms);
         const leak = this.echoEnv * this.leak * ECHO_MARGIN;
-        threshold = Math.min(Math.max(threshold, MAX_ECHO_THRESHOLD, leak), Math.hypot(threshold, leak));
+        threshold = Math.min(Math.max(base, MAX_ECHO_THRESHOLD, leak), Math.hypot(base, leak));
       }
     }
     if (echo !== undefined) {
       this.heard.micPeak = Math.max(this.heard.micPeak, rms);
       this.heard.outPeak = Math.max(this.heard.outPeak, echo ?? 0);
-      this.heard.level = threshold;
+      this.heard.level = Math.max(this.heard.level, threshold);
     }
     const loud = rms > threshold;
     // The floor drops fast to the quiet between words and climbs slowly under a steady
@@ -168,18 +180,16 @@ export class VoiceActivity {
     this.lastAt = nowMs;
     if (!this.speaking) {
       if (loud) {
-        if (this.loudSince === null) {
-          this.loudSince = nowMs;
-          this.loudMs = 0;
-        } else this.loudMs += dt;
+        this.loudMs = this.loudMs === null ? 0 : this.loudMs + dt;
         if (this.loudMs >= this.opts.startMs) {
           this.speaking = true;
           this.quietSince = null;
           return 'speech-start';
         }
-      } else if (this.loudSince !== null) {
+      } else if (this.loudMs !== null) {
+        // Spent to nothing, the count starts over at the next loud sample.
         this.loudMs -= this.opts.quietCost === undefined ? Infinity : dt * this.opts.quietCost;
-        if (this.loudMs < 0) this.loudSince = null;
+        if (this.loudMs <= 0) this.loudMs = null;
       }
       return null;
     }
@@ -190,26 +200,30 @@ export class VoiceActivity {
     this.quietSince ??= nowMs;
     if (nowMs - this.quietSince >= this.opts.endSilenceMs) {
       this.speaking = false;
-      this.loudSince = null;
+      this.loudMs = null;
       this.quietSince = null;
       return 'end-of-speech';
     }
     return null;
   }
 
-  /** A new take or a new answer: forget the speech state and the leak, keep the room's floor. */
+  /**
+   * A new take or a new answer: forget the speech state and the leak, keep the room's floor.
+   * What `levels()` reports is kept while the options stay the same (more of one answer
+   * after a gap) and starts over when they change (an answer after listening).
+   */
   reset(opts?: VoiceActivityOptions): void {
+    if (opts && opts !== this.opts) this.heard = { micPeak: 0, outPeak: 0, level: 0 };
     if (opts) this.opts = opts;
-    this.loudSince = null;
     this.quietSince = null;
     this.speaking = false;
-    this.loudMs = 0;
+    this.loudMs = null;
+    this.lastAt = null;
     this.leak = 0;
     this.echoSince = null;
     this.echoEnv = 0;
     this.echoFloor = null;
     this.soundSamples = 0;
-    this.heard = { micPeak: 0, outPeak: 0, level: 0 };
   }
 }
 
