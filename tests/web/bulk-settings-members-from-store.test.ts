@@ -27,7 +27,7 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('@/contexts/TasksContext', () => ({ useTasksContextWhile: (shown: boolean) => (shown ? m.store : null), useTaskStoreLatest: () => () => m.store }))
 vi.mock('@/contexts/FocusBarContext', () => ({
-  useFocusBarContextSafe: () => ({ tierOf: () => null, customTiers: [], setTierBulk: async (ids: string[], tier: string | null) => { m.pinned.push({ ids, tier }) } }),
+  useFocusBarContextWhile: (shown: boolean) => !shown ? null : ({ tierOf: () => null, customTiers: [], setTierBulk: async (ids: string[], tier: string | null) => { m.pinned.push({ ids, tier }) } }),
 }))
 vi.mock('@/hooks/useConfirm', () => ({ useConfirm: () => async () => true }))
 vi.mock('@/hooks/useTasks', () => ({ folderSubtreeIds: (id: string) => new Set([id]) }))

@@ -1,6 +1,6 @@
 import { countRender } from '@/utils/render-count';
 import { matchParentRef, refNamesId } from '../../../../src/lib/id-ref';
-import { useState, useMemo, useEffect, useLayoutEffect, useRef, memo, startTransition, type CSSProperties, type Dispatch, type SetStateAction, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef, memo, startTransition, type ComponentProps, type CSSProperties, type Dispatch, type SetStateAction, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { MicField, MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -1455,10 +1455,12 @@ function SortableGroupItem({ id, children }: SortableGroupItemProps) {
   const style: CSSProperties = isDragging
     ? { opacity: 0, pointerEvents: 'none' }
     : { transform: CSS.Transform.toString(transform), transition };
+  // The same object while dnd-kit keeps both (each is its memo): the project header is a memo.
+  const dragHandleProps = useMemo(() => ({ ...attributes, ...listeners }), [attributes, listeners]);
 
   return (
     <div ref={setNodeRef} style={style}>
-      {children({ dragHandleProps: { ...attributes, ...listeners } })}
+      {children({ dragHandleProps })}
     </div>
   );
 }
@@ -1491,8 +1493,10 @@ function DroppableHeader({ id, project, disabled, children }: DroppableHeaderPro
 // one task of a folded project (2026-12-20, tests/e2e/browser/todo-panel-draws.spec.ts).
 // Its handlers are useLeanCallback with no deps: every identity runs the latest committed
 // render's function, so a handler whose deps changed (the Home filters on a task write, the folds
-// on a task link) would hand all 72 a new prop and draw them for nothing.
-type ProjectGroupProps = Omit<Parameters<typeof ProjectHeaderRow>[0], 'dragHandleProps'> & { rows: ReactNode };
+// on a task link) would hand all 72 a new prop and draw them for nothing. The header is a memo of
+// its own too, with the drag handle's props kept while dnd-kit keeps them (SortableGroupItem): an
+// unfolded project's rows come anew with each draw, and its header need not draw with them.
+type ProjectGroupProps = Omit<ComponentProps<typeof ProjectHeaderRow>, 'dragHandleProps'> & { rows: ReactNode };
 const ProjectGroup = memo(function ProjectGroup({ rows, ...header }: ProjectGroupProps) {
   return (
     <SortableGroupItem id={`proj:${header.project}`}>
@@ -1518,7 +1522,7 @@ const ProjectGroup = memo(function ProjectGroup({ rows, ...header }: ProjectGrou
 // the row stops its own click, and that IS the mechanism (no target sniffing):
 // the NAME opens the detail pane, the chevron folds, the star favorites, and the
 // "+"/kebab open their menus.
-function ProjectHeaderRow({
+const ProjectHeaderRow = memo(function ProjectHeaderRow({
   project, taskCount, collapsed, source, droppableDisabled, dragHandleProps,
   isFavorite, onToggleFavorite, onToggleCollapse, onViewDetails, onAddTask, onAddFolder, onAddSession,
   onMoveUp, onMoveDown, sort, onSetSort, onFilterToProject,
@@ -1653,7 +1657,7 @@ function ProjectHeaderRow({
       {projectMenu.node}
     </>
   );
-}
+});
 
 /** Draws the next batch of a long list (list-batch.ts). */
 function ShowMoreRow({ batchKey, hidden, onShowMore }: {
@@ -7106,6 +7110,9 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   }, [handleLabelDrop]);
   // The grouped list's neighbours, in the order it draws: one identity each, so a project's row
   // (ProjectGroup, a memo) is not drawn again for a new function.
+  // useFavorites' toggle is a useCallback on the starred set: one star would hand all 72 project
+  // headers a new prop.
+  const toggleFavoriteProject = useLeanCallback((project: string) => { void favorites?.toggleFavoriteProject(project); }, []);
   const moveListProjectUp = useLeanCallback((project: string) => moveProjectBy(allGroupKeys, project, -1), []);
   const moveListProjectDown = useLeanCallback((project: string) => moveProjectBy(allGroupKeys, project, 1), []);
 
@@ -8923,7 +8930,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
                   source={projectRegistry.sourceByName.get(project.toLowerCase())}
                   droppableDisabled={activeDragType !== 'task'}
                   isFavorite={favorites?.isProjectFavorite(project)}
-                  onToggleFavorite={favorites ? favorites.toggleFavoriteProject : undefined}
+                  onToggleFavorite={favorites ? toggleFavoriteProject : undefined}
                   onToggleCollapse={toggleListProject}
                   onViewDetails={showProjectDetail}
                   // handleHeaderAddTask, not a raw signal write: it unfolds the

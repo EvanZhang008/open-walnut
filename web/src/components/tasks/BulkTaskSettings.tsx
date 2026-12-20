@@ -13,7 +13,7 @@ import type { Task } from '@open-walnut/core';
 import type { ContextMenuItem } from '@/utils/context-menu';
 import type { FocusTier } from '@/api/focus';
 import { useTaskStoreLatest, useTasksContextWhile } from '@/contexts/TasksContext';
-import { useFocusBarContextSafe } from '@/contexts/FocusBarContext';
+import { useFocusBarContextWhile } from '@/contexts/FocusBarContext';
 import { useConfirm } from '@/hooks/useConfirm';
 import { folderSubtreeIds } from '@/hooks/useTasks';
 import * as ICONS from '../common/Icons';
@@ -44,12 +44,13 @@ const fieldId = (field: PluginTaskField) => `${field.pluginId}.${field.key}`;
 
 /** `menuOpen`: the host's menu is on screen, so `rows` is asked for while drawing it. */
 export function useBulkTaskSettings(menuOpen: boolean): BulkTaskSettingsHandle {
-  // While the host's menu shows the rows they follow the store, drawn again on each task write;
-  // closed, the host (every project header of the task list) does not draw for one. A handler
-  // reads the store as it is when it runs.
+  // While the host's menu shows the rows they follow the store and the focus bar, drawn again on
+  // each task write or pin; closed, the host (every project header of the task list) draws for
+  // neither. `rows` is asked for only while the menu is open; the field picker, which outlives the
+  // menu, reads the store as it is when a value is picked.
   const shownStore = useTasksContextWhile(menuOpen);
   const latestStore = useTaskStoreLatest();
-  const focusBar = useFocusBarContextSafe();
+  const focusBar = useFocusBarContextWhile(menuOpen);
   const fields = usePluginTaskFields();
   const confirm = useConfirm();
   const picker = useCursorFlyout<{ field: PluginTaskField; ids: string[]; common: CommonValue; scope: BulkScope }>();
@@ -59,7 +60,7 @@ export function useBulkTaskSettings(menuOpen: boolean): BulkTaskSettingsHandle {
   // list on screen, a task the server had moved out of the project meanwhile was pinned with the
   // others, and one it had made there was left out (review r3 R3-I1).
   const membersOf = (scope: BulkScope): Task[] => {
-    const store = shownStore ?? latestStore();
+    const store = shownStore;
     if (!store) return [];
     const held = store.liveTasks();
     return scope.kind === 'folder'
@@ -97,7 +98,7 @@ export function useBulkTaskSettings(menuOpen: boolean): BulkTaskSettingsHandle {
         },
       })
       : [];
-    const fieldRows = (shownStore ?? latestStore())
+    const fieldRows = shownStore
       ? buildFieldRows({
         fields: fields.map((field) => ({
           id: fieldId(field),

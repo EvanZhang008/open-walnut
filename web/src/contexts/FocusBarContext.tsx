@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, use, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useFocusBar, type UseFocusBarReturn } from '@/hooks/useFocusBar';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import type { FocusTier } from '@/api/focus';
@@ -111,4 +111,13 @@ export function useFocusBarContext(): UseFocusBarReturn {
  */
 export function useFocusBarContextSafe(): UseFocusBarReturn | null {
   return useContext(FocusBarContext);
+}
+
+/**
+ * useFocusBarContextSafe only while `shown` (a menu open on screen): `use` reads a context only in
+ * the renders that call it, so closed, its component does not draw for a pin, an unpin or a tier
+ * change (BulkTaskSettings, mounted in every project header of the task list).
+ */
+export function useFocusBarContextWhile(shown: boolean): UseFocusBarReturn | null {
+  return shown ? use(FocusBarContext) : null;
 }
