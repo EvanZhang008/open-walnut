@@ -68,7 +68,7 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
     <div className={`app-modal-overlay pw-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="pw-modal wn-dialog" role="dialog" aria-modal="true" aria-label="Import passwords" data-testid="pw-import">
         <div className="pw-modal-head wn-dialog-head" data-fit-header="">
-          <h2 data-fit-title="">Import passwords</h2>
+          <h2 className="app-modal-title" data-fit-title="">Import passwords</h2>
           <button type="button" className="btn btn-icon wn-dialog-close" aria-label="Close" onClick={onClose}>{ICON_CLOSE}</button>
         </div>
         {added !== null ? (

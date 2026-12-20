@@ -15,6 +15,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { holdVaultLock } from './vault-lock'
 import { isolateUiPrefsContext } from './status-section-helpers'
 import { expectTitleOnKeysLine } from './header-line'
+import { expectDialogTitleType } from './dialog-title'
 
 test.use({ video: process.env.PW_DEMO_VIDEO ? 'on' : 'off' })
 test.describe.configure({ mode: 'serial' })
@@ -160,6 +161,8 @@ test('import a CSV after its dry run, and the security check finds the weak one'
   await page.getByTestId('pw-section-all').click()
   await page.getByRole('button', { name: 'Import…' }).click()
   const dialog = page.getByTestId('pw-import')
+  // The import dialog's title is the family's (it was 17 px bold, alone among the dialogs).
+  await expectDialogTitleType(dialog.locator('.wn-dialog-head [data-fit-title]'), 'the Passwords import dialog')
   await dialog.getByTestId('pw-import-file').setInputFiles({
     name: 'chrome.csv', mimeType: 'text/csv',
     buffer: Buffer.from(`name,url,username,password,note\nmail ${stamp},https://mail-${stamp}.example.test/,bob,123456,\nshop ${stamp},https://shop-${stamp}.example.test/,bob,Xq7!vT2p-Lm9#rW4,\n`),

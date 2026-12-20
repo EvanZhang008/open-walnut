@@ -269,7 +269,7 @@ function DrawingDialog({ items, onChange, onClose, onAttach, canAttach }: Dialog
     <div className={`drawing-pad-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) { e.preventDefault(); dialog.current?.focus(); } }} onKeyDownCapture={onKeyDown}>
       <div ref={dialog} className="drawing-pad wn-dialog" role="dialog" aria-modal="true" aria-label="Drawing" tabIndex={-1}>
         <header className="drawing-pad-header wn-dialog-head" data-fit-header="">
-          <h2 data-fit-title="">Drawing</h2>
+          <h2 className="app-modal-title" data-fit-title="">Drawing</h2>
           <button type="button" className="btn btn-icon wn-dialog-close" onClick={() => afterLabel({ kind: 'close' })} disabled={busy} aria-label="Close drawing">{ICON_CLOSE}</button>
         </header>
         <div className="drawing-pad-tools" role="toolbar" aria-label="Drawing tools">

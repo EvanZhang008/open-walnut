@@ -127,7 +127,7 @@ export function RouterSettingsDialog({ router, tasks, tasksLoading = false, onCl
         >
           <header className="router-settings-dialog-head wn-dialog-head" data-fit-header="" data-fit-top="">
             <div className="router-settings-dialog-titles">
-              <h2 className="router-settings-dialog-title wn-title" data-fit-title="" id={titleId}>{value.name.trim() || fresh.org_name || fresh.title}</h2>
+              <h2 className="app-modal-title router-settings-dialog-title wn-title" data-fit-title="" id={titleId}>{value.name.trim() || fresh.org_name || fresh.title}</h2>
               <span className="router-settings-dialog-sub">Router · {areaLabel || 'Area not configured'} · {routerStateWord(baseline.paused)}</span>
             </div>
             <button type="button" className="btn btn-icon wn-dialog-close" aria-label="Close" data-testid="router-settings-close" onClick={onClose}>{ICON_CLOSE}</button>

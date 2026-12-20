@@ -77,7 +77,7 @@
    `data-fit-top` (header-fit.css). */
 .router-settings-dialog-head { display: flex; gap: 12px; padding: 16px 18px 12px 20px; border-bottom: 1px solid var(--border); }
 .router-settings-dialog-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.router-settings-dialog-title { margin: 0; font-size: var(--font-size-lg); font-weight: 600; color: var(--fg); }
+.router-settings-dialog-title { margin: 0; }
 .router-settings-dialog-sub { font-size: var(--font-size-sm); color: var(--fg-secondary); }
 .router-settings-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .router-settings-dialog .org-router-settings-body { max-width: none; padding: 4px 20px 0; }

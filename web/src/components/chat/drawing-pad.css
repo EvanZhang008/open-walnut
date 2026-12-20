@@ -20,7 +20,7 @@
   gap: 8px;
 }
 .drawing-pad-header { justify-content: space-between; margin-bottom: 12px; }
-.drawing-pad-header h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.drawing-pad-header h2 { margin: 0; }
 /* Keys are the family's (.btn), the tools the shared segmented control: no key look of its own here. */
 .drawing-pad-tools { flex-wrap: wrap; margin-bottom: 12px; }
 .drawing-pad-tools-gap { flex: 1; }

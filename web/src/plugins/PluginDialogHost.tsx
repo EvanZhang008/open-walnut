@@ -110,7 +110,7 @@ function PluginDialog({ request }: { request: PluginDialogRequest }) {
     }}>
       <div ref={ref} className="plugin-dialog wn-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-testid="plugin-dialog">
         <header className="plugin-dialog-header wn-dialog-head" data-fit-header="">
-          <h2 id={titleId} data-fit-title="">{title}</h2>
+          <h2 className="app-modal-title" id={titleId} data-fit-title="">{title}</h2>
           <button type="button" className="btn btn-icon plugin-dialog-close wn-dialog-close" aria-label="Close dialog" onClick={close}>
             {ICON_CLOSE}
           </button>

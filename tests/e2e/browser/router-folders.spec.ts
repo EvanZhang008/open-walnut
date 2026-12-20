@@ -10,6 +10,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { MailFixtureServer, type MailFixture } from './mail-review-helpers';
 import { openApps, openPluginDetail } from './apps-store-helpers';
 import { expectTitleOnKeysLine } from './header-line';
+import { expectDialogTitleType } from './dialog-title';
 
 let server: MailFixtureServer;
 let fixture: MailFixture;
@@ -121,6 +122,7 @@ test('Apps › Mail: Settings opens the same dialog, the folders load, two are t
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute('data-router-id', routerId);
   await expectTitleOnKeysLine(dialog.locator('.router-settings-dialog-head'), "a router's settings dialog head");
+  await expectDialogTitleType(dialog.locator('.router-settings-dialog-title'), "a router's settings dialog");
   await expect(option(dialog, 'Projects/Alpha')).toBeVisible({ timeout: 30000 });
   await expect(option(dialog, 'inbox').locator('input')).toBeChecked();
   await page.waitForTimeout(800);

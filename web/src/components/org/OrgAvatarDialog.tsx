@@ -144,7 +144,7 @@ export function OrgAvatarDialog({ target, onRename, onClose }: Props) {
         <div className="app-modal org-avatar-dialog wn-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="org-avatar-dialog"
           ref={box} tabIndex={-1} onMouseDown={(e) => e.stopPropagation()}>
           <header className="org-avatar-head wn-dialog-head" data-fit-header="">
-            <h2 id={titleId} data-fit-title="">Edit {target.name}</h2>
+            <h2 className="app-modal-title" id={titleId} data-fit-title="">Edit {target.name}</h2>
             <button type="button" className="btn btn-icon wn-dialog-close" aria-label="Close" onClick={onClose}>{ICON_CLOSE}</button>
           </header>
           <div className="org-avatar-who">

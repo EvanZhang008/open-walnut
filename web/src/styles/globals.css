@@ -83,8 +83,8 @@
   --font-size-xs: 11px;  /* labels, badges, counts */
   --font-size-sm: 12px;  /* secondary text, meta lines */
   --font-size-md: 13px;  /* body text and controls */
-  --font-size-lg: 15px;  /* card titles */
-  --font-size-xl: 17px;  /* section and dialog headings */
+  --font-size-lg: 15px;  /* card and dialog titles */
+  --font-size-xl: 17px;  /* section and pane headings */
   --font-size-2xl: 20px; /* page titles */
   /* Elevation of things that sit ON a surface (a raised chip, a hovered row). Menus,
      popovers and dialogs use the overlay family's --overlay-shadow / --dialog-shadow. */
@@ -21081,6 +21081,8 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   padding: 20px 22px 16px;
   -webkit-font-smoothing: antialiased;
 }
+/* The title of every dialog that is named by words (a dialog's head, `wn-dialog-head`): one type.
+   A dialog never sets a size or a weight of its own on its title (tests/web/dialog-title-guard.test.ts). */
 .app-modal-title {
   font-size: var(--font-size-lg);
   font-weight: 600;

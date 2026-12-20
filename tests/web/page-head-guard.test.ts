@@ -204,6 +204,8 @@ describe('page heads: one title look and one New key look', () => {
       for (const m of src.matchAll(/<(h[1-6]|span|div|p)\b[^>]*className="([^"]*)"[^>]*>\s*([^<{]+?)\s*<\/\1>/g)) {
         const cls = m[2].split(/\s+/);
         const isHead = cls.some((c) => c === 'page-title' || c === 'pane-title') || /^h[1-3]$/.test(m[1]) || cls.some((c) => /kicker|eyebrow/.test(c));
+        // A dialog's title names the dialog, on a phone too: the phone bar names the page under it (the drawing pad's "Drawing").
+        if (cls.includes('app-modal-title')) continue;
         if (isHead && names.has(m[3]) && !cls.includes('page-name')) off.push(`${rel(f)}:${lineAt(src, m.index ?? 0)} ${m[0].replace(/\s+/g, ' ')}`);
       }
     }

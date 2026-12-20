@@ -27,9 +27,6 @@
 
 .settings-detail-dialog-title {
   margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-  line-height: 20px;
   overflow-wrap: anywhere;
 }
 

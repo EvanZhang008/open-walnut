@@ -3,6 +3,7 @@ import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 import { startPluginFixture, openPlugins, ensureSourceInstalled, expandSidebar, type PluginFixture } from './plugin-update-fixture'
 import { isolateUiPrefsContext } from './status-section-helpers'
+import { expectDialogTitleType } from './dialog-title'
 
 let fixture: PluginFixture
 const evidence = '/tmp/walnut-plugin-dialog'
@@ -159,6 +160,8 @@ test('owns one dialog, keeps duplicate work, closes cleanly and handles reloads 
     await expect(portal).toHaveCount(0)
     await expect(dialog.getByRole('button', { name: 'Open record options' })).toBeFocused()
     await expect(dialog).toBeVisible()
+    // A plugin's dialog draws its title in the family's type (it was 16 px).
+    await expectDialogTitleType(dialog.locator('.wn-dialog-head [data-fit-title]'), 'a plugin dialog')
     await dialog.getByRole('button', { name: 'Confirm record' }).click()
     const confirm = page.getByRole('dialog', { name: 'Confirm fixture record', exact: true })
     await expect(confirm).toBeVisible()

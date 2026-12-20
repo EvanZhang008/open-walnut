@@ -32,8 +32,6 @@
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 16px;
-  font-weight: 600;
 }
 
 .plugin-dialog-close {
