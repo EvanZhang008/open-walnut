@@ -196,7 +196,13 @@ describe('GET /api/v1/config — allowlist projection', () => {
 
   it('resolves "every experiment on" for the phone, keeping an experiment turned off alone', async () => {
     await fs.writeFile(CONFIG_FILE, CONFIG_WITH_EVERY_SECRET + 'experimental:\n  every_experiment: true\n  chat_reading_split: false\n')
-    const flags = (await request(createApp()).get('/api/v1/config')).body.config.experimental
+    // As a person's install reads it: without the test runs' own Threads (vitest.config.ts WALNUT_EXPERIMENTS_ON),
+    // whose mark keeps the old rule for the parts of Threads. Every experiment on turns Threads on as one set.
+    const runDefault = process.env.WALNUT_EXPERIMENTS_ON
+    delete process.env.WALNUT_EXPERIMENTS_ON
+    const flags = await request(createApp()).get('/api/v1/config').then((res) => res.body.config.experimental).finally(() => {
+      if (runDefault !== undefined) process.env.WALNUT_EXPERIMENTS_ON = runDefault
+    })
     expect(flags.chat_reading_split).toBe(false)
     expect(flags.every_experiment).toBe(true)
     // The few that copy or download all of the data keep their own switch (keepsOwnSwitch): each

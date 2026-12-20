@@ -354,8 +354,9 @@ describe('the switch', () => {
   const on = { threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true }
   it('in force only with the reply as the card in force too', () => {
     expect(cardStreamIn({ ...on, threads_card_stream: true })).toBe(true)
-    expect(cardStreamIn({ ...on })).toBe(false)
-    expect(cardStreamIn({ threads_card_stream: true })).toBe(false)
+    // Threads on (inferred from its parts) turns on every part in its set: each switch is held off here by name.
+    expect(cardStreamIn({ ...on, threads_card_stream: false })).toBe(false)
+    expect(cardStreamIn({ threads_card_stream: true, threads_reply_is_card: false })).toBe(false)
   })
 })
 

@@ -62,13 +62,14 @@ const end = (over: Partial<WorkEnd> = {}): WorkEnd => ({ kind: 'task', at: iso(3
 describe('every reason of the note', () => {
   const entries = Object.entries(NOTE_REASONS)
 
-  it('has a switch that is its own experiment, off until turned on alone', () => {
+  it('has a switch that is its own experiment, off by default and on with Threads (in the Threads set)', () => {
     expect(entries.map(([name]) => name)).toEqual(['ended', 'unseen'])
     for (const [name, reason] of entries) {
       const feature = EXPERIMENTAL_FEATURES.find((f) => f.id === reason.switch)
       expect(feature, name).toBeTruthy()
       expect(feature!.default, name).toBe(false)
-      expect(keepsOwnSwitch(reason.switch), name).toBe(true)
+      expect((feature as { inThreadsSet?: boolean }).inThreadsSet, name).toBe(true)
+      expect(keepsOwnSwitch(reason.switch), name).toBe(false)
     }
   })
 

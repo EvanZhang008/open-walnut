@@ -196,7 +196,8 @@ describe('older data and older versions', () => {
 })
 
 describe('the two reads on a real store', () => {
-  let switches = { threads_layers: true, threads_layers_auto: true }
+  // Threads on (inferred from its parts) turns on every part in its set: agent_files is held off here, as these reads place threads of his words only with it off.
+  let switches: Record<string, boolean> = { threads_layers: true, threads_layers_auto: true, threads_agent_files: false }
   let calls: string[] = []
   const stub = (read: 'file' | 'group', answer: (input: string) => Promise<string> | string) => setAuditReadOverride(read, async (input) => { calls.push(input); return answer(input) })
   const stored = () => fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`), 'utf8')
@@ -205,7 +206,7 @@ describe('the two reads on a real store', () => {
   const noOf = (input: string, title: string) => new RegExp(`T(\\d+) \\(opened[^\\n]*\\n  Title: ${title}`).exec(input)?.[1]
 
   beforeEach(async () => {
-    switches = { threads_layers: true, threads_layers_auto: true }
+    switches = { threads_layers: true, threads_layers_auto: true, threads_agent_files: false }
     setExperimentConfigReader(async () => ({ experimental: switches }))
     calls = []
     await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -275,7 +276,7 @@ describe('the two reads on a real store', () => {
     const before = await stored()
     stub('file', () => '{"under":1}')
     stub('group', () => '{"groups":[{"threads":[1,2],"root":1}]}')
-    for (const s of [{ threads_layers: true, threads_layers_auto: false }, { threads_layers: false, threads_layers_auto: true }]) {
+    for (const s of [{ threads_layers: true, threads_layers_auto: false, threads_agent_files: false }, { threads_layers: false, threads_layers_auto: true, threads_agent_files: false }]) {
       switches = s
       expect(await fileUnderOpen(NODE, soil.id)).toBe('skipped')
       expect(await groupNode(NODE)).toBe('skipped')

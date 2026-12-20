@@ -83,7 +83,8 @@ describe('real use is watched by three log rows', () => {
   const of = (msg: string) => rows.filter((r) => r.msg === msg).map((r) => r.data)
 
   beforeEach(() => {
-    setExperimentConfigReader(async () => ({ experimental: { threads_layers: true, threads_layers_auto: true } }))
+    // Threads on (inferred from its parts) turns on every part in its set: agent_files is held off here, as these reads place threads of his words only with it off.
+    setExperimentConfigReader(async () => ({ experimental: { threads_layers: true, threads_layers_auto: true, threads_agent_files: false } }))
     rows = []
     vi.spyOn(log.task, 'info').mockImplementation(((msg: string, data?: Record<string, unknown>) => { rows.push({ msg, data: data ?? {} }) }) as never)
   })

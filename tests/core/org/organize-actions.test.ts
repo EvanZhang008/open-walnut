@@ -9,7 +9,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-actions'))
 
-import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js'
+import { EXPERIMENTAL_FEATURES, keepsOwnSwitch } from '../../../src/core/experimental.js'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -111,12 +111,13 @@ describe('the registry and the switch', () => {
     expect({ name: organizeAction(id)!.name, line: organizeAction(id)!.line }).toEqual({ name, line })
   })
 
-  it('the switch is off by default, has its own switch only, and says so', () => {
+  it('the switch is off by default, comes with Threads (in the Threads set, no switch of its own), and never claims one', () => {
     const entry = EXPERIMENTAL_FEATURES.find((f) => f.id === ORGANIZE_ID) as unknown as Record<string, unknown>
     expect(ORGANIZE_ID).toBe('threads_organize')
-    expect([entry.default, entry.ownSwitchOnly]).toEqual([false, true])
+    expect([entry.default, entry.inThreadsSet]).toEqual([false, true])
+    expect(keepsOwnSwitch(ORGANIZE_ID)).toBe(false)
     expect(entry.name).toBe('Organize the Threads view: compact, merge, close and refresh from one key')
-    expect(entry.description).toContain('keeps its own switch')
+    expect(entry.description).not.toContain('keeps its own switch')
     expect((entry.summary as string).length).toBeLessThanOrEqual(120)
   })
 })

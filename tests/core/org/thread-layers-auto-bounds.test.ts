@@ -46,7 +46,8 @@ let calls: Array<{ read: string; input: string }> = []
 const stub = (read: 'file' | 'group', answer: (input: string) => Promise<string> | string) => setAuditReadOverride(read, async (input) => { calls.push({ read, input }); return answer(input) })
 
 beforeEach(async () => {
-  setExperimentConfigReader(async () => ({ experimental: { threads_layers: true, threads_layers_auto: true } }))
+  // Threads on (inferred from its parts) turns on every part in its set: agent_files is held off here, as these reads place threads of his words only with it off.
+  setExperimentConfigReader(async () => ({ experimental: { threads_layers: true, threads_layers_auto: true, threads_agent_files: false } }))
   calls = []
 })
 afterEach(() => { setAuditReadOverride('file', null); setAuditReadOverride('group', null); resetLayersAutoForTests(); resumeLeaderClocks() })

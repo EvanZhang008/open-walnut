@@ -64,7 +64,8 @@ beforeAll(async () => {
   setExperimentConfigReader(async () => ({ experimental: switches }))
   vi.spyOn(log.task, 'info')
 })
-beforeEach(() => { switches = { threads_layers: true, threads_followup_joins: true, threads_layers_auto: true } })
+// Threads on (inferred from its parts) turns on every part in its set: agent_files is held off here, as Walnut's reads place threads of his words only with it off.
+beforeEach(() => { switches = { threads_layers: true, threads_followup_joins: true, threads_layers_auto: true, threads_agent_files: false } })
 afterEach(() => { vi.mocked(log.task.info).mockClear(); setAuditReadOverride('join', null); setAuditReadOverride('file', null); resetLayersAutoForTests() })
 afterAll(async () => { setOneMatter(false); setReplyTag(false); setThreadsLayers(false); vi.restoreAllMocks(); _resetThreadsBackendForTesting(undefined); closeThreadsDb(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
@@ -297,7 +298,7 @@ describe('Walnut\'s own reads are no door: they never merge his message\'s threa
 
   it('Walnut\'s read of a new thread, switch on or off: it hangs under the thread it was read under, never merged into it', async () => {
     for (const joins of [true, false]) {
-      switches = { threads_layers: true, threads_layers_auto: true, threads_followup_joins: joins }
+      switches = { threads_layers: true, threads_layers_auto: true, threads_followup_joins: joins, threads_agent_files: false }
       const x = await node()
       await writeThreadsFor(x.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, forNow: undefined })) }, out: undefined }))
       setAuditReadOverride('file', async () => '{"under":1,"why":"a question of the hedge work"}')
