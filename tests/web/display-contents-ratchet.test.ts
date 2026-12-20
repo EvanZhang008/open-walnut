@@ -14,12 +14,17 @@
  * class, an attribute, a media or container query that turns the rule on and off, a value a module
  * picks by state), and can a query container stand under it, or be it? If both, make it a box in
  * every state instead (give it the size its children had as its parent's own), or add a browser
- * spec that makes the change and counts the boxes after it. A rule taken out is taken out of the
- * list too, so the list stays what the app holds.
+ * spec that makes the change and counts the boxes after it (tests/e2e/browser/box-kept-helpers.ts).
+ * A rule taken out is taken out of the list too, so the list stays what the app holds.
  *
- * What is read (tests/web/display-contents-scan.ts): every rule of web/src's sheets, named with the
- * at-rules around it, and every `display` a module of web/src sets itself (an inline style, an
- * assignment, CSS text), named with the value as written.
+ * Every line carries what those questions found for it (`Finding`), so a line is an answer and not
+ * only a count; a rule that flips over a query container names the browser spec that guards it,
+ * and the spec has to be there.
+ *
+ * What is read (tests/web/display-contents-scan.ts), in web/src and in the browser extension's
+ * own pages (packages/browser-extension/src): every rule of the sheets, named with the at-rules
+ * around it, and every `display` a module sets itself (an inline style, an assignment, CSS text),
+ * named with the value as written.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -27,8 +32,21 @@ import path from 'node:path';
 import { walk } from './css-scan';
 import { contentsInline, contentsRules } from './display-contents-scan';
 
-const WEB = path.join(__dirname, '../../web/src');
-const named = (f: string): string => path.relative(WEB, f).split(path.sep).join('/');
+const REPO = path.join(__dirname, '../..');
+/** Where the app's own pages are written: the web app, and the browser extension's panel and popup. */
+const ROOTS = ['web/src', 'packages/browser-extension/src'];
+const named = (f: string): string => path.relative(REPO, f).split(path.sep).join('/');
+
+/** What the two questions at the top found for a listed rule. */
+type Finding =
+  /** One value for as long as the element lives: no class, attribute or query turns the rule on or off. */
+  | 'one value'
+  /** On and off, and off is `display: none`: no box in either state. */
+  | 'none or contents'
+  /** `contents` in one state and a box in another; no query container under it or on it (read in the source). */
+  | 'flips, no container'
+  /** It flips (`flips` says with what) over a query container, or is one: `guard` is the browser spec that makes the change and counts the boxes. */
+  | { flips: string; guard: string };
 
 /**
  * What `found` holds beyond `listed`, and what `listed` names that `found` no longer holds. An
@@ -48,87 +66,96 @@ function compare(found: readonly string[], listed: readonly string[]): { added: 
 }
 
 /**
- * The rules that declare `display: contents` today, as `<file> :: [<at-rule> :: ]<selectors>`.
- * A line with no note says the rule stood in the sheets when the list was made (2026-12-19), not
- * that the questions above were answered for it. A line added since says how they were answered.
+ * The rules that declare `display: contents` today, as `<file> :: [<at-rule> :: ]<selectors>`, each
+ * with its finding (checked 2026-12-20).
  */
-const KNOWN_RULES: readonly string[] = [
-  'apps/mail/mail-reader.css :: .mail-attachment-slot',
-  'components/actions/ask-card.css :: .ask-card-answer :is(.org-answer-inline, .action-needed-approval, .org-answer-options, .org-answer-multi)',
-  'components/actions/ask-card.css :: .ask-card-answer :is(.org-thread-follow, .org-thread-letter, .org-thread-choice)',
-  'components/drawing/drawing-workspace.css :: .drawing-workspace-overlay',
-  'popout/ext-panel.css :: .ext-home-composer.is-docked .chat-input-controls',
-  'styles/attention-banner-dense.css :: .hpb-dense:not(.hpb-open) .hpb-body > .hft',
-  'styles/board-kanban.css :: .kanban-detail-session .session-panel-inset .session-panel-split .session-panel-chat-col',
-  'styles/choice-controls.css :: .wn-group-rows',
-  "styles/composer-controls.css :: .composer-control[data-add-menu='true'], .composer-control[data-add-menu='true'] > .side-question-root",
-  'styles/engine-settings-popover.css :: .engine-settings-scope-press',
-  'styles/globals.css :: .session-live-row',
-  'styles/globals.css :: .picture-item-bare',
-  'styles/globals.css :: .app-routed-page',
-  'styles/globals.css :: .thread-stack-off',
-  'styles/globals.css :: .task-batch-menu',
-  'styles/globals.css :: .draft-walnut-meta-row .draft-decision-row',
-  'styles/globals.css :: .fv-office-mount',
-  'styles/header-fit.css :: .mirrored-icon',
-  'styles/home-navigation.css :: .home-navigation-scroll:not(.is-stacked) > .todo-tasks-section',
-  'styles/inline-answer.css :: .org-answer-inline > .org-answer-options, .org-answer-inline > .org-answer-multi',
-  'styles/org-page.css :: .org-router-overview-facts > div',
-  'styles/org-threads.css :: .org-thread-held-ask',
-  'styles/pdf-preview.css :: .fv-pdf-text .markedContent',
-  'styles/phone-fixes-r4.css :: @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) :: .app-shell-navigation .mail-app .mail-reader-actions > .mail-task-slot, .app-shell-navigation .mail-app .mail-reader-actions .content-actions',
-  'styles/plugin-updates.css :: .plugin-provenance-row',
-  'styles/remote-hosts.css :: .rh-host-server-part',
-  'styles/row-pills.css :: @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) :: .home-navigation-scroll .todo-search-results .todo-item-content[data-search-meta] > .todo-item-title-row',
-  'styles/session-header-labels.css :: .session-header-labels-list > .task-tag-pills',
-  'styles/session-header-labels.css :: .session-panel-header-top[data-header-fit="tight"] .session-panel-title-meta',
-  'styles/settings-backup.css :: .backup-contents',
-  'styles/settings-rows.css :: .settings-disclosure-content:not([hidden])',
-  'styles/settings-sections-addons.css :: .settings-addons-contents',
-  'styles/settings-sections-addons.css :: .devices-qr-block.settings-addons-contents',
-  'styles/settings-sections-configure.css :: .settings-rows-contents',
-  'styles/settings-task-providers.css :: .tp-rule-list',
-  'styles/sidebar-peek.css :: .rail-item-pill-body',
-  'styles/tasks-page.css :: .tp-toolbar .tp-chip[data-fit-button] .wn-chip-label',
-  // Came with its rule (2026-12-20), so the questions above were asked for it. It turns on and
-  // off with the bar's `data-fit='stacked'` (ThreadListBar.tsx, useBarFit.ts). No query container
-  // stands under the sweep bar and it is none itself: of the sheets' rules that make an element a
-  // query container, none names a part of it (ThreadSweepBar.tsx draws keys, words and notes).
-  "styles/thread-list-bar.css :: .thread-list-bar[data-fit='stacked'] > .thread-sweep",
-  'styles/thread-map.css :: .thread-map-list',
-  'styles/thread-stay-field.css :: .thread-stay-live',
+const KNOWN_RULES: ReadonlyArray<readonly [string, Finding]> = [
+  ['web/src/apps/mail/mail-reader.css :: .mail-attachment-slot', 'one value'],
+  ['web/src/components/actions/ask-card.css :: .ask-card-answer :is(.org-answer-inline, .action-needed-approval, .org-answer-options, .org-answer-multi)', 'none or contents'],
+  ['web/src/components/actions/ask-card.css :: .ask-card-answer :is(.org-thread-follow, .org-thread-letter, .org-thread-choice)', 'one value'],
+  ['web/src/components/drawing/drawing-workspace.css :: .drawing-workspace-overlay', 'one value'],
+  ['web/src/popout/ext-panel.css :: .ext-home-composer.is-docked .chat-input-controls', { flips: 'with is-docked (the composer docked or grown); it is the query container itself, the send key its child', guard: 'tests/e2e/browser/extension-sidepanel.spec.ts' }],
+  ['web/src/styles/attention-banner-dense.css :: .hpb-dense:not(.hpb-open) .hpb-body > .hft', 'flips, no container'],
+  ['web/src/styles/board-kanban.css :: .kanban-detail-session .session-panel-inset .session-panel-split .session-panel-chat-col', 'one value'],
+  ['web/src/styles/choice-controls.css :: .wn-group-rows', 'one value'],
+  ["web/src/styles/composer-controls.css :: .composer-control[data-add-menu='true'], .composer-control[data-add-menu='true'] > .side-question-root", 'one value'],
+  ['web/src/styles/engine-settings-popover.css :: .engine-settings-scope-press', 'one value'],
+  ['web/src/styles/globals.css :: .session-live-row', 'one value'],
+  ['web/src/styles/globals.css :: .picture-item-bare', 'one value'],
+  ['web/src/styles/globals.css :: .app-routed-page', 'one value'],
+  ['web/src/styles/globals.css :: .thread-stack-off', { flips: 'with the thread stack on or off (one element, its class thread-stack or thread-stack-off); the whole chat history stands inside', guard: 'tests/e2e/browser/thread-stack-boxes-kept.spec.ts' }],
+  ['web/src/styles/globals.css :: .task-batch-menu', 'one value'],
+  ['web/src/styles/globals.css :: .draft-walnut-meta-row .draft-decision-row', 'one value'],
+  ['web/src/styles/globals.css :: .fv-office-mount', 'one value'],
+  ['web/src/styles/header-fit.css :: .mirrored-icon', 'one value'],
+  ['web/src/styles/home-navigation.css :: .home-navigation-scroll:not(.is-stacked) > .todo-tasks-section', 'flips, no container'],
+  ['web/src/styles/inline-answer.css :: .org-answer-inline > .org-answer-options, .org-answer-inline > .org-answer-multi', 'none or contents'],
+  ['web/src/styles/org-page.css :: .org-router-overview-facts > div', 'one value'],
+  ['web/src/styles/org-threads.css :: .org-thread-held-ask', 'one value'],
+  ['web/src/styles/pdf-preview.css :: .fv-pdf-text .markedContent', 'one value'],
+  ['web/src/styles/phone-fixes-r4.css :: @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) :: .app-shell-navigation .mail-app .mail-reader-actions > .mail-task-slot, .app-shell-navigation .mail-app .mail-reader-actions .content-actions', 'flips, no container'],
+  ['web/src/styles/plugin-updates.css :: .plugin-provenance-row', 'one value'],
+  ['web/src/styles/remote-hosts.css :: .rh-host-server-part', 'one value'],
+  ['web/src/styles/row-pills.css :: @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) :: .home-navigation-scroll .todo-search-results .todo-item-content[data-search-meta] > .todo-item-title-row', 'flips, no container'],
+  ['web/src/styles/session-header-labels.css :: .session-header-labels-list > .task-tag-pills', 'one value'],
+  ['web/src/styles/session-header-labels.css :: .session-panel-header-top[data-header-fit="tight"] .session-panel-title-meta', 'flips, no container'],
+  ['web/src/styles/settings-backup.css :: .backup-contents', 'one value'],
+  ['web/src/styles/settings-rows.css :: .settings-disclosure-content:not([hidden])', 'none or contents'],
+  ['web/src/styles/settings-sections-addons.css :: .settings-addons-contents', 'one value'],
+  ['web/src/styles/settings-sections-addons.css :: .devices-qr-block.settings-addons-contents', 'one value'],
+  ['web/src/styles/settings-sections-configure.css :: .settings-rows-contents', 'one value'],
+  ['web/src/styles/settings-task-providers.css :: .tp-rule-list', 'one value'],
+  ['web/src/styles/sidebar-peek.css :: .rail-item-pill-body', 'one value'],
+  ['web/src/styles/tasks-page.css :: .tp-toolbar .tp-chip[data-fit-button] .wn-chip-label', 'one value'],
+  // With the bar's `data-fit='stacked'` (ThreadListBar.tsx, useBarFit.ts). The sweep bar draws keys, words and notes.
+  ["web/src/styles/thread-list-bar.css :: .thread-list-bar[data-fit='stacked'] > .thread-sweep", 'flips, no container'],
+  ['web/src/styles/thread-map.css :: .thread-map-list', 'one value'],
+  ['web/src/styles/thread-stay-field.css :: .thread-stay-live', { flips: "with a card held by his choice (stay-said.tsx keeps one tree: thread-stay-live, then thread-stay-field and thread-stay-under); the decision's field and its composer stand inside", guard: 'tests/e2e/browser/thread-reply-stays.spec.ts' }],
+  ['packages/browser-extension/src/ui.css :: .item:has(.revealed) .row-text', 'flips, no container'],
 ];
 
 /** The styles a module sets itself that can be `contents` today, as `<file> :: <the value as written>`. */
-const KNOWN_INLINE: readonly string[] = [
-  // The wrapper of a dialog drawn from a menu row: it only stops the dialog's events at the row.
-  // One value in every state, and what it wraps is portalled out of it.
-  "components/tasks/ProjectHeaderMenus.tsx :: 'contents'",
+const KNOWN_INLINE: ReadonlyArray<readonly [string, Finding]> = [
+  // The wrapper of a dialog drawn from a menu row: it only stops the dialog's events at the row,
+  // and what it wraps is portalled out of it.
+  ["web/src/components/tasks/ProjectHeaderMenus.tsx :: 'contents'", 'one value'],
 ];
+const listed = (list: ReadonlyArray<readonly [string, Finding]>): string[] => list.map(([entry]) => entry);
 
 describe('display: contents in the style sheets and the modules', () => {
-  const sheets = walk(WEB, ['.css']).sort();
-  const modules = walk(WEB, ['.ts', '.tsx']).sort();
+  const sheets = ROOTS.flatMap((root) => walk(path.join(REPO, root), ['.css']).sort());
+  const modules = ROOTS.flatMap((root) => walk(path.join(REPO, root), ['.ts', '.tsx']).sort());
   const rules = sheets.flatMap((f) => contentsRules(named(f), fs.readFileSync(f, 'utf8')));
   const inline = modules.flatMap((f) => contentsInline(named(f), fs.readFileSync(f, 'utf8')));
 
-  it('finds the sheets and the modules', () => {
-    expect(sheets.length).toBeGreaterThan(0);
-    expect(modules.length).toBeGreaterThan(0);
+  it('finds the sheets and the modules of every root', () => {
+    for (const root of ROOTS) {
+      expect(sheets.filter((f) => named(f).startsWith(`${root}/`)).length, `${root}: sheets`).toBeGreaterThan(0);
+      expect(modules.filter((f) => named(f).startsWith(`${root}/`)).length, `${root}: modules`).toBeGreaterThan(0);
+    }
     expect(rules.length).toBeGreaterThan(0);
   });
 
   it('declares it only in the rules listed here', () => {
-    expect(compare(rules, KNOWN_RULES).added, 'a new `display: contents` rule: see the note at the top of this file before listing it').toEqual([]);
+    expect(compare(rules, listed(KNOWN_RULES)).added, 'a new `display: contents` rule: see the note at the top of this file before listing it').toEqual([]);
   });
 
   it('sets it from a module only where listed here', () => {
-    expect(compare(inline, KNOWN_INLINE).added, 'a module sets `display: contents` itself: see the note at the top of this file before listing it').toEqual([]);
+    expect(compare(inline, listed(KNOWN_INLINE)).added, 'a module sets `display: contents` itself: see the note at the top of this file before listing it').toEqual([]);
   });
 
   it('lists nothing the sheets and the modules no longer hold', () => {
-    const gone = [...compare(rules, KNOWN_RULES).gone, ...compare(inline, KNOWN_INLINE).gone];
+    const gone = [...compare(rules, listed(KNOWN_RULES)).gone, ...compare(inline, listed(KNOWN_INLINE)).gone];
     expect(gone, 'taken out of the app (or its selector, its query or its value changed): take it out of the list here too').toEqual([]);
+  });
+
+  it('names, for every rule that flips over a query container, a browser spec that counts the boxes', () => {
+    for (const [entry, finding] of [...KNOWN_RULES, ...KNOWN_INLINE]) {
+      if (typeof finding === 'string') continue;
+      const spec = path.join(REPO, finding.guard);
+      expect(fs.existsSync(spec), `${entry}: its guard ${finding.guard} is there`).toBe(true);
+      expect(fs.readFileSync(spec, 'utf8'), `${entry}: its guard ${finding.guard} counts the boxes`).toContain('boxesLost(');
+    }
   });
 
   it('keeps the session panel\'s split and chat column boxes with no view open', () => {
