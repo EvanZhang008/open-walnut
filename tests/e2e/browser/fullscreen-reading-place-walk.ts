@@ -22,7 +22,7 @@ import { test, expect, type Locator } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { openHeavyHome } from './home-to-org-commit-reads'
-import { IDLE_WAIT_MS, SLACK, expectSettled, gapOf } from './fullscreen-reading-place'
+import { IDLE_WAIT_MS, PASS_WAIT_MS, SLACK, expectSettled, gapOf } from './fullscreen-reading-place'
 import { AT_END, readingLine, type Again, type Place } from './reading-line'
 
 export const SEED = 0x2026_1219
@@ -32,13 +32,16 @@ const RANDOM_CLICKS = 6
 const READ_ON = [-1500, -700] as const
 const CLICKS = RANDOM_CLICKS + READ_ON.length
 /**
- * The longest one settle of the walk waits, in both engines (IDLE_WAIT_MS, 10 s, the main thread's
- * quiet it replaced in Chromium; below the 20 s pass wait it replaced in WebKit), so that its worst
- * case stays inside its 600 s: 18 settles (two at the start, two a step) 180 s, openHeavyHome's two
- * 60 s waits and its settled page (120 s) 240 s, the button's 30 s, and a 15 s class wait a step (CI's
- * expect timeout) 120 s: 570 s.
+ * The longest one settle of the walk waits: the main spec's waits for the same thing
+ * (fullscreen-reading-place.ts), PASS_WAIT_MS (20 s) in WebKit, where WebKit's layer release passes
+ * still run after a click, and IDLE_WAIT_MS (10 s) in Chromium. A settle that reaches it fails the
+ * walk at that step (expectSettled), so it bounds how long one step may take to stand still, not the
+ * walk's 600 s. Chromium's worst case without a red settle: 18 settles (two at the start, two a step)
+ * 180 s, openHeavyHome's two 60 s waits and its settled page (up to 125 s) 245 s, the button's 30 s,
+ * and a 15 s class wait a step (CI's expect timeout) 120 s: 575 s. In WebKit, settles that each
+ * take close to 20 s would reach the 600 s first, and that is a red too.
  */
-const WALK_SETTLE_MS = IDLE_WAIT_MS
+const walkSettleMs = (webkit: boolean) => (webkit ? PASS_WAIT_MS : IDLE_WAIT_MS)
 
 /** mulberry32: the same steps for the same seed. */
 function seeded(seed: number): () => number {
@@ -70,7 +73,7 @@ export function defineReadingPlaceWalk(): void {
 
   test(`a seeded walk over full screen keeps the reader's line (seed ${SEED})`, async ({ page, browserName }) => {
     const webkit = browserName === 'webkit'
-    const settleMs = WALK_SETTLE_MS
+    const settleMs = walkSettleMs(webkit)
     const random = seeded(SEED)
     const between = (lo: number, hi: number) => Math.round(lo + random() * (hi - lo))
     await openHeavyHome(page)
