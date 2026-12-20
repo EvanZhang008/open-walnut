@@ -36,6 +36,7 @@ import { KEPT_ATTR } from '@/utils/kept-element';
 import { holdsWheelScrolled, watchWheelScrolls } from '@/utils/wheel-scrolled';
 import { experimentalOn, useExperimental } from '@/hooks/useExperimental';
 import { pressOrSwitchHeld, pressServing, whenPressServed } from '@/utils/press-served';
+import { TEST_HOOKS } from '@/utils/test-hooks';
 
 /** The row's own height while its content is out. */
 const RELEASE_HEIGHT_VAR = '--layer-release-h';
@@ -47,6 +48,32 @@ const RESIZE_QUIET_MS = 400;
 const OFFSCREEN_MARGIN_PX = 200;
 /** The empty animation that starts each time a history enters the page's drawing (globals.css). */
 export const DRAWN_ANIMATION = 'session-history-drawn';
+/** What a box's passes are doing, for the browser specs (TEST_HOOKS builds only). */
+export interface LayerReleaseState {
+  /** A pass has rows to take out still, or out now. */
+  running: boolean;
+  /** A pass is planned: its timer is set, or it waits for a press to be served. */
+  due: boolean;
+  /** A 'drawn' pass is owed (it is asked again when the pass running ends, or at the next scroll). */
+  owed: boolean;
+}
+const testStates = new WeakMap<HTMLElement, () => LayerReleaseState>();
+/** What the passes of `box` are doing (TEST_HOOKS builds; null where none watch it: off Mac desktop WebKit). */
+export function layerReleaseState(box: HTMLElement): LayerReleaseState | null {
+  return testStates.get(box)?.() ?? null;
+}
+/**
+ * The browser specs' handle (TEST_HOOKS builds only): the passes' delays, and for a box on Mac desktop
+ * WebKit whether a pass runs, is planned or is owed (null elsewhere: no pass runs there). A spec waits
+ * on this state, not on a silence window guessed from outside (tests/e2e/browser/fullscreen-reading-place.ts).
+ */
+if (TEST_HOOKS && typeof window !== 'undefined') {
+  (window as unknown as { __walnutLayerRelease?: unknown }).__walnutLayerRelease = {
+    settleMs: SETTLE_DELAY_MS,
+    resizeMs: RESIZE_QUIET_MS,
+    state: layerReleaseState,
+  };
+}
 /** Rows one batch takes out together, for one frame. */
 const MAX_ROWS_PER_PASS = 16;
 
@@ -352,6 +379,8 @@ export function useReleaseOffscreenLayers(
   const run = useRef<(kind: PassKind) => void>(() => {});
   /** One wait for a press per kind of pass asked. */
   const pressKeys = useRef<Record<PassKind, object>>({ settled: {}, drawn: {}, resized: {} });
+  /** The kinds of pass waiting for a press to be served (the browser specs' state only). */
+  const pressWaits = useRef(new Set<PassKind>());
   run.current = (asked) => {
     const box = containerRef.current;
     if (!box || !isMacDesktopWebKit()) return;
@@ -359,7 +388,11 @@ export function useReleaseOffscreenLayers(
     if (document.hidden) { if (asked === 'drawn') drawnOwed.current = true; return; }
     // Its plan reads every row's box: a press being served first (press-served.ts).
     // A reply that started meanwhile has the 'settled' pass after it, as when its timer is cleared.
-    if (pressServing()) { whenPressServed('layer release', pressKeys.current[asked], () => { if (!streaming.current) run.current(asked); }); return; }
+    if (pressServing()) {
+      pressWaits.current.add(asked);
+      whenPressServed('layer release', pressKeys.current[asked], () => { pressWaits.current.delete(asked); if (!streaming.current) run.current(asked); });
+      return;
+    }
     const kind: PassKind = resized.current ? 'resized' : asked;
     // One pass at a time: a pass already running covers a 'settled' ask, a 'drawn' one runs after
     // it; a width change starts over, every row again.
@@ -417,7 +450,7 @@ export function useReleaseOffscreenLayers(
       if (width >= 0 && w !== width) {
         resized.current = true;
         window.clearTimeout(resizeTimer);
-        resizeTimer = window.setTimeout(() => { if (!streaming.current) run.current('resized'); }, RESIZE_QUIET_MS);
+        resizeTimer = window.setTimeout(() => { resizeTimer = 0; if (!streaming.current) run.current('resized'); }, RESIZE_QUIET_MS);
       }
       width = w;
     });
@@ -427,7 +460,7 @@ export function useReleaseOffscreenLayers(
     const drawn = () => {
       if (streaming.current) return;
       window.clearTimeout(drawnTimer);
-      drawnTimer = window.setTimeout(() => { if (!streaming.current) run.current('drawn'); }, SETTLE_DELAY_MS);
+      drawnTimer = window.setTimeout(() => { drawnTimer = 0; if (!streaming.current) run.current('drawn'); }, SETTLE_DELAY_MS);
     };
     const drawnAll = () => { redrawn.current = null; drawn(); };
     askDrawn.current = drawn;
@@ -460,7 +493,15 @@ export function useReleaseOffscreenLayers(
       else if (drawnOwed.current) drawn();
     };
     document.addEventListener('visibilitychange', onShown);
+    if (TEST_HOOKS) {
+      testStates.set(box, () => ({
+        running: pass.current?.running === true,
+        due: resizeTimer !== 0 || drawnTimer !== 0 || pressWaits.current.size > 0,
+        owed: drawnOwed.current,
+      }));
+    }
     return () => {
+      if (TEST_HOOKS) testStates.delete(box);
       box.removeEventListener('scroll', onScroll);
       widthWatch?.disconnect();
       rowWatch?.disconnect();

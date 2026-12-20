@@ -16,7 +16,7 @@ import { parseHTML } from 'linkedom';
 import { createElement, act } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 import {
-  DRAWN_ANIMATION, endLayerRelease, releaseRows, rowsOffView, useReleaseOffscreenLayers, type FrameClock,
+  DRAWN_ANIMATION, endLayerRelease, layerReleaseState, releaseRows, rowsOffView, useReleaseOffscreenLayers, type FrameClock,
 } from '../../web/src/components/sessions/release-offscreen-layers';
 import { insideLayerRelease, isLayerReleaseStyleWrite } from '../../web/src/utils/layer-release-mark';
 import { resetWheelScrollsForTest, watchWheelScrolls } from '../../web/src/utils/wheel-scrolled';
@@ -384,6 +384,38 @@ describe('useReleaseOffscreenLayers', () => {
     runFrames(40, rows, seen);
     expect([...seen].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18, 19]);
     expect(marked(rows)).toEqual([]);
+  });
+
+  // The browser specs wait on this, not on a silence window (review of 9bceb9f2 round 2: a 1 s window
+  // read the place before the 'drawn' pass the exit owes, 1.5 s after it was asked).
+  it('says, for the browser specs, whether a pass runs, is planned or is owed, until all are done', async () => {
+    const { box, rows } = history(Array(20).fill(600), 6000);
+    const atBottom = { current: false };
+    function Probe() { useReleaseOffscreenLayers({ current: box }, false, atBottom); return null; }
+    root = createRoot(document.createElement('div'));
+    await act(async () => { root!.render(createElement(Probe)); });
+    const watch = widthWatchers.at(-1)!;
+    watch([{ contentRect: { width: 500 } }]);
+    // The box's first show plans a 'drawn' pass.
+    expect(layerReleaseState(box)).toEqual({ running: false, due: true, owed: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(layerReleaseState(box)?.running).toBe(true);
+    runFrames(40, rows, new Set());
+    expect(layerReleaseState(box)).toEqual({ running: false, due: false, owed: false });
+    // A width change: planned for 400 ms, then a pass runs, then nothing.
+    watch([{ contentRect: { width: 440 } }]);
+    expect(layerReleaseState(box)).toEqual({ running: false, due: true, owed: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(layerReleaseState(box)).toEqual({ running: true, due: false, owed: false });
+    runFrames(40, rows, new Set());
+    expect(layerReleaseState(box)).toEqual({ running: false, due: false, owed: false });
+    // A pass asked while a press is being served waits for it: planned.
+    watch([{ contentRect: { width: 420 } }]);
+    pressed();
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(layerReleaseState(box)).toEqual({ running: false, due: true, owed: false });
+    await act(async () => { runFrames(1, rows, new Set()); await vi.advanceTimersByTimeAsync(1); });
+    expect(layerReleaseState(box)?.running).toBe(true);
   });
 
   // A batch kept out past a press stayed out as the page pressed for showed: Home shown again from
