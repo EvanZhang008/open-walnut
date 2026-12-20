@@ -17,7 +17,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { updateJsonFile } from '../../utils/fs.js';
 import { readJsonFileShaped } from '../../utils/json-kept.js';
 import {
-  BENCH_VERDICTS, CLOSE_CLASSES, DAY_MS, addCounts, dayVerdict, zeroCounts, type BenchCounts, type BenchVerdict, type OpenNow,
+  BENCH_VERDICTS, CLOSE_CLASSES, COUNT_KEYS, DAY_MS, addCounts, dayVerdict, zeroCounts, type BenchCounts, type BenchVerdict, type OpenNow,
 } from './thread-benchmark-rules.js';
 
 export const DAYS_KEPT = 90;
@@ -54,7 +54,8 @@ function normalizeCounts(raw: unknown): BenchCounts {
   const r = obj(raw) ?? {};
   const closedRaw = obj(r.closed) ?? {};
   const out = zeroCounts();
-  for (const k of ['messages', 'chat', 'opened', 'merged', 'mergedFast', 'kept', 'keptUntitled', 'keptOneMessage', 'nodeOpened', 'nodeMerged', 'splits', 'hisMerges', 'agentMerges', 'upsetWords'] as const) out[k] = num(r[k]);
+  // A count an older row lacks (`chat`, the merges by writer, `chatOpened`, `chatJoins`) reads 0.
+  for (const k of COUNT_KEYS) out[k] = num(r[k]);
   for (const k of CLOSE_CLASSES) out.closed[k] = num(closedRaw[k]);
   if (typeof r.mergeMsMedian === 'number' && Number.isFinite(r.mergeMsMedian) && r.mergeMsMedian >= 0) out.mergeMsMedian = r.mergeMsMedian;
   return out;

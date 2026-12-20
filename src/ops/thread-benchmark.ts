@@ -10,7 +10,7 @@ import { badInput } from './own-refusal.js'
 
 interface Counts {
   messages?: number; chat?: number; opened?: number; merged?: number; mergedFast?: number; mergeMsMedian?: number; kept?: number; keptUntitled?: number
-  nodeOpened?: number; nodeMerged?: number; splits?: number; hisMerges?: number; agentMerges?: number; upsetWords?: number; closed?: Record<string, number>
+  nodeOpened?: number; nodeMerged?: number; splits?: number; hisMerges?: number; agentMerges?: number; walnutMerges?: number; sessionMerges?: number; chatOpened?: number; chatJoins?: number; upsetWords?: number; closed?: Record<string, number>
 }
 interface Totals { counts?: Counts; complaints?: number; verdict?: string }
 
@@ -36,7 +36,8 @@ export function benchSentence(t: Totals, span = false): string {
     + `${c.kept ?? 0} stayed (${c.keptUntitled ?? 0} still untitled); agents and Walnut opened ${c.nodeOpened ?? 0} more (${c.nodeMerged ?? 0} merged away); ${c.splits ?? 0} split(s). `
     + `Closed: ${closed.himself ?? 0} by him in the list, ${closed.asked ?? 0} by an agent he asked, ${closed.his_word ?? 0} by an agent on his word otherwise, `
     + `${closed.walnut ?? 0} by Walnut as settled, ${closed.node ?? 0} by an agent on its own, ${closed.reacted ?? 0} by a reaction of his elsewhere. `
-    + `Merges made: ${c.hisMerges ?? 0} by him in the list, ${c.agentMerges ?? 0} by an agent or Walnut. `
+    + `Merges made: ${c.hisMerges ?? 0} by him in the list, ${c.agentMerges ?? 0} by an agent or Walnut (${c.walnutMerges ?? 0} by Walnut, ${c.sessionMerges ?? 0} by a session). `
+    + `Sessions made ${c.chatOpened ?? 0} of the threads his messages opened a thread with thread_create from chat, and joined ${c.chatJoins ?? 0} of his chat messages to an open thread with no merge record. `
     + `${c.upsetWords ?? 0} of his messages may read upset by their words (a word list, with false hits); ${t.complaints ?? 0} complaint(s) kept by the reflection.`
 }
 

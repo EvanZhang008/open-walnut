@@ -63,7 +63,7 @@ const idle = (taskId: string, why: BenchResult['why']): BenchResult => ({ taskId
 
 /** Nothing of the day is on this node's threads: no row is written for it. Pure. */
 export function emptyDay(c: BenchCounts): boolean {
-  return !c.messages && !c.opened && !c.nodeOpened && !c.splits && !c.hisMerges && !c.agentMerges && !Object.values(c.closed).some(Boolean);
+  return !c.messages && !c.opened && !c.nodeOpened && !c.splits && !c.hisMerges && !c.agentMerges && !c.chatJoins && !Object.values(c.closed).some(Boolean);
 }
 
 /** Today and the `n - 1` UTC days before it, newest first. Pure. */
@@ -168,7 +168,8 @@ async function countNode(taskId: string, opts: BenchOpts): Promise<BenchResult> 
     for (const [i, date] of dates.entries()) {
       const prev = file.days[date]?.[taskId];
       if (prev?.final) continue;
-      const counts = dayCounts(threads, date, chat);
+      // The node's id: its own session's joins of his chat-only threads (dayCounts chatJoins).
+      const counts = dayCounts(threads, date, chat, taskId);
       if (emptyDay(counts) && !prev) continue;
       // A day before yesterday: what is still there.
       const backfilled = i >= 2;

@@ -18,7 +18,13 @@
  *              agent he asked in words, an agent on his word otherwise, Walnut as settled, a node
  *              on its own, a reaction of his elsewhere;
  *   hisMerges  the merges made that day by him in the list, and `agentMerges` by an agent or Walnut
- *              (he asked whether he cleans up himself or the agents do);
+ *              (he asked whether he cleans up himself or the agents do), split by the writer the
+ *              merge record keeps (ThreadMerged.by): `walnutMerges` by Walnut itself ('agent'),
+ *              `sessionMerges` by a task's session ('task:<id>');
+ *   chatOpened the threads his messages of the day opened that a session made a thread of with
+ *              thread_create from "chat" (OrgThread.chatOpenedBy, thread-explicit-open.ts);
+ *   chatJoins  his chat-only threads the node's session joined into another with no record left
+ *              (thread-chat-first.ts joinTurn, `record: false`): read from the target's `wasBy`;
  *   upsetWords his messages of the day whose words may read upset (reflection/signals.ts: a word
  *              list that picks candidates, false hits among them).
  * `open` is the node's open threads at the time of the count. The verdict (dayVerdict) says in one
@@ -108,7 +114,16 @@ export interface BenchCounts {
   splits: number;
   closed: Record<CloseClass, number>;
   hisMerges: number;
+  /** Every merge of the day not his: `walnutMerges` + `sessionMerges` + any other writer. */
   agentMerges: number;
+  /** Of `agentMerges`: by Walnut itself (writer 'agent'). A row written before it reads 0. */
+  walnutMerges: number;
+  /** Of `agentMerges`: by a task's session (writer 'task:<id>'). A row written before it reads 0. */
+  sessionMerges: number;
+  /** Of `opened`: made a thread by a session's thread_create from "chat". A row written before it reads 0. */
+  chatOpened: number;
+  /** His chat-only threads joined into another with no merge record (chat-first's turn join). A row written before it reads 0. */
+  chatJoins: number;
   upsetWords: number;
 }
 
@@ -117,8 +132,15 @@ export interface OpenNow { total: number; needs: number; answered: number; untit
 
 export const zeroClosed = (): Record<CloseClass, number> => Object.fromEntries(CLOSE_CLASSES.map((k) => [k, 0])) as Record<CloseClass, number>;
 export const zeroCounts = (): BenchCounts => ({
-  messages: 0, chat: 0, opened: 0, merged: 0, mergedFast: 0, kept: 0, keptUntitled: 0, keptOneMessage: 0, nodeOpened: 0, nodeMerged: 0, splits: 0, closed: zeroClosed(), hisMerges: 0, agentMerges: 0, upsetWords: 0,
+  messages: 0, chat: 0, opened: 0, merged: 0, mergedFast: 0, kept: 0, keptUntitled: 0, keptOneMessage: 0, nodeOpened: 0, nodeMerged: 0, splits: 0, closed: zeroClosed(),
+  hisMerges: 0, agentMerges: 0, walnutMerges: 0, sessionMerges: 0, chatOpened: 0, chatJoins: 0, upsetWords: 0,
 });
+
+/** The plain number fields of BenchCounts: what a stored row reads (missing: 0) and what two rows add. */
+export const COUNT_KEYS = [
+  'messages', 'chat', 'opened', 'merged', 'mergedFast', 'kept', 'keptUntitled', 'keptOneMessage', 'nodeOpened', 'nodeMerged', 'splits',
+  'hisMerges', 'agentMerges', 'walnutMerges', 'sessionMerges', 'chatOpened', 'chatJoins', 'upsetWords',
+] as const satisfies ReadonlyArray<keyof BenchCounts>;
 
 /** The UTC day `date` (YYYY-MM-DD) as [from, to) in ms. */
 export function dayWindow(date: string): { from: number; to: number } {
@@ -166,10 +188,46 @@ export function chatKeptIn(threads: readonly OrgThread[], kept: readonly ChatKep
 }
 
 /**
- * The counts of one UTC day on one node's threads (open, closed and merged records alike), and his
- * messages of the day kept as chat (`kept`). Pure.
+ * His chat-only threads joined into another in the window with no record left (thread-chat-first.ts
+ * joinTurn merges with `record: false`): the target keeps the id in `wasBy` (who, when) and his
+ * messages with `mergedFrom`, and no thread of that id is left on the node. Each id once. The writer
+ * is the node's own session (`task:<node>`, the one joinTurn writes; any session's when `node` is not
+ * given), so a merge across the task tree (thread-tree-merge.ts, also without a record here) by
+ * another node is left out, and so is a moved message that is no chat message of his. A bound: the
+ * same session's thread_split of a chat message straight into another thread (splitMessageInto)
+ * leaves the same marks, as does a merge whose record was swept (a week after it, or past
+ * CLOSED_KEPT). Pure.
  */
-export function dayCounts(threads: readonly OrgThread[], date: string, kept: readonly ChatKept[] = []): BenchCounts {
+export function chatJoinsIn(threads: readonly OrgThread[], w: { from: number; to: number }, node?: string): number {
+  const here = new Set(threads.map((t) => t.id));
+  const joined = new Set<string>();
+  for (const t of threads) {
+    if (t.mergedInto || t.movedTo || !t.wasBy) continue;
+    for (const [id, was] of Object.entries(t.wasBy)) {
+      if (joined.has(id) || here.has(id) || !inWindow(was.at, w)) continue;
+      if (node ? was.by !== `task:${node}` : !was.by.startsWith('task:')) continue;
+      // His messages it brought, when still marked so (a later merge of the target marks them with the target's id).
+      if (t.messages.some((m) => m.mergedFrom === id && m.via !== 'chat')) continue;
+      joined.add(id);
+    }
+  }
+  return joined.size;
+}
+
+/** Count a merge of the day by its writer (ThreadMerged.by): him, Walnut itself, a task's session. Mutates `out`. */
+function countMerge(out: BenchCounts, by: string): void {
+  if (by === 'human') { out.hisMerges++; return; }
+  out.agentMerges++;
+  if (by === 'agent') out.walnutMerges++;
+  else if (by.startsWith('task:')) out.sessionMerges++;
+}
+
+/**
+ * The counts of one UTC day on one node's threads (open, closed and merged records alike), and his
+ * messages of the day kept as chat (`kept`). `node`: the node's task id, the writer of its own
+ * session's joins (chatJoinsIn). Pure.
+ */
+export function dayCounts(threads: readonly OrgThread[], date: string, kept: readonly ChatKept[] = [], node?: string): BenchCounts {
   const w = dayWindow(date);
   const out = zeroCounts();
   const mergeMs: number[] = [];
@@ -177,12 +235,13 @@ export function dayCounts(threads: readonly OrgThread[], date: string, kept: rea
   out.chat = chatKeptIn(threads, kept, w);
   out.messages = said.length + out.chat;
   out.upsetWords = said.filter(({ message }) => isFrustrated(saidOf(message))).length;
+  out.chatJoins = chatJoinsIn(threads, w, node);
   const messageOf = messagesById(threads);
   for (const t of threads) {
     const cls = closeClass(t, messageOf);
     if (cls && inWindow(t.closed?.at, w)) out.closed[cls]++;
-    // A merge of the day, whatever day the merged thread was made: by him in the list, or by an agent or Walnut.
-    if (t.mergedInto && inWindow(t.mergedInto.at, w)) { if (t.mergedInto.by === 'human') out.hisMerges++; else out.agentMerges++; }
+    // A merge of the day, whatever day the merged thread was made: by him in the list, by Walnut, or by a session.
+    if (t.mergedInto && inWindow(t.mergedInto.at, w)) countMerge(out, t.mergedInto.by);
     // Moved to another node: counted on the node it lives on now.
     if (t.movedTo || !inWindow(t.createdAt, w)) continue;
     if (t.splitOut) { out.splits++; continue; }
@@ -196,6 +255,8 @@ export function dayCounts(threads: readonly OrgThread[], date: string, kept: rea
       continue;
     }
     out.opened++;
+    // A session's thread_create from "chat" took his message's thread (a merged record keeps no such mark).
+    if (t.chatOpenedBy) out.chatOpened++;
     if (merged) {
       out.merged++;
       const ms = Date.parse(merged.at) - Date.parse(t.createdAt);
@@ -229,18 +290,14 @@ export function openNow(threads: readonly OrgThread[], now: number): OpenNow {
   return out;
 }
 
-/** The sum of two days' or two nodes' counts (the median: the larger, a bound). Pure. */
+/** The sum of two days' or two nodes' counts (a field a row lacks: 0; the median: the larger, a bound). Pure. */
 export function addCounts(a: BenchCounts, b: BenchCounts): BenchCounts {
-  const closed = zeroClosed();
-  for (const k of CLOSE_CLASSES) closed[k] = (a.closed?.[k] ?? 0) + (b.closed?.[k] ?? 0);
+  const out = zeroCounts();
+  for (const k of COUNT_KEYS) out[k] = (a[k] ?? 0) + (b[k] ?? 0);
+  for (const k of CLOSE_CLASSES) out.closed[k] = (a.closed?.[k] ?? 0) + (b.closed?.[k] ?? 0);
   const mid = Math.max(a.mergeMsMedian ?? -1, b.mergeMsMedian ?? -1);
-  return {
-    messages: a.messages + b.messages, chat: (a.chat ?? 0) + (b.chat ?? 0), opened: a.opened + b.opened, merged: a.merged + b.merged, mergedFast: a.mergedFast + b.mergedFast,
-    kept: a.kept + b.kept, keptUntitled: a.keptUntitled + b.keptUntitled, keptOneMessage: a.keptOneMessage + b.keptOneMessage,
-    nodeOpened: a.nodeOpened + b.nodeOpened, nodeMerged: a.nodeMerged + b.nodeMerged, splits: a.splits + b.splits, closed,
-    hisMerges: a.hisMerges + b.hisMerges, agentMerges: a.agentMerges + b.agentMerges, upsetWords: a.upsetWords + b.upsetWords,
-    ...(mid >= 0 ? { mergeMsMedian: mid } : {}),
-  };
+  if (mid >= 0) out.mergeMsMedian = mid;
+  return out;
 }
 
 export const BENCH_VERDICTS = ['quiet', 'reasonable', 'too_many', 'too_few', 'mixed'] as const;
