@@ -1,14 +1,19 @@
 /**
- * A session opens a thread for his chat with one call (experiment threads_explicit_open:
- * src/core/org/thread-explicit-open.ts), and files what he says next on it by its reply's lines.
+ * A session opens a thread for his chat with one call (src/core/org/thread-explicit-open.ts, once the
+ * experiment threads_explicit_open, everyone's with Threads since 2026-12-19), and files what he says
+ * next on it by its reply's lines.
  *
  *   (a) his question: the note beside it offers no thread id, only its number; the session calls
- *       thread_create {title, tldr, description}: the answer names the new thread at once, which holds
- *       his message, its title, its one line (latest) and its description, and no chat-only mark.
+ *       thread_create {title, tldr, description} on a node with no open thread: the answer names the
+ *       new thread at once, which holds his message, its title, its one line (latest) and its
+ *       description, and no chat-only mark.
  *   (b) the turn ends on the new thread's lines: the card stays one, his message on it.
  *   (c) his follow-up: the reply writes that thread's lines only, so the follow-up joins it.
  *   (d) thread_update writes tldr and description; a create missing its title or tldr is refused by name.
+ *   (d2) on a node with open threads the first create opens nothing and lists every open one; again
+ *       with separate_reason it opens.
  *   (e) a create with no message of his waiting opens a thread of its own, its first post the description.
+ *   (g) a create naming `into` puts his message of this turn on that open thread; a closed one is refused.
  *
  * What's real: server, routes, stores, the send path, the turn end. Mocked: constants, the daemon file
  * reader, the CLI and the side question's answer. Made-up garden data.
@@ -22,7 +27,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { threadIdNow } from '../../src/core/org/threads-model.js'
-import { explicitOpenNow } from '../../src/core/org/thread-agent-files.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { cliTakesAndAnswers, flow, hintOf, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -41,8 +45,7 @@ const create = (body: Record<string, unknown>) => asSession('POST', `/tasks/${fl
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Turn the compost', project: PROJECT })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_agent_files: true, threads_chat_first: true, threads_explicit_open: true, threads_reply_is_card: true })
-  await vi.waitFor(() => { expect(explicitOpenNow()).toBe(true) }, { timeout: 5000 })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
   setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
 }, 180_000)
@@ -123,8 +126,22 @@ describe('a thread for his chat is opened by one call', () => {
     for (const id of waiting) expect(offered, 'his held chat is no thread to join').not.toContain(id)
     expect(offered).toContain(compost)
     await asSession('PATCH', `/tasks/${flow.taskId}/threads/${other.json.thread.id}`, { state: 'done' })
-    const r = await create({ from: 'chat', title: 'Kitchen scraps', tldr: 'Eggshells are fine, crushed.', description: 'Which kitchen scraps can go on the heap.' })
+    const kitchen = { from: 'chat', title: 'Kitchen scraps', tldr: 'Eggshells are fine, crushed.', description: 'Which kitchen scraps can go on the heap.' }
+    // The node holds open threads: the first call opens nothing and lists every one, his held chat none of them.
+    const first = await create(kitchen)
+    expect(first.status, JSON.stringify(first.json)).toBe(200)
+    expect(first.json.listed).toBe(true)
+    expect(first.json.thread).toBeUndefined()
+    expect(first.json.open_threads).toContain(`${compost} answered "Compost": Weekly; one metre wide is fine.`)
+    for (const id of waiting) expect(JSON.stringify(first.json.open_threads)).not.toContain(id)
+    expect(first.json.words).toContain('"separate_reason"')
+    expect(await chatOnlyIds(), 'nothing taken by the list').toEqual(waiting)
+    // A reason too short to say anything is no reason: the list again.
+    expect((await create({ ...kitchen, separate_reason: 'new' })).json.listed).toBe(true)
+    const r = await create({ ...kitchen, separate_reason: 'Kitchen scraps are not about turning the heap.' })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
+    // Its reason is kept: the node's word that it is apart from the threads it was shown.
+    expect((await thread(r.json.thread.id))!.apart).toMatchObject({ reason: 'Kitchen scraps are not about turning the heap.', from: expect.arrayContaining([compost]) })
     expect((await thread(r.json.thread.id))!.messages.map((m) => m.text)).toEqual(['what about eggshells?'])
     const left = (await readThreads(flow.taskId)).threads.find((t) => t.chatOnly && t.messages.some((m) => m.text === 'and coffee grounds?'))
     expect(left, 'the queued one stays his own until the turn that reads it').toBeTruthy()
@@ -132,7 +149,7 @@ describe('a thread for his chat is opened by one call', () => {
   }, 90_000)
 
   it('(e) with no message of his waiting, a create opens a thread of its own', async () => {
-    const r = await create({ from: 'chat', title: 'Mulch', tldr: 'Worth trying after the compost.', description: 'Whether to mulch the beds with the finished compost.' })
+    const r = await create({ from: 'chat', title: 'Mulch', tldr: 'Worth trying after the compost.', description: 'Whether to mulch the beds with the finished compost.', separate_reason: 'Mulching the beds is its own matter.' })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     const t = (await thread(r.json.thread.id))!
     expect(t.messages).toEqual([])
@@ -157,7 +174,7 @@ describe('a thread for his chat is opened by one call', () => {
   it('(e3) a card line\'s merge= merges nothing: its thread and his message stay, and the session is told', async () => {
     await say('should I rake the leaves onto the beds?')
     const rows = await cliTakesAndAnswers()
-    const leaves = await create({ from: 'chat', title: 'Leaves', tldr: 'Rake them onto the beds as mulch.', description: 'Whether to rake fallen leaves onto the beds.' })
+    const leaves = await create({ from: 'chat', title: 'Leaves', tldr: 'Rake them onto the beds as mulch.', description: 'Whether to rake fallen leaves onto the beds.', separate_reason: 'Raking leaves is a question of its own.' })
     expect(leaves.status, JSON.stringify(leaves.json)).toBe(201)
     const id = leaves.json.thread.id as string
     const mulch = (await readThreads(flow.taskId)).threads.find((t) => t.title === 'Mulch' && !t.closed)!.id
@@ -190,11 +207,28 @@ describe('a thread for his chat is opened by one call', () => {
     expect((await thread(mulch.id))!.latest).toBe(mulch.latest)
   }, 30_000)
 
-  it('(f) with the switch off, from "chat" is refused in words', async () => {
-    await setTag(true, { threads_explicit_open: false })
-    await vi.waitFor(() => { expect(explicitOpenNow()).toBe(false) }, { timeout: 5000 })
-    const r = await create({ from: 'chat', title: 'Leaves', tldr: 'x', description: 'y' })
-    expect(r.status).toBe(400)
-    expect(JSON.stringify(r.json)).toContain('threads_explicit_open')
-  }, 30_000)
+  it('(g) a create naming into puts his message on that open thread; a closed one is refused', async () => {
+    await say('how wet should the mulch be?')
+    const rows = await cliTakesAndAnswers()
+    const [held] = await chatOnlyIds()
+    expect(held).toBeTruthy()
+    const mulch = (await readThreads(flow.taskId)).threads.find((t) => t.title === 'Mulch' && !t.closed)!.id
+    const first = await create({ from: 'chat', title: 'Wet mulch', tldr: 'Damp, not soaked.', description: 'How wet the mulch should be.' })
+    expect(first.json.listed).toBe(true)
+    expect(JSON.stringify(first.json.open_threads)).toContain(mulch)
+    // The compost thread he closed in (e2) is no thread to put it on.
+    const closed = await create({ from: 'chat', into: compost })
+    expect(closed.status, JSON.stringify(closed.json)).toBe(409)
+    expect(await chatOnlyIds()).toEqual([held])
+    const r = await create({ from: 'chat', into: mulch })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json.thread.id).toBe(mulch)
+    expect(r.json.took).toHaveLength(1)
+    expect(r.json.words).toContain(`on thread ${mulch} "Mulch"`)
+    const file = await readThreads(flow.taskId)
+    expect(threadIdNow(file, held!)).toBe(mulch)
+    expect((await thread(mulch))!.messages.map((m) => m.text)).toContain('how wet should the mulch be?')
+    expect(file.threads.filter((t) => t.title === 'Wet mulch'), 'nothing opened').toEqual([])
+    await questionAfter(await turnEnds(rows, `<walnut-card open="${mulch}"/>\nDamp, not soaked.\n${line(mulch, 'Damp, not soaked.')}`))
+  }, 90_000)
 })

@@ -1,6 +1,6 @@
 /**
- * A session opens a thread for his chat with one call (experiment threads_explicit_open, in force only
- * with threads_chat_first: thread-agent-files-switch.ts explicitOpenNow). 2026-12-18, the user: a
+ * A session opens a thread for his chat with one call (once the experiment threads_explicit_open,
+ * everyone's with Threads since 2026-12-19). 2026-12-18, the user: a
  * thread is like a task, with a title, a one-line TL;DR and a description written when it is made;
  * "if it wants to create a thread, create thread", so the session knows at once whether it worked;
  * no thread id offered on every message of his ("I worry that after a long chat the AI's chat is all
@@ -8,6 +8,13 @@
  * where a line does two jobs at once; everything else is a call.
  *
  * thread_create {from: "chat", title, tldr, description}:
+ *  - on a node with open threads, the first call opens nothing: it answers with every open thread (id,
+ *    state, title, TL;DR; one compact line each, no cap of a list) so the session decides where his
+ *    message goes with all of them in sight (2026-12-19, QA on his data: 357 messages opened 250 threads
+ *    and 190 were merged later; the per-message note named no open thread). The call again with `into`
+ *    (the open thread it belongs to) puts his messages of this turn there; with `separate_reason` (10+
+ *    characters: why it is a new matter) it opens the thread. A node with no open thread opens at once,
+ *    and so does a replayed held call (its turn is over: nobody would read the list);
  *  - takes his chat message of this turn still on no thread: the provisional thread Walnut filed it
  *    on (`forNow` + `chatOnly`), of the calling session, already read by it (its queue row gone or
  *    taken: reply-queued.ts waitingRowIds), and still as a turn end would remove it (thread-chat-first.ts
@@ -28,11 +35,18 @@ import { clipTo } from './thread-answer-max.js';
 import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from './threads-model-facts.js';
 import { applyDescription, applyLatest, noteTitleTaken } from './thread-latest-write.js';
 import { stillChat } from './thread-chat-first.js';
+import { heldAsChat } from './thread-agent-files-switch.js';
+import { SEPARATE_REASON_MIN } from './thread-supersede.js';
+import { cutToWidth } from '../../lib/thread-latest.js';
 import { cardOpenLine } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
 
 /** `description`: absent when none was given, so a thread it takes keeps its own. */
-export interface ChatOpenInput { title: string; tldr: string; description?: string }
+export interface ChatOpenInput {
+  title: string; tldr: string; description?: string;
+  /** Opened beside open threads with a separate_reason: kept as the node's word that it is apart from them (OrgThread.apart), so no read of Walnut's proposes joining them. */
+  apart?: { reason: string; from: string[] };
+}
 
 /** What the open did: the thread, and his messages it took (oldest first). */
 export interface ChatOpened { thread: OrgThread; took: ThreadMessage[] }
@@ -66,7 +80,9 @@ export function openForChat(file: ThreadsFile, input: ChatOpenInput, taken: stri
   const base = taken ? file.threads.find((t) => t.id === taken) : undefined;
   const cur = base ?? fresh();
   const { forNow: _f, chatOnly: _c, ...rest } = cur;
-  const next = { ...rest, title: clipTo(input.title, THREAD_TITLE_MAX), titled: true, state: 'working', updatedAt: at, by, ...(base ? { chatOpenedBy: by } : {}) } as OrgThread;
+  // Who opened it for his chat (the Threads benchmark counts these opens: thread-benchmark-rules.ts), whether it took a message of his or none.
+  const next = { ...rest, title: clipTo(input.title, THREAD_TITLE_MAX), titled: true, state: 'working', updatedAt: at, by, chatOpenedBy: by } as OrgThread;
+  if (input.apart) next.apart = { reason: input.apart.reason.trim(), at, by, from: [...input.apart.from] };
   applyDescription(next, input.description);
   applyLatest(next, cur, input.tldr, at);
   noteTitleTaken(next, by, at);
@@ -75,6 +91,40 @@ export function openForChat(file: ThreadsFile, input: ChatOpenInput, taken: stri
 }
 
 const QUOTE_MAX = 40;
+
+/** The list's title and TL;DR cuts, in width units (lib/thread-latest.ts), so a node with 60 open threads still fits its answer. */
+const CHOICE_TITLE_MAX = 32;
+const CHOICE_TLDR_MAX = 48;
+
+/** A separate_reason that says something: SEPARATE_REASON_MIN characters or more. Pure. */
+export const separateReasonGiven = (reason: unknown): boolean => typeof reason === 'string' && reason.trim().length >= SEPARATE_REASON_MIN;
+
+/** The node's open threads his chat could go on, newest first: open here, not his chat held as chat (heldAsChat). Pure. */
+export function chatOpenChoices(threads: readonly OrgThread[]): OrgThread[] {
+  return threads.filter((t) => !t.closed && !t.movedTo && !t.mergedInto && !heldAsChat(t)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/** One compact line per open thread: `th-... state "title": tldr`. Pure. */
+export function chatChoiceLines(threads: readonly OrgThread[]): string[] {
+  return threads.map((t) => {
+    const title = JSON.stringify(cutToWidth(t.title.replace(/\s+/g, ' ').trim(), CHOICE_TITLE_MAX));
+    const tldr = t.latest?.trim() ? `: ${cutToWidth(t.latest.replace(/\s+/g, ' ').trim(), CHOICE_TLDR_MAX)}` : '';
+    return `${t.id} ${t.state} ${title}${tldr}`;
+  });
+}
+
+/** What the first call answers: nothing opened, and the two ways on. Pure. */
+export function chatChoiceWords(n: number): string {
+  return `Nothing opened yet: you hold ${n} open thread${n === 1 ? '' : 's'} (open_threads). If his message belongs to one, call thread_create again with "into":"<its id>"; `
+    + `if it is a new matter, call it again with "separate_reason":"<why it is none of these, ${SEPARATE_REASON_MIN}+ characters>".`;
+}
+
+/** The words the session reads after his messages went on an open thread (`into`). Pure. */
+export function chatAttachedWords(thread: Pick<OrgThread, 'id' | 'title'>, took: readonly ThreadMessage[]): string {
+  const said = took.map((m) => (m.req !== undefined ? `#${m.req}` : JSON.stringify(cutToWidth(m.text.replace(/\s+/g, ' ').trim(), QUOTE_MAX))));
+  return `${said.length ? `Put his ${said.join(', ')} on` : 'Nothing of his this turn to put on'} thread ${thread.id} ${JSON.stringify(thread.title)}. `
+    + `Write its words after ${cardOpenLine(thread.id)}, ending with its line; keep tldr and description current with thread_update.`;
+}
 
 /** The words the session reads after the open: its id, what it took, its one line as stored, and how to file what follows. Pure. */
 export function chatOpenedWords(o: ChatOpened, tldrAsked: string): string {
@@ -86,6 +136,34 @@ export function chatOpenedWords(o: ChatOpened, tldrAsked: string): string {
   const cut = o.thread.latest && o.thread.latest !== tldrAsked.trim() ? ` Its tldr was cut to fit his card: ${JSON.stringify(o.thread.latest)}.` : '';
   return `Opened thread ${o.thread.id} ${JSON.stringify(o.thread.title)}${took.length ? `, with his ${took.join(', ')}` : ''}.${cut} `
     + `Write its words after ${cardOpenLine(o.thread.id)}, ending with its line; keep tldr and description current with thread_update.`;
+}
+
+/**
+ * His chat messages of this turn (takenByOpen, as for an open) go on the open thread `intoId`, as the
+ * session's own join with no closed record left behind (it was never a card he saw: thread-chat-first.ts
+ * joinTurn). Throws the store's refusals (a closed or unknown thread, one waiting on his decision...).
+ * `replay`: a held call the drain replays after its turn takes none. Answers the thread and what it took.
+ */
+export async function attachChat(taskId: string, intoId: string, by: ThreadWriter, source?: { sid: string; host?: string }, replay = false): Promise<ChatOpened> {
+  const [store, model, { waitingRowIds }] = await Promise.all([import('./threads-store.js'), import('./threads-model.js'), import('./reply-queued.js')]);
+  const sid = source && !replay ? source.sid : null;
+  const waiting: ReadonlySet<string> | 'all' = sid ? await waitingRowIds(sid) : 'all';
+  const file = await store.readThreads(taskId);
+  const into = file.threads.find((t) => t.id === model.threadIdNow(file, intoId));
+  if (!into || into.closed || into.movedTo) throw new model.ThreadError(into ? 'thread_closed' : 'no_thread', into ? 409 : 404, `${intoId} is no open thread of this node: name one of open_threads as "into", or give "separate_reason" to open a new one.`);
+  const took: ThreadMessage[] = [];
+  for (const t of sid ? takenByOpen(file.threads, sid, waiting) : []) {
+    const ids = t.messages.map((m) => m.id);
+    try {
+      await store.mergeThread(taskId, t.id, into.id, by, { record: false, when: (cur) => { const p = cur.threads.find((x) => x.id === t.id); return !!p && stillChat(cur.threads, p, ids); } });
+      took.push(...t.messages);
+    } catch (err) {
+      // Changed since it was read (a turn end placed it): it is no longer chat to take; any other refusal is the caller's to read.
+      if (!(err instanceof store.ThreadChangedError)) throw err;
+    }
+  }
+  const now = (await store.readThreads(taskId)).threads.find((t) => t.id === into.id) ?? into;
+  return { thread: now, took };
 }
 
 /**

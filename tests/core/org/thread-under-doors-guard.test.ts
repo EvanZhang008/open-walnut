@@ -37,12 +37,12 @@ const PERFORMERS: Record<string, string> = {
   'src/core/org/organize/merge.action.ts applyMerge mergeThread': 'the pair he applied on the page (Organize): mergeRefusal, asked inside the same locked write, refuses two threads of one layer (oneLayer) before the store merges',
   'src/core/org/organize/merge.action.ts applyMerge mergeThreads': 'a dry run of that same merge on a copy for the three Organize rules (guardWrite): nothing is written; a one-layer pair was refused just above it (mergeRefusal, oneLayer)',
   'src/core/org/thread-followup-joins.ts joinFollowUp mergeThread': 'a branch read as the merge it means (threads_followup_joins): only his message\'s thread, only into a thread his words may join (never one waiting on his decision); a separate piece of work named (separate_reason, apart=) keeps its branch, and a refused join leaves the branch to be written as asked',
-  'src/core/org/thread-chat-first.ts joinTurn mergeThread': 'threads_chat_first: his chat-only message joins the one thread the turn\'s lines wrote; a line\'s under= on it names it and opens it instead (placeTurn), so a branch is always the node\'s own line',
+  'src/core/org/thread-chat-first.ts joinTurn mergeThread': 'his chat-only message joins the one thread the turn\'s lines wrote; a line\'s under= on it names it and opens it instead (placeTurn), so a branch is always the node\'s own line',
+  'src/core/org/thread-explicit-open.ts attachChat mergeThread': 'thread_create {from:"chat", into}: the session names the open thread his chat of this turn belongs to, its own word that it is the same matter; a branch is thread_create\'s own open (separate_reason) or thread_update branch_of',
   'src/core/org/reply-card-stop.ts check mergeThreads': 'a dry run of a merge line on a copy: nothing is written; a line\'s under is tried beside it (underRefusal)',
   'src/core/org/thread-audit-merge.ts losesNothing mergeThreads': 'a dry run on a copy of two cards whose pair the Organize key already let through (never one layer: mergeRefusal)',
   'src/core/org/thread-audit-rules.ts mergeTakes mergeThreads': 'a dry run on a copy: whether the merge of a proposed pair goes through; one-layer pairs are left out before it (repeatCandidates)',
   'src/core/org/thread-answered-check.ts markAnsweredGroup mergeThreads': 'one reply that answers several of his questions at once: the same words on each card, read by no model as a matter; a branch merged so stays in its layer (branchesAfterMerge)',
-  'src/core/org/thread-one-reply.ts mergeOneReply mergeThreads': 'cards that show one and the same reply with no summary of their own: one card by sight, not by a reading of the matter; a branch merged so stays in its layer (branchesAfterMerge)',
   'src/core/org/thread-join-check.ts splitWhereItIs mergeThreads': 'a node\'s split of a message the 3-minute filing join moved: the place the node asked for (filing at arrival is out of this class)',
   'src/core/org/thread-tree-merge.ts mergeAcrossTree mergeThreads': 'a trial on a copy before a merge across a task tree, which a branch cannot cross (branch_of is node-local)',
   'src/core/org/thread-tree-merge.ts mergeAcrossTree mergeThread': 'the merge across a task tree carried out as its caller asked; a branch cannot cross nodes (branch_of is node-local)',
@@ -60,15 +60,14 @@ const RULE_BESIDE = 'an always-loaded rule: with threads_layers on, session-cont
 
 const WORDS: Record<string, string> = {
   'src/core/org/thread-followup-joins.ts keptUnderWords': 'told after a line\'s under= was written as a branch (threads_followup_joins kept it under because the reply gives the parent its own words): it names the branch it left and offers merge_into as the next step, never another under',
-  'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (forNowStopLine, cardLineWords, proposalWords, CARD_STOP_LINES.nothing): the merge line, or with threads_explicit_open the call; the door says the branch beside it',
-  'src/core/org/thread-agent-files-switch.ts mergeLineRefusal': 'threads_explicit_open: told when a card line\'s merge= with no words of his merged nothing; it names only the same two threads\' merge, which goes once his question there has its answer (never a new place for a matter)',
+  'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (cardLineWords, proposalWords, CARD_STOP_LINES.nothing): the call; the door says the branch beside it',
+  'src/core/org/thread-agent-files-switch.ts mergeLineRefusal': 'told when a card line\'s merge= with no words of his merged nothing; it names only the same two threads\' merge, which goes once his question there has its answer (never a new place for a matter)',
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.merge': KNOWS,
   'src/core/org/threads-model.ts mergeThreads': 'the join refusal naming the merge that states his words are that decision, for the same two cards, only once a try of it goes: never a branch, his words join the decision card',
   'src/core/org/thread-merge-way.ts mergeCall': 'the merge a refusal names for the same two cards (the same merge reversed, or saying they are one decision), tried first with the same rule: never a new place for a matter, so no branch is named',
   'src/ops/org-threads.ts UPDATE_INPUT.decision': 'decision "same" beside merge_into says two cards ask him one decision: the same pair, no new place for a matter, so no branch fits',
   'src/core/org/thread-capture.ts threadHintText': KNOWS,
   'src/core/org/thread-dup-words.ts sameMatterOpenedWords': KNOWS,
-  'src/core/org/thread-question.ts ownQuestionRefusal': KNOWS,
   'src/core/org/thread-summary-stop.ts answeredBeforeHimReason': KNOWS,
   'src/core/org/threads-held.ts createdAnswer': KNOWS,
   'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE_UNDER': KNOWS,
@@ -76,8 +75,6 @@ const WORDS: Record<string, string> = {
   'src/core/org/thread-rules.ts KEPT_BODY': RULE_BESIDE,
   'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE': RULE_BESIDE,
   'src/core/org/thread-rules.ts TAG_BODY': RULE_BESIDE,
-  'src/core/sessions/session-context.ts EACH_QUESTION': RULE_BESIDE,
-  'src/core/sessions/session-context.ts EACH_QUESTION_KEPT': RULE_BESIDE,
   'src/core/sessions/session-context.ts SAME_THING': RULE_BESIDE,
   'src/core/sessions/status-threads.ts threadQuestionBlock': 'the status question\'s answer has no branch field: its merge is asked only "if it is that subject"; a branch is thread_update branch_of, named in the branch paragraph of the prompt',
   'src/core/hints/hint-registry.ts BUILT_IN': 'the description of the note on his message in the hint registry; the note itself offers under (threadHintText, cardLineWords)',
@@ -105,8 +102,6 @@ const WORDS: Record<string, string> = {
 const NAMED: Array<{ file: string; decl: string; why: string }> = [
   { file: 'src/core/org/thread-one-matter.ts', decl: 'joinRefusal', why: 'a merge into his decision refused: the branch is offered' },
   { file: 'src/core/org/thread-dup-words.ts', decl: 'sameMatterWords', why: 'thread_create refused as an open card\'s matter: the branch is offered' },
-  { file: 'src/core/org/thread-for-now.ts', decl: 'forNowAtStop', why: 'the Stop hold: under places the thread, a thread waiting on his decision is a candidate' },
-  { file: 'src/core/org/thread-for-now.ts', decl: 'judgeJoin', why: 'the turn end\'s judge has a fourth word' },
   { file: 'src/core/org/thread-audit-rules.ts', decl: 'repeatCandidates', why: 'the thread check never pairs one layer' },
   { file: 'src/core/org/reply-card-stop.ts', decl: 'check', why: 'the Stop check tries a line\'s under' },
 ]
@@ -126,7 +121,7 @@ const code = (file: string): string => fs.readFileSync(file, 'utf8')
 const TOP = /^(?:export\s+)?(?:async\s+)?(?:function\s+([A-Za-z_$][\w$]*)|const\s+([A-Za-z_$][\w$]*)|(defineOp)\(|class\s+([A-Za-z_$][\w$]*))/
 const MEMBER = /^ {2}([A-Za-z_$][\w$]*): /
 
-/** The declaration a line is in: a function, a const (with its two-space member: CARD_STOP_LINES.forNow), or an op by its name. */
+/** The declaration a line is in: a function, a const (with its two-space member: CARD_STOP_LINES.merge), or an op by its name. */
 function declOf(lines: readonly string[], at: number): { name: string; start: number; end: number } {
   let member: { name: string; line: number } | null = null
   for (let i = at; i >= 0; i--) {

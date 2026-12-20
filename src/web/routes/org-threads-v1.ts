@@ -20,7 +20,7 @@
  *                                                          (branch_of: the thread or named parent it branched from, "" takes it out: core/org/thread-layers.ts)
  *                                                          (merge_into a thread on a task above or below this one that keeps Threads: this
  *                                                          thread moves there and is merged there, `merged_on` names that task)
- *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself; never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart); 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts), except the drain's replay of a held open, which opens working and answers nothing_to_read (core/offline-merge/held-replay-mark.ts)
+ *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself (from "chat" with { title, tldr, description, into?, separate_reason? }: on a node with open threads the first call answers listed + open_threads and opens nothing; into puts his messages of this turn on that open thread; core/org/thread-explicit-open.ts); never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart); 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts), except the drain's replay of a held open, which opens working and answers nothing_to_read (core/offline-merge/held-replay-mark.ts)
  *                                                          (`options`: with needs, the choices he clicks, [{ id?, label, detail?, recommended? }], 1 to 5;
  *                                                          a needs write whose words list A:/B: or 1./2. choices with none answers 409 needs_options)
  *   POST  /api/v1/tasks/:id/threads/:thread/split          { message, keep_open?, merge_into?, request? } -> that message becomes its own thread
@@ -827,23 +827,42 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
 
 /** thread_create for his chat: `tldr` is stored as the thread's `latest` line. */
 async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown): Promise<void> {
-  const [{ chatOpenRefusal, chatOpenedWords, openChatThread }, { isHeldReplay }, { createdAnswerFor }, { labelNote }] = await Promise.all([
+  const [open, { isHeldReplay }, { createdAnswerFor }, { labelNote }] = await Promise.all([
     import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/threads-held.js'), import('../../core/org/thread-label-check.js'),
   ])
-  // No description given is none sent (never ''), so the thread it takes keeps one written on it before (applyDescription).
-  const given = str(b, 'description')
-  const input = { title: str(b, 'title') ?? '', tldr: str(b, 'tldr') ?? '', ...(given?.trim() ? { description: given } : {}) }
-  const refused = chatOpenRefusal(input)
-  if (refused) throw new RouteError(400, 'bad_request', refused)
   const sid = source?.sid ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : undefined
   // The drain's replay of a held call: its turn is over, so it takes none of his messages (offline-merge/held-replay-mark.ts).
   const replay = isHeldReplay(opId, source?.sid)
-  const opened = await writtenByTurn(opTurn(source, 'thread_create', opId), () => openChatThread(taskId, input, by, sid, replay))
+  const turn = opTurn(source, 'thread_create', opId)
+  // The thread it belongs to, named after the list: his messages of this turn go there and nothing opens.
+  const into = str(b, 'into')
+  if (into) {
+    const put = await writtenByTurn(turn, () => open.attachChat(taskId, into, by, sid, replay))
+    log.task.info('org his chat put on an open thread', { taskId, threadId: put.thread.id, took: put.took.map((m) => m.id), replay })
+    res.json({ task_id: taskId, thread: await projected(taskId, put.thread), took: put.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: open.chatAttachedWords(put.thread, put.took) })
+    return
+  }
+  // No description given is none sent (never ''), so the thread it takes keeps one written on it before (applyDescription).
+  const given = str(b, 'description')
+  const input = { title: str(b, 'title') ?? '', tldr: str(b, 'tldr') ?? '', ...(given?.trim() ? { description: given } : {}) }
+  const refused = open.chatOpenRefusal(input)
+  if (refused) throw new RouteError(400, 'bad_request', refused)
+  const reasoned = open.separateReasonGiven(b.separate_reason)
+  const choices = open.chatOpenChoices((await readThreads(taskId)).threads)
+  // The first call on a node with open threads opens nothing: every open thread, once, so it picks where his message goes.
+  if (!reasoned && !replay && choices.length) {
+    log.task.info('org chat open listed the open threads first', { taskId, open: choices.length })
+    res.json({ task_id: taskId, listed: true, open_threads: open.chatChoiceLines(choices), words: open.chatChoiceWords(choices.length) })
+    return
+  }
+  // Its reason is kept as the node's word that it is apart from those it was shown (OrgThread.apart).
+  const apart = reasoned && choices.length ? { apart: { reason: str(b, 'separate_reason')!, from: choices.map((t) => t.id) } } : {}
+  const opened = await writtenByTurn(turn, () => open.openChatThread(taskId, { ...input, ...apart }, by, sid, replay))
   log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), replay })
-  // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
-  const held = await createdAnswerFor(taskId, opened.thread, [])
+  // A replay saw no list: what the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
+  const held = replay ? await createdAnswerFor(taskId, opened.thread, []) : null
   const toFix = labelNote(opened.thread.id, { title: opened.thread.title, tldr: input.tldr, description: opened.thread.description, latest: opened.thread.latest, latestCut: opened.thread.latestCut })
-  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: chatOpenedWords(opened, input.tldr), ...(held ?? {}), ...(toFix ? { to_fix: toFix } : {}) })
+  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: open.chatOpenedWords(opened, input.tldr), ...(held ?? {}), ...(toFix ? { to_fix: toFix } : {}) })
 }
 
 /**

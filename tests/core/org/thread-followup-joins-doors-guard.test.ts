@@ -50,9 +50,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   type ApartCheck = { check: RegExp; before?: true; in?: string } | { none: string }
   const WALNUT_MERGES: Record<string, { calls: number; why: string; apart: ApartCheck }> = {
     'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'losesNothing: a pure trial of the merge on a copy, nothing written', apart: { none: 'a trial on a copy: no thread of his is merged' } },
-    'src/core/org/thread-one-reply.ts': { calls: 1, why: 'the node\'s own reply says one answer for several cards: they become the one card it answered', apart: { check: /walnutMayMerge\(/, before: true } },
     'src/core/org/thread-answered-check.ts': { calls: 1, why: 'the node\'s own answer covers several of his messages: one thread under that answer', apart: { check: /walnutMayMerge\(/, before: true } },
-    'src/core/org/thread-join-check.ts': { calls: 1, why: 'moveRemark: a remark of his that asks nothing, joined by timing, moves to the thread the remark judge reads it as about; never a question', apart: { none: 'moves one remark a timing join put there, never a thread: no thread\'s apart is crossed' } },
   }
   it('every merge or move Walnut writes as its own writer is listed with the word it rests on', () => {
     const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|moveThread|splitMessageInto)\s*\(/g
@@ -124,10 +122,9 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/thread-elsewhere.ts': { calls: 1, word: 'thread_update merge_into on a thread another node holds: the caller\'s own writer' },
     'src/core/org/reply-card-stop.ts': { calls: 1, word: 'a trial, on a copy, of the session\'s merge line at its Stop check' },
     'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },
-    'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only; with threads_agent_files only one with its reply turn or `asked` mark, checked below)' },
+    'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only; only one with its reply turn or `asked` mark, checked below)' },
     'src/core/org/thread-join-check.ts': { calls: 1, word: 'a node\'s own split with merge_into, of a message already alone where the check put it' },
-    'src/core/org/thread-one-reply.ts': { calls: 1, word: 'Walnut, on the node\'s one reply for several cards (listed above with its apart check; with threads_agent_files too: its cards hold one reply the node\'s lines put there)' },
-    'src/core/org/thread-answered-check.ts': { calls: 1, word: 'Walnut, on the node\'s answer covering several messages (listed above with its apart check; with threads_agent_files none of his, below)' },
+    'src/core/org/thread-answered-check.ts': { calls: 1, word: 'Walnut, on the node\'s answer covering several messages (listed above with its apart check; none of his, below)' },
     'src/core/org/thread-audit-merge.ts': { calls: 1, word: 'a pure trial (losesNothing) on a copy: nothing written' },
     'src/core/org/thread-audit-rules.ts': { calls: 1, word: 'a pure trial (mergeTakes) on a copy: nothing written' },
     'src/core/org/threads-model.ts': { calls: 5, word: 'the merge\'s own machinery: two trials, its record, a split\'s carry, and carryHisWords on the node\'s merge or close quoting his words' },
@@ -136,8 +133,10 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/thread-merged-record.ts': { calls: 1, word: 'threadsAfterMerge builds the record' },
     // Organize (threads_organize): Walnut only proposes a pair; nothing merges until he presses Apply on it.
     'src/core/org/organize/merge.action.ts': { calls: 2, word: 'his press on Apply of a pair the Organize key proposed, under his writer: a trial inside the store\'s merge write for Organize\'s three rules, and that store merge' },
-    // threads_chat_first: the one thread the node's own lines write takes his chat-only messages of that turn (placeTurn, checked below).
+    // His chat-only messages: the one thread the node's own lines write takes those of that turn (placeTurn, checked below).
     'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string\)/ },
+    // His chat-only messages of this turn: the session's own thread_create naming `into` (an open thread after the list it was answered) takes them there.
+    'src/core/org/thread-explicit-open.ts': { calls: 1, word: 'the session\'s own thread_create from chat naming into, the open thread it chose from the list', before: /for \(const t of sid \? takenByOpen\(file\.threads, sid, waiting\) : \[\]\)/ },
     // The status side question is no line of the chat's: it merges only a thread holding no message of his, never a pair kept apart.
     'src/core/sessions/status-thread-title.ts': { calls: 1, word: 'the status answer: a node-only thread; one of his is proposed (thread-for-now.ts proposeRead)', before: /if \(hasHisMessage\(t\)\) \{[\s\S]*walnutMayMerge\(t, into\)/ },
   }
@@ -165,29 +164,30 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   })
 
   // 2026-12-16: the turn-end judge's clear SAME merged his new question into another open thread on
-  // Walnut's read alone; it is a proposal to the node now (thread-for-now-propose.ts). No merge of any
-  // writer comes back to the judge's file, nor a split that undoes one.
-  it('the turn-end judge merges nothing: its SAME is a proposal the node answers', () => {
+  // Walnut's read alone; it proposed instead, and since 2026-12-19 there is no judge at all: the turn end
+  // places his message by the session's own lines only. No merge of any writer comes back to its file,
+  // nor a split that undoes one, nor a model's read.
+  it('the turn end merges nothing and reads no model', () => {
     const forNow = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-for-now.ts'), 'utf8')
     expect(forNow).not.toMatch(/\b(mergeThreads?|mergeAcrossTree|moveThread|splitMessageInto|joinFollowUp)\s*\(/)
     expect(forNow).not.toMatch(/splitBackWords/)
-    expect(forNow).toMatch(/v\.kind === 'same'[\s\S]{0,1500}proposeJoin\(/)
+    expect(forNow).not.toMatch(/\bauditRead\(/)
   })
 
-  it('the judge and Walnut\'s file read make no join (they import nothing of the rule that joins)', () => {
+  it('the turn end and Walnut\'s file read make no join (they import nothing of the rule that joins)', () => {
     for (const f of ['src/core/org/thread-for-now.ts', 'src/core/org/thread-layers-auto.ts']) {
       expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).not.toMatch(/thread-followup-joins\.js/)
     }
   })
 })
 
-// threads_agent_files (src/core/org/thread-agent-files.ts; 2026-12-16, the user saw the agent file his
-// message right and a Walnut step of its own put it on another thread): only the chat agent files his
-// messages, Walnut only proposes. Read from the source, every place where Walnut itself puts a message of
-// his into an existing thread, places a thread of his under a parent, or makes a remembered join, each
-// listed with its gate (`agentFilesNow`, through the module's readers) or the reason it never moves his
-// words on Walnut's own read. A new one fails here until it is listed.
-describe('only the agent files his messages (threads_agent_files)', () => {
+// Only the chat agent files his messages, Walnut only proposes (src/core/org/thread-agent-files.ts; once the
+// experiment threads_agent_files, everyone's since 2026-12-19; 2026-12-16, the user saw the agent file his
+// message right and a Walnut step of its own put it on another thread). Read from the source, every place
+// where Walnut itself puts a message of his into an existing thread, places a thread of his under a parent,
+// or makes a remembered join, each listed with its gate (holdsHisWords, the module's readers) or the reason
+// it never moves his words on Walnut's own read. A new one fails here until it is listed.
+describe('only the agent files his messages', () => {
   const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
   /** The text of `export function <name>` in `text`, to the next top-level declaration. */
   const fnBody = (text: string, name: string) => {
@@ -199,27 +199,24 @@ describe('only the agent files his messages (threads_agent_files)', () => {
   const MODEL = 'src/core/org/threads-model.ts'
   const AGENT = 'src/core/org/thread-agent-files.ts'
 
-  it('the module\'s readers are the switch', () => {
+  it('the module\'s readers act with no switch', () => {
     const own = read(AGENT)
-    expect(read('src/core/org/thread-agent-files-switch.ts')).toMatch(/experimentCache\('threads_agent_files'(, \{ kept: true \})?\)/)
-    expect(own).toMatch(/export const holdsHisWords = [^\n]*agentFilesNow\(\) && hasHisMessage\(t\)/)
-    expect(own).toMatch(/export const timingJoinsNow = \(\): boolean => !agentFilesNow\(\)/)
-    expect(fnBody(own, 'reactionHomeClear')).toMatch(/if \(!agentFilesNow\(\)\) return true;/)
+    expect(read('src/core/org/thread-agent-files-switch.ts')).not.toMatch(/experimentCache\(/)
+    expect(own).toMatch(/export const holdsHisWords = [^\n]*=> hasHisMessage\(t\);/)
+    expect(own).not.toMatch(/timingJoinsNow|agentFilesNow/)
+    expect(fnBody(own, 'reactionHomeClear')).toMatch(/^export function reactionHomeClear\([^\n]*\{\n  const now = Date\.parse\(at\);/)
   })
 
   // fileMessage: the thread his message goes into, every source of it with its gate.
   const TARGET_SOURCES: Record<string, { word: string; gate: RegExp }> = {
-    named: { word: 'his own word: the thread he named (a Follow up, a Reply on its card)', gate: /const named = input\.threadId \?/ },
-    recent: { word: 'the timing join: only with the switch off', gate: /const talk = [^\n]*timingJoinsNow\(\) \? recentConversation\([\s\S]*const recent = reaction \? undefined : talk;/ },
-    reaction: { word: 'a bare reaction: the newest answer only while it is the one he has not reacted to', gate: /const newest = [^\n]*reactionHomeClear\(file, input\.at, answeredNewest, REACTION_JOINS_MS\)[\s\S]*const reaction = newest &&/ },
-    quoted: { word: 'his own quote of the node\'s words on one thread (threads_matter_home)', gate: /const quoted = homeOn && hasQuote\(text\) \? quotedHome\(/ },
+    named: { word: 'his own word: the thread he named (a Follow up, a Reply on its card)', gate: /const named(?:Id)? = input\.threadId \?/ },
+    reaction: { word: 'a bare reaction: the newest answer only while it is the one he has not reacted to', gate: /const reaction = [^\n]*reactionHomeClear\(file, input\.at, answeredNewest, REACTION_JOINS_MS\) \? answeredNewest : undefined;/ },
   }
   // The threads fileMessage appends his message to: the target, or a copy made of it in the same step.
   const APPENDS_ON: Record<string, string> = {
     target: 'the target above',
     named: 'the thread he named (a target source above)',
     read: 'the target with his reaction read into it',
-    back: 'the target his quote placed, unsnoozed',
   }
   it('every thread fileMessage puts his message into comes from a listed source with its gate', () => {
     const body = fnBody(read(MODEL), 'fileMessage')
@@ -270,16 +267,13 @@ describe('only the agent files his messages (threads_agent_files)', () => {
   })
 
   // Every merge or split Walnut writes as its own writer ('agent', WALNUT_WRITER: the merges listed in
-  // WALNUT_MERGES above, and the timing join check's splits), by the function that makes it: the switch's
-  // gate in that function before the call, or the reason it never moves his words (review 2026-12-16, F1:
-  // three of Walnut's merges still moved his words with the switch on). A new one fails here until listed.
-  const GATE = /\b(holdsHisWords|timingJoinsNow|agentFilesNow)\(/
+  // WALNUT_MERGES above), by the function that makes it: the gate in that function before the call, or the
+  // reason it never moves his words (review 2026-12-16, F1: three of Walnut's merges still moved his words
+  // with the switch on). A new one fails here until listed.
+  const GATE = /\bholdsHisWords\(/
   const WALNUT_MOVES: Record<string, { gate: true } | { exempt: string }> = {
     'src/core/org/thread-audit-merge.ts#losesNothing': { exempt: 'a pure trial on a copy (would the merge lose anything of his): nothing is written' },
-    'src/core/org/thread-one-reply.ts#mergeOneReply': { exempt: 'the node\'s own lines put one reply on every card it merges (the answered check attaches a model-read reply to one card only with the switch on); two cards holding one reply hide it on both' },
     'src/core/org/thread-answered-check.ts#markAnsweredGroup': { gate: true },
-    'src/core/org/thread-join-check.ts#moveRemark': { gate: true },
-    'src/core/org/thread-join-check.ts#splitJoined': { exempt: 'splits his message out of the thread a timing join put it in, to a card of its own: it moves his words into no other thread' },
   }
   it('every merge or split Walnut writes as its own writer has the switch\'s gate or a reason', () => {
     const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|moveThread|splitMessageInto|splitOutRun)\s*\(/g
@@ -306,13 +300,13 @@ describe('only the agent files his messages (threads_agent_files)', () => {
       }
     }
     expect([...found].sort(), 'a new merge or split by Walnut\'s own writer: list it with its gate or the reason it never moves his words').toEqual(Object.keys(WALNUT_MOVES).sort())
-    expect(ungated, 'a Walnut merge with no threads_agent_files gate before it in its function').toEqual([])
+    expect(ungated, 'a Walnut merge with no holdsHisWords gate before it in its function').toEqual([])
     for (const [k, v] of Object.entries(WALNUT_MOVES)) if ('exempt' in v) expect(v.exempt.length, k).toBeGreaterThan(20)
   })
 
   it('a remembered join is made only after a mark the node did not ask is given up', () => {
     const body = fnBody(read('src/core/org/thread-join-due.ts'), 'joinsDue')
-    const gate = body.search(/if \(!mark\.turn && !mark\.asked && agentFilesNow\(\)\) \{ drop\('no_turn'\); continue; \}/)
+    const gate = body.search(/if \(!mark\.turn && !mark\.asked\) \{ drop\('no_turn'\); continue; \}/)
     const merge = body.search(/\bmergeThreads\(/)
     expect(gate, 'the no_turn drop').toBeGreaterThan(0)
     expect(merge).toBeGreaterThan(gate)
@@ -320,11 +314,11 @@ describe('only the agent files his messages (threads_agent_files)', () => {
   })
 })
 
-// threads_chat_first (src/core/org/thread-chat-first.ts, part 2): his chat message is chat until a line of
-// the node's takes it. The mark that lets a turn end remove a thread is set in one place, the removal is in
+// His chat message is chat until a line of the node's takes it (src/core/org/thread-chat-first.ts; once the
+// experiment threads_chat_first, everyone's since 2026-12-19). The mark that lets a turn end remove a thread is set in one place, the removal is in
 // one place, the join it makes rests on the turn's own lines, and no filing path puts a chat message of his
 // into an existing thread.
-describe('his chat message is chat until the node tracks it (threads_chat_first)', () => {
+describe('his chat message is chat until the node tracks it', () => {
   const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
   const CHAT = 'src/core/org/thread-chat-first.ts'
 
@@ -338,7 +332,7 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
       if (n) found[rel(f)] = n
     }
     expect(found, 'a new place that marks a thread chat only: only forNowMark does').toEqual({ 'src/core/org/thread-one-matter.ts': 1 })
-    expect(read('src/core/org/thread-one-matter.ts')).toMatch(/export function forNowMark\([\s\S]{0,500}return chatFirstInForce\(\) && input\.asksLines \? \{ forNow: at, chatOnly: at \} : \{ forNow: at \};/)
+    expect(read('src/core/org/thread-one-matter.ts')).toMatch(/export function forNowMark\([\s\S]{0,500}if \(!\(chatFirstInForce\(\) && input\.via === 'chat' && !input\.threadId && input\.asksLines\)\) return \{\};\n\s*return \{ forNow: at, chatOnly: at \};/)
   })
 
   it('only thread-chat-first.ts removes a thread, and only one still chat only as read', () => {
@@ -347,23 +341,23 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
     expect(chat.match(/return \[\];/g), 'one removal step').toHaveLength(1)
     expect(chat).toMatch(/if \(!ids \|\| !t\.forNow \|\| !t\.chatOnly\) return \[t\];\n\s*if \(stillChat\(cur\.threads, t, ids\)\) \{ out\.gone\.push\(t\); return \[\]; \}/)
     expect(chat).toMatch(/export function stillChat\([^)]*\): boolean \{\n\s*if \(!t\.forNow \|\| !t\.chatOnly \|\|/)
-    // The turn end reaches it only for a chat-only thread, with the switch on.
+    // The turn end reaches it only for a chat-only thread.
     const forNow = read('src/core/org/thread-for-now.ts')
-    expect(forNow).toMatch(/else if \(chatFirst && t\.chatOnly\) chatTurn\.push\(t\);/)
-    expect(forNow).toMatch(/const chatFirst = chatFirstNow\(\);\n\s*const chatTurn: OrgThread\[\] = \[\];/)
+    expect(forNow).toMatch(/else if \(t\.chatOnly\) chatTurn\.push\(t\);/)
+    expect(forNow).toMatch(/const chatTurn: OrgThread\[\] = \[\];/)
     // Its merge is made only on placeTurn's join, the turn's own lines.
     expect(chat.match(/\bjoinTurn\(/g)).toHaveLength(2)
     expect(chat).toMatch(/const places = placeTurn\(threads, placementLines\(\{ threads: \[\.\.\.threads\] \}, reads\), marked\);/)
     // A turn end with no reply words places and removes nothing (thread-chat-first.ts hadWords).
     expect(chat).toMatch(/if \(!hadWords\(input\)\) \{ for \(const t of marked\) row\(t\.id, \{ by: 'none', how: 'next_end', kept: t\.id \}\); return; \}/)
     expect(chat).toMatch(/else if \(place\.how === 'join'\) \{\n\s*if \(await joinTurn\(input, t, place\.into\)\) \{/)
-    // A join the store refuses is a card, never chat (2026-12-17 QA: his question refused as his own was removed).
-    expect(chat).toMatch(/\} else \{ opened\.push\(t\.id\); row\(t\.id, \{ by: 'none', how: 'join_refused', kept: t\.id \}\); \}\n\s*\} else chat\.push\(t\);/)
+    // A join the store refuses stays chat with the reminder: Walnut never makes a card of his chat by itself (2026-12-19).
+    expect(chat).toMatch(/\} else \{ row\(t\.id, \{ by: 'none', how: 'join_refused', kept: t\.id \}\); chat\.push\(t\); \}\n\s*\} else chat\.push\(t\);/)
     // The pure rule reads only the turn's lines: no clock, no reading of his words.
     const place = chat.slice(chat.indexOf('export function placeTurn('), chat.indexOf('\n}\n', chat.indexOf('export function placeTurn(')))
     expect(place).not.toMatch(/Date\.|\.at\b|\.text\b|messages/)
     // One order it reads through joinable, never a clock nor his words: whether the decision a thread waits on
-    // was asked after his words (threads_explicit_open, thread-one-matter.ts waitsOnHisDecisionFor), so this
+    // was asked after his words (thread-one-matter.ts waitsOnHisDecisionFor), so this
     // turn's own needs line does not leave his message as chat (QA 2026-12-18).
     const one = read('src/core/org/thread-one-matter.ts')
     const decidedFor = one.slice(one.indexOf('export function waitsOnHisDecisionFor('), one.indexOf('\n}\n', one.indexOf('export function waitsOnHisDecisionFor(')))
@@ -373,11 +367,8 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
 
   it('behaviour: no chat message of his goes into an existing thread at filing', async () => {
     const { emptyThreads, fileMessage, SAME_CONVERSATION_MS } = await import('../../../src/core/org/threads-model.js')
-    const { setAgentFiles, setChatFirst } = await import('../../../src/core/org/thread-agent-files.js')
     const { setOneMatter } = await import('../../../src/core/org/thread-one-matter.js')
     const { setReplyTag } = await import('../../../src/core/org/reply-card-switch.js')
-    const { setEachQuestion } = await import('../../../src/core/org/thread-question.js')
-    const { setMatterHome } = await import('../../../src/core/org/thread-matter-home-switch.js')
     const T = Date.parse('2026-12-16T09:00:00.000Z')
     const iso = (s: number) => new Date(T + s * 1000).toISOString()
     // A node with an open thread, an answered one (his last message seconds ago) and one waiting on his decision.
@@ -395,7 +386,7 @@ describe('his chat message is chat until the node tracks it (threads_chat_first)
     }
     const subjects = ['compost', 'tomato label', 'acme order', 'the weather', 'tomate \u00e0 la ferme', 'compost bin lid']
     const forms = [(x: string) => `also ${x}`, (x: string) => `and the ${x}?`, (x: string) => `what about ${x}`, (x: string) => `${x}, please check it again tomorrow morning before the rain`, (x: string) => `#2 ${x}`, (x: string) => `${x}`.toUpperCase()]
-    const setAll = (on: boolean) => { setOneMatter(on); setReplyTag(on); setAgentFiles(on); setChatFirst(on); setEachQuestion(on); setMatterHome(on) }
+    const setAll = (on: boolean) => { setOneMatter(on); setReplyTag(on) }
     setAll(true)
     try {
       const misfiled: string[] = []

@@ -98,7 +98,7 @@ const ASK_INPUT = {
 const SUPERSEDES_ARG = z.array(z.string().regex(/^(th|lt)-[\w-]{4,40}$/)).max(12).optional().describe('The asks (th-, lt-) it replaces: yours, or a card that names your task')
 const SEPARATE_REASON_ARG = z.string().max(300).optional().describe('After 409 other_open_asks or same_subject: why it is apart (10+)')
 /** thread_create is refused other_open_asks only (no open is refused for resembling another thread); an older session's separate_reason still goes through. */
-const CREATE_SEPARATE_REASON_ARG = z.string().max(300).optional().describe('After 409 other_open_asks: why it is apart (10+)')
+const CREATE_SEPARATE_REASON_ARG = z.string().max(300).optional().describe('After 409 other_open_asks or a chat open_threads list: why it is apart (10+)')
 
 const THREAD_ID = z.string().regex(/^th-[a-f0-9]{6,32}$/)
 /** A thread's title as thread_update, thread_create and thread_split take it (the store clips to the same). */
@@ -435,6 +435,7 @@ const CREATE_INPUT = {
   ...ASK_INPUT,
   supersedes: SUPERSEDES_ARG,
   separate_reason: CREATE_SEPARATE_REASON_ARG,
+  into: THREAD_ID.optional().describe('With chat, after its open_threads list: the one his message belongs to'),
   tasks: z.array(z.string().min(1)).max(12).optional().describe('Tasks it is about'),
   branch_of: BRANCH_OF_ARG,
   task: TASK_ARG,
@@ -447,7 +448,7 @@ defineOp({
     + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: its first post is yours, shown as opened by you and where from, and his reply is filed under it. '
     + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","text":"<the post>","from":"mail","reply":"<what he decides and what you recommend>",'
     + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. `
-    + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes his messages of this turn. '
+    + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes his messages of this turn (with open threads, it first lists them). '
     + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.
   renamedInput: [{ from: 'summary', to: 'reply' }],
@@ -459,8 +460,10 @@ defineOp({
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body
     } catch (err) { withCorrectedCall('thread_create', args as Record<string, unknown>, keysOf(CREATE_INPUT), err) }
-    // threads_explicit_open: a thread for his chat, with what it took (core/org/thread-explicit-open.ts).
+    // A chat open on a node with open threads: nothing opened, every open thread listed (core/org/thread-explicit-open.ts).
     const chat = (body as { words?: unknown }).words
+    if ((body as { listed?: unknown }).listed === true && typeof chat === 'string') return withOutcome(body, chat, 'Call thread_create again with into or separate_reason.')
+    // A thread for his chat (or the open one it went on), with what it took.
     if (typeof chat === 'string') return withOutcome(body, chat, 'No further action is required.')
     // threads_one_matter_open: its words went on the open thread about the same object; nothing was opened.
     if (body.joined) return withOutcome(body, body.joined.words, `Keep it current with thread_update on ${body.joined.into}.`)
@@ -470,7 +473,8 @@ defineOp({
     const others = opened.open_threads?.length ? ` Your other open threads are listed in open_threads. ${sameMatter ?? ''}` : ''
     return withOutcome(opened, `Opened thread ${body.thread.id} "${body.thread.title}" (${body.thread.state}).`, `${long ? `${long} ` : ''}His reply to it is filed under it; keep it current with thread_update.${others}`)
   },
-  answer: { kind: 'receipt', whole: READ_WHOLE, shape: ({ result }) => threadWriteReceipt(result, Array.isArray(objOf(result).open_threads) ? { open_threads: objOf(result).open_threads } : {}) },
+  // A chat open's list of every open thread (a node held 61 on 12-19) does not fit a receipt's 2,000 characters.
+  answer: { kind: 'receipt', max: CONTENT_MAX_CHARS, whole: READ_WHOLE, shape: ({ result }) => threadWriteReceipt(result, Array.isArray(objOf(result).open_threads) ? { open_threads: objOf(result).open_threads } : {}) },
   tags: { readonly: false, remote: 'allow' },
 })
 

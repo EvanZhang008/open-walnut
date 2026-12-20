@@ -41,7 +41,7 @@ const PROOF: Record<Way, [file: string, name: string]> = {
   write: [STORE, 'refused and kept, then made by the write of his answer, with one merged change'],
   trial: [STORE, 'a refusal met outside a write (the Stop check\'s trial on a copy) is kept too; switch off, it is not'],
   walnut: [UNIT, 'Walnut\'s own merge (by agent) leaves no mark and keeps today\'s words; his own is never refused'],
-  deferred: [UNIT, 'the deferred join keeps his question its own: one still waiting for its answer is not merged'],
+  deferred: [UNIT, 'the kept card reads exactly as the reply\'s own join made on the same threads'],
   proposed: [UNIT, 'the status answer\'s merge line of his thread into his waiting decision is neither made nor kept for later'],
 }
 
@@ -62,7 +62,6 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
   'src/core/org/thread-audit-merge.ts': [['trial', 'losesNothing: a dry run on a two-card copy, merges nothing']],
   'src/core/org/organize/merge.action.ts': [['trial', 'applyMerge: a dry run inside the store\'s merge write, read by the three rules (guardWrite) and dropped; a pair that waits on his decision was refused before it (mergeRefusal), so no join is kept']],
   'src/core/org/thread-audit-rules.ts': [['trial', 'mergeTakes: a dry run that only asks whether the merge takes a pair']],
-  'src/core/org/thread-one-reply.ts': [['walnut', 'Walnut\'s grouping of threads one reply answered (by agent)']],
   'src/core/org/thread-answered-check.ts': [['walnut', 'Walnut\'s grouping of questions one answer covers (by agent)']],
   // 2026-12-16: a thread of his words is only proposed to the chat; one holding none is never join-refused (joinRefusal needs his message), so nothing is kept.
   'src/core/sessions/status-thread-title.ts': [['proposed', 'the status answer\'s merge line: only a thread holding no word of his, caught; nothing is kept for later']],
@@ -75,8 +74,9 @@ const MERGE_THREAD: Record<string, Array<[Way, string]>> = {
   'src/core/org/thread-elsewhere.ts': [['write', 'thread_update merge_into on a thread another node holds, merged where both live (mergeElsewhere)']],
   'src/core/org/thread-tree-merge.ts': [['write', 'the merge after the move, on the node holding the target']],
   'src/core/org/organize/merge.action.ts': [['write', 'his Apply of a merge the Organize key proposed: the store\'s merge, uncaught here; a pair with a card waiting on his decision is refused before it (mergeRefusal in the write\'s `when`), whoever asks, and nothing is kept for later']],
-  // threads_chat_first: its when refuses a target waiting on his decision inside the lock (ThreadChangedError, never a join refusal), so nothing is kept; the message stays chat.
+  // His chat-only message: its when refuses a target waiting on his decision inside the lock (ThreadChangedError, never a join refusal), so nothing is kept; the message stays chat.
   'src/core/org/thread-chat-first.ts': [['write', 'the turn end joins his chat-only message to the one thread the node\'s lines wrote (joinTurn), by the node\'s writer']],
+  'src/core/org/thread-explicit-open.ts': [['write', 'thread_create {from:"chat", into}: his chat-only messages of this turn go on the open thread the session named (attachChat), by the session\'s writer, through the store\'s write as thread_update merge_into does; its when skips one a turn end placed meanwhile (ThreadChangedError), any other refusal goes back to the call']],
   'src/core/org/thread-followup-joins.ts': [['write', 'threads_followup_joins: the store\'s merge, uncaught here; a branch of his message\'s thread read as the merge it means; its target is never one waiting on his decision (joinCandidates), and each caller writes the branch as asked when it is refused']],
 }
 

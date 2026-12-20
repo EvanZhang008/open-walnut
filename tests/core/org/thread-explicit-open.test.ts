@@ -1,15 +1,16 @@
 /**
- * threads_explicit_open (src/core/org/thread-explicit-open.ts): the pure parts of a thread opened for
- * his chat by one call, the rule and the note it changes, and the open-thread list with each one line.
+ * A thread opened for his chat by one call (src/core/org/thread-explicit-open.ts, once the experiment
+ * threads_explicit_open, everyone's with Threads since 2026-12-19): its pure parts, the list of open
+ * threads a first call answers on a node that holds any, the rule and the note, and the open-thread
+ * list with each one line.
  */
-import { describe, it, expect, afterEach } from 'vitest'
-import { chatOpenRefusal, openForChat, takenByOpen } from '../../../src/core/org/thread-explicit-open.js'
-import { applyDescription, latestFollowsState } from '../../../src/core/org/thread-latest-write.js'
+import { describe, it, expect } from 'vitest'
+import { chatAttachedWords, chatChoiceLines, chatChoiceWords, chatOpenChoices, chatOpenRefusal, openForChat, separateReasonGiven, takenByOpen } from '../../../src/core/org/thread-explicit-open.js'
+import { applyDescription } from '../../../src/core/org/thread-latest-write.js'
 import { THREAD_DESCRIPTION_MAX } from '../../../src/core/org/threads-model-facts.js'
-import { setAgentFiles, setChatFirst, setExplicitOpen, explicitOpenNow } from '../../../src/core/org/thread-agent-files-switch.js'
-import { AGENT_FILES_TAG_RULE, AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
+import { AGENT_OPENS_MARK, AGENT_OPENS_TAG_RULE, ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
 import { withAgentFiles } from '../../../src/core/sessions/session-context.js'
-import { heldIdentity, heldStateOf, threadsHeldDelta, threadsHeldText } from '../../../src/core/org/threads-held.js'
+import { heldIdentity, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { MIGRATION_NOTES, MIGRATION_NOTE_MAX_BYTES } from '../../../src/core/sessions/migration-notes.js'
 import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
 import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.js'
@@ -26,9 +27,6 @@ const provisional = (id: string, m: number, sid = SID): OrgThread => ({
 } as unknown as OrgThread)
 const input = { title: 'Compost', tldr: 'Turn it weekly.', description: 'How often to turn the heap.' }
 const fresh = (): OrgThread => ({ id: 'th-f00d00', title: 'x', state: 'working', messages: [], createdAt: at(9), updatedAt: at(9) } as unknown as OrgThread)
-
-function on(explicit: boolean) { setAgentFiles(true); setChatFirst(true); setExplicitOpen(explicit) }
-afterEach(() => { setAgentFiles(false); setChatFirst(false); setExplicitOpen(false) })
 
 describe('which of his messages a create takes', () => {
   it('only his chat-only messages to the calling session, read already, still chat as a turn end reads it, oldest first', () => {
@@ -64,6 +62,13 @@ describe('the open', () => {
     expect(next.threads.map((t) => t.id)).toEqual(['th-f00d00'])
     expect(out.took).toEqual([])
     expect(out.thread.latest).toBe('Turn it weekly.')
+    // Counted as the node's open for his chat too (thread-benchmark-rules.ts), holding a message of his or none.
+    expect(out.thread.chatOpenedBy).toBe('task:task-1')
+  })
+  it('opened apart from the open threads it was shown: its reason is kept as the node\'s word', () => {
+    const { out } = openForChat({ taskId: 'task-1', threads: [] } as unknown as ThreadsFile, { ...input, apart: { reason: ' Mulch is not compost. ', from: ['th-aaaa01'] } }, undefined, 'task:task-1', at(5), fresh)
+    expect(out.thread.apart).toEqual({ reason: 'Mulch is not compost.', at: at(5), by: 'task:task-1', from: ['th-aaaa01'] })
+    expect(openForChat({ taskId: 'task-1', threads: [] } as unknown as ThreadsFile, input, undefined, 'task:task-1', at(5), fresh).out.thread.apart).toBeUndefined()
   })
   it('refuses a create missing a field, naming it', () => {
     expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toContain('needs tldr:')
@@ -81,49 +86,28 @@ describe('the open', () => {
 })
 
 describe('the one line', () => {
-  it('new words of the reply keep the TL;DR, with no time older than theirs; off, they take it off as before', () => {
-    on(true)
+  it('new words of the reply keep the TL;DR, with no time older than theirs', () => {
     const t = { latest: 'Turn it weekly.', latest_at: at(1) } as OrgThread
     setReply(t, 'Every week or two.', 'task:task-1', undefined)
     expect(t.latest).toBe('Turn it weekly.')
     expect(t.latest_at).toBeUndefined()
-    // A state move after it that gives no line keeps it too (thread-latest-write.ts latestFollowsState).
-    const before = { taskId: 't', threads: [{ ...t, id: 'th-aaaa01', state: 'answered' }] } as unknown as ThreadsFile
-    const moved = { taskId: 't', threads: [{ ...t, id: 'th-aaaa01', state: 'working' }] } as unknown as ThreadsFile
-    expect(latestFollowsState(before, moved).threads[0]!.latest).toBe('Turn it weekly.')
-    on(false)
-    expect(latestFollowsState(before, moved).threads[0]!.latest).toBeUndefined()
-    const u = { latest: 'Turn it weekly.', latest_at: at(1) } as OrgThread
-    setReply(u, 'Every week or two.', 'task:task-1', undefined)
-    expect(u.latest).toBeUndefined()
   })
 })
 
 describe('the rule and the note', () => {
-  it('in force only with chat first in force', () => {
-    setExplicitOpen(true)
-    expect(explicitOpenNow()).toBe(false)
-    on(true)
-    expect(explicitOpenNow()).toBe(true)
-  })
-  it('the card rule says thread_create with the switch on, the offered id with it off', () => {
-    on(true)
+  it('the card rule says thread_create, and its list first', () => {
     const text = withAgentFiles(`x ${ONE_MATTER_TAG_RULE} y`)
     expect(text).toContain(AGENT_OPENS_TAG_RULE)
     expect(text).not.toContain('offered id')
-    on(false)
-    expect(withAgentFiles(`x ${ONE_MATTER_TAG_RULE} y`)).toContain(AGENT_FILES_TAG_RULE)
+    expect(AGENT_OPENS_TAG_RULE).toContain('first lists your open threads')
   })
-  it('a running session is told once, within the note cap, and the old note gives way', () => {
+  it('a running session is told once, within the note cap; the chat-first note is gone', () => {
     const note = MIGRATION_NOTES.find((n) => n.id === 'threads_explicit_open')!
     expect(note.rule).toBe(AGENT_OPENS_MARK)
     expect(Buffer.byteLength(note.text)).toBeLessThanOrEqual(MIGRATION_NOTE_MAX_BYTES)
-    on(true)
-    expect(note.inForce()).toBe(true)
-    expect(MIGRATION_NOTES.find((n) => n.id === 'threads_chat_first')!.inForce()).toBe(false)
-    on(false)
-    expect(note.inForce()).toBe(false)
-    expect(MIGRATION_NOTES.find((n) => n.id === 'threads_chat_first')!.inForce()).toBe(true)
+    expect(note.text).toContain('into or separate_reason')
+    expect(note.flags).toEqual(['threads'])
+    expect(MIGRATION_NOTES.find((n) => n.id === 'threads_chat_first')).toBeUndefined()
   })
 })
 
@@ -132,14 +116,12 @@ describe('the open-thread list', () => {
     { id: 'th-aaaa01', title: 'Compost', state: 'working', messages: [], createdAt: at(1), updatedAt: at(2), latest: 'Turn it weekly.' },
     { id: 'th-bbbb01', title: 'Mulch', state: 'answered', messages: [], createdAt: at(1), updatedAt: at(3) },
   ] as unknown as OrgThread[]
-  it('each line carries its one line with the switch on, and not off', () => {
+  it('each line carries its one line', () => {
     const s = heldStateOf('task-1', threads, [], Date.parse(at(10)))
-    expect(threadsHeldText(s, true)).toContain('- th-aaaa01 "Compost": Turn it weekly.')
+    expect(threadsHeldText(s)).toContain('- th-aaaa01 "Compost": Turn it weekly.')
     // One with no line yet: the list says so, and its head asks the node to write it (his #213: maintained like a task).
-    expect(threadsHeldText(s, true)).toContain('- th-bbbb01 "Mulch": (no TL;DR yet)')
-    expect(threadsHeldText(s, true)).toContain('1 of yours has no TL;DR: write each now in your own words, never a reply\'s sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":')
-    expect(threadsHeldText(s, false)).not.toContain('Turn it weekly.')
-    expect(threadsHeldText(s, false)).not.toContain('TL;DR')
+    expect(threadsHeldText(s)).toContain('- th-bbbb01 "Mulch": (no TL;DR yet)')
+    expect(threadsHeldText(s)).toContain('1 of yours has no TL;DR: write each now in your own words, never a reply\'s sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":')
   })
   it('his chat held while the turn runs is no row and no news; a thread the node made of his chat is no news to it', () => {
     const adopted = { ...provisional('th-cccc01', 4), chatOnly: undefined, forNow: undefined, title: 'Kitchen scraps', latest: 'Eggshells are fine.', chatOpenedBy: 'task:task-1' } as OrgThread
@@ -147,18 +129,8 @@ describe('the open-thread list', () => {
     const toldKey = heldIdentity(told, undefined, undefined)!
     const now = heldStateOf('task-1', [...threads, provisional('th-dddd01', 5), adopted], [], Date.parse(at(11)), false, (t) => !!t.chatOnly)
     expect(now.own.map((r) => r.id)).not.toContain('th-dddd01')
-    expect(threadsHeldText(now, true)).not.toContain('th-dddd01')
-    expect(heldIdentity(now, toldKey, 5, at(10)), 'nothing changed through someone else').toBe(toldKey)
-    // The switch off: the list as before, the held chat a row of it.
-    expect(heldStateOf('task-1', [...threads, provisional('th-dddd01', 5)], [], Date.parse(at(11)), false, () => false).own.map((r) => r.id)).toContain('th-dddd01')
-  })
-  it('a change through someone else names each new thread with its one line', () => {
-    const told = heldStateOf('task-1', threads, [], Date.parse(at(10)), false, (t) => !!t.chatOnly)
-    const toldKey = heldIdentity(told, undefined, undefined)!
-    const byHim = { id: 'th-eeee02', title: 'Leaves', state: 'new', messages: [], opener: { text: 'x', at: at(11), from: 'task', by: 'task:other' }, createdAt: at(11), updatedAt: at(11), latest: 'Rake them into the heap.' } as unknown as OrgThread
-    const now = heldStateOf('task-1', [...threads, byHim], [], Date.parse(at(12)), false, (t) => !!t.chatOnly)
-    expect(threadsHeldDelta(now, toldKey, at(10), true)).toContain('+ th-eeee02 "Leaves": Rake them into the heap.')
-    expect(threadsHeldDelta(now, toldKey, at(10), false)).not.toContain('Rake them')
+    expect(threadsHeldText(now)).not.toContain('th-dddd01')
+    expect(heldIdentity(now, toldKey, 5, at(10), Date.parse(at(11))), 'nothing changed through someone else').toBe(toldKey)
   })
 })
 
@@ -172,7 +144,6 @@ describe('the whole list, again on a change', () => {
     return plan.carried[0]?.text ?? null
   }
   it('a change through someone else sends the whole list with each one line, so the next 10 count from a whole one', () => {
-    on(true)
     const rec: Rec = { claudeSessionId: 's-explicit-held' }
     expect(send(rec, [t(1)])).toMatch(/^Your 1 open threads/)
     send(rec, [t(1)])
@@ -180,21 +151,14 @@ describe('the whole list, again on a change', () => {
     const text = send(rec, [t(1), byOther])!
     expect(text).toMatch(/^Your 2 open threads/)
     expect(text).toContain('"Bed 2": Bed 2 is dug.')
-    on(false)
-    const old: Rec = { claudeSessionId: 's-old-held' }
-    send(old, [t(1)]); send(old, [t(1)])
-    expect(send(old, [t(1), byOther])).toMatch(/^Your open threads changed through someone else/)
   })
 })
 
 describe('the status question opens no thread', () => {
-  it('asks for no new subject with the switch on, and does with it off', () => {
+  it('asks for no new subject', () => {
     const mem = { carded: new Set<string>(), dropped: new Set<string>(), last: new Map<string, number>() }
     const file = { taskId: 't', threads: [] } as unknown as ThreadsFile
-    on(true)
     expect(threadQuestionOf(file, {}, mem).block).not.toContain('FOR_USER_THREAD_NEW')
-    on(false)
-    expect(threadQuestionOf(file, {}, mem).block).toContain('FOR_USER_THREAD_NEW')
   })
 })
 
@@ -205,5 +169,43 @@ describe('the node reads each thread\'s one line', () => {
     expect(threadRow({ ...t, latest: undefined }).tldr).toBeNull()
     expect(threadRead(t)).toMatchObject({ tldr: 'Turn it weekly.', description: 'How often to turn the heap.' })
     expect(threadRead({ ...t, latest: undefined }).tldr).toBeNull()
+  })
+})
+
+describe('a chat open on a node with open threads lists them first', () => {
+  const open = (n: number, over: Partial<OrgThread> = {}) => ({
+    id: `th-${String(n).padStart(6, '0')}`, title: `Bed ${n}`, state: 'working', messages: [], createdAt: at(1), updatedAt: at(n % 60), latest: `Bed ${n} is dug.`, ...over,
+  } as unknown as OrgThread)
+  it('every open thread is a choice, newest first; closed, moved, merged and his held chat are none', () => {
+    const threads = [
+      open(1), open(3), open(2, { closed: { how: 'acked', at: at(2), by: 'human' } } as Partial<OrgThread>),
+      open(4, { movedTo: { task: 'orchard', title: 'Orchard', at: at(4) } } as Partial<OrgThread>),
+      open(5, { mergedInto: { id: 'th-000001', title: 'Bed 1', at: at(5), by: 'task:t' } } as Partial<OrgThread>),
+      provisional('th-aaaa01', 6),
+    ]
+    expect(chatOpenChoices(threads).map((t) => t.id)).toEqual(['th-000003', 'th-000001'])
+  })
+  it('one compact line each: id, state, title and TL;DR, and no cap of rows', () => {
+    const many = Array.from({ length: 61 }, (_, i) => open(i + 1))
+    const lines = chatChoiceLines(chatOpenChoices(many))
+    expect(lines).toHaveLength(61)
+    expect(lines).toContain('th-000007 working "Bed 7": Bed 7 is dug.')
+    expect(chatChoiceLines([open(8, { latest: undefined, title: 'A very long title about the north beds and their compost heaps by the fence' })])[0]).toMatch(/^th-000008 working "A very long title[^"]*\u2026"$/)
+    // 61 threads with full-size ids, titles and TL;DRs still fit thread_create's answer (8,000 characters: src/ops/org-threads.ts).
+    const full = Array.from({ length: 61 }, (_, i) => open(i + 1, { id: `th-${i.toString(16).padStart(12, 'a')}`, state: 'answered', title: 'Which compost suits the raised tomato beds by the fence', latest: 'Turned weekly since the first frost; the north heap still needs more leaves.' } as Partial<OrgThread>))
+    expect(JSON.stringify(chatChoiceLines(full)).length).toBeLessThan(7_500)
+  })
+  it('the words name both ways on, and only a reason that says something opens apart', () => {
+    expect(chatChoiceWords(2)).toContain('"into":"<its id>"')
+    expect(chatChoiceWords(2)).toContain('"separate_reason"')
+    expect(chatChoiceWords(1)).toContain('1 open thread ')
+    expect(separateReasonGiven('new matter')).toBe(true)
+    expect(separateReasonGiven(' short ')).toBe(false)
+    expect(separateReasonGiven(undefined)).toBe(false)
+  })
+  it('the words after his messages went on an open thread name them and the thread', () => {
+    const words = chatAttachedWords({ id: 'th-000001', title: 'Bed 1' }, [{ id: 'tm-1', req: 4, text: 'and the north bed', at: at(1), via: 'chat' } as never])
+    expect(words).toContain('Put his #4 on thread th-000001 "Bed 1"')
+    expect(chatAttachedWords({ id: 'th-000001', title: 'Bed 1' }, [])).toContain('Nothing of his this turn to put on thread th-000001')
   })
 })
