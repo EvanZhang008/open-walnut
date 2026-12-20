@@ -48,7 +48,7 @@ describe('echo bench: the voice activity rules on made-up rooms', () => {
     expect(got.missedRaised, 'raised voice not heard').toBeLessThanOrEqual(limits.missedRaised);
     // The take that follows a talk-over hears the rest of it and ends on the pause after the last word.
     expect(got.takeMissed, 'takes after a talk-over that reported no speech').toBe(0);
-    for (const ms of got.ended) expect(ms).toBeLessThanOrEqual(LISTEN_OPTIONS.endSilenceMs + 400);
+    for (const ms of got.ended) expect(ms).toBeLessThanOrEqual(LISTEN_OPTIONS.endSilenceMs + 400); // wall-clock-ok: simulated time, 50 ms a made-up sample; no clock is read
   });
 
   it('prints the table on request', () => {
