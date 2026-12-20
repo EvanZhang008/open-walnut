@@ -39,7 +39,7 @@ import { AckStaysStoreContext, useAckStaysOf, useAckStaysStore } from './ack-sta
 import { nodeClosesBetween, stayNodeClosed } from './node-close-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS, heldNoLeave } from './leave-motion-parts';
-import { boxPressOf, focusAfterUndo, focusAfterWords, focusOnward, focusPastClear, type BoxPress, type FocusOnward } from './ack-stay-focus';
+import { boxPressOf, focusAfterUndo, focusAfterWords, focusHomeAgain, focusOnward, focusPastClear, type BoxPress, type FocusOnward } from './ack-stay-focus';
 import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 import '@/styles/thread-ack-stay.css';
 
@@ -235,7 +235,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       setHeld((h) => ({ key: h.key, m: staySnoozed(h.m, row!, Date.now(), was) }));
     }
     if (whole || boxes) {
-      focusOnward(threadId, whole ? CARD_ROWS : ENTRY_ROWS, onward);
+      // Boxes greyed while the card stays his (not its last box): the focus stays in the card.
+      focusOnward(threadId, whole ? CARD_ROWS : ENTRY_ROWS, onward, !whole && !last);
       if (boxes) boxSeen.current.set(threadId, all);
       else boxSeen.current.delete(threadId);
       setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row!, Date.now()) : last ? stayLastBox(h.m, row!, boxes![0]!, Date.now(), at) : stayBoxes(h.m, row!, boxes!, Date.now(), false, at) }));
@@ -264,7 +265,11 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       if (snooze && !ok) setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, wasStay, false) }));
       if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
       else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
-      else if (oneBox && moved && !none) setHeld((h) => ({ key: h.key, m: boxPressMoved(h.m, row!, owed, Date.now()) }));
+      else if (oneBox && moved && !none) {
+        setHeld((h) => ({ key: h.key, m: boxPressMoved(h.m, row!, owed, Date.now()) }));
+        // The card greys whole: its own label takes the place of the box's, which held the focus.
+        focusHomeAgain(threadId, onward);
+      }
       const record = ok && (whole || boxes) ? pressRecordOf(filed, boxes, none, Date.now()) : undefined;
       if (record) setHeld((h) => ({ key: h.key, m: pressFiled(h.m, threadId, record) }));
       return ok;
@@ -320,7 +325,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // boxes: while another box still waits for him only the decision box greys and the rest keep their
     // Acknowledge (2026-12-11 review M1; the whole-card rule there waits for `seen` on those paths).
     const owed = how === 'answer' && (othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
-    focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward);
+    focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
     if (!owed) boxSeen.current.delete(threadId);
     // The stay before his choice, put back as it was when the write did not go (refuseChoice).
     const was = latest.current.stays.get(threadId);
@@ -352,7 +357,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const s = now.stays.get(threadId);
     const choiceOpen = row.state === 'needs' && !row.closed && !s?.said;
     const owed = others || choiceOpen || (othersWait(now, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
-    focusOnward(threadId, owed ? APPROVAL_ROWS : CARD_ROWS, onward);
+    focusOnward(threadId, owed ? APPROVAL_ROWS : CARD_ROWS, onward, owed);
     const box = approvalBox(approvalId);
     setHeld((h) => ({ key: h.key, m: stayApproved(h.m, row, Date.now(), approvalId, how === 'deny' ? DENIED_WORD : APPROVED_WORD, owed) }));
     const end = beginOut(out.current, threadId);

@@ -1,0 +1,134 @@
+/**
+ * Where the focus goes on a Threads list after his press greys a box or a card
+ * (web/src/components/org/ack-stay-focus.ts focusOnwardFrom, the list's own LIST_ONWARD): never the page,
+ * whatever card comes next. 2026-12-20 QA: his box's Acknowledge on a decision card of a task below,
+ * whose next card was a card of a task below (drawn with no head), left the focus on the page: the rule
+ * took the next card and found no head to focus. Now:
+ *  - a box greyed while the card stays his (`stays`: its decision still waits) keeps the focus in that
+ *    card: the next live Acknowledge in it, else the greyed box's own label (its Undo);
+ *  - otherwise the next card's head, and where that card draws none (each NEXT_KINDS member without a
+ *    head), the pressed card's own label; a focus on the pressed card itself (the sweep's frame) stays
+ *    there, so a second Enter never lands on its Undo;
+ *  - a box press the server files as moving the card greys it whole: the card's own label takes the
+ *    focus the box's label held (focusHomeAgain).
+ * Each card kind a Threads list draws is one member of NEXT_KINDS: a new kind added there is checked by
+ * every case. Invented garden cards, frames run by hand.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+
+const { focusHomeAgain, focusOnwardFrom, LIST_ONWARD } = await import('../../web/src/components/org/ack-stay-focus')
+
+/** The card he presses: an opener box with its own Acknowledge, and a decision box with none. */
+const PRESSED = `<li data-testid="org-thread" data-thread-id="th-orch0001" class="org-thread is-popped"><ol>
+  <li id="opener" data-testid="org-thread-entry" data-entry="opener" data-ack-id="opener"><button id="ack-opener" data-testid="org-thread-entry-ack">Acknowledge</button></li>
+  <li id="decision" data-testid="org-thread-entry" data-entry="decision"><button id="option">Cut it now</button></li>
+</ol></li>`
+
+/** Every card a Threads list draws after it, with whether it has a head the focus can go to. */
+const NEXT_KINDS: ReadonlyArray<{ kind: string; html: string; head: boolean }> = [
+  { kind: 'own card', head: true, html: '<li data-testid="org-thread" data-thread-id="th-orch0002"><button id="next-head" data-testid="org-thread-head">The plum tree</button></li>' },
+  { kind: 'card of a task below', head: false, html: '<li data-testid="org-thread" data-thread-id="th-orch0003" class="org-thread is-popped"><div class="ask-card">Grease bands</div></li>' },
+  { kind: 'folded row', head: false, html: '<li data-testid="org-thread" data-thread-id="th-orch0004" class="org-thread-folded"><button data-testid="org-thread-show">Show</button></li>' },
+  { kind: 'no card after it', head: false, html: '' },
+]
+
+let frames: (() => void)[] = []
+const frame = () => { const run = frames; frames = []; for (const f of run) f() }
+
+function drawn(next: string) {
+  const { window, document } = parseHTML(`<html><body><ul data-testid="org-threads">${PRESSED}${next}</ul></body></html>`)
+  let active: Element | null = null
+  Object.defineProperty(document, 'activeElement', { get: () => (active?.isConnected ? active : document.body), configurable: true })
+  const proto = (window as unknown as { HTMLElement: { prototype: { focus: () => void } } }).HTMLElement.prototype
+  proto.focus = function (this: Element) { active = this }
+  vi.stubGlobal('document', document)
+  vi.stubGlobal('Node', (window as unknown as { Node: typeof Node }).Node)
+  vi.stubGlobal('requestAnimationFrame', (f: () => void) => { frames.push(f); return frames.length })
+  const $ = (id: string) => document.getElementById(id) as unknown as HTMLElement
+  const card = document.querySelector('[data-thread-id="th-orch0001"]') as unknown as HTMLElement
+  /** The stay draws the box greyed: its Acknowledge goes, its label with Undo comes. */
+  const grey = () => {
+    $('opener').setAttribute('data-ack-stay-box', '')
+    $('ack-opener').remove()
+    $('opener').insertAdjacentHTML('beforeend', '<span data-testid="thread-ack-stay-slot"><button id="undo" data-testid="thread-ack-stay-undo">Undo</button></span>')
+  }
+  /** The stay greys the card whole: its label in its answer row. */
+  const greyWhole = () => {
+    card.setAttribute('data-ack-stay', '')
+    $('ack-opener').remove()
+    card.insertAdjacentHTML('beforeend', '<span data-testid="thread-ack-stay-slot"><button id="card-undo" data-testid="thread-ack-stay-undo">Undo</button></span>')
+  }
+  return { document, $, card, set: (el: Element) => { active = el }, grey, greyWhole }
+}
+
+describe('focusOnwardFrom on a Threads list: never the page', () => {
+  beforeEach(() => { frames = [] })
+  afterEach(() => vi.unstubAllGlobals())
+
+  for (const next of NEXT_KINDS) {
+    it(`a box greyed while its card stays his keeps the focus in that card, next: ${next.kind}`, () => {
+      const d = drawn(next.html)
+      d.set(d.$('ack-opener'))
+      focusOnwardFrom(d.$('opener'), d.card, LIST_ONWARD, true)
+      d.grey()
+      for (let i = 0; i < 3; i++) frame()
+      expect(d.document.activeElement, 'the greyed box\'s own Undo').toBe(d.$('undo'))
+    })
+
+    it(`a box whose press takes the card: the next card's head, else the box's own label, next: ${next.kind}`, () => {
+      const d = drawn(next.html)
+      d.set(d.$('ack-opener'))
+      focusOnwardFrom(d.$('opener'), d.card, LIST_ONWARD, false)
+      d.grey()
+      for (let i = 0; i < 3; i++) frame()
+      expect(d.document.activeElement).toBe(next.head ? d.$('next-head') : d.$('undo'))
+      expect(d.document.activeElement).not.toBe(d.document.body)
+    })
+
+    it(`a card greyed whole: the next card's head, else its own label, next: ${next.kind}`, () => {
+      const d = drawn(next.html)
+      d.set(d.$('ack-opener'))
+      focusOnwardFrom(d.card, d.card, LIST_ONWARD)
+      d.greyWhole()
+      for (let i = 0; i < 3; i++) frame()
+      expect(d.document.activeElement).toBe(next.head ? d.$('next-head') : d.$('card-undo'))
+    })
+  }
+
+  for (const next of NEXT_KINDS.filter((k) => !k.head)) {
+    it(`the sweep's frame greyed whole keeps the focus, next: ${next.kind}`, () => {
+      const d = drawn(next.html)
+      d.set(d.card)
+      focusOnwardFrom(d.card, d.card, LIST_ONWARD)
+      d.greyWhole()
+      for (let i = 0; i < 3; i++) frame()
+      expect(d.document.activeElement, 'never its Undo: a second Enter would take the press back').toBe(d.card)
+    })
+  }
+
+  it('a box press filed as moving the card: the card\'s own label takes the focus from the box\'s', () => {
+    const d = drawn('')
+    d.set(d.$('ack-opener'))
+    focusOnwardFrom(d.$('opener'), d.card, LIST_ONWARD, true)
+    d.grey()
+    for (let i = 0; i < 3; i++) frame()
+    expect(d.document.activeElement).toBe(d.$('undo'))
+    focusHomeAgain('th-orch0001')
+    // The card greys whole: the box's label goes, the card's comes.
+    d.$('opener').removeAttribute('data-ack-stay-box')
+    d.$('undo').parentElement!.remove()
+    d.card.setAttribute('data-ack-stay', '')
+    d.card.insertAdjacentHTML('beforeend', '<span data-testid="thread-ack-stay-slot"><button id="card-undo" data-testid="thread-ack-stay-undo">Undo</button></span>')
+    for (let i = 0; i < 3; i++) frame()
+    expect(d.document.activeElement).toBe(d.$('card-undo'))
+  })
+
+  it('a box greyed while its card stays his: another live Acknowledge in the card takes it first', () => {
+    const d = drawn(NEXT_KINDS[0]!.html)
+    d.$('decision').insertAdjacentHTML('afterend', '<li id="later" data-testid="org-thread-entry" data-entry="tm-later" data-ack-id="tm-later"><button id="ack-later" data-testid="org-thread-entry-ack">Acknowledge</button></li>')
+    d.set(d.$('ack-opener'))
+    focusOnwardFrom(d.$('opener'), d.card, LIST_ONWARD, true)
+    expect(d.document.activeElement).toBe(d.$('ack-later'))
+  })
+})
