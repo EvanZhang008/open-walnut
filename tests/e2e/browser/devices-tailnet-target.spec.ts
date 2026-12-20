@@ -88,7 +88,7 @@ async function openDevices(page: Page, { waitForList = true } = {}) {
   await expect(nav).toHaveAttribute('aria-current', 'page')
   // Phones & Cloud opens the tab in use; every phone is on All devices.
   const section = await backToDevices(page)
-  if (waitForList) await expect(section).not.toContainText('Loading paired phones…', { timeout: 30_000 })
+  if (waitForList) await expect(section).not.toContainText('Loading paired phones...', { timeout: 30_000 })
   return section
 }
 

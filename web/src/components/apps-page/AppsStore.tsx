@@ -110,7 +110,7 @@ export function AppsStore({ store, query, onOpen }: { store: PluginStore; query:
       <section className="apps-section" aria-labelledby="apps-store-get-title" data-testid="plugin-store-available">
         <h2 className="apps-section-title" id="apps-store-get-title">Plugins to add</h2>
         {!store.registry ? (
-          <LoadingState title="Loading plugins…" size="row" />
+          <LoadingState title="Loading plugins..." size="row" />
         ) : rows.length === 0 ? (
           <EmptyState
             testId="apps-store-empty"

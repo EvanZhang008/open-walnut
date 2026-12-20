@@ -40,7 +40,7 @@ function JobLog({ pluginId, job, host }: { pluginId: string; job: string; host: 
       {/* A failed refresh keeps the lines already read: the failure shows above them. */}
       {error && <UnavailableState size="row" title="Could not read the log" detail={error} onRetry={load} />}
       {lines === null
-        ? !error && <LoadingState size="row" title="Reading the log…" />
+        ? !error && <LoadingState size="row" title="Reading the log..." />
         : lines.length === 0
           ? !error && <EmptyState size="row" title="Nothing logged yet" />
           : <pre ref={pre} className="plugin-job-log-text">{lines.map(formatLogLine).join('\n')}</pre>}

@@ -257,7 +257,7 @@ export function MessageHintsGroup() {
         )}
       />
       {error && <p className="settings-row-error" role="alert">{error}</p>}
-      {!hints && !error && <SettingsRow label="Loading…" />}
+      {!hints && !error && <SettingsRow label="Loading..." />}
       {hints?.map((h) => (
         <div key={h.kind} id={`message-hint-${h.kind}`} data-testid={`message-hint-${h.kind}`}>
           <SettingsRow

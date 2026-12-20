@@ -73,7 +73,7 @@ export function MailRulesSection() {
   if (!runtime.ready) {
     return (
       <SettingsSection id="mail-rules" title="Mail rules">
-        <LoadingState title="Loading mail rules…" />
+        <LoadingState title="Loading mail rules..." />
       </SettingsSection>
     );
   }
@@ -281,7 +281,7 @@ function MailRulesPanel() {
       <SettingsSection id="mail-rules" title="Mail rules">
         {loadError ? (
           <UnavailableState title="Couldn't load mail rules" detail={loadError} onRetry={() => { void load(); }} retryLabel="Try again" />
-        ) : <LoadingState title="Loading mail rules…" />}
+        ) : <LoadingState title="Loading mail rules..." />}
       </SettingsSection>
     );
   }
@@ -312,7 +312,7 @@ function MailRulesPanel() {
       </p>
       {progress && (
         <p className="mail-rules-progress" data-testid="mail-rules-progress" aria-live="polite">
-          Updating groups… {progress.done.toLocaleString('en-US')} of {progress.total.toLocaleString('en-US')}
+          Updating groups... {progress.done.toLocaleString('en-US')} of {progress.total.toLocaleString('en-US')}
         </p>
       )}
       {changedOnDisk && (

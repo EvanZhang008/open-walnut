@@ -66,7 +66,7 @@ export function PluginDetail({ store, pluginId, config, onSave, onBack, onOpen, 
   const row = store.rows.find((entry) => entry.id === pluginId)
   const back = <BackToApps onBack={onBack} />
   if (!store.registry) {
-    return <div className="apps-detail" data-testid="plugin-detail">{back}<SettingsGroup><LoadingState title="Loading plugin…" /></SettingsGroup></div>
+    return <div className="apps-detail" data-testid="plugin-detail">{back}<SettingsGroup><LoadingState title="Loading plugin..." /></SettingsGroup></div>
   }
   if (!row) {
     return (
@@ -195,7 +195,7 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
             bare
             ownerShownHere={coreSections}
             renderEmpty={(why) => (why === 'loading'
-              ? <LoadingState title="Loading settings…" />
+              ? <LoadingState title="Loading settings..." />
               : ownPanels ? null
                 : why === 'failed'
                   ? <UnavailableState title="Couldn't load its settings" hint="Reload the page to try again." />

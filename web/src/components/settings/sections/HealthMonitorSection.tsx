@@ -100,7 +100,7 @@ function AlarmDetailView({ id, now, onChanged }: { id: string; now: number; onCh
     finally { setBusy(false); }
   };
   if (error) return <SettingsNotice kind="error" role="alert">{`Couldn't read it: ${error}`}</SettingsNotice>;
-  if (!detail) return <LoadingState title="Reading the alarm…" />;
+  if (!detail) return <LoadingState title="Reading the alarm..." />;
   const muted = detail.override?.mutedUntil !== undefined && detail.override.mutedUntil > now;
   const off = detail.override?.enabled === false;
   return (
@@ -178,7 +178,7 @@ export function HealthMonitorSection() {
     <>
     <SectionCard id="walnut-health" title="Walnut Health" description={HEALTH_BLURB} actions={actions}>
       <div className="settings-addons-contents health-monitor" data-testid="health-monitor">
-        {loading && !view && <LoadingState title="Reading the alarms…" />}
+        {loading && !view && <LoadingState title="Reading the alarms..." />}
         {error && <SettingsNotice kind="error" role="alert">{`Couldn't read it: ${error}`}</SettingsNotice>}
         {view && (
           <>

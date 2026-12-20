@@ -418,11 +418,11 @@ test('C93: a changed condition drops the old count at once; only the answer for 
     await route.continue().catch(() => {})
   })
   await value.fill('nobody-sends-this@*')
-  expect(await preview.textContent()).toBe('Checking\u2026')
+  expect(await preview.textContent()).toBe('Checking...')
   await expect.poll(() => held, { timeout: 5_000 }).toBe(1)
   await page.waitForTimeout(800)
   // Past the pause the pattern is judged; its count is still on its way.
-  await expect(preview).toHaveText('Counting mails\u2026')
+  await expect(preview).toHaveText('Counting mails...')
   expect((await preview.boundingBox())!.height).toBe(height)
   expect((await seen()).some((text) => text.startsWith('Matches'))).toBe(false)
   // Changed again while that answer is held: the new input's answer shows, and the late one never does.

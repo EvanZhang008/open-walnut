@@ -226,7 +226,7 @@ export function SearchSection({ config, onSave }: Props) {
   return (
     <SettingsSection id="search" title="Search">
       <SettingsGroup heading="Index">
-        {loading && !indexStatus ? <LoadingState title="Loading the search index…" /> : (
+        {loading && !indexStatus ? <LoadingState title="Loading the search index..." /> : (
           <>
             <SettingsRow
               label="Status"

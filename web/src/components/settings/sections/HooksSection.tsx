@@ -263,7 +263,7 @@ export function HooksSection() {
     return (
       <SettingsSection id="hooks" title="Hooks">
         {loading ? (
-          <SettingsGroup><LoadingState title="Loading hooks…" /></SettingsGroup>
+          <SettingsGroup><LoadingState title="Loading hooks..." /></SettingsGroup>
         ) : (
           <UnavailableState title="Couldn't load hooks" detail={error ?? undefined} onRetry={reload} />
         )}

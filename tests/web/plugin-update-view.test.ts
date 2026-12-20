@@ -71,7 +71,7 @@ describe('chipView renders the spec 4.1 table', () => {
   it('unchecked, checking, current, current with ahead', () => {
     expect(view(FIXTURES.unchecked)).toMatchObject({ kind: 'unchecked', label: 'Not checked', icon: 'circle-dashed', modifiers: ['--unchecked'] })
     expect(view(FIXTURES.unchecked).title).toBe(`Walnut has not checked this plugin yet.${CLICK_TO_CHECK_SUFFIX}`)
-    expect(view(FIXTURES.checking)).toMatchObject({ kind: 'checking', label: 'Checking…', icon: 'spinner', busy: true, clickable: false, title: '' })
+    expect(view(FIXTURES.checking)).toMatchObject({ kind: 'checking', label: 'Checking...', icon: 'spinner', busy: true, clickable: false, title: '' })
     expect(view(FIXTURES.current)).toMatchObject({ kind: 'current', label: 'Up to date', icon: 'check', modifiers: ['--current'] })
     expect(view(FIXTURES.current).title).toBe(`Same as the remote. Checked 3 min ago.${CLICK_TO_CHECK_SUFFIX}`)
     expect(view(FIXTURES.currentAhead).label).toBe('Up to date · 2 ahead')
@@ -162,9 +162,9 @@ describe('chipView: unreachable, unsupported, static, busy, transient', () => {
     expect(view(undefined, { staticNote: CLOUD_LINKED_NOTE }).label).toBe('Cannot compare')
   })
 
-  it('busy overrides the state: Checking… / Updating…, never clickable', () => {
-    expect(view(FIXTURES.available3, { busy: 'checking' })).toMatchObject({ kind: 'checking', label: 'Checking…', busy: true, clickable: false })
-    expect(view(FIXTURES.available3, { busy: 'updating' })).toMatchObject({ kind: 'checking', label: 'Updating…', busy: true })
+  it('busy overrides the state: Checking... / Updating..., never clickable', () => {
+    expect(view(FIXTURES.available3, { busy: 'checking' })).toMatchObject({ kind: 'checking', label: 'Checking...', busy: true, clickable: false })
+    expect(view(FIXTURES.available3, { busy: 'updating' })).toMatchObject({ kind: 'checking', label: 'Updating...', busy: true })
   })
 
   it('a transient lock keeps the words and swaps the tooltip', () => {
@@ -250,10 +250,10 @@ describe('updateButtonMode: the spec 6.3 three-state matrix', () => {
     }
   })
 
-  it('the row that is updating shows Updating… disabled, whatever its state; a sibling sharing the row key shows a disabled Update (N10)', () => {
+  it('the row that is updating shows Updating... disabled, whatever its state; a sibling sharing the row key shows a disabled Update (N10)', () => {
     for (const state of [FIXTURES.available3, FIXTURES.current, undefined]) {
-      expect(updateButtonMode(state, 'updating')).toEqual({ render: true, disabled: true, label: 'Updating…', reason: null })
-      expect(updateButtonMode(state, 'updating', true)).toEqual({ render: true, disabled: true, label: 'Updating…', reason: null })
+      expect(updateButtonMode(state, 'updating')).toEqual({ render: true, disabled: true, label: 'Updating...', reason: null })
+      expect(updateButtonMode(state, 'updating', true)).toEqual({ render: true, disabled: true, label: 'Updating...', reason: null })
       expect(updateButtonMode(state, 'updating', false)).toEqual({ render: true, disabled: true, label: 'Update', reason: null })
     }
     // A check in flight keeps the button in place but dead until the answer lands (N3-12).

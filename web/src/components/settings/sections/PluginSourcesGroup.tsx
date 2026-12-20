@@ -154,7 +154,7 @@ export function UpdatesHead({ updates, slowLoad, onCheckAll }: {
           title={updates.offline ? OFFLINE_TITLE : undefined}
           onClick={onCheckAll}
         >
-          {checking && !updates.offline ? 'Checking…' : 'Check now'}
+          {checking && !updates.offline ? 'Checking...' : 'Check now'}
         </button>
       )}
     </span>

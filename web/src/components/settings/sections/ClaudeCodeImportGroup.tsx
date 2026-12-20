@@ -240,7 +240,7 @@ function ImportPreviewRows({ engine, name, preview, written, applying, onApply }
             disabled={applying || blocked}
             onClick={onApply}
           >
-            {applying ? 'Importing…' : 'Import'}
+            {applying ? 'Importing...' : 'Import'}
           </button>
         ) : undefined}
       />

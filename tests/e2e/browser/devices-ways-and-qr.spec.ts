@@ -165,7 +165,7 @@ async function openDevices(page: Page) {
   await page.getByTestId('pc-tab-devices-phones').click()
   const section = page.locator('#devices-phones')
   await expect(section).toBeVisible({ timeout: 30_000 })
-  await expect(section).not.toContainText('Loading paired phones…', { timeout: 30_000 })
+  await expect(section).not.toContainText('Loading paired phones...', { timeout: 30_000 })
   return section
 }
 

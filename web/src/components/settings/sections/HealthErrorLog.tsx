@@ -55,7 +55,7 @@ export function HealthErrorLog() {
         {groups.length === 0 && hosts.length === 0
           ? <SettingsGroup>{loaded
             ? <EmptyState title="No background errors" testId="health-errors-empty" />
-            : <LoadingState title="Reading background errors…" testId="health-errors-empty" />}</SettingsGroup>
+            : <LoadingState title="Reading background errors..." testId="health-errors-empty" />}</SettingsGroup>
           : groups.map(g => <ErrorGroup key={g.category} group={g} canFix={canFix} onClear={(key) => dismissFeed([key])} />)}
       </div>
     </SectionCard>

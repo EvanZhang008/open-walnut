@@ -248,7 +248,7 @@ export function AppsHome({ store, builtins, folded, heldFacts, held, onOpenPlugi
               </section>
             ))
           )}
-          {!store.registry && <LoadingState title="Loading plugins…" size="row" testId="apps-home-loading" />}
+          {!store.registry && <LoadingState title="Loading plugins..." size="row" testId="apps-home-loading" />}
           {(scope === 'recent' ? recent : visible).some((item) => item.onSidebar) && (
             <p className="apps-home-legend" data-testid="apps-home-legend"><span className="apps-home-docked-sample" aria-hidden="true" />A dot under an icon: it is kept on the sidebar.</p>
           )}

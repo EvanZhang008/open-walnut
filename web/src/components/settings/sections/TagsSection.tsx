@@ -55,7 +55,7 @@ interface TagRow {
 const FILTER_FROM = 10;
 
 const DISPLAY_OPTIONS = (label: string): ReadonlyArray<SegmentedOption<TagDisplay>> => [
-  { value: 'shown', label: 'Show', title: `Pills read the whole tag (${label}\u2026)`, testId: 'tag-display-shown' },
+  { value: 'shown', label: 'Show', title: `Pills read the whole tag (${label}...)`, testId: 'tag-display-shown' },
   { value: 'value', label: 'Value', title: `Pills read only what follows ${label}`, testId: 'tag-display-value' },
   { value: 'hidden', label: 'Hide', title: 'No pill; still searched, filtered and editable', testId: 'tag-display-hidden' },
 ];
@@ -186,7 +186,7 @@ export function TagsSection() {
       description="How tags show on tasks. Every tag is key:value; Value shows only what follows the key (a ticket's id). A hidden tag still works in search and filters, and the task's tag editor still lists it. A link makes a pill open a page, with the tag's value in place of {value}."
     >
       <SettingsGroup data-testid="tags-settings">
-        {counts === null ? <LoadingState title="Loading tags…" /> : (
+        {counts === null ? <LoadingState title="Loading tags..." /> : (
           <>
             {rows.length > FILTER_FROM && (
               <SettingsRow

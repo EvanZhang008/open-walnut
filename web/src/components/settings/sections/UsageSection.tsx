@@ -133,7 +133,7 @@ export function UsageSection() {
       {shown && !shown.ready && <SettingsNotice kind="info">Adding up past usage. The numbers fill in within a minute.</SettingsNotice>}
 
       {!shown ? (
-        <SettingsGroup><LoadingState title="Loading usage…" /></SettingsGroup>
+        <SettingsGroup><LoadingState title="Loading usage..." /></SettingsGroup>
       ) : (
         <div aria-busy={loading || undefined} data-testid="usage-costs" data-view={shown.view}>
           <Headline report={shown} days={days} origin={origin} />

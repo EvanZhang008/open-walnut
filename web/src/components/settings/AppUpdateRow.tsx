@@ -11,7 +11,7 @@ import { useAppUpdateActions } from '@/components/layout/useAppUpdateActions';
 import { StableButton } from '@/components/common/HostProblemRows';
 import { SettingsRow } from './SettingsSection';
 
-const LABELS = ['Check for Updates', 'Download', 'Restart to Update', 'Checking…', 'Downloading…', 'Up to Date'];
+const LABELS = ['Check for Updates', 'Download', 'Restart to Update', 'Checking...', 'Downloading...', 'Up to Date'];
 
 export function AppUpdateRow() {
   const state = useAppUpdateState();
@@ -20,8 +20,8 @@ export function AppUpdateRow() {
   const action = resolveAppUpdateButtonAction(state);
   const label = action === 'download' ? 'Download'
     : action === 'install' ? 'Restart to Update'
-      : state.status === 'checking' ? 'Checking…'
-        : state.status === 'downloading' ? 'Downloading…'
+      : state.status === 'checking' ? 'Checking...'
+        : state.status === 'downloading' ? 'Downloading...'
           : state.status === 'up-to-date' ? 'Up to Date'
             : 'Check for Updates';
   const disabled = pending || (action === 'none' ? !canCheckForUpdate(state) : isAppUpdateButtonDisabled(state));

@@ -385,7 +385,7 @@ test('UC-6: one notice docked in the rail, collapsed or expanded; Settings drive
   await settings.click()
   await expect.poll(() => shell.waiting(page, 'download')).toBe(true)
   await shell.push(page, at(10))
-  await expect(settings).toHaveText('Downloading…')
+  await expect(settings).toHaveText('Downloading...')
   await expect(settings).toBeDisabled()
   await expect(page.getByTestId('settings-app-update-row')).toContainText('Downloading update (10%).')
   await expectNotice(page, 'downloading', 'Downloading 10%')

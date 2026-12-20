@@ -73,7 +73,7 @@ export function PageUseSection({ corePanes }: { corePanes: ReadonlyArray<PaneNam
   return (
     <SectionCard id="page-use" title="Page Use" description={pageUseBlurb()} actions={actions}>
       <div className="settings-addons-contents page-use" data-testid="page-use">
-        {loading && !store && <LoadingState title="Reading the counts…" />}
+        {loading && !store && <LoadingState title="Reading the counts..." />}
         {error && <SettingsNotice kind="error" role="alert">{`Couldn't read it: ${error}`}</SettingsNotice>}
         {store && (
           <SettingsGroup

@@ -263,7 +263,7 @@ export function chipView(state: UpdateState | undefined, opts: ChipViewOptions):
     return { ...inner, title: opts.staticNote, clickable: false, busy: false }
   }
   if (opts.busy === 'checking' || opts.busy === 'updating' || state?.kind === 'checking') {
-    const label = opts.busy === 'updating' ? 'Updating…' : 'Checking…'
+    const label = opts.busy === 'updating' ? 'Updating...' : 'Checking...'
     return { ...base('checking', label, 'spinner', ['--busy']), busy: true, clickable: false }
   }
   if (!state) {
@@ -292,7 +292,7 @@ function chipViewFor(state: UpdateState, opts: ChipViewOptions): ChipView {
       return v
     }
     case 'checking':
-      return { ...base('checking', 'Checking…', 'spinner', ['--busy']), busy: true, clickable: false }
+      return { ...base('checking', 'Checking...', 'spinner', ['--busy']), busy: true, clickable: false }
     case 'current': {
       const v = base('current', lastKnownLabel('current', state), 'check', ['--current'])
       // Ahead is not "the same": the sentence matches the label (N2-7).
@@ -368,7 +368,7 @@ export const RESTORE_TITLE = 'Update will clone it again.'
 export type UpdateButtonMode =
   | { render: false }
   | { render: true; primary: true; label: 'Update' | 'Restore'; title?: string }
-  | { render: true; disabled: true; label: 'Update' | 'Restore' | 'Updating…'; reason: string | null }
+  | { render: true; disabled: true; label: 'Update' | 'Restore' | 'Updating...'; reason: string | null }
 
 export interface UpdateButtonOptions {
   /** Display names of the OTHER plugins served from the same checkout (N3-4). */
@@ -399,7 +399,7 @@ export function updateButtonMode(
   pressed = true,
   opts: UpdateButtonOptions = {},
 ): UpdateButtonMode {
-  if (busy === 'updating') return { render: true, disabled: true, label: pressed ? 'Updating…' : 'Update', reason: null }
+  if (busy === 'updating') return { render: true, disabled: true, label: pressed ? 'Updating...' : 'Update', reason: null }
   if (busy === 'checking') {
     const settled = updateButtonMode(state, null, pressed, opts)
     if (!settled.render) return settled

@@ -16,7 +16,8 @@
  * - Every other screen writes the ellipsis character, as about 600 of its lines already did.
  *
  * So outside those areas no word ends in three periods, but in the files listed below with the
- * reason each keeps them. Inside them, the ellipsis characters that are left only get fewer.
+ * reason each keeps them. Inside them no word ends in the ellipsis character, but in the files
+ * listed below with how many each holds and why.
  *
  * What this reads: every .ts and .tsx file of web/src that is not a test, comments removed, escapes
  * decoded; a mark right after a letter, a digit, a closing bracket or brace (a value in a template or
@@ -32,8 +33,8 @@ import { walk } from './css-scan';
 import { WEB_SRC } from './ui-standard-scan';
 import { decodeEscapes, stripComments } from './source-text-scan';
 
-/** The areas that write three periods: Settings, the Apps page and the plugins' own panes. */
-const PERIODS_AREA = /^(?:components\/settings\/|components\/apps-page\/|plugins\/)/;
+/** The areas that write three periods: the Settings panes and the Apps page. */
+const PERIODS_AREA = /^(?:components\/settings\/|components\/apps-page\/)/;
 
 const AFTER_WORD = '(?<=[A-Za-z0-9)\\]%}])';
 const PERIODS = new RegExp(`${AFTER_WORD}\\.\\.\\.(?!\\.)`, 'g');
@@ -58,8 +59,20 @@ const KEEPS_PERIODS: Record<string, string> = {
   'components/repositories/RepoForm.tsx': 'drawn only by the Repositories section of Settings',
 };
 
-/** Ellipsis characters still written inside the three-period areas (2026-12-20). Only fewer. */
-const ELLIPSIS_LEFT_IN_PERIODS_AREA = 72;
+/**
+ * Files inside the three-period areas that keep an ellipsis character: how many, and why. Only
+ * these, and only fewer.
+ */
+const KEEPS_ELLIPSIS: Record<string, { count: number; why: string }> = {
+  'components/settings/sections/mail-rules-model.ts': {
+    count: 3,
+    why: 'two are the names of Mail\'s own menu items, quoted as Mail writes them ("Important…", "Not important…"); one is the cut mark of a pattern shown as code, where three periods would read as part of the regular expression',
+  },
+  'components/settings/plugin-update-view.ts': {
+    count: 1,
+    why: 'the cut mark of capReason counts as one character of the 120 it may hold; plainText turns it into three periods where the reason is drawn',
+  },
+};
 
 describe('trailing dots: one mark per area', () => {
   const files = walk(WEB_SRC, ['.ts', '.tsx'])
@@ -93,9 +106,22 @@ describe('trailing dots: one mark per area', () => {
     expect(Object.keys(KEEPS_PERIODS).length).toBeLessThanOrEqual(6);
   });
 
-  it('inside Settings and the Apps page the ellipsis characters only get fewer', () => {
-    const left = inside.flatMap((f) => endsIn(f.src, ELLIPSIS).map((line) => `${f.file}:${line}`));
-    expect(left.length, `a Settings pane writes three periods, never the ellipsis character; ${left.length} are left:\n${left.join('\n')}`).toBeLessThanOrEqual(ELLIPSIS_LEFT_IN_PERIODS_AREA);
+  it('inside Settings and the Apps page no word ends in the ellipsis character', () => {
+    const off = inside
+      .filter((f) => !(f.file in KEEPS_ELLIPSIS))
+      .flatMap((f) => endsIn(f.src, ELLIPSIS).map((line) => `${f.file}:${line}`));
+    expect(off, 'write three periods here: a Settings pane holds no symbol, and its rule counts the ellipsis character as one').toEqual([]);
+  });
+
+  it('the files that keep an ellipsis character hold no more of them, and each still does', () => {
+    const byFile = new Map(inside.map((f) => [f.file, f.src]));
+    for (const [file, { count, why }] of Object.entries(KEEPS_ELLIPSIS)) {
+      expect(byFile.has(file), `${file}: gone, take it out of the list`).toBe(true);
+      const held = endsIn(byFile.get(file) ?? '', ELLIPSIS).length;
+      expect(held, `${file}: holds ${held}, the list says ${count}: a new one writes three periods, a removed one lowers the count`).toBe(count);
+      expect(why.length).toBeGreaterThan(20);
+    }
+    expect(Object.keys(KEEPS_ELLIPSIS).length).toBeLessThanOrEqual(2);
   });
 
   it('finds each way a word ends in a mark, and nothing else', () => {

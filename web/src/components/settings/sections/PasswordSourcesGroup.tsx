@@ -70,7 +70,7 @@ export function PasswordSourcesGroup({ config, onSave, unlocked, needUnlock }: P
       <SettingsGroup heading="Sync from another password manager" footer={<>Optional. Your Walnut vault works on its own; a source only copies items into it, one way.</>}>
         {!picking ? (
           <SettingsRow label="Sources" help="None added."
-            control={<SettingsButton data-testid="pw-source-add" onClick={() => setPicking(true)}>Add a source…</SettingsButton>} />
+            control={<SettingsButton data-testid="pw-source-add" onClick={() => setPicking(true)}>Add a source...</SettingsButton>} />
         ) : (
           <SettingsRow label="Bitwarden" help="Copies your Bitwarden vault into Walnut. Needs the Bitwarden CLI (bw) on this computer."
             control={<div style={{ display: 'flex', gap: 8 }}>

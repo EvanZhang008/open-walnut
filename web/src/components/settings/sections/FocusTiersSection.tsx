@@ -167,7 +167,7 @@ export function FocusTiersSection() {
   return (
     <SettingsSection id="focus-tiers" title="Focus Tiers" description="The tiers pinned tasks are sorted into.">
       <SettingsGroup>
-        {loading ? <LoadingState title="Loading focus tiers…" /> : (
+        {loading ? <LoadingState title="Loading focus tiers..." /> : (
           <>
             {BUILTIN_ROWS.map((b) => (
               <SettingsRow

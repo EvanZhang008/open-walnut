@@ -140,7 +140,7 @@ export function SuggestAccuracyPanel({ standalone = false }: { standalone?: bool
         {/* Only while a read is actually in flight. Before that the panel shows
             just its row: "Reading..." while nothing is being read is a lie, and
             "nothing recorded" before the read is a different lie. */}
-        {loading && !summary && <LoadingState title="Reading the recorded guesses…" />}
+        {loading && !summary && <LoadingState title="Reading the recorded guesses..." />}
         {error && (
           <SettingsNotice kind="error" role="alert">{`Couldn't read it: ${error}`}</SettingsNotice>
         )}

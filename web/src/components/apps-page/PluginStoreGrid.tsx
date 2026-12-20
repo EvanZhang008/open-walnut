@@ -164,7 +164,7 @@ export function PluginStoreGrid({ store, filter, query, onSummary, onOpen, folde
             {store.updatable.length > 0 && <UpdatesHead updates={store.updates} slowLoad={store.slowLoad} onCheckAll={store.checkAll} />}
           </div>
           {!registry ? (
-            <SettingsGroup className="plugin-store-group"><LoadingState title="Loading plugins…" /></SettingsGroup>
+            <SettingsGroup className="plugin-store-group"><LoadingState title="Loading plugins..." /></SettingsGroup>
           ) : installed.length === 0 ? (
             <SettingsGroup className="plugin-store-group"><EmptyState title="No plugins installed yet" /></SettingsGroup>
           ) : groups.length === 0 ? (

@@ -86,7 +86,7 @@ export function BrowserExtensionGroup({ status }: { status?: ExtensionStatus | n
       >
         {rows === null && (loadError
           ? <UnavailableState title="Couldn't read the connected browsers" detail={loadError} />
-          : <LoadingState title="Loading the connected browsers…" />)}
+          : <LoadingState title="Loading the connected browsers..." />)}
         {rows?.length === 0 && (
           <SettingsRow
             data-testid="ext-none"

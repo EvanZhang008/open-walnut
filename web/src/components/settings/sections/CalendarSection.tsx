@@ -241,7 +241,7 @@ export function CalendarAccounts({ heading, machineRowAbove = false }: {
           ) : loadError ? (
             <UnavailableState title="Couldn't load calendars" detail={loadError} onRetry={() => { void load(); }} />
           ) : (
-            <LoadingState title="Loading calendars…" />
+            <LoadingState title="Loading calendars..." />
           )}
         </SettingsGroup>
       ) : (

@@ -123,7 +123,7 @@ export function PermissionsSection() {
               {`Couldn't load permissions: ${loadError}`}
             </SettingsNotice>
           ) : (
-            <LoadingState title="Checking permissions…" />
+            <LoadingState title="Checking permissions..." />
           )
         ) : (
           <>

@@ -636,7 +636,7 @@ export function ProvidersSection({ config, onSave }: Props) {
           forceOpen={mode === 'custom' || location.hash === '#providers'}
         >
           <div className="settings-rows-contents" data-testid="provider-modes">
-            {loading ? <LoadingState title="Loading providers…" /> : (
+            {loading ? <LoadingState title="Loading providers..." /> : (
               <>
                 <SettingsRow indent label="Background jobs run on" error={modeError}
                   help={mode === 'claude' ? claudeHelp : 'Task titles, notes and memory upkeep use the provider below.'}

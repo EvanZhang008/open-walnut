@@ -217,7 +217,7 @@ export function MailRuleEditor(props: MailRuleEditorProps) {
     const out: PickerOption[] = props.catalog.map((one) => ({ value: one.label, label: one.label }));
     const then = props.initial?.then;
     if (then && !out.some((one) => one.value.toLowerCase() === then.toLowerCase())) out.push({ value: then, label: then });
-    out.push({ value: NEW_GROUP, label: 'New group…' });
+    out.push({ value: NEW_GROUP, label: 'New group...' });
     return out;
   }, [props.catalog, props.initial]);
   const accountOptions: PickerOption[] = props.accounts.map((one) => ({
@@ -448,7 +448,7 @@ export function MailRuleEditor(props: MailRuleEditorProps) {
       </MicField>
       {otherErrors.map((one, index) => <p key={index} className="mail-rule-field-error" role="alert">{one.message}</p>)}
       <p className="mail-rule-preview" data-testid="mail-rule-preview" aria-live="polite" data-state={answer ? 'answer' : checking && !blank ? 'checking' : 'none'}>
-        {answer?.error ? <span className="mail-rule-field-error">{answer.error}</span> : answer ? answer.text : blank ? '' : pending ? 'Checking…' : checking ? 'Counting mails…' : ''}
+        {answer?.error ? <span className="mail-rule-field-error">{answer.error}</span> : answer ? answer.text : blank ? '' : pending ? 'Checking...' : checking ? 'Counting mails...' : ''}
         {samples.length > 0 && (
           <>
             <span aria-hidden="true">{' \u00b7 '}</span>
@@ -471,7 +471,7 @@ export function MailRuleEditor(props: MailRuleEditorProps) {
       )}
       <div className="mail-rule-editor-actions">
         <SettingsButton variant="ghost" onClick={() => { form.clear(); props.onCancel(); }} data-testid="mail-rule-cancel" disabled={props.saving}>Cancel</SettingsButton>
-        <SettingsButton variant="primary" onClick={saveGate.send} busy={props.saving} busyLabel="Saving…" data-testid="mail-rule-save"
+        <SettingsButton variant="primary" onClick={saveGate.send} busy={props.saving} busyLabel="Saving..." data-testid="mail-rule-save"
           disabled={saveOff} {...dictationWaitProps(saveGate)}>
           Save
         </SettingsButton>

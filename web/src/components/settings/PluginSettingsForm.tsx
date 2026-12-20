@@ -27,7 +27,7 @@ export function PluginSettingsForm({ pluginId }: { pluginId: string }) {
     return (
       <div className="plugin-settings-form" data-testid={`plugin-settings-form-${pluginId}`} data-state={loading ? 'loading' : 'error'}>
         <SettingsGroup>
-          {loading ? <LoadingState title="Loading settings…" /> : <UnavailableState title="Settings did not load" detail={error ?? undefined} />}
+          {loading ? <LoadingState title="Loading settings..." /> : <UnavailableState title="Settings did not load" detail={error ?? undefined} />}
         </SettingsGroup>
       </div>
     )
@@ -44,7 +44,7 @@ export function PluginSettingsForm({ pluginId }: { pluginId: string }) {
           onlyIds={[pluginId]}
           bare
           renderEmpty={(why) => why === 'loading'
-            ? <LoadingState title="Loading the settings form…" />
+            ? <LoadingState title="Loading the settings form..." />
             : why === 'failed'
               ? <UnavailableState title="The settings form did not load" hint="Reload the page to try again." />
               : <EmptyState title="This plugin has no settings to change right now" hint="Check that it is on in Apps." />}

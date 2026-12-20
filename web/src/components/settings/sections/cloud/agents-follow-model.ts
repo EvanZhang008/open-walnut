@@ -333,7 +333,7 @@ export function cardOf(r: FollowReads, experimentOn: boolean, names: Names): Car
   let card: Extract<CardView, { shown: true }>;
   if (!rec) {
     card = { shown: true, status: null, rows: null,
-      summary: `${which} · Getting the move list… Until it comes, every agent works on ${names.old} as before; checking every 5 seconds` };
+      summary: `${which} · Getting the move list... Until it comes, every agent works on ${names.old} as before; checking every 5 seconds` };
   } else {
     const rows = rowsOf(rec, names);
     const k = countsOf(rows);

@@ -363,7 +363,7 @@ export function CloudSection({ config, onSave }: { config?: Config; onSave?: (pa
         <ReplicaRemovalGroup only="companion" />
         {view === 'loading' && (
           <SettingsGroup>
-            <LoadingState title="Checking for an existing setup…" />
+            <LoadingState title="Checking for an existing setup..." />
           </SettingsGroup>
         )}
 
@@ -389,7 +389,7 @@ export function CloudSection({ config, onSave }: { config?: Config; onSave?: (pa
           <div className="cloud-picker">
             {providers === null && !error && (
               <SettingsGroup heading="Where should the companion live?">
-                <LoadingState title="Checking your credentials…" />
+                <LoadingState title="Checking your credentials..." />
               </SettingsGroup>
             )}
             {providers !== null && (

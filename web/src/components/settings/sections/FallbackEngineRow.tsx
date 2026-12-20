@@ -188,7 +188,7 @@ export function FallbackEngineRow({ config, save }: { config: Config; save: Seri
               disabled={models.loading && !model.value}
               onChange={(e) => model.set(e.target.value)}
             >
-              <option value="">{needsModel ? 'Pick a model' : models.loading ? 'Loading models…' : `${pickedName} default${defaultModel ? ` (${defaultModel.name})` : ''}`}</option>{/* empty-state-ok: option label */}
+              <option value="">{needsModel ? 'Pick a model' : models.loading ? 'Loading models...' : `${pickedName} default${defaultModel ? ` (${defaultModel.name})` : ''}`}</option>{/* empty-state-ok: option label */}
               {sameClaude ? (
                 // Which models help: a Claude model shares the 5-hour and weekly limits.
                 <>

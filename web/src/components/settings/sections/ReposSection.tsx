@@ -83,7 +83,7 @@ export function ReposSection() {
   if (loading) {
     return (
       <SettingsSection id="repositories" title="Repositories" description={REPOS_DESCRIPTION}>
-        <LoadingState title="Loading repositories…" />
+        <LoadingState title="Loading repositories..." />
       </SettingsSection>
     );
   }

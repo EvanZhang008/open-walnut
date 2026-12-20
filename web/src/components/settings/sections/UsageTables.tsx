@@ -48,7 +48,7 @@ interface BreakdownProps {
 }
 
 export function SettingsUsageBreakdown({ data, loading, activeName, onSelect }: BreakdownProps) {
-  if (data.length === 0) return loading ? <LoadingState title="Loading usage…" /> : <EmptyState title="No calls in this period" />;
+  if (data.length === 0) return loading ? <LoadingState title="Loading usage..." /> : <EmptyState title="No calls in this period" />;
   return (
     <table className="settings-usage-table settings-usage-breakdown">
       <colgroup>
@@ -105,7 +105,7 @@ export function SettingsUsageBreakdown({ data, loading, activeName, onSelect }: 
 }
 
 export function SettingsUsageRecent({ data, loading }: { data: UsageRecord[]; loading: boolean }) {
-  if (data.length === 0) return loading ? <LoadingState title="Loading recent activity…" /> : <EmptyState title="No activity in this period" />;
+  if (data.length === 0) return loading ? <LoadingState title="Loading recent activity..." /> : <EmptyState title="No activity in this period" />;
   return (
     <table className="settings-usage-table settings-usage-recent">
       <colgroup>

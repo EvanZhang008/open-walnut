@@ -320,13 +320,13 @@ describe('the read states', () => {
 
   it('no list yet: getting it, with every agent on the old machine meanwhile; no Details', () => {
     const c = cardFor(null);
-    expect(sp(c.summary)).toBe(`${WHICH} · Getting the move list… Until it comes, every agent works on Marina’s Mac as before; checking every 5 seconds`);
+    expect(sp(c.summary)).toBe(`${WHICH} · Getting the move list... Until it comes, every agent works on Marina’s Mac as before; checking every 5 seconds`);
     expect([c.rows, c.status]).toEqual([null, null]);
   });
 
   it('a record of an older switch is never shown as this one', () => {
     const c = cardFor(record(exampleA(), { switchId: 'sw-old' }));
-    expect(sp(c.summary)).toContain('Getting the move list…');
+    expect(sp(c.summary)).toContain('Getting the move list...');
     expect(c.rows).toBeNull();
   });
 

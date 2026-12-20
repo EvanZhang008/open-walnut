@@ -204,7 +204,7 @@ function RuleEditor({ rule, tasks, onSaved, onCancel }: {
       <div className="trr-editor-actions">
         {/* mousedown keeps focus where it is: closing the task list on blur moved these buttons
             under the pointer, and the first click landed nowhere. */}
-        <SettingsButton variant="primary" data-testid="triage-rule-save" onMouseDown={(e) => e.preventDefault()} busy={saving} busyLabel="Saving…" onClick={gate.send} {...dictationWaitProps(gate)}>Save rule</SettingsButton>
+        <SettingsButton variant="primary" data-testid="triage-rule-save" onMouseDown={(e) => e.preventDefault()} busy={saving} busyLabel="Saving..." onClick={gate.send} {...dictationWaitProps(gate)}>Save rule</SettingsButton>
         <SettingsButton variant="ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => { clearAll(); onCancel(); }}>Cancel</SettingsButton>
       </div>
     </div>
@@ -275,7 +275,7 @@ export function TriageRoutingRules({ off = false, onGroupIds }: { off?: boolean;
       )}
       {actionError && <SettingsNotice kind="error">{actionError}</SettingsNotice>}
       {off && rules && rules.length > 0 && <p className="trr-off" data-testid="triage-rules-off">{ROUTING_COPY.off}</p>}
-      {!rules && !loadError && <LoadingState title="Loading routing rules…" />}
+      {!rules && !loadError && <LoadingState title="Loading routing rules..." />}
       {editing === NEW && (
         <RuleEditor rule={null} tasks={pickable} onCancel={() => { setEditing(null); focusOpener(NEW); }}
           onSaved={() => { setEditing(null); focusOpener(NEW); void load(); }} />

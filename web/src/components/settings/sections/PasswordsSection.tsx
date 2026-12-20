@@ -119,7 +119,7 @@ export function PasswordsSection({ config, onSave }: Props) {
   }
 
   const unlocked = !!status?.unlocked
-  const state = !status ? 'Checking…' : !status.setUp ? 'Not set up yet' : unlocked ? `Unlocked in this window · ${status.itemCount ?? 0} items` : `Locked · ${status.itemCount ?? 0} items`
+  const state = !status ? 'Checking...' : !status.setUp ? 'Not set up yet' : unlocked ? `Unlocked in this window · ${status.itemCount ?? 0} items` : `Locked · ${status.itemCount ?? 0} items`
   const noVault = !!status && !status.setUp
   // A length is picked only once a vault is confirmed: while the first read is pending or failed,
   // and with no vault, nothing is in effect, so nothing shows picked.

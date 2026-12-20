@@ -58,7 +58,7 @@ export function MailRulesFileRow({ rules, busy, onCreate, onReload, onRestore, o
         <span className="mail-rules-file-actions">
           <CopyButton label="Copy path" text={rules.path} data-testid="mail-rules-copy-path" />
           {rules.exists && (
-            <SettingsButton data-testid="mail-rules-open" busy={opening} busyLabel="Opening…" onClick={open}>
+            <SettingsButton data-testid="mail-rules-open" busy={opening} busyLabel="Opening..." onClick={open}>
               Open in Walnut
             </SettingsButton>
           )}
@@ -68,7 +68,7 @@ export function MailRulesFileRow({ rules, busy, onCreate, onReload, onRestore, o
       {!rules.exists && !missing && (
         <div className="mail-rules-file-line mail-rules-file-missing">
           <span className="mail-rules-help">{COPY.noFile}</span>
-          <SettingsButton data-testid="mail-rules-create" busy={busy === 'create'} busyLabel="Creating…" onClick={onCreate}>
+          <SettingsButton data-testid="mail-rules-create" busy={busy === 'create'} busyLabel="Creating..." onClick={onCreate}>
             Create rules file
           </SettingsButton>
         </div>
@@ -83,7 +83,7 @@ export function MailRulesFileRow({ rules, busy, onCreate, onReload, onRestore, o
           <div className="mail-rules-file-error-actions">
             {missing ? (
               <>
-                <SettingsButton data-testid="mail-rules-restore" busy={busy === 'restore'} busyLabel="Restoring…" onClick={onRestore}>
+                <SettingsButton data-testid="mail-rules-restore" busy={busy === 'restore'} busyLabel="Restoring..." onClick={onRestore}>
                   Restore from backup
                 </SettingsButton>
                 <InlineConfirmButton
@@ -96,7 +96,7 @@ export function MailRulesFileRow({ rules, busy, onCreate, onReload, onRestore, o
             ) : (
               <>
                 <span className="mail-rules-help">{COPY.fixFirst}</span>
-                <SettingsButton data-testid="mail-rules-reload" busy={busy === 'reload'} busyLabel="Reloading…" onClick={onReload}>
+                <SettingsButton data-testid="mail-rules-reload" busy={busy === 'reload'} busyLabel="Reloading..." onClick={onReload}>
                   Reload
                 </SettingsButton>
               </>

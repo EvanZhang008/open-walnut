@@ -407,7 +407,7 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
       {phones.length === 0 && (scope !== 'all' || listState !== 'ready' || browsers.length === 0)
         // The cloud tab's error notice below already says the companion's list could not be read.
         && !(scope === 'cloud' && cloudError && listState === 'ready') && (
-        listState === 'loading' ? <LoadingState title="Loading paired phones…" testId="devices-phones-empty" />
+        listState === 'loading' ? <LoadingState title="Loading paired phones..." testId="devices-phones-empty" />
           : listState === 'failed' ? <UnavailableState title="Couldn't load paired phones" onRetry={() => { void refresh(); }} testId="devices-phones-empty" />
             // The cloud's half is unknown: say only what is known.
             // A caller away from this Mac is not shown the companion's phones (it says so, not "none").
@@ -484,7 +484,7 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
       {scope !== 'wifi' && browsersGroup}
       {scope === 'browser' && linkBrowsers.length === 0 && extensions.length === 0 && (
         <SettingsGroup heading="Browsers signed in to this Walnut" data-testid="devices-browsers-group">
-          {listState === 'loading' ? <LoadingState title="Loading signed-in browsers…" />
+          {listState === 'loading' ? <LoadingState title="Loading signed-in browsers..." />
             : listState === 'failed' ? <UnavailableState title="Couldn't load signed-in browsers" onRetry={() => { void refresh(); }} />
               : <EmptyState title="No browser is signed in with a link yet" />}
         </SettingsGroup>

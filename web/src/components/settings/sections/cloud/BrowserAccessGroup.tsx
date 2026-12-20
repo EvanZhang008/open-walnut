@@ -301,7 +301,7 @@ export function BrowserAccessGroup({ heading }: { heading?: string } = {}) {
       <SettingsGroup heading={heading} data-testid="browser-access">
         {loadFailed
           ? <UnavailableState size="row" title="Couldn't read the tunnel state" onRetry={() => { void load(); }} />
-          : <LoadingState size="row" title="Loading the tunnel state…" />}
+          : <LoadingState size="row" title="Loading the tunnel state..." />}
       </SettingsGroup>
     );
   }

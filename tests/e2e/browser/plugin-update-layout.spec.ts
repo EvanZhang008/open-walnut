@@ -345,7 +345,7 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update reads off in both themes; hover,
   await pickTheme(page, 'Light')
 
   // The header's Check now while a check runs: the key that started it says so (N2-11). Busy, not
-  // off (2026-11-29 review: it read "Check now" in the off grey): "Checking…", aria-busy, its rest
+  // off (2026-11-29 review: it read "Check now" in the off grey): "Checking...", aria-busy, its rest
   // look at full strength, and the line beside it repeats nothing.
   // Only the first refresh is held back (times: 1), so nothing has to be unrouted mid-flight.
   await page.route('**/api/plugin-updates?refresh=1', async (route) => {
@@ -356,7 +356,7 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update reads off in both themes; hover,
   const status = page.getByTestId('plugin-updates-checked-at')
   const idle = await styleOf(checkNow)
   await checkNow.click()
-  await expect(checkNow).toHaveText('Checking…')
+  await expect(checkNow).toHaveText('Checking...')
   await expect(checkNow).toHaveAttribute('aria-busy', 'true')
   await expect(checkNow).toBeDisabled()
   await expect(status).toHaveText('')
