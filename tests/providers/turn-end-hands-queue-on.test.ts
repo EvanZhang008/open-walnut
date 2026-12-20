@@ -75,6 +75,10 @@ describe('a turn end hands the queue on', () => {
     ;(runner as unknown as { sessions: Map<string, ClaudeCodeSession> }).sessions.set(TASK, session)
     runner.init([])
     try {
+      // Init's startup recovery writes the queue (loadQueue) on its own: settled first, so that write
+      // lands before this test's store is removed, and a hand-on it made is not taken for the turn end's.
+      await runner.startupRecoveryDone
+      expect(handedOn).not.toHaveBeenCalled()
       expect(runner.findSessionByClaudeId(SID)).toBe(session)
       bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: TASK, turnGen: 1, result: 'Done.', isError: false, totalCost: 0, costDelta: 0, duration: 100 },
         ['session-runner'], { source: 'test', ...(late ? { late: true, timestamp: Date.now() - 60_000 } : {}) })
