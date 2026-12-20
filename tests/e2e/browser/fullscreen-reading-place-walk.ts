@@ -9,7 +9,9 @@
  * reader read on up the chat in full screen, the exit there (READ_ON). Before each click the page notes the character that starts the top line of the box and
  * its distance from the visible top (reading-line.ts: the first line more than half below the visible
  * top, by a hit test at that line, never inside a sticky or fixed box, as useLineAnchor.ts reads it);
- * after the click, once the page is quiet, it measures the same character again.
+ * after the click, once that line (or the distance to the end) stood still with no layer release pass
+ * running, planned or owed (fullscreen-reading-place.ts settleOn), it measures the same character again.
+ * Every wait is judged.
  *
  * Why (2026-12-19, both engines): the review column opens with full screen, in the commit that widens
  * the box, and its reach back read the box before the line anchor had put the line back; after one
@@ -20,7 +22,7 @@ import { test, expect, type Locator } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { openHeavyHome } from './home-to-org-commit-reads'
-import { PASS_WAIT_MS, QUIET_MS, SLACK, expectStill, gapOf } from './fullscreen-reading-place'
+import { IDLE_WAIT_MS, SLACK, expectSettled, gapOf } from './fullscreen-reading-place'
 import { AT_END, readingLine, type Again, type Place } from './reading-line'
 
 export const SEED = 0x2026_1219
@@ -29,6 +31,14 @@ const RANDOM_CLICKS = 6
 /** The wheels before the fixed clicks: up the chat, then enter; up again in full screen, then exit. */
 const READ_ON = [-1500, -700] as const
 const CLICKS = RANDOM_CLICKS + READ_ON.length
+/**
+ * The longest one settle of the walk waits, in both engines (IDLE_WAIT_MS, 10 s, the main thread's
+ * quiet it replaced in Chromium; below the 20 s pass wait it replaced in WebKit), so that its worst
+ * case stays inside its 600 s: 18 settles (two at the start, two a step) 180 s, openHeavyHome's two
+ * 60 s waits and its settled page (120 s) 240 s, the button's 30 s, and a 15 s class wait a step (CI's
+ * expect timeout) 120 s: 570 s.
+ */
+const WALK_SETTLE_MS = IDLE_WAIT_MS
 
 /** mulberry32: the same steps for the same seed. */
 function seeded(seed: number): () => number {
@@ -50,34 +60,6 @@ const HELD_AT_END_MOST = 1 / 4
 /** In the page: note the reader's line, or measure the noted one again (reading-line.ts). */
 const place = (history: Locator, note: boolean) => history.evaluate(readingLine, [note, AT_END] as const)
 /**
- * Until QUIET_MS went by with no row of `history` marked out or back by a layer release pass and no
- * task over 50 ms, counted from now (PASS_WAIT_MS at most): a pass a width change starts comes 0.4 to
- * 0.5 s after it, inside that time.
- */
-const quiet = (history: Locator) => history.evaluate((h, [waitMs, quietMs]) => new Promise<boolean>((done) => {
-  const until = performance.now() + waitMs
-  let since = performance.now()
-  const marks = new MutationObserver(() => { since = performance.now() })
-  marks.observe(h, { subtree: true, attributes: true, attributeFilter: ['data-layer-release'] })
-  let last = performance.now()
-  const tick = () => {
-    const now = performance.now()
-    if (now - last > 50) since = now
-    last = now
-    if (now - since >= quietMs || now > until) { marks.disconnect(); done(now - since >= quietMs); return }
-    setTimeout(tick, 0)
-  }
-  setTimeout(tick, 0)
-}), [PASS_WAIT_MS, QUIET_MS] as const)
-
-/** The box still, and in WebKit the passes too: each judged, so a step that never settles fails. */
-async function settle(history: Locator, webkit: boolean, what: string): Promise<void> {
-  await expectStill(history, what)
-  if (webkit) expect(await quiet(history), `${what}: no pass marked rows for ${QUIET_MS} ms`).toBe(true)
-  await expectStill(history, `${what}, again`)
-}
-
-/**
  * The walk, defined in the spec file that calls this: fullscreen-reading-place-walk.spec.ts in the
  * engine of the project that runs it (CI's: Chromium), fullscreen-reading-place-walk.webkit.spec.ts in
  * WebKit (the Mac app's engine) wherever it runs.
@@ -88,6 +70,7 @@ export function defineReadingPlaceWalk(): void {
 
   test(`a seeded walk over full screen keeps the reader's line (seed ${SEED})`, async ({ page, browserName }) => {
     const webkit = browserName === 'webkit'
+    const settleMs = WALK_SETTLE_MS
     const random = seeded(SEED)
     const between = (lo: number, hi: number) => Math.round(lo + random() * (hi - lo))
     await openHeavyHome(page)
@@ -98,26 +81,30 @@ export function defineReadingPlaceWalk(): void {
     await history.hover()
     await page.mouse.wheel(0, 1e7)
     const start = random() < 0.3 ? 0 : between(300, 6000)
-    if (start > 0) { await expectStill(history, 'after the wheel to the end'); await page.mouse.wheel(0, -start) }
-    await settle(history, webkit, 'the start')
+    if (start > 0) { await expectSettled(history, 'top', webkit, 'after the wheel to the end', settleMs); await page.mouse.wheel(0, -start) }
+    await expectSettled(history, 'top', webkit, 'the start', settleMs)
     const say = (step: number, what: string) => console.log(`READING-PLACE-WALK ${browserName} seed ${SEED} step ${step}: ${what}`)
     say(0, `start ${start} px above the end, gap ${await gapOf(history)}`)
     let heldAtEndSteps = 0
     for (let step = 1; step <= CLICKS; step++) {
       const full = step % 2 === 0
-      const roll = step <= RANDOM_CLICKS ? random() : 1
-      const by = step <= RANDOM_CLICKS ? between(100, 1500) : 0
-      const wheel = step <= RANDOM_CLICKS ? (roll < 0.2 ? 1e7 : roll < 0.6 ? -by : by) : READ_ON[step - RANDOM_CLICKS - 1]!
+      // The seed's steps draw a roll and a distance, in this order; the fixed ones draw nothing.
+      let wheel: number
+      if (step <= RANDOM_CLICKS) {
+        const roll = random()
+        const by = between(100, 1500)
+        wheel = roll < 0.2 ? 1e7 : roll < 0.6 ? -by : by
+      } else wheel = READ_ON[step - RANDOM_CLICKS - 1]!
       await history.hover()
       await page.mouse.wheel(0, wheel)
-      await settle(history, webkit, `step ${step}, the wheel`)
+      await expectSettled(history, 'top', webkit, `step ${step}, the wheel`, settleMs)
       const before = await place(history, true) as Place | null
       expect(before, `step ${step}: a line to keep was found at the top of the box`).not.toBeNull()
       if (step > RANDOM_CLICKS) expect(before!.end, `step ${step}: a fixed step starts mid-history`).toBe(false)
       await expand.click()
       if (full) await expect(panel).not.toHaveClass(/open-walnut-fullscreen/)
       else await expect(panel).toHaveClass(/open-walnut-fullscreen/)
-      await settle(history, webkit, `step ${step}, the click`)
+      await expectSettled(history, before!.end ? 'gap' : 'line', webkit, `step ${step}, the click`, settleMs)
       const gap = await gapOf(history)
       const what = full ? 'exit' : 'enter'
       if (before!.end) {
@@ -145,7 +132,8 @@ export function defineReadingPlaceWalk(): void {
         }
       }
     }
-    console.log(`READING-PLACE-WALK ${browserName} seed ${SEED}: held at the end in ${heldAtEndSteps} of ${CLICKS} steps`)
-    expect(heldAtEndSteps, `steps that took the held-at-the-end branch, of ${CLICKS}`).toBeLessThanOrEqual(Math.floor(CLICKS * HELD_AT_END_MOST))
+    // Only the seed's steps may take that branch: the bound counts them, not the fixed ones.
+    console.log(`READING-PLACE-WALK ${browserName} seed ${SEED}: held at the end in ${heldAtEndSteps} of ${RANDOM_CLICKS} seeded steps`)
+    expect(heldAtEndSteps, `steps that took the held-at-the-end branch, of the ${RANDOM_CLICKS} seeded steps`).toBeLessThanOrEqual(Math.floor(RANDOM_CLICKS * HELD_AT_END_MOST))
   })
 }
