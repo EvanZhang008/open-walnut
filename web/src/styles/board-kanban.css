@@ -370,9 +370,12 @@ button.kanban-card-status { padding: 0; border: 0; background: none; font-family
   border-top: 1px solid var(--border);
 }
 .kanban-detail-session > .session-panel { flex: 1 1 auto; height: auto; min-height: 0; }
-/* The detail sits in the outer panel's split, whose `is-chat-collapsed` / `is-changed-open` descendant rules
-   reach the nested panel too (they hid its whole chat): its own split is closed, its chat column is the plain
-   wrapper again, as in the board peek (task-board.css). Its header is in flow. */
+/* The detail sits in the outer panel's split. That split's `is-chat-collapsed` / `is-changed-open` rules reached
+   the nested panel's chat column too (they hid its whole chat) until they named the split's own column
+   (globals.css: `> .session-panel-chat-col`), and this rule put the nested column back to the plain wrapper.
+   It is no longer needed against them. It stays so the card's session keeps the layout it has been compared
+   in: no state turns it on or off, so the column here never changes between `contents` and a box. Its header
+   is in flow. */
 .kanban-detail-session .session-panel-inset .session-panel-split .session-panel-chat-col { display: contents !important; }
 .kanban-detail-session .session-panel.session-panel-inset:not(.pending-session-panel) > .session-panel-header { position: relative; }
 .kanban-detail-session .session-panel.session-panel-inset:not(.pending-session-panel) > .session-panel-header + .session-action-panel,

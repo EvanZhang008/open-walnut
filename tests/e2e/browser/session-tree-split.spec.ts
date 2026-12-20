@@ -471,10 +471,11 @@ test.describe('Tree Mode split screen', () => {
     await openQuestion(panel, SPLIT_TITLES.Q11)
     // A normal session column: three pages from a 960px chat, two from 600px, else one, with the path bar.
     await expect(bar(panel)).toBeVisible()
-    // Measured the way the split measures it (useTreeSplit): the chat column, or the panel while
-    // the column shows one page, since then the chat column is `display: contents` (tree-split.css)
-    // and has no box (2026-11-10 CI: a column under 900px beside a parallel test's columns threw on
-    // a null box). The width and the pages are read together until they agree, so a column that
+    // Measured the way the split measures it (useTreeSplit): the chat column, or the panel where
+    // the column has no box (`display: contents`: only a board card's inset panel today; the
+    // column of a normal panel is a box in every state. 2026-11-10 CI, when it was not: a column
+    // under 900px beside a parallel test's columns threw on a null box). The width and the pages
+    // are read together until they agree, so a column that
     // opens beside this one while the split settles is counted.
     const fitNow = () => panel.evaluate((p) => {
       const w = p.querySelector('.session-panel-chat-col')?.getBoundingClientRect().width || p.getBoundingClientRect().width

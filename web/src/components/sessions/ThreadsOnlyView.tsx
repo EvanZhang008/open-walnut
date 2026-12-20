@@ -109,12 +109,12 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
   const rootRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
-    // The chat column's width; where the column draws no box of its own (`display: contents`, a board
-    // card's detail: board-kanban.css), the panel's. The search's host around this view
-    // (ThreadsSearchHost) is not the column: its parent is.
-    let col = rootRef.current?.parentElement;
-    if (col?.classList.contains('threads-search-host')) col = col.parentElement;
-    const el = col && getComputedStyle(col).display !== 'contents' ? col : rootRef.current?.closest('.session-panel');
+    // The chat column's width. The search's host around this view (ThreadsSearchHost) is not the
+    // column: its parent is. The column is a box in every panel that shows this view: the one
+    // column that draws none (`display: contents`) is a board card's inset panel
+    // (board-kanban.css), and this view needs a panel that is not inset.
+    const parent = rootRef.current?.parentElement;
+    const el = parent?.classList.contains('threads-search-host') ? parent.parentElement : parent;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => setNarrow(el.clientWidth > 0 && el.clientWidth < NARROW_PX));
     ro.observe(el);

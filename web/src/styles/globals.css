@@ -21210,10 +21210,8 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   min-height: 0;
 }
 .session-panel-split.is-changed-open {
-  display: flex;
   flex-direction: row;
   flex: 1 1 auto;
-  min-height: 0;
   overflow: hidden;
 }
 
@@ -21239,21 +21237,21 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 }
 /* When open it sits at the right: still a flex column, so the chat body scrolls
    and the input sticks to the bottom. Width is driven by an inline style
-   (useResizablePanel); flex-basis there wins, this just sets the column behavior
-   + a sane min. */
-.session-panel-split.is-changed-open .session-panel-chat-col {
+   (useResizablePanel); flex-basis there wins, this just sets a sane min.
+   The split's OWN chat column (`>`): a panel nested in the split's left column (a
+   Board card's session, a view an app draws) has a chat column of its own, and
+   its split says what that one is. */
+.session-panel-split.is-changed-open > .session-panel-chat-col {
   flex: 0 0 30%;
   min-width: 280px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
   position: relative;
   /* No border-left: the 1px drag handle (.session-panel-chat-resize) IS the
      separator now — a border here would double it into a 2px line. */
 }
-/* When the chat is collapsed, the diff column takes the whole width. */
-.session-panel-split.is-chat-collapsed .session-panel-chat-col {
+/* When the chat is collapsed, the diff column takes the whole width. Its own chat
+   column only, as above: a nested panel's chat is not this split's to hide. */
+.session-panel-split.is-chat-collapsed > .session-panel-chat-col {
   display: none !important;
 }
 
