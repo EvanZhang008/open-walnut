@@ -5,7 +5,8 @@
  *
  * From the end or from 300 to 6000 px above it; then six clicks (enter, exit, and so on), each after a
  * random wheel where the chat is then (in the column or in full screen): up or down 100 to 1500 px, or
- * to the end. Before each click the page notes the character that starts the top line of the box and
+ * to the end. Then two fixed ones the seed's six do not take: an enter mid-history, and, after the
+ * reader read on up the chat in full screen, the exit there (READ_ON). Before each click the page notes the character that starts the top line of the box and
  * its distance from the visible top (reading-line.ts: the first line more than half below the visible
  * top, by a hit test at that line, never inside a sticky or fixed box, as useLineAnchor.ts reads it);
  * after the click, once the page is quiet, it measures the same character again.
@@ -18,12 +19,16 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
-import { idle, openHeavyHome } from './home-to-org-commit-reads'
-import { PASS_WAIT_MS, QUIET_MS, SLACK, gapOf } from './fullscreen-reading-place'
+import { openHeavyHome } from './home-to-org-commit-reads'
+import { PASS_WAIT_MS, QUIET_MS, SLACK, gapOf, quietPage } from './fullscreen-reading-place'
 import { AT_END, readingLine, type Again, type Place } from './reading-line'
 
 export const SEED = 0x2026_1219
-const CLICKS = 6
+/** The seed's clicks, then the fixed ones (READ_ON). */
+const RANDOM_CLICKS = 6
+/** The wheels before the fixed clicks: up the chat, then enter; up again in full screen, then exit. */
+const READ_ON = [-1500, -700] as const
+const CLICKS = RANDOM_CLICKS + READ_ON.length
 
 /** mulberry32: the same steps for the same seed. */
 function seeded(seed: number): () => number {
@@ -65,10 +70,11 @@ const quiet = (history: Locator) => history.evaluate((h, [waitMs, quietMs]) => n
   setTimeout(tick, 0)
 }), [PASS_WAIT_MS, QUIET_MS] as const)
 
-async function settle(page: Page, history: Locator, webkit: boolean): Promise<void> {
-  await idle(page)
-  if (webkit) await quiet(history)
-  await idle(page)
+/** The page quiet, and in WebKit the passes too: each judged, so a page that never settles fails the step. */
+async function settle(page: Page, history: Locator, webkit: boolean, what: string): Promise<void> {
+  expect(await quietPage(page), `${what}: the page got quiet`).toBe(true)
+  if (webkit) expect(await quiet(history), `${what}: no pass marked rows for ${QUIET_MS} ms`).toBe(true)
+  expect(await quietPage(page), `${what}: the page got quiet again`).toBe(true)
 }
 
 /**
@@ -92,25 +98,26 @@ export function defineReadingPlaceWalk(): void {
     await history.hover()
     await page.mouse.wheel(0, 1e7)
     const start = random() < 0.3 ? 0 : between(300, 6000)
-    if (start > 0) { await idle(page); await page.mouse.wheel(0, -start) }
-    await settle(page, history, webkit)
+    if (start > 0) { expect(await quietPage(page), 'the page got quiet after the wheel to the end').toBe(true); await page.mouse.wheel(0, -start) }
+    await settle(page, history, webkit, 'the start')
     const say = (step: number, what: string) => console.log(`READING-PLACE-WALK ${browserName} seed ${SEED} step ${step}: ${what}`)
     say(0, `start ${start} px above the end, gap ${await gapOf(history)}`)
     let heldAtEndSteps = 0
     for (let step = 1; step <= CLICKS; step++) {
       const full = step % 2 === 0
-      const roll = random()
-      const by = between(100, 1500)
-      const wheel = roll < 0.2 ? 1e7 : roll < 0.6 ? -by : by
+      const roll = step <= RANDOM_CLICKS ? random() : 1
+      const by = step <= RANDOM_CLICKS ? between(100, 1500) : 0
+      const wheel = step <= RANDOM_CLICKS ? (roll < 0.2 ? 1e7 : roll < 0.6 ? -by : by) : READ_ON[step - RANDOM_CLICKS - 1]!
       await history.hover()
       await page.mouse.wheel(0, wheel)
-      await settle(page, history, webkit)
+      await settle(page, history, webkit, `step ${step}, the wheel`)
       const before = await place(history, true) as Place | null
       expect(before, `step ${step}: a line to keep was found at the top of the box`).not.toBeNull()
+      if (step > RANDOM_CLICKS) expect(before!.end, `step ${step}: a fixed step starts mid-history`).toBe(false)
       await expand.click()
       if (full) await expect(panel).not.toHaveClass(/open-walnut-fullscreen/)
       else await expect(panel).toHaveClass(/open-walnut-fullscreen/)
-      await settle(page, history, webkit)
+      await settle(page, history, webkit, `step ${step}, the click`)
       const gap = await gapOf(history)
       const what = full ? 'exit' : 'enter'
       if (before!.end) {
@@ -129,7 +136,7 @@ export function defineReadingPlaceWalk(): void {
         const a = after!
         const atEnd = a.scrollHeight - (a.scrollTop + a.clientHeight) <= 1
         const furthest = a.scrollHeight - a.clientHeight
-        const heldAtEnd = !full && moved > 0 && atEnd && a.scrollTop + moved > furthest
+        const heldAtEnd = !full && moved > 0 && atEnd && a.scrollTop + moved > furthest && step <= RANDOM_CLICKS
         if (heldAtEnd) {
           heldAtEndSteps++
           say(step, `held at the end: the line is ${moved} px lower, it would need scrollTop ${Math.round(a.scrollTop + moved)} of at most ${Math.round(furthest)}`)

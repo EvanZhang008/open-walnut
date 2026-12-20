@@ -17,31 +17,30 @@
  *
  * Here that case is made on purpose in WebKit: in full screen the page waits, frame by frame, until
  * the pass the enter's width change started has rows out (whenever it starts: after the width stops
- * changing, or some time after the last press), and presses exit in that same frame callback, and
- * the spec asserts the press came while that pass ran (rows out at the press or a few frames before
- * it). A click sent from the spec once it heard of the rows out raced the page's frames: on a loaded
- * host they came seconds apart, and the press came 4 to 8 frames after the pass's last rows out, on
- * trunk too (2026-12-20). After the exit it waits
- * until the passes it starts have run and the page is quiet, then reads the place. In Chromium no
- * pass runs (Mac desktop WebKit only): the plain round.
+ * changing, or some time after the last press), and presses exit in that same frame callback (a press
+ * the page makes: not trusted, and past Playwright's checks that the button can be pressed; no
+ * listener on this path asks). The spec asserts the exit committed inside that press, with the
+ * pass's rows still out. A click sent from the spec once it heard of the rows out raced the page's
+ * frames: on a loaded host they came seconds apart, and the press came 4 to 8 frames after the
+ * pass's last rows out, on trunk too (2026-12-20). After the exit it waits until a pass the exit
+ * started has taken rows out and the page is quiet, then reads the place. In Chromium no pass runs
+ * (Mac desktop WebKit only): the plain round.
+ *
+ * Every wait is judged: a page that does not get quiet in its time fails the round, never reads the
+ * place anyway. From the end the chat is at its end before the enter and after the exit, by the
+ * product's own rule (reading-line.ts AT_END: 2 px).
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
-import { idle, openHeavyHome } from './home-to-org-commit-reads'
+import { openHeavyHome } from './home-to-org-commit-reads'
 import { AT_END, readingLine, type Again, type Place } from './reading-line'
 
-/** px the distance to the end may move over one round (a row laid out again a few px off). */
+/** px the reader's line may move over one round (a row laid out again a few px off). */
 export const SLACK = 4
 const ROUNDS = 3
 /** The longest the spec waits for a pass to show rows out, or for the page to be quiet after one. */
 export const PASS_WAIT_MS = 20_000
-/**
- * Frames a running pass can go with no row out: a batch is out for two frames and the next goes out
- * in the frame after the one that brought it back, and the spec's frame callback runs before or
- * after the pass's in each frame.
- */
-const PASS_GAP_FRAMES = 3
 /**
  * Quiet: this long with no row out and no task over 50 ms. Longer than the wait before a width
  * change's pass starts (0.4 s after the width stops changing; 0.5 s after the last press, with
@@ -74,21 +73,22 @@ const wheelLanded = (history: Locator) => history.evaluate((h, [frames, waitMs])
 
 /** What the page saw of the passes around the exit's press (pressWhileRowsOut). */
 interface Seen {
-  /** Frames counted since the watch began, at the press. */
-  frame: number
-  /** The last of them with rows out before the press. */
-  lastOut: number
-  outAtPress: boolean
-  /** Rows marked out or back since the press, and when the last was. */
-  marksAfter: number
+  /** Right after the press returned: the panel had left full screen (the exit committed inside it). */
+  exitedInPress: boolean
+  /** ...with rows of the enter's pass still out. */
+  outAtExit: boolean
+  /** Rows a pass took out since the press (a mark put on, never one taken off), and when the last
+   *  mark of any kind came. */
+  outAfter: number
   lastMarkAt: number
 }
 
 /**
  * In the page: watch, frame by frame, whether a layer release pass has rows of `history` out, and in
  * the frame callback that first sees rows out, press `button` (the panel's full screen toggle: the
- * exit) there and then; note which frame the press came in, and from it on, each row a pass marks out
- * or back. Resolves once rows are out and the press made (true), or false after PASS_WAIT_MS with none.
+ * exit) there and then; note whether the exit committed inside the press with those rows still out,
+ * and from then on each row a pass takes out. Resolves once rows are out and the press made (true), or
+ * false after PASS_WAIT_MS with none.
  */
 const pressWhileRowsOut = (history: Locator) => history.evaluate((h, waitMs) => new Promise<boolean>((done) => {
   const button = h.closest('.session-panel')?.querySelector<HTMLElement>('.session-panel-expand')
@@ -103,37 +103,54 @@ const pressWhileRowsOut = (history: Locator) => history.evaluate((h, waitMs) => 
     button.dispatchEvent(new MouseEvent('click', where))
   }
   const w = window as unknown as { __readingPlace?: Seen | null }
-  let frame = 0
-  let lastOut = -10
+  const panel = h.closest('.session-panel')
   let resolved = false
-  let watching = true
   const until = performance.now() + waitMs
   const tick = () => {
-    frame++
     if (h.querySelector('[data-layer-release]')) {
-      lastOut = frame
-      if (!resolved) { resolved = true; press(); done(true) }
+      resolved = true
+      const seen: Seen = { exitedInPress: false, outAtExit: false, outAfter: 0, lastMarkAt: performance.now() }
+      w.__readingPlace = seen
+      new MutationObserver((records) => {
+        for (const r of records) if (r.oldValue === null && (r.target as Element).hasAttribute('data-layer-release')) seen.outAfter++
+        seen.lastMarkAt = performance.now()
+      }).observe(h, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['data-layer-release'] })
+      press()
+      seen.exitedInPress = !!panel && !panel.classList.contains('open-walnut-fullscreen')
+      seen.outAtExit = !!h.querySelector('[data-layer-release]')
+      done(true)
+      return
     }
-    if (!resolved && performance.now() > until) { resolved = true; watching = false; done(false); return }
-    if (watching) requestAnimationFrame(tick)
+    if (performance.now() > until) { resolved = true; done(false); return }
+    if (!resolved) requestAnimationFrame(tick)
   }
   w.__readingPlace = null
-  document.addEventListener('pointerdown', () => {
-    watching = false
-    const seen: Seen = { frame, lastOut, outAtPress: !!h.querySelector('[data-layer-release]'), marksAfter: 0, lastMarkAt: performance.now() }
-    w.__readingPlace = seen
-    new MutationObserver((records) => {
-      seen.marksAfter += records.length
-      seen.lastMarkAt = performance.now()
-    }).observe(h, { subtree: true, attributes: true, attributeFilter: ['data-layer-release'] })
-  }, { capture: true, once: true })
   requestAnimationFrame(tick)
 }), PASS_WAIT_MS)
+
+/**
+ * Until the page went 600 ms with no task over 50 ms, 10 s at most (home-to-org-commit-reads.ts idle,
+ * judged): whether it did. A page still busy is a failed round, never a place read in the middle of it.
+ */
+export const quietPage = (page: Page) => page.evaluate(() => new Promise<boolean>((done) => {
+  const until = performance.now() + 10_000
+  let free = performance.now()
+  let last = performance.now()
+  const tick = () => {
+    const now = performance.now()
+    if (now - last > 50) free = now
+    last = now
+    if (now - free >= 600) { done(true); return }
+    if (now > until) { done(false); return }
+    setTimeout(tick, 0)
+  }
+  setTimeout(tick, 0)
+}))
 
 const seenAtPress = (page: Page) => page.evaluate(() => (window as unknown as { __readingPlace?: Seen | null }).__readingPlace ?? null)
 
 /**
- * Until a pass has marked rows since the exit's press and QUIET_MS went by after its last mark with
+ * Until a pass has taken rows out since the exit's press and QUIET_MS went by after the last mark with
  * no task over 50 ms (PASS_WAIT_MS at most): whether one did, and whether the page got quiet.
  */
 const passThenQuiet = (page: Page) => page.evaluate(([waitMs, quietMs]) => new Promise<{ ran: boolean; quiet: boolean }>((done) => {
@@ -146,7 +163,7 @@ const passThenQuiet = (page: Page) => page.evaluate(([waitMs, quietMs]) => new P
     if (now - last > 50) long = now
     last = now
     const s = seen()
-    const ran = !!s && s.marksAfter > 0
+    const ran = !!s && s.outAfter > 0
     const quiet = ran && now - Math.max(long, s!.lastMarkAt) >= quietMs
     if (quiet || now > until) { done({ ran, quiet }); return }
     setTimeout(tick, 0)
@@ -216,11 +233,16 @@ export function defineReadingPlaceTest(): void {
       // The reader's own scroll: a wheel, so the place is his (useLineAnchor lets a wheel's place stand).
       await history.hover()
       await page.mouse.wheel(0, 1e7)
-      if (start === 'mid') { await idle(page); expect(await wheelLanded(history), 'the wheel to the end landed').toBe(true); await page.mouse.wheel(0, -2_400) }
-      await idle(page)
+      if (start === 'mid') {
+        expect(await quietPage(page), 'the page got quiet after the wheel to the end').toBe(true)
+        expect(await wheelLanded(history), 'the wheel to the end landed').toBe(true)
+        await page.mouse.wheel(0, -2_400)
+      }
+      expect(await quietPage(page), 'the page got quiet after the reader\'s wheel').toBe(true)
       expect(await wheelLanded(history), 'the reader\'s wheel landed').toBe(true)
       for (let round = 1; round <= ROUNDS; round++) {
         const before = await gapOf(history)
+        if (start === 'end') expect(before, `round ${round}: at the end before the enter`).toBeLessThanOrEqual(AT_END)
         const line = start === 'mid' ? await history.evaluate(readingLine, [true, AT_END] as const) as Place | null : null
         if (start === 'mid') expect(line && !line.end, `round ${round}: a line to keep was found at the top of the box, mid-history`).toBe(true)
         await watchCards(history)
@@ -234,18 +256,20 @@ export function defineReadingPlaceTest(): void {
         let settle: { ran: boolean; quiet: boolean } | null = null
         if (webkit) {
           expect(press, `round ${round}: the exit's press was seen`).not.toBeNull()
-          expect(press!.frame - press!.lastOut, `round ${round}: the exit's press came while the enter's pass ran (rows out at it: ${press!.outAtPress})`).toBeLessThanOrEqual(PASS_GAP_FRAMES)
+          expect(press!.exitedInPress, `round ${round}: the exit committed inside the press`).toBe(true)
+          expect(press!.outAtExit, `round ${round}: the enter's pass still had rows out at the exit`).toBe(true)
           settle = await passThenQuiet(page)
-          expect(settle.ran, `round ${round}: a pass ran after the exit`).toBe(true)
+          expect(settle.ran, `round ${round}: a pass took rows out after the exit`).toBe(true)
+          expect(settle.quiet, `round ${round}: the page got quiet after the exit's pass`).toBe(true)
         }
-        await idle(page)
+        expect(await quietPage(page), `round ${round}: the page got quiet after the exit`).toBe(true)
         const after = await gapOf(history)
         const cards = await cardsSeen(page)
         const again = line ? await history.evaluate(readingLine, [false, AT_END] as const) as Again | null : null
         const read = line && !line.end ? `, line "${line.text}" ${line.dy} -> ${again ? again.dy : 'gone'}` : ''
-        console.log(`READING-PLACE ${browserName} ${start} round ${round}: ${before} -> ${after}${read}${press ? `, exit press ${press.frame - press.lastOut} frame(s) after rows out, out at it: ${press.outAtPress}` : ''}${settle ? `, quiet after: ${settle.quiet}` : ''}`)
+        console.log(`READING-PLACE ${browserName} ${start} round ${round}: ${before} -> ${after}${read}${press ? `, exit inside the press: ${press.exitedInPress}, rows out at it: ${press.outAtExit}, rows out after it: ${press.outAfter}` : ''}`)
         console.log(`READING-PLACE-CARDS ${browserName} ${start} round ${round}: ${cards ? `${cards.cards} cards, first ${cards.firstMs} ms (${cards.firstFrame} frames), last ${cards.lastMs} ms (${cards.lastFrame} frames) after the enter's press` : 'no card shown'}`)
-        if (start === 'end') expect(Math.abs(after - before), `round ${round}: px the chat moved from its end (${before} -> ${after})`).toBeLessThanOrEqual(SLACK)
+        if (start === 'end') expect(after, `round ${round}: at the end after the exit (${before} -> ${after})`).toBeLessThanOrEqual(AT_END)
         else {
           expect(again, `round ${round}: the line noted before the enter is still drawn`).not.toBeNull()
           expect(Math.abs(again!.dy - (line as { dy: number }).dy), `round ${round}: px the line "${(line as { text: string }).text}" moved from the box's visible top`).toBeLessThanOrEqual(SLACK)
