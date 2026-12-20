@@ -37,6 +37,11 @@ function seeded(seed: number): () => number {
   }
 }
 
+/**
+ * The steps that may take the held-at-the-end branch (below) at most: a quarter of them. More, and the
+ * branch is swallowing the walk, which then checks little.
+ */
+const HELD_AT_END_MOST = 1 / 4
 /** In the page: note the reader's line, or measure the noted one again (reading-line.ts). */
 const place = (history: Locator, note: boolean) => history.evaluate(readingLine, [note, AT_END] as const)
 /**
