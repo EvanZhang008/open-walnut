@@ -340,6 +340,53 @@ for (const where of WHERES) {
     await stills(page, page.locator(rootSel(where)), `${where}-send-clear`)
   })
 
+  // Review r1 B1 (2026-12-20): his press on the half of a Send still in sight above the stuck row, its down and
+  // up a frame apart (a real press), the field not focused: the list moves only once the press ends, so the
+  // press is the click he aimed and his words go. The send is answered here on the page's own socket, never filed.
+  test(`${where}: a press on a half-hidden Send, down and up a frame apart, sends his words`, async ({ page }) => {
+    const sends: string[] = []
+    await page.routeWebSocket(/\/ws(?:\?|$)/, (socket) => {
+      const server = socket.connectToServer()
+      socket.onMessage((message) => {
+        let frame: { type?: string; method?: string; id?: string; payload?: Record<string, unknown> } = {}
+        try { frame = JSON.parse(String(message)) } catch { /* not JSON */ }
+        if (frame.type === 'req' && frame.method === 'session:send' && frame.payload?.threadRe) {
+          sends.push(JSON.stringify(frame.payload))
+          socket.send(JSON.stringify({ type: 'res', id: frame.id, ok: false, error: 'Held by the test.' }))
+          return
+        }
+        server.send(message)
+      })
+      server.onMessage((message) => socket.send(message))
+    })
+    await openList(page, where)
+    const card = page.locator(cardSelIn(where, tid(where, CARDS.tall)))
+    await expect(card).toHaveCount(1, { timeout: 30_000 })
+    if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+    const field = card.locator(CARD_FIELD)
+    await field.click()
+    await page.keyboard.type('Are the tall rows tied?')
+    await field.evaluate((el) => (el as HTMLElement).blur())
+    expect((await scrollCard(card, 40)).tall).toBe(true)
+    await framesDrawn(page, 4)
+    // The Send's middle at the stuck row's top: its upper half in sight, its lower half under the row.
+    const row = await rowPlace(card)
+    await scrollCard(card, { at: CARD_SEND, px: Math.round(row.listBottom - row.rowTop) })
+    await framesDrawn(page, 4)
+    const now = await rowPlace(card)
+    expect(stuck(now), 'the row is stuck').toBe(true)
+    const send = (await card.locator(CARD_SEND).boundingBox())!
+    expect(send.y, 'its Send starts above the row').toBeLessThan(now.rowTop)
+    expect(send.y + send.height, 'and ends under it').toBeGreaterThan(now.rowTop)
+    // His press on its part in sight: down, a frame, up.
+    await page.mouse.move(send.x + send.width / 2, (send.y + now.rowTop) / 2)
+    await page.mouse.down()
+    await framesDrawn(page, 1)
+    await page.mouse.up()
+    await expect.poll(() => sends.length, { timeout: 10_000 }).toBe(1)
+    expect(sends[0]).toContain('Are the tall rows tied?')
+  })
+
   test(`${where}: a card taller than its list keeps its actions row at the list's bottom edge, in its place at the card's end, and there when he presses it`, async ({ page }) => {
     await openList(page, where)
     const id = tid(where, CARDS.tall)

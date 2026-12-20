@@ -11,6 +11,11 @@
  * as a scroll of his own (tellKeepers) and marked as the page's (markProgrammaticScroll), as the
  * boxes' Load earlier does. A field inside the stuck row itself (a task-below card's answer row) is
  * the row: never moved for it. Outside a thread card, or with no row stuck over it: nothing.
+ *
+ * Only his own focus moves it (review r1 of 2026-12-20): his press, once it ends (afterPress: a scroll
+ * between its down and up moved a half-hidden Send away from under his pointer, and the click went
+ * nowhere, B1), or his Tab (tabbedJustNow); a focus code moves (a state change, the page putting it back
+ * after his send) never scrolls the list (B2). His typing does: the field grows under his hand.
  */
 import { scrollerOf, tellKeepers } from '@/hooks/scroll-jump';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -19,6 +24,31 @@ import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 const STICKY_ROWS = ':is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all)';
 /** Room kept between the field's bottom and the stuck row's top. */
 const GAP = 8;
+
+/** How long after his Tab a focus is the one it moved. */
+const TAB_MS = 400;
+/** Each window's last Tab of his, by its clock (noteTabs). */
+const tabbed = new WeakMap<Window, number>();
+
+/** Hear his Tab keys in `win` (once per window). */
+export function noteTabs(win: Window | null | undefined): void {
+  if (!win || tabbed.has(win)) return;
+  tabbed.set(win, -Infinity);
+  win.addEventListener('keydown', (e) => { if (e.key === 'Tab') tabbed.set(win, win.performance.now()); }, true);
+}
+
+/** A focus now is the one his Tab moved (noteTabs heard it just before). */
+export function tabbedJustNow(win: Window): boolean {
+  const at = tabbed.get(win);
+  return at !== undefined && win.performance.now() - at < TAB_MS;
+}
+
+/** Run `f` once his pointer press ends (its pointerup or pointercancel, anywhere in `win`): never between its down and up. */
+export function afterPress(win: Window, f: () => void): void {
+  const done = () => { win.removeEventListener('pointerup', done, true); win.removeEventListener('pointercancel', done, true); f(); };
+  win.addEventListener('pointerup', done, true);
+  win.addEventListener('pointercancel', done, true);
+}
 
 /** How far `field` lies under a row of its card stuck over it, in px (0: clear). Reads layout. */
 export function stuckOverlap(field: Element): number {
