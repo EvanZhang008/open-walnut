@@ -104,6 +104,23 @@ describe('handleMessageRequest', () => {
     }, expect.any(Function), expect.anything())
   })
 
+  it('the app the companion read rides the frame: the person\'s line names it, before voice mode\'s block', async () => {
+    getSessionMock.mockResolvedValue({ taskId: 'task-9', host: null, output_mode: 'markdown', output_mode_injected: 'markdown' })
+    const { conn } = makeConn()
+    const { applyVoiceReply, voiceReplyBlock } = await import('../../src/core/sessions/voice-reply.js')
+    const { sentFromOfText } = await import('../../src/core/sessions/sent-from.js')
+    await fire(conn, { ev: 'message-request', relayId: 9, sessionId: SID, message: applyVoiceReply('what broke?'), messageId: 'qm-mobile-from-1', person: true, sentFrom: 'iphone' })
+    await fire(conn, { ev: 'message-request', relayId: 10, sessionId: SID, message: 'no app named', messageId: 'qm-mobile-from-2', person: true })
+    await fire(conn, { ev: 'message-request', relayId: 11, sessionId: SID, message: 'a bad name', messageId: 'qm-mobile-from-3', person: true, sentFrom: 'android.yelled' })
+    await fire(conn, { ev: 'message-request', relayId: 12, sessionId: SID, message: 'not his', messageId: 'qm-mobile-from-4', sentFrom: 'iphone' })
+    const rows = await getQueue(SID)
+    const of = (id: string) => rows.find((r) => r.id === id)!.message
+    expect(sentFromOfText(of('qm-mobile-from-1'))).toEqual({ client: 'iphone', input: 'voice' })
+    expect(of('qm-mobile-from-1').endsWith(voiceReplyBlock())).toBe(true)
+    expect(of('qm-mobile-from-1').startsWith('what broke?')).toBe(true)
+    for (const id of ['qm-mobile-from-2', 'qm-mobile-from-3', 'qm-mobile-from-4']) expect(sentFromOfText(of(id))).toBeUndefined()
+  })
+
   it('a replay AFTER delivery+drain is acked WITHOUT re-enqueueing (ledger)', async () => {
     getSessionMock.mockResolvedValue({ taskId: 'task-9', host: null })
     const { conn, sent } = makeConn()
