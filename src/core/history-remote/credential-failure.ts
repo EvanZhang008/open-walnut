@@ -26,10 +26,10 @@ export const REMOTE_CREDENTIALS_FAILED = 'Remote history storage could not get i
 /** How long a failed credential source is answered with its failure before it is asked again. */
 export const CREDENTIAL_RETRY_MS = 30_000
 
-let epoch = 0
+let forgotten = 0
 
 /** A person acted (the setting's Test): the next call of every credential source asks it again. */
-export function forgetCredentialFailures(): void { epoch++ }
+export function forgetCredentialFailures(): void { forgotten++ }
 
 /** `err` with the marker at the head of its message, its class and fields kept (the SDK's CredentialsProviderError stays one). */
 function marked(err: unknown): Error {
@@ -46,16 +46,16 @@ export function failFastCredentials<A extends unknown[], T>(
   opts: { now?: () => number; onRecover?: () => void } = {},
 ): (...args: A) => Promise<T> {
   const now = opts.now ?? Date.now
-  let failed: { at: number; epoch: number; err: Error } | undefined
+  let failed: { at: number; forgotten: number; err: Error } | undefined
   return async (...args: A) => {
-    if (failed && failed.epoch === epoch && now() - failed.at < CREDENTIAL_RETRY_MS) throw failed.err
+    if (failed && failed.forgotten === forgotten && now() - failed.at < CREDENTIAL_RETRY_MS) throw failed.err
     try {
       const v = await inner(...args)
       if (failed) { failed = undefined; opts.onRecover?.() }
       return v
     } catch (e) {
       const err = marked(e)
-      failed = { at: now(), epoch, err }
+      failed = { at: now(), forgotten, err }
       throw err
     }
   }
