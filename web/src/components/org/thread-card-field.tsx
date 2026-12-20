@@ -43,9 +43,9 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   const held = useChoiceHeld(t.id);
   const open: OpenDecision | null = slot.open && !held ? decisionOf(t) : null;
   // Whether the field has words, and what they were begun for (kept beside the draft, so a reload keeps both).
-  const [words, setWords] = useState(() => !!readDraft(key).trim());
+  const [words, setWords] = useState(() => !!shownDraft(key).trim());
   const [lock, setLock] = useState<FieldLock | null>(() => {
-    if (readDraft(key).trim()) return parsedLock(readDraftJson(cardTargetKey(t.id)));
+    if (shownDraft(key).trim()) return parsedLock(readDraftJson(cardTargetKey(t.id)));
     if (readDraft(cardTargetKey(t.id))) clearDraft(cardTargetKey(t.id));
     return null;
   });
@@ -67,7 +67,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
   // none, and then only there (review r2 finding 8).
   const openId = open ? slot.id : null;
   useEffect(() => {
-    if (!openId || openId === key || readDraft(key).trim()) return;
+    if (!openId || openId === key || shownDraft(key).trim()) return;
     const active = document.activeElement as HTMLElement | null;
     if (active?.getAttribute?.('data-draft-key') === key) return;
     const began = shownDraft(openId);

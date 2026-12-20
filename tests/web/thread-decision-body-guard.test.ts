@@ -328,7 +328,7 @@ describe('every decision is one box: its question, description, choices and own 
     // at his press sent with it (stay-seen.ts), so the server reads that, not the card as it is when the send lands.
     expect(choices).toMatch(/leave\.words\('reply', text, \(\) => onFollowUp!?\(t\.id, text, images, undefined, undefined, seen\), images\?\.length \?\? 0\)/)
     // On a card that draws its one field (threads_box_input) that same send takes the card's field's words, and draws no field of its own.
-    expect(choices).toMatch(/useDecisionSend\(field && onFollowUp \? \{ send: typed, placeholder: DECISION_FIELD \} : null\)/)
+    expect(choices).toMatch(/useDecisionSend\(field && onFollowUp \? \{ send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey\(t\.id\) \} : null\)/)
     expect(choices).toMatch(/\{field && !carded && \(/)
     expect(fnBody(answer, 'NeedsAnswer')).toMatch(/\{field && <FollowUp /)
   })

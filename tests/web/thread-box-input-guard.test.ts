@@ -107,9 +107,12 @@ describe('every kind of box says whether a live box of it draws its own field', 
     }
     // No box draws a field (2026-12-20: the one field is the card's, at its end: thread-card-field.tsx).
     for (const f of ['thread-card-boxes.tsx', 'ThreadCompactBox.tsx']) expect(codeAlone(read(`web/src/components/org/${f}`)), f).not.toMatch(/<FollowUp |<ReplyComposer |<BoxField /)
-    // Its send files under the box replyBoxOf names (drawsBoxField over the open boxes, the newest), read at his send.
+    // Its send files where his first keystroke locked it (card-field-target.ts sendTargetOf): a reply under the
+    // box replyBoxOf names (drawsBoxField over the boxes as drawn, the newest), else the card.
     const field = codeAlone(read('web/src/components/org/thread-card-field.tsx'))
-    expect(field).toMatch(/const box = replyBoxOf\(at\.boxes\);/)
+    expect(field).toMatch(/const to = sendTargetOf\(at\.lock, at\.open, drawnOr\(\)\);/)
+    expect(field).toMatch(/const drawnOr = \(\) => \(\{ open: slot\.slot\.drawn\.current \?\? boxes\.open \}\);/)
+    expect(codeAlone(read('web/src/components/org/card-field-target.ts'))).toMatch(/const box = replyBoxOf\(b\);/)
   })
 })
 

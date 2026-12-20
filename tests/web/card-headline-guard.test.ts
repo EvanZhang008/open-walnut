@@ -130,7 +130,7 @@ describe('every folded row draws its line from the thread\'s data (amendment 05:
   it('ThreadFoldedItem takes headTldrOf over a row that draws nothing, with the description\'s time, whatever folded it', () => {
     const src = read('web/src/components/org/thread-fold.tsx')
     // It draws nothing but skips the open card's Description sentences, as that card's head does (review of 2026-12-18).
-    expect(src).toMatch(/headTldrOf\(t, \{ drawn: drawnOnFoldedRow\(description\), desc: /)
+    expect(src).toMatch(/headTldrOf\(t, \{ drawn: drawnOnFoldedRow\(description, boxWords\), desc: /)
     expect(src).toContain('const latest = names ? tldr : given;')
     expect(src).toContain("{...(names ? { 'data-tldr': '' } : {})}")
     // Its callers with a description hand its time (freshLatest): the node's own card and a thread of a task below.

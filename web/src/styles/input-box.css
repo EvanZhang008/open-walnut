@@ -37,6 +37,9 @@
      step darker on a white card, a grey page and (lighter) on a dark card alike. On white it is
      the old --bg-secondary. */
   --input-fill: color-mix(in srgb, var(--fg) 4%, transparent);
+  /* The same fill as over a card's white, for a field drawn on a grey ground (a boxed thread card's one
+     field: thread-card-boxes.css): over the grey its placeholder read 4.3:1, over the white 4.6:1. */
+  --input-fill-on-ground: color-mix(in srgb, var(--fg) 4%, var(--card-bg));
   --input-focus-edge: var(--border-strong);
   --input-placeholder: var(--fg-notice); /* 4.6:1 on the fill over white (--fg-muted is 3.3:1) */
   --input-phone-text: 16px;           /* a phone zooms into a field whose words are smaller */
@@ -44,9 +47,9 @@
   --input-unread-fill: rgba(255, 59, 48, 0.05);
 }
 /* Dark: --fg-notice reads 3.9:1 on the fill over a card; halfway to --fg-secondary 5.8:1 (4.7:1 over the lighter page card). */
-:root[data-theme='dark'] { --input-fill: color-mix(in srgb, var(--fg) 10%, transparent); --input-placeholder: color-mix(in srgb, var(--fg-secondary) 50%, var(--fg-muted)); }
+:root[data-theme='dark'] { --input-fill: color-mix(in srgb, var(--fg) 10%, transparent); --input-fill-on-ground: color-mix(in srgb, var(--fg) 10%, var(--card-bg)); --input-placeholder: color-mix(in srgb, var(--fg-secondary) 50%, var(--fg-muted)); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) { --input-fill: color-mix(in srgb, var(--fg) 10%, transparent); --input-placeholder: color-mix(in srgb, var(--fg-secondary) 50%, var(--fg-muted)); }
+  :root:not([data-theme]) { --input-fill: color-mix(in srgb, var(--fg) 10%, transparent); --input-fill-on-ground: color-mix(in srgb, var(--fg) 10%, var(--card-bg)); --input-placeholder: color-mix(in srgb, var(--fg-secondary) 50%, var(--fg-muted)); }
 }
 /* A phone: each key is a finger's 44 px, and one line holds a key and the box's two 1 px edges.
    The width query decides it (`.app-shell-navigation` is on every app shell), so a desktop window

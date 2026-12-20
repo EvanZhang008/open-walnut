@@ -70,6 +70,8 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   'components/tasks/TasksPageTable.tsx': { sentKey: { calls: 1, why: 'seed' } },
   // gatherCardDraft: words an earlier version left under a box's or the decision's key, into the card's only while it holds none.
   'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' } },
+  // The card field's lock beside its draft (card-field-target.ts FieldLock): a JSON record, never his words.
+  'components/org/thread-card-field.tsx': { 'cardTargetKey(t.id)': { calls: 2, why: 'form' } },
   'components/tasks/QuickTaskComposer.tsx': { QUICK_TASK_DRAFT: { calls: 1, why: 'form' } },
   'components/board/BoardReplyDock.tsx': { draftKey: { calls: 2, why: 'seed' }, baseKey: { calls: 1, why: 'seed' } },
   'pages/MainPage.tsx': { 'draftComposerKey(leftmostDraft.id)': { calls: 1, why: 'check' } },
