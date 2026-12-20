@@ -7,8 +7,11 @@
  * here. The words are the server's (structured-reply.ts composeReplyText) in the reply envelope;
  * the daemon writes them into the asker's session and settles the request (`follower.peer`
  * kind `reply`: its own row turns `replied`, a copy's gets a `settle` record, the score rides).
- * Away, a request this host does not hold or an asker running elsewhere is held for the Mac,
- * as the daemon holds it; online, it is left to the Mac.
+ * Away, an asker running on another host gets the answer through the cloud companion that leads,
+ * as the daemon's own away answer carries one (`follower.peer {relay: true}`, follower-peer-relay-v1:
+ * the daemon relays it under this call's message id and settles the request here under its op id);
+ * what it cannot carry (nobody leads, no host named for the asker, an older daemon), and a request
+ * this host does not hold, is held for the Mac, as the daemon holds it; online, it is left to the Mac.
  */
 
 import type { ReplicaWrite } from './dispatch.js'
@@ -20,6 +23,15 @@ import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 import type { AwaySendsDeps, HostSession } from './away-sends.js'
 
 export const kit = createEnvelopeKit()
+
+/** The daemon capability an answer to an asker on another host rides on (offline-host-core.ts followerRelayReply). */
+export const PEER_RELAY_CAP = 'follower-peer-relay-v1'
+/**
+ * Each try of a relayed answer waits this long: the daemon's relay waits for the companion, which
+ * waits for the asker's host (backup-gateway.ts DELIVER_TIMEOUT_MS). A try whose answer is late is
+ * asked again under the same op id and waits for the first (handleFollowerPeer).
+ */
+const RELAY_TIMEOUT_MS = 18_000
 
 /** Refused before anything ran: the daemon relays it to the Mac (online), or answers it itself. */
 export const serverDelivers = (message: string): PortAnswer => needsLeaderAnswer('server_delivers', message)
@@ -105,10 +117,16 @@ async function replyOne(ctx: ReplyContext, find: ReturnType<typeof requestLookup
   if (online && askerTask && (await deps.task(askerTask))?.phase === 'COMPLETE') return serverDelivers('Your Mac decides an answer to a complete task.')
   const admitted = await ctx.admitComplete(askerTask, b, words, 'reply')
   if ('error' in admitted) return admitted.error
-  if (!isLive(askerHere)) return notHere(ctx, `The asking session (${asker.slice(0, 8)}) is not running on this host`, mayHold)
   const text = kit.buildReplyDeliveryText({ id, preview: row.preview }, {
     title: me.title, shortId: sid.slice(0, 8), host: ctx.view.host, sessionId: sid, ...(me.taskId ? { taskId: me.taskId } : {}),
   }, escapeSenderWords(admitted.text), { title: typeof b.title === 'string' && b.title.trim() ? b.title.trim() : undefined })
+  if (!isLive(askerHere)) {
+    const why = `The asking session (${asker.slice(0, 8)}) is not running on this host`
+    const relayed = !online && deps.capabilities()?.includes(PEER_RELAY_CAP) === true
+      ? await relayToAsker(ctx, { id, asker, askerTask, text, mid, part, rest })
+      : null
+    return relayed ?? notHere(ctx, why, mayHold)
+  }
   // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
   await attachJudgeFirst(asker, 'away-replies')
   const r = ctx.peerAnswer(await ctx.w.call('follower.peer', {
@@ -126,6 +144,40 @@ async function replyOne(ctx: ReplyContext, find: ReturnType<typeof requestLookup
       targetSessionId: asker, targetTitle: title, ...(askerTask ? { targetTaskId: askerTask } : {}),
       target: { handle: kit.sessionHandle(title, asker), sessionId: asker, ...(askerTask ? { taskId: askerTask } : {}) },
       repliedTo: id, messageId, ...(r.reply.duplicate === true ? { duplicate: true } : {}),
+    },
+  }
+}
+
+/**
+ * The answer to an asker on another host, carried by the daemon through the cloud companion that
+ * leads (`follower.peer {kind: 'reply', relay: true}`). Null: the daemon could not carry it
+ * (`needs_leader {why: 'not_relayed'}`: nobody leads, no host is named for the asker, the request was
+ * answered here once), and the call goes on as before (held for the Mac). Any other refusal is the
+ * answer: a `hub_timeout` says it may be there already, never held, never sent again.
+ */
+async function relayToAsker(ctx: ReplyContext, a: { id: string; asker: string; askerTask?: string; text: string; mid: string; part: number; rest: string[] }): Promise<PortAnswer | null> {
+  const { b, me, sid, deps } = ctx
+  const r = await ctx.w.call('follower.peer', {
+    kind: 'reply', relay: true, online: false, ...(a.part ? { part: a.part } : {}), fromSessionId: sid, toSessionId: a.asker, requestId: a.id, text: a.text, messageId: a.mid,
+    ...(me.taskId ? { replierTaskId: me.taskId } : {}), ...(b.score !== undefined ? { score: b.score } : {}), ...(a.rest.length ? { alsoSettle: a.rest } : {}),
+  }, { timeoutMs: RELAY_TIMEOUT_MS })
+  if (r.kind === 'refused' && r.code === 'needs_leader') {
+    deps.log('info', 'replica: an answer to an asker on another host was not relayed; held as before', { requestId: a.id, from: sid, to: a.asker, why: r.message.slice(0, 200), opId: ctx.w.opId })
+    return null
+  }
+  const answer = ctx.peerAnswer(r)
+  if (!answer.ok) return answer.answer
+  const host = typeof answer.reply.host === 'string' ? answer.reply.host : null
+  deps.log('info', 'replica: an answer to an asker on another host was relayed through the cloud companion', { requestId: a.id, from: sid, to: a.asker, host, opId: ctx.w.opId })
+  const messageId = typeof answer.reply.messageId === 'string' ? answer.reply.messageId : a.mid
+  const title = (await deps.session(a.asker))?.title ?? null
+  return {
+    answered: false, status: 202, body: {
+      delivery: 'queued', via: 'companion', viaLeader: true, host, offline: true,
+      targetSessionId: a.asker, targetTitle: title, ...(a.askerTask ? { targetTaskId: a.askerTask } : {}),
+      target: { handle: kit.sessionHandle(title, a.asker), sessionId: a.asker, ...(a.askerTask ? { taskId: a.askerTask } : {}) },
+      repliedTo: a.id, messageId, ...(answer.reply.duplicate === true ? { duplicate: true } : {}),
+      outcome: `Reply delivered to the asking session${host ? ` on ${host}` : ''} through the cloud companion, which leads while your Mac is away. Do NOT resend.`,
     },
   }
 }

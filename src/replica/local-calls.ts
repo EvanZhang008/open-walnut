@@ -56,6 +56,9 @@ import { leaderWords } from '../core/replication/needs-leader.js'
 import { ledAsksSwitchOn } from '../core/approvals/led-asks.js'
 import { HOST_ACTS_WHY, hostActsWords, isHostActsOp } from '../providers/away-host-answers-core.js'
 
+/** A route's refusal code about a task the Mac keeps local (away-sends.ts KEPT_LOCAL_CODE, away-triggers.ts). */
+const KEPT_LOCAL_CODE = 'task_kept_local'
+
 /** The route refusals that go back with their own code: the daemon's away answer, and the two a caller retries. */
 const LIFTED = ['needs_leader', 'queue_full', 'throttled'] as const
 
@@ -110,9 +113,18 @@ export const AWAY_NOT_FINAL: Readonly<Record<string, string>> = {
 /**
  * An away call's answer: a `needs_leader` is final (the caller's answer, nothing ran) unless its
  * why is in AWAY_NOT_FINAL. The route's own why does not come through the op's executor, only its
- * code and words, which the caller hears as they are.
+ * code and words, which the caller hears as they are. One why is carried: a route's refusal about a
+ * task the Mac keeps local (its API code `task_kept_local`: away-sends.ts, away-triggers.ts) goes
+ * back as the gate's own refusal (kept-local-calls.ts), `needs_leader {why: 'task_kept_local',
+ * final}`, which the daemon never relays to the cloud companion, and holds where it holds such a
+ * call (follower-gateway-core.ts settle). Read as any other code, it was relayed there.
  */
 export function awayReply(reply: Record<string, unknown>): Record<string, unknown> {
+  const api = reply.api && typeof reply.api === 'object' ? reply.api as { code?: unknown } : undefined
+  if (api?.code === KEPT_LOCAL_CODE && reply.errorCode !== 'needs_leader') {
+    const kept = reply.detail && typeof reply.detail === 'object' && !Array.isArray(reply.detail) ? reply.detail as Record<string, unknown> : {}
+    return { ...reply, errorCode: 'needs_leader', detail: { ...kept, why: KEPT_LOCAL_CODE, final: true } }
+  }
   if (reply.errorCode !== 'needs_leader') return reply
   const detail = reply.detail && typeof reply.detail === 'object' && !Array.isArray(reply.detail) ? reply.detail as Record<string, unknown> : {}
   if (typeof detail.why === 'string' && Object.prototype.hasOwnProperty.call(AWAY_NOT_FINAL, detail.why)) return reply

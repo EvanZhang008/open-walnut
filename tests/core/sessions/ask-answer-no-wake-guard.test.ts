@@ -76,6 +76,8 @@ describe('every path that takes an answers_ask keeps the rule', () => {
     'src/core/sessions/ask-answer.ts': (c) => { expect(c).toContain('export function answerReach(') },
     // Prompt text only (the default org instructions name the flag).
     'src/core/org/core-instructions.ts': () => {},
+    // Left to the server: the cloud companion refuses a message that carries the flag (SEND_FIELDS_FOR_PRIMARY), so the host holds it for the Mac.
+    'src/core/leader/backup-gateway.ts': (c) => { expect(c).toMatch(/SEND_FIELDS_FOR_PRIMARY = \['answers_ask'/); expect(c).toContain('if (forPrimary.length) return needsPrimary(') },
     // Prompt text only: the approvals-off line names answers_ask as the way to settle an outward ask.
     'src/core/sessions/reply-language-context.ts': (c) => { expect(c).not.toMatch(/answers_ask\s*:|answersAsk\s*:/) },
     // A pattern only: the readback check reads the flag in a call's arguments before the call is made; it delivers no answer.

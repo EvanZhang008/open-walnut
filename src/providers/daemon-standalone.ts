@@ -2952,7 +2952,9 @@ const hostJournal = createHostJournal({
     // it leads, can carry it there.
     relay: (home, req) => new Promise((resolve) => {
       const sent = forwardToBackup(home, 'leader.deliverText', req.fromSessionId ?? '', req as unknown as Record<string, unknown>, (resp) => {
-        resolve(resp.ok ? { ok: true } : { ok: false, reason: resp.error.message })
+        // Sent and no answer in time (this relay's timer, or the companion's own wait on the asker's
+        // host): it may be in that session already, so the caller never holds or sends it again.
+        resolve(resp.ok ? { ok: true } : { ok: false, reason: resp.error.message, ...(resp.error.code === 'hub_timeout' ? { mayHaveRun: true as const } : {}) })
       })
       if (!sent) resolve({ ok: false, reason: 'no server leads this Walnut right now' })
     }),

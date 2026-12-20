@@ -1311,6 +1311,14 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // send that hands work on (any reply-asking send too) to the server while it answers
   // (replica/away-sends.ts): slower, never lost, and only until the daemon updates itself on connect.
   'follower-peer-handoff-v1',
+  // 'follower-peer-relay-v1' (offline-host-core.ts followerRelayReply, replica/away-replies.ts): an
+  // answer the host's own server decided whose asker runs on ANOTHER host goes as `follower.peer
+  // {kind: reply, relay: true}`: this daemon carries it through the cloud companion that leads
+  // (`leader.deliverText`, as its own away answer does) and settles the request here under the
+  // call's op id, so a retry is answered from the journal. What it cannot carry answers
+  // `needs_leader {why: not_relayed}`. Optional: without it the follower holds such an answer for
+  // the Mac, as before.
+  'follower-peer-relay-v1',
   // 'follower-trigger-delivery-v1' (follower-trigger-delivery-core.ts): while no leader claims a
   // trigger fire, a follower that said `deliversTriggers: true` at follower.hello gets a
   // `trigger-delivery` event, picks the session with its copies, and answers

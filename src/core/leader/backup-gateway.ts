@@ -138,6 +138,25 @@ export function ownCloseNotTakenWords(op: string, taskId: string): string {
 }
 
 const DELIVER_TIMEOUT_MS = 15_000
+
+/**
+ * What a message to another host's session may carry that this box does not deliver: each needs the
+ * primary's own send route (an answer recorded for the user, a hand-off between requests, a
+ * structured reply kept on the replier's task, a thread handed on, the user's own words). routeSend
+ * delivers a plain peer note, so a message with any of them is refused whole (needsPrimary), and the
+ * host holds the call for the primary as it was made: delivered here it would lose them.
+ */
+export const SEND_FIELDS_FOR_PRIMARY = ['answers_ask', 'withdraw_ask', 'hands_on', 'result', 'evidence', 'not_done', 'score', 'thread', 'user_words'] as const
+
+/**
+ * A `leader.deliver` that went out and got no answer: the target host may have written it. Answered
+ * `hub_timeout`, which the host reads as "it may have run" (follower-gateway-core.ts notTaken): never
+ * held for the primary and never sent again blindly. A link that was down before it went is
+ * `hub_unreachable`: nothing was sent.
+ */
+export function deliverMayHaveRunWords(host: string): string {
+  return `The message went to ${host === '__local__' ? 'the Walnut server\'s host' : host} through the cloud companion, but no answer came back in time: it may have been delivered. Do NOT resend it.`
+}
 /** The API code of a start refused while this box leads: it runs no sessions. */
 export const START_WAITS_CODE = 'start_waits_for_mac'
 
@@ -194,6 +213,12 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     try {
       reply = await deps.request(targetAlias, 'leader.deliver', { walnutId: lead.walnutId, epoch: lead.epoch, delivery }, DELIVER_TIMEOUT_MS)
     } catch (err) {
+      // Sent, then no answer (its time ran out, or the link closed while it waited): it may be there.
+      const { BridgeTimeoutError, BridgeLostError } = await import('../../web/ws/bridge-registry.js')
+      if (err instanceof BridgeTimeoutError || err instanceof BridgeLostError) {
+        log.leader.warn('backup leader: a delivery got no answer; it may have been written', { host: targetAlias, error: err.message })
+        return { ok: false, code: 'hub_timeout', message: deliverMayHaveRunWords(targetAlias) }
+      }
       return { ok: false, code: 'hub_unreachable', message: `could not reach ${targetAlias}: ${err instanceof Error ? err.message : String(err)}` }
     }
     if (reply.ok === true) return { ok: true, result: asRecord(reply.result) }
@@ -206,6 +231,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
   async function routeSend(host: string, frame: GatewayRequestFrame, args: Record<string, unknown>): Promise<Outcome> {
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     if (args.in_reply_to !== undefined) return needsPrimary('Answering a request this host does not hold')
+    const forPrimary = SEND_FIELDS_FOR_PRIMARY.filter((k) => args[k] !== undefined)
+    if (forPrimary.length) return needsPrimary(`A message with ${forPrimary.join(', ')}`)
     const to = typeof args.to === 'string' ? args.to.trim() : ''
     const text = typeof args.text === 'string' ? args.text.trim() : ''
     if (!to) return { ok: false, code: 'bad_request', message: '`to` is required (or pass in_reply_to)' }

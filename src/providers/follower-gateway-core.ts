@@ -94,8 +94,10 @@ export function saysAskAgain(r: { ok: boolean; error?: { code: string; detail?: 
  * Why a call is offered to the hold beside the companion's "took nothing": `kept_local`, the follower
  * refused it as about a task the Mac keeps local; `nobody_leads`, its final needs_leader with nobody
  * leading elsewhere. What each holds is the daemon's table (offline-host-core.ts HELD_WHEN): a
- * set-up call and an own-task write, never a message, nor a memory write but a kept-local append or
- * note (round 1 review: a MEMORY.md replace refused on purpose was held, a passing refusal waited).
+ * set-up call and an own-task write, never a message but one to a kept-local task (its host's own
+ * server could not hold it while the companion leads, and the companion never takes it), nor a
+ * memory write but a kept-local append or note (round 1 review: a MEMORY.md replace refused on
+ * purpose was held, a passing refusal waited).
  */
 export type HoldAbout = 'kept_local' | 'nobody_leads'
 

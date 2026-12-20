@@ -71,11 +71,13 @@ describe('every request status says what a reply does to it', () => {
     expect(LATE).toEqual(['expired', 'notified', 'withdrawn']);
   });
 
-  it('the host daemon settles its own row from pending and from every late status (settleHere inlines the list)', () => {
+  it('the host daemon settles its own row from pending and from every late status (answerableHere inlines the list, settleHere asks it)', () => {
     const src = read('src/providers/offline-host-core.ts');
-    const body = src.slice(src.indexOf('function settleHere('), src.indexOf('function settleHere(') + 1200);
-    const cond = body.match(/if \((own\.status === '[a-z]+'(?: \|\| own\.status === '[a-z]+')*)\)/);
-    expect(cond, 'settleHere checks own.status against a list').toBeTruthy();
+    const settle = src.slice(src.indexOf('function settleHere('), src.indexOf('function settleHere(') + 1200);
+    expect(settle, 'settleHere asks answerableHere for its own row').toContain('if (answerableHere(home, id, own))');
+    const body = src.slice(src.indexOf('function answerableHere('), src.indexOf('function answerableHere(') + 600);
+    const cond = body.match(/if \(own\) return (own\.status === '[a-z]+'(?: \|\| own\.status === '[a-z]+')*)/);
+    expect(cond, 'answerableHere checks own.status against a list').toBeTruthy();
     const listed = [...cond![1].matchAll(/'([a-z]+)'/g)].map((x) => x[1]).sort();
     expect(listed).toEqual(['pending', ...LATE].sort());
   });

@@ -251,6 +251,8 @@ const PRODUCERS: Record<string, { decisions: Decision[]; why: string }> = {
   'src/core/peers/lost-answer.ts': { decisions: ['stamps'], why: 'the server\'s lost self-call, on the leader\'s relay and the companion\'s (core ops only)' },
   'src/providers/daemon-standalone.ts': { decisions: ['op_result', 'op_result', 'wait_spent'], why: 'the companion did not answer; the daemon restarted under it; the relay\'s whole wait ran out' },
   'src/providers/follower-gateway-core.ts': { decisions: ['op_result'], why: 'this host\'s own server did not answer: the daemon has no word from a server on what the op is' },
+  'src/core/leader/backup-gateway.ts': { decisions: ['op_result'], why: 'the companion\'s delivery to another host got no answer: no server spoke on whether it was written' },
+  'src/providers/offline-host-core.ts': { decisions: ['op_result', 'op_result'], why: 'an answer this host relayed to another host through the companion got no answer (its own away answer, and its own server\'s answer): no server spoke on whether it was written' },
   'src/replica/host-call-entry.ts': { decisions: ['op_result', 'op_result'], why: 'the host call entry lost its daemon\'s answer: no server spoke' },
   'src/ops/restart-ride.ts': { decisions: ['op_result'], why: 'the Mac\'s own CLI reads op_result through an op; a read that got no answer is the no-answer word recoverLostCall follows' },
   'src/providers/wn-cli.ts': { decisions: ['wait_spent', 'wait_spent'], why: 'the CLI\'s own socket wait ran out' },

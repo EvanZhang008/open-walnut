@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Request, Response } from 'express'
 import { awaySends, callIdOfOpId, sendMessageIdOf, type AwaySendsDeps } from '../../src/replica/away-sends.js'
+import { PEER_RELAY_CAP } from '../../src/replica/away-replies.js'
 import type { ReplicaWrite, ReplicaWriteResult } from '../../src/replica/dispatch.js'
 import type { PortAnswer, WriteActor, WritePort } from '../../src/replica/write-port.js'
 import { writeOpId } from '../../src/lib/op-call-id.js'
@@ -264,5 +265,48 @@ describe('a send that hands work on carries its hand-off to the daemon (thread-h
     expect(online.calls).toHaveLength(1)
     const away = harness({ capabilities: () => OLD_CAPS })
     expect((await away.post({ to: 'tc', text: 'weed the onions', thread: 'th-0a1b2c3d4e5f' })).body).toMatchObject({ delivery: 'queued', offline: true })
+  })
+})
+
+describe('an answer to an asker on another host goes through the cloud companion (follower-peer-relay-v1)', () => {
+  const FAR = 'eeeeeeee-3333-4333-8333-333333333333'
+  const pending = [{ kind: 'row', seq: 1, row: { id: 'rq-f0f0f0000001', fromSessionId: FAR, toSessionId: B, toTaskId: 'tb', preview: 'p', status: 'pending' } }]
+  const caps = () => ['journal-v2', 'follower-peer-v1', 'follower-peer-handoff-v1', PEER_RELAY_CAP]
+  const relayed = { kind: 'applied' as const, reply: { delivered: true, viaLeader: true, host: 'farbox', targetSessionId: FAR, messageId: 'qm-host-feedfacefeedface', repliedTo: 'rq-f0f0f0000001' } }
+
+  it('is handed to the daemon to relay under the call\'s message id, and answered as delivered there', async () => {
+    const h = harness({ capabilities: caps, session: async (sid) => (sid === FAR ? { title: 'Far work', taskId: 'tfar' } : null) }, { pending, peer: () => relayed })
+    const r = await h.post({ in_reply_to: 'rq-f0f0f0000001', text: 'done', score: { function: 9 } })
+    expect(r.status).toBe(202)
+    expect(r.body).toMatchObject({ delivery: 'queued', via: 'companion', viaLeader: true, host: 'farbox', targetSessionId: FAR, targetTaskId: 'tfar', repliedTo: 'rq-f0f0f0000001', messageId: 'qm-host-feedfacefeedface' })
+    expect(h.calls).toEqual([expect.objectContaining({ cmd: 'follower.peer', kind: 'reply', relay: true, online: false, fromSessionId: B, toSessionId: FAR, requestId: 'rq-f0f0f0000001', messageId: 'qm-host-feedfacefeedface', replierTaskId: 'tb', score: { function: 9 } })])
+    expect(String(h.calls[0]!.text)).toContain('rq-f0f0f0000001')
+  })
+
+  it('what the daemon cannot carry is held for the Mac as before; a relay that may have run is told so, never held', async () => {
+    const notRelayed = harness({ capabilities: caps }, { pending, peer: (p) => (p.kind === 'reply' ? { kind: 'refused', code: 'needs_leader', message: 'nobody leads', detail: { why: 'not_relayed' } } : { kind: 'applied', reply: { queued: true, held: true } }) })
+    expect((await notRelayed.post({ in_reply_to: 'rq-f0f0f0000001', text: 'done' })).body).toMatchObject({ delivery: 'queued', targetSessionId: null })
+    expect(notRelayed.calls.map((c) => c.kind)).toEqual(['reply', 'hold'])
+    const late = harness({ capabilities: caps }, { pending, peer: () => ({ kind: 'refused', code: 'hub_timeout', message: 'it may have been delivered. Do NOT send it again' }) })
+    const r = await late.post({ in_reply_to: 'rq-f0f0f0000001', text: 'done' })
+    expect(r.body.error).toMatchObject({ code: 'hub_timeout' })
+    expect(late.calls.map((c) => c.kind)).toEqual(['reply'])
+  })
+
+  it('a daemon without the relay keeps holding it for the Mac', async () => {
+    const h = harness({}, { pending, peer: () => ({ kind: 'applied', reply: { queued: true, held: true } }) })
+    await h.post({ in_reply_to: 'rq-f0f0f0000001', text: 'done' })
+    expect(h.calls.map((c) => c.kind)).toEqual(['hold'])
+  })
+})
+
+describe('a message to a kept-local task while the cloud companion leads', () => {
+  it('names task_kept_local when the daemon will not hold it, so it is never relayed to the companion', async () => {
+    const h = harness({ keptLocal: async (to) => to === 'tc' }, { peer: () => ({ kind: 'refused', code: 'needs_leader', message: 'the cloud companion leads', detail: { why: 'companion_leads' } }) })
+    const r = await h.post({ to: 'tc', text: 'the appraisal' })
+    expect(r.body.error).toMatchObject({ code: 'task_kept_local', why: 'task_kept_local' })
+    // Any other target the daemon will not hold goes on as before (the companion routes it).
+    const other = harness({}, { peer: () => ({ kind: 'refused', code: 'needs_leader', message: 'the cloud companion leads', detail: { why: 'companion_leads' } }) })
+    expect((await other.post({ to: 'mtaskzzz-0009', text: 'hi' })).body.error).toMatchObject({ code: 'needs_leader', why: 'companion_leads' })
   })
 })

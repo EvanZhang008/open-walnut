@@ -64,12 +64,14 @@ describe('offline host: own-task writes held for the leader', () => {
     }
   })
 
-  it('a MEMORY.md replace is never held as kept local; a named file note and an append are; a message only where the companion took nothing', () => {
+  it('a MEMORY.md replace is never held as kept local; a named file note and an append are; a message where the companion took nothing or its target is kept local', () => {
     const h = host()
     expect(hold(h, 'agent_memory_write', { content: '# all new', mode: 'replace' }, 'kept_local')).toBeNull()
     expect(hold(h, 'agent_memory_write', { content: 'step 1', file: 'steps.md' }, 'kept_local')).toMatchObject({ ok: true })
     expect(hold(h, 'agent_memory_write', { content: 'appended', mode: 'append' }, 'kept_local')).toMatchObject({ ok: true })
-    for (const about of ['nobody_leads', 'kept_local'] as const) expect(hold(h, 'task_send', { to: 'mtaskbbb-0002', text: 'hi' }, about), about).toBeNull()
+    expect(hold(h, 'task_send', { to: 'mtaskbbb-0002', text: 'hi' }, 'nobody_leads')).toBeNull()
+    // Its target kept local: the host's own server could not hold it while the companion leads, and the companion never takes it.
+    expect(hold(h, 'session_send', { to: 'mtaskbbb-0002', text: 'hi' }, 'kept_local')).toMatchObject({ ok: true })
     expect(hold(h, 'task_send', { to: 'mtaskbbb-0002', text: 'hi' }, undefined)).toMatchObject({ ok: true })
     // Neither task_create nor folder_create is ever held: the caller needs the new id now.
     for (const about of ABOUTS) {

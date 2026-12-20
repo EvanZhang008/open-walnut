@@ -76,7 +76,7 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   noteAwait: { fold: 'notes acked and waiting for a copy round: merged, to\'s kept' },
   noteViews: { fold: 'a cache of the note overlay: both dropped, built again from to\'s records' },
   onlineClaims: { fold: 'keyed <Walnut\'s home>\\n<message id> (walnutOf): one made before the alias, under from, is moved under to, where every later lookup by either name finds it' },
-  peerInFlight: { fold: 'keyed <Walnut\'s home>\\n<op id> (walnutOf): moved under to as onlineClaims (dropInFlight follows it)' },
+  peerInFlight: { fold: 'keyed <Walnut\'s home>\\n<op id> (walnutOf; a follower\'s op id, or ld-<message id> of a leader\'s delivery): moved under to as onlineClaims (dropInFlight follows it)' },
   humanInFlight: { fold: 'keyed <Walnut\'s home>\\n<sid>\\n<message id> (walnutOf): moved under to as onlineClaims (dropInFlight follows it)' },
   writes: { stays: 'the write budget, keyed by the calling session' },
   handingOver: { stays: 'rows a drain handed out, keyed by request id' },
@@ -358,7 +358,11 @@ type GatewayResult = { ok: true; result: Record<string, unknown> } | { ok: false
 export type HoldWhen = 'nothing_took' | 'nobody_leads' | 'kept_local'
 
 // noticeLeftOut: the line went without its instruction notice, which the server's path just gave (daemon-core.ts createNoticeOnce).
-export type DeliverResult = { ok: true; noticeLeftOut?: true } | { ok: false; reason: string }
+/** `mayHaveRun`: a relay sent and never answered (hub_timeout): it may have been written there, so it is never sent again blindly. */
+export type DeliverResult = { ok: true; noticeLeftOut?: true } | { ok: false; reason: string; mayHaveRun?: true }
+
+/** An answer relayed to its asker's host (followerRelayReply): the settle record's op id, and where the answer went. */
+interface RelayedSettle { opId: string; relayed: { toSessionId: string; messageId: string; host: string } }
 
 /** A trigger this host runs (the daemon's wire def, trigger-check-core.ts TriggerDef). */
 export interface OfflineTrigger {
@@ -644,8 +648,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const OWN = 'held-own-task'
   const ASK = 'held-ask'
   const HELD_WHEN: Readonly<Record<string, Partial<Record<HoldWhen, string>>>> = {
-    task_send: { nothing_took: 'held-op' },
-    session_send: { nothing_took: 'held-op' },
+    // kept_local: a message to a task the Mac keeps local, never the companion's (replica/away-sends.ts).
+    task_send: { nothing_took: 'held-op', kept_local: 'held-op' },
+    session_send: { nothing_took: 'held-op', kept_local: 'held-op' },
     agent_memory_write: { nothing_took: 'held-op', kept_local: OWN },
     usage_watch: { nothing_took: 'held-setup', nobody_leads: 'held-setup', kept_local: 'held-setup' },
     trigger_create: { kept_local: 'held-setup' },
@@ -1980,22 +1985,37 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * A request this host answered: settled in its copy and journaled, with the reply's score (the
    * server keeps it on the replier's task). `online`: answered while the server answers (handleLocal).
    */
-  function settleHere(home: string, id: string, own: OfflineRequestRow | undefined, replierTaskId: string | undefined, rawScore: unknown, online = false): void {
+  function settleHere(home: string, id: string, own: OfflineRequestRow | undefined, replierTaskId: string | undefined, rawScore: unknown, online = false, relay?: RelayedSettle): void {
     const given = offlineScoreOf(rawScore)
     const score: OfflineReplyScore | undefined = given && replierTaskId ? { ...given, at: new Date(deps.now()).toISOString(), taskId: replierTaskId } : undefined
+    // An answer this host relayed to another host (followerRelayReply): its settle record carries the
+    // call's op id and where it went, so a retry of the call is answered from it (handleFollowerPeer).
+    const via = relay ? { relayed: relay.relayed } : {}
+    const opts = relay ? { opId: relay.opId } : {}
     if (own) {
       // Open, or settled here without an answer (the turn end's notice, overdue, withdrawn: the
       // server's answersLate): the answer settles it, so the Mac's drain reads it replied too.
-      // Inlined, not imported: this factory body references nothing at module scope.
-      if (own.status === 'pending' || own.status === 'notified' || own.status === 'expired' || own.status === 'withdrawn') {
+      if (answerableHere(home, id, own)) {
         own.status = 'replied'
         own.settledAt = new Date(deps.now()).toISOString()
-        append(home, { kind: 'row', row: { ...own }, ...(score ? { score } : {}) }, online)
+        append(home, { kind: 'row', row: { ...own }, ...(score ? { score } : {}), ...via }, online, opts)
       }
-    } else if (!journalOf(home).settledCopies.includes(id)) {
+    } else if (answerableHere(home, id, undefined)) {
       journalOf(home).settledCopies.push(id)
-      append(home, { kind: 'settle', requestId: id, status: 'replied', ...(score ? { score } : {}) }, online)
+      append(home, { kind: 'settle', requestId: id, status: 'replied', ...(score ? { score } : {}), ...via }, online, opts)
     }
+  }
+
+  /**
+   * Whether an answer to request `id` still settles it here: this host's own row open, or settled
+   * without an answer (the turn end's notice, overdue, withdrawn: the server's answersLate), or a
+   * copy this host never answered. Inlined, not imported: this factory body references nothing at
+   * module scope. A request answered here once is the server's to answer again (it says "late", or
+   * reads the same words as a repeat).
+   */
+  function answerableHere(home: string, id: string, own: OfflineRequestRow | undefined): boolean {
+    if (own) return own.status === 'pending' || own.status === 'notified' || own.status === 'expired' || own.status === 'withdrawn'
+    return !journalOf(home).settledCopies.includes(id)
   }
 
   // ── the mechanics of a peer message this host writes (opTaskSend, localSend, follower.peer) ──
@@ -2132,6 +2152,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const me = callerIdentity(home, callerSid)
     const isTarget = row.toSessionId === callerSid || (!!row.toTaskId && row.toTaskId === me.taskId)
     if (!isTarget) return fail('bad_request', `request ${id} was not addressed to this session`)
+    // Answered here once already (a retry of the call, or a second answer): never written again here;
+    // the server reads it as a repeat or delivers it late.
+    if (!answerableHere(home, id, own)) return needsServer(`Request ${id} was answered on this host already; a second answer to it`)
     const closed = parentCompleteRefusal(home, callerSid, sessionOf(home, row.fromSessionId)?.taskId)
     if (closed) return closed
     const admitted = admitCompleteTarget(home, sessionOf(home, row.fromSessionId)?.taskId, args, text, 'reply')
@@ -2150,6 +2173,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const mid = messageId(args.messageId)
     if (remoteHost) {
       const relayed = await deps.relay!(home, { toHost: remoteHost, toSid: row.fromSessionId, text: wrapped, messageId: mid, requestId: id, reply: true, fromSessionId: callerSid })
+      // Sent and never answered: it may be in the asker's session already, so it is neither held nor settled.
+      if (!relayed.ok && relayed.mayHaveRun) return fail('hub_timeout', relayMayHaveRunWords(remoteHost))
       if (!relayed.ok) return needsServer(`The asking session runs on ${remoteHost} and the answer could not be routed there (${relayed.reason}); answering it`)
       // The host that writes the text into the asker's session journals the delivery: not this one.
       settleHere(home, id, own, me.taskId, args.score)
@@ -2565,6 +2590,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /** What a saved peer message answers its retry (its delivery record, keyed by the follower's op id). */
   function peerAnswerOf(first: Record<string, unknown>): Record<string, unknown> {
     const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+    // An answer relayed to another host: its settle record (a `settle`, or this host's own `row`).
+    const relayed = first.relayed && typeof first.relayed === 'object' ? first.relayed as Record<string, unknown> : null
+    if (relayed) {
+      const row = first.row && typeof first.row === 'object' ? first.row as Record<string, unknown> : {}
+      return {
+        delivered: true, viaLeader: true, host: str(relayed.host) ?? null, targetSessionId: str(relayed.toSessionId) ?? null,
+        messageId: str(relayed.messageId) ?? null, repliedTo: str(first.requestId) ?? str(row.id) ?? null, seq: first.seq, opId: first.opId,
+      }
+    }
     const requestId = str(first.requestId)
     return {
       delivered: true, targetSessionId: str(first.toSessionId) ?? null, messageId: str(first.messageId) ?? null,
@@ -2623,6 +2657,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const leave = (why: string) => fail('needs_leader', `${why}; the Walnut server delivers it`, { detail: { why: 'server_delivers' } })
     if (!slices.has(home)) return fail('needs_leader', 'this host holds no copy for that Walnut', { detail: { why: 'no_copy' } })
     if (!sessionOf(home, from)) return fail('bad_request', 'the sender is not a session of that Walnut on this host')
+    // An answer whose asker runs on another host (follower-peer-relay-v1): through the companion that leads.
+    if (req.kind === 'reply' && req.relay === true && !online && !liveHere(home, to)) return followerRelayReply(home, req, opId, { from, to, text, mid })
     if (!sessionOf(home, to) || !liveHere(home, to)) return fail('needs_leader', 'that session of this Walnut is not running on this host', { detail: { why: 'not_running_here' } })
     if (online && deps.pendingPrompt?.(to)) return leave('the session waits on a permission prompt')
     if (req.kind !== 'send' && req.kind !== 'reply') return fail('bad_request', 'follower.peer: kind is send or reply')
@@ -2633,6 +2669,53 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const claim = online || handedOver ? claimOnline(home, mid) : null
     if ((online || handedOver) && !claim) return leave('the hand-off of this message ended')
     try { return await followerWrite(home, req, opId, { online, from, to, text, mid, leave, claim }) } finally { claim?.release() }
+  }
+
+  /**
+   * An answer this host's own Walnut server decided whose asker runs on ANOTHER host
+   * (`follower.peer {kind: 'reply', relay: true}`, 'follower-peer-relay-v1'): carried there as this
+   * host's own away answer carries one (opReply: deps.relay, the cloud companion's
+   * `leader.deliverText`, under the follower's message id), then settled here with the call's op id
+   * on the settle record, so a retry of the call is answered from the journal and never sent again
+   * (handleFollowerPeer). The asker's host journals the delivery; the Mac's drain settles once
+   * (settleReplied is a no-op on a replied row). What it cannot carry (a request this host does not
+   * hold or answered once already, no host named for the asker, nobody leading, the companion or
+   * the asker's host taking nothing) is `needs_leader {why: 'not_relayed'}`: the follower holds the
+   * call for the Mac as before. Sent with no answer in time: `hub_timeout`, it may be there already,
+   * so it is neither held nor settled, and the caller is told not to send it again.
+   */
+  async function followerRelayReply(home: string, req: Record<string, unknown>, opId: string, p: { from: string; to: string; text: string; mid: string }): Promise<GatewayResult> {
+    const str = (v: unknown) => (typeof v === 'string' ? v : '')
+    const requestId = str(req.requestId)
+    if (!/^rq-[a-f0-9]{6,}$/.test(requestId)) return fail('bad_request', 'follower.peer: a reply needs its rq-… id')
+    const notRelayed = (why: string) => fail('needs_leader', `${why}; the Walnut server delivers the answer`, { detail: { why: 'not_relayed' } })
+    const { own, copy } = findRequest(home, requestId)
+    const row = own ?? copy
+    if (!row) return notRelayed(`this host does not hold request ${requestId}`)
+    const me = callerIdentity(home, p.from)
+    if (!(row.toSessionId === p.from || (!!row.toTaskId && row.toTaskId === me.taskId))) return fail('bad_request', `request ${requestId} was not addressed to this session`)
+    if (row.fromSessionId !== p.to) return fail('bad_request', `request ${requestId} was asked by another session`)
+    if (!answerableHere(home, requestId, own)) return notRelayed(`this host answered request ${requestId} once already`)
+    const remoteHost = row.fromHost
+    if (!remoteHost || !deps.relay) return notRelayed('the asking session runs on no host this one can reach now')
+    const denied = admitWrite(p.from) ?? roomFor(home)
+    if (denied) return denied
+    const relayed = await deps.relay(home, { toHost: remoteHost, toSid: p.to, text: p.text, messageId: p.mid, requestId, reply: true, fromSessionId: p.from })
+    if (!relayed.ok && relayed.mayHaveRun) return fail('hub_timeout', relayMayHaveRunWords(remoteHost))
+    if (!relayed.ok) return notRelayed(`the answer could not be routed to ${remoteHost} (${relayed.reason})`)
+    const replierTaskId = str(req.replierTaskId) || undefined
+    settleHere(home, requestId, own, replierTaskId, req.score, false, { opId, relayed: { toSessionId: p.to, messageId: p.mid, host: remoteHost } })
+    // The asker's other requests this one answer settles (in_reply_to as a list): it reads it once.
+    const also = Array.isArray(req.alsoSettle) ? req.alsoSettle.filter((x): x is string => typeof x === 'string' && /^rq-[a-f0-9]{6,}$/.test(x)) : []
+    for (const id of also) settleHere(home, id, journalOf(home).rows[id], replierTaskId, req.score)
+    deps.log('info', 'offline host: a follower\'s reply relayed to its asker\'s host', { home, requestId, from: p.from, to: p.to, toHost: remoteHost, messageId: p.mid, opId })
+    return ok({ delivered: true, viaLeader: true, host: remoteHost, targetSessionId: p.to, messageId: p.mid, repliedTo: requestId, ...(also.length ? { alsoSettled: also } : {}) })
+  }
+
+  /** The words of an answer relayed to `host` with no answer in time: it may be there, so it is not sent again. */
+  function relayMayHaveRunWords(host: string): string {
+    return `The answer was sent to the asking session on ${host} through the cloud companion, but no word came back in time: it may have been delivered. `
+      + 'Do NOT send it again; if the asker says it has nothing, answer it once more then.'
   }
 
   async function followerWrite(
@@ -4321,8 +4404,40 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * answers it: the answer and the "finished without replying" notice go back
    * through the leader. Text (a reply or a notice another host built) is
    * written as it is. Either way the delivery is journaled for the primary.
+   *
+   * Written once per message id: the companion's bridge sends `leader.deliver` again when its link
+   * swaps mid-request (bridge-registry.ts resendThroughSwap), and a host relays an answer again under
+   * the same id after a lost one. The delivery record carries the op id `ld-<message id>`, so a second
+   * delivery of it is answered from the journal (a retry while the first still writes waits for it,
+   * in peerInFlight under that op id). A delivery with no message id of its own is written each time.
    */
   async function deliverFromLeader(home: string, d: LeaderDelivery): Promise<GatewayResult> {
+    const given = typeof d.messageId === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(d.messageId) ? d.messageId : ''
+    if (!given) return deliverLeaderOnce(home, d)
+    const opId = `ld-${given}`
+    const key = `${walnutOf(home)}\n${opId}`
+    const running = peerInFlight.get(key)
+    if (running) {
+      const first = await running
+      return first.ok ? ok({ ...first.result, duplicate: true }) : first
+    }
+    const saved = journal.byOpId(home, opId) as Record<string, unknown> | undefined
+    if (saved) {
+      deps.log('info', 'offline host: the leader delivered a message again, written once', { home, messageId: given, seq: saved.seq })
+      const to = typeof saved.toSessionId === 'string' ? saved.toSessionId : ''
+      const requestId = typeof saved.requestId === 'string' && saved.reply !== true ? saved.requestId : undefined
+      return ok({
+        delivered: true, delivery: 'queued', targetSessionId: to || null, messageId: given, duplicate: true,
+        ...(d.kind === 'peer' ? { targetTitle: sessionOf(home, to)?.title ?? null, targetHost: slices.get(home)?.host ?? null } : {}),
+        ...(typeof saved.toTaskId === 'string' ? { targetTaskId: saved.toTaskId } : {}), ...(requestId ? { requestId } : {}),
+      })
+    }
+    const run = deliverLeaderOnce(home, d, opId)
+    peerInFlight.set(key, run)
+    try { return await run } finally { dropInFlight(peerInFlight, key, run) }
+  }
+
+  async function deliverLeaderOnce(home: string, d: LeaderDelivery, opId?: string): Promise<GatewayResult> {
     try {
       const slice = slices.get(home)
       if (!slice) return fail('not_found', 'this host holds no copy for that Walnut')
@@ -4338,7 +4453,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         append(home, {
           kind: 'delivery', fromSessionId: typeof d.fromSessionId === 'string' ? d.fromSessionId : '', toSessionId: d.toSid,
           messageId: mid, ...(typeof d.requestId === 'string' ? { requestId: d.requestId } : {}), ...(d.reply === true ? { reply: true } : peerOfText(d.text)),
-        })
+        }, false, opId ? { opId } : {})
         deps.log('info', 'offline host: leader delivered text', { home, to: d.toSid, requestId: d.requestId, messageId: mid })
         return ok({ delivered: true, targetSessionId: d.toSid, messageId: mid })
       }
@@ -4383,7 +4498,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       }, { title: typeof d.title === 'string' ? d.title : undefined })
       const mid = messageId(d.messageId)
       // A leader's delivery from another host: the leader's own send route handed the thread on already.
-      const delivered = await deliverPeer(home, { fromSessionId: from.sid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: undefined })
+      const delivered = await deliverPeer(home, { fromSessionId: from.sid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: undefined, ...(opId ? { opId } : {}) })
       if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
       deps.log('info', 'offline host: leader delivered a peer message', { home, from: from.sid, fromHost: from.host, to: targetSid, requestId: row?.id, messageId: mid })
       return ok({

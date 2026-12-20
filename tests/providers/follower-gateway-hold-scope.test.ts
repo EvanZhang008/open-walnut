@@ -11,7 +11,8 @@
  *   nobody leads / kept local    a usage_watch write, a kept-local trigger_create and own-task
  *                                writes (offline-host-core.ts HELD_WHEN) are held; a message and a
  *                                memory write get the refusal, as before, but a kept-local memory
- *                                append or note (2026-12-08); a MEMORY.md replace never
+ *                                append or note (2026-12-08) and a message to a kept-local task
+ *                                (2026-12-20: the companion must never take it); a MEMORY.md replace never
  *   the companion took nothing   as before this change: a message and a memory write are held
  */
 import { afterEach, describe, expect, it } from 'vitest'
@@ -62,15 +63,16 @@ describe('follower gateway and holdWrite: what the new ways into the hold take',
     expect(r.ops()).toEqual(['usage_watch'])
   })
 
-  it('a kept-local refusal holds a trigger_create and a memory append naming the kept task; a send and a MEMORY.md replace stand', () => {
+  it('a kept-local refusal holds a trigger_create, a memory append and a send naming the kept task; a MEMORY.md replace stands', () => {
     const r = rig(false)
     const kept = 'that task is kept local on your Mac. Nothing was done or saved; run it again once your Mac is back.'
     expect(r.refused('agent_memory_write', { content: 'x', task: 'mkeptaa-0001' }, kept, 'task_kept_local')).toMatchObject({ ok: true, result: { held: true, op: 'agent_memory_write' } })
     expect(r.refused('agent_memory_write', { content: '# all', mode: 'replace', task: 'mkeptaa-0001' }, kept, 'task_kept_local')).toMatchObject({ ok: false, error: { code: 'needs_leader' } })
-    expect(r.refused('task_send', { to: 'mkeptaa-0001', text: 'hi' }, kept, 'task_kept_local')).toMatchObject({ ok: false, error: { code: 'needs_leader' } })
+    // The host's own server's hold refused while the companion leads (away-sends.ts): held here, never the companion's.
+    expect(r.refused('task_send', { to: 'mkeptaa-0001', text: 'hi' }, kept, 'task_kept_local')).toMatchObject({ ok: true, result: { held: true, op: 'task_send' } })
     expect(r.refused('trigger_create', { run: 'true', prompt: 'p', description: 'd', every: '5m' }, kept, 'task_kept_local')).toMatchObject({ ok: true, result: { held: true, op: 'trigger_create' } })
     expect(r.refused('board_edit', { edits: [{ old: 'a', new: 'b' }], task: 'mkeptaa-0001' }, kept, 'task_kept_local')).toMatchObject({ ok: true, result: { held: true, op: 'board_edit' } })
-    expect(r.ops()).toEqual(['agent_memory_write', 'trigger_create', 'board_edit'])
+    expect(r.ops()).toEqual(['agent_memory_write', 'task_send', 'trigger_create', 'board_edit'])
   })
 
   it('nobody leading elsewhere: an own-task write whose route has no away row is held, a kept-local-only one is not', () => {

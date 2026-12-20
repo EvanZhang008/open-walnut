@@ -64,7 +64,14 @@ sends at the old epoch is refused.
 - A message to a session on another host is routed with `leader.deliver` to that
   host's daemon, which delivers it as task_send does and owns the reply request
   beside the session that answers it. The answer and the "finished without
-  replying" notice go back the same way (`leader.deliverText`).
+  replying" notice go back the same way (`leader.deliverText`), whichever of the host's
+  daemon or its own Walnut server decided the answer (`follower-peer-relay-v1`); the
+  replier's host settles the request once, under the call's op id. Each host writes a
+  delivered message once per message id, so a resend after a lost answer is harmless.
+  A delivery sent with no answer back reads "may have been delivered" (`hub_timeout`):
+  it is never held for the Mac or sent again. A message with a field the plain note
+  would drop (an answer for the user, a hand-off, a structured reply, a thread, the
+  user's words) is refused whole, and the host holds it for the Mac.
 - Reads and task writes outside every copy run on the companion's copy of the
   task store ("The companion's copy of the tasks" below) through the op
   registry, on the same routes the phone's calls reach; its task queue carries

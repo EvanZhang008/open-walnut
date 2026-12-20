@@ -64,6 +64,9 @@ const SESSIONS_TIMEOUT_MS = 3_000
  * again under the same op id, and the daemon answers it from the first (handleFollowerPeer).
  */
 const PEER_TIMEOUT_MS = 5_000
+/** The refusal code (and `why`) of a call about a task the Mac keeps local: never relayed to the companion (local-calls.ts awayReply). */
+export const KEPT_LOCAL_CODE = 'task_kept_local'
+const KEPT_LOCAL_SEND_WORDS = 'that task is kept local on your Mac, so this host holds no copy of it and only your Mac delivers a message to it. Nothing was sent; send it again once your Mac is back.'
 /** A plugin job's message takes only these inputs (anything else needs the Mac). */
 const JOB_SEND_KEYS = new Set(['to', 'text', 'title', 'wake', 'expect_reply'])
 
@@ -233,10 +236,19 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     return { ok: true, reply: r.reply }
   }
 
-  /** Not running here, while away: held for the Mac (the daemon's held op), replayed once by it. */
-  async function hold(w: ReplicaWrite, sid: string, b: Record<string, unknown>, mid: string, why: string): Promise<PortAnswer> {
+  /**
+   * Not running here, while away: held for the Mac (the daemon's held op), replayed once by it.
+   * `keptLocal`: its target is a task the Mac keeps local. The daemon refuses a hold while the cloud
+   * companion leads (it routes messages then), and such a refusal would send the call to the
+   * companion; a kept-local target's never goes there (the host privacy rule), so its refusal names
+   * `task_kept_local`, which local-calls.ts awayReply carries to the daemon, which holds the call
+   * itself (follower-gateway-core.ts settle, offline-host-core.ts HELD_WHEN kept_local).
+   */
+  async function hold(w: ReplicaWrite, sid: string, b: Record<string, unknown>, mid: string, why: string, keptLocal = false): Promise<PortAnswer> {
     const callId = callIdOfOpId(w.opId)
-    const r = peerAnswer(await w.call('follower.peer', { kind: 'hold', fromSessionId: sid, args: { ...b, messageId: mid }, ...(callId ? { callId } : {}) }, { timeoutMs: PEER_TIMEOUT_MS }))
+    const raw = await w.call('follower.peer', { kind: 'hold', fromSessionId: sid, args: { ...b, messageId: mid }, ...(callId ? { callId } : {}) }, { timeoutMs: PEER_TIMEOUT_MS })
+    if (keptLocal && raw.kind === 'refused' && raw.code === 'needs_leader') return refusalAnswer(KEPT_LOCAL_CODE, KEPT_LOCAL_SEND_WORDS, { why: KEPT_LOCAL_CODE })
+    const r = peerAnswer(raw)
     if (!r.ok) return r.answer
     deps.log('info', 'replica: a message was held for the Mac, its target does not run here', { sessionId: sid, why, seq: r.reply.seq, opId: w.opId })
     return { answered: false, status: 202, body: { ...r.reply, delivery: 'queued', targetSessionId: null } }
@@ -271,7 +283,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     const to = str(b.to)
     if (!to) return refusalAnswer('bad_request', '`to` is required (or pass in_reply_to)')
     // This host holds nothing of a task the Mac keeps local (kept-local-calls.ts): its message waits for the Mac, by id.
-    if (!online && await deps.keptLocal?.(to).catch(() => false)) return hold(w, sid, b, mid, 'its target is kept local on your Mac')
+    if (!online && await deps.keptLocal?.(to).catch(() => false)) return hold(w, sid, b, mid, 'its target is kept local on your Mac', true)
     // Before the session lookup: a completed parent usually has nothing running.
     const named = online ? undefined : (await deps.findTask(to)).task?.id
     const early = await parentComplete(me.taskId, named)

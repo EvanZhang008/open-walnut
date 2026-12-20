@@ -4,7 +4,7 @@
  * across two hosts is tests/core/leader-cluster-sim.test.ts.
  */
 import { describe, it, expect } from 'vitest'
-import { createBackupGateway, bridgeAliasOf, LEADER_OPS, type BackupGatewayDeps, type GatewayRequestFrame } from '../../src/core/leader/backup-gateway.js'
+import { createBackupGateway, bridgeAliasOf, LEADER_OPS, SEND_FIELDS_FOR_PRIMARY, type BackupGatewayDeps, type GatewayRequestFrame } from '../../src/core/leader/backup-gateway.js'
 import type { BackupLeader } from '../../src/core/leader/backup-leader.js'
 import { assertFrameFits, DAEMON_FRAME_MAX_BYTES } from '../../src/providers/daemon-frame-cap.js'
 
@@ -305,5 +305,45 @@ describe('backup gateway', () => {
     expect(bridgeAliasOf('local')).toBe('__local__')
     expect(bridgeAliasOf('')).toBe('__local__')
     expect(bridgeAliasOf('devbox')).toBe('devbox')
+  })
+})
+
+describe('backup gateway: a message to another host', () => {
+  const SEND = { name: 'task_send', args: { to: 'mtaskbbb-0002', text: 'status?' } }
+
+  it('a message with a field the plain note would drop is refused whole, so the host holds it for the primary', async () => {
+    const values: Record<(typeof SEND_FIELDS_FOR_PRIMARY)[number], unknown> = {
+      answers_ask: true, withdraw_ask: true, hands_on: 'rq-0123456789ab', result: 'done', evidence: ['a log'], not_done: ['b'], score: { function: 9 }, thread: 'th-1', user_words: 'his words',
+    }
+    for (const field of SEND_FIELDS_FOR_PRIMARY) {
+      const h = harness()
+      await h.gw.handle('devbox', h.frame({ ...SEND, args: { ...SEND.args, [field]: values[field] } }))
+      expect(h.answer(), field).toMatchObject({ errorCode: 'hub_unreachable' })
+      expect(String(h.answer()!.error), field).toContain(field)
+      expect(h.delivers, field).toHaveLength(0)
+    }
+  })
+
+  it('a delivery sent with no answer back is hub_timeout (it may have run, never held); a link down before it went is hub_unreachable', async () => {
+    const { BridgeTimeoutError, BridgeLostError, BridgeOfflineError } = await import('../../src/web/ws/bridge-registry.js')
+    const answerOf = async (err: Error) => {
+      const sent: Array<Record<string, any>> = []
+      const h = harness({
+        request: async (host, cmd, params) => {
+          if (cmd === 'leader.deliver') throw err
+          sent.push({ host, cmd, ...params })
+          return { ok: true }
+        },
+      })
+      await h.gw.handle('devbox', h.frame(SEND))
+      return sent.find((s) => s.cmd === 'gateway-result')
+    }
+    for (const err of [new BridgeTimeoutError('bridge request timed out: leader.deliver -> oldbox'), new BridgeLostError()]) {
+      const a = await answerOf(err)
+      expect(a, err.message).toMatchObject({ errorCode: 'hub_timeout' })
+      expect(String(a!.error)).toContain('Do NOT resend')
+    }
+    expect(await answerOf(new BridgeOfflineError('oldbox'))).toMatchObject({ errorCode: 'hub_unreachable' })
+    expect(await answerOf(new Error('frame refused'))).toMatchObject({ errorCode: 'hub_unreachable' })
   })
 })

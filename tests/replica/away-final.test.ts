@@ -159,4 +159,11 @@ describe('awayReply', () => {
     const busy = { relayId: 1, errorCode: 'throttled', error: 'x', detail: { retryAfterMs: 1000 } }
     expect(awayReply(busy)).toBe(busy)
   })
+
+  it('carries a route\'s refusal about a task the Mac keeps local as the gate\'s own, so the daemon never relays it to the companion', () => {
+    const kept = { relayId: 1, errorCode: 'internal', error: 'that task is kept local on your Mac', api: { status: 409, code: 'task_kept_local' } }
+    expect(awayReply(kept)).toEqual({ ...kept, errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } })
+    const other = { relayId: 1, errorCode: 'internal', error: 'x', api: { status: 409, code: 'not_running' } }
+    expect(awayReply(other)).toBe(other)
+  })
 })
