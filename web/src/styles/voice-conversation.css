@@ -90,6 +90,9 @@
 /* How far the voice has read (VoiceReadingLine), in the composer's notice place: the piece being
    said, in full. The words said are in the text colour; the rest waits in the quiet one. */
 .voice-reading {
+  /* Its own row over the box: the composer's container is a wrapping flex row. */
+  width: 100%;
+  box-sizing: border-box;
   padding: 2px 14px 4px;
   font-size: var(--font-size-sm);
   line-height: 1.45;

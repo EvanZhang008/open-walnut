@@ -171,6 +171,12 @@ export function registerVoiceConversationScenarios(): void {
     // The piece being said stands over the composer, and the said part of it grows.
     const line = page.getByTestId('voice-reading')
     await expect(line).toHaveText('This is a long answer.')
+    // Over the box and as wide as it, never beside it (the box keeps its width).
+    expect(await line.evaluate((el) => {
+      const row = el.parentElement!.querySelector('.chat-input-row')!.getBoundingClientRect()
+      const own = el.getBoundingClientRect()
+      return { over: own.bottom <= row.top + 1, wide: Math.abs(own.width - row.width) < 2 }
+    })).toEqual({ over: true, wide: true })
     await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
     await micGain(page, LOUD)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
