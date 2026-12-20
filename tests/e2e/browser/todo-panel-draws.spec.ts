@@ -25,8 +25,9 @@
  * Judged:
  *  - an Org node opened again (its task already in Recent, the tab not on screen) draws neither
  *    the panel nor a row of it;
- *  - a frame from the server about one task of a folded project (renamed on another device) draws
- *    the panel, which holds the task, and no project row: no project's own count or fold changed.
+ *  - with every project folded, a frame from the server about one task (renamed on another
+ *    device) draws the panel, which holds the task, and no project row: no project's own count or
+ *    fold changed.
  * The other steps (keys in a chat, a task link in a chat, another node) are printed for their
  * numbers.
  */
@@ -90,13 +91,15 @@ test('the task panel and its rows draw only for what changes them, at the user\'
 
   // A task of a folded project renamed on another device: the server's frame, as it comes.
   const project = String(linkTaskRow().project)
-  const header = projects.filter({ hasText: project }).first()
-  const folded = await header.getAttribute('title').then((t) => /expand/.test(t ?? ''), () => false)
+  // Every project folded (the zero below sums the draws of all of them): an unfolded one's rows
+  // come anew with each draw of the panel, as they should.
+  await expect(projects.filter({ has: page.getByText(project, { exact: true }) }), `${project}, the renamed task's project, has its header on the panel`).toHaveCount(1)
+  const folded = await projects.evaluateAll((els) => els.length > 0 && els.every((el) => /expand/.test(el.getAttribute('title') ?? '')))
   const frame = await frameRead(page, 'task:updated', { task: linkTaskRow({ title: 'Water the bean bed twice', updated_at: new Date().toISOString() }) })
   steps['push:task-renamed'] = ofList(frame.draws)
-  console.log(`TODO-DRAWS ${browserName} push:task-renamed ${JSON.stringify({ ...steps['push:task-renamed'], projectFolded: folded })}`)
+  console.log(`TODO-DRAWS ${browserName} push:task-renamed ${JSON.stringify({ ...steps['push:task-renamed'], allProjectsFolded: folded })}`)
   expect.soft(frame.draws.TodoPanel ?? 0, `a task renamed on another device: the task panel drew for it (${JSON.stringify(frame.draws)})`).toBeGreaterThan(0)
-  expect(folded, `${project}, the renamed task's project, is folded on the panel (what the next check reads)`).toBe(true)
+  expect(folded, `every project of the panel, ${project} (the renamed task's) among them, is folded (what the next check reads)`).toBe(true)
   expect.soft((frame.draws.SortableGroupItem ?? 0) + (frame.draws.ProjectHeaderRow ?? 0), `a task of the folded ${project} renamed: draws of the project rows, none of which changed (${JSON.stringify(frame.draws)})`).toBe(0)
 
 
