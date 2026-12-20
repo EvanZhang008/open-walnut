@@ -30,6 +30,28 @@ const navigation = (page: Page) => page.locator('#home-task-navigation');
 const NAV_HEADING = '.navigation-heading:not(.status-section-heading)';
 const heading = (page: Page, id: string) => navigation(page).locator(`[data-navigation-id="${id}"]`);
 const railApp = (page: Page, id: string) => page.getByTestId(`sidebar-core-app-${id}`);
+
+/** The air above a heading: its top to the bottom of the nearest row drawn above it, in px. */
+const gapAboveIn = (page: Page, selector: string) => navigation(page).evaluate((nav, selector) => {
+  const target = nav.querySelector(selector)!;
+  const top = target.getBoundingClientRect().top;
+  // A project's fold row (its waiting and completed rows, By project) is a row too.
+  const above = [...nav.querySelectorAll('[data-task-id], .navigation-heading, .tier-project-label, .task-group-chip, .todo-show-more, .project-status-fold-row')]
+    .filter(el => !target.contains(el) && el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().bottom <= top + 0.5)
+    .map(el => el.getBoundingClientRect().bottom);
+  return Math.round(top - Math.max(...above));
+}, selector);
+/** Every tier list whose box reaches past its last row: air the grid does not own (a floor height
+ *  taller than the rows drew 1px under a one-row tier, 2026-12-20). Empty when every list ends on
+ *  its last row. */
+const tierBoxesPastTheirRows = (page: Page) => navigation(page).evaluate(nav => [...nav.querySelectorAll('.todo-pinned-list')]
+  .map(list => {
+    const rows = [...list.children].filter(row => row.getBoundingClientRect().height > 0);
+    if (!rows.length) return null;
+    const past = list.getBoundingClientRect().bottom - Math.max(...rows.map(row => row.getBoundingClientRect().bottom));
+    return past > 0.01 ? `${list.closest('[data-navigation-id], .todo-pinned-subgroup')?.querySelector('[data-navigation-id]')?.getAttribute('data-navigation-id') ?? '?'}: ${past}px` : null;
+  })
+  .filter((entry): entry is string => entry !== null));
 /** The home session columns' sessions, left to right. */
 const sessionColumnOrder = (page: Page) => page.locator('.main-page-session-column').evaluateAll(cols =>
   cols.map(col => col.querySelector('[data-session-id]')?.getAttribute('data-session-id') ?? null));
@@ -596,19 +618,12 @@ test('a single tier, Recent and the Projects list draw on the same grid as All',
   const memberRow = { memberCircle: [`${member} .task-phase-icon-btn`, 'box'], memberDot: [`${member} .task-unread-dot`, 'box'] } as const;
 
   // In All, the second section stands clearly apart: 36px above Projects, 24px between tiers.
-  const gapAbove = (selector: string) => navigation(page).evaluate((nav, selector) => {
-    const target = nav.querySelector(selector)!;
-    const top = target.getBoundingClientRect().top;
-    // A project's fold row (its waiting and completed rows, By project) is a row too.
-    const above = [...nav.querySelectorAll('[data-task-id], .navigation-heading, .tier-project-label, .task-group-chip, .todo-show-more, .project-status-fold-row')]
-      .filter(el => !target.contains(el) && el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().bottom <= top + 0.5)
-      .map(el => el.getBoundingClientRect().bottom);
-    return Math.round(top - Math.max(...above));
-  }, selector);
+  const gapAbove = (selector: string) => gapAboveIn(page, selector);
   await expect(heading(page, 'tasks')).toBeVisible();
   await expect(navigation(page).locator(member)).toBeVisible();
   expect(await gapAbove('[data-navigation-id="tasks"]')).toBe(36);
   if (await heading(page, 'satellite').count()) expect(await gapAbove('[data-navigation-id="satellite"]')).toBe(24);
+  expect(await tierBoxesPastTheirRows(page)).toEqual([]);
 
   await chooseViewOption(page, 'focus');
   await expect(page.getByTestId('tier-view-bar')).toContainText('Focus');
@@ -649,6 +664,27 @@ test('a single tier, Recent and the Projects list draw on the same grid as All',
   await expect(navigation(page).locator(`.todo-panel-item${member}`)).toHaveClass(/task-focused/);
   expect(await navigation(page).locator(`.todo-panel-item${member} .todo-row-pill`).evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 122, 255, 0.08)');
   await chooseViewOption(page, 'all');
+});
+
+test("a tier's box is as tall as its rows: one card alone keeps the grid's 24 and 36", async ({ page, baseURL }) => {
+  const tag = `${test.info().project.name}-${test.info().repeatEachIndex}-${Date.now()}`;
+  // One card in Focus and one in Satellite, each tier one project: no project labels, so each
+  // tier's list holds a single row (27px), shorter than the drop zone's floor elsewhere (28px).
+  const ids: string[] = [];
+  for (const tier of ['focus', 'satellite']) {
+    const created = await page.request.post('/api/tasks', { data: { title: `Lone ${tier} ${tag}`, project: `Lone ${tier} ${tag}`, source: 'local' } });
+    const id = (await created.json()).task.id;
+    unpinAfter.push(id);
+    expect((await page.request.post(`/api/focus/tasks/${id}`)).ok()).toBe(true);
+    expect((await page.request.put(`/api/focus/tasks/${id}/tier`, { data: { tier } })).ok()).toBe(true);
+    ids.push(id);
+  }
+  await boot(page, baseURL!);
+  await expect(heading(page, 'tasks')).toBeVisible();
+  for (const id of ids) await expect(navigation(page).locator(`[data-task-id="${id}"]`)).toBeVisible();
+  expect(await tierBoxesPastTheirRows(page)).toEqual([]);
+  expect(await gapAboveIn(page, '[data-navigation-id="satellite"]')).toBe(24);
+  expect(await gapAboveIn(page, '[data-navigation-id="tasks"]')).toBe(36);
 });
 
 test('each project sorts its own tasks from its right-click menu, newest update first by default', async ({ page, baseURL }) => {

@@ -130,6 +130,11 @@
 .home-navigation-scroll .todo-pinned-subgroup,
 .home-navigation-scroll .todo-pinned-subgroup + .todo-pinned-subgroup { margin: 0; border: 0; padding: 0; }
 .home-navigation-scroll .todo-pinned-sublabel { padding: 0; text-transform: none; letter-spacing: normal; font-weight: 500; }
+/* A tier's list is as tall as its rows. The drop zone's 28px floor (globals.css) is taller than
+   one row here (27px), so a tier holding a single row drew 1px of air under it: 25px to the next
+   tier and 37px to Projects instead of 24 and 36 (home-navigation.spec.ts, "a tier's box is as
+   tall as its rows"). An empty tier sets its own floor below, and a drag gives it room. */
+.home-navigation-scroll .todo-focus-drop-zone { min-height: 0; }
 .home-navigation-scroll .todo-focus-drop-zone-empty { border: 0; justify-content: flex-start; padding-left: 14px; min-height: 0; }
 .home-navigation-scroll .todo-focus-placeholder { display: none; }
 .is-task-dragging .home-navigation-scroll .todo-focus-drop-zone-empty { min-height: 28px; }
