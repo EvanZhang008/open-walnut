@@ -18,7 +18,7 @@
  * Props in, no fetching: writes go through `actions`, `meta.patch` (lazy
  * naming, 7.1) and the pins api only.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ThreadDrawerFilter, ThreadTreeDrawerProps } from '@/components/sessions/thread-ui-contract';
 import { THREAD_OVERLAY_SELECTOR } from '@/components/sessions/ThreadConfirm';
 import { ThreadSearchIcon } from '@/components/sessions/ThreadIcons';
@@ -29,7 +29,7 @@ import {
   chipCounts, counts as countQuestions, hiddenKeysOf, isOpenish, metaOf, openChipTitle, pluralQuestions, statusOf, summaryText,
 } from '@/utils/thread-meta';
 import { ROOT_THREAD_KEY, type ThreadTree } from '@/utils/thread-tree';
-import { ancestorKeysOf, defaultDrawerFilter } from '@/utils/thread-tree-rows';
+import { ancestorKeysOf, defaultDrawerFilter, isTreeRowKey, isTypeToSearchKey } from '@/utils/thread-tree-rows';
 import { widthTier } from '@/utils/thread-stack-state';
 import type { SessionThreadMetaPatch } from '@/types/session';
 import { log } from '@/utils/log';
@@ -164,9 +164,21 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
     }
   }, [setMode]);
 
+  /** May the cursor's row take over the focus the drawer took as it opened? Only while the list
+   *  is open (an Esc before the row took it gave the focus back: it stays there), and not from
+   *  another part of the list the reader went to meanwhile (the search they typed into, a chip).
+   *  A focus on the drawer itself, or outside it, is taken over. */
+  const rowMayTakeFocus = () => {
+    const el = drawerRef.current;
+    const active = document.activeElement;
+    return prevMode.current === 'open' && !!el && (active === el || !el.contains(active));
+  };
+
   // Mode transitions: remember the opener, expand to the current page, focus
   // the current row when opened straight into `open` (toggle or shortcut).
-  useEffect(() => {
+  // In the commit that opens it, before it is painted: the drawer holds the keyboard (its Esc)
+  // from then on, with what had the focus noted first.
+  useLayoutEffect(() => {
     const was = prevMode.current;
     prevMode.current = mode;
     if (mode === 'closed') {
@@ -185,7 +197,16 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
       // Until a filter is picked, it follows the rule (Open when anything is open).
       if (mem.filter === undefined) setFilterState(p.initialFilter ?? defaultDrawerFilter(c));
       log.info('threads', 'drawer opened', { sessionId, mode, filter: mem.filter ?? 'default' });
-      if (mode === 'open') requestAnimationFrame(() => rowsRef.current?.focusCursor());
+      if (mode === 'open') {
+        // The drawer itself first, its row a frame later. The row to land on may not be drawn
+        // yet (the updates just above unfold the page's ancestors and set the filter, Show in
+        // tree clears the search after this), and focusing a row makes it the cursor, so a row
+        // focused now could change where the focus lands. Until the row took it, an Esc went to
+        // the panels' key router, which closed the drawer without giving the focus back
+        // (2026-12-20, WebKit: an Esc 0 or 1 frames after the chord, 20 times in 20).
+        drawerRef.current?.focus({ preventScroll: true });
+        requestAnimationFrame(() => { if (rowMayTakeFocus()) rowsRef.current?.focusCursor(rowMayTakeFocus); });
+      }
     }
     return undefined;
   }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -247,13 +268,14 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
   const clearSearch = useCallback(() => { setQuery(''); searchRef.current?.focus({ preventScroll: true }); }, [setQuery]);
   const showAll = useCallback(() => { setQuery(''); setFilter('all'); searchRef.current?.focus({ preventScroll: true }); }, [setQuery, setFilter]);
 
-  // Finder-style type-to-search: the key lands at the END of the query.
+  // Finder-style type-to-search: the key lands at the END of the query. The end is read when the
+  // frame comes: more may be typed into the search before it (a page slow to draw), and the caret
+  // must not go back in front of that.
   const typeToSearch = useCallback((ch: string) => {
-    const next = query + ch;
-    setQuery(next);
+    setQuery(query + ch);
     const el = searchRef.current;
     el?.focus({ preventScroll: true });
-    requestAnimationFrame(() => el?.setSelectionRange(next.length, next.length));
+    requestAnimationFrame(() => { if (el) el.setSelectionRange(el.value.length, el.value.length); });
   }, [query, setQuery]);
 
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -263,12 +285,20 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
     else if (e.key === 'Enter') { take(); rowsRef.current?.openFirstMatch(); }
     else if (e.key === 'Escape') { take(); if (query) setQuery(''); else close(); }
   };
-  // Esc anywhere else in the drawer (chips, header buttons) closes it.
+  // Esc anywhere else in the drawer (chips, header buttons) closes it. A key the rows answer,
+  // pressed while the drawer itself holds the focus (as it opens, until its row takes it), is the
+  // drawer's too and never the page's, where Enter and the digits answer a question card and End
+  // takes the chat to its end. A character goes to the search as from a row, so nothing typed is
+  // lost. The keys that act on a row do nothing: which row is the cursor's is sure only once it
+  // has the focus.
   const onDrawerKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.defaultPrevented) return;
+    if (e.nativeEvent.isComposing || e.defaultPrevented) return;
+    const rowKey = mode !== 'closed' && e.target === e.currentTarget && isTreeRowKey(e);
+    if (e.key !== 'Escape' && !rowKey) return;
     e.preventDefault();
     e.stopPropagation();
-    close();
+    if (e.key === 'Escape') close();
+    else if (isTypeToSearchKey(e)) typeToSearch(e.key);
   };
 
   if (mode === 'closed' && !visible) return null;
@@ -288,6 +318,7 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
       role="dialog"
       aria-modal="false"
       aria-label="All questions"
+      tabIndex={-1}
       onKeyDown={onDrawerKey}
       onKeyDownCapture={(e) => { if (!isModifierOnly(e.key)) e.currentTarget.dataset.kb = 'true'; }}
       onPointerDownCapture={(e) => { delete e.currentTarget.dataset.kb; }}

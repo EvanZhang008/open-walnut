@@ -475,6 +475,6 @@ export function flattenTree(
 
 // Keyboard movement lives in thread-tree-nav.ts; re-exported for the drawer.
 export {
-  ancestorKeysOf, arrowLeft, arrowRight, firstMatchRowId, firstRowId, isNavigable, isTypeToSearchKey, lastRowId,
+  ancestorKeysOf, arrowLeft, arrowRight, firstMatchRowId, firstRowId, isNavigable, isTreeRowKey, isTypeToSearchKey, lastRowId,
   stepRowId, survivorAfterRemove, type TreeArrowResult,
 } from '@/utils/thread-tree-nav';

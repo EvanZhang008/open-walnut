@@ -82,3 +82,13 @@ export function ancestorKeysOf(tree: ThreadTree, key: string): string[] {
 export function isTypeToSearchKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
   return e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey;
 }
+
+/** The named keys a row answers besides Esc (ThreadTreeRows' onKeyDown; tests/web/thread-drawer-open-focus.test.ts keeps the two the same). */
+export const TREE_ROW_KEYS: ReadonlySet<string> = new Set([
+  'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' ', 'Delete', 'Backspace', 'F2',
+]);
+
+/** Is this a key a row answers: one of those or a type-to-search character, without Cmd / Ctrl / Alt? */
+export function isTreeRowKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
+  return !e.metaKey && !e.ctrlKey && !e.altKey && (TREE_ROW_KEYS.has(e.key) || isTypeToSearchKey(e));
+}

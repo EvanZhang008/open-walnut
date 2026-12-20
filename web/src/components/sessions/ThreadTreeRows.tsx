@@ -66,7 +66,8 @@ export function answeredAgo(atMs: number | undefined, nowMs: number = Date.now()
 }
 
 export interface ThreadTreeRowsHandle {
-  focusCursor: () => void;
+  /** The cursor's row takes the focus, if `still` says so once the row is drawn. */
+  focusCursor: (still: () => boolean) => void;
   focusFirstMatch: () => void;
   /** Enter in the search box: open the first match. False when there is none. */
   openFirstMatch: () => boolean;
@@ -165,8 +166,9 @@ export const ThreadTreeRows = forwardRef<ThreadTreeRowsHandle, ThreadTreeRowsPro
     }
     return null;
   }, []);
-  /** `scroll: false` after a removal: the rows around a placeholder never move (C66). */
-  const focusRow = useCallback((id: string | undefined, scroll = true) => {
+  /** `scroll: false` after a removal: the rows around a placeholder never move (C66).
+   *  `still`: asked once the row is drawn; a no leaves the focus where it is. */
+  const focusRow = useCallback((id: string | undefined, scroll = true, still?: () => boolean) => {
     if (!id) return;
     setCursorId(id);
     // The row may render a frame later (deferred list): retry a few frames.
@@ -174,6 +176,7 @@ export const ThreadTreeRows = forwardRef<ThreadTreeRowsHandle, ThreadTreeRowsPro
     const go = () => {
       const el = elOf(id);
       if (!el && tries++ < 6) { requestAnimationFrame(go); return; }
+      if (still && !still()) return;
       el?.focus({ preventScroll: true });
       if (scroll) revealRow(el);
     };
@@ -321,7 +324,7 @@ export const ThreadTreeRows = forwardRef<ThreadTreeRowsHandle, ThreadTreeRowsPro
   }), []);
 
   useImperativeHandle(ref, () => ({
-    focusCursor: () => focusRow(cursor),
+    focusCursor: (still) => focusRow(cursor, true, still),
     focusFirstMatch: () => focusRow(firstMatchRowId(freshRows())),
     openFirstMatch: () => {
       const fresh = freshRows();
