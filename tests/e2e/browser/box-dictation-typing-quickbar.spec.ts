@@ -25,7 +25,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { useSyntheticMic } from './stt-failure-helpers'
 import { bar, openApp, pinFlag, stubAll, type Sends } from './quick-bar-helpers'
 import { gate, read, say, until, type Gate, type TypedBox } from './dictation-typing-helpers'
-import { BEFORE, FULL, answered, beginBurst, holdDraws, keepDraftsInPage, letDrawsGo, nextKeyOfBurst, watchDraws } from './box-dictation-typing-helpers'
+import { BEFORE, FULL, beginBurst, holdDraws, keepDraftsInPage, keptText, letDrawsGo, nextKeyOfBurst, watchDraws } from './box-dictation-typing-helpers'
 
 // Each scenario records a take: one at a time.
 test.describe.configure({ mode: 'default' })
@@ -129,8 +129,10 @@ test('the quick bar: typing without a pause while the take\'s words arrive, the 
   // The key that begins the burst, then the take's words, then the next key of the burst
   // (box-dictation-typing-helpers.ts says why it has to be that one).
   const began = await beginBurst(page, 'w')
-  await answered(page, '/api/stt/transcribe', () => d.final.open())
-  say(name, 'the engine answered, React holds its draw', await read(d))
+  d.final.open()
+  // The words are in the box as soon as the hook has them: it writes the box itself, and
+  // React's draw is held.
+  say(name, 'the words are in the box, React holds its draw', await until(d, 'the words are in the box', (box) => box.value.includes(FULL)))
   await nextKeyOfBurst(page, '1', began, name)
   const typed = await read(d)
   say(name, 'the next key is in, React still holds its draw', typed)
@@ -162,10 +164,13 @@ test('the quick bar in a search with nothing typed yet, and the words of the tak
   await expect(bar(page)).toHaveAttribute('data-mode', 'tasks')
   await expect(d.textarea).toBeFocused()
   expect((await read(d)).value, 'the query is empty, as the message is').toBe('')
+  const kept = await keptText(page, d.textarea)
   await holdDraws(page)
-  // The page hears the words; React holds its draw of the message.
-  await answered(page, '/api/stt/transcribe', () => d.final.open())
-  await page.waitForTimeout(250)
+  // The page hears the words; React holds its draw of the message. No box shows them here, so
+  // the sign that the hook handed them to the message is the bar's own: the text it keeps for
+  // the message holds them.
+  d.final.open()
+  await expect.poll(kept, { message: 'the words reached the message the bar keeps', timeout: 20_000 }).toBe(FULL)
   const heard = await read(d)
   say('the quick bar in a search', 'the words arrived, React holds its draw', heard)
   expect(heard.value, 'nothing of the message is in the query box').toBe('')

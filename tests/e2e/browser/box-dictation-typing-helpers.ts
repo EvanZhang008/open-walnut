@@ -133,12 +133,16 @@ export async function nextKeyOfBurst(page: Page, letter: string, began: number, 
   test.skip(gap >= TYPING_QUIET_MS - 100, `no conclusion: the next key came ${gap} ms after the one before it, too late to be in the same typing burst`)
 }
 
-/** The engine's answer on `route` reached the page, and its callbacks ran. */
-export async function answered(page: Page, route: string, letGo: () => void): Promise<void> {
-  const heard = page.waitForResponse((res) => res.url().includes(route))
-  letGo()
-  await heard
-  await page.waitForTimeout(150)
+/**
+ * The text the page keeps for a box, as it is now: a draft of this browser, under the key the box
+ * carries. The box's owner writes it on a timer of the page's own when its text is set, so it is
+ * read while React's draw is held: the sign that words reached the owner's text where no box
+ * shows them (a one-line box the person left, the quick bar's message during a search).
+ */
+export async function keptText(page: Page, box: Locator): Promise<() => Promise<string>> {
+  const key = await box.getAttribute('data-draft-key')
+  expect(key, 'the box carries the key its text is kept under').toBeTruthy()
+  return () => page.evaluate((k) => localStorage.getItem(k) ?? '', key!)
 }
 
 /**
@@ -354,8 +358,10 @@ export function registerBoxTypingScenarios(kind: BoxKind): void {
     // React draws nothing it is handed from outside an event from here on, until the key is in.
     await holdDraws(page)
     const began = await beginBurst(page, 'w')
-    await answered(page, '/api/stt/transcribe', () => d.engine.final.open())
-    say(name, 'the engine answered, React holds its draw', await read(d))
+    d.engine.final.open()
+    // The words are in the box as soon as the hook has them: it writes the box itself, and
+    // React's draw is held.
+    say(name, 'the words are in the box, React holds its draw', await until(d, 'the words are in the box', (box) => box.value.includes(FULL)))
     await nextKeyOfBurst(page, '1', began, name)
     const typed = await read(d)
     say(name, 'the next key is in, React still holds its draw', typed)
@@ -384,7 +390,9 @@ export function registerBoxTypingScenarios(kind: BoxKind): void {
     expect(drafted, 'the take asked for a live draft').toBe(true)
     await holdDraws(page)
     const began = await beginBurst(page, 'w')
-    await answered(page, '/api/stt/draft', () => d.engine.draft.open())
+    d.engine.draft.open()
+    // The draft is in the box as soon as the hook has it: React's draw is held.
+    await until(d, 'the draft is in the box', (box) => box.value.includes(DRAFTED))
     await nextKeyOfBurst(page, '1', began, name)
     const typed = await read(d)
     say(name, 'the next key is in, React still holds its draw', typed)
@@ -442,9 +450,17 @@ async function tiers(page: Page): Promise<Tier[]> {
 
 /** What only the box with a send has: the Add tier button goes through the box's gate. */
 export function registerBoxSendScenarios(): void {
-  /** The tier box with final words that wait for a composition whose end the page never hears, and the tiers there were. */
-  const wordsWait = async (page: Page): Promise<{ d: PlainBox; add: Locator; before: Set<string>; label: string }> => {
+  /**
+   * The tier box with final words that wait for a composition whose end the page never hears, and
+   * the tiers there were. `asked`: every tier the page asks the server for, as it asks, so "made
+   * once" and "nothing is made" are read from what the page did, not after a wait.
+   */
+  const wordsWait = async (page: Page): Promise<{ d: PlainBox; add: Locator; before: Set<string>; label: string; asked: string[] }> => {
     const d = await openBox(page, TIER_BOX)
+    const asked: string[] = []
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/focus/tiers') asked.push(req.postData() ?? '')
+    })
     const stamp = `T${Date.now().toString(36).slice(-4)} `
     const before = new Set((await tiers(page)).map((t) => t.id))
     await page.keyboard.type(stamp)
@@ -455,7 +471,7 @@ export function registerBoxSendScenarios(): void {
     d.engine.final.open()
     await idle(d)
     expect((await read(d)).value, 'nothing is written while the box thinks one composes').toBe(stamp + CHARACTERS)
-    return { d, add: page.locator('#focus-tiers .focus-tiers-add-row button').filter({ hasText: 'Add tier' }), before, label: `${stamp}${CHARACTERS} ${FULL}` }
+    return { d, add: page.locator('#focus-tiers .focus-tiers-add-row button').filter({ hasText: 'Add tier' }), before, label: `${stamp}${CHARACTERS} ${FULL}`, asked }
   }
   const made = async (page: Page, before: Set<string>) => (await tiers(page)).filter((t) => !before.has(t.id))
   const tidy = async (page: Page, before: Set<string>) => {
@@ -464,12 +480,14 @@ export function registerBoxSendScenarios(): void {
 
   test('the send pressed while words wait for an input method: leaving the box ends the composition, and one tier is made, with the words', async ({ page }) => {
     test.setTimeout(120_000)
-    const { add, before, label } = await wordsWait(page)
+    const { d, add, before, label, asked } = await wordsWait(page)
     try {
       // The press takes the focus out of the box: no input method composes in it any more.
       await add.click()
       await expect.poll(async () => (await made(page, before)).map((t) => t.label), { timeout: 20_000 }).toEqual([label])
-      await page.waitForTimeout(1500)
+      // The page is done with the send once the server's answer emptied the box.
+      await expect(d.textarea).toHaveValue('', { timeout: 20_000 })
+      expect(asked, 'the page asked for one tier').toHaveLength(1)
       expect(await made(page, before), 'made once').toHaveLength(1)
     } finally { await tidy(page, before) }
   })
@@ -478,9 +496,10 @@ export function registerBoxSendScenarios(): void {
     // Until 2026-12-20 the click found nothing on its way and made the tier at once, from the
     // text the owner last drew: the name without its last words, which were then dropped.
     test.setTimeout(120_000)
-    const { add, before, label } = await wordsWait(page)
+    const { d, add, before, label, asked } = await wordsWait(page)
     try {
       await add.scrollIntoViewIfNeeded()
+      const kept = await keptText(page, d.textarea)
       const at = await add.boundingBox()
       expect(at, 'the Add tier button is on the page').not.toBeNull()
       // React draws nothing it is handed from outside an event from here on: the words that land
@@ -490,7 +509,11 @@ export function registerBoxSendScenarios(): void {
       // in it any more, and the words that waited land in the next task. Then up: the click.
       await page.mouse.move(at!.x + at!.width / 2, at!.y + at!.height / 2)
       await page.mouse.down()
-      await page.waitForTimeout(150)
+      // The words that waited are the owner's now: the text it keeps holds them. The hook does
+      // not write a one-line box the person left, and React has not drawn: the box shows the
+      // text from before them.
+      await expect.poll(kept, { message: 'the words that waited reached the owner\'s text at the press', timeout: 20_000 }).toContain(FULL)
+      expect((await read(d)).value, 'React has not drawn them').not.toContain(FULL)
       await page.mouse.up()
       // The tier the press makes. The send that waits for the owner's draw goes in the click
       // itself (React draws at once for what an event sets), so it needs no draw let go.
@@ -501,7 +524,9 @@ export function registerBoxSendScenarios(): void {
       console.log(line)
       expect(first, 'the tier has the words').toEqual([label])
       await letDrawsGo(page)
-      await page.waitForTimeout(1500)
+      // React draws what it held: the server's answer to the send emptied the box.
+      await expect(d.textarea).toHaveValue('', { timeout: 20_000 })
+      expect(asked, 'the page asked for one tier').toHaveLength(1)
       expect((await made(page, before)).map((t) => t.label), 'made once').toEqual([label])
     } finally { await tidy(page, before) }
   })
@@ -510,18 +535,21 @@ export function registerBoxSendScenarios(): void {
     // Until 2026-12-19 the second press cancelled the wait and the third waited again: nothing was
     // made until the person typed a key in the box.
     test.setTimeout(120_000)
-    const { d, add, before, label } = await wordsWait(page)
+    const { d, add, before, label, asked } = await wordsWait(page)
     try {
       // Another app in front: the document has no focus, so the box losing it says nothing of the input method.
       await page.evaluate(() => { document.hasFocus = () => false })
       await add.click()
       await expect(add, 'the first press waits for the words').toHaveAttribute('data-dictation-wait', 'true')
-      await page.waitForTimeout(600)
+      // The send waits: the page asked the server for nothing. A tier the first press made
+      // later would be a second one at the end, where exactly one is asked for and made.
+      expect(asked, 'the page asked for no tier while the words wait').toHaveLength(0)
       expect(await made(page, before), 'nothing is made while the words wait').toHaveLength(0)
       expect((await read(d)).value, 'and nothing is written under the composition').not.toContain(FULL)
       await add.click()
       await expect.poll(async () => (await made(page, before)).map((t) => t.label), { timeout: 20_000 }).toEqual([label])
       await expect(add).not.toHaveAttribute('data-dictation-wait', 'true')
+      expect(asked, 'the page asked for one tier').toHaveLength(1)
     } finally { await tidy(page, before) }
   })
 
