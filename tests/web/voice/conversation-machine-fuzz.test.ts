@@ -1,0 +1,139 @@
+/**
+ * The voice conversation machine under random use: taps, talk, pauses, answers,
+ * pieces, stops and failures in any order, late and repeated ones included. The
+ * hand-written cases walk the paths someone thought of; this walks the rest and
+ * holds the rules that must survive any order:
+ *
+ *  - a take in which speech was heard is never thrown away, and words that came
+ *    back from it are sent or kept in the composer, never dropped;
+ *  - nothing is sent that nobody said (no empty send, none from an old take, none
+ *    from a take the tap meant to pause on);
+ *  - the voice never starts over the person's words, nor into a take they asked for;
+ *  - one take at a time, open exactly while listening;
+ *  - no state is a dead end: a tap, or the events the machine waits for, always
+ *    lead back to listening.
+ */
+import { describe, expect, it } from 'vitest'
+import { openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../../../web/src/voice/conversation-machine'
+
+function seeded(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** What the hook's side would hold: the open take and whether speech was heard in it. */
+interface World { openTake: number | null; heard: boolean; trail: string[] }
+
+function randomEvent(r: () => number, state: VoiceState): VoiceEvent {
+  const pick = <T,>(xs: T[]): T => xs[Math.floor(r() * xs.length)]!
+  // The current take mostly, an old or a future one sometimes (a late answer of the speech engine).
+  const take = r() < 0.8 ? state.take : Math.max(0, state.take + pick([-2, -1, 1]))
+  const words = r() < 0.75 ? pick(['ok', 'what is next', '好的', 'stop']) : pick(['', '   '])
+  const spoken = r() < 0.8 ? pick(['Done.', 'I will look.', '好。']) : null
+  return pick<VoiceEvent>([
+    { type: 'speech-start' }, { type: 'speech-start' },
+    { type: 'end-of-speech' }, { type: 'end-of-speech' },
+    { type: 'transcribed', take, text: words }, { type: 'transcribed', take, text: words },
+    { type: 'transcribe-failed', take, error: 'no engine' },
+    { type: 'send-failed', error: 'offline' },
+    { type: 'reply', spoken, streamed: r() < 0.5, continues: r() < 0.2 },
+    { type: 'piece', spoken: spoken ?? 'One moment.' }, { type: 'piece', spoken: spoken ?? 'One moment.' },
+    { type: 'run-stopped' },
+    { type: 'replay', spoken: 'Done.' },
+    { type: 'barge-in' },
+    { type: 'speech-done' }, { type: 'speech-done' },
+    { type: 'speak-failed', error: 'no voice' },
+    { type: 'mic-failed', error: 'no mic' },
+    { type: 'tap', sound: r() < 0.5 }, { type: 'tap', sound: r() < 0.5 },
+    { type: 'idle-timeout' },
+  ])
+}
+
+/** Apply one event and check every rule; returns the next state. */
+function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
+  const { state: next, effects } = reduceVoice(state, event)
+  const where = () => `after ${world.trail.slice(-12).join(' ')}`
+  world.trail.push(`${event.type}${'take' in event ? `#${event.take}` : ''}@${state.phase}`)
+  const has = (type: VoiceEffect['type']) => effects.some((e) => e.type === type)
+
+  if (event.type === 'speech-start' && state.phase === 'listening') world.heard = true
+  // The mic is gone: whatever take was open went with it.
+  if (event.type === 'mic-failed') world.openTake = null
+
+  for (const effect of effects) {
+    switch (effect.type) {
+      case 'start-take':
+        expect(world.openTake, `a second take opened over an open one, ${where()}`).toBeNull()
+        world.openTake = effect.take
+        world.heard = false
+        break
+      case 'finish-take':
+        expect(effect.take, `finished a take that is not the open one, ${where()}`).toBe(world.openTake)
+        world.openTake = null
+        break
+      case 'discard-take':
+        expect(world.openTake, `discarded with no take open, ${where()}`).not.toBeNull()
+        expect(world.heard, `a take with speech in it was thrown away, ${where()}`).toBe(false)
+        world.openTake = null
+        break
+      case 'send':
+        expect(effect.text.trim(), `an empty send, ${where()}`).not.toBe('')
+        expect(event.type === 'transcribed' && event.take === state.take && state.phase === 'transcribing', `a send nobody's take asked for, ${where()}`).toBe(true)
+        expect(state.pauseIfEmpty, `a take the tap meant to pause on was sent, ${where()}`).toBeFalsy()
+        break
+      case 'speak':
+      case 'enqueue':
+        // Replay is the person's own ask, so it may start in a take they asked for; never over words already heard.
+        expect(state.phase === 'listening' && !!(state.heard || (state.listenFirst && event.type !== 'replay')), `the voice started over the person, ${where()}`).toBe(false)
+        expect(next.phase, `a voice with no speaking phase, ${where()}`).toBe('speaking')
+        break
+    }
+  }
+
+  // Words that came back from the take being transcribed go somewhere.
+  if (event.type === 'transcribed' && state.phase === 'transcribing' && event.take === state.take) {
+    if (event.text.trim()) expect(has('send') || has('keep-words'), `words of a take were dropped, ${where()}`).toBe(true)
+    expect(next.phase, `still transcribing after its answer, ${where()}`).not.toBe('transcribing')
+  }
+  // A late answer of another take changes nothing.
+  if ((event.type === 'transcribed' || event.type === 'transcribe-failed') && event.take !== state.take) {
+    expect(next, `an old take's answer moved the state, ${where()}`).toBe(state)
+  }
+  expect(next.phase === 'listening', `the mic and the phase disagree (${next.phase}, take ${world.openTake}), ${where()}`).toBe(world.openTake !== null)
+  if (next.phase !== 'transcribing') expect(next.pauseIfEmpty, `pauseIfEmpty outside transcribing, ${where()}`).toBeFalsy()
+  expect(next.take, `the take number went back, ${where()}`).toBeGreaterThanOrEqual(state.take)
+  return next
+}
+
+/** The events the machine waits for in a phase, which the hook always delivers in the end. */
+function settle(state: VoiceState): VoiceEvent {
+  switch (state.phase) {
+    case 'transcribing': return { type: 'transcribed', take: state.take, text: '' }
+    case 'waiting': return { type: 'reply', spoken: null }
+    case 'speaking': return { type: 'speech-done' }
+    case 'paused': return { type: 'tap' }
+    case 'listening': return { type: 'speech-start' }
+  }
+}
+
+describe('voice conversation machine under random use', () => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('seed %i: 400 conversations of 80 random events keep every rule', (seed) => {
+    const r = seeded(seed)
+    for (let run = 0; run < 400; run++) {
+      const opened = openVoice()
+      const world: World = { openTake: null, heard: false, trail: [] }
+      for (const e of opened.effects) if (e.type === 'start-take') world.openTake = e.take
+      let state = opened.state
+      for (let i = 0; i < 80; i++) state = step(state, randomEvent(r, state), world)
+      // No dead end: what the machine waits for arrives, and it listens again within a few steps.
+      for (let i = 0; i < 8 && state.phase !== 'listening'; i++) state = step(state, settle(state), world)
+      expect(state.phase, `stuck after ${world.trail.slice(-12).join(' ')}`).toBe('listening')
+    }
+  })
+})
