@@ -2181,10 +2181,15 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     // bytes. Re-reading and re-parsing 4 MB per request (about 8 MB of strings each,
     // up to 100 an hour on the maintainer's 940 MB session) was the largest single
     // source of the server's uncollected garbage (heap snapshot, 2026-11-21).
+    // The read's own failure is kept for the warn below: its words are what tell one outage
+    // from news (2026-12-20: with the remote history storage's credentials expired, a sweep's
+    // tail reads of 41 remote-only sessions each warned with no cause, so the logger could not
+    // fold them as the storage outage it had already told, and the log-spike alarm rang).
+    let tailError: unknown;
     const read = await readHistoryWindow(sessionId, cwd, host, OVER_CEILING_TAIL_BYTES, {
       ...(tailParseOpts ? { parseOpts: tailParseOpts } : {}), ...(fileSize === statSize ? { known: knownStat } : {}),
-      keep: keepsTailWindow(host, OVER_CEILING_TAIL_BYTES),
-    });
+      keep: keepsTailWindow(host, OVER_CEILING_TAIL_BYTES), rethrow: true,
+    }).catch((err: unknown) => { tailError = err; return null; });
     if (read) {
       // Keyed by the stat this read began from; a read refused without one is not kept.
       // A rewound session's tail is kept only when the daemon's dead set filtered it
@@ -2208,6 +2213,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     if (previous) return handOff(previous);
     log.session.warn('history tail of an over-ceiling transcript could not be read', {
       sessionId, host: host ?? '__local__', fileSize,
+      ...(tailError !== undefined ? { error: tailError instanceof Error ? tailError.message : String(tailError) } : {}),
     });
     throw new HistoryReadFailedError('This conversation could not be read right now.');
   };

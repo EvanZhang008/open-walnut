@@ -29,7 +29,7 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js';
 vi.mock('../../src/constants.js', () => createMockConstants());
 const delayedRanges = vi.hoisted(() => ({ small: false, entered: undefined as (() => void) | undefined, release: undefined as Promise<void> | undefined }));
 const wholeReads = vi.hoisted(() => [] as string[]);
-const failRanges = vi.hoisted(() => ({ on: false }));
+const failRanges = vi.hoisted(() => ({ on: false, error: undefined as string | undefined }));
 const rangeReads = vi.hoisted(() => [] as Array<{ path: string; start: number }>);
 vi.mock('../../src/core/daemon-file-reader.js', () => {
   const actual = mockLocalDaemonReader();
@@ -41,6 +41,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => {
     // The window read takes bytes (its start is kept as a file offset), and readFileRange rides on it.
     async readFileRangeBuffer(remotePath: string, start: number) {
       rangeReads.push({ path: remotePath, start });
+      if (failRanges.error) throw new Error(failRanges.error);
       if (failRanges.on) return null;
       const result = await super.readFileRangeBuffer(remotePath, start);
       if (delayedRanges.small && result && result.fileSize - start <= 2048) {
@@ -81,6 +82,7 @@ beforeEach(async () => {
   wholeReads.length = 0;
   rangeReads.length = 0;
   failRanges.on = false;
+  failRanges.error = undefined;
 });
 
 afterEach(async () => {
@@ -165,6 +167,31 @@ describe('whale-session bounded tail', () => {
     failRanges.on = true;
     await expect(readSessionHistory(sid, CWD, undefined, undefined, { skipSubagents: true }))
       .rejects.toBeInstanceOf(HistoryReadFailedError);
+  });
+
+  // 2026-12-20: the remote history storage's credentials expired and a sweep read the tails of
+  // 41 over-ceiling sessions only the storage held. Each failed tail warned with no cause, so
+  // the logger could not fold the repeats into the storage outage it had already told, and the
+  // log-spike alarm rang on this line. The warn carries the read's own error.
+  it('an over-ceiling tail that cannot be read warns with its cause, so one outage is told once', async () => {
+    const { REMOTE_CREDENTIALS_FAILED } = await import('../../src/core/history-remote/credential-failure.js');
+    const { outageRepeatOf, REMOTE_STORAGE_CAUSE, resetOutageRepeatsForTests } = await import('../../src/logging/outage-repeat.js');
+    resetOutageRepeatsForTests();
+    process.env.WALNUT_MAX_FILE_READ_BYTES = '4096';
+    failRanges.error = `fs.readRange transport failure: could not read x.jsonl.gz from remote storage: ${REMOTE_CREDENTIALS_FAILED}: Command failed`;
+    const warn = vi.spyOn(log.session, 'warn');
+    for (const sid of ['whale-outage-1', 'whale-outage-2']) {
+      await writeLines(sid, [...padding(60), userLine('latest question', '2026-01-02T00:00:00.000Z')]);
+      await expect(readSessionHistory(sid, CWD, undefined, undefined, { skipSubagents: true })).rejects.toThrow();
+    }
+    const tails = warn.mock.calls.filter(c => c[0] === 'history tail of an over-ceiling transcript could not be read');
+    expect(tails).toHaveLength(2);
+    for (const [, fields] of tails) expect(String((fields as { error?: string }).error)).toContain(REMOTE_CREDENTIALS_FAILED);
+    // The logger's own fold, from a clean memory: the first is news, the second repeats the storage outage.
+    resetOutageRepeatsForTests();
+    const now = Date.now();
+    expect(outageRepeatOf('warn', 'session', tails[0][0] as string, tails[0][1] as Record<string, unknown>, now)).toBeNull();
+    expect(outageRepeatOf('warn', 'session', tails[1][0] as string, tails[1][1] as Record<string, unknown>, now)).toBe(REMOTE_STORAGE_CAUSE);
   });
 
   it('an over-ceiling tail that cannot be read serves the previous parse when there is one', async () => {
