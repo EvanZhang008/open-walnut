@@ -10,7 +10,7 @@
  * live field moves beside it: to its right, its left, below or above it, inside the card or box it greys,
  * over the hidden keys whose room the stay keeps. Placed by what is drawn, the style set and read back.
  */
-import type { Box } from '@/utils/clip-ancestors';
+import { viewOf, type Box } from '@/utils/clip-ancestors';
 
 /** What of the label must be seen: its own box with every key in it (a key's margin may reach past the box). */
 export function extentOf(slot: HTMLElement): Box {
@@ -46,9 +46,37 @@ function drawnOf(field: Element): Box {
   return e;
 }
 
-/** The live fields drawn in `host` (none inside the label itself). */
-function fieldsIn(host: Element, slot: Element): Box[] {
-  return Array.from(host.querySelectorAll(LIVE_FIELD)).filter((f) => !slot.contains(f)).map(drawnOf).filter((b) => b.right > b.left && b.bottom > b.top);
+const area = (b: Box): number => Math.max(0, b.right - b.left) * Math.max(0, b.bottom - b.top);
+
+/**
+ * The part of a field `f` he sees: inside `view` (what its list's scroll box and the window show) and
+ * outside `cover` (a row painted over it), the largest piece left when the cover cuts it. Null when none
+ * of it is seen. Pure.
+ */
+export function seenPart(f: Box, view: Box, cover: Box | null): Box | null {
+  const v = { left: Math.max(f.left, view.left), top: Math.max(f.top, view.top), right: Math.min(f.right, view.right), bottom: Math.min(f.bottom, view.bottom) };
+  if (!area(v)) return null;
+  if (!cover || !crosses(v, cover)) return v;
+  const pieces = [
+    { ...v, bottom: Math.min(v.bottom, cover.top) }, { ...v, top: Math.max(v.top, cover.bottom) },
+    { ...v, right: Math.min(v.right, cover.left) }, { ...v, left: Math.max(v.left, cover.right) },
+  ].filter((b) => area(b) > 0).sort((a, b) => area(b) - area(a));
+  return pieces[0] ?? null;
+}
+
+/**
+ * The live fields drawn in `host` (none inside the label itself), each as much of it as he sees
+ * (seenPart): a field scrolled out of its list, or under the row the label stands in when that row sticks
+ * at the list's edge and paints over it, is no field there to stand clear of. Counted whole, it moved the
+ * label of a card taller than its list below the field, out of the list's view (2026-12-19,
+ * thread-card-ack-all.spec.ts: "Acknowledged" drawn 13 to 47 px under the list's bottom edge after his press).
+ */
+function fieldsIn(host: Element, slot: HTMLElement): Box[] {
+  const row = slot.offsetParent;
+  const stuck = row && getComputedStyle(row).position === 'sticky' ? row : null;
+  return Array.from(host.querySelectorAll(LIVE_FIELD)).filter((f) => !slot.contains(f))
+    .map((f) => seenPart(drawnOf(f), viewOf(f), stuck && !stuck.contains(f) ? boxOf(stuck) : null))
+    .filter((b): b is Box => !!b);
 }
 
 /**

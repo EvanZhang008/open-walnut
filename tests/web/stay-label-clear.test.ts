@@ -6,7 +6,7 @@
  * "Followed up" with Clear all (178 by 42 px) was drawn at the row's start, over that field. Pure.
  */
 import { describe, expect, it } from 'vitest'
-import { clearPlace } from '../../web/src/components/org/stay-label-clear'
+import { clearPlace, seenPart } from '../../web/src/components/org/stay-label-clear'
 
 const box = (left: number, top: number, w: number, h: number) => ({ left, top, right: left + w, bottom: top + h })
 // The card's room inside its padding, the row's field (its composer's box), the label where its row's rule put it.
@@ -46,5 +46,39 @@ describe('the stay label stands clear of the live field', () => {
 
   it('no place clear of the fields inside the card: none (left where it was)', () => {
     expect(clearPlace(LABEL, [box(27, 37, 336, 336)], ROOM)).toBeNull()
+  })
+})
+
+// A card taller than its list on the rail at 1440 px (thread-card-ack-all.spec.ts): its actions row stuck at
+// the list's bottom edge (850 to 900), the list showing 142 to 900, the label at the row's start. A box's own
+// field scrolled under that row is painted over by it: he sees none of it, or only the part above the row.
+describe('a field he cannot see moves no label (seenPart)', () => {
+  const VIEW = box(1068, 142, 356, 758)
+  const ROW = box(1069, 850, 354, 50)
+  const AT_ROW = box(1079, 858, 192, 34)
+  const CARD = box(1069, 182, 354, 2888)
+
+  it('a field wholly under the stuck row is not seen: the label stays in its row, in view', () => {
+    const under = box(1079, 852, 330, 44)
+    expect(seenPart(under, VIEW, ROW)).toBeNull()
+    const fields = [under].map((f) => seenPart(f, VIEW, ROW)).filter((b) => !!b)
+    expect(clearPlace(AT_ROW, fields, CARD)).toEqual({ top: 858, left: 1079 })
+  })
+
+  it('a field partly under it counts only above the row, so the label in the row crosses none of it', () => {
+    const half = box(1079, 820, 330, 60)
+    expect(seenPart(half, VIEW, ROW)).toEqual(box(1079, 820, 330, 30))
+    expect(clearPlace(AT_ROW, [seenPart(half, VIEW, ROW)!], CARD)).toEqual({ top: 858, left: 1079 })
+  })
+
+  it('a field scrolled out of the list is not seen; one in view and uncovered is seen whole', () => {
+    expect(seenPart(box(1079, 960, 330, 44), VIEW, ROW)).toBeNull()
+    expect(seenPart(box(1079, 60, 330, 44), VIEW, null)).toBeNull()
+    expect(seenPart(box(1079, 400, 330, 44), VIEW, ROW)).toEqual(box(1079, 400, 330, 44))
+  })
+
+  it('without the cut, the same field would push the label under the list (the red this guards)', () => {
+    const at = clearPlace(AT_ROW, [box(1079, 852, 330, 44)], CARD)!
+    expect(at.top).toBeGreaterThan(VIEW.bottom - 34)
   })
 })
