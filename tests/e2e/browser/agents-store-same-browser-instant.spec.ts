@@ -10,9 +10,15 @@
  * asks drawer, whose title is the agent switcher, and the switcher unfolds one
  * row per agent with its name (web/src/components/chat/AskWalnutDrawer.tsx).
  *
+ * Home has a second way to learn of the rename: the server announces every agent
+ * write (`agents:changed`) and Home reads the list again. That path alone would
+ * pass this check even with /agents writing a private copy, so the rename check
+ * holds it (the socket's announcement kept, the list read left waiting) while
+ * Home is looked at, and lets it go at the end.
+ *
  * Both assertions navigate with real sidebar clicks and never reload.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 import { openAskWalnutDrawer, openChatOnLoad } from './draft-helpers'
 import { expectTitleOnKeysLine } from './header-line'
 
@@ -32,6 +38,51 @@ async function createAgentViaApi(name: string): Promise<{ id: string; name: stri
 
 async function deleteAgentViaApi(id: string): Promise<void> {
   await fetch(`${API}/api/agents/${id}`, { method: 'DELETE' }).catch(() => {})
+}
+
+/** A socket frame announcing an agent write (src/web/routes/agents.ts, framed by src/web/ws/handler.ts). */
+function isAgentsChanged(frame: string | Buffer): boolean {
+  const text = typeof frame === 'string' ? frame : frame.toString('utf8')
+  if (!text.includes('agents:changed')) return false
+  try {
+    const f = JSON.parse(text) as { type?: unknown; name?: unknown }
+    return f.type === 'event' && f.name === 'agents:changed'
+  } catch { return false }
+}
+
+/**
+ * The server's way back to Home, held while `hold` is on: `agents:changed` frames are kept
+ * (`heldFrames` counts them) and the agent list read (`GET /api/agents`) waits. `release`
+ * sends the kept frames in order and lets the reads go.
+ */
+interface AgentsRefetchHold { hold: boolean; heldFrames: number; release: () => void }
+
+async function holdAgentsRefetch(page: Page): Promise<AgentsRefetchHold> {
+  let open!: () => void
+  const released = new Promise<void>((r) => { open = r })
+  const kept: Array<{ ws: WebSocketRoute; frame: string | Buffer }> = []
+  const held: AgentsRefetchHold = {
+    hold: false, heldFrames: 0,
+    release: () => {
+      held.hold = false
+      for (const { ws, frame } of kept.splice(0)) { try { ws.send(frame) } catch { /* that socket closed */ } }
+      open()
+    },
+  }
+  await page.route((url) => url.pathname === '/api/agents', async (route) => {
+    if (route.request().method() !== 'GET' || !held.hold) return route.continue().catch(() => {})
+    await released
+    await route.continue().catch(() => {})
+  })
+  await page.routeWebSocket(/\/ws(\?.*)?$/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((frame) => {
+      if (held.hold && isAgentsChanged(frame)) { held.heldFrames++; kept.push({ ws, frame }) }
+      else ws.send(frame)
+    })
+    ws.onMessage((frame) => server.send(frame))
+  })
+  return held
 }
 
 // The quick question slot is shown on Home (it is the agent switcher's home).
@@ -82,6 +133,7 @@ test('renaming an agent on /agents reaches the home switcher without a reload', 
   const original = `Store Sync Agent ${Date.now()}`
   const agent = await createAgentViaApi(original)
   const renamed = `${original} renamed`
+  const refetch = await holdAgentsRefetch(page)
 
   try {
     await page.goto('/')
@@ -100,18 +152,23 @@ test('renaming an agent on /agents reaches the home switcher without a reload', 
     const form = page.locator('.agent-form')
     await expect(form).toBeVisible()
     await page.locator('#agent-name').fill(renamed)
+    // From the save on, Home cannot hear of the rename from the server.
+    refetch.hold = true
     await form.locator('button[type="submit"]').click()
     await expect(form).toHaveCount(0, { timeout: 15_000 })
     await expect(page.locator(`.agent-card[data-agent-id="${agent.id}"]`)).toContainText(renamed)
+    // The server did announce it, and the hold kept the announcement.
+    await expect.poll(() => refetch.heldFrames, { message: 'the agents:changed frame of the rename was held' }).toBeGreaterThan(0)
 
-    // Back home through the sidebar, no reload, so the switcher can only be
-    // right if it reads the same list the page just wrote.
+    // Back home through the sidebar, no reload and the server's way held, so the
+    // switcher can only be right if it reads the same list the page just wrote.
     await page.locator('.sidebar a[href="/"]').first().click()
     const after = await openAgentSwitcher(page, agent.id)
     await expect(after).toHaveText(renamed)
     await expect(slot(page).locator('.ask-walnut-agent-name').filter({ hasText: new RegExp(`^${original}$`) })).toHaveCount(0)
     await closeAgentSwitcher(page)
   } finally {
+    refetch.release()
     await deleteAgentViaApi(agent.id)
   }
 })
