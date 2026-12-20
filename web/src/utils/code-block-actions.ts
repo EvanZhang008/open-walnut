@@ -17,6 +17,7 @@
  */
 import { copyTextRobust } from './clipboard';
 import { afterLayout } from './after-layout';
+import { insideLayerRelease } from './layer-release-mark';
 
 const COPIED_MS = 1600;
 const KEY_ATTR = 'data-md-code-key';
@@ -101,6 +102,7 @@ function markFit(frame: Element): void { markFits([frame]); }
 function markFits(frames: Iterable<Element>): void {
   const blocks: FitBlock[] = [];
   for (const frame of frames) {
+    if (!measurable(frame)) continue;
     const pre = frame.querySelector('pre');
     if (pre?.style.paddingRight) pre.style.paddingRight = '';
     blocks.push({ frame, pre });
@@ -109,6 +111,18 @@ function markFits(frames: Iterable<Element>): void {
 }
 
 interface FitBlock { frame: Element; pre: HTMLElement | null }
+
+/**
+ * Whether the block can be measured now: not inside a chat row WebKit's layer release has out of the
+ * layout for a frame (release-offscreen-layers.ts, utils/layer-release-mark.ts), whose children are
+ * display: none. There it measures 0 wide and 0 tall: it was marked short and fitting, and came back
+ * for a frame with no Wrap and its header unstuck, the row 6 px shorter (2026-12-20, WebKit, the
+ * heavy Home: rows of code and tables above the view, after every batch). It is not measured and
+ * keeps its marks; its size observer reports it again once the row is back.
+ */
+function measurable(frame: Element): boolean {
+  return !insideLayerRelease(frame);
+}
 interface BlockFit { short: boolean; fits: boolean; want: string }
 
 /** Each block's fit, read with none of our padding trim in place (markFits puts it back): no write. */
@@ -350,7 +364,7 @@ function measureAfterLayout(fresh: Element[]): void {
   afterLayout(() => {
     measureAsked = false;
     const live: FitBlock[] = [...toMeasure]
-      .filter((f) => f.isConnected && !basePad.has(f.querySelector(':scope > pre') as Element))
+      .filter((f) => f.isConnected && measurable(f) && !basePad.has(f.querySelector(':scope > pre') as Element))
       .map((frame) => ({ frame, pre: frame.querySelector('pre') }));
     toMeasure.clear();
     return live.length > 0 ? { live, fits: readFits(live) } : undefined;
@@ -625,7 +639,7 @@ export function installCodeBlockActions(): () => void {
           // which this observer would have to report again in this same frame
           // (the "loop" error): next frame instead. Nothing here writes.
           if (refits.size === 0) requestAnimationFrame(() => {
-            const live = [...refits].filter((f) => f.isConnected);
+            const live = [...refits].filter((f) => f.isConnected && measurable(f));
             refits.clear();
             markFits(live);
             for (const f of live) placeWhy(f);
