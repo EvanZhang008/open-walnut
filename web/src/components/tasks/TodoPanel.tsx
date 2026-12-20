@@ -14,7 +14,7 @@ import { useDraft } from '@/hooks/useDraft';
 import { useIntegrations } from '@/hooks/useIntegrations';
 import { draftKey } from '@/utils/drafts';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { INBOX_PROJECT, isInboxProject, type Task as CoreTask } from '@open-walnut/core';
 import type { BatchTaskOutcome } from '@/api/tasks';
 import { useEvent } from '@/hooks/useWebSocket';
@@ -2434,7 +2434,10 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   const knownTaskIds = useSameSet(useMemo(() => new Set(rawTasks.map((t) => t.id)), [rawTasks]));
   // Always-current task list for drag closures (drag handlers freeze their deps).
   const tasksRef = useCommittedRef<Task[]>(tasks);
-  const navigate = useNavigate();
+  // Reads no router location (useStableNavigate.ts): the router's own useNavigate ran this body,
+  // 600-odd hooks, on every move of the URL, a ?node= pick on /org included, though Home holds its
+  // location while away (HeldRouteLocation.tsx). Every path given here is absolute ('/').
+  const navigate = useStableNavigate();
   const prompt = usePrompt();
   const confirm = useConfirm();
   // The focus-override effect (above the filter memos, deliberately not re-run

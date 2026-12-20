@@ -108,3 +108,20 @@ describe('the chat history reads no router location', () => {
     expect(found, 'takes a value from the router under the chat history: use useStableNavigate or StableLink').toEqual(Object.keys(CHAT_HISTORY_ROUTER).sort())
   })
 })
+
+/** The task panel and the pieces every row and project of it keeps mounted (the files, not what
+ *  they open: a menu, the detail pane and the phone's search layer mount only while open). */
+const TASK_PANEL_PIECES = [
+  'components/tasks/TodoPanel.tsx', 'components/tasks/TodoSearchBar.tsx', 'components/tasks/StatusSections.tsx',
+  'components/tasks/LeaderPill.tsx', 'components/tasks/SubtaskPill.tsx', 'components/tasks/PrPill.tsx', 'components/tasks/WatchToggle.tsx',
+]
+
+describe('the task panel reads no router location', () => {
+  it('neither it nor a piece of its rows takes a value from the router (useStableNavigate instead)', () => {
+    // React 19 runs every reader of a context whose provider changed above it, past Home's held
+    // location (HeldRouteLocation.tsx): the panel's useNavigate() ran its body, 600-odd hooks, on
+    // every move of the URL, each ?node= pick on /org among them, behind the Org page (2026-12-20,
+    // tests/e2e/browser/todo-panel-draws.spec.ts).
+    expect(TASK_PANEL_PIECES.filter(importsRouter), 'takes a value from the router in the task panel: use useStableNavigate or StableLink').toEqual([])
+  })
+})
