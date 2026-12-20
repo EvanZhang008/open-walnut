@@ -493,7 +493,7 @@ test('on: with sub-threads off on the server a card\'s Branch out is not sent; w
   await a1.getByTestId('org-thread-box-follow-input').click()
   await page.keyboard.type(first)
   await page.keyboard.press('Enter')
-  await expect(a1.getByTestId('org-thread-follow-failed')).toContainText('sub-threads are off')
+  await expect(a1.getByTestId('org-thread-follow-failed')).toContainText('sub-threads are turned off')
   await expect(a1.getByTestId('org-thread-box-follow-input')).toHaveValue(first)
   expect((await threadsOf(request)).some((t) => t.messages.some((m) => m.text === first)), 'nothing sent').toBe(false)
   await still(page, 't10-branch-refused-layers-off', rail)
