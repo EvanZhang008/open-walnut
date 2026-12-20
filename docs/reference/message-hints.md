@@ -228,14 +228,16 @@ the note answering one of its letters): Walnut files the message as one of the n
 own requests, one thread per subject; `src/core/org/thread-capture.ts`), whether or not the hint is
 on, and the hint says in a line which thread it went to; for a new thread, the open ones it might
 belong to (`thread_update` `merge_into`) and to give it a title, and the threads closed since the
-node was last told. The rules for keeping threads are in the prompt (`THREADS_LINE`), not here,
+node was last told. Where card lines keep the threads his chat message is chat until the node
+tracks it (since 2026-12-19, for everyone with Threads on), and the line says only `his message
+(#n) is chat until a thread takes it.`: no thread id offered, no merge asked. The rules for keeping threads are in the prompt (`THREADS_LINE`), not here,
 and what the server enforces with a refusal that names the fix lives in that refusal, not in the
 prompt either (`thread-rules.ts` `threadsOneTagRules`, `docs/reference/threads.md`).
 With the experiment `threads_reply_tag` on, for a session the status question asks about its
 threads, it ends with the card line for that thread, its id filled in (121 bytes;
 `docs/reference/threads.md`).
 With `threads_reply_said` in force and numbered requests on, the line also says the number the
-message takes, right after where it went ("filed there as #58", "filed as new thread th-x for now (#58)"),
+message takes, right after where it went ("filed there as #58", "filed as new thread th-x (#58)"),
 and names `update` among the
 states, so a reply for an earlier request can say `continues="#57"` or `replaces="#57"`: 15 bytes a
 message for a two-digit number (`thread-capture-said.ts`; the rule itself is one sentence of the
@@ -248,29 +250,30 @@ only when there is one): one line naming the open threads that need the node's d
 node's threads itself and can ask it: from the status answer (`threads_kept_by_walnut`), or from
 its reply's card lines (`threads_reply_tag`, a session that writes them).
 `threads-held` (Main, the leads and a task with Threads on; at session start, after a compaction,
-every 10 messages, and when the set of its open threads changed through someone else): the ids and
-titles of the node's open threads, and of the tasks below shown on its Threads (each with its task),
-grouped as waiting on him, answered, working or waiting, newest first, with counts and the number
-closed in the last 24 hours; no summaries, the node reads one with `thread_get`
-(`src/core/org/threads-held.ts`; 2026-11-29, the user, paraphrased: the node must know which threads
-it holds, like a todo list it is reminded of, so it judges a new subject itself). With
-threads_explicit_open it is due on any message 4 hours after the last list (counted from that list,
-never from the last word), a node with open threads whose list changed through someone else since
-(`heldChangedSince`) and that got a message after it but sends nothing in that time is woken once by
-the re-check pass to get it (`src/core/org/threads-held-wake.ts`), and each row says how many replies
-he has not read (2026-12-18, his design page); an own thread with no description is marked
-`[no description]` and the list asks the node to write each (2026-12-19). A change the node
-made itself (its own open, close or merge) is no news; one by someone else (a task below opened or
-closed one shown here, his close, a merge Walnut made: the merger is kept with the merge, `wasBy`,
-never read from the kept card's last writer; a card it opened after the last list that someone else
-then ended counts too) sends only what changed on the next message, `+ th-x "title"` for each that
-came and `- th-y` for each that went (`threadsHeldDelta`), never on two messages in a row for a
-change (`heldIdentity`, `HELD_MIN_GAP`), never as a wake, never with no open thread; the whole list
-goes only at session start, after a compaction and every 10 messages. At most 18 thread lines and 1,500 bytes (`THREADS_HELD_MAX_BYTES`), the rest a count that
-points to `thread_list`. Measured 2026-11-29: about 820 bytes for nine open threads (880 as a block),
-1,410 bytes at the line cap with long titles; so about one message in ten carries under 1 KB. A
-change alone (measured 2026-11-29): about 200 bytes for one thread of a task below that came, 270
-for two that came and one that went (about 60 more as a block).
+every 10 messages, on any message 4 hours after the last list, and when the set of its open threads
+changed through someone else): the ids and titles of the node's open threads, and of the tasks below
+shown on its Threads (each with its task), grouped as waiting on him, answered, working or waiting,
+newest first, with counts and the number closed in the last 24 hours; each row carries its one line
+(TL;DR, or `(no TL;DR yet)`) and how many replies he has not read, and an own thread with no
+description is marked `[no description]` and the list asks the node to write each; no summaries,
+the node reads one with `thread_get` (`src/core/org/threads-held.ts`; 2026-11-29, the user,
+paraphrased: the node must know which threads it holds, like a todo list it is reminded of, so it
+judges a new subject itself; the one lines and unread counts 2026-12-18, his design page; the
+description mark 2026-12-19). His held chat is never listed. The 4 hours count from the last list,
+never from the last word; a node with open threads whose list changed through someone else since
+(`heldChangedSince`) and that got a message after it but sends nothing in that time is woken once
+by the re-check pass to get it (`src/core/org/threads-held-wake.ts`). These were the
+`threads_explicit_open` switch's until 2026-12-19, and are everyone's since. A change the node made
+itself (its own open, close or merge) is no news; one by someone else (a task below opened or closed
+one shown here, his close, a merge Walnut made: the merger is kept with the merge, `wasBy`, never
+read from the kept card's last writer; a card it opened after the last list that someone else then
+ended counts too) sends the whole list on the next message, never on two messages in a row for a
+change (`heldIdentity`, `HELD_MIN_GAP`), never with no open thread. Until 2026-12-19 a change alone
+sent only what changed (`+ th-x "title"`, `- th-y`); every reason now sends the whole list, since
+every send counts the next 10 messages from it. At most 18 thread lines and 3,000 bytes
+(`THREADS_HELD_MAX_BYTES`), the rest a count that points to `thread_list`. Measured 2026-11-29,
+before the one lines: about 820 bytes for nine open threads (880 as a block), 1,410 bytes at the
+line cap with long titles.
 
 `hand-on` (Main and the leads, by its default audience; at session start, after a compaction and
 every 3 messages): one line, at most 3 commands of your own in a turn, then hand the rest to the team (`src/core/org/core-instructions.ts` `orgHandOnHint`; 2026-11-03, the user: "it shudo
