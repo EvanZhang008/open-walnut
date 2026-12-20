@@ -16,15 +16,42 @@
  *
  * The state is now a variable (`--sp-split-first-flow-top`) set on the body under an open split,
  * a styled compound with a class, and read by the one rule that gives the first flow child its
- * margin, which names no state. The variable is pinned at the rows like the panel's other ones
- * (panel-vars-stop-at-rows.test.ts).
+ * margin, which names no state. An inherited variable that changes makes every element that takes
+ * it compute its style again, in WebKit too, so the variable stops at the chat's box
+ * (`.session-history`), which never reads it: a view opened or closed styles the body, its few
+ * children and the box again, and nothing the box holds. It is pinned at the rows as well, like
+ * the panel's other ones (panel-vars-stop-at-rows.test.ts).
+ *
+ * One more state of the same kind went on 2026-12-20, with its rule:
+ *
+ *   .session-panel-diff-col.has-terminal-dock > :not(.session-terminal-dock)   (globals.css)
+ *
+ * It sized whatever stands above a docked terminal; each view the terminal docks under sizes
+ * itself, so the rule is gone.
+ *
+ * A second rule of that kind stays as it is, and its two states are kept by name (KEPT_STATES):
+ *
+ *   .session-panel-chat-col:is(.is-tree-split, .has-reader) > *      (tree-split.css)
+ *
+ * It gives every child of a split chat column the whole grid. Its rewrite was tried on that day
+ * (the place said on the column while it is split, `grid-area: inherit` on each child) and left
+ * the children of Tree Mode's path bar without boxes in Chromium when the column went from one
+ * page back to split (tests/e2e/browser/session-tree-split.spec.ts, test C).
  *
  * The ratchet: the names that stand left of a styled compound with nothing to look for are the
- * ones in css-whole-subtree-names-baseline.json. Most are classes an element keeps for its whole
- * life, and cost nothing; the list is the debt, not a verdict on each. A new name fails with the
- * rules that bring it; a name that is gone fails until the baseline is lowered
+ * ones in css-whole-subtree-names-baseline.json. A new name fails with the rules that bring it; a
+ * name that is gone fails until the baseline is lowered
  * (`CSS_SUBTREE_NAMES_RECORD=1 bun run test:focus tests/web/css-whole-subtree-names-ratchet.test.ts`),
- * so the list only shrinks. A name taken out on purpose stays out (TAKEN_OUT), record run or not.
+ * and the baseline never holds more names than MAX, so the list only shrinks. A name taken out on
+ * purpose stays out (TAKEN_OUT), record run or not.
+ *
+ * What the list holds: most names are a class an element keeps for its whole life, which costs
+ * nothing, or a state of a small box (a card, a row, a control). The states an element gains and
+ * loses on a box that holds a large part of the page are the debt, and each is kept by name with
+ * its reason (KEPT_STATES).
+ *
+ * Read: the `.css` files under web/src. A sheet a package brings (a diff viewer's, an editor's)
+ * and a `<style>` of index.html are not read.
  *
  * Read on the sheets as written, as the build's own rewrite writes them (web/css-subject-keys.ts
  * keySubject), and as its minifier writes them (esbuild).
@@ -33,9 +60,9 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { transform } from 'esbuild'
-import { declaresNamespace, keySubject, sheetSelectors } from '../../web/css-subject-keys'
+import { declaresNamespace, keySubject, sheetSelectors, splitTop, subjectOf } from '../../web/css-subject-keys'
 import { walk } from './css-scan'
-import { hasFeature, leavesNothingToLookFor, wholeSubtreeNames } from './css-subtree-names'
+import { TRACKED_PSEUDO_CLASSES, hasFeature, leavesNothingToLookFor, wholeSubtreeNames } from './css-subtree-names'
 
 const SRC = path.resolve(__dirname, '../../web/src')
 const BASELINE = path.join(__dirname, 'css-whole-subtree-names-baseline.json')
@@ -47,9 +74,134 @@ const WERE = [
   `.session-panel-split.is-changed-open .session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :not(:first-child)${NOT}`,
 ]
 const IS = '.session-panel-split.is-changed-open .session-panel-body'
+/** The chat's box, where the variable stops. */
+const STOPS_AT = '.session-history'
+
+/** The rule that gives every child of a split chat column the whole grid. It stays as written: KEPT_STATES says why. */
+const SPLIT_KEPT = '.session-panel-chat-col:is(.is-tree-split, .has-reader) > *'
+/** The rule that sized what stands above a docked terminal until 2026-12-20. Nothing replaces it. */
+const DOCK_WAS = '.session-panel-diff-col.has-terminal-dock > :not(.session-terminal-dock)'
 
 /** Names that were taken out of the list on purpose: a state an element gains and loses while the page is used. They do not come back. */
-const TAKEN_OUT = ['.is-changed-open']
+const TAKEN_OUT = [
+  '.is-changed-open', // a session panel and its split: a view opens or closes beside the chat
+  '.has-terminal-dock', // the column of a view: the terminal docks under it or leaves
+]
+
+/**
+ * The names the baseline may hold (2026-12-20). Lower it when one goes; never raise it. A name
+ * put into the baseline by hand, past the record run, then needs this number raised as well.
+ */
+const MAX = 231
+
+/**
+ * The states still on the list that an element gains and loses while the page is used, on a box
+ * that holds a large part of the page: each change styles everything under that box again in
+ * Chromium. Each is kept by name, with the box that carries it, what turns it and why it stays.
+ * None was measured; the two of the split chat column are the ones whose rewrite was tried. One
+ * that is taken out leaves this list for TAKEN_OUT.
+ *
+ * The other names of the baseline were sorted on 2026-12-20 by reading where the app writes each:
+ * a constant piece of an element's class for its whole life, or a state of a small box (a card, a
+ * row, a strip, a toast, a control).
+ */
+const KEPT_STATES: Record<string, { on: string; when: string; why: string }> = {
+  '.has-reader': {
+    on: 'a session panel\'s chat column (useReaderSplit.ts)',
+    when: 'the reading pane opens or closes',
+    why: 'its rule gives every child of the split column the whole grid (`.session-panel-chat-col:is(.is-tree-split, .has-reader) > *`, tree-split.css). Said with no state on its left (the place on the column while it is split, `grid-area: inherit` on each child), Chromium left the children of Tree Mode\'s path bar without boxes when the column went from one page back to split: the bar is a size container under a box whose `display` changes there (flex, then grid). Test C of tests/e2e/browser/session-tree-split.spec.ts failed on it. While the column changes its `display` at this state and holds size containers, the rule stays as written',
+  },
+  '.is-tree-split': {
+    on: 'a session panel\'s chat column (SessionPanel.tsx)',
+    when: 'a tree page opens beside the chat, or the last one closes',
+    why: 'the other state of the same rule, and the one whose change lost the boxes',
+  },
+  '.walnut-col-resizing': {
+    on: '<html>',
+    when: 'from the press on the review column\'s edge to its release (ThreadReviewSidebar.tsx)',
+    why: 'its rule is for every element on purpose (`html.walnut-col-resizing *`: one cursor and no text selected for the length of the drag); the page is styled whole at the press and at the release, not while the edge moves',
+  },
+  '[data-theme]': {
+    on: '<html>',
+    when: 'the theme is switched (useTheme.ts)',
+    why: 'a theme changes the colour variables every element takes, so the whole page is styled again whatever its rules name',
+  },
+  '[data-wn-input]': {
+    on: '<html>',
+    when: 'the input that moved the focus last changes between a press and a key (input-modality.ts)',
+    why: 'its rules stand inside the phone query of phone-fixes.css and take the focus ring off whatever element holds the focus (`html[data-wn-input="touch"] :focus`); on a phone-width page a press after a key, or a key after a press, styles the page again',
+  },
+  '.open-walnut-fullscreen-away': {
+    on: 'a full-screen sheet (a session panel, a drawer) whose page is not on show (useFullscreen.tsx)',
+    when: 'the route leaves the sheet\'s page or comes back to it',
+    why: 'its rule hides the sheet and all it holds when the sheet stands outside Home (`html .open-walnut-fullscreen-away:not(.main-page-wrapper *) *`); a sheet inside Home matches nothing and is still styled again whole on each switch: a lead for the page switch, not taken here',
+  },
+  '.is-phone-layer': {
+    on: 'a session panel shown as a phone layer, and each layer drawn over the page on a phone',
+    when: 'the window crosses the phone width (a layer keeps the name for its life)',
+    why: 'two rules of the phone sheets (phone-fixes-r2.css, phone-pages.css) size the children of a box inside the layer; it never changes on a desktop-width page',
+  },
+  '.is-filter-empty': {
+    on: 'Home\'s task list scroller (TodoPanel.tsx)',
+    when: 'the filter chips come to match no task, or match one again',
+    why: 'its rule takes every child of the scroller out (`.home-navigation-scroll.is-filter-empty > *`), so the list is drawn again at that change whatever the rule names',
+  },
+  '.fv-fullscreen': {
+    on: 'a file\'s view (FileContentView.tsx)',
+    when: 'a click on its Fullscreen key, and on leaving it',
+    why: 'two rules cap the width of the document\'s blocks while the view is not full screen (file-doc-bar.css); the document under the view is styled again at that click',
+  },
+  '.cal-grid-copying': {
+    on: 'the calendar\'s grid (MonthView.tsx, TimeGrid.tsx)',
+    when: 'a drag of an event turns into a copy or back',
+    why: 'its rule is for every element of the grid on purpose (`.cal-grid-copying *`: the copy cursor)',
+  },
+  '.notes-width-full': {
+    on: 'the notes editor\'s panel (MarkdownEditorPanel.tsx)',
+    when: 'a click on the editor\'s width key',
+    why: 'its rule gives the children of the editor\'s content their width (notes-width.css); the note under the panel is styled again at that click',
+  },
+  '.notes-width-normal': {
+    on: 'the notes editor\'s panel (MarkdownEditorPanel.tsx)',
+    when: 'a click on the editor\'s width key',
+    why: 'the other stop of the same key, with the same rule',
+  },
+  '.is-docked': {
+    on: 'the browser extension\'s composer; the same name is on a terminal\'s dock and panel and on the stale build pill',
+    when: 'the composer docks or grows; the terminal docks under a view or leaves',
+    why: 'the rule that brings it is the extension\'s (`.ext-home-composer.is-docked .chat-input-controls > :not(...)`, popout/ext-panel.css); the mark is the name\'s, so a terminal that docks or leaves is styled again whole too (its own box, not the view above it)',
+  },
+  '.has-update-notice': {
+    on: 'a pop-out window\'s root (PopoutRoot.tsx)',
+    when: 'an update notice shows in the window or goes',
+    why: 'its rule sizes the root\'s first child above the notice; the window is styled again when a notice comes or goes, not while it is used',
+  },
+  '.is-control': {
+    on: 'the browser extension\'s panel root (PopoutExtPanel.tsx)',
+    when: 'Browser control opens or closes in the panel',
+    why: 'its rule takes every child but the control out of sight on purpose (`.ext-panel.is-control > :not(.ext-control)`)',
+  },
+  '[data-find-boxes]': {
+    on: 'a chat\'s box while a find paints its matches as boxes (page-find.ts)',
+    when: 'a find opens or closes',
+    why: 'written only in WebKit (prefersBoxPaint), which tries a changed name rule by rule and marks no subtree; never written in Chromium',
+  },
+  '[data-packed]': {
+    on: 'the Org chart\'s grid of cards (useMasonryRows.ts)',
+    when: 'once, when the grid is first measured, and when the chart goes',
+    why: 'set once for the life of the grid; its rule places each card of the grid',
+  },
+  '[data-leaving]': {
+    on: 'a thread\'s card that is leaving, or its wrap (leave-motion.ts)',
+    when: 'a thread closes with the close motion on',
+    why: 'with `[data-covers]`, its rule takes the clicks off every later sibling for the length of the motion (`[data-leaving][data-covers] ~ *`), so each later card is styled again whole when a card starts to leave and when it is gone',
+  },
+  '[data-covers]': {
+    on: 'the copy of a leaving card that holds over the card that took its place (leave-motion.ts)',
+    when: 'a thread closes with the close motion on',
+    why: 'the other half of the same rule',
+  },
+}
 
 const HOW = 'a change of this name on an element now restyles everything under it in Chromium: give the styled compound a class, a tag or an attribute of its own, or keep the name off its left side (say the state as a variable set on a box that has a class, read by a rule that names no state: globals.css, --sp-split-first-flow-top); see tests/web/css-subtree-names.ts'
 
@@ -133,6 +285,41 @@ describe('wholeSubtreeNames: the names left of a styled compound with nothing to
     expect(wholeSubtreeNames('.box.is-open p::first-letter')).toEqual(['.box', '.is-open'])
     expect(wholeSubtreeNames('.box.is-open ::-webkit-scrollbar-thumb')).toEqual(['.box', '.is-open'])
   })
+
+  it('takes the names of the styled compound itself under a ::first-line or a ::first-letter, one compound or many', () => {
+    expect(wholeSubtreeNames('.box.is-open::first-letter')).toEqual(['.box', '.is-open'])
+    expect(wholeSubtreeNames('.box.is-open::first-line')).toEqual(['.box', '.is-open'])
+    expect(wholeSubtreeNames('.box .lead.is-open::first-line')).toEqual(['.box', '.is-open', '.lead'])
+    expect(wholeSubtreeNames('.box:is(.a, .b)::first-letter')).toEqual(['.a', '.b', '.box'])
+    expect(wholeSubtreeNames('.box:hover::first-letter')).toEqual(['.box', ':hover'])
+    expect(wholeSubtreeNames('.row:host-context(.dark)')).toEqual(['.dark', '.row'])
+    // No name to mark, and another pseudo-element marks nothing by itself.
+    expect(wholeSubtreeNames('p::first-letter')).toEqual([])
+    expect(wholeSubtreeNames('.box.is-open::before')).toEqual([])
+  })
+
+  it('takes every pseudo-class Chromium keeps a set for, with an argument or without', () => {
+    expect(wholeSubtreeNames('.form:user-invalid > *')).toEqual(['.form', ':user-invalid'])
+    expect(wholeSubtreeNames('.form:user-valid > *')).toEqual(['.form', ':user-valid'])
+    expect(wholeSubtreeNames('.field:in-range > *')).toEqual(['.field', ':in-range'])
+    expect(wholeSubtreeNames('.field:out-of-range > *')).toEqual(['.field', ':out-of-range'])
+    expect(wholeSubtreeNames('.field:autofill > *')).toEqual(['.field', ':autofill'])
+    expect(wholeSubtreeNames('.field:-webkit-autofill > *')).toEqual(['.field', ':-webkit-autofill'])
+    expect(wholeSubtreeNames('x-card:defined > *')).toEqual([':defined'])
+    expect(wholeSubtreeNames('.box:dir(rtl) > *')).toEqual(['.box', ':dir'])
+    expect(wholeSubtreeNames('.box:lang(en) > *')).toEqual(['.box', ':lang'])
+    expect(wholeSubtreeNames('.box:state(open) > *')).toEqual(['.box', ':state'])
+    expect(wholeSubtreeNames('.box:first-of-type > *')).toEqual(['.box', ':first-of-type'])
+    // Read by their own guards: a :has() and an :nth- one.
+    expect(wholeSubtreeNames('.box:has(.x) > *')).toEqual(['.box'])
+    expect(wholeSubtreeNames('.box:nth-child(2) > *')).toEqual(['.box'])
+    expect(TRACKED_PSEUDO_CLASSES.size).toBeGreaterThan(80)
+  })
+
+  it('reads the names inside a :host() and a :host-context() on the left', () => {
+    expect(wholeSubtreeNames(':host(.x) > *')).toEqual(['.x'])
+    expect(wholeSubtreeNames(':host-context(.dark) .row > *')).toEqual(['.dark', '.row'])
+  })
 })
 
 describe('recorded: what a record run writes', () => {
@@ -169,6 +356,29 @@ describe('the names that restyle a whole subtree are the ones the baseline lists
     expect(WERE.filter((selector) => have.has(tight(selector)))).toEqual([])
   })
 
+  it('stops the variable at the chat\'s box, which the rule that reads it leaves out', () => {
+    const rules = all.flatMap(({ css }) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}@;]+)\{([^{}]*)\}/g)].map((m) => ({ selector: tight(m[1]!), body: m[2]! })))
+    const pins = rules.filter((r) => /--sp-split-first-flow-top\s*:\s*initial\s*;/.test(r.body)).map((r) => r.selector)
+    expect(pins).toContain(STOPS_AT)
+    const readers = rules.filter((r) => /var\(--sp-split-first-flow-top\b/.test(r.body))
+    expect(readers.length).toBe(1)
+    for (const selector of splitTop(readers[0]!.selector, ',')) expect(subjectOf(selector.trim()), 'a reader of the variable that the chat\'s box could be: the box would read `initial`').toContain(':not(.session-history,')
+  })
+
+  it('flags the rule of the split chat column, which stays as written, and keeps its two states by name', () => {
+    expect(wholeSubtreeNames(SPLIT_KEPT)).toEqual(['.has-reader', '.is-tree-split', '.session-panel-chat-col'])
+    expect(written.some((s) => tight(s.selector) === tight(SPLIT_KEPT))).toBe(true)
+    for (const name of ['.has-reader', '.is-tree-split']) {
+      expect(Object.keys(KEPT_STATES), name).toContain(name)
+      expect(TAKEN_OUT, name).not.toContain(name)
+    }
+  })
+
+  it('flags the rule above a docked terminal that was, and finds it gone', () => {
+    expect(wholeSubtreeNames(DOCK_WAS)).toEqual(['.has-terminal-dock', '.session-panel-diff-col'])
+    expect(written.some((s) => tight(s.selector) === tight(DOCK_WAS))).toBe(false)
+  })
+
   it('reads the sheets of web/src: some names, most selectors with none', () => {
     expect(written.length).toBeGreaterThan(10_000)
     expect(found.size).toBeGreaterThan(20)
@@ -181,12 +391,28 @@ describe('the names that restyle a whole subtree are the ones the baseline lists
 
   it('keeps no name that is gone: the baseline only shrinks', () => {
     const gone = baseline.filter((name) => !found.has(name))
-    expect(gone, 'gone from the style sheets: lower the baseline with CSS_SUBTREE_NAMES_RECORD=1 bun run test:focus tests/web/css-whole-subtree-names-ratchet.test.ts').toEqual([])
+    expect(gone, 'gone from the style sheets: lower the baseline with CSS_SUBTREE_NAMES_RECORD=1 bun run test:focus tests/web/css-whole-subtree-names-ratchet.test.ts, and MAX with it').toEqual([])
     expect([...baseline].sort()).toEqual(baseline)
+    expect(new Set(baseline).size).toBe(baseline.length)
+  })
+
+  it('holds no more names than MAX, which only goes down', () => {
+    expect(baseline.length, `the baseline holds ${baseline.length} names and MAX says ${MAX}: a name was put in by hand. ${HOW}`).toBeLessThanOrEqual(MAX)
   })
 
   it('keeps out the names that were taken out on purpose', () => {
     expect(TAKEN_OUT.filter((name) => found.has(name) || baseline.includes(name)), HOW).toEqual([])
+  })
+
+  it('keeps by name, each with its reason, the states still on a box that holds a large part of the page', () => {
+    const kept = Object.keys(KEPT_STATES)
+    // One that is gone from the sheets, or was taken out, leaves the list: it is no debt any more.
+    expect(kept.filter((name) => !found.has(name) || !baseline.includes(name)), 'no longer a name that restyles a whole subtree: take it out of KEPT_STATES').toEqual([])
+    expect(kept.filter((name) => TAKEN_OUT.includes(name))).toEqual([])
+    for (const [name, { on, when, why }] of Object.entries(KEPT_STATES)) {
+      expect(on.trim() && when.trim(), name).toBeTruthy()
+      expect(why.trim().length, name).toBeGreaterThan(20)
+    }
   })
 
   it('gains none as the build writes its sheets: its own rewrite of list subjects, then its minifier', async () => {

@@ -17,7 +17,12 @@
  *     turned on; Split brings the pages back); closing the right page takes it
  *     off screen, its level stays greyed on the path bar and one click opens it
  *     again. A chat area narrower than 960px shows two pages, under 600px one;
- *     wide again, the pages come back.
+ *     wide again, the pages come back. With pages open a child of the chat column
+ *     that no rule names covers the whole column; with one page it has no grid
+ *     place (chat-col-child.ts). From pages to one page and back to pages, what
+ *     stays in the panel keeps its box (box-kept-helpers.ts), the levels of the
+ *     path bar first: the chat column goes from a grid to a flex column and back,
+ *     and the bar under it is a query container.
  *  D. His wide window (1568x1100): Main | 1 | 1.1, and every page whose question
  *     has a sibling shows it above, in its own column (a third of the height).
  *  The split survives a reload. An Ask from a passage in the LEFT page (an answer
@@ -26,6 +31,8 @@
  *  session-tree-panes-keep.spec.ts.
  */
 import { expect, type Locator, type Page } from '@playwright/test'
+import { boxesLost, noteBoxes } from './box-kept-helpers'
+import { expectUnnamedChild } from './chat-col-child'
 import { mainComposer, openThreadsSession, switchView, readRecord, resetThreadsFixture, test } from './threads-helpers'
 import { SPLIT_PASSAGES, SPLIT_READY, SPLIT_SESSION, SPLIT_TASK, SPLIT_TITLES, buildSplitSession } from './threads-fixture'
 import {
@@ -39,6 +46,24 @@ const middleHeader = (panel: Locator) => middlePage(panel).locator('.thread-stac
 const leftComposer = (panel: Locator) => leftHalf(panel).locator('textarea.chat-input-textarea')
 async function expectPages(panel: Locator, pages: string[]): Promise<void> {
   await expect.poll(() => pagesOnScreen(panel), { timeout: 10_000 }).toEqual(pages)
+}
+
+/**
+ * After the chat column changed between pages and one page: what was noted before, is still in
+ * the panel and is drawn by its style has a box, the path bar (a query container) among it, and
+ * every level of the bar has one. 2026-12-20: with the rule that places the column's children
+ * said without the column's state (tree-split.css), Chromium left the bar's list, its hint and
+ * every level with no box once the column went from one page back to pages. Their style still
+ * drew them; nothing was painted and no click reached them.
+ */
+async function expectBoxesKept(panel: Locator, when: string): Promise<void> {
+  const levels = await bar(panel).locator('.tree-path-seg-main').evaluateAll((els) => ({ all: els.length, noBox: els.filter((el) => el.getClientRects().length === 0).length }))
+  expect(levels.all, `${when}: the path bar shows its levels`).toBeGreaterThan(0)
+  expect(levels.noBox, `${when}: levels of the path bar with no box`).toBe(0)
+  const boxes = await boxesLost(panel)
+  expect(boxes.kept, `${when}: parts of the panel noted before the change are still on the page`).toBeGreaterThan(0)
+  expect(boxes.containersKept, `${when}: a query container is among them (the path bar)`).toBeGreaterThan(0)
+  expect(boxes.lost, `${when}: parts of the panel drawn by their style with no box`).toEqual([])
 }
 
 const fixture = buildSplitSession()
@@ -286,6 +311,9 @@ test.describe('Tree Mode split screen', () => {
     const panel = await openSheet(page)
     await openQuestion(panel, SPLIT_TITLES.Q111)
     await expectPages(panel, ['L 1', 'M 1.1', 'R 1.1.1'])
+    // A child of the chat column that no rule names: the whole column while pages are open.
+    await expectUnnamedChild(panel, true, 'three pages')
+    await noteBoxes(panel)
     // Close the left page: one page fewer; its level stays on the path; the
     // focus in its composer moves to the composer that stays.
     await leftComposer(panel).focus()
@@ -302,6 +330,8 @@ test.describe('Tree Mode split screen', () => {
       'Main conversation', `1 ${SPLIT_TITLES.Q1}`, `1.1 ${SPLIT_TITLES.Q11}`, `1.1.1 ${SPLIT_TITLES.Q111} [only]`,
     ])
     await expect(panel.locator('.thread-stack-header .thread-stack-title')).toHaveText(SPLIT_TITLES.Q111)
+    await expectUnnamedChild(panel, false, 'one page, the pages closed')
+    await expectBoxesKept(panel, 'from three pages to one page')
     // A wide single page offers the split back. Single: Cmd+[ moves the page.
     await expect(page.getByRole('button', { name: 'Split', exact: true })).toBeVisible()
     await rightComposer(panel).focus()
@@ -309,9 +339,12 @@ test.describe('Tree Mode split screen', () => {
     await expect(panel.locator('.thread-stack-header .thread-stack-title')).toHaveText(SPLIT_TITLES.Q11)
     await expect(sidePages(panel)).toHaveCount(0)
     await shot(page, 'C', panel)
-    // Split again: three pages.
+    // Split again: three pages, and nothing that stayed lost its box on the way back.
+    await noteBoxes(panel)
     await page.getByRole('button', { name: 'Split', exact: true }).click()
     await expectPages(panel, ['L Main conversation', 'M 1', 'R 1.1'])
+    await expectBoxesKept(panel, 'from one page back to three pages')
+    await expectUnnamedChild(panel, true, 'three pages, split again')
     // Close the RIGHT page (1.1.1, no sibling above it): it leaves the screen,
     // its level stays on the bar, greyed after the page worked on (2026-11-16,
     // the user: "show bit grey, but show so user cna know"), and one click on it

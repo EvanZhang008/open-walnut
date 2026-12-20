@@ -20557,7 +20557,15 @@ a.file-link:hover {
   position: relative;
   border-top: 1px solid var(--border);
 }
-.session-panel-diff-col.has-terminal-dock > :not(.session-terminal-dock) { flex: 1 1 0; min-height: 0; }
+/* The view above a docked terminal takes what the dock leaves by its own rule:
+   each view the terminal docks under (Changed, Files, Web, and the notice
+   while one of them loads) fills the column and may shrink (`min-height: 0`),
+   and the dock never shrinks. A rule of the column for every child but the
+   dock (`.session-panel-diff-col.has-terminal-dock > :not(.session-terminal-dock)`)
+   named no tag, id, class or attribute in its styled compound, so Chromium
+   styled the whole view again each time the terminal docked or undocked
+   (tests/web/css-whole-subtree-names-ratchet.test.ts). The sizes are held by
+   tests/e2e/browser/terminal-multi.spec.ts. */
 .session-terminal-dock-resize {
   position: absolute;
   left: 0;
@@ -23536,10 +23544,20 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
    tag, id, class or attribute, and Chromium then has nothing to look for under
    an element that gains or loses `is-changed-open`. It styled every element of
    the panel again each time a view opened or closed beside the chat
-   (tests/web/css-whole-subtree-names-ratchet.test.ts). The variable stops at
-   the rows like the panel's other ones (below). */
+   (tests/web/css-whole-subtree-names-ratchet.test.ts).
+   An inherited variable that changes makes every element that takes it compute
+   its style again, so this one stops at the chat's box. The box never reads it
+   (the first flow child's rule leaves `.session-history` out), and pinned there
+   a view opened or closed styles the body and its few children again, the box
+   among them, and nothing the box holds. Pinned at the rows only, as the
+   panel's other variables are (below), every row was styled again as well:
+   about 2 ms more a change in WebKit on a chat of 58 rows, with the glass
+   edges off (2026-12-20). */
 .session-panel-split.is-changed-open .session-panel-body {
   --sp-split-first-flow-top: 4px;
+}
+.session-history {
+  --sp-split-first-flow-top: initial;
 }
 
 /* A flow sibling between the header and the split (error banner, messages

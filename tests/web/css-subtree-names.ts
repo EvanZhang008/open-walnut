@@ -18,8 +18,10 @@
  * A feature, as that file reads a compound: a tag, an id, a class or an attribute written in it;
  * the same inside an `:is()`, a `:where()` or an `:nth-child(... of S)` when every branch has one;
  * a `::part()` or an engine's own `::-webkit-` element. What stands inside a `:not()` or a
- * `:has()` is no feature. A `::first-line` or a `::first-letter` marks the whole subtree whatever
- * else the compound names.
+ * `:has()` is no feature. A `::first-line`, a `::first-letter` or a `:host-context()` marks the
+ * whole subtree whatever else the compound names, and for the names of that compound too: the
+ * first letter can stand in a block further down (the same file, RequiresSubtreeInvalidation;
+ * ExtractInvalidationSetFeaturesFromCompound: "even for features in the rightmost compound").
  *
  * WebKit goes another way (Source/WebCore/style/ClassChangeInvalidation.cpp, StyleInvalidator.cpp
  * invalidateStyleForDescendants): it tries the rules filed under the changed class on each element
@@ -33,20 +35,34 @@ import { compoundsOf } from './css-state-keys'
 /** The pseudo-classes whose argument gives the compound they stand in its features, when every branch has one. */
 const FEATURE_LISTS: ReadonlySet<string> = new Set(['is', 'where', 'matches', 'any', '-webkit-any', '-moz-any'])
 const NTH_OF: ReadonlySet<string> = new Set(['nth-child', 'nth-last-child'])
-/** The pseudo-classes whose argument is read for the names it holds. */
-const NAME_LISTS: ReadonlySet<string> = new Set([...FEATURE_LISTS, 'not'])
-/** The pseudo-elements that mark the whole subtree by themselves (RequiresSubtreeInvalidation). */
-const WHOLE_BY_ITSELF: ReadonlySet<string> = new Set(['first-line', 'first-letter'])
+/** The pseudo-classes whose argument is read for the names it holds (AddFeaturesToInvalidationSetsForSelectorList: every one with a selector list). */
+const NAME_LISTS: ReadonlySet<string> = new Set([...FEATURE_LISTS, 'not', 'host', 'host-context'])
+/** What marks the whole subtree by itself, for the names of its own compound too (RequiresSubtreeInvalidation). */
+const WHOLE_BY_ITSELF: ReadonlySet<string> = new Set(['first-line', 'first-letter', 'host-context'])
 /** `::-webkit-*` names that are element types of their own, not an engine's own element: no feature. */
 const NOT_AN_ENGINE_ELEMENT = /^-webkit-(?:scrollbar|resizer)/
 /**
- * The pseudo-classes Chromium keeps a set for, the ones a page's own sheets name
- * (css_selector.cc SupportsPseudoStateChange).
+ * The pseudo-classes Chromium keeps a set for: every one a change of state can turn on or off
+ * (third_party/blink/renderer/core/css/css_selector.cc, SupportsPseudoStateChange, read at its
+ * source 2026-12-20), by the names a sheet can write, with an argument or without (`:dir(rtl)`,
+ * `:lang(en)`, `:state(x)`). Left out: `:has()` (css-has-invalidation-ratchet.test.ts) and the
+ * four `:nth-` ones, whose set is one for the whole page
+ * (css-positional-subject-ratchet.test.ts).
  */
 export const TRACKED_PSEUDO_CLASSES: ReadonlySet<string> = new Set([
-  'hover', 'active', 'focus', 'focus-visible', 'focus-within', 'checked', 'disabled', 'enabled', 'empty', 'target', 'open',
-  'placeholder-shown', 'indeterminate', 'invalid', 'valid', 'required', 'optional', 'read-only', 'read-write', 'default',
-  'link', 'visited', 'any-link', 'fullscreen', 'modal', 'popover-open', 'first-child', 'last-child', 'only-child',
+  'active', 'active-option', 'active-view-transition', 'active-view-transition-type', 'animated-image', 'any-link', 'autofill',
+  'buffering', 'checked', 'default', 'defined', 'dir', 'disabled', 'empty', 'enabled', 'filtered', 'first-child', 'first-of-type',
+  'focus', 'focus-visible', 'focus-within', 'fullscreen', 'granted', 'has-slotted', 'hover', 'in-range', 'indeterminate',
+  'interest-source', 'interest-target', 'invalid', 'lang', 'last-child', 'last-of-type', 'link', 'link-to', 'modal', 'muted',
+  'navigation-source', 'only-child', 'only-of-type', 'open', 'optional', 'out-of-range', 'paused', 'picture-in-picture',
+  'placeholder-shown', 'playing', 'popover-open', 'read-only', 'read-write', 'required', 'seeking', 'selection', 'stalled', 'state',
+  'target', 'target-after', 'target-before', 'target-current', 'tool-form-active', 'tool-submit-active', 'unbounded', 'user-invalid',
+  'user-valid', 'valid', 'visited', 'xr-overlay',
+  '-webkit-any-link', '-webkit-autofill', '-webkit-drag', '-webkit-full-screen', '-webkit-full-screen-ancestor',
+  '-internal-autofill-previewed', '-internal-autofill-selected', '-internal-dialog-in-top-layer', '-internal-has-datalist',
+  '-internal-has-open-menuitem', '-internal-list-box', '-internal-multi-select-focus', '-internal-popover-in-top-layer',
+  '-internal-select-contains-input', '-internal-select-has-slotted-button', '-internal-text-field', '-internal-video-persistent',
+  '-internal-video-persistent-ancestor',
 ])
 
 /** The selector list after the `of` of an `:nth-child(2n of S)`, or null. */
@@ -72,11 +88,14 @@ export function hasFeature(compound: string, depth = 0): boolean {
   return false
 }
 
+/** True when the compound holds what marks the whole subtree by itself. */
+function marksWholeByItself(compound: string): boolean {
+  return simplesOf(compound).some((simple) => (simple.kind === 'pseudo-element' || simple.kind === 'pseudo-class') && WHOLE_BY_ITSELF.has(simple.name))
+}
+
 /** True when a change of a name on the left of this styled compound restyles everything below. */
 export function leavesNothingToLookFor(styled: string): boolean {
-  const simples = simplesOf(styled)
-  if (simples.some((simple) => simple.kind === 'pseudo-element' && WHOLE_BY_ITSELF.has(simple.name))) return true
-  return !hasFeature(styled)
+  return marksWholeByItself(styled) || !hasFeature(styled)
 }
 
 /** The class (`.a`), id (`#a`), attribute (`[a]`) and tracked pseudo-class (`:hover`) names of one compound, with those inside `:is()`, `:where()` and `:not()`. */
@@ -85,7 +104,7 @@ function namesOf(compound: string, out: Set<string>, depth = 0): void {
     if (simple.kind === 'class') out.add(`.${simple.name}`)
     else if (simple.kind === 'id') out.add(`#${simple.name}`)
     else if (simple.kind === 'attr') out.add(`[${simple.name}]`)
-    else if (simple.kind === 'pseudo-class' && simple.arg === undefined && TRACKED_PSEUDO_CLASSES.has(simple.name)) out.add(`:${simple.name}`)
+    else if (simple.kind === 'pseudo-class' && TRACKED_PSEUDO_CLASSES.has(simple.name)) out.add(`:${simple.name}`)
     else if (simple.kind === 'pseudo-class' && simple.arg !== undefined && depth < 8) {
       const list = NAME_LISTS.has(simple.name) ? simple.arg : NTH_OF.has(simple.name) ? listOfNth(simple.arg) : null
       if (list === null) continue
@@ -97,13 +116,16 @@ function namesOf(compound: string, out: Set<string>, depth = 0): void {
 /**
  * The names of one complex selector whose change, on an element, makes Chromium style everything
  * under it again (under its later siblings, after a `+` or a `~`): every name in a compound left
- * of a styled compound that leaves nothing to look for. Empty for most selectors. Throws on a
- * selector the reader cannot read.
+ * of a styled compound that leaves nothing to look for, and the names of the styled compound
+ * itself when it marks the whole subtree by itself (`.box.is-open::first-letter`). Empty for most
+ * selectors. Throws on a selector the reader cannot read.
  */
 export function wholeSubtreeNames(complex: string): string[] {
   const parts = compoundsOf(complex)
-  if (parts.length < 2 || !leavesNothingToLookFor(parts[parts.length - 1]!.compound)) return []
+  const styled = parts[parts.length - 1]!.compound
+  const itself = marksWholeByItself(styled)
+  if (!itself && (parts.length < 2 || !leavesNothingToLookFor(styled))) return []
   const out = new Set<string>()
-  for (const part of parts.slice(0, -1)) namesOf(part.compound, out)
+  for (const part of itself ? parts : parts.slice(0, -1)) namesOf(part.compound, out)
   return [...out].sort()
 }

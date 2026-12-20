@@ -14,10 +14,17 @@
  *  · the divider drag shares the column; side by side and back; a reload keeps the
  *    split, its share, its way and the pane's place; close goes back to one pane;
  *  · the Send menu's "Send in split" keeps what the reader saw on top.
+ * With one pane, and each time the pane opens, turns, comes back from a reload or closes: a
+ * child of the chat column that no rule names covers the whole column while the pane is open
+ * and has no grid place with one pane (chat-col-child.ts). When the pane opens and when it
+ * closes, what stays in the panel keeps its box (box-kept-helpers.ts): the chat column goes from
+ * a flex column to a grid and back.
  * The rule: web/src/components/sessions/reader-split.tsx.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
+import { boxesLost, noteBoxes } from './box-kept-helpers'
+import { expectUnnamedChild } from './chat-col-child'
 import { centreInHistory, sessionPanel } from './threads-helpers'
 import { wheelOver } from './wheel-seen'
 
@@ -55,6 +62,12 @@ async function openSession(page: Page, { restored = false } = {}): Promise<Locat
 const mainBody = (panel: Locator) => panel.locator('.session-panel-body')
 const readerBody = (panel: Locator) => panel.locator('.session-reader-body')
 const readerPane = (panel: Locator) => panel.getByTestId('session-reader-pane')
+/** What was noted before the reading pane opened or closed, is still in the panel and is drawn by its style, has a box. */
+async function expectBoxesKept(panel: Locator, when: string): Promise<void> {
+  const boxes = await boxesLost(panel)
+  expect(boxes.kept, `${when}: parts of the panel noted before the change are still on the page`).toBeGreaterThan(0)
+  expect(boxes.lost, `${when}: parts of the panel drawn by their style with no box`).toEqual([])
+}
 
 /** The first row showing more than 12px below `scope`'s scroll box top edge, its top in the box, and the gap to the end. */
 async function placeOf(scope: Locator): Promise<{ id: string; top: number; fromBottom: number }> {
@@ -124,18 +137,22 @@ test.describe('Reading split', () => {
     let panel = await openSession(page)
     await panel.getByRole('button', { name: 'Expand session to full screen' }).click()
     await expect(panel).toHaveClass(/open-walnut-fullscreen/)
+    await expectUnnamedChild(panel, false, 'one pane, before the reading pane ever opened')
 
     // 1. A message's split button: the pane opens on it, the chat goes to its end.
     const target = row(mainBody(panel), 223)
     await centreInHistory(page, mainBody(panel), target, { at: 0.4, tolerance: 60 })
     await target.hover()
+    await noteBoxes(panel)
     await target.getByTestId('msg-read-split').click()
     await expect(readerPane(panel)).toBeVisible()
+    await expectBoxesKept(panel, 'the reading pane opened')
     let top = await settled(page, readerBody(panel))
     expect(top.id, 'the reading pane opens on the message').toBe(replyUuid(223))
     expect(top.top).toBeLessThanOrEqual(12)
     await expect.poll(async () => (await placeOf(mainBody(panel))).fromBottom, { message: 'the chat below goes to its end' }).toBeLessThanOrEqual(40)
     await expect(panel.locator('.session-panel-input textarea').first()).toBeFocused()
+    await expectUnnamedChild(panel, true, 'the reading pane open above the chat')
     await shot(page, '1-open-on-message')
 
     // 2. The chat below scrolls and sends: the reading pane does not move.
@@ -198,6 +215,7 @@ test.describe('Reading split', () => {
     const side = (await readerPane(panel).boundingBox())!
     const sideBody = (await mainBody(panel).boundingBox())!
     expect(sideBody.x).toBeGreaterThan(side.x + side.width - 4)
+    await expectUnnamedChild(panel, true, 'the reading pane beside the chat')
     await shot(page, '3-side-by-side')
     // The reader's own scroll in the pane is kept as its place: up, so the pane holds a place
     // mid-history (side by side it is tall enough to reach the end of this short fixture).
@@ -210,16 +228,21 @@ test.describe('Reading split', () => {
     await expect(readerPane(panel)).toBeVisible()
     await expect(readerPane(panel)).toHaveClass(/is-side/)
     expect((await settled(page, readerBody(panel))).id, 'a reload lands the pane where it was left').toBe(kept.id)
+    await expectUnnamedChild(panel, true, 'the reading pane back from a reload')
     await panel.getByTestId('session-reader-orient').click()
     await expect(readerPane(panel)).toHaveClass(/is-stack/)
 
     // 6. Close: one pane again, kept across a reload.
+    await noteBoxes(panel)
     await panel.getByTestId('session-reader-close').click()
     await expect(readerPane(panel)).toHaveCount(0)
+    await expectBoxesKept(panel, 'the reading pane closed')
+    await expectUnnamedChild(panel, false, 'one pane, the reading pane closed')
     await page.reload()
     await page.waitForLoadState('networkidle')
     panel = await openSession(page, { restored: true })
     await expect(readerPane(panel)).toHaveCount(0)
+    await expectUnnamedChild(panel, false, 'one pane, back from a reload')
 
     // 7. Send in split from the Send menu: what the reader saw stays on top.
     const seen = row(mainBody(panel), 224)
@@ -235,6 +258,7 @@ test.describe('Reading split', () => {
     await page.waitForTimeout(1500)
     expect((await settled(page, readerBody(panel))).id, 'Send in split keeps the reader\'s message on top').toBe(was.id)
     await expect.poll(async () => (await placeOf(mainBody(panel))).fromBottom).toBeLessThanOrEqual(40)
+    await expectUnnamedChild(panel, true, 'the reading pane opened by Send in split')
     await shot(page, '4-send-in-split')
     // Leave the panel one pane for the next spec.
     await panel.getByTestId('session-reader-close').click()

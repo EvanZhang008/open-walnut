@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs/promises'
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
+import { boxesLost, noteBoxes } from './box-kept-helpers'
 import { PHONE, findSmallTargets } from './phone-helpers'
 import { expectSplitBar } from './split-bar'
 
@@ -69,6 +70,12 @@ async function rpc(page: Page, method: string, payload: unknown): Promise<unknow
 }
 
 const pane = (term: Locator, slot: number) => term.locator(`[data-testid="terminal-pane"][data-terminal-slot="${slot}"]`)
+/** What `noteBoxes` noted before a change, is still in the panel and is drawn by its style, has a box. */
+async function expectBoxesKept(panel: Locator, when: string): Promise<void> {
+  const boxes = await boxesLost(panel)
+  expect(boxes.kept, `${when}: parts of the panel noted before the change are still on the page`).toBeGreaterThan(0)
+  expect(boxes.lost, `${when}: parts of the panel drawn by their style with no box`).toEqual([])
+}
 const rowsText = (p: Locator) => p.locator('.xterm-rows').innerText()
 
 /** After `clear && echo ...`: the output alone is on screen (the typed command, which holds the same words, is gone). */
@@ -480,6 +487,16 @@ test('the terminal docked under Changed and Files; a path opens in Files; a sele
   // Files is above the terminal, both on screen.
   const [fb, db] = [await files.boundingBox(), await dock.boundingBox()]
   expect(fb && db && fb.y < db.y && fb.height > 100 && db.height >= 120).toBe(true)
+  // The two take the column whole, each view by its own rule (no rule of the column sizes "every
+  // child but the dock"): the view from the column's top down to the dock, the dock to the bottom.
+  const column = panel.locator('.session-panel-diff-col:not(.session-panel-code-col)')
+  const gaps = async (view: Locator) => {
+    const [c, v, d] = [await column.boundingBox(), await view.boundingBox(), await panel.getByTestId('terminal-dock-frame').boundingBox()]
+    if (!c || !v || !d) return null
+    return { top: Math.round(v.y - c.y), between: Math.round(d.y - (v.y + v.height)), bottom: Math.round(c.y + c.height - (d.y + d.height)), viewTall: v.height > 100 }
+  }
+  const FILLED = { top: 0, between: 0, bottom: 0, viewTall: true }
+  await expect.poll(() => gaps(column.locator('> .session-file-explorer')), { message: 'Files and the dock fill the column' }).toEqual(FILLED)
   await page.screenshot({ path: `${SHOTS}/files-with-terminal-${browserName}.png`, clip: { x: 0, y: 0, width: 1280, height: 860 } })
 
   // Changed keeps the dock; its bar's Terminal toggle hides and shows it.
@@ -487,11 +504,19 @@ test('the terminal docked under Changed and Files; a path opens in Files; a sele
   await expect(dock).toHaveClass(/is-docked/)
   const toggle = panel.getByTestId('terminal-dock-toggle')
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  // Out from under the view and back: the view's column has a class for a docked terminal and no
+  // rule of the sheets reads it, so what stays in the panel through each change keeps its box
+  // (the view above, its own query containers, the chat beside it).
+  await noteBoxes(panel)
   await toggle.click()
   await expect(panel.getByTestId('terminal-dock-frame')).toHaveCount(0)
+  await expectBoxesKept(panel, 'the terminal taken from under Changed')
+  await noteBoxes(panel)
   await toggle.click()
   await expect(panel.getByTestId('terminal-dock-frame')).toHaveClass(/is-docked/)
+  await expectBoxesKept(panel, 'the terminal docked under Changed again')
   await expect.poll(() => rowsText(pane(term, 1)), { timeout: 30_000 }).toContain('see pwdemo/app.ts:27')
+  await expect.poll(() => gaps(column.locator('> .session-diff-view')), { message: 'Changed and the dock fill the column', timeout: 30_000 }).toEqual(FILLED)
 
   // Drag the handle: the dock grows by the drag and keeps it across a reload.
   const handle = panel.getByTestId('terminal-dock-resize')
@@ -517,6 +542,11 @@ test('the terminal docked under Changed and Files; a path opens in Files; a sele
   // Hide from the dock's own header.
   await page.getByTestId('terminal-undock').click()
   await expect(page.getByTestId('terminal-dock-frame')).toHaveCount(0)
+  // Changed itself closed: the chat alone again, and what stays in the panel keeps its box.
+  await noteBoxes(panel)
+  await panel.locator('[data-header-id="changed"]').click()
+  await expect(panel.locator('.session-panel-split')).not.toHaveClass(/is-changed-open/)
+  await expectBoxesKept(panel, 'Changed closed beside the chat')
   expect(errors).toEqual([])
 })
 
