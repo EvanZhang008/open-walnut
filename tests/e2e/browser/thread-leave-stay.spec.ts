@@ -138,6 +138,10 @@ async function incident(page: Page, request: APIRequestContext, id: string, n: n
   // The page heard the change and asked again: its reads are held, so it still draws the update he sees.
   await expect.poll(reads.held, { timeout: 15_000 }).toBeGreaterThan(0)
   await expect(update).toContainText(desc(n))
+  // His key wholly in the list's view before its place is read: a click scrolls a key the view cuts into view
+  // first (800 x 600: its top 3 px above the view's edge since 2026-12-20, the card's one field after the boxes),
+  // and that scroll is the click's, not the box moving.
+  await update.getByTestId('org-thread-entry-ack').scrollIntoViewIfNeeded()
   const pressedTop = await y(update)
   expect(await press(page, update.getByTestId('org-thread-entry-ack'), id), 'his press on the box is taken').toBe(200)
   const greyed = card.locator('[data-ack-stay-box]')
