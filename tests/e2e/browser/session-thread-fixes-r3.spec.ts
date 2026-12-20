@@ -313,7 +313,10 @@ test.describe('Slice 1 fixes, round 3', () => {
       await row.getByRole('button', { name: 'Archive' }).click()
       const toast = page.locator('.thread-toast')
       await expect(toast).toContainText(/^Archived: /)
-      await page.waitForTimeout(600) // the re-measure after the rows settle
+      // Its entrance over (thread-toast-in, 6px up): until then the toast has not arrived, and a
+      // read of it is not its place. WebKit starts the entrance with the frame that draws it, which
+      // came up to a second after the toast was in the page; a fixed 600 ms read it still pending.
+      await expect.poll(() => toast.evaluate((el) => el.getAnimations().length)).toBe(0)
       const t = await rectOf(toast)
       // It holds still (a spot that narrows it must not flip it to another).
       await page.waitForTimeout(700)
