@@ -11,11 +11,16 @@
   --thread-review-gap: 20px;
   --thread-review-fold-w: 16px;
 }
-.session-history[data-review-sidebar="open"] {
+/* The gutter is the full screen's, as the column is (useReviewSidebar: the box `closest` the class):
+   it goes with the class, in the commit that takes the class away. Keyed on the history's attribute
+   alone, it outlived the class by the commit that follows the class into the hook, and the narrow
+   box was laid out once with the gutter in it, wider than the box (2026-12-19, WebKit, the heavy
+   Home: 382 px wide, the chat 673932 px high); a hold of that layout kept the reader's place there. */
+.open-walnut-fullscreen .session-history[data-review-sidebar="open"] {
   padding-right: calc(clamp(24px, 4%, 40px) + var(--review-col-w, 300px) + var(--thread-review-gap));
 }
 /* Folded: the text takes the room back, the bar keeps a narrow strip. */
-.session-history[data-review-sidebar="collapsed"] {
+.open-walnut-fullscreen .session-history[data-review-sidebar="collapsed"] {
   padding-right: calc(clamp(24px, 4%, 40px) + var(--thread-review-fold-w) + 8px);
 }
 

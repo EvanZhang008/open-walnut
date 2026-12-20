@@ -1,12 +1,17 @@
 /**
- * The review column comes and goes with full screen in the same commit (web/src/hooks/useReviewSidebar.ts
- * `fullscreen`, given by SessionPanel's `shownFullscreen` through SessionChatHistory).
+ * The review column is the full screen's, in the hook and in the sheets: the box is in full screen
+ * when it is inside the panel's class (web/src/hooks/useReviewSidebar.ts `inFullscreen`), and every
+ * rule keyed on the column's state (`data-review-sidebar`) says so too, so the column's gutter goes
+ * with the class, in the commit that takes it away.
  *
- * 2026-12-19, WebKit, the heavy Home, a reader 2400 px above the end: the column followed the
- * panel's class through a MutationObserver, a commit after the class changed. The exit's first
- * layout had the narrow box with the column's gutter still in it, its padding wider than the box
- * (382 px wide, 673932 px high), a window step held the reader's place in that layout, and after
- * the round the chat stood 38157 px from its end. A layout no frame shows, of the whole chat.
+ * 2026-12-19, WebKit, the heavy Home, a reader 2400 px above the end: the gutter's rule was keyed on
+ * the history's attribute alone, and the hook follows the class through a MutationObserver, a commit
+ * after the class changed. The exit's first layout had the narrow box with the gutter still in it,
+ * its padding wider than the box (382 px wide, 673932 px high), a window step held the reader's place
+ * in that layout, and after the round the chat stood 38157 px from its end. A layout no frame shows.
+ * Given the class by a prop instead, the chat rendered in the class's commit on the way in too, a
+ * render of the whole chat the column does not need there (the column comes once the panel placed
+ * the sheet, below).
  *
  * Coming, the column follows the class: read in the class's commit, before the panel placed the
  * sheet, the box was 628 px wide and the column waited for a frame to tell its width (2026-12-20,
@@ -18,6 +23,7 @@ import { createElement, act, useLayoutEffect, useRef, useState } from '../../web
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 import { useReviewSidebar, type ReviewSidebar } from '../../web/src/hooks/useReviewSidebar';
 import { installPage, page, rect } from './reader-anchor-model';
+import { scanCss, walk } from './css-scan';
 
 vi.mock('@/utils/view-memory', () => ({
   usePageView: <T,>(_page: string, _name: string, initial: T | (() => T)) => useState<T>(initial),
@@ -40,9 +46,9 @@ describe('the review column and full screen', () => {
     const commits: Array<{ full: boolean; gutter: ReviewSidebar['gutter'] }> = [];
     const size = { width: 229 };
     let review: ReviewSidebar | null = null;
-    function History({ full }: { full: boolean }) {
+    function History() {
       const box = useRef<HTMLDivElement | null>(null);
-      const r = useReviewSidebar({ containerRef: box, conversationMode: true, hasQuestions: true, fullscreen: full });
+      const r = useReviewSidebar({ containerRef: box, conversationMode: true, hasQuestions: true });
       review = r;
       useLayoutEffect(() => { commits.push({ full: !!box.current?.closest('.open-walnut-fullscreen'), gutter: r.gutter }); });
       const sized = (el: HTMLDivElement | null) => {
@@ -64,7 +70,7 @@ describe('the review column and full screen', () => {
       const was = useRef(full);
       if (full !== was.current) size.width = full ? 628 : 229;
       useLayoutEffect(() => { was.current = full; size.width = full ? 1200 : 229; }, [full]);
-      return createElement('div', { className: full ? 'session-panel open-walnut-fullscreen' : 'session-panel' }, createElement(History, { full }));
+      return createElement('div', { className: full ? 'session-panel open-walnut-fullscreen' : 'session-panel' }, createElement(History));
     }
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -82,15 +88,6 @@ describe('the review column and full screen', () => {
     return { commits, draw };
   }
 
-  it('goes in the commit that takes full screen\'s class away: no layout with its gutter in the narrow box', async () => {
-    const { commits, draw } = await mount(true);
-    expect(commits.at(-1), 'full screen, its column open beside the text').toEqual({ full: true, gutter: 'open' });
-    commits.length = 0;
-    await draw(false);
-    expect(commits.length).toBeGreaterThan(0);
-    expect(commits.filter((c) => !c.full && c.gutter !== null), 'a commit out of full screen with the column\'s gutter').toEqual([]);
-  });
-
   it('comes once the panel placed the sheet, with no frame between: its width is not read in the class\'s commit', async () => {
     const { commits, draw } = await mount(false);
     expect(commits.at(-1)).toEqual({ full: false, gutter: null });
@@ -99,14 +96,18 @@ describe('the review column and full screen', () => {
     expect(commits.at(-1), 'the column open, before any frame').toEqual({ full: true, gutter: 'open' });
   });
 
-  it('the panel gives the chat its full screen, as the render that draws its class has it', () => {
-    const panel = readFileSync(new URL('../../web/src/components/sessions/SessionPanel.tsx', import.meta.url), 'utf8');
-    expect(panel).toContain('fullscreen={shownFullscreen}');
-    const own = readFileSync(new URL('../../web/src/hooks/useFullscreen.tsx', import.meta.url), 'utf8');
-    expect(own, 'the class is drawn from the same value').toContain('const fullscreenClass = shownFullscreen ?');
-    const history = readFileSync(new URL('../../web/src/components/sessions/SessionChatHistory.tsx', import.meta.url), 'utf8');
-    expect(history).toContain('sessionId, containerRef, conversationMode: convMode, hasQuestions, fullscreen, tree: threadTree,');
-    const pane = readFileSync(new URL('../../web/src/components/sessions/useThreadReviewPane.tsx', import.meta.url), 'utf8');
-    expect(pane).toContain('hasQuestions: a.hasQuestions, fullscreen: a.fullscreen });');
+  it('every rule keyed on the column\'s state holds only inside full screen\'s class, as the hook does', () => {
+    const hook = readFileSync(new URL('../../web/src/hooks/useReviewSidebar.ts', import.meta.url), 'utf8');
+    expect(hook, 'the hook: in full screen when inside the class').toContain("return !!el?.closest('.open-walnut-fullscreen');");
+    const src = new URL('../../web/src', import.meta.url).pathname;
+    const keyed = walk(src, ['.css']).flatMap((file) => scanCss(file.slice(src.length + 1), readFileSync(file, 'utf8')))
+      .flatMap((d) => d.selectors.filter((sel) => sel.includes('data-review-sidebar')).map((sel) => ({ at: `${d.file}:${d.line}`, sel, prop: d.prop })));
+    // Not vacuous: the gutter itself is among them.
+    expect(keyed.some((k) => k.prop === 'padding-right' && k.sel.includes('[data-review-sidebar="open"]')), 'the gutter\'s rule').toBe(true);
+    const outside = keyed.filter((k) => {
+      const full = k.sel.indexOf('.open-walnut-fullscreen');
+      return full < 0 || full > k.sel.indexOf('data-review-sidebar');
+    });
+    expect(outside.map((k) => `${k.at} ${k.sel} { ${k.prop} }`), 'a rule of the column\'s state that outlives full screen\'s class').toEqual([]);
   });
 });

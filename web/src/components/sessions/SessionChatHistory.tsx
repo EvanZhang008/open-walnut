@@ -497,9 +497,6 @@ interface SessionChatHistoryProps {
   readerPane?: boolean;
   /** The live turn's line in full, in place of "<engine> is working…" (a plain chat says "Walnut is thinking…"). */
   workingText?: string;
-  /** The panel is full screen, as the render that draws its class has it: the review column comes
-   *  and goes in that commit (useReviewSidebar `fullscreen`). Left out, the column follows the class. */
-  fullscreen?: boolean;
 }
 
 /** The message a row draws (its words), or the row when it is the message. */
@@ -805,7 +802,7 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
   return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
 });
 
-const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown, fullscreen }: SessionChatHistoryProps) {
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
   // ChatDrawFirst, ChatDrawLast (its first and last children) and the layout effect before the
@@ -5282,7 +5279,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     (key: string, text: string, images?: ImageAttachment[]) => holdForCardSend(() => threadsApi.sendToQuestion(key, text, images)),
     [holdForCardSend, threadsApi.sendToQuestion]);
   const review = useThreadReviewPane({
-    sessionId, containerRef, conversationMode: convMode, hasQuestions, fullscreen, tree: threadTree, metaIndex: threadsApi.metaIndex,
+    sessionId, containerRef, conversationMode: convMode, hasQuestions, tree: threadTree, metaIndex: threadsApi.metaIndex,
     numbers: questionLabel, messages, liveText: reviewLiveText, markStates, openCard,
     quoteInChat: quoteInChatApi, markViewed: threadsApi.markViewed, enlargedKey, sentText: reviewSentText,
     renderBody: renderReviewBody, bodySig: reviewBodySig,
