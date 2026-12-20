@@ -94,7 +94,6 @@ final class ThreadLinkOpener {
             tone: .warn, preview: words, avatar: .symbol("bubble.left.and.text.bubble.right"),
             accessibilityId: "thread.link.note"))
     }
-}
 
     /// The holder route's own answer for an id no thread has (src/web/routes/thread-holder-v1.ts).
     nonisolated static func isNoThread(_ error: APIError) -> Bool {
