@@ -30,7 +30,8 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/approvals/ThreadApprovals.tsx': { n: 1, why: 'his Approve, Deny or "Approve, and stop asking me" on an approval drawn on a card (leave.approval)' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
   'web/src/components/org/thread-card-decision.tsx': { n: 1, why: 'a boxed card\'s held ask answered in its decision box (its AskCard\'s parts): the answer takes the card away' },
-  'web/src/components/org/thread-card-boxes.tsx': { n: 2, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays; and one box\'s own Follow up field (threads_box_input, leave.boxWords): that box read as its Acknowledge reads it' },
+  'web/src/components/org/thread-card-boxes.tsx': { n: 1, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays' },
+  'web/src/components/org/thread-card-field.tsx': { n: 2, why: 'the card\'s one field (threads_box_input): words filed under its newest box (leave.boxWords), that box read as its Acknowledge reads it; else the card\'s own follow-up (leave.words)' },
   'web/src/components/org/ThreadCompactBox.tsx': { n: 1, why: 'the combined box\'s own "Acknowledge n replies" (threads_compact, leave.patch): the replies drawn in it read in one write, the card stays' },
   'web/src/components/org/thread-reply-entries.tsx': { n: 2, why: 'one entry\'s own Acknowledge (threads_reply_is_card, phase 2): that answer read, the card stays; and a held row\'s, whose words for him he has not read (unreadReplyOf): read only, the question still waits' },
 }
