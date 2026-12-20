@@ -24,6 +24,7 @@ import { loadHome } from './draft-helpers'
 import { holdApprovalsLock } from './approvals-lock'
 import { armStayLookGuard, expectNoStayLookFaults } from './stay-look-guard'
 import { stretchTimersOver } from '../../helpers/wall-clock-cures'
+import { sightScroll, type Span } from './thread-window-sight'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -301,6 +302,31 @@ async function watchWindow(page: Page, card: string, next: string): Promise<void
     requestAnimationFrame(tick)
   }, [card, next, cardSel('ID'), '[data-testid="thread-leaving"][data-leaving-id="ID"], [data-testid="thread-leaving"]:has([data-leaving-id="ID"])'] as const)
 }
+/**
+ * The key he is about to press, and a card beside the one he presses, brought into the list's view
+ * (sightScroll): at 390 px the card is taller than the list's view, and the key scrolled into view alone
+ * left no other card in sight, so the window watch had nothing to look at but the card (CI 2026-12-20).
+ */
+async function toSight(page: Page, key: Locator, card: string, next: string): Promise<void> {
+  await key.scrollIntoViewIfNeeded()
+  const at = await key.evaluate((k, [card, next, sel]) => {
+    const span = (el: Element | null | undefined) => { if (!el) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom } }
+    let box: HTMLElement = k.parentElement!
+    while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+    const cards = [...document.querySelectorAll<HTMLElement>(sel.replace('[data-thread-id="ID"]', '[data-thread-id]'))]
+    const own = cards.findIndex((el) => el.dataset.threadId === card)
+    return { view: span(box)!, key: span(k)!, below: span(document.querySelector(sel.replace('ID', next))), above: own > 0 ? span(cards[own - 1]) : null }
+  }, [card, next, cardSel('ID')] as const)
+  const d = sightScroll(at.view, at.key, at.below as Span | null, at.above as Span | null)
+  expect(d, `the key and a card beside it fit in the list's view together (${JSON.stringify(at)})`).not.toBeNull()
+  if (d) await key.evaluate((k, d) => {
+    let box: HTMLElement = k.parentElement!
+    while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+    box.scrollTop += d
+  }, d)
+  // Two frames: the list's scroll event and its anchor's read of the new place land before the watch starts.
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+}
 const stopWindow = (page: Page) => page.evaluate(() => {
   const w = window as unknown as { __win: Record<string, number>; __winStop?: boolean }
   w.__winStop = true
@@ -560,7 +586,7 @@ for (const width of WIDTHS) {
     // What he sees, every frame from his press to the stay's end, in the window: the news inserts the
     // card's new group above, out of sight, so the list's content moves while nothing he sees may.
     const send = card.getByTestId('org-thread-follow-send')
-    await send.scrollIntoViewIfNeeded()
+    await toSight(page, send, pressed, next)
     const h0 = (await card.boundingBox())!.height
     await watchWindow(page, pressed, next)
     await send.click()
