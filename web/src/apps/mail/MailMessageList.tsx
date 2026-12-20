@@ -41,6 +41,7 @@ import { FolderIcon } from './mail-icons';
 import { MailGroupedList, MailGroupsFallback, useGroupedMode } from './MailGroupedList';
 import { MailViewMenu } from './MailGroupedHeader';
 import { SearchField } from '@/components/common/SearchField';
+import { ListMoreRow } from '@/components/common/ListMoreRow';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { Chip } from '@/components/controls';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
@@ -348,16 +349,15 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
         {/* The list's last row, inside the scroller (which clears the notice stack), as in the grouped list. */}
         {!search.active && snapshot.nextBefore !== null && rows.length > 0 && (
           <div className="mail-list-foot">
-            <button
-              type="button"
-              className="btn btn-link btn-sm btn-block mail-load-older"
+            <ListMoreRow
+              className="mail-load-older"
               data-testid="mail-load-older"
               aria-busy={snapshot.olderLoading || undefined}
               disabled={snapshot.olderLoading}
               onClick={() => { void loadOlderMailMessages(); }}
             >
               {snapshot.olderLoading ? 'Loading…' : 'Load older'}{/* empty-state-ok: button label */}
-            </button>
+            </ListMoreRow>
           </div>
         )}
       </div>

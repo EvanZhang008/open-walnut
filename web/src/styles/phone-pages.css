@@ -828,8 +828,7 @@
 
   .app-shell-navigation .mail-app .mail-view-menu-btn,
   .app-shell-navigation .mail-app .mail-text-btn,
-  .app-shell-navigation .mail-app .mail-reader-details-btn,
-  .app-shell-navigation .mail-app .mail-load-older {
+  .app-shell-navigation .mail-app .mail-reader-details-btn {
     min-height: 44px;
   }
 

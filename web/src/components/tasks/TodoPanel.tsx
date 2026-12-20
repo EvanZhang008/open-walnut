@@ -206,7 +206,7 @@ import { useTaskCircle } from '@/hooks/useSessionStatus';
 import { openTaskHere } from '@/utils/open-session';
 import { projectDisplayName, projectGroupKey, projectIdentity, taskProjectLabel } from '@/utils/project-display';
 import { badge, priorityTone } from '@/components/common/badge';
-import { ListMoreRow } from './ListMoreRow';
+import { ListMoreRow } from '@/components/common/ListMoreRow';
 import '@/styles/header-fit.css';
 
 type Task = CoreTask & {

@@ -787,13 +787,13 @@
 }
 
 /* The list's foot, the last row inside .mail-rows (which clears the notice stack): Load older is
-   the family's link key filling its line (buttons.css .btn-block), stretched to the foot's height,
-   so the whole foot takes the click as it always did. The 4 px at its sides and under it are
-   the key's focus ring (2 px, 2 px out), which the scroller would cut at its edges. */
+   the more row of every list (ListMoreRow). Its sides are the rows' own 8 px margin and its words
+   start 20 px in, the rows' own padding (`.mail-row` above), so they stand where the senders
+   start (the row inside reads `--list-more-words` from here). The 4 px over and under it keep
+   the key's focus ring (2 px, 2 px out) inside the scroller. */
 .mail-list-foot {
-  display: flex;
-  min-height: 39px;
-  padding: 0 4px 4px;
+  --list-more-words: 20px;
+  padding: 4px 8px;
   border-top: 1px solid var(--border);
 }
 

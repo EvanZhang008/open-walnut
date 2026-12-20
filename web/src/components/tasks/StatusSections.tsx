@@ -71,7 +71,7 @@ import { useRowHasAsks } from '@/components/actions/useRowCards';
 import { askCardThreadOf, ownLineIsItem } from '@open-walnut/user-status';
 import { projectGroupKey } from '@/utils/project-display';
 import { FilterOverrideReasons, type FilterOverrideReasonsProps } from './TodoFilterEmpty';
-import { ListMoreRow } from './ListMoreRow';
+import { ListMoreRow } from '@/components/common/ListMoreRow';
 
 export const SECTION_ICONS: Record<StatusSectionKey, ReactNode> = {
   watching: ICONS.ICON_EYE,

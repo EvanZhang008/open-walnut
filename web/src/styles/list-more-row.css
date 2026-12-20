@@ -1,5 +1,6 @@
-/* The row at a list's end that brings more of its rows (ListMoreRow): the family's small full-width
-   key, quiet in a list of rows (btn btn-ghost btn-sm btn-block), plain among cards (the board). A
+/* The row at a list's end that brings more of its rows (components/common/ListMoreRow.tsx): the
+   family's small full-width key, quiet in a list of rows (btn btn-ghost btn-sm btn-block), plain
+   among cards (the board). A
    list of rows says where its rows' titles start (--list-more-words, from the list's own edge); the
    key's box starts its own inset before that (a small key's 1 px border and 10 px padding,
    buttons.css), so its words meet the titles. A list that names nothing gets the key at its edge
@@ -15,8 +16,9 @@
    titles. */
 .home-navigation-scroll .list-more-row { --list-more-words: 38px; }
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  /* On a phone the row is a finger tall itself, like the rows it brings: in Home's lists, and on
-     the board, a layer of its own outside the shell that the family's 44 px target does not reach. */
+  /* On a phone the row is a finger tall itself, like the rows it brings: in the shell's lists
+     (Home's, Mail's), and on the board, a layer of its own outside the shell that the family's
+     44 px target does not reach. */
   .app-shell-navigation .list-more-row > .btn-block,
   .home-board-sheet .list-more-row > .btn-block { min-height: 44px; }
   .app-shell-navigation .status-section-list .list-more-row { --list-more-words: 30px; }

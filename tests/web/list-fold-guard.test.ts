@@ -33,6 +33,7 @@ import { elements } from './key-row-scan'
 
 const ROOT = join(__dirname, '..', '..')
 const WEB_SRC = join('web', 'src')
+/** The same pattern as tests/web/list-more-row-guard.test.ts, which leaves such a key to this guard: change the two together. */
 const FOLDS_AGAIN = /\bShow\s+(?:fewer|less)\b/
 
 /** Files whose fold is still a `<button>` (relative to web/src), each with why it waits. */
@@ -56,6 +57,10 @@ describe('a fold of a list is the Disclosure control', () => {
   const files = keyFiles()
     .map((file) => ({ file, rel: relative(join(ROOT, WEB_SRC), file).split('\\').join('/') }))
     .filter(({ rel }) => !rel.startsWith('..'))
+
+  it('reads the component files of web/src', () => {
+    expect(files.length, 'keyFiles() found no component files under web/src: this guard reads nothing').toBeGreaterThan(100)
+  })
 
   it('no button folds a list or a text outside the listed files', () => {
     const found = files

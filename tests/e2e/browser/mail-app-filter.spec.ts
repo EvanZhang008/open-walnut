@@ -455,6 +455,12 @@ async function unreadFilter(page: Page, theme: string): Promise<string[]> {
   // The unread list pages like any other list, and ends when it ends.
   const older = page.getByTestId('mail-load-older')
   await expect(older, 'the unread set is longer than a page, so there is more to load').toHaveCount(1)
+  // It is the more row of every list (ListMoreRow): its words start where the rows' senders start
+  // (mail.css `.mail-list-foot` copies `.mail-row`'s side margin and left padding).
+  const wordsStart = (el: Element) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect().x }
+  const olderWords = await older.evaluate(wordsStart)
+  const senderWords = await rows.last().locator('.mail-row-from').evaluate(wordsStart)
+  expect(Math.abs(olderWords - senderWords), `Load older's words start at ${olderWords}, the senders at ${senderWords}`).toBeLessThanOrEqual(1)
   await older.click()
   await expect(rows, 'every unread message in the mailbox').toHaveCount(mailboxUnread, { timeout: 60_000 })
   await expect(unreadRows).toHaveCount(mailboxUnread)

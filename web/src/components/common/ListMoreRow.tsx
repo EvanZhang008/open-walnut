@@ -10,8 +10,8 @@ interface ListMoreRowProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 /**
  * The row at a list's end that brings more of its rows (a project's Show more, a status section's
- * Show N more and Show older completed tasks, the board's Show more): the family's
- * small full-width key, one component on every list of Home. In a list of rows it is the quiet row
+ * Show N more and Show older completed tasks, the board's Show more, Mail's Load older): the
+ * family's small full-width key, one component on every list. In a list of rows it is the quiet row
  * key, its words where the rows' titles start (`--list-more-words`, styles/list-more-row.css);
  * among cards it is the plain key (`plain`). The key's attributes (a test id, off, busy, a class a
  * spec finds it by) go on the key. Guard: tests/web/list-more-row-guard.test.ts.

@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { useNavigate } from 'react-router-dom';
 import { mailFailure } from '@/api/mail';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
+import { ListMoreRow } from '@/components/common/ListMoreRow';
 import { ICON_CHECK } from '@/components/common/Icons';
 import { getMailUnsubscribePlan, type MailGroupItem, type MailGroupsScope, type MailUnsubscribePlan } from '@/api/mail-groups';
 import { MailGroupLine, type GroupNumbers } from './MailGroupLine';
@@ -372,16 +373,15 @@ export function MailGroupedList({ snapshot, scope: scopeProp, menu, name, degrad
               {important.error && <p className="mail-inline-error">{important.error}</p>}
               {important.nextBefore && important.rows.length > 0 && (
                 <div className="mail-list-foot">
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm btn-block mail-load-older"
+                  <ListMoreRow
+                    className="mail-load-older"
                     data-testid="mail-load-older"
                     aria-busy={important.olderLoading || undefined}
                     disabled={important.olderLoading}
                     onClick={() => { void loadGroupPage(scope, IMPORTANT_ID, '', 'older', unreadOnly); }}
                   >
                     {important.olderLoading ? 'Loading…' : 'Load older'}{/* empty-state-ok: button label */}
-                  </button>
+                  </ListMoreRow>
                 </div>
               )}
             </div>

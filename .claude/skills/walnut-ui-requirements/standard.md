@@ -81,7 +81,7 @@ beside `btn` carries only layout (margin, flex, width).
 | `.btn-icon` | an icon alone | the quiet tool, a circle: 28 px (24 px with `.btn-sm`), its svg 16 px (14 px) |
 | `.btn-link` | an action inside text or at a row's end | `--accent-text`, no box, underline on hover |
 | `.btn-link.btn-link-quiet` | a link among quiet words that must not stand out from them (a light chat card's title and its Latest reply) | `--fg-secondary`, the quiet key's grey (never the off grey), underlined at rest with `.btn-link-inline`; off, the off key's words |
-| `.btn-block` | a key that takes the whole line | full width, label centred; `.btn-block.btn-ghost` is a menu or list row, label at the left |
+| `.btn-block` | a key that takes the whole line | full width, label centred; `.btn-block.btn-ghost` is a menu or list row, label at the left. The row at a list's end that brings more of its rows (Show more, Load older) is `ListMoreRow` (`components/common`): `.btn-sm.btn-block`, quiet in a list of rows with its words where the rows' titles start, plain among cards; a settings row keeps its own key (`SettingsButton`) (`tests/web/list-more-row-guard.test.ts`) |
 
 **The main key** is never drawn by hand: a key of words that fills itself with the solid accent under
 white words is `btn btn-primary`, small (`btn-sm`) in a row, a toolbar or a popover, dense
