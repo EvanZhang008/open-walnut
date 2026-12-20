@@ -430,10 +430,8 @@ describe('an id the VP\'s list draws from a task below is written there, or refu
     const boxes = f.messages.map((m) => ({ id: m.id, at: m.answer!.at }))
     const reads = async () => (await threadOn(ids.trays, f.x))?.messages.map((m) => !!m.readAt)
     const unread = await reads()
-    // His presses are kept for an Undo only with greyed cards on (threads_ack_stays).
-    const stays = (on: boolean) => fetch(`http://127.0.0.1:${port}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_ack_stays: on } }) })
-    expect((await stays(true)).status).toBe(200)
-    try { await yUntouched(f, async () => {
+    // His presses are kept for an Undo with Threads on (once experiment threads_ack_stays).
+    await yUntouched(f, async () => {
       const acked = await api<{ thread: Row }>('PATCH', `/tasks/${ids.vp}/threads/${f.x}`, { ack_answers: boxes, owner: ids.trays })
       expect(acked.status, JSON.stringify(acked.json)).toBe(200)
       const pressed = await threadOn(ids.trays, f.x)
@@ -444,7 +442,7 @@ describe('an id the VP\'s list draws from a task below is written there, or refu
       expect(back.json.thread.id).toBe(f.x)
       expect((await threadOn(ids.trays, f.x))?.closed).toBeUndefined()
       expect(await reads(), 'his Undo took the reads back on the card below').toEqual(unread)
-    }) } finally { await stays(false) }
+    })
   })
 
   it('a closed card below by a merged id keeps its id: a read of it with no owner is that card, never Y', async () => {

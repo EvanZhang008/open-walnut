@@ -58,15 +58,16 @@ const SERVER_FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one
 const GROUPED = 'grouped list'
 /**
  * Production's switches: every experiment on (the grouped list, its folds and modes with it), the threads
- * kept in their files as the fixture writes them, and Clear all off: its key sits in the greyed card's
- * tools row, above the screen once the card is scrolled to its decision, where the dead-key probe
- * (stay-ink.ts deadControls, elementFromPoint) cannot reach it (thread-ack-clear-fit.spec.ts walks that key).
+ * kept in their files as the fixture writes them. Clear all is part of Threads now (it had its own switch,
+ * held off here, threads_ack_clear): its key sits in the greyed card's tools row, above the screen once the
+ * card is scrolled to its decision, where the dead-key probe (stay-ink.ts deadControls, elementFromPoint)
+ * cannot reach it (thread-ack-clear-fit.spec.ts walks that key).
  * The four switches the page pins that "every experiment on" never turns on (experimental.ts
  * ownSwitchOnly) are on by their own switch, as on the page: without the reply as the card in force
  * on the server, no answer to his reply is his to read there, and the lead's list never lists the card
  * (2026-12-12: the page drew the answer to read while the server's list had no row for it).
  */
-const GROUPED_SERVER = { every_experiment: true, threads_sqlite: false, threads_ack_clear: false, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_ack_stays: true }
+const GROUPED_SERVER = { every_experiment: true, threads_sqlite: false, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_ack_stays: true }
 const made: string[] = []
 let releaseServer: RestoreServerFlags | undefined
 let walnutHomeOfRun = ''

@@ -359,47 +359,19 @@ leader his words in batches instead, and listed every open thread below on its T
 (`threads_below`, 2026-12-08), was removed on 2026-12-18; a choice of it left in config.yaml, and
 its `org.below_notice_*` keys, are ignored, and a notice it held still goes out with the held notes.
 
-## A readable version of his request (`threads_request_readable`, 2026-12-08)
+## A readable version of his request (`threads_request_readable`, retired 2026-12-20)
 
-The user types fast, by voice, and in English while his reply language is another one. A request of
-his that is long (160 characters or more), or in another script than his reply language (20
-characters or more), gets a title and a summary of one to three sentences in his reply language,
-in his own voice, kept on the request's head as `readable` (`{title, summary, lang, at, of}`). His
-words stay as typed: every agent reads them as typed, and nothing but a screen reads `readable`
-(no screen shows it now: the screen that did, `threads_request_view`, was retired on 2026-12-20).
-
-- **When.** The one write funnel (`threads-store.ts mutateThreads`) hands his new words with their
-  request number (`thread-below-heard.ts hisNewWords`) to `thread-readable-write.ts noteNewWords`
-  after the write; it waits 20 seconds for his next line on the same request (lines in a row are
-  one request), then makes it once. A reply to an agent's card, an agent's words, a move, an act
-  ("ok, thanks", a choice) and words filed over an hour after he wrote them start nothing. A
-  request that holds an agent's post (lines in a row with no reply between join one request,
-  whoever wrote them) gets none: an agent's words are never rewritten in his voice. Needs
-  `threads_requests` (the request numbers).
-- **Faithful or nothing.** The rewrite keeps every negation, number, condition and strength of a
-  wish and adds nothing (design review, note 27). Two guards, each storing nothing when it fails:
-  the digit groups of his words and of the version are the same, none lost and none added
-  (`numbersKept`; a number written as a word is left to the check), and a second read of the small
-  model must answer exactly FAITHFUL (`checkPassed`; unsure counts as CHANGED). Stored only while the
-  request's words are still the ones it was made from (`of`, `wordsMark`); a remake that stores
-  nothing takes the earlier version off, so no version stands for words it never read.
-- **Codes and passwords.** The model reads his words with every credential masked
-  (`credential-text.ts withoutCredentials`), and the title and summary it writes are masked again
-  before the store; words that are only a credential get none
-  (`tests/core/credential-text-writers-ratchet.test.ts`).
-- **Cost.** Two small-model calls per request (usage source `thread-readable`), at most 200 a day,
-  counted when asked (a refusal spends its calls too). A trial on 30 invented samples (2026-12-09,
-  Haiku 5.5): about 670 tokens in and
-  660 out per request, well under a tenth of a cent; his data copy of 12-08 had at most 105
-  qualifying requests a day. The trial stored 24; the check refused 4 (one had made "don't reset
-  it" weaker, one left English words in), the number guard 1 ("2" written as a word), the model
-  skipped 1. Of the 24 stored, none changed a negation, number, condition or wish; one took a
-  garden "bed" for a bed to sleep in. Every refusal is logged with its reason (ids only).
-- **For the screen.** A screen shows `readable` only while its `of` is the mark of the request's
-  words as they are (`wordsMark` of `requestWords`): between his new line and the remake, and after
-  a restart dropped the wait, the stored one is for his earlier words. Show it beside his words,
-  never the title alone (a title keeps fewer of his conditions than the summary).
-- **Not done.** A restart drops what waited (his next line on it starts it again).
+From 2026-12-08 a request of his that was long, or in another script than his reply language, got a
+title and a one to three sentence summary in his reply language from two small-model calls (at most
+200 a day), kept on the request's head as `readable` (`{title, summary, lang, at, of}`). No screen
+showed it once the request view went, so on 2026-12-20 the experiment was retired
+(`RETIRED_THREADS_EXPERIMENTS`): nothing makes a version now and no model is called for it
+(`thread-readable-write.ts`, `thread-readable-switch.ts` and `thread-below-heard.ts` are gone). A
+version written before stays on its request as data: `normalizeRequestFields` keeps a whole one
+through every write and drops a malformed one, and Branch out still reads its title. A saved
+`threads_request_readable` reads off for every client and still says the config chose Threads. The
+usage source `thread-readable` stays for older rows. `numbersKept`, the number check it ran on a
+draft, stays in `thread-readable.ts` for the requests layer.
 
 ## Requests by status: what the server keeps (the screen `threads_request_view` was retired 2026-12-20)
 
@@ -684,7 +656,33 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
 
 ## Experiments that change Threads
 
-`task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,
+### Parts of Threads that graduated (2026-12-20)
+
+Eleven parts of the web and phone list were on for everyone who has Threads, so their switches went:
+each is now part of Threads, on exactly when Threads are on, its off path removed, and they keep no
+entry in the registry. They are `threads_close_motion`, `threads_leave_at_once`, `threads_ack_stays`,
+`threads_ack_clear`, `threads_ack_every_card`, `threads_fold_by_state`, `threads_conversation_status`,
+`threads_chat_cards`, `thread_id_links`, `top_thread` and `threads_sweep`, listed in
+`GRADUATED_THREADS_EXPERIMENTS` (`src/core/experimental.ts`). A saved choice of one stays in the
+config as an unknown key and changes nothing, but one saved on still says the config chose Threads
+(`threadsExperimentOn`), and `effectiveExperimentalFlags` tells every client each one is on with
+Threads (and off without them), so an older phone or page that reads one by id keeps its on rule.
+The phone reads three of them by id (`threads_ack_stays`, `threads_close_motion`,
+`threads_fold_by_state`) from those flags, so it needs no change. Since then:
+
+- Every Threads list draws its state's groups, every group folding (the flat list and the rule of
+  where to group, `thread-list-place.ts`, are gone), and every card head names its thread with its
+  TLDR (no grey latest line).
+- His Acknowledge greys a card in place for the stay, the list's Clear all lets it go, and a card
+  that leaves plays the close motion; the old cards' fold-greying, live Undo and their keys-in-view
+  slots, which no list used since batch 1, are gone too.
+- Thread id links, the chat's thread cards ("On, as cards") and the sweep's number room on a
+  choice follow Threads as a whole where they are drawn outside a Threads view.
+- The sweep counts from the moment kept in `experimental_on.threads_sweep`: that moment stays data,
+  and it now follows Threads as a whole (a write that turns Threads on records a new one, one that
+  turns them off takes it off), so the cards he has counted stay the ones counted.
+
+`task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`,
 `reply_thread_line`, `letters_as_threads`, `threads_one_card`, `threads_kept_by_walnut`,
 `brief_off`, `threads_each_question` (all in `src/core/experimental.ts`). Settings lists none of the ones of Threads (`needsThreads`), only the switch named Threads: on, each reads its choice saved in config.yaml, else what its entry declares (`inThreadsSet`: on with Threads, or read as before; `threads_sqlite` is out of the set).
 
@@ -2084,7 +2082,7 @@ can clear in one act, with one Undo.
 |---|---|---|
 | The one rule | What is unseen on a card is exactly what its own Acknowledge reads: every unread answer and node entry the card draws and the holding words for him he has not read (`cardSeenOf` over `cardView`), each named as the card names it (`{ id, at }`, the thread's `ack_answers`). The box of a decision is never among them (`decisionOwn`, by the one pick the server reads his choice by: `choice-reads.ts` `decisionPick`). So a counted card always offers an Acknowledge, and every id the server is sent is one it reads | `src/core/org/thread-sweep.ts` `sweepUnseen`, `unseenAt` |
 | The count | `sweepCount` over the cards in the order the list draws them: a card counts when the server shows it, it is not closed, and it is in the results group or holds unseen words. `recent` and `older` split at the moment the switch came on, by when he could first see the newest unseen words (`seenFrom`); a card in Needs you with nothing unseen is a decision open, never counted, named in `decisions` in drawn order | `thread-sweep.ts` `sweepCount`, `sweepWords` |
-| The moment | `experimental_on.threads_sweep` in config.yaml, the store and the pure rule of `threads_holding_ack` (`holdingAckMoment`). It follows the switch: the write that turns the switch on records now (`PUT /api/config`, the one door that writes the switches, calls `sweepSwitchWritten`), whatever an earlier time it was on left there, and the write that turns it off takes it off, so cards that arrive while it is off are older when it comes on again, not recent. A moment the same write set itself is kept (the operator's). `POST /api/v1/org/threads-sweep/start` is the fallback for a switch turned on by hand in the file: on with none recorded, it records now. The leader only, one call at a time; a test run's own switches move no moment. The page reads it with the switch (`experimentOnAt`) | `src/core/org/thread-sweep-moment.ts` `sweepMomentAfter`, `sweepSince`, `sweepSwitchWritten` |
+| The moment | `experimental_on.threads_sweep` in config.yaml, the store and the pure rule of `threads_holding_ack` (`holdingAckMoment`). It follows the switch, which since 2026-12-20 is Threads as a whole (the moment recorded while `threads_sweep` was its own switch is kept as it is): the write that turns the switch on records now (`PUT /api/config`, the one door that writes the switches, calls `sweepSwitchWritten`), whatever an earlier time it was on left there, and the write that turns it off takes it off, so cards that arrive while it is off are older when it comes on again, not recent. A moment the same write set itself is kept (the operator's). `POST /api/v1/org/threads-sweep/start` is the fallback for a switch turned on by hand in the file: on with none recorded, it records now. The leader only, one call at a time; a test run's own switches move no moment. The page reads it with the switch (`experimentOnAt`) | `src/core/org/thread-sweep-moment.ts` `sweepMomentAfter`, `sweepSince`, `sweepSwitchWritten` |
 | Older cards | `olderAcks`: what one "Acknowledge all before <day>" reads on a card, only when every unseen word on it is from before the moment. `GET .../older` counts such cards for one node's view and for every node. The cards of a view are exactly the ones its list route answers as shown, built by the same helpers in the same order (`viewOlder`: `nodeView`, `withKnownAwaits`, `shownToHim` over `sharedAnswers`; with `threads_one_id` the pointer of a thread handed to a task steps aside and the task's one record is read in its place, `handedRows`; with `threads_pop_up` the threads of tasks below listed on it, `poppedIndex` and `carriedRows`). The list handler's own steps are not exported, so the order is copied, and a guard holds the two sets equal. The read of every node goes 8 nodes at a time with a yield between, and yields every 200 threads inside a node | `thread-sweep.ts`, the route `viewOlder`, `nodeOlder`, `allOlder` |
 | The act | `POST .../ack-older` reads exactly those words, one locked write per node, decided again from the file under the lock. It only marks words read: it does not go through `patchThread`'s `ack_answers`, which closes an answered card when its last unread entry is read and moves a card that owes him an answer back to working. The stored state and close never move; a result whose every word is read is then drawn as a result he has read (Waiting), no longer in For your information. With `threads_requests` on, the replies those words are get the mark his Acknowledge gives them, by the requests layer's own rule for a press (`thread-requests-write.ts` `pressActsOn`, the code the store runs for `acts.seen`), so a request's status and the read marks say the same; a node no write has numbered yet is numbered by a first write that changes nothing of its own, and read in the next (`numbersDueIn`). A session's batch reads no holding words with real words, which are his own to read (`heldNamedOf`). The act closes nothing itself, but its read marks may: with `threads_close_settled` on, a card whose every answer the batch read and that asks him nothing closes at its node's next settle pass, as a card he read himself does (the choice says so: "Seen cards may close later, as after your Acknowledge") | `src/core/org/thread-sweep-batch.ts` `readOlderIn`, `readOlder` |
 | Undo | What a batch changed is recorded the way one press is (`recordPress`), kept in the server's memory for 15 minutes, never on the thread. `POST .../undo` puts each mark back where it still stands as the batch left it (`undoPress`), the replies it marked too. A card of the batch that Walnut itself closed as settled since (`thread-closed-by.ts` `settledByWalnut`: the settled rule, a done thread's day, a completed task) comes back too, in the same locked write: it is opened again by the one reopen write (`thread-settle.ts` `reopenSettled`), what that close wrote over goes back to what the batch left (the seen mark it stamped, the read marks it dated again, the thread's time and last writer when nothing wrote on it since), and then its marks are taken back like the others. It counts in `cards`, and `reopened` says how many of them (the bar: "Brought back 3 cards, 1 reopened"). A card he closed himself, one a node closed, and one moved or merged away since (or no longer in the file) stays as it is and is counted in `gone`, never as brought back; after 15 minutes, a second Undo or a restart: `410 undo_gone` | `thread-sweep-batch.ts` `undoOlderIn`, `openedAgain`, `keepSweepBatch` |

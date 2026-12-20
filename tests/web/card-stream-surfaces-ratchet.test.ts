@@ -19,7 +19,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { THREAD_LIST_PLACES } from '../../web/src/components/org/thread-list-place'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const ORG = 'web/src/components/org'
@@ -154,11 +153,10 @@ describe('ratchet: every Threads list and card outside it shows its reply as it 
   })
 
   it('every place a Threads list is drawn is a streaming surface', () => {
-    for (const place of THREAD_LIST_PLACES) {
-      const at = [...src.keys()].filter((f) => src.get(f)!.includes(`place="${place}"`))
-      expect(at.length, `no list drawn at ${place}`).toBeGreaterThan(0)
-      for (const f of at) expect(leaves.get(f)?.length ?? 0, `${f} draws the list at ${place} with no stream around it`).toBeGreaterThan(0)
-    }
+    const at = [...src.keys()].filter((f) => f !== `${ORG}/OrgThreads.tsx` && /<OrgThreads\b/.test(src.get(f)!))
+    // The Org rail, a chat's Threads pane and the Threads-only view.
+    expect(at.length, 'no Threads list drawn').toBeGreaterThanOrEqual(3)
+    for (const f of at) expect(leaves.get(f)?.length ?? 0, `${f} draws the list with no stream around it`).toBeGreaterThan(0)
   })
 
   it('one way to provide the stream: only the provider opens the context or makes the store', () => {

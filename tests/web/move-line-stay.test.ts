@@ -31,7 +31,7 @@ describe('a move line is dropped only for a card whose copy stays saying where i
   })
 
   it('his own leave plays no stay: the line stays', () => {
-    const undo = noteOwnLeave('th-00000000ba01', true)
+    const undo = noteOwnLeave('th-00000000ba01')
     try {
       expect(staysForMove('th-00000000ba01', 'review', went)).toBe(false)
     } finally {

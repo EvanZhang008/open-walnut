@@ -145,8 +145,8 @@ describe('every card kind hands its head the words it draws', () => {
     expect(src).toMatch(/<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{desc\} hold=\{fold\.nameHeld\} line=\{headLine\} \/>/)
     const at = src.indexOf('const headDrawn = drawnOnNodeCard(')
     const made = src.slice(at, src.indexOf('});', at))
-    for (const part of ['folded,', 'body: bodyWhole', 'latest: names || fold.latestHeld ? null : headLatest?.text', 'boxes: boxed ? boxes : null', 'decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text }', 'held: held && !boxed ? heldText : null']) expect(made, part).toContain(part)
-    // It reads the fold, made just before it: what a folded card and a held latest line draw.
+    for (const part of ['folded,', 'body: bodyWhole', 'latest: null', 'boxes: boxed ? boxes : null', 'decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text }', 'held: held && !boxed ? heldText : null']) expect(made, part).toContain(part)
+    // It reads the fold, made just before it: what a folded card draws (no latest line since threads_conversation_status graduated).
     expect(src.indexOf('const fold = useThreadFold('), 'the fold is read before the list').toBeLessThan(at)
   })
   it('a thread of a task below: one list from drawnOnPoppedCard, its question row in it on both branches', () => {
@@ -203,10 +203,9 @@ describe('a head\'s TLDR line is drawn, or not, as it was when its hold began (h
   it('not held: the line the card draws now, every render', () => {
     expect(walk([['Stake the beans.', false], [null, false], ['Stake the beans.', false]])).toEqual(['Stake the beans.', null, 'Stake the beans.'])
   })
-  it('the node\'s card holds it for the stretch its latest line is held, and the head reads the hold through the one rule', () => {
+  it('the node\'s card holds it for the stretch its answer is kept in a Threads list, and the head reads the hold through the one rule', () => {
     const fold = read('web/src/components/org/thread-fold.tsx')
     expect(fold).toMatch(/const nameHeld = inList && kept && !drawnFolded;/)
-    expect(fold).toMatch(/const latestHeld = nameHeld && !had;/)
     const head = read('web/src/components/org/ConversationStatus.tsx')
     expect(head).toMatch(/const tldr = heldTldrOf\(was, now, hold\);/)
   })

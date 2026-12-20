@@ -298,19 +298,3 @@ test('with the cards mode off (Threads On in the + menu) the chat draws the repl
   await expect(cardOf(hist, T.herb)).toBeVisible({ timeout: 30_000 })
   expect(errors).toEqual([])
 })
-
-test('with the experiment off the chat draws the reply as words: no card, no grey', async ({ page }) => {
-  // The last route registered answers first: the file's flags, the chat cards off.
-  await page.route('**/api/config', async (route) => {
-    if (route.request().method() !== 'GET') return route.fallback()
-    const res = await route.fetch()
-    const json = await res.json() as { config?: { experimental?: Record<string, boolean> } }
-    const experimental = { ...json.config?.experimental, ...Object.fromEntries(FLAGS.map((f) => [f, true])), top_thread: false, threads_chat_cards: false }
-    await route.fulfill({ response: res, json: { ...json, config: { ...json.config, experimental } } })
-  })
-  const { hist, errors } = await openChat(page, false)
-  await expect(hist).toContainText('CD_THYME', { timeout: 30_000 })
-  await expect(hist.getByTestId('chat-thread-card')).toHaveCount(0)
-  await expect(hist.locator('[data-ack-stay-box]')).toHaveCount(0)
-  expect(errors).toEqual([])
-})

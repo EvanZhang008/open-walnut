@@ -586,7 +586,7 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
  * panel's click.
  */
 const BODY_STORES: Record<string, number> = {
-  '(body)': 24,
+  '(body)': 22,
   'useBoardTab': 1,
   'useChatCardsView>useView': 1,
   'useEngineSettingsEntry': 2,

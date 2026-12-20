@@ -36,7 +36,7 @@ export function OneCardFrame({ testId, children, onClose, closeLabel, closeTestI
 
 const CLOSE_LABEL = 'Hide this card: it stays the task\'s question';
 
-export function AskCardFrame({ title, question, detail, status, answer, tools, className = '', testId, data, onClose, closeLabel, closeTestId, closeStay }: {
+export function AskCardFrame({ title, question, detail, status, answer, tools, className = '', testId, data, onClose, closeLabel, closeTestId }: {
   /** The task it is from, where the list holds several tasks' asks (a link to open it). */
   title?: ReactNode;
   /** What it asks; absent when its own card below says it (a live prompt). */
@@ -57,8 +57,6 @@ export function AskCardFrame({ title, question, detail, status, answer, tools, c
   onClose?: () => void;
   closeLabel?: string;
   closeTestId?: string;
-  /** What stands where the × was while the card is greyed by it (a Threads list's stay: stay-label.tsx FoldStayHead), drawn last so the × keeps its neighbour. */
-  closeStay?: ReactNode;
 }) {
   // Its question and why are cut to a few lines; when they are, Show more under them shows them
   // whole in the card (2026-11-21, UI audit: a Yes / No card's why ended in an ellipsis with no way
@@ -76,7 +74,6 @@ export function AskCardFrame({ title, question, detail, status, answer, tools, c
       <FoldToggle fold={text} className="ask-card-more" testId="ask-card-more" />
       {status}
       <div className="ask-card-answer">{answer}{tools ? <span className="ask-card-tools">{tools}</span> : null}</div>
-      {onClose ? closeStay : null}
     </div>
   );
 }

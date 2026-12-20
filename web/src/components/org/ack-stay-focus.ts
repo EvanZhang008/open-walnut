@@ -3,28 +3,23 @@
  * or box he greyed, and past every card his Clear all lets go. Never to a greyed key (a second Enter
  * would act on what he did not see), never a scroll.
  */
-import { CARD_ROWS, wholeIn } from './leave-motion-parts';
+import { CARD_ROWS } from './leave-motion-parts';
 import { isLocalWords } from './thread-drawn-now';
-import { viewOf } from '@/utils/clip-ancestors';
 
 /**
  * The focus in the card or box he greys (its Acknowledge is hidden, which would drop the focus to the
  * page) goes on as his eyes do: from a box, to the next Acknowledge of a box still live in the same
  * card (else the one before it); else to the head of the next card he can act on in the list, else
- * the last one before it. Never scrolls. `rows`: what he greys. `o`: the list's own way on (useAckStay
- * `onward`), the Threads list's (LIST_ONWARD) when it gives none. A click that gave no key the focus
- * (WebKit) is read from the key he pressed when the list keeps it (`o.pressedIn`). `stays`: the card
- * stays his after this press (a box greyed while its decision or another part still waits on him): the
- * focus never leaves it (focusOnwardFrom).
+ * the last one before it, by the Threads list's way on (LIST_ONWARD). Never scrolls. `rows`: what he
+ * greys. `stays`: the card stays his after this press (a box greyed while its decision or another part
+ * still waits on him): the focus never leaves it (focusOnwardFrom).
  */
-export function focusOnward(threadId: string, rows: string, o: FocusOnward = LIST_ONWARD, stays = false): void {
+export function focusOnward(threadId: string, rows: string, stays = false): void {
   if (typeof document === 'undefined') return;
-  const active = document.activeElement;
-  const lost = !active || active === document.body;
-  const pressed = active?.closest<HTMLElement>(rows) ?? (lost ? o.pressedIn?.(threadId, rows) ?? null : null);
+  const pressed = document.activeElement?.closest<HTMLElement>(rows) ?? null;
   const card = pressed?.closest<HTMLElement>(CARD_ROWS);
   if (!pressed || !card || card.dataset.threadId !== threadId) return;
-  focusOnwardFrom(pressed, card, o, stays);
+  focusOnwardFrom(pressed, card, LIST_ONWARD, stays);
 }
 
 /**
@@ -60,10 +55,9 @@ const GROUP_HEAD = '[data-testid="org-thread-group-head"]';
 
 /**
  * Where focusOnwardFrom looks: the keys inside a card, the list around it, its cards and the head each card
- * is entered by. `seen`: only a key or head in his view takes it, else `home` (the card he greyed) does.
- * `pressedIn`: the part of a card his last press was in, kept by the list (focusOnward).
+ * is entered by; `home` takes it where none does (the card he greyed).
  */
-export interface FocusOnward { keys: string; list: string; cards: string; head: string; seen?: boolean; home?: (card: HTMLElement, at?: HomeFrom) => void; pressedIn?: (threadId: string, rows: string) => HTMLElement | null }
+export interface FocusOnward { keys: string; list: string; cards: string; head: string; home?: (card: HTMLElement, at?: HomeFrom) => void }
 
 /** Where `home` takes the focus from: the part of the card he pressed (a box: its own label first), and the key that held the focus at his press (it may be taken). */
 export interface HomeFrom { pressed?: HTMLElement; from?: Element | null }
@@ -82,16 +76,15 @@ export interface HomeFrom { pressed?: HTMLElement; from?: Element | null }
  * did not see), never a scroll.
  */
 export function focusOnwardFrom(pressed: HTMLElement, card: HTMLElement, o: FocusOnward, stays = false): void {
-  const seen = (el: HTMLElement | null | undefined): el is HTMLElement => !!el && wholeIn(el.getBoundingClientRect(), viewOf(el));
   const home = () => { const from = document.activeElement; if (from !== pressed) o.home?.(card, { ...(pressed !== card ? { pressed } : {}), from }); };
   if (pressed !== card) {
-    const keys = Array.from(card.querySelectorAll<HTMLElement>(o.keys)).filter((k) => !pressed.contains(k) && !k.closest('[data-ack-stay-box]') && (!o.seen || seen(k)));
+    const keys = Array.from(card.querySelectorAll<HTMLElement>(o.keys)).filter((k) => !pressed.contains(k) && !k.closest('[data-ack-stay-box]'));
     const key = keys.find((k) => pressed.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) ?? keys.at(-1);
     if (key) { key.focus({ preventScroll: true }); return; }
     if (stays) { home(); return; }
   }
   // Main's rule on the Threads list: the next card not greyed, whatever it draws; one with no head (a folded row) sends it home.
-  const live = Array.from(card.closest(o.list)?.querySelectorAll<HTMLElement>(o.cards) ?? []).filter((c) => c !== card && !card.contains(c) && !c.hasAttribute('data-ack-stay') && (!o.seen || seen(c.querySelector<HTMLElement>(o.head))));
+  const live = Array.from(card.closest(o.list)?.querySelectorAll<HTMLElement>(o.cards) ?? []).filter((c) => c !== card && !card.contains(c) && !c.hasAttribute('data-ack-stay'));
   const next = live.find((c) => card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ?? live.at(-1);
   const head = next?.querySelector<HTMLElement>(o.head);
   if (head) head.focus({ preventScroll: true }); else home();
@@ -169,33 +162,19 @@ const OWN_LABEL_FRAMES = 20;
 const cssValue = (v: string): string => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(v) : v.replace(/["\\]/g, '\\$&'));
 
 /**
- * The focus after his Undo on a list that makes the card live at once (useAckStay `liveUndo`), and after its
- * refusal: the key he pressed goes in that frame, so the focus stays on the card's own label (home), never the
- * page. Only while it is on that card's own label (his Undo key, "Undone") or nowhere: a key or field of the
- * card he moved to meanwhile keeps it (review ov6 r2 m7a).
- */
-export function focusAfterUndo(threadId: string, o: FocusOnward | undefined): void {
-  if (typeof document === 'undefined' || !o?.home) return;
-  const a = document.activeElement;
-  const lost = !a || a === document.body;
-  const card = lost ? o.pressedIn?.(threadId, CARD_ROWS) : a.closest(OWN_ANY) ? a.closest<HTMLElement>(CARD_ROWS) : null;
-  if (card?.dataset.threadId === threadId) o.home(card, { from: null });
-}
-
-/**
  * The focus his box press left on that box's own label, after the server filed the press as taking the
  * card from its group (useAckStay boxPressMoved): the card greys whole and its own label takes the box's
  * place, so the focus goes there, never to the page. Only while it is on the page or on that card's own
- * label (focusOwnLabel's rule); a list with no `home` keeps its focus as it is.
+ * label (focusOwnLabel's rule).
  */
-export function focusHomeAgain(threadId: string, o: FocusOnward = LIST_ONWARD): void {
-  if (typeof document === 'undefined' || !o.home) return;
+export function focusHomeAgain(threadId: string): void {
+  if (typeof document === 'undefined') return;
   const a = document.activeElement;
   const lost = !a || a === document.body;
   const card = lost
-    ? o.pressedIn?.(threadId, CARD_ROWS) ?? document.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${cssValue(threadId)}"]:not([data-copy])`)
+    ? document.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${cssValue(threadId)}"]:not([data-copy])`)
     : a.closest(OWN_ANY) ? a.closest<HTMLElement>(CARD_ROWS) : null;
-  if (card?.dataset.threadId === threadId) o.home(card, { from: null });
+  if (card?.dataset.threadId === threadId) focusOwnLabel(card, { from: null });
 }
 
 /** A box's own Acknowledge. */

@@ -3,11 +3,10 @@
  * their groups. The solid striped grey box drawn over a leaving card (ack-box.ts, picked 2026-12-05)
  * is retired (2026-12-07, the user: a card went to Needs you under his eyes as that box, looking
  * acknowledged): no `.thread-leaving-fill` is ever in the page. What his Acknowledge draws now:
- *  - with the stays on (threads_ack_stays): the card (or one box of a boxed card) greys in place,
+ *  - the card (or one box of a boxed card) greys in place (part of Threads, once threads_ack_stays),
  *    exactly its rectangle (its height too, within 1 px: the label is drawn in the room its controls
  *    had), "Acknowledged" on one line inside it, its words and its label read at 4.5:1 or more on its
- *    ground; the row below does not move (1 px); at the stay's end it fades and goes;
- *  - with the stays off: the card fades at once where it stands, no grey layer over it, then goes.
+ *    ground; the row below does not move (1 px); at the stay's end it fades and goes.
  * Cases: a whole card light and dark at 1440 and 800, one box light and dark at 1440 and light at 800.
  * Stills under test-results/ackgrey-shots/ (`<case>-before.png` at his click, `<case>.png` greyed). Invented garden data, written into each node's file before
  * its first read.
@@ -25,22 +24,21 @@ import { endTimer, sampleFade } from './thread-leave-stay-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const BASE = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'brief_off', 'threads_one_card', 'threads_fold_by_state', 'threads_leave_at_once', 'threads_close_motion']
+const BASE = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'brief_off', 'threads_one_card', 'threads_fold_by_state']
 const SHOTS = process.env.ACKGREY_SHOTS ?? 'test-results/ackgrey-shots'
 const RAIL = '[data-testid="org-rail"]'
 const cardSel = (id: string) => `${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 
 type Kind = 'card' | 'box'
-type Case = { kind: Kind; theme: 'light' | 'dark'; width: number; stays: boolean }
+type Case = { kind: Kind; theme: 'light' | 'dark'; width: number }
 const CASES: Case[] = [
-  { kind: 'card', theme: 'light', width: 1440, stays: true }, { kind: 'card', theme: 'dark', width: 1440, stays: true },
-  { kind: 'card', theme: 'light', width: 800, stays: true }, { kind: 'card', theme: 'dark', width: 800, stays: true },
-  { kind: 'box', theme: 'light', width: 1440, stays: true }, { kind: 'box', theme: 'dark', width: 1440, stays: true },
-  { kind: 'box', theme: 'light', width: 800, stays: true },
-  { kind: 'card', theme: 'light', width: 1440, stays: false },
+  { kind: 'card', theme: 'light', width: 1440 }, { kind: 'card', theme: 'dark', width: 1440 },
+  { kind: 'card', theme: 'light', width: 800 }, { kind: 'card', theme: 'dark', width: 800 },
+  { kind: 'box', theme: 'light', width: 1440 }, { kind: 'box', theme: 'dark', width: 1440 },
+  { kind: 'box', theme: 'light', width: 800 },
 ]
-const name = (c: Case) => `${c.kind}-${c.theme}-${c.width}${c.stays ? '' : '-no-stay'}`
+const name = (c: Case) => `${c.kind}-${c.theme}-${c.width}`
 // Each case on a node of its own, its threads ids made from its place in CASES.
 const nodes = new Map<string, { project: string; target: string; below: string; ackId: string }>()
 const made: string[] = []
@@ -105,8 +103,8 @@ async function openLead(page: Page, c: Case, project: string): Promise<Locator> 
     if (document.documentElement) start()
     else document.addEventListener('DOMContentLoaded', start)
   })
-  const flags = [...BASE, ...(c.kind === 'box' ? ['threads_card_boxes'] : []), ...(c.stays ? ['threads_ack_stays'] : [])]
-  await pinPageFlags(page, flags, c.stays ? [] : ['threads_ack_stays'])
+  const flags = [...BASE, ...(c.kind === 'box' ? ['threads_card_boxes'] : [])]
+  await pinPageFlags(page, flags)
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -159,9 +157,7 @@ function contrast(a: string, b: string): number {
 
 for (const c of CASES) {
   const what = c.kind === 'card' ? 'a whole card' : 'one box of a boxed card'
-  test(c.stays
-    ? `his Acknowledge of ${what}, ${c.theme}, ${c.width} wide: greyed in place with "Acknowledged" on one line, never a striped box, then it fades`
-    : `his Acknowledge of ${what} with the stays off, ${c.theme}, ${c.width} wide: it fades at once where it stands, never a striped box`, async ({ page }) => {
+  test(`his Acknowledge of ${what}, ${c.theme}, ${c.width} wide: greyed in place with "Acknowledged" on one line, never a striped box, then it fades`, async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     const n = nodes.get(name(c))!
@@ -180,27 +176,10 @@ for (const c of CASES) {
     await resting(page, rail.getByTestId('org-thread-groups'))
     const was = await resting(page, part)
     const belowAt = (await below.boundingBox())!.y
-    if (c.stays) {
-      const rb = (await rail.boundingBox())!
-      const top0 = Math.max(0, was.y - 60)
-      await page.screenshot({ path: `${SHOTS}/${name(c)}-before.png`, clip: { x: rb.x, y: top0, width: Math.min(1280, rb.width), height: Math.min(900 - top0, was.height + 180) } })
-    }
+    const rb = (await rail.boundingBox())!
+    const top0 = Math.max(0, was.y - 60)
+    await page.screenshot({ path: `${SHOTS}/${name(c)}-before.png`, clip: { x: rb.x, y: top0, width: Math.min(1280, rb.width), height: Math.min(900 - top0, was.height + 180) } })
     const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && /threads/.test(r.url()), { timeout: 30_000 })
-    if (!c.stays) {
-      // No stay: the copy fades from his click, with no grey layer over it.
-      const fading = sampleFade(page, 6_000)
-      await ack.click()
-      await answered
-      const f = await fading
-      console.log(`ack grey look ${name(c)}`, JSON.stringify(f))
-      expect(f.most, 'a copy leaves').toBeGreaterThan(0)
-      expect(f.minOpacity, 'it fades').toBeLessThan(0.6)
-      expect(f.goneAt, 'then it is gone').toBeGreaterThan(0)
-      await expect(page.locator(cardSel(n.target))).toHaveCount(0)
-      expect(await fills(page), 'no striped box').toBe(0)
-      expect(errors).toEqual([])
-      return
-    }
     await ack.click()
     await answered
     await expect(part).toHaveAttribute(c.kind === 'card' ? 'data-ack-stay' : 'data-ack-stay-box', '')

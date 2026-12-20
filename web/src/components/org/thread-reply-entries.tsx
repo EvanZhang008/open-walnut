@@ -59,7 +59,7 @@ import { Words, bubblesOf, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { isLive, type LiveMark } from './card-live-thread';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
-import { AtPressRoot, BoxStayLabelContext, BoxStaySlot, useBoxStay } from './stay-label';
+import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { CardWriteFailure } from './thread-write-failure';
 import { useOpenerFrom } from './thread-opener-from';
@@ -151,8 +151,8 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   const rows = newestOnly ? rowsOf(entries.slice(-1), []) : rowsOf(entries, holding);
   const others = entries.length - 1;
   // One rule with the boxes and the guard (thread-card-ack.ts): an entry's own, and holding words for him he has not read (unreadReplyOf).
-  const entryAckOf = (e: CardEntry<OrgThreadMessage>) => entryAckDrawn(t, e, { ackEach, decision });
-  const holdAckOf = (h: ThreadExchange<OrgThreadMessage>) => holdAckDrawn(t, h, ackEach);
+  const entryAckOf = (e: CardEntry<OrgThreadMessage>) => entryAckDrawn(e, { ackEach, decision });
+  const holdAckOf = (h: ThreadExchange<OrgThreadMessage>) => holdAckDrawn(h, ackEach);
   // A holding row's key that is the card's one way to say "read" (a card at work or waiting has no
   // Acknowledge of its own) is drawn as the card's Acknowledge is, primary; one beside others is quiet.
   const keys = rows.filter((r) => ('holding' in r ? holdAckOf(r.holding) : entryAckOf(r.entry))).length;
@@ -223,12 +223,12 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
 }
 
 /**
- * An entry's row: acknowledged while the card stays for him (threads_ack_stays, useAckStay.tsx
+ * An entry's row: acknowledged while the card stays for him (useAckStay.tsx
  * useBoxStay), it stands greyed in place until the list's timer, "Acknowledged" on its Acknowledge.
  */
 function BoxStayRow({ threadId, ackId, children, ...rest }: { threadId: string; ackId: string | undefined; children: ReactNode } & LiHTMLAttributes<HTMLLIElement> & Record<`data-${string}`, string | undefined>) {
   const stay = useBoxStay(threadId, ackId);
-  return <li {...rest} {...stay.attrs}><AtPressRoot scope={ENTRY_ROWS}><BoxStayLabelContext.Provider value={stay.label}>{children}</BoxStayLabelContext.Provider></AtPressRoot></li>;
+  return <li {...rest} {...stay.attrs}><BoxStayLabelContext.Provider value={stay.label}>{children}</BoxStayLabelContext.Provider></li>;
 }
 
 /**

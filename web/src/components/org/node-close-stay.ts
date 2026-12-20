@@ -1,5 +1,5 @@
 /**
- * A card its node closed as finished stays in its place under his eyes (threads_ack_stays with
+ * A card its node closed as finished stays in its place under his eyes (the list's stay with
  * threads_node_closes_finished; 2026-12-10, QA on the deployed build: the card stayed saying only
  * "Closed", with no reason, no Reopen and no destination, and left no "Moved to Done" line). It is one
  * more stay of the list's greyed set (ack-stay.ts), so it runs on the same clock as his own

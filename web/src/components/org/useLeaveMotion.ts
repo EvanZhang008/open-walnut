@@ -1,28 +1,26 @@
 /**
- * A surface that draws thread cards runs the close motion on its root (experiment
- * threads_close_motion, leave-motion.ts): the Threads lists (OrgThreads: the pane beside a chat,
- * Threads only, the org rail), the card above a chat (TopThread) and a task row's card
- * (ThreadAskCard). tests/web/thread-close-motion-guard.test.ts holds every surface that draws a
- * ThreadItem to it.
+ * A surface that draws thread cards runs the close motion on its root (leave-motion.ts): the Threads
+ * lists (OrgThreads: the pane beside a chat, Threads only, the org rail), the card above a chat
+ * (TopThread) and a task row's card (ThreadAskCard). tests/web/thread-close-motion-guard.test.ts holds
+ * every surface that draws a ThreadItem to it.
  *
  * Call it before the surface's scroll keeper (useThreadsHold): its layout effect puts a card React
  * just removed back in its place in the same commit, so the keeper sees nothing move. `key` names
  * what the root shows (a node): another one shown starts afresh, and its cards never play a close.
- * `order`: when a card leaves the flow (LeaveOrder), named by every surface. Off: nothing is attached. A root that goes whole with its card (the chat's top, a task row's asks)
- * hands its close over as it unmounts (leave-handover.ts). `went`: where the node took a card he
- * reads (a list with the stays on): that card stays, saying so (leave-motion-stay.ts). It returns
- * whether a copy still plays in the root, and `onIdle` is told as the last copy goes: a list that would
- * draw no root once its last card went keeps the root drawn until then.
+ * `order`: when a card leaves the flow (LeaveOrder), named by every surface. A root that goes whole
+ * with its card (the chat's top, a task row's asks) hands its close over as it unmounts
+ * (leave-handover.ts). `went`: where the node took a card he reads (a list): that card stays, saying
+ * so (leave-motion-stay.ts). It returns whether a copy still plays in the root, and `onIdle` is told as
+ * the last copy goes: a list that would draw no root once its last card went keeps the root drawn
+ * until then.
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { attachLeaveMotion, type LeaveMotion, type LeaveOrder } from './leave-motion';
 import type { WentOf } from './leave-motion-stay';
 import { handOver, placeOf, type Link } from './leave-handover';
 
 export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, order: LeaveOrder, went?: WentOf | null, onIdle?: () => void): () => boolean {
-  const on = useExperimental('threads_close_motion');
   const engine = useRef<LeaveMotion | null>(null);
   // Read when a card goes, never at the attach: the latest one the surface drew.
   const wentNow = useRef(went);
@@ -32,11 +30,11 @@ export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, 
   const shown = useRef(key);
   const place = useRef<Link | null>(null);
   useLayoutEffect(() => {
-    const root = on ? ref.current : null;
+    const root = ref.current;
     const was = engine.current;
     if (was && (was.root !== root || shown.current !== key)) {
-      // The same surface, on, that drew no root this time: React took the root out with its card.
-      if (on && !root && shown.current === key) handOver(was, place.current);
+      // The same surface that drew no root this time: React took the root out with its card.
+      if (!root && shown.current === key) handOver(was, place.current);
       else was.stop();
       engine.current = null;
     }

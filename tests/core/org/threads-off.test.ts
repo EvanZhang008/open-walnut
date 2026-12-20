@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import {
-  EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, RETIRED_THREADS_EXPERIMENTS, THREADS_EXPERIMENT, effectiveExperimentalFlags, experimentalEnabled,
+  EXPERIMENTAL_FEATURES, EVERY_EXPERIMENT, GRADUATED_THREADS_EXPERIMENTS, RETIRED_THREADS_EXPERIMENTS, THREADS_EXPERIMENT, effectiveExperimentalFlags, experimentalEnabled,
   needsThreads, THREADS_BY_RUN, threadsExperimentOn, type ExperimentalFeatureId,
 } from '../../../src/core/experimental.js'
 import {
@@ -42,8 +42,38 @@ describe('the experiment threads', () => {
     for (const id of FAMILY) expect(experimentalEnabled({ [id]: true }, 'threads'), id).toBe(true)
   })
 
+  it('a config whose only Threads experiment turned on is a graduated one still chose Threads', () => {
+    expect(GRADUATED_THREADS_EXPERIMENTS).toHaveLength(11)
+    for (const id of GRADUATED_THREADS_EXPERIMENTS) {
+      expect(EXPERIMENTAL_FEATURES.some((f) => f.id === id), `${id} is graduated, not registered`).toBe(false)
+      expect(RETIRED_THREADS_EXPERIMENTS, `${id} is graduated, not retired`).not.toContain(id)
+      expect(needsThreads(id), id).toBe(true)
+      expect(threadsExperimentOn({ [id]: true }), id).toBe(true)
+      expect(experimentalEnabled({ [id]: true }, 'threads'), id).toBe(true)
+      // Turned off, or with his own choice of threads, it says nothing.
+      expect(threadsExperimentOn({ [id]: false }), id).toBe(false)
+      expect(threadsExperimentOn({ [id]: true, threads: false }), id).toBe(false)
+    }
+  })
+
+  it('an older client reads a graduated id on with Threads and a retired id off, whatever was saved', () => {
+    const graduated = GRADUATED_THREADS_EXPERIMENTS[0]!
+    const retired = RETIRED_THREADS_EXPERIMENTS[0]!
+    // Threads on by Every experiment on (as his config), the old choices saved the other way round.
+    const on = effectiveExperimentalFlags({ [EVERY_EXPERIMENT]: true, [graduated]: false, [retired]: true })
+    expect(on[graduated]).toBe(true)
+    expect(on[retired]).toBe(false)
+    for (const id of GRADUATED_THREADS_EXPERIMENTS) expect(effectiveExperimentalFlags({ threads: true, [id]: false })[id], id).toBe(true)
+    for (const id of RETIRED_THREADS_EXPERIMENTS) expect(effectiveExperimentalFlags({ threads: true, [id]: true })[id], id).toBe(false)
+    // A graduated part is on with Threads, as it read while it was a part in the set: off with Threads off.
+    for (const id of GRADUATED_THREADS_EXPERIMENTS) {
+      expect(effectiveExperimentalFlags({ threads: false, [id]: true })[id], id).toBe(false)
+      expect(effectiveExperimentalFlags({})[id], id).toBe(false)
+    }
+  })
+
   it('a config whose only Threads experiment turned on is a retired one still chose Threads', () => {
-    expect(RETIRED_THREADS_EXPERIMENTS).toHaveLength(13)
+    expect(RETIRED_THREADS_EXPERIMENTS).toHaveLength(14)
     for (const id of RETIRED_THREADS_EXPERIMENTS) {
       expect(EXPERIMENTAL_FEATURES.some((f) => f.id === id), `${id} is retired, not registered`).toBe(false)
       expect(threadsExperimentOn({ [id]: true }), id).toBe(true)

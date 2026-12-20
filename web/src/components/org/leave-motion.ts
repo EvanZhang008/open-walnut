@@ -1,5 +1,5 @@
 /**
- * The page side of a thread card's close (experiment threads_close_motion; the plan, its numbers
+ * The page side of a thread card's close (part of Threads; once experiment threads_close_motion; the plan, its numbers
  * and their reasons: close-motion.ts). One mechanism for every surface that draws thread cards: a
  * surface's root runs it through useLeaveMotion (tests/web/thread-close-motion-guard.test.ts).
  *
@@ -71,7 +71,7 @@ import { scrollBoxOf } from '@/utils/open-at-newest';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import '@/styles/thread-close-motion.css';
 
-/** A card gone this soon after his action went in its frame (threads_leave_at_once): its motion starts at the action. */
+/** A card gone this soon after his action went in its frame (thread-left.ts): its motion starts at the action. */
 const ACTION_FRAME_MS = 200;
 
 export { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT, noteOwnLeave, type Removed } from './leave-motion-parts';

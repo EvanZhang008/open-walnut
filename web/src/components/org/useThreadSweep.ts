@@ -1,5 +1,5 @@
 /**
- * The sweep of a Threads list (experiment threads_sweep): the count at its top, the jump to the next
+ * The sweep of a Threads list (part of Threads; once experiment threads_sweep): the count at its top, the jump to the next
  * card he has not seen (the count key) or to the next card that waits on his decision with nothing
  * unseen on it (the decisions key: two runs, thread-sweep-page-model.ts SweepRun), and the keys on
  * the card that has the sweep's focus. One hook for the list
@@ -160,8 +160,9 @@ interface Held { id: string; run: SweepRun; frame: HTMLElement; shown: number; e
 
 export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   const { node, root, rows, groups, stays, listed, triage, shared, now, reveal, failureOf, subscribeFailures } = list;
-  // The flags as one object: the moment the switch came on rides the same read (useExperimental.ts experimentOnAt).
-  const switchOn = experimentalEnabled(useExperimentalFlags(), SWEEP_ID);
+  // The sweep is part of Threads: its switch is Threads as a whole, read from the flags as one object so
+  // the moment it came on rides the same read (useExperimental.ts experimentOnAt).
+  const switchOn = experimentalEnabled(useExperimentalFlags(), 'threads');
   const on = switchOn && !!node && !!groups;
   const since = useSweepSince(on, switchOn);
   const sweep = useMemo(() => {

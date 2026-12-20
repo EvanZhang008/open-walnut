@@ -1,23 +1,23 @@
 /**
- * "Clear all" at the top of the Threads list (experiment threads_ack_clear;
+ * "Clear all" at the top of the Threads list (part of Threads, once experiment threads_ack_clear;
  * web/src/components/org/ThreadListBar.tsx): the list's own Clear all, the one a greyed card's foot
  * offers, as a key in the list's bar row, at the right of the sweep's count when that is on
  * (threads_sweep), so he finds it without hunting for a greyed card. Invented garden data. One card
  * alone and the focus after a press by key are thread-clear-all-top-keys.spec.ts.
  *
- *  1. threads_ack_clear off: a card he acknowledges greys, and the list has no key and no bar row;
- *  2. on, nothing greyed: no key; the row's room is kept, empty: no mark, no ground, one key's line tall;
- *  3. he acknowledges two cards: both grey, the top key reads "Clear all (2)" (the cards keep their
+ *  1. (nothing greyed with the sweep off: gone, the sweep is on with Threads since threads_sweep
+ *     graduated on 2026-12-20; nothing greyed with it on is case 4's start)
+ *  2. he acknowledges two cards: both grey, the top key reads "Clear all (2)" (the cards keep their
  *     own key), the card under his pointer keeps its place as the key comes; a press lets both go in
  *     one motion and writes nothing, the key goes and the focus is on the first card that stays in
  *     his view; with a press still on its way the key stays, counts it, and keeps the focus;
- *  4. a list too short to scroll (1440 x 1000, V_SHORT): the card he presses, and the cards around it, stand where they
+ *  3. a list too short to scroll (1440 x 1000, V_SHORT): the card he presses, and the cards around it, stand where they
  *     stood as the key comes and as it goes, read every frame for 4.5 s after each press;
- *  5. with threads_sweep on too: one row, the count at the left and the key at the right, the count's
+ *  4. with threads_sweep on too: one row, the count at the left and the key at the right, the count's
  *     jump still lands a card below the row; after the clear the row stays for the count;
- *  6. the session's Threads pane and the threads-only view: the key is there, inside the scroller and
+ *  5. the session's Threads pane and the threads-only view: the key is there, inside the scroller and
  *     below what a header covers, and works;
- *  7. 390 px wide and dark with both on: one row, the key at the right of the count's line, nothing
+ *  6. 390 px wide and dark with both on: one row, the key at the right of the count's line, nothing
  *     overlaps and nothing is wider than the page; with a second key in the slot the keys are still
  *     one line, on the count's line.
  * Pictures go to CLEAR_OUT. The moment the sweep came on is never written here (the sweep's own spec
@@ -44,7 +44,7 @@ const PROJECT_SHORT = `Garden herbs ${STAMP}`
 const OUT = process.env.CLEAR_OUT ?? 'test-results/thread-clear-all-top'
 const V: View = { width: 1440, height: 900, theme: 'light' }
 /**
- * Scenario 4's window: its two open cards fit with room to spare. Since every card head draws its
+ * Scenario 3's window: its two open cards fit with room to spare. Since every card head draws its
  * title and one line under it (thread-tldr.ts headTldrOf: "never empty while the thread has words
  * other than its title"), the two filled 900 px with 14 px over, and the list scrolled.
  */
@@ -68,7 +68,7 @@ const made: string[] = []
 const lead = { task: '' }
 const host = { task: '', sid: '' }
 const leadShort = { task: '' }
-/** Posted after the switch came on, so the sweep counts them whatever its moment is: one for 4, one for 7. */
+/** Posted after the switch came on, so the sweep counts them whatever its moment is: one for 4, one for 6. */
 const fresh = { both: '', narrow: '' }
 let home = ''
 let releaseServer: RestoreServerFlags | undefined
@@ -157,34 +157,7 @@ const stopRecord = (p: Page) => p.evaluate(() => { const r = (window as unknown 
 /** The frames where the list's scroll or the focused card changed, as "frame: scroll, card". */
 const told = (frames: readonly ClearFrame[]) => frames.flatMap((f, i) => (i === 0 || f.top !== frames[i - 1]!.top || f.on !== frames[i - 1]!.on ? [`${i}: ${f.top} px, ${f.on ?? 'no card'}`] : [])).join(' | ')
 
-// ── 1. The switch off ──────────────────────────────────────────────────────────────────────────────────
-
-test('threads_ack_clear off: an acknowledged card greys, and the list has no key and no bar row', async ({ page: off }) => {
-  await preparePage(off, V, PROD, [CLEAR_ID, SWEEP_ID])
-  await openLead(off, PROJECT, A.p[0]!)
-  await expect(row(off)).toHaveCount(0)
-  await acknowledge(off, A.p[0]!)
-  await framesDrawn(off, 6)
-  await expect(topKey(off)).toHaveCount(0)
-  await expect(row(off)).toHaveCount(0)
-  await expect(rail(off).locator('[data-thread-list-bar]')).toHaveCount(0)
-  // As before this key: the card's own Clear all is the same switch, off too.
-  await expect(rail(off).getByTestId('thread-ack-stay-clear')).toHaveCount(0)
-})
-
-// ── 2, 3. On: nothing greyed, then two cards ───────────────────────────────────────────────────────────
-
-test('on, nothing greyed: no key; the row\'s room is kept, empty, with no mark and no ground', async ({ page }) => {
-  await preparePage(page, V, ON, [SWEEP_ID])
-  await openLead(page, PROJECT, A.p[1]!)
-  await expect(rail(page).locator('[data-ack-stay]')).toHaveCount(0)
-  await expect(topKey(page)).toHaveCount(0)
-  // The room of the row, the list's first row: one key's line and nothing drawn, in its own place in the list.
-  await expect(row(page)).toHaveCount(1)
-  await expect(bar(page)).toHaveCount(0)
-  const empty = await row(page).evaluate((el) => { const cs = getComputedStyle(el); return { kids: el.children.length, position: cs.position, ground: cs.backgroundColor, shadow: cs.boxShadow, stuck: el.hasAttribute('data-stuck'), line: el.getBoundingClientRect().height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) } })
-  expect(empty).toEqual({ kids: 0, position: 'static', ground: 'rgba(0, 0, 0, 0)', shadow: 'none', stuck: false, line: 28 })
-})
+// ── 2. Two cards ───────────────────────────────────────────────────────────
 
 test('two cards acknowledged: the top key reads "Clear all (2)", a press lets both go in one motion, the key goes and the focus is on a card that stays', async ({ page }) => {
   await preparePage(page, V, ON, [SWEEP_ID])
@@ -207,10 +180,10 @@ test('two cards acknowledged: the top key reads "Clear all (2)", a press lets bo
   await expect(key).toHaveText(`${CLEAR_ALL_WORD} (2)`, { timeout: 30_000 })
   await expect(key).toHaveAccessibleName(clearAllName(2))
   expect(await key.evaluate((el) => ({ tag: el.tagName, tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled') }))).toEqual({ tag: 'BUTTON', tab: 0, off: null })
-  // One row, the list's first, marked as its bar and kept inside the rail; with the sweep off it holds the key alone.
+  // One row, the list's first, marked as its bar and kept inside the rail (the sweep's count beside the key
+  // since threads_sweep graduated: case 4 reads the two together).
   await expect(row(page)).toHaveCount(1)
   await expect(row(page)).toHaveAttribute('data-thread-list-bar', '')
-  await expect(rail(page).getByTestId('thread-sweep')).toHaveCount(0)
   const r = await boxOf(row(page)), k = await boxOf(key), body = await boxOf(page.locator(`${RAIL} .org-rail-body`))
   expect(r.y, 'the row is at the top of the list\'s scroller').toBeGreaterThanOrEqual(body.y - 1)
   expect(r.y - body.y, 'the row is at the top of the list\'s scroller').toBeLessThanOrEqual(16)
@@ -249,9 +222,10 @@ test('two cards acknowledged: the top key reads "Clear all (2)", a press lets bo
   expect(writes, 'Clear all writes nothing').toEqual([])
   // The list holds still where he reads: a card that stays was in his view, so nothing is scrolled for the focus.
   expect(Math.max(...frames.map((f) => f.top)), 'the list is never scrolled for the focus (px)').toBe(0)
-  // The key goes with the last greyed card and the row is the list's bar no more (its room stays).
+  // The key goes with the last greyed card; the row stays, for the sweep's count (on with Threads since
+  // threads_sweep graduated), Clear all's room kept unseen in it (case 4).
   await expect(topKey(page)).toHaveCount(0)
-  await expect(bar(page)).toHaveCount(0)
+  await noKeyInRow(page)
   await expect.soft(row(page), 'the row\'s room stays').toHaveCount(1)
   // The focus: on the head of the first card that stayed in his view at the press, never the page, never out of sight.
   const at = await focusNow(page)
@@ -299,7 +273,7 @@ test('two cards acknowledged: the top key reads "Clear all (2)", a press lets bo
   await expect(topKey(page)).toHaveCount(0)
 })
 
-// ── 4. A list too short to scroll ──────────────────────────────────────────────────────────────────────
+// ── 3. A list too short to scroll ──────────────────────────────────────────────────────────────────────
 
 test('a list too short to scroll: the pressed card and the card above it stand where they stood as the key comes and goes', async ({ page: short }) => {
   await preparePage(short, V_SHORT, ON, [SWEEP_ID])
@@ -340,7 +314,7 @@ async function noKeyInRow(p: Page): Promise<void> {
   await expect(keys.locator(':scope > [data-clear-room]'), 'Clear all\'s room is kept unseen').toBeHidden()
 }
 
-// ── 5. With the sweep on too ───────────────────────────────────────────────────────────────────────────
+// ── 4. With the sweep on too ───────────────────────────────────────────────────────────────────────────
 
 test('with threads_sweep on too: one row, the count at the left and the key at the right; the count\'s jump lands a card below the row', async ({ page: both }) => {
   await preparePage(both, V, [...ON, SWEEP_ID], [])
@@ -385,7 +359,7 @@ test('with threads_sweep on too: one row, the count at the left and the key at t
   await expect(countKey(both)).toBeVisible()
 })
 
-// ── 6. The list's two other hosts ──────────────────────────────────────────────────────────────────────
+// ── 5. The list's two other hosts ──────────────────────────────────────────────────────────────────────
 
 type Host = 'pane' | 'only'
 const panelSel = () => `.main-page-session-column .session-panel[data-session-id="${host.sid}"]`
@@ -446,7 +420,7 @@ test('Threads only: the key is there, below the header, and works', async ({ pag
   }
 })
 
-// ── 7. Narrow and dark, both on ───────────────────────────────────
+// ── 6. Narrow and dark, both on ───────────────────────────────────
 
 test('390 px wide and dark with both on: one row, the key at the right of the count\'s line, nothing overlaps', async ({ page: narrow }) => {
   await preparePage(narrow, { width: 1440, height: 900, theme: 'dark' }, [...ON, SWEEP_ID], [])

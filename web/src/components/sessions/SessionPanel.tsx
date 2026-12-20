@@ -983,8 +983,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // but a router; Threads only makes this page the task's threads (ThreadsOnlyView). Main and a
   // lead keep theirs on the Org page: Only shows them here instead, and On adds no view.
   const threadsModes = useExperimental('threads_modes');
-  // A click or a key marks the column read a frame after it is handled (markReadSoon).
-  const leaveAtOnce = useExperimental('threads_leave_at_once');
+  // A click or a key marks the column read a frame after it is handled while Threads are on (markReadSoon).
+  const leaveAtOnce = threadsAsWhole;
   const readSoonRef = useRef(false);
   const leaderNode = threadsLeader(sessionTask);
   const threadsChoice = threadsModes && !inset && taskSlot === 'live' && !!sessionTask && (!sessionTask.org_role || leaderNode);
@@ -2028,8 +2028,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // (a save outside the task list shows only with the task's next event); Off and Only close it
   // (the effects that follow the task's switch).
   const openThreadsOnOn = useRef(false);
-  // "On, as cards" (threads_chat_cards): Threads On plus this task's chat choice, kept per task (chat-cards-mode.ts).
-  const chatCardsOffered = useExperimental('threads_chat_cards');
+  // "On, as cards": Threads On plus this task's chat choice, kept per task (chat-cards-mode.ts), offered while Threads are on.
+  const chatCardsOffered = threadsAsWhole;
   const [chatCardsView, pickChatCards] = useChatCardsView(sessionTask?.id ?? '');
   // With Threads modes off the row still holds the chat's two readings where the task keeps Threads.
   const cardsRow = !threadsChoice && chatCardsOffered && !inset && taskSlot === 'live' && !!sessionTask && threadsMode === 'on';
@@ -3498,8 +3498,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
       .catch((err) => log.warn('session-panel', 'mark read failed', { sessionId, taskId, error: String(err) }))
       .finally(() => { readRequestRef.current = null; });
   };
-  // Marking it read redraws the task's row everywhere: with threads_leave_at_once a frame after the
-  // click or key is handled, so what he did on a thread card (Enter, a button) shows in that frame.
+  // Marking it read redraws the task's row everywhere: with Threads on a frame after the click or key
+  // is handled, so what he did on a thread card (Enter, a button) shows in that frame (his card leaves at once).
   const markReadSoon = () => {
     if (!leaveAtOnce) { markRead(); return; }
     // One mark per frame, however many keys: the ones typed meanwhile find it queued.

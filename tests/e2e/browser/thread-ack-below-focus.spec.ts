@@ -92,8 +92,7 @@ test.beforeAll(async ({ request, browser }) => {
   fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: own }))
   await expect.poll(async () => { const l = await threadsOf(request, ids.lead); return [NEEDS, NEEDS2, ANSWERED, OWN[0]].every((id) => l.some((t) => t.id === id)) }, { timeout: 30_000 }).toBe(true)
   page = await browser.newPage({ viewport: { width: VIEW.width, height: VIEW.height } })
-  const off = process.env.ACK_BELOW_STAYS_OFF ? ['threads_ack_stays'] : []
-  await preparePage(page, VIEW, [...PROD.filter((f) => !off.includes(f)), SWEEP_ID], off)
+  await preparePage(page, VIEW, [...PROD, SWEEP_ID])
   await openLead(page, PROJECT, NEEDS)
   await framesDrawn(page, 10)
 })

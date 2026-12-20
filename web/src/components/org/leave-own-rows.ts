@@ -1,6 +1,6 @@
 /**
  * What React draws, or takes away, because of his own leave while its copy still holds its room
- * (experiment threads_close_motion; leave-motion.ts). From his click until the copy leaves the flow,
+ * (leave-motion.ts). From his click until the copy leaves the flow,
  * nothing below it moves: a row his action adds waits unseen, a row it takes away stays as it stood
  * (inert, out of every query), and both change in the commit in which the copy leaves the flow,
  * where the glide of the rows below already covers the change (leave-motion-run.ts closeUp), or at

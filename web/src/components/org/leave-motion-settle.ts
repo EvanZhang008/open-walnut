@@ -1,5 +1,5 @@
 /**
- * The fade of a close waits for the page's own work (experiment threads_close_motion, close-motion.ts).
+ * The fade of a close waits for the page's own work (close-motion.ts).
  *
  * His action brings redraws of every list of its node: the server's answer to his write, the read
  * after it, a read a change of its task starts (threads-work.ts). In a list of 40 long cards each

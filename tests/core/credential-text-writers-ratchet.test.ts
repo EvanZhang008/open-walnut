@@ -59,7 +59,6 @@ const CHOKE_POINTS: Array<[file: string, fn: string]> = [
   ['src/core/sessions/quick-start.ts', 'titleFromWords'],
   ['src/core/quick-task-parse.ts', 'unparsedTask'],
   // A request's readable title and summary, written by the small model from his words (threads_request_readable).
-  ['src/core/org/thread-readable-write.ts', 'reasonNone'],
   ['src/core/sessions/launch-naming.ts', 'launchNamingPlainText'],
   ['src/core/sessions/session-record-recovery.ts', 'deriveTitle'],
   ['src/core/sessions/adopt-search-session.ts', 'searchAskTitle'],

@@ -179,7 +179,7 @@ describe('his choice on a decision', () => {
     expect(settle).toHaveBeenCalledWith(false, undefined, undefined)
   })
 
-  it('a decision typed in its field greys the card saying "Replied", also with threads_leave_at_once off (hold)', async () => {
+  it('a decision typed in its field greys the card saying "Replied", also for a state with no leave (hold)', async () => {
     const t = decision('th-basil0000005')
     await draw([t], false)
     expect(out!.state.leave).toBeUndefined()

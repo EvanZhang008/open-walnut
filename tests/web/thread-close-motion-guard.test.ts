@@ -1,6 +1,6 @@
 /**
- * Guard: every surface that draws thread cards runs the one shared close motion (experiment
- * threads_close_motion: web/src/components/org/leave-motion.ts through useLeaveMotion), so a card
+ * Guard: every surface that draws thread cards runs the one shared close motion (part of Threads, once
+ * experiment threads_close_motion: web/src/components/org/leave-motion.ts through useLeaveMotion), so a card
  * that leaves any list fades as a grey box and the cards below glide up the same way everywhere.
  *
  * The class, read from the source of the web (comments left out):
@@ -35,7 +35,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental'
+import { EXPERIMENTAL_FEATURES, GRADUATED_THREADS_EXPERIMENTS } from '../../src/core/experimental'
 import { ACK_ROWS } from './thread-ack-rows'
 import { conditionalRows, conditionalRowsOf } from './thread-ack-rows-scan'
 
@@ -202,7 +202,7 @@ describe('every surface that draws thread cards runs the shared close motion', (
     const hook = codeOf('web/src/components/org/useLeaveMotion.ts')
     // At its unmount, and when the same surface draws no root this time (a card with nothing left to ask).
     expect(hook).toMatch(/useLayoutEffect\(\(\) => \(\) => \{ if \(engine\.current\) handOver\(engine\.current\)/)
-    expect(hook).toMatch(/if \(on && !root && shown\.current === key\) handOver\(was, place\.current\)/)
+    expect(hook).toMatch(/if \(!root && shown\.current === key\) handOver\(was, place\.current\)/)
     // A surface's own keeper of its room lets the room go only when its copy leaves the flow: every
     // file that writes a surface's room on the box under it (the chat top's float).
     const keepers = FILES.filter((f) => /setProperty\('--sp-top-h'/.test(codeOf(f)))
@@ -254,19 +254,19 @@ describe('every surface that draws thread cards runs the shared close motion', (
 
   it('his own actions on a card tell it the close is his', () => {
     const code = codeOf('web/src/components/org/useLeaveCard.ts')
-    // With its own switch, so the switch off writes nothing (tests/web/leave-motion-costs.test.ts).
-    expect(code).toMatch(/const motion = useExperimental\('threads_close_motion'\)/)
+    // No switch of its own: part of Threads (tests/web/leave-motion-costs.test.ts).
+    expect(code).not.toMatch(/useExperimental\(/)
     // words, patch, answer, and a box's own Follow up (boxWords: the close when it read the card's last box).
-    expect(code.match(/noteOwnLeave\(threadId, motion\)/g)?.length).toBe(4)
+    expect(code.match(/noteOwnLeave\(threadId\)/g)?.length).toBe(4)
     expect(code.match(/noteOwnLeave\(/g)?.length).toBe(4)
     // The card's row and the node's rows go with the patch: answers read leave only when they take the
     // card from where it is drawn (thread-left.ts patchLeaves, answersTakeCard).
-    expect(code).toMatch(/const row = state\.threads\?\.find\(\(t\) => t\.id === threadId\);\s*const how = patchLeaves\(patch, row, state\.threads \?\? undefined\);\s*let undo: \(\) => void = \(\) => \{\};\s*if \(how\) \{\s*undo = noteOwnLeave\(threadId, motion\);/)
+    expect(code).toMatch(/const row = state\.threads\?\.find\(\(t\) => t\.id === threadId\);\s*const how = patchLeaves\(patch, row, state\.threads \?\? undefined\);\s*let undo: \(\) => void = \(\) => \{\};\s*if \(how\) \{\s*undo = noteOwnLeave\(threadId\);/)
     // The grey box and its label are retired (leave-motion.ts plays one fade): no leave carries the card's
     // title or says Acknowledged any more, so the hook no longer notes it.
     expect(code).not.toMatch(/noteAcked|noteFollowed/)
     // Each own note returns its undo, which a write the server refuses calls (patchCard, words).
-    expect(code).toMatch(/const undo = noteOwnLeave\(threadId, motion\);/)
+    expect(code).toMatch(/const undo = noteOwnLeave\(threadId\);/)
     expect(code).toMatch(/if \(!ok\) undo\(\);/)
   })
 
@@ -294,14 +294,13 @@ describe('every surface that draws thread cards runs the shared close motion', (
       for (const r of rows) expect(r.tag, `${f}: ${r.testid}`).toMatch(/\sdata-entry=[\s\S]*\sdata-ack-id=|\sdata-ack-id=[\s\S]*\sdata-entry=/)
     }
     // His press tells it the answer is his (the card staying): through the card's one leave path.
-    expect(codeOf('web/src/components/org/useLeaveCard.ts')).toMatch(/else if \(patch\.ack_answers\) undo = noteOwnEntryAcks\(threadId, patch\.ack_answers\.map\(\(a\) => a\.id\), motion\)/)
+    expect(codeOf('web/src/components/org/useLeaveCard.ts')).toMatch(/else if \(patch\.ack_answers\) undo = noteOwnEntryAcks\(threadId, patch\.ack_answers\.map\(\(a\) => a\.id\)\)/)
   })
 
-  it('stays behind its own switch, off by default and never turned on by every experiment', () => {
-    const f = EXPERIMENTAL_FEATURES.find((x) => x.id === 'threads_close_motion') as { default: boolean; ownSwitchOnly?: boolean; summary?: string } | undefined
-    expect(f).toMatchObject({ default: false, ownSwitchOnly: true })
-    expect(f!.summary!.length).toBeLessThanOrEqual(120)
-    expect(codeOf('web/src/components/org/useLeaveMotion.ts')).toMatch(/useExperimental\('threads_close_motion'\)/)
+  it('is part of Threads: no switch of its own, reported on with Threads', () => {
+    expect(EXPERIMENTAL_FEATURES.find((x) => x.id === 'threads_close_motion')).toBeUndefined()
+    expect(GRADUATED_THREADS_EXPERIMENTS).toContain('threads_close_motion')
+    expect(codeOf('web/src/components/org/useLeaveMotion.ts')).not.toMatch(/useExperimental\(/)
   })
 })
 
@@ -368,7 +367,6 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
     expect(Object.keys(ACK_ROWS).sort()).toEqual([
       'web/src/components/org/OrgThreads.tsx',
       'web/src/components/org/OrgThreadsByState.tsx',
-      'web/src/components/org/OrgThreadsFlat.tsx',
       'web/src/components/org/ThreadCompactBox.tsx',
       'web/src/components/org/ThreadGroupHead.tsx',
       'web/src/components/org/ThreadTriageGroup.tsx',

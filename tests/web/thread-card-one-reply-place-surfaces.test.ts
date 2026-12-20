@@ -4,7 +4,7 @@
  * (sessions/SessionThreadsPane.tsx, OrgThreads place="chat-pane", where the user met a card with no
  * place to reply on 2026-12-17). Both are rendered with real React on a DOM, every card shape
  * (helpers/reply-place-walk.ts SHAPES), white, greyed by his own Acknowledge in its stay, and after it
- * (read), with the four switches each on and off. His rule (2026-12-08): after he acknowledges a card he
+ * (read), with the three switches each on and off. His rule (2026-12-08): after he acknowledges a card he
  * can still reply to it.
  *   - The chat card: exactly one Reply key he can use, white or greyed; pressed, it opens one field he can use.
  *   - The pane: the card's places read as on any list (placesIn, wrongOf): one of the card's own, or box fields.
@@ -55,6 +55,9 @@ vi.mock('../../web/src/components/org/useOrgThreads', async (orig) => ({
   }),
 }))
 // His session takes words: a send is taken.
+// The close motion (always on since threads_close_motion graduated) animates the list's own DOM, which this
+// DOM cannot run: the places to reply are walked without it, as before.
+vi.mock('../../web/src/components/org/useLeaveMotion', () => ({ useLeaveMotion: () => () => false }))
 vi.mock('../../web/src/hooks/useSessionSend', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useSessionSend: () => ({ send: async () => true }) }))
 
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
@@ -65,7 +68,7 @@ const { SessionThreadsPane } = await import('../../web/src/components/sessions/S
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { ID, NOW, SESSION, SHAPES, TASK, at, baseThread, inside, owner, placesIn, usable, wrongOf } = await import('./helpers/reply-place-walk')
 
-const SWITCHES = ['threads_box_input', 'threads_card_boxes', 'threads_ack_stays', 'threads_reply_is_card'] as const
+const SWITCHES = ['threads_box_input', 'threads_card_boxes', 'threads_reply_is_card'] as const
 const COMBOS = Array.from({ length: 1 << SWITCHES.length }, (_, n) => Object.fromEntries(SWITCHES.map((k, i) => [k, !!(n & (1 << i))])) as Record<(typeof SWITCHES)[number], boolean>)
 const nameOf = (c: Record<string, boolean>) => Object.entries(c).map(([k, v]) => `${k.replace('threads_', '')} ${v ? 'on' : 'off'}`).join(', ')
 const cases = Object.keys(SHAPES).flatMap((shape) => COMBOS.map((c) => [shape, nameOf(c), c] as const))
@@ -193,12 +196,12 @@ describe('a task\'s own Threads pane draws each card with one place to reply, wh
     const t = baseThread(shape)
     await drawPane(t, shape)
     check('white')
-    // His Acknowledge on the card or its box (the first the card draws) greys it in its stay where the stay is on.
+    // His Acknowledge on the card or its box (the first the card draws) greys it in its stay.
     const ack = host.querySelector('[data-testid="org-thread-ack"], [data-testid="org-thread-entry-ack"]')
     if (ack && usable(ack)) {
       await click(ack)
-      // With the stay on, his press leaves the card greyed in place, whole or its box: the state walked here.
-      if (combo.threads_ack_stays && !host.querySelector('.org-thread[data-ack-stay], [data-ack-stay-box]')) wrong.push('his Acknowledge did not grey the card in its stay')
+      // His press leaves the card greyed in place, whole or its box: the state walked here.
+      if (!host.querySelector('.org-thread[data-ack-stay], [data-ack-stay-box]')) wrong.push('his Acknowledge did not grey the card in its stay')
       check('after his Acknowledge')
     }
     await act(async () => { root!.render(null) })

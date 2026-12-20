@@ -22,7 +22,7 @@ import { cardMessages, cardView, exchangesOf, holdingAckRead, inOneRead, isInter
 import { flat, type Described } from './thread-reply-view.js';
 import type { ThreadGroup } from './thread-groups.js';
 
-/** The experiment's id (experimental.ts), and the key of its moment in config.yaml `experimental_on`. */
+/** The id the sweep had as an experiment (GRADUATED_THREADS_EXPERIMENTS), still the key of its moment in config.yaml `experimental_on`. */
 export const SWEEP_ID = 'threads_sweep';
 
 /**

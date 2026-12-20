@@ -309,7 +309,7 @@ for (const [label, set] of SWITCHES) {
         const drawn = cardsDrawn()
         expect(drawn.filter((id) => id !== target), `other cards drawn, of ${first.length}`).toEqual([])
         // Not green by drawing nothing: a change of its thread draws its card (a key typed draws only the field).
-        if (!KEYS_ONLY.has(way)) expect(drawn.includes(target) || !cardOf(target), 'its own card drew (or left, threads_leave_at_once)').toBe(true)
+        if (!KEYS_ONLY.has(way)) expect(drawn.includes(target) || !cardOf(target), 'its own card drew (or left at once)').toBe(true)
       })
     }
 

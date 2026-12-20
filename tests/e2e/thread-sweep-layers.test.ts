@@ -2,8 +2,8 @@
  * The sweep beside the layers it writes through, on a real server (experiment threads_sweep,
  * src/web/routes/org-threads-sweep-v1.ts; the first review of its server half):
  *
- *   1. the moment follows the switch (src/core/org/thread-sweep-moment.ts): the write that turns it
- *      on records it, before any page asks; the write that turns it off takes it off; on again, a new
+ *   1. the moment follows the switch, Threads as a whole since threads_sweep graduated on 2026-12-20
+ *      (src/core/org/thread-sweep-moment.ts): the write that turns it on records it, before any page asks; the write that turns it off takes it off; on again, a new
  *      moment; a moment the operator sets in the write that turns it on is kept; a switch on with no
  *      moment (turned on by hand in the file) gets one from `start`;
  *   2. with threads_requests on, `ack-older` gives the replies it read his Acknowledge's mark, so a
@@ -118,7 +118,7 @@ beforeAll(async () => {
   await fs.writeFile(path.join(dir, `${vineyard}.json`), JSON.stringify({ version: 1, taskId: vineyard, threads: vineyardThreads() }))
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  // As he runs it: the requests layer and the settled close on, the sweep still off.
+  // As he runs it: the requests layer and the settled close on (the sweep is on with Threads).
   await experiments({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_requests: true, threads_close_settled: true, threads_settle_seen_own: true })
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true); expect(threadsRequestsNow()).toBe(true); expect(settleNow()).toBe(true) }, { timeout: 10_000 })
   // The sweep the settled switch starts when it comes on is over before any test reads a card.
@@ -127,15 +127,18 @@ beforeAll(async () => {
 
 afterAll(async () => {
   forgetSweepBatches()
-  await experiments({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false, threads_card_boxes: false, threads_requests: false, threads_close_settled: false, threads_settle_seen_own: false, threads_sweep: false }).catch(() => {})
+  await experiments({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false, threads_card_boxes: false, threads_requests: false, threads_close_settled: false, threads_settle_seen_own: false }).catch(() => {})
   await stopServer()
 })
 
 describe('the moment follows the switch', () => {
   it('is recorded by the write that turns the switch on, taken off by the one that turns it off, and new when it comes on again', async () => {
+    // The run's Threads are on with no write of them: his own choice off first; removing it turns them
+    // on again as the run has them (so every other part reads as before).
+    await experiments({ threads: false })
     expect(await momentNow()).toBeUndefined()
     const before = Date.now()
-    await experiments({ threads_sweep: true })
+    await put({ experimental: { threads: null } })
     // Recorded with the switch: no page has called start yet.
     const first = await momentNow()
     expect(first).toBeTruthy()
@@ -145,13 +148,14 @@ describe('the moment follows the switch', () => {
     await experiments({ threads_reply_tag: true })
     expect(await momentNow()).toBe(first)
 
-    await experiments({ threads_sweep: false })
+    await experiments({ threads: false })
     expect(await momentNow()).toBeUndefined()
     expect(await start()).toEqual({ since: null })
-    expect(await older(allotment)).toEqual({ since: null, node: 0, all: 0 })
+    // A node's Threads view is no view with Threads off.
+    expect((await call('GET', `/api/v1/org/threads-sweep/older?node=${allotment}`)).status).toBe(409)
 
     await sleep(25)
-    await experiments({ threads_sweep: true })
+    await put({ experimental: { threads: null } })
     const second = await momentNow()
     expect(second).toBeTruthy()
     expect(Date.parse(second!)).toBeGreaterThan(Date.parse(first!))
@@ -159,9 +163,9 @@ describe('the moment follows the switch', () => {
   })
 
   it('keeps a moment the write that turns it on set itself, and start records one for a switch on with none', async () => {
-    await experiments({ threads_sweep: false })
+    await experiments({ threads: false })
     expect(await momentNow()).toBeUndefined()
-    await put({ experimental: { threads_sweep: true }, experimental_on: { [SWEEP_ID]: SINCE } })
+    await put({ experimental: { threads: null }, experimental_on: { [SWEEP_ID]: SINCE } })
     expect(await momentNow()).toBe(SINCE)
     expect((await start()).since).toBe(SINCE)
     // The switch on with no moment, as a hand edit of the file leaves it: start is the fallback.

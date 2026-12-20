@@ -1,6 +1,5 @@
 /**
- * A surface that goes whole with its one card plays the same close (experiment
- * threads_close_motion). The card above a chat when it is the only one (the chat's top goes with
+ * A surface that goes whole with its one card plays the same close (leave-motion.ts). The card above a chat when it is the only one (the chat's top goes with
  * it: SessionActionStrip draws nothing then), a task row's card (the row's asks under it go), the
  * org rail's ask row: React removes the surface's root itself, so the run on that root (leave-motion.ts)
  * never sees its card go and ends with it.

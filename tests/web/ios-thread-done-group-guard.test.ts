@@ -8,7 +8,7 @@
  * Fails when:
  *  - a group of src/core/org/thread-groups.ts (THREAD_GROUPS, THREAD_GROUP_LABELS) is missing on
  *    the phone, in another order, or reads another word there;
- *  - FOR_INFO_LABEL (on the phone and in its UI test), the two experiment ids of the finished kind, the Done fold's kept-choice key
+ *  - FOR_INFO_LABEL (on the phone and in its UI test), the two experiment ids of the finished kind
  *    or the "Acknowledge all · N" words drift between the web and the phone;
  *  - an experiment id the phone reads is no longer in src/core/experimental.ts.
  */
@@ -55,15 +55,6 @@ describe('the phone reads the web\'s Threads groups and words', () => {
     // groupLabel: only Done changes its word, and only with both switches on (doneGroupShown).
     expect(MODEL).toMatch(/self == \.read && doneKinds\.groupShown \? OrgThreadDoneKind\.forInfoLabel : label/)
     expect(DONE_KIND).toMatch(/var groupShown: Bool \{ counts && group \}/)
-  })
-
-  it('the Done fold keeps his tap under the web\'s own key', () => {
-    // The list's folds live in one hook since 2026-12-06 (useThreadListFolds.ts). This key is the
-    // Done fold with threads_fold_by_state off; with it on, each client keeps every group's fold per
-    // node (the web in thread-group-folds.ts useFoldMemory).
-    const key = /usePageView\('org', '(threads\.showDone)', false/.exec(read('web/src/components/org/useThreadListFolds.ts'))
-    expect(key, 'the web keeps the Done fold').not.toBeNull()
-    expect(DONE_KIND).toContain(`static let foldKey = ViewMemory.key("org", "${key![1]}")`)
   })
 
   it('"Acknowledge all · N" reads the same on both', () => {

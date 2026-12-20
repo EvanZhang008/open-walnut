@@ -1,5 +1,5 @@
 /**
- * What the close motion did, said once per close in real use (experiment threads_close_motion): one
+ * What the close motion did, said once per close in real use: one
  * structured log row for each motion that played, with the kind of leave, how long it took from the
  * card's going to its end, how many frames the page drew meanwhile and the longest gap between them,
  * the phase that gap fell in (hold, fade, glide: close-motion.ts), the longest gap inside the fade

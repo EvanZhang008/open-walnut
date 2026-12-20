@@ -1,5 +1,5 @@
 /**
- * The close motion (experiment threads_close_motion) on the surfaces beyond the flat Threads list,
+ * The close motion (part of Threads, once experiment threads_close_motion) on the surfaces beyond the flat Threads list,
  * measured frame by frame in the page (web/src/components/org/leave-handover.ts, leave-glide.ts):
  *  1. The only card above the chat, the chat's top in flow: the top keeps its room until the card
  *     has faded, then the chat takes the room back by the glide; nothing above moves.
@@ -32,7 +32,7 @@ import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
 import { OUT, STAMP, afterRest, call, closeEnd, denseSample, expectFadesInPlace, framesDrawn, untilRecorded, frameControl, framesJudged, goneAt, longestFrame, maxMove, movingWindows, expectGlide, peakSpeed, since, stopFrames, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
-const ON = ['threads_one_card', 'threads_leave_at_once', 'threads_close_motion']
+const ON = ['threads_one_card']
 const ids = { task: '', sid: '' }
 /** The project's lead: its Threads are grouped by state (a leader's, the Brief off). */
 const lead = { task: '', sid: '' }
@@ -168,11 +168,11 @@ test.beforeAll(async ({ browser, request }) => {
   await expect.poll(async () => ((await (await request.get(`/api/tasks/${task.id}`)).json()).task?.status_report?.state ?? '') as string, { timeout: 60_000 }).not.toBe('')
   await setReport(request, task.id, { state: 'waiting', waiting_on: `The paint shop ${STAMP}`, waiting_kind: 'outside' },
     (s) => s.state === 'waiting' && String(s.waitingOn ?? '').includes(STAMP))
-  // The control: Acknowledge on the only card above the chat with the motion switch off (it leaves at
-  // once), so frames are judged only where the page can show them.
+  // The control: Acknowledge on the only card above the chat on a page of its own, so frames are judged
+  // only where the page can show them.
   await frameControl(browser, async (page) => {
     await api.fresh(request, 'Control', 1)
-    const panel = await open(page, [...ON.filter((f) => f !== 'threads_close_motion'), 'top_thread'], ['chat_glass_edges', 'threads_close_motion'])
+    const panel = await open(page, [...ON, 'top_thread'], ['chat_glass_edges'])
     const chip = panel.getByTestId('session-threads-chip')
     await expect(chip).toBeVisible({ timeout: 30_000 })
     if ((await chip.getAttribute('aria-pressed')) === 'true') await chip.click()

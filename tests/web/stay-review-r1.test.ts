@@ -1,13 +1,13 @@
 /**
  * The old-card stay after review r1 (2026-12-10), pure cases on invented garden data:
- * M1 news on a card greyed by his x keeps it open till the stay ends; M2 his question after an
+ * M1 news on a snoozed card keeps its mark, his Undo none; M2 his question after an
  * Approve, or a second question after a box Follow up, ends the stay; M3 a message a merge brought in
  * is no act of his; M4 a card whose place alone is held is drawn as it is now once its node closed it;
  * m1 a snooze news ended says where the card went; m2 a press his Undo took back holds only its place, its
  * move a plain line; UI 1 a copy keeps the stay's end its card had.
  */
 import { describe, expect, it } from 'vitest'
-import { NO_STAYS, foldHeld, placeAfterUndo, placeOnly, stayApproved, stayFolded, stayFollowed, staySnoozed, type AckStays } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, placeAfterUndo, placeOnly, stayApproved, stayFollowed, staySnoozed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, dropStay, settleStays, stayHold } from '../../web/src/components/org/ack-stay-draw'
 import { wentOf } from '../../web/src/components/org/thread-went'
 
@@ -20,22 +20,12 @@ const msgs = (t as { messages: unknown[] }).messages
 const ask = (id: string, text: string, over: Record<string, unknown> = {}) => ({ id, at: '2026-12-10T09:05:00.000Z', text, via: 'chat', ...over })
 const nodeNews = row({ messages: [{ ...msgs[0] as object, answer: { text: 'Earthed up, and the bed weeded.', at: '2026-12-10T09:10:00.000Z' } }] })
 
-describe('M1: news on a card greyed by his x', () => {
-  it('ends the grey only: the card stays open (foldHeld) till the stay ends, then folds', () => {
-    const m = stayFolded(NO_STAYS, t, 1_000)
-    expect(foldHeld(m, 'th-leek')).toBe(true)
-    const after = settleStays(m, [nodeNews], listed, true)
-    const s = after.stays.get('th-leek')!
-    expect(placeOnly(s), 'its place held, drawn live').toBe(true)
-    expect(foldHeld(after, 'th-leek'), 'still open: nothing below moves').toBe(true)
-    expect(foldHeld(dropStay(after, 'th-leek'), 'th-leek'), 'the stay ended: it folds').toBe(false)
-  })
+describe('M1: news on a snoozed card', () => {
   it('a Snooze keeps its mark through news; an Undo keeps neither', () => {
     const m = staySnoozed(NO_STAYS, t, 1_000, '')
     const after = settleStays(m, [nodeNews], listed, true)
     expect(after.stays.get('th-leek')?.snoozed).toEqual({ was: '' })
-    const undone = placeAfterUndo(stayFolded(NO_STAYS, t, 1_000), NO_STAYS, 'th-leek')
-    expect(foldHeld(undone, 'th-leek'), 'his Undo opened it for good').toBe(false)
+    const undone = placeAfterUndo(m, NO_STAYS, 'th-leek')
     expect(undone.stays.get('th-leek')?.snoozed).toBeUndefined()
   })
 })

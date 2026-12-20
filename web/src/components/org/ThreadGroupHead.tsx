@@ -6,10 +6,10 @@
  * triage (ThreadTriageGroup). With nothing new it draws exactly the head those three drew before.
  *
  * Its count is GroupCount, the one count every group head draws, folded or not: while cards of the
- * group stand greyed after his Acknowledge (experiment threads_ack_stays, ack-stay.ts) it leaves them
+ * group stand greyed after his Acknowledge (ack-stay.ts) it leaves them
  * out at once and adds how many, by what greyed them, and one small ring with the time left before they
  * leave together: "For your information 5, 2 acknowledged, 1 handled" and the ring (groupStayed). With
- * none greyed (the switch off too) it is the count alone.
+ * none greyed it is the count alone.
  */
 import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';

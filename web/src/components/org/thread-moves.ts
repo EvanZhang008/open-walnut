@@ -12,8 +12,7 @@
  * under a card he had just acknowledged: "直接消失就好了，不要再显示一个很烦"): he made that move
  * himself, so the card just goes. Read from the card (its `ackedAt` newer, or closed acked by him),
  * so his Acknowledge on another screen counts too. Every other own action that takes a card out of his
- * sight leaves none either while the page draws it as left by him (experiment threads_leave_at_once,
- * thread-left.ts: the card's `left`). So does a card his own press held greyed in its place when that
+ * sight leaves none either while the page draws it as left by him (thread-left.ts: the card's `left`). So does a card his own press held greyed in its place when that
  * stay lets it go, by its clock or his Clear all (2026-12-11, measured on the deployed build: Clear all
  * on two cards left two lines, and when they went 6 s later every card below moved up 76 px, a second
  * move of the list): the greyed card said what he did while it stood. Read from the place (`stay`: the

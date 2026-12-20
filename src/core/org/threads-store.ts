@@ -23,7 +23,6 @@ import { updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, keptStampOf, readJsonFileShaped } from '../../utils/json-kept.js';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
-import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js';
 import type { OrgThreadsChangedEvent } from '../event-types.js';
 import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 // Only the leader keeps Threads: every replica (the companion and a host replica alike) holds none.
@@ -45,12 +44,9 @@ import { threadsRequestsNow } from './thread-requests-switch.js';
 import { replySaidNow } from './reply-said-switch.js';
 import type { SaidLine } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js';
-import { threadsReadableNow } from './thread-readable-switch.js';
-import { requestWords, wordsMark, type ReadableVersion } from './thread-readable.js';
-import { hisNewWords, type HeardWords } from './thread-below-heard.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
-import { experimentalEnabled } from '../experimental.js';
+import { threadsExperimentOn } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
@@ -227,11 +223,6 @@ interface WriteOpts {
   /** Gets the places of those words the write refused (thread-requests-said.ts), once it is down: the turn's end tells them. */
   saidOut?: SaidRefusal[];
   /**
-   * threads_request_readable: false, the new words are an agent's, never read as his;
-   * 'posted', he wrote them now on the node's own Threads (filed as `import`, read too).
-   */
-  heard?: boolean | 'posted';
-  /**
    * Run last on the file as every wrapper left it (`read`: as the write read it), its answer drawn
    * from what it returns: his press recorded for its Undo, or that Undo put back, where no wrapper
    * reads it as a move of its own (thread-ack-undo.ts). May run again with the step.
@@ -314,11 +305,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     const titled = mutate;
     mutate = (cur) => { const r = titled(cur); const file = withTurnWrites(cur, r.file, turn); if (file !== r.file) noteTurnMarked(); return { ...r, file }; };
   }
-  // threads_request_readable: his new words this write files; the requests they joined get their
-  // readable version once he stops typing.
-  const readable = requests && threadsReadableNow();
-  const hear = readable && opts.heard !== false && !opts.move;
-  let heard: HeardWords[] = [];
   const marks = opts.marksOnly;
   // What the write did to its threads' identity, from the step's last run (told below unless the door tells it).
   let identity = null as IdentityChange | null;
@@ -331,7 +317,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const stepAll = (read: ThreadsFile): ThreadsFile => {
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
     const made = withoutStaleRecords(stepRequests(read));
-    if (hear) heard = hisNewWords(read, made, opts.heard === 'posted');
     // The answer may hold a dropped record: no reader is sent one out of reach (shownOut).
     if (!opts.last) return made;
     // Against the read as the write's own cleaning leaves it (a legacy reply time, a title with no code),
@@ -407,14 +392,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       })
       .catch(() => {});
   }
-  if (heard.length && readable) {
-    const reqs = heard.filter((w) => w.req !== undefined);
-    // Never fails or slows the write: each request waits for his next line, then is made (thread-readable-write.ts).
-    if (reqs.length) {
-      void trackInFlight(readableNotices, import('./thread-readable-write.js').then((m) => { for (const w of reqs) m.noteNewWords(taskId, w.threadId, w.req!, w.reqNode, w); })
-        .catch((err) => log.task.warn('readable version: not started', { taskId, error: err instanceof Error ? err.message : String(err) })));
-    }
-  }
   if (later.due) reportJoinsDue(taskId, later.due);
   for (const f of folds.ended) {
     if (f.how !== 'back') continue;
@@ -425,10 +402,6 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   return shownOut(out) as R;
 }
 
-/** His new words on their way to the readable version's wait for his next line, until it holds them. */
-const readableNotices = new Set<Promise<void>>();
-/** Test seam (thread-readable-write.ts _readableSettledForTesting): every filed line has reached its wait. */
-export const _readableNoticesSettledForTesting = (): Promise<void> => inFlightSettled(readableNotices);
 
 /** stampEntered, never failing the write it rides on: on a throw the file goes as it is, its order read as before. */
 function enteredStamped(cur: ThreadsFile, file: ThreadsFile, inputs: EntryInputs): ThreadsFile {
@@ -583,30 +556,6 @@ export async function markFullTold(taskId: string, threadId: string, mark: NonNu
   await mutateThreads(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, fullTold: mergeFullTold(t.fullTold, mark) } : t)) }, out: undefined }), { keepsChatOnly: true });
 }
 
-/**
- * A request's readable version (threads_request_readable, thread-readable-write.ts), kept on its head
- * only while the request's words are still the ones it was made from (`version.of`): his line that came
- * meanwhile makes it again. `null` takes off a version made from words the request no longer holds
- * (a remake that stored nothing). Quiet: no screen reads it yet. True when written.
- */
-export async function setRequestReadable(taskId: string, threadId: string, req: number, reqNode: string | undefined, version: ReadableVersion | null): Promise<boolean> {
-  if (isFollower()) return false;
-  return mutateThreads(taskId, (cur) => {
-    const words = requestWords(cur, threadId, req, reqNode);
-    const mark = words ? wordsMark(words.text) : null;
-    const head = words?.messages.find((m) => m.id === words.head) as (ThreadMessage & { readable?: ReadableVersion }) | undefined;
-    if (!words || !head || (version ? mark !== version.of : !head.readable || head.readable.of === mark)) return { file: cur, out: false };
-    const put = (m: ThreadMessage): ThreadMessage => {
-      if (m.id !== words.head) return m;
-      if (version) return { ...m, readable: version } as ThreadMessage;
-      const { readable: _gone, ...rest } = m as ThreadMessage & { readable?: ReadableVersion };
-      return rest as ThreadMessage;
-    };
-    // Where the request lives now (requestWords follows one that moved since the version was started).
-    return { file: { ...cur, threads: cur.threads.map((t) => (t.id === words.threadId ? { ...t, messages: t.messages.map(put) } : t)) }, out: true };
-  }, { heard: false, keepsChatOnly: true });
-}
-
 /** Where a thread lives now: follows a moved thread's movedTo (a few hops at most) from `taskId`. */
 export async function threadHolder(taskId: string, threadId: string): Promise<{ node: string; title?: string; thread: OrgThread } | null> {
   let node = taskId;
@@ -655,7 +604,7 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
     // His own answer to a decision settles every other card that certainly asks it; no one else's (one-decision-answered.ts).
     return { file: fileAfterHisMessage(input, r, was, standing), out: r };
     // His message's own filing: a chat-only thread it opens or adds to keeps its mark (thread-chat-only-write.ts).
-  }, { heard: !input.writer ? true : input.writer === 'human' ? 'posted' : false, keepsChatOnly: true });
+  }, { keepsChatOnly: true });
   // Its answer is read in the chat of the node holding it (thread-answers.ts), never this node's.
   if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }
   if (!res) throw new ThreadError('bad_input', 500, 'The message was not filed.');
@@ -1184,11 +1133,14 @@ function pressBoxesOf(p: ThreadPatch): string[] | null {
   return p.close === 'acked' ? [] : null;
 }
 
-/** Greyed cards stay (threads_ack_stays): the only place his Undo is drawn, so the only time a press is recorded. */
+/**
+ * Greyed cards stay (part of Threads since 2026-12-20, once experiment threads_ack_stays): the only
+ * place his Undo is drawn, so a press is recorded only while Threads are on.
+ */
 async function ackStaysOn(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js');
-    return experimentalEnabled((await getConfig()).experimental, 'threads_ack_stays');
+    return threadsExperimentOn((await getConfig()).experimental);
   } catch {
     return false;
   }
@@ -1247,7 +1199,7 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
     if (!t) throw new ThreadError('no_thread', 404, `No thread ${id}.`);
     if (!undoPress(t, target).undone) throw new ThreadError('undo_gone', 409, UNDO_GONE);
     return { file: cur, out: t };
-  }, { last, heard: false });
+  }, { last });
   emit({ taskId, kind: 'updated', threadId: id });
   if (!result.changed) throw new ThreadError('undo_gone', 409, UNDO_GONE);
   log.task.info('org thread acknowledge taken back', { taskId, threadId: id, by, at: target.at });
@@ -1618,7 +1570,7 @@ export async function updateReplyDeliveries(taskId: string, step: (t: OrgThread,
 export async function noteSentToSession(taskId: string, ids: readonly string[], sid: string): Promise<void> {
   if (isFollower() || !ids.length || !sid) return;
   const want = new Set(ids);
-  await mutateThreads(taskId, (cur) => ({ file: sentToSession(cur, want, sid), out: null }), { heard: false, keepsChatOnly: true });
+  await mutateThreads(taskId, (cur) => ({ file: sentToSession(cur, want, sid), out: null }), { keepsChatOnly: true });
 }
 
 /** Whether any of this task's threads holds a reply not yet in its session. */

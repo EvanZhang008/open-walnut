@@ -10,8 +10,6 @@
  *    it, runs on more than BOX_GAP_PX below the last thing drawn in it, where a hidden key counts as drawn only
  *    where the label stands over it (QA 1215e item 4: an approval's hidden "Approve, and stop asking me" left
  *    37 px under "Approved", which the card's foot never showed);
- *  - a label of a list that keeps the stay's keys in sight stands in no root that holds a slot for it
- *    (`data-stay-rootless`: drawn at his press it would have nowhere to go);
  *  - once its stay ended (the card let go, or live again) and no copy is leaving, its list shows no
  *    card for LIST_BLANK_MS while scrolled off its start, or is scrolled past the end of its content
  *    (2026-12-11, r15: at 390 px, 7 s after his Follow up's stay let the card go, the list showed only
@@ -139,9 +137,6 @@ function guardOver({ gap, boxGap, blankMs, watchMs, rows, groups }: typeof GUARD
     for (const [host, list] of stays) if (!nowStays.has(host) && list) ended.set(list, { at: now, blank: null })
     stays = nowStays
     readEnded(now)
-    // A label of a list that keeps the stay's keys in sight with no root slot around it: drawn at his press it
-    // would have nowhere to go (stay-label.tsx StayLabel `data-stay-rootless`; review ov6 r2 m4, the decision box).
-    for (const el of Array.from(document.querySelectorAll('[data-stay-rootless]'))) note(`a stay label with no root slot in card ${nameOf(el)}`)
     for (const b of Array.from(document.querySelectorAll<HTMLElement>('[data-ack-stay-box], [data-ack-stay] :is([data-entry], [data-approval-held])'))) readBox(b)
     for (const host of Array.from(document.querySelectorAll('[data-ack-stay], [data-ack-stay-box]'))) {
       for (const k of Array.from(host.querySelectorAll<HTMLElement>('.btn'))) {

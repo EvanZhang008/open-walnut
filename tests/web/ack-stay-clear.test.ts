@@ -1,12 +1,10 @@
 /**
- * His Clear all on a greyed card or box (experiment threads_ack_clear: web/src/components/org/
- * ack-stay-draw.ts releaseAll, useAckStay.tsx, stay-label.tsx StayLabel `clear`):
+ * His Clear all on a greyed card or box (web/src/components/org/ack-stay-draw.ts releaseAll, useAckStay.tsx, stay-label.tsx StayLabel `clear`):
  *  - the model: every greyed card and box of the list lets go, a card that holds only its place and
  *    one kept by his words too, and the list then holds none; another list's model is untouched;
  *  - the hook, with real React on a DOM and fake clocks: Clear all in one list lets its greyed cards
  *    go now, through the timer's own release (the close motion is told, as at the timer's end), writes
- *    nothing, and leaves the other list's greyed cards and timer as they were; with the switch off
- *    no list offers it;
+ *    nothing, and leaves the other list's greyed cards and timer as they were;
  *  - the label: "Clear all" after Undo on the side away from the row's edge (so Undo keeps its place),
  *    named with how many it clears; none drawn without a clear.
  * Invented garden data.
@@ -16,10 +14,9 @@ import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-let clearOn = true
 vi.mock('../../web/src/hooks/useExperimental', () => ({
   useExperimentalFlags: () => ({}),
-  useExperimental: (id: string) => id === 'threads_ack_stays' || (id === 'threads_ack_clear' && clearOn),
+  useExperimental: () => false,
   experimentalOn: () => false,
 }))
 
@@ -94,7 +91,6 @@ beforeAll(() => {
 })
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 })
-  clearOn = true
   update.mockClear()
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -145,13 +141,6 @@ describe('the hook: Clear all in one list', () => {
     // The other list's timer runs on: its card leaves at its own end.
     await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 50) })
     expect(offered('node-orchard')).toBeNull()
-  })
-
-  it('with the switch off no list offers it', async () => {
-    clearOn = false
-    await draw([BEANS], [HEDGE])
-    await ack('node-beds', BEANS.id)
-    expect(offered('node-beds')).toBeNull()
   })
 })
 

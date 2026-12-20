@@ -1458,7 +1458,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   their `threads_on` as well (under the experiment he can turn a leader's Threads off); a router's
   row never carries either. A client that does not know `threads_only` shows the task as On.
 - Sweep of a Threads view (additive, 2026-12-14, experiment `threads_sweep`: "Sweep the Threads
-  view: one key to the next card you have not seen"). Four routes under `/api/v1/org/threads-sweep/`,
+  view: one key to the next card you have not seen"; part of Threads since 2026-12-20, so "the
+  experiment" below is Threads as a whole, and the moment kept under `threads_sweep` stays). Four routes under `/api/v1/org/threads-sweep/`,
   called by the user and by a session alike; each write's answer names its caller (`by`). Off, they
   answer as below and mark nothing read (`start` only takes off a moment left recorded). Leader only for the last three (`503 primary_only` on a replica).
   `POST .../start` answers `{ since }`: the moment the experiment came on for this install, an ISO

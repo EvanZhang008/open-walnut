@@ -545,17 +545,14 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
    what he answered standing over its hidden Approve and Deny, their room kept. Its "Approve, and stop
    asking me" under them stays in sight as a key that is off (the family's off look; quietControls marks
    it), as a decision's choices do: hidden, its row was a blank under the label (QA 1215e item 4: 37 px at
-   800 px). A label drawn at his press stands over the Approve and Deny row too, whichever key he pressed
-   (stay-press-place.ts spotOf), so it never covers the link. */
+   800 px). */
 .approval-thread-box[data-ack-stay-box] .approval-actions { position: relative; }
 .approval-thread-box[data-ack-stay-box] .approval-actions > button { visibility: hidden; }
 /* The same on a card greyed whole by his answer: the keys of the approval drawn as at his press are
    hidden, their room kept, so it never reads as not taken yet; the card's label says what he answered
-   (2026-12-10 review L-d). Where that label is drawn at his press, over this approval's Approve and Deny,
-   or the approval still holds its own label (answered first, the card greyed whole after by its choice),
-   the link under them stays in sight, off, as on an approval greyed alone. */
+   (2026-12-10 review L-d). Where the approval still holds its own label (answered first, the card greyed
+   whole after by its choice), the link under them stays in sight, off, as on an approval greyed alone. */
 [data-ack-stay] .approval-thread-box[data-approval-held] :is(.approval-actions > button, .approval-stop-asking) { visibility: hidden; }
-[data-ack-stay]:has(> .thread-ack-stay-label[data-at-press]) .approval-thread-box[data-approval-held] .approval-stop-asking,
 [data-ack-stay] .approval-thread-box[data-approval-held][data-ack-stay-box] .approval-stop-asking { visibility: visible; }
 /* Turned off, it takes its off look at once, never a fade through its blue (buttons.css .btn: 0.12 s), as a
    decision's choices do (actions/ask-card.css). */

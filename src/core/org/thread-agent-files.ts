@@ -39,8 +39,8 @@ import { agentFilesNow, chatFirstNow } from './thread-agent-files-switch.js';
 /**
  * A thread holding a message of his, or one his message opened. Any message counts: a thread's
  * messages are only ever his words as filed (thread-capture.ts; an agent's reply on his card is his
- * action too), and the per-message rule (thread-readable.ts isHisMessage) needs the write's own
- * `posted` ids, which a later read does not have. Pure.
+ * action too), and a per-message rule would need the write's own `posted` ids, which a later read
+ * does not have. Pure.
  */
 export const hasHisMessage = (t: Pick<OrgThread, 'messages' | 'opened'>): boolean => t.messages.length > 0 || t.opened?.by === 'him';
 

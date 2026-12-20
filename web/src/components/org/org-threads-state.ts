@@ -32,7 +32,7 @@ export interface OrgThreadsState {
    */
   boxPress?: (threadId: string, box: HeardBox) => () => void;
   /**
-   * He acted on a thread's card (experiment threads_leave_at_once, thread-left.ts): it is drawn out of
+   * He acted on a thread's card (thread-left.ts): it is drawn out of
    * his sight now, on every surface of the node; settle it with the write's outcome (a failure brings
    * it back with `why`). The one way in is useLeaveCard.ts.
    */
@@ -42,7 +42,7 @@ export interface OrgThreadsState {
    * choice, a reply, an answer; `words`: what he chose or typed, `pictures`: how many went with them) greys
    * its card in place for the stay. Returns the settle of the write, called once with its answer (true: it
    * went; none or false: it did not, the card is back), or undefined when nothing is held. useLeaveCard.ts
-   * calls it with threads_leave_at_once off; with it on, the list's `leave` holds the card itself.
+   * calls it for a state with no `leave`; with one, the list's `leave` holds the card itself.
    */
   hold?: (threadId: string, how: LeaveHow, words?: string, pictures?: number) => ((ok?: boolean) => void) | undefined;
   /**

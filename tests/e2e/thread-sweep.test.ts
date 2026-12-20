@@ -1,7 +1,8 @@
 /**
- * The sweep's routes on a real server (experiment threads_sweep, src/web/routes/org-threads-sweep-v1.ts):
+ * The sweep's routes on a real server (src/web/routes/org-threads-sweep-v1.ts; experiment threads_sweep
+ * until it graduated on 2026-12-20, its switch Threads as a whole since):
  *
- *   1. with the switch off, `start` answers no moment and records none, no card is older, and
+ *   1. with Threads off, `start` answers no moment and records none, no card is older, and
  *      `ack-older` is refused in words;
  *   2. with it on, the moment is recorded in config.yaml beside the switch by the write that turned
  *      it on, two pages that call `start` together get that same moment, and every later call
@@ -119,24 +120,30 @@ beforeAll(async () => {
 
 afterAll(async () => {
   forgetSweepBatches()
-  await experiments({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false, threads_card_boxes: false, threads_sweep: false }).catch(() => {})
+  await experiments({ threads_reply_is_card: false, threads_reply_tag: false, threads_one_matter: false, threads_card_boxes: false }).catch(() => {})
   await stopServer()
 })
 
 describe('the sweep of a Threads view', () => {
-  it('with the switch off: no moment is answered or recorded, no card is older, and ack-older is refused in words', async () => {
+  it('with Threads off: no moment is answered or recorded, no card is older, and ack-older is refused in words', async () => {
+    // The run's Threads are on with no write of them: his own choice off (put back below by removing it,
+    // so every other part reads as the run has it).
+    await experiments({ threads: false })
     expect(await start()).toEqual({ since: null })
     expect((await getConfig()).experimental_on?.[SWEEP_ID]).toBeUndefined()
-    expect(await older(allotment)).toEqual({ since: null, node: 0, all: 0 })
+    // A node's Threads view is no view with Threads off.
+    const view = await call('GET', `/api/v1/org/threads-sweep/older?node=${allotment}`)
+    expect(view.status).toBe(409)
+    expect(JSON.stringify(await view.json())).toMatch(/threads_off/)
     const res = await call('POST', '/api/v1/org/threads-sweep/ack-older', { scope: 'all' })
     expect(res.status).toBe(409)
     expect(JSON.stringify(await res.json())).toMatch(/sweep_off/)
     expect(readAts(await one(allotment, OLD_ONE))).toEqual([undefined])
   })
 
-  it('with the switch on: two pages calling start together get one moment, recorded beside the switch, the same ever after', async () => {
+  it('with Threads on: two pages calling start together get one moment, recorded beside the switch, the same ever after', async () => {
     const before = Date.now()
-    await experiments({ threads_sweep: true })
+    await call('PUT', '/api/config', { experimental: { threads: null } })
     // The write that turned the switch on recorded it: the pages only read it.
     const recorded = (await getConfig()).experimental_on?.[SWEEP_ID]
     expect(recorded).toBeTruthy()

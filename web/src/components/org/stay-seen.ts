@@ -3,7 +3,7 @@
  * (src/core/org/choice-reads-seen.ts): every box the card draws with its own Acknowledge, as its list
  * was last told (useAckStay.tsx AckStayDrawnOfContext), the same list "Acknowledge all" sends. Read at
  * the press, before the card greys: an answer that came after it is never in it. Undefined outside a
- * list that holds its cards (threads_ack_stays off): the server then reads as it did.
+ * list that holds its cards (the card above a chat, a task row's card): the server then reads as it did.
  */
 import { useContext } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';

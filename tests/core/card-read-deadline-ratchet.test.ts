@@ -85,7 +85,6 @@ const BACKGROUND: Record<string, string> = {
   'src/core/org/thread-audit-meaning.ts': 'the meaning pass of the Organize key\'s merge pairs, run on its own run',
   'src/core/org/thread-answered-check.ts': 'started at the turn\'s end, never awaited by it',
   'src/core/org/thread-join-check.ts': 'started beside a filed message, never awaited by it',
-  'src/core/org/thread-readable-write.ts': 'a request\'s readable version, started 20 s after his last line by its own timer, never awaited by a write; each call has its directMs',
   'src/core/org/thread-for-now.ts': 'races its own timer (judgeMs) at the turn\'s end',
   'src/core/sessions/step-translate.ts': 'progress-line translations: a read waits on them only by racing its own timer (waitMs), its own call budget (directMs) bounds each',
 }

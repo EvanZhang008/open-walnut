@@ -1,12 +1,11 @@
 /**
- * His Clear all never lets go a card whose write is still on its way to the server (experiment
- * threads_ack_clear: web/src/components/org/ack-stay-draw.ts clearPast, useAckStay.tsx `out`), and
+ * His Clear all never lets go a card whose write is still on its way to the server
+ * (web/src/components/org/ack-stay-draw.ts clearPast, useAckStay.tsx `out`), and
  * the focus after it never lands on a card that leaves in it (ack-stay-focus.ts clearFocusOf):
  *  - the model: with nothing out, a clear is the timer's release; a card named out and a press on a
  *    last box not answered (`pending`) keep their stays, the list's timer and their presses' ends;
  *  - the hook, with real React on a DOM and fake clocks: an Undo in flight (the card is not told to
- *    the close motion, then comes back live once the server answers; on the Threads list it keeps its
- *    grey till then, on the old cards it is live at once); a press in flight that then
+ *    the close motion, then comes back live once the server answers, its grey kept till then); a press in flight that then
  *    fails (still greyed after the clear, then live again as without the key); a press made in the
  *    same frame as the click (it stays greyed, its write answered);
  *  - the focus: the card he pressed in when it stays, else the next one that stays, else the last
@@ -20,7 +19,7 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({
   useExperimentalFlags: () => ({}),
-  useExperimental: (id: string) => id === 'threads_ack_stays' || id === 'threads_ack_clear',
+  useExperimental: () => false,
   experimentalOn: () => false,
 }))
 
@@ -145,8 +144,8 @@ describe('the hook: Clear all while a write is out', () => {
     expect(list.state.threads).toEqual(rows)
   })
 
-  // Round 2's live Undo (undoAtOnce) reached the Threads list too and ended this grey at once (thread-ack-stays.spec.ts
-  // "Clear all while his Undo is on its way" red): it is the old cards' alone (useAckStay `liveUndo`).
+  // Round 2's live Undo ended this grey at once on the Threads list (thread-ack-stays.spec.ts "Clear all
+  // while his Undo is on its way" red): the grey is kept till the server answers.
   it('an Undo in flight on the Threads list (every press held): its grey kept through the clear, live in place once answered', async () => {
     opts = { every: true, placeTillInput: true, seen: () => true }
     await draw()
@@ -163,27 +162,6 @@ describe('the hook: Clear all while a write is out', () => {
     await act(async () => { held[0]!.answer(true) })
     expect(cardGreyed(list.greyed, BEANS.id), 'answered: live again').toBe(false)
     expect(list.greyed.stays.has(BEANS.id), 'in its place').toBe(true)
-    expect(releasedAt([BEANS.id])).toBeNull()
-  })
-
-  it('an Undo in flight on the old cards (liveUndo): live at once, kept in its place through the clear, never played leaving', async () => {
-    opts = { every: true, seen: () => false, folds: true, liveUndo: true }
-    await draw()
-    await ack(BEANS.id)
-    await ack(SHED.id)
-    holdWrites = (patch) => 'unack' in patch
-    await act(async () => { list.undo!(BEANS.id) })
-    expect(held.map((w) => w.id)).toEqual([BEANS.id])
-    expect(cardGreyed(list.greyed, BEANS.id), 'live at once, its write still out').toBe(false)
-    expect(list.greyed.stays.get(BEANS.id)?.undoOut).toBe(true)
-    expect(list.clear?.n, 'Clear all names only the card still greyed').toBe(1)
-    await act(async () => { list.clear!.run() })
-    expect(releasedAt([SHED.id])).not.toBeNull()
-    expect(releasedAt([BEANS.id])).toBeNull()
-    expect(list.greyed.stays.has(BEANS.id), 'its place kept while the Undo is out').toBe(true)
-    await act(async () => { held[0]!.answer(true) })
-    expect(cardGreyed(list.greyed, BEANS.id)).toBe(false)
-    expect(list.greyed.stays.get(BEANS.id)?.undoOut).toBeUndefined()
     expect(releasedAt([BEANS.id])).toBeNull()
   })
 

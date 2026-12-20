@@ -1,9 +1,9 @@
 /**
  * The bar of the Threads sweep (web/src/components/org/ThreadSweepBar.tsx with useThreadSweep.ts,
- * experiment threads_sweep, drawn in the list's bar row: ThreadListBar.tsx; the row's own tests are
+ * part of Threads since experiment threads_sweep graduated on 2026-12-20, drawn in the list's bar row: ThreadListBar.tsx; the row's own tests are
  * tests/web/thread-list-bar.test.ts), rendered with real React on a DOM: every row of the head's words table
  * (src/core/org/thread-sweep.ts sweepWords) as the bar draws it, the line of the cards from before the
- * switch, and the switch off, where the list's root gets nothing and the bar draws nothing.
+ * switch, and Threads off, where the list's root gets nothing and the bar draws nothing.
  * Invented garden data.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -83,7 +83,7 @@ beforeEach(() => {
   root = createRoot(host)
   for (const k of Object.keys(flags)) delete flags[k]
   for (const k of Object.keys(moments)) delete moments[k]
-  flags.threads_sweep = true
+  flags.threads = true
   moments.threads_sweep = SINCE
   started.mockClear()
   olderCount.mockClear(); ackOlder.mockClear(); undoOlder.mockClear()
@@ -287,7 +287,7 @@ describe('the moment the switch came on', () => {
     expect(started).toHaveBeenCalledTimes(1)
   })
 
-  it('the switch turned off and on again in one page: the moment it was told is forgotten, and the server is asked again', async () => {
+  it('Threads turned off and on again in one page: the moment it was told is forgotten, and the server is asked again', async () => {
     delete moments.threads_sweep
     const first = '2026-12-14T08:00:00.000Z'
     const second = '2026-12-01T08:00:00.000Z'
@@ -301,17 +301,17 @@ describe('the moment the switch came on', () => {
     list = await draw({ working: [fresh('w1'), old('w2')] })
     expect(started).toHaveBeenCalledTimes(1)
     // Off: nothing drawn. On again: the server records a new moment, and the page asks for it.
-    flags.threads_sweep = false
+    flags.threads = false
     list = await draw({ working: [fresh('w1'), old('w2')] })
     expect(list.innerHTML).toBe('')
-    flags.threads_sweep = true
+    flags.threads = true
     list = await draw({ working: [fresh('w1'), old('w2')] })
     expect(started).toHaveBeenCalledTimes(2)
     // Counted by the new moment (Dec 1): the Dec 10 card is no longer from before the switch.
     expect(text(list, 'thread-sweep-key')).toBe('2 to acknowledge')
     expect(text(list, 'thread-sweep-older')).toBeNull()
     // Off at the end: the page-wide call is forgotten for the tests after this one.
-    flags.threads_sweep = false
+    flags.threads = false
     await draw({ working: [fresh('w1')] })
   })
 })
@@ -439,8 +439,8 @@ describe('what a line that leaves hands the focus to, and what a focused card sa
 })
 
 describe('where there is no sweep', () => {
-  it('the switch off: no bar, no mark and no key handler on the list', async () => {
-    flags.threads_sweep = false
+  it('Threads off: no bar, no mark and no key handler on the list', async () => {
+    flags.threads = false
     const list = await draw({ working: [fresh('w1')] })
     expect(list.innerHTML).toBe('')
     expect(list.hasAttribute('data-sweep-list')).toBe(false)

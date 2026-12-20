@@ -158,17 +158,17 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
   if (box) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1280, box.width + 16), height: box.height + 16 } })
 }
 
-test('the mode: On draws no card, "On, as cards" draws them at once, On plain again; kept over a reload and per task; off: no mode and no card', async ({ page, request, context }) => {
+test('the mode: On draws no card, "On, as cards" draws them at once, On plain again; kept over a reload and per task', async ({ page, request, context }) => {
   // Two reloads and a second page: longer than the file's other tests on a loaded host.
   test.setTimeout(480_000)
-  const flags = await pinPageFlags(page, FLAGS, ['top_thread'])
+  await pinPageFlags(page, FLAGS, ['top_thread'])
   const { hist, errors, panel } = await openChat(page)
   const row = reply(hist, 'CC_MID')
   // Threads On (a lead keeps them by default): the chat as before, no card, the row reading On.
   await expect(row).toContainText('two feet apart')
   await panel.locator('.session-panel-input .chat-plus-btn').first().click()
   await expect(threadsValue(panel)).toHaveText('On')
-  let flyout = await threadsFlyout(page, panel)
+  const flyout = await threadsFlyout(page, panel)
   await expect(flyout.locator('[data-option-id]')).toHaveCount(4)
   expect(await flyout.locator('[data-option-id]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.optionId))).toEqual(['off', 'on', 'cards', 'only'])
   await expect(flyout.locator('[data-option-id="on"]')).toHaveAttribute('aria-checked', 'true')
@@ -214,15 +214,7 @@ test('the mode: On draws no card, "On, as cards" draws them at once, On plain ag
   expect(second.errors).toEqual([])
   await other.close()
   await page.bringToFront()
-  // The experiment off: the menu has no "On, as cards" and the chat no card.
   await expect(cardOf(hist, T.tomato)).toBeVisible()
-  await flags.set({ threads_chat_cards: false })
-  await expect(hist.getByTestId('chat-thread-card')).toHaveCount(0, { timeout: 15_000 })
-  await expect(reply(hist, 'CC_MID')).toContainText('two feet apart')
-  flyout = await threadsFlyout(page, panel)
-  await expect(flyout.locator('[data-option-id]')).toHaveCount(3)
-  await expect(flyout.locator('[data-option-id="on"]')).toHaveAttribute('aria-checked', 'true')
-  await expect(threadsValue(panel)).toHaveText('On')
   expect(errors).toEqual([])
 })
 
@@ -267,13 +259,16 @@ test('cards: two parts, the words between, heads with title, parent and state; A
   await expect(listAck).not.toHaveCount(0)
   await page.bringToFront()
   // Acknowledge in the chat: greyed in place, the store reads the answer as read.
-  const before = await tomato.boundingBox()
+  // Measured in the chat's history: the compact top thread above the chat (always on since top_thread
+  // graduated) may change its height at his press, which moves the history, not the card in it.
+  const placeIn = async () => { const [c, h] = await Promise.all([tomato.boundingBox(), hist.boundingBox()]); return { y: c!.y - h!.y } }
+  const before = await placeIn()
   await tomato.getByTestId('chat-thread-card-ack').click()
   await expect(tomato).toHaveAttribute('data-ack-stay-box', '')
   await expect(tomato.getByTestId('thread-ack-stay-label')).toContainText('Acknowledged')
   await expect.poll(() => answerRead(request), { timeout: 15_000 }).toBe(true)
-  const after = await tomato.boundingBox()
-  expect(Math.round(after!.y)).toBe(Math.round(before!.y))
+  const after = await placeIn()
+  expect(Math.round(after.y)).toBe(Math.round(before.y))
   await expect(tomato.getByTestId('thread-ack-stay-undo')).toBeVisible({ timeout: 15_000 })
   await shot(page, row, 'acknowledged-light')
   await page.emulateMedia({ colorScheme: 'dark' })

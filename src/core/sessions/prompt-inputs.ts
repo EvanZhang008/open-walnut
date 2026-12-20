@@ -29,7 +29,6 @@ import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
 import { setThreadsRequests, threadsRequestsNow } from '../org/thread-requests-switch.js'
 import { replySaidNow, setReplySaid } from '../org/reply-said-switch.js'
 import { setHeldNotesVisible } from './held-notes-switch.js'
-import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { followUpJoinsNow, setFollowUpJoins, setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { setMatterHome } from '../org/thread-matter-home-switch.js'
@@ -73,7 +72,6 @@ async function readSwitches(): Promise<void> {
     setReplySaid(experimentalEnabled(flags, 'threads_reply_said'))
     // The chat's held-notes line (held-notices-store.ts heldChanged): off, no change is scanned or sent.
     setHeldNotesVisible(experimentalEnabled(flags, 'held_notes_visible'))
-    setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'))
     setOneMatterOpen(experimentalEnabled(flags, 'threads_one_matter_open'))
     // Threads under a parent: its one sentence (thread-rules.ts THREADS_BRANCH_RULE).
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))

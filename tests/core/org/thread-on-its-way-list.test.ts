@@ -28,11 +28,11 @@ describe('a card from below whose reply is on its way', () => {
     // The lists are made in useThreadLists.ts (in either order: newest change first, or by entry); OrgThreads.tsx draws them.
     const lists = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadLists.ts`, 'utf8')
     expect(lists).toContain('const forHim = forHimInList(listed, at);')
-    expect(lists).toContain('open: order(forHim, { needsFirst }),')
+    expect(lists).toContain('open: order(forHim, { needsFirst: true }),')
     expect(lists).toContain('const shownSet = new Set(forHim);')
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
-    // The sixth argument: the cards whose words are written now stay listed (card-live-thread.ts useLiveIdsKey).
-    expect(src).toContain('useThreadLists(all, now, needsFirst, stable, tick, useLiveIdsKey(true))')
+    // The fifth argument: the cards whose words are written now stay listed (card-live-thread.ts useLiveIdsKey).
+    expect(src).toContain('useThreadLists(all, now, stable, tick, useLiveIdsKey(true))')
     expect(src).toContain('useThreadOrigin(foldNode, all, forHimIds)')
   })
 })

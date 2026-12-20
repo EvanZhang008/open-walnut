@@ -1365,7 +1365,7 @@ function replace(file: ThreadsFile, next: OrgThread, at: string): ThreadsFile {
 
 export interface FileMessageInput {
   text: string;
-  /** Who wrote it when not he (an agent posting on a node's own Threads): no words of his (thread-below-heard.ts). */
+  /** Who wrote it when not he (an agent posting on a node's own Threads): no words of his. */
   writer?: ThreadWriter;
   images?: string[];
   via: ThreadVia;

@@ -2052,7 +2052,6 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/thread-requests-switch.js')).setThreadsRequests(experimentalEnabled(flags, 'threads_requests'));
   // The agent's own word on a reply's kind and request (org/reply-said.ts): read by the card line reader and every threads write.
   (await import('./org/reply-said-switch.js')).setReplySaid(experimentalEnabled(flags, 'threads_reply_said'));
-  (await import('./org/thread-readable-switch.js')).setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'));
   // The chat's held-notes line (sessions/held-notices-store.ts heldChanged): off, no change is scanned or sent.
   (await import('./sessions/held-notes-switch.js')).setHeldNotesVisible(experimentalEnabled(flags, 'held_notes_visible'));
   // A node closes its own finished thread with its reason (org/thread-node-close.ts): read by every close and its rules.

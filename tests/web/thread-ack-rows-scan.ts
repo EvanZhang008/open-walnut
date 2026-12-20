@@ -83,8 +83,7 @@ const classOf = (el: ts.JsxOpeningLikeElement, sf: ts.SourceFile): string => {
 /**
  * The rows of one component's card (tests/web/top-card-rows-guard.test.ts): the JSX children of the
  * first element function `fn` draws with `rootClass` in its className, through fragments, `? :`,
- * `&&` / `||` / `??` and their parentheses, never into an element but AtPressRoot (stay-label.tsx: a
- * context around the card's rows, its own slot a label drawn at his press, out of the flow); each named as above.
+ * `&&` / `||` / `??` and their parentheses, never into an element; each named as above.
  */
 export function cardRows(file: string, fn: string, rootClass: string): string[] {
   const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
@@ -101,8 +100,7 @@ export function cardRows(file: string, fn: string, rootClass: string): string[] 
   const out: string[] = []
   const rowsIn = (n: ts.Node): void => {
     const el = opening(n)
-    if (el && ts.isJsxElement(n) && el.tagName.getText(sf) === 'AtPressRoot') n.children.forEach(rowsIn)
-    else if (el) out.push(nameOf(el, sf))
+    if (el) out.push(nameOf(el, sf))
     else if (ts.isJsxFragment(n)) n.children.forEach(rowsIn)
     else if (ts.isJsxExpression(n)) { if (n.expression) rowsIn(n.expression) }
     else if (ts.isParenthesizedExpression(n)) rowsIn(n.expression)

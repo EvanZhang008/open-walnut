@@ -1,5 +1,5 @@
 /**
- * The groups of a Threads list fold as cards do (experiment threads_fold_by_state;
+ * The groups of a Threads list fold as cards do (once experiment threads_fold_by_state, part of Threads since 2026-12-20;
  * web/src/components/org/thread-group-folds.ts, useThreadListFolds.ts, OrgThreadsByState.tsx,
  * ThreadTriageGroup.tsx). Needs you and For your information come first and start open, every other group
  * follows folded, and Pending triage comes last, folded too. Every group folds by its head, his
@@ -13,7 +13,6 @@
  *    his kept choice);
  *  - a folded group no longer says what it holds: its count (his unfiled messages counted in
  *    Pending triage) and the dot when something in it is for him;
- *  - with the switch off the groups are drawn in another order, or Needs you and Done fold.
  * Mounted for real (linkedom + the web app's own React) on the real view memory over a stub
  * localStorage. Invented garden data.
  */
@@ -24,9 +23,8 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, type ThreadGroup } from '../../src/core/org/thread-groups.js'
 
 const store = new Map<string, string>()
-let foldsOn = false
 vi.mock('../../web/src/hooks/useExperimental', () => ({
-  useExperimental: (id: string) => id === 'threads_fold_by_state' && foldsOn,
+  useExperimental: () => false,
   useExperimentalFlags: () => ({}),
   experimentalOn: () => false,
 }))
@@ -111,7 +109,6 @@ beforeEach(() => {
     setItem: (k: string, v: string) => { store.set(k, v) },
     removeItem: (k: string) => { store.delete(k) },
   }
-  foldsOn = false
   mount()
 })
 afterEach(async () => {
@@ -128,17 +125,16 @@ const GROUPS = Object.fromEntries(THREAD_GROUPS.map((g) => [g, g === 'archived' 
 function List({ pending = 0 }: { pending?: number }) {
   folds = useThreadListFolds('lead-orchard', undefined, pending)
   const pendingCards: ReactNode = pending ? Array.from({ length: pending }, (_, i) => h('li', { key: i, 'data-testid': 'threads-only-pending' })) : undefined
-  const triage = h(ThreadTriageGroup, { count: 1, pending: pendingCards, open: folds.triage.open, onOpen: folds.triage.set, ...(folds.foldsOn ? { inside: { pending, news: false } } : {}), children: h('li', { 'data-testid': 'org-thread' }) })
-  const watching = h('section', { 'data-testid': 'org-thread-group', 'data-group': 'watching', 'data-open': String(folds.watching?.open ?? true) })
-  return h(OrgThreadsByState, { groups: GROUPS, shown: folds.shown, foldsOn: folds.foldsOn, newsOf: (g: string, list: readonly never[]) => groupHasNews(g as never, list, 0, () => true, () => false), onOpen: folds.openFold, card: (t: { id: string }) => h('li', { key: t.id, 'data-testid': 'org-thread', 'data-thread-id': t.id }), name: 'Orchard', triage, watching })
+  const triage = h(ThreadTriageGroup, { count: 1, pending: pendingCards, open: folds.triage.open, onOpen: folds.triage.set, inside: { pending, news: false }, children: h('li', { 'data-testid': 'org-thread' }) })
+  const watching = h('section', { 'data-testid': 'org-thread-group', 'data-group': 'watching', 'data-open': String(folds.watching.open) })
+  return h(OrgThreadsByState, { groups: GROUPS, shown: folds.shown, newsOf: (g: string, list: readonly never[]) => groupHasNews(g as never, list, 0, () => true, () => false), onOpen: folds.openFold, card: (t: { id: string }) => h('li', { key: t.id, 'data-testid': 'org-thread', 'data-thread-id': t.id }), name: 'Orchard', triage, watching })
 }
 const draw = async (pending = 0) => { await act(async () => { root!.render(h(List, { pending })) }) }
 const sections = () => [...document.querySelectorAll<HTMLElement>('section[data-testid="org-thread-group"]')].map((s) => `${s.dataset.group}:${s.dataset.open}`)
 const head = (g: string) => document.querySelector<HTMLButtonElement>(`section[data-group="${g}"] button[data-testid="org-thread-group-head"]`)
 
-describe('the switch on: every group folds, Pending triage last', () => {
+describe('every group folds, Pending triage last', () => {
   it('draws Needs you and For your information open and every other group folded, in the order', async () => {
-    foldsOn = true
     await draw()
     const want = FOLD_ORDER.filter((n) => n !== 'archived').map((n) => `${n}:${startsOpen(n)}`)
     expect(sections()).toEqual(want)
@@ -148,7 +144,6 @@ describe('the switch on: every group folds, Pending triage last', () => {
   })
 
   it('his fold of Needs you and his opening of Working are kept over a reload, per node', async () => {
-    foldsOn = true
     await draw()
     await act(async () => { head('needs')!.click() })
     await act(async () => { head('working')!.click() })
@@ -166,7 +161,6 @@ describe('the switch on: every group folds, Pending triage last', () => {
   })
 
   it('a card brought into view opens its group for the visit only, never his kept choice', async () => {
-    foldsOn = true
     await draw()
     await act(async () => { folds.openFold('waiting', true, false) })
     expect(sections()).toContain('waiting:true')
@@ -176,7 +170,6 @@ describe('the switch on: every group folds, Pending triage last', () => {
   })
 
   it('Pending triage folded counts his unfiled messages; one he sends opens it for the visit, his choice unchanged', async () => {
-    foldsOn = true
     await draw(0)
     expect(sections().at(-1)).toBe('triage:false')
     const before = new Map(store)
@@ -191,28 +184,5 @@ describe('the switch on: every group folds, Pending triage last', () => {
     await reload()
     await draw(0)
     expect(sections().at(-1)).toBe('triage:false')
-  })
-})
-
-describe('the switch off: as before', () => {
-  it('Watching, the two for him with no fold, Pending triage, then the folded groups', async () => {
-    await draw()
-    expect(sections()).toEqual(['watching:true', 'needs:true', 'read:true', 'triage:false', ...FOLDED_GROUPS.filter((g) => g !== 'archived').map((g) => `${g}:false`)])
-    expect(head('needs')).toBeNull()
-    expect(head('read')).toBeNull()
-    expect(document.querySelector('[data-testid="org-thread-group-unread"]')).toBeNull()
-    // An opened group is plain state of the visit: a reload folds it again.
-    await act(async () => { head('working')!.click() })
-    expect(sections()).toContain('working:true')
-    await reload()
-    await draw()
-    expect(sections()).toContain('working:false')
-  })
-
-  it('his unfiled messages stand above Pending triage\'s fold, which a send does not open', async () => {
-    await draw(1)
-    expect(sections()).toContain('triage:false')
-    expect(document.querySelectorAll('[data-testid="threads-only-pending"]').length).toBe(1)
-    expect(document.querySelector('section[data-group="triage"] [data-testid="org-thread-group-count"]')!.textContent).toBe('1')
   })
 })

@@ -23,7 +23,7 @@ vi.mock('@/hooks/useWebSocket', () => ({ useEvent: () => {} }))
 vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
 const logged = vi.hoisted(() => [] as Array<[string, string]>)
 vi.mock('@/utils/log', () => ({ log: { info: (s: string, m: string) => { logged.push([s, m]) }, warn: () => {}, error: () => {}, debug: () => {} } }))
-const flags = vi.hoisted(() => new Set<string>(['threads_leave_at_once']))
+const flags = vi.hoisted(() => new Set<string>())
 vi.mock('@/hooks/useExperimental', () => ({ useExperimental: (id: string) => flags.has(id), experimentalOn: (id: string) => flags.has(id) }))
 
 const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')

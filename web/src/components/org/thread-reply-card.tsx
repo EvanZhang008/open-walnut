@@ -3,9 +3,8 @@
  * two titles, option A; 2026-12-02: the node's reply is the card, one text in the chat and on the
  * thread). The model is thread-reply-card-model.ts; OrgThreads.tsx draws these only with the switch on.
  *
- *   the head          the subject in bold, whole; under it the grey latest line (ThreadLatest), only
- *                     when the thread has one of its own not older than the description (the folded
- *                     row, where the description is out of sight, falls back to its first sentence)
+ *   the head          the subject in bold, whole; under it the thread's TLDR line
+ *                     (ConversationStatus.tsx CardHeadName)
  *   You asked         his first message's start and date; a click opens the conversation there
  *   the description   the reply as markdown, whole, at its natural height (2026-12-04, the user: no
  *                     fold, the card shows everything by itself; the list scrolls as one). Only the
@@ -32,11 +31,6 @@ import { CardHeadLine, CardTextFolds, CardWords, hisWords } from './thread-card-
 import { earlierNote } from './thread-reply-card-model';
 import { bodyWithoutHead, bodyWithoutTitle } from './thread-tldr';
 import '@/styles/thread-reply-card.css';
-
-/** The grey line under the subject, inside the card's head. */
-export function ThreadLatest({ text, from }: { text: string; from: 'latest' | 'description' }) {
-  return <span className="org-thread-latest" data-testid="org-thread-latest" data-from={from}>{text}</span>;
-}
 
 /** "You asked, Nov 30: ..." (today and yesterday in words): his first message, one line; a click opens the conversation at it. */
 export function ThreadYouAsked({ ask, t, now, onOpen }: { ask: { id: string; at: string; text: string }; t: Parameters<typeof hisWords>[1]; now: number; onOpen: (id: string) => void }) {

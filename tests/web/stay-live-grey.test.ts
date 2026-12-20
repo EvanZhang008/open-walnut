@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { NO_STAYS, choseWordOf, placeAfterUndo, stayAcked, stayChose, undoAnswered, undoAtOnce, undoRefused } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, choseWordOf, placeAfterUndo, stayAcked, stayChose } from '../../web/src/components/org/ack-stay'
 import { drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { holdInStay } from '../../web/src/components/org/leave-motion-stay'
 import { exchangesOf } from '../../src/core/org/thread-view'
@@ -96,33 +96,6 @@ describe('D4: his Undo', () => {
     const after = placeAfterUndo(m, NO_STAYS, 'th-bean')
     expect(after.stays.get('th-bean')?.undone).toBe(true)
     expect(after.stays.get('th-bean')?.whole).toBe(false)
-  })
-  // QA 2026-12-14: still grey 2.5 s after his Undo on a busy host. The grey ends at once (useAckStay undo),
-  // so while his Undo's write is out the list still reads his Acknowledge: the card is drawn as before it.
-  it('while his Undo is out (the list still reads his Acknowledge), the card is drawn as before his press, whatever is read meanwhile', () => {
-    const before = row()
-    const m = undoAtOnce(stayAcked(NO_STAYS, before, 1_000), NO_STAYS, 'th-bean')
-    expect(m.stays.get('th-bean')?.undoOut).toBe(true)
-    const closed = row({ closed: { how: 'acked', at: '2026-12-11T08:41:00.000Z', by: 'human' }, updatedAt: '2026-12-11T08:41:00.000Z' })
-    const settled = settleStays(m, [closed], listed, true)
-    expect(settled.stays.get('th-bean')?.row, 'the row before his press kept').toBe(before)
-    expect(drawStays([closed], settled)![0], 'drawn as before his press').toBe(before)
-    // The server took the Undo: the row open again is the card's own from then on.
-    const open = row({ updatedAt: '2026-12-11T08:42:00.000Z' })
-    const after = settleStays(settleStays(undoAnswered(settled, 'th-bean', 1_500), [open], listed, true), [open], listed, true)
-    expect(after.stays.get('th-bean')?.ownClose).toBeUndefined()
-    expect(drawStays([open], after)![0]).toBe(open)
-  })
-  it('a refused Undo puts the stay back as it stood before it: greyed, its press still taken, its time kept', () => {
-    const greyed = stayAcked(NO_STAYS, row(), 1_000)
-    const early = undoAtOnce(greyed, NO_STAYS, 'th-bean')
-    const back = undoRefused(early, greyed, 'th-bean', 1_500)
-    expect(back.stays.get('th-bean')).toBe(greyed.stays.get('th-bean'))
-    expect([...back.presses]).toEqual([...greyed.presses])
-    expect(back.deadline).toBe(greyed.deadline)
-    // Nothing of another card's stay is touched.
-    const other = stayAcked(early, row({ id: 'th-leek' }), 2_000)
-    expect(undoRefused(other, greyed, 'th-bean', 2_500).stays.get('th-leek')).toBe(other.stays.get('th-leek'))
   })
 })
 

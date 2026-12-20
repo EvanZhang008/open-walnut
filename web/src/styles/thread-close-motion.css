@@ -1,4 +1,4 @@
-/* A thread card on its way out (experiment threads_close_motion, components/org/leave-motion.ts): it
+/* A thread card on its way out (components/org/leave-motion.ts): it
    fades where it stands as itself, nothing drawn over it (close-motion.ts); the solid striped grey box
    of 2026-12-05 is retired (2026-12-07). A card the node took from his sight stays greyed in place
    first, saying where it went (leave-motion-stay.ts, thread-ack-stay.css). */

@@ -29,7 +29,7 @@ import { Profiler, createElement as h, act, memo } from '../../web/node_modules/
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 const FLAGS: Record<string, boolean> = { threads_ack_stays: true, threads_one_card: true, threads_compact: true }
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => FLAGS, useExperimental: (id: string) => !!FLAGS[id], experimentalOn: () => false }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => FLAGS, useExperimental: (id: string) => !!FLAGS[id], useThreadsOn: () => true, experimentalOn: () => false }))
 // A popped card draws through the socket, the session stores and markdown: each a no-op here (as tests/web/thread-compact-render.test.ts).
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
 vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
@@ -58,11 +58,10 @@ const { setReplyTag } = await import('../../src/core/org/reply-card-switch')
 const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { useRef } = await import('../../web/node_modules/react/index.js')
-const { CardStayLabel, CardStayTools, DecisionStayLabel, FoldStayHead, useBoxStay } = await import('../../web/src/components/org/stay-label')
+const { CardStayLabel, CardStayTools, DecisionStayLabel, useBoxStay } = await import('../../web/src/components/org/stay-label')
 const { HeldField } = await import('../../web/src/components/org/stay-said')
 const { ThreadState } = await import('../../web/src/components/org/ThreadState')
 const { NO_STAYS, boxPressAnswered, stayAcked, stayApproved, stayBoxes, stayChose, stayLastBox } = await import('../../web/src/components/org/ack-stay')
-const { stayFolded } = await import('../../web/src/components/org/ack-stay-place')
 const { withSent } = await import('../../web/src/components/org/stay-sent')
 const { REPLIED_WORD, choseWord } = await import('../../web/src/components/org/stay-words')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
@@ -179,7 +178,7 @@ describe('a press on one card draws none of another card\'s readers', () => {
   const Card = memo(function Card({ t }: { t: Thread }) {
     const id = t.id
     return h(Profiler, { id, onRender: () => { renders[id] = (renders[id] ?? 0) + 1 } }, h('li', { ...useAckStayAttrs(id) },
-      h(CardStayLabel, { threadId: id }), h(DecisionStayLabel, { threadId: id }), h(CardStayTools, { threadId: id }), h(FoldStayHead, { threadId: id }),
+      h(CardStayLabel, { threadId: id }), h(DecisionStayLabel, { threadId: id }), h(CardStayTools, { threadId: id }),
       h(ThreadState, { badge: { group: 'needs', label: 'Needs you', dot: 'green' } as never, threadId: id }), h(HeldField, { threadId: id, field: h('textarea') }),
       h(CardAckAll, { t, boxes: TWO_BOXES, onAck: () => {} }), h(ThreadOptions, { thread: t, onAnswer: async () => true }), h(PartProbe, { id })))
   })
@@ -216,7 +215,6 @@ describe('each reader on a card reads the store data-ack-stay reads, never the l
   const chose = () => stayChose(NO_STAYS, TOMATO, T0, choseWord('Cedar'), false)
   const replied = () => withSent(stayChose(NO_STAYS, TOMATO, T0, REPLIED_WORD, false), ID, { text: 'Tie them at the top.', pictures: 0 })
   const ackBox = () => boxPressAnswered(stayLastBox(NO_STAYS, TOMATO, BOX, T0, { [BOX]: iso(-5) }), ID, true, T0)
-  const folded = () => stayFolded(NO_STAYS, TOMATO, T0)
   const badge = { group: 'needs', label: 'Needs you', dot: 'green' } as const
 
   /** Each reader, with a set it draws differently from none (`greyed`); `live`: drawn live first, as at his press (it greys from the picture it kept). */
@@ -227,7 +225,6 @@ describe('each reader on a card reads the store data-ack-stay reads, never the l
     useChoiceHeld: { draw: () => h(ChoiceProbe), greyed: chose },
     DecisionStayLabel: { draw: () => h(DecisionStayLabel, { threadId: ID }), greyed: chose },
     CardStayTools: { draw: () => h(CardStayTools, { threadId: ID }), greyed: replied },
-    FoldStayHead: { draw: () => h(FoldStayHead, { threadId: ID }), greyed: folded },
     useBoxStay: { draw: () => h(BoxProbe), greyed: ackBox },
     HeldField: { draw: () => h(HeldField, { threadId: ID, field: h('textarea', { 'data-testid': 'garden-field' }) }), greyed: chose },
     ThreadState: { draw: () => h(ThreadState, { badge, threadId: ID }), greyed: chose },

@@ -186,8 +186,8 @@ export interface ProposedMerge { from: string; into: string }
  * check had read the pair as different subjects; his "ok, thanks" there then closed them all). The
  * chat agent files his messages; the answer's read is a proposal (org/thread-for-now.ts proposeRead).
  * Any message counts: a thread's messages are only ever his words as filed (thread-capture.ts; an
- * agent's reply on his card is his action too), and the per-message rule (thread-readable.ts
- * isHisMessage) needs the write's own `posted` ids, which an answer does not have: without them a post
+ * agent's reply on his card is his action too), and a per-message rule would need the write's own
+ * `posted` ids, which an answer does not have: without them a post
  * of his on the node's Threads (`import`) would read as nobody's and be merged. Pure. One copy, shared
  * with Walnut's own placing (org/thread-agent-files.ts).
  */

@@ -1,10 +1,10 @@
 /**
  * What the thread close motion costs when nothing closes, and what it leaves alone
- * (web/src/components/org/leave-motion.ts, experiment threads_close_motion). Run on linkedom
+ * (web/src/components/org/leave-motion.ts). Run on linkedom
  * (tests/web/leave-motion-dom.ts: each card of a list 50 px tall with a 10 px gap, every animation
  * recorded instead of played).
  *
- *  - the switch off: his own leaves are not written down at all;
+ *  - his own leave is written down once and read back as his;
  *  - a hundred task rows, each with its own run: attaching reads no style (no scroll box looked up,
  *    no listener on a box) until a card of that row goes;
  *  - a close in a list of 200 cards glides only the cards in view and one screen below it, and past
@@ -41,13 +41,10 @@ beforeAll(async () => {
 })
 beforeEach(() => { logged.length = 0 })
 
-describe('the switch off', () => {
-  it('writes none of his own leaves down', () => {
+describe('his own leave', () => {
+  it('is written down once, and read back as his', () => {
     const before = parts.ownLeaveCount()
-    for (let i = 0; i < 50; i++) parts.noteOwnLeave(`off-${i}`, false)
-    expect(parts.ownLeaveCount()).toBe(before)
-    expect(parts.leftByHimAt(['off-1'])).toBeNull()
-    parts.noteOwnLeave('on-1', true)
+    parts.noteOwnLeave('on-1')
     expect(parts.ownLeaveCount()).toBe(before + 1)
     expect(parts.leftByHimAt(['on-1'])).not.toBeNull()
   })
@@ -290,7 +287,7 @@ describe('what a close says in real use (leave-motion-report.ts)', () => {
     const run = motion.attachLeaveMotion(ul)
     const got: unknown[] = []
     report.whenMotionReports('ownlog-1', (r) => got.push(r))
-    parts.noteOwnLeave('ownlog-1', true)
+    parts.noteOwnLeave('ownlog-1')
     ul.children[1]!.remove()
     await flush()
     await endAll()
@@ -312,7 +309,7 @@ describe('what a close says in real use (leave-motion-report.ts)', () => {
     const click = new window.Event('click', { bubbles: true })
     Object.defineProperty(click, 'timeStamp', { value: 816_412_434_625 })
     card.dispatchEvent(click)
-    parts.noteOwnLeave('clock-1', true)
+    parts.noteOwnLeave('clock-1')
     expect(parts.leftByHimAt(['clock-1'])!).toBeLessThanOrEqual(performance.now())
     card.remove()
     await flush()

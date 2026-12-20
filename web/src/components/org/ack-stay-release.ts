@@ -1,5 +1,5 @@
 /**
- * The greyed cards of a list leave together (experiment threads_ack_stays, ack-stay.ts): the list's
+ * The greyed cards of a list leave together (ack-stay.ts): the list's
  * timer ran out and React takes them out in one commit. The close motion (leave-motion.ts) plays that
  * as ONE close of all of them: they fade together
  * and the cards below glide up once, every copy leaving the flow in the same task, the lowest first,
@@ -11,7 +11,7 @@
 import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, LINE_LOOKS, cardsIn, entryLeftByHimAt, type Removed } from './leave-motion-parts';
 
 /**
- * His Clear all on a greyed card or box (threads_ack_clear, stay-label.tsx StayLabel `clear`): how many
+ * His Clear all on a greyed card or box (stay-label.tsx StayLabel `clear`): how many
  * cards of the list it lets go (`n`, for its name), and the list's own release, run now (`from`: the key
  * he pressed, where the focus goes on from).
  */

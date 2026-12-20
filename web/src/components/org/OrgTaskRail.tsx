@@ -421,7 +421,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
   view: OrgTopView;
   onView: (view: OrgTopView) => void;
   keepsBrief: boolean;
-  /** The Brief is off (experiment brief_off): no Brief tab (its Threads' groups: thread-list-place.ts). */
+  /** The Brief is off (experiment brief_off): no Brief tab. */
   briefOff?: boolean;
   /** The node shows its Threads tab: one it keeps them for, unless the user turned them off or to Threads only (threads_modes: they leave the side bar). */
   threadsTab?: boolean;
@@ -531,7 +531,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
         <ThreadsSearchHost search={search} cut={cut}>
           <RailBody cut={cut}>
             <SessionCardStream sessionId={streamSession}>
-              <OrgThreads name={title} owner={contact} state={threads} onFollowUp={onThreadFollowUp} place="org-rail" />
+              <OrgThreads name={title} owner={contact} state={threads} onFollowUp={onThreadFollowUp} />
             </SessionCardStream>
           </RailBody>
         </ThreadsSearchHost>

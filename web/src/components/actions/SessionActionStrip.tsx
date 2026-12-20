@@ -4,7 +4,7 @@
  * needed items, the same ones as its row, answered and snoozed in place. This session's own live
  * prompt only points at its card in the chat below (ActionNeeded variant="strip").
  *
- * Experiment top_thread: a task that keeps Threads (Main, a lead, a task with Threads on) shows its
+ * A task that keeps Threads (Main, a lead, a task with Threads on) shows its
  * first thread there instead (org/TopThread.tsx), under the items that are not threads yet (a live
  * prompt, an approval), which still lead as they do today and are not counted in its "1 / N".
  */
@@ -41,11 +41,10 @@ import { useAckStay } from '@/components/org/useAckStay';
  *  timeline, the top floats on glass over it (useTopFloat). */
 export const SessionActionStrip = memo(function SessionActionStrip({ task, sessionId, threadsOpen = false, float = false }: { task: Task | null | undefined; sessionId: string; threadsOpen?: boolean; float?: boolean }) {
   const on = useExperimental('action_needed_everywhere');
-  const top = useExperimental('top_thread');
   const everyTask = useExperimental('task_threads');
   // A leader the user turned Threads off for (threads_modes) shows none of its threads here either.
   const modes = useExperimental('threads_modes');
-  if (top && task && keepsThreads(task, everyTask, modes)) return <SessionTop task={task} sessionId={sessionId} actions={on} threadsOpen={threadsOpen} float={float} />;
+  if (task && keepsThreads(task, everyTask, modes)) return <SessionTop task={task} sessionId={sessionId} actions={on} threadsOpen={threadsOpen} float={float} />;
   if (!on || !task?.user_status?.actions?.length) return null;
   return <PlainStrip task={task} sessionId={sessionId} />;
 });
@@ -193,7 +192,7 @@ function seenRoom(top: HTMLElement, body: HTMLElement, header: Element | null, a
   return Math.max(0, aboveComposer - (Math.max(top.getBoundingClientRect().top, cover) - from));
 }
 
-function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
+function useTopRoom(shown: boolean, float: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -311,7 +310,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
     if (column) changed.observe(column, { attributes: true, attributeFilter: ['class'] });
     return () => { resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
   }, [shown]);
-  useTopFloat(ref, shown && float, leaves);
+  useTopFloat(ref, shown && float);
   return ref;
 }
 
@@ -330,7 +329,7 @@ function isCard(node: Node): boolean {
  * flow as before and the variable is gone. Only with the chat_glass_edges experiment on (`on`):
  * `data-float` is what session-scroll-glass.css and the glass header's offset rules key on.
  */
-function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves: boolean) {
+function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean) {
   useLayoutEffect(() => {
     const el = ref.current;
     const body = el?.parentElement;
@@ -359,13 +358,13 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves:
     rows.observe(body, { childList: true });
     return () => {
       ro.disconnect(); later.cancel(); rows.disconnect();
-      // Its card's close (threads_close_motion) puts the top back as it fades: it floats as it did, and
+      // Its card's close puts the top back as it fades: it floats as it did, and
       // the timeline keeps its room under it until it leaves the flow (leave-handover.ts).
-      if (leaves && motionMode() !== 'off') { whenRoomGoes(el, drop, () => delete el.dataset.float); return; }
+      if (motionMode() !== 'off') { whenRoomGoes(el, drop, () => delete el.dataset.float); return; }
       delete el.dataset.float;
       drop();
     };
-  }, [ref, on, leaves]);
+  }, [ref, on]);
 }
 
 /** The top that owns each body's --sp-top-h: a top that goes never drops the variable a new one set. */
@@ -374,7 +373,7 @@ const floats = new WeakMap<HTMLElement, HTMLElement>();
 /** The top of a chat whose task keeps Threads: the items that are not threads (when the strip is on), then the first thread. */
 function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean }) {
   // His Acknowledge of the card above the chat greys it in place for the stay, as in a Threads list
-  // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
+  // (useAckStay.tsx): one rule for every surface that draws thread cards.
   const { state: threads, provide } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list, working } = useTopThreads(threads, backingNode(task));
@@ -390,7 +389,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
   const topShown = (list.length > 0 || working.length > 0) && !threadsOpen;
   const shown = items.length > 0 || topShown;
   const [hidden, setHidden] = useTopHidden();
-  const room = useTopRoom(shown, float, useExperimental('threads_close_motion'));
+  const room = useTopRoom(shown, float);
   // Nothing to show draws nothing: an empty first child would still move the chat under the glass header.
   if (!shown) return null;
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).

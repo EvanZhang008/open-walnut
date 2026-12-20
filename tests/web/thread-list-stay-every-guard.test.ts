@@ -9,7 +9,7 @@
  * a re-export or the hook passed on as a value fails here), and each Threads list passes
  * `every: true`; a new caller fails here until it is classed. Then the two keys `every` adds
  * are played with real React on a DOM and the timer on fake clocks, through the store's leave
- * (threads_leave_at_once) and without it, with the option as the list passes it and without it (so the
+ * (every state useOrgThreads makes has one) and without it, with the option as the list passes it and without it (so the
  * case shows what the option does). Snooze's Undo brings the card back live. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -73,12 +73,6 @@ describe('every Threads list holds every press of his', () => {
     expect(uses.flatMap((u) => u.calls).length).toBeGreaterThan(1)
     expect(uses.map((u) => u.f).sort(), 'a new file names useAckStay: class it in CALLERS').toEqual(Object.keys(CALLERS).sort())
   })
-  // Round 2's live Undo reached the Threads list too, where main's rule keeps the grey till the server answers
-  // (thread-ack-stays.spec.ts "Clear all while his Undo is on its way"; ack-stay-clear-out.test.ts plays both).
-  it('no list passes liveUndo (the Threads list keeps the grey till the server answers his Undo)', () => {
-    const live = uses.filter((u) => u.calls.some((args) => /\bliveUndo\b/.test(args))).map((u) => u.f)
-    expect(live).toEqual([])
-  })
   it('every use of the name is a direct call under its own name (no alias, re-export or hook passed on)', () => {
     for (const u of uses) expect(u.others, `${u.f}: useAckStay used other than as a call`).toEqual([])
   })
@@ -126,7 +120,7 @@ function filed(t: Thread, how: 'follow-up' | 'snooze'): Thread {
 
 interface Key { how: 'follow-up' | 'snooze'; run: (s: State, t: Thread) => Promise<unknown> }
 const KEYS: readonly Key[] = [
-  // As useLeaveCard.ts sends his Follow up: the store's leave when it has one (threads_leave_at_once), else the list's hold.
+  // As useLeaveCard.ts sends his Follow up: the store's leave when it has one (every state useOrgThreads makes), else the list's hold.
   { how: 'follow-up', run: async (s, t) => { if (s.leave) { s.leave(t.id, 'follow-up', 'Did the frost get the buds?', 'card-1')(true, undefined); return } s.hold?.(t.id, 'follow-up', 'Did the frost get the buds?') } },
   { how: 'snooze', run: (s, t) => s.update(t.id, { snooze: iso(600) }, 'card-1') },
 ]
