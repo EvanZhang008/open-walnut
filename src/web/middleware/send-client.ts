@@ -4,7 +4,9 @@
  */
 import type { RequestHandler } from 'express'
 import { sendClientOf, withSendClient } from '../../core/sessions/sent-from.js'
-import { classifyLocalRequest, type RequestLike } from './local-trust.js'
+import type { RequestLike } from './local-trust.js'
+import { requestOrigin } from './request-origin.js'
+import { isLocalOrigin } from '../../lib/caller-origin.js'
 import { isFollower } from '../../core/server-role.js'
 
 /**
@@ -13,7 +15,8 @@ import { isFollower } from '../../core/server-role.js'
  * runs on no one's Mac.
  */
 export function ownLoopback(req: RequestLike): boolean {
-  return !isFollower() && classifyLocalRequest(req).trusted
+  // The caller-origin rule (local-guard-origin-ratchet): a loopback self-call made for someone off this Mac is not it.
+  return !isFollower() && isLocalOrigin(requestOrigin(req))
 }
 
 export const sendClientMiddleware: RequestHandler = (req, res, next) => {

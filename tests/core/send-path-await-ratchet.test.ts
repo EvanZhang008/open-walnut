@@ -87,6 +87,7 @@ const ALLOWED_AWAITS: Record<string, string> = {
   'pendingWithdrawnNote': 'ask-withdraw.ts: local task and session records (and a local task write for one answered again)',
   'pendingHeldNotices': 'held-notices.ts: in-memory notices (the first send after boot waits for the local held-notices file to be read)',
   'prepareQueuedHintedSend': 'hint-send.ts: local hint registry and session record',
+  '(await import(\'./hints/hint-send.js\')).withSentFromNet': 'hint-send.ts: the kept config in memory (the sent-from hint\'s switch), only on a person\'s line',
   'enqueueMessage': 'this file: the local queue store write',
   'validateInboxMessageBoundary': 'item-execution.ts: local inbox store (inbox item sends only)',
   'sessionStops.fence': 'session-stop.ts: the stop request on the local session record',

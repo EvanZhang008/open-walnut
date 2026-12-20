@@ -193,6 +193,7 @@ describe('every op a message hint names is listed for the roles that get it', ()
     question: { roles: ALL_ROLES, inputs: [{ config: null, record: null, request: { arg: '6.1' }, message: 'why is it slow?' }] },
     'rich-output': { roles: ALL_ROLES, inputs: [{ config: null, record: { output_mode: 'rich' } }, { config: null, record: { output_mode: 'markdown' }, toldHash: 'rich' }] },
     'voice-reply': { roles: ALL_ROLES, inputs: [{ config: null, record: null, request: {} }] },
+    'sent-from': { roles: ALL_ROLES, inputs: [{ config: null, record: null, request: { arg: 'iphone.voice' } }, { config: null, record: null, request: { arg: 'web' } }] },
     'voice-interrupted': { roles: ALL_ROLES, inputs: [{ config: null, record: null, voiceCut: { id: 'vc-0123456789abcdef', heard: 'The build passed.' } }, { config: null, record: null, voiceCut: { id: 'vc-0123456789abcdef', heard: '' } }] },
     'object-context': { roles: ALL_ROLES, inputs: [{ config: null, record: null, request: { arg: contextId } }] },
     'team-guidance': { roles: ALL_ROLES, inputs: [{ config: null, record: null, teamGuidance: guidance as never }] },
