@@ -93,7 +93,7 @@ describe('what was heard, as the hint quotes it', () => {
 describe('the hint words', () => {
   it('quote the end of what was heard', () => {
     expect(voiceCutText({ heard: 'The build passed. Two tests' })).toBe(
-      'the user cut your last spoken answer short and started talking. Of that answer they heard only up to: "The build passed. Two tests". They did not hear what came after it, so do not assume they know it.',
+      'the user cut your last spoken answer short. Of that answer (your own words, as they were read aloud) they heard only up to: "The build passed. Two tests". They did not hear what came after it, so do not assume they know it.',
     )
   })
 

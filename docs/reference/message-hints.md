@@ -172,10 +172,12 @@ session never told one) and `on_change` (a cut after one it was told), the only 
 and the send that told it drops the cut. A host's own delivery never carries it (the host could
 not record it as told). What was heard is the client's text: it is put on one line, its double
 quotes become single ones so it cannot end the hint's quotation, and the block escapes its tags
-like any hint body. Measured 2026-12-20: 174 bytes plus what was heard (about 480 bytes with 300
-English characters, at most 1,078 with 300 Chinese ones), 68 bytes when nothing was heard, 65 more
+like any hint body. Measured 2026-12-20: 196 bytes plus what was heard (about 500 bytes with 300
+English characters, at most 1,100 with 300 Chinese ones), 68 bytes when nothing was heard, 65 more
 as a block, and only on the one message after a cut. On the cloud companion the cut is noted on both boxes under one
-id (`src/web/v1-forward/proxy.ts`), since either may prepare that next message.
+id (`src/web/v1-forward/proxy.ts`), since either may prepare that next message. Known limit: the
+two boxes do not tell each other that a cut was told, so within its 10 minutes the other box may
+say the same cut once more on a message it prepares itself.
 `brief` (Main and the leads only) at session start, after a compaction, every 3 messages and
 when the node's team moved since its Brief was written (`src/core/sessions/brief-hint.ts`): one
 line, how old the Brief is or what moved; a node with no Brief hears to write one. A Brief that is current and only its write changed says nothing (2026-10-31, the user:

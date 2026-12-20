@@ -61,13 +61,15 @@ export interface VoiceConversation {
 
 type Box<T> = { readonly current: T };
 
-function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Box<number>, dispatch: (event: VoiceEvent) => void): VoiceAnswer {
-  return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch });
+function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Box<number>, dispatch: (event: VoiceEvent) => void, began: () => void): VoiceAnswer {
+  return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch, began });
 }
 
 export function useVoiceConversation(
   sessionId: string,
   send: (text: string) => Promise<boolean>,
+  /** Words of a take that was not sent on its own (a tap meant to pause on it): they go in the composer. */
+  keep?: (text: string) => void,
 ): VoiceConversation {
   const [state, setState] = useState<VoiceState | null>(null);
   const [level, setLevel] = useState(0);
@@ -86,6 +88,8 @@ export function useVoiceConversation(
   const activityRef = useRef(new VoiceActivity(LISTEN_OPTIONS));
   const sendRef = useRef(send);
   sendRef.current = send;
+  const keepRef = useRef(keep);
+  keepRef.current = keep;
   const listenSinceRef = useRef(0);
   const sessionRef = useRef(sessionId);
   /** Bumps on every open and close: anything an older conversation started finds it changed and drops its result. */
@@ -118,6 +122,9 @@ export function useVoiceConversation(
     else if (event.type === 'piece' || event.type === 'reply') mark('answerMs');
     if (step.state.phase === 'paused' || step.state.phase === 'listening') roundRef.current = null;
     if (step.state.phase === 'paused' && current.phase !== 'paused') closeMic();
+    // A tap to say more while the voice waits for the rest of an answer it read part of: the rest
+    // is never read (the turn's pieces are held back from now on), so that is a cut too.
+    if (event.type === 'tap' && current.phase === 'waiting' && current.streamed && step.state.listenFirst) reportCut();
     for (const effect of step.effects) runEffect(effect);
     // The soft cue while the turn works and nothing is said; any speech, a pause or a close stops it.
     // (Read from the ref: an effect may have dispatched again meanwhile.)
@@ -214,21 +221,27 @@ export function useVoiceConversation(
         return;
       }
       case 'stop-speaking': {
-        // The person cut the reading short: the session learns what they heard of it.
         const speaker = speakerRef.current;
-        if (speaker && !speaker.idle) {
-          const sessionId = sessionRef.current;
-          const heard = speaker.heard();
-          log.info('voice', 'the reading was cut short', { sessionId, heardChars: heard.length });
-          void voiceCut(sessionId, heard).catch((err) => log.warn('voice', 'the cut was not recorded', { sessionId, error: err instanceof Error ? err.message : String(err) }));
-        }
+        if (speaker && !speaker.idle) reportCut();
         speaker?.stop();
         return;
       }
       case 'mute-turn':
         answer().mute();
         return;
+      case 'keep-words':
+        log.info('voice', 'words of a take with no speech reported are kept in the composer', { sessionId: sessionRef.current, chars: effect.text.length });
+        keepRef.current?.(effect.text);
+        return;
     }
+  };
+
+  /** The person cut the reading short: the session learns what they heard of it (with its next message). */
+  const reportCut = () => {
+    const sessionId = sessionRef.current;
+    const heard = speakerRef.current?.heard() ?? '';
+    log.info('voice', 'the reading was cut short', { sessionId, heardChars: heard.length });
+    void voiceCut(sessionId, heard).catch((err) => log.warn('voice', 'the cut was not recorded', { sessionId, error: err instanceof Error ? err.message : String(err) }));
   };
 
   /** The speaker's queue ran out: report it once (a piece added while it played joins the same queue). */
@@ -242,7 +255,7 @@ export function useVoiceConversation(
   };
 
   /** The answer reader, made once (over refs, at module level: it holds no render). */
-  const answer = (): VoiceAnswer => (answerRef.current ??= makeAnswer(sessionRef, stateRef, genRef, dispatch));
+  const answer = (): VoiceAnswer => (answerRef.current ??= makeAnswer(sessionRef, stateRef, genRef, dispatch, () => speakerRef.current?.forget()));
 
   const stop = useLeanCallback(() => {
     genRef.current++;

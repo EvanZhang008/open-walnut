@@ -15,10 +15,12 @@
  * and the voice then listens once it is done. Talking over it mutes the rest of
  * that turn (`mute-turn`).
  *
- * A tap never drops words. A tap while listening sends what was heard; with no
- * speech reported it pauses, but a take that picked up any sound (`tap.sound`:
- * soft speech, a few short words the voice activity did not call speech) is
- * transcribed first: its words are sent, and only a take with none pauses.
+ * A tap never drops words, and never sends words nobody meant to send. A tap
+ * while listening sends what was heard; with no speech reported it pauses, but
+ * a take that picked up sound (`tap.sound`: soft speech, a few short words the
+ * voice activity did not call speech) is transcribed first, and its words are
+ * kept in the composer (`keep-words`), not sent: the person reads them and
+ * sends or drops them. A noise the engine mishears as words only shows there.
  *
  * The reducer returns the next state and the effects to run (open a take, send,
  * speak, stop speaking); useVoiceConversation runs them. Keeping the decisions
@@ -49,7 +51,7 @@ export interface VoiceState {
    *  starts speaking into this take; an answer waits as `pending`. */
   listenFirst?: boolean;
   /** In `transcribing`: the take was ended by a tap that meant to pause (no speech was
-   *  reported, but it held sound). With no words in it the mic pauses instead of listening on. */
+   *  reported, but it held sound). The mic pauses whatever it holds; its words, if any, are kept in the composer. */
   pauseIfEmpty?: boolean;
 }
 
@@ -63,7 +65,9 @@ export type VoiceEffect =
   | { type: 'enqueue'; text: string }
   | { type: 'stop-speaking' }
   /** Nothing more of the running turn is read (the person talked over it or stopped it). */
-  | { type: 'mute-turn' };
+  | { type: 'mute-turn' }
+  /** Words of a take the tap meant to pause on: put in the composer, not sent. */
+  | { type: 'keep-words'; text: string };
 
 export type VoiceEvent =
   /** Voice activity began in the current take. */
@@ -184,8 +188,10 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
       const text = event.text.trim();
       // The tap meant to pause and the take held no words after all: paused, as asked. An answer
       // that came meanwhile is kept for Replay, as any answer that ends while paused.
-      if (!text && state.pauseIfEmpty) {
-        return same({ ...state, phase: 'paused', heard: false, pauseIfEmpty: false, pending: null, lastSpoken: state.pending ?? state.lastSpoken });
+      if (state.pauseIfEmpty) {
+        const paused: VoiceState = { ...state, phase: 'paused', heard: false, pauseIfEmpty: false, pending: null, lastSpoken: state.pending ?? state.lastSpoken };
+        // No speech was reported for this take, so its words are not sent on their own: they wait in the composer.
+        return text ? { state: paused, effects: [{ type: 'keep-words', text }] } : same(paused);
       }
       // Noise, a cough: nothing to send; an answer that came meanwhile is read, else keep listening.
       if (!text) return state.pending ? speak(state, state.pending) : listen(state);
@@ -195,7 +201,8 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
 
     case 'transcribe-failed':
       if (state.phase !== 'transcribing' || event.take !== state.take) return same(state);
-      return { state: { ...state, phase: 'paused', error: event.error, pauseIfEmpty: false }, effects: [] };
+      // A take the tap meant to pause on: paused, as asked, with no complaint about a take nobody may have spoken into.
+      return { state: { ...state, phase: 'paused', error: state.pauseIfEmpty ? state.error : event.error, pauseIfEmpty: false }, effects: [] };
 
     case 'send-failed':
       if (state.phase !== 'waiting') return same(state);
@@ -274,7 +281,7 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
       switch (state.phase) {
         // Done talking before the pause came: send now. Nothing said: stop listening. A take
         // with sound in it but no speech reported may still hold words: it is transcribed, and
-        // pauses only when it holds none (words are never dropped by a tap).
+        // its words are kept in the composer (never dropped by a tap, never sent unasked).
         case 'listening':
           if (state.heard) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
           if (event.sound) return { state: { ...state, phase: 'transcribing', pauseIfEmpty: true }, effects: [{ type: 'finish-take', take: state.take }] };

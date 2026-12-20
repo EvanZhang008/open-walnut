@@ -437,8 +437,8 @@ describe('how far it has read', () => {
     expect(speaker.reading()).toBeNull()
     expect(speaker.heard()).toBe('')
     void speaker.enqueue(reply('One two three four.', 'Five six.'))
-    // Its audio is still on its way: the piece is known, none of it said.
-    expect(speaker.reading()).toEqual({ text: 'One two three four.', at: 0 })
+    // Its audio is still on its way: nothing is being said yet.
+    expect(speaker.reading()).toBeNull()
     fetches[0]!.resolve()
     await settle()
     // 30 s of audio (the fake decode): 12 s in, the voice is inside the second of four words, which does not count yet.
@@ -531,7 +531,7 @@ describe('how far a streamed piece has read', () => {
 
 describe('where a share of the sound falls in the words', () => {
   it('a long English word in a Chinese sentence does not pull the place ahead', async () => {
-    const { charsSaid, saidUpTo } = await import('../../../web/src/voice/voice-speaker')
+    const { charsSaid, saidUpTo } = await import('../../../web/src/voice/read-position')
     // Seven Chinese characters and one long word: the word is one beat and a half, not seventeen characters.
     const text = '我们先看 internationalization 这个问题。'
     const half = charsSaid(text, 0.5)
@@ -542,7 +542,7 @@ describe('where a share of the sound falls in the words', () => {
   })
 
   it('a place inside a word goes back to its start; a place at its edge stays', async () => {
-    const { saidUpTo } = await import('../../../web/src/voice/voice-speaker')
+    const { saidUpTo } = await import('../../../web/src/voice/read-position')
     expect(saidUpTo('One two', 5)).toBe(4)
     expect(saidUpTo('One two', 3)).toBe(3)
     expect(saidUpTo('One two', 7)).toBe(7)
@@ -559,9 +559,10 @@ describe('the device voice says where it is', () => {
       const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
       void device.enqueue(reply('One two three four.'))
       await settle()
-      // Asked to speak, not speaking yet: time passing moves nothing.
+      // Asked to speak, not speaking yet: nothing is being said, whatever time passes.
       ctx.currentTime = 30
-      expect(device.reading()).toEqual({ text: 'One two three four.', at: 0 })
+      expect(device.reading()).toBeNull()
+      expect(device.heard()).toBe('')
       utterances[0]!.onstart!()
       utterances[0]!.onboundary!({ charIndex: 4 })
       expect(device.heard()).toBe('One')
@@ -570,5 +571,28 @@ describe('the device voice says where it is', () => {
       expect(device.heard()).toBe('One')
       device.stop()
     } finally { vi.unstubAllGlobals() }
+  })
+})
+
+describe('a piece that broke off counts only as far as it got', () => {
+  it('a stream cut part way: what was reached is heard, not the whole piece', async () => {
+    void speaker.enqueue(reply('Aaaa bbbb cccc dddd.'))
+    const s = pcmStream()
+    s.push(800)
+    await answerStream(0, s)
+    // 0.8 s of its 1.6 s came, then the stream broke; the sound that came plays out.
+    s.fail()
+    await settle()
+    ctx.currentTime = 5
+    ctx.sources.at(-1)!.onended?.()
+    await settle()
+    expect(speaker.idle).toBe(true)
+    expect(speaker.heard()).toBe('Aaaa bbbb')
+  })
+
+  it('a device with no voice at all says nothing, so nothing is heard', async () => {
+    const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
+    await device.enqueue(reply('Never said.'))
+    expect(device.heard()).toBe('')
   })
 })

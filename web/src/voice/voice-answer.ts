@@ -29,6 +29,8 @@ export interface VoiceAnswerHost {
   /** Bumps on every open and close of the conversation. */
   gen(): number;
   dispatch(event: VoiceEvent): void;
+  /** An answer nobody sent a voice message for begins (a typed message's, the session's own): what was said before is another answer's. */
+  began?(): void;
 }
 
 interface Turn {
@@ -149,6 +151,7 @@ export class VoiceAnswer {
       const s = this.host.state()!;
       if (!(s.phase === 'waiting' || s.phase === 'speaking' || (s.phase === 'listening' && !s.heard && !s.listenFirst))) return;
       this.turn = newTurn();
+      this.host.began?.();
     }
     // Another message: the words held of the one before are said, or dropped when they were the
     // turn's held last words (LiveReplyHold.switchTo).

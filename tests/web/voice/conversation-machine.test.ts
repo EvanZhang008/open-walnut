@@ -364,7 +364,7 @@ describe('voice conversation: the answer read as it streams', () => {
   })
 })
 
-describe('a tap never drops words', () => {
+describe('a tap never drops words, and never sends words nobody meant to send', () => {
   const states = (): VoiceState[] => {
     const listening = openVoice().state
     const heard = run([{ type: 'speech-start' }]).state
@@ -384,12 +384,27 @@ describe('a tap never drops words', () => {
     expect(step.effects.map((e) => e.type)).not.toContain('discard-take')
   })
 
-  it('no speech reported but sound in the take: it is transcribed, and its words are sent', () => {
-    const { state, effects } = run([{ type: 'tap', sound: true }, { type: 'transcribed', take: 1, text: 'stop there' }])
-    expect(effects).toEqual(['finish-take', 'send'])
-    expect(state.phase).toBe('waiting')
-    expect(state.lastHeard).toBe('stop there')
+  it('no speech reported but sound in the take: it is transcribed, and its words are kept in the composer, not sent', () => {
+    const steps = [{ type: 'tap', sound: true }, { type: 'transcribed', take: 1, text: ' stop there ' }] as const
+    const { state, effects } = run([...steps])
+    expect(effects).toEqual(['finish-take', 'keep-words'])
+    expect(reduceVoice(run([steps[0]]).state, steps[1]).effects).toEqual([{ type: 'keep-words', text: 'stop there' }])
+    expect(state.phase).toBe('paused')
     expect(state.pauseIfEmpty).toBe(false)
+    expect(state.turn).toBeFalsy()
+  })
+
+  // The class: whatever the engine makes of a take no speech was reported for (a noise misheard as
+  // "Thank you."), it never goes out as a message on its own.
+  it.each(['Thank you.', 'ok', 'a whole sentence of real words'])('a tap-to-pause take that transcribes to %j sends nothing', (text) => {
+    const { effects } = run([{ type: 'tap', sound: true }, { type: 'transcribed', take: 1, text }])
+    expect(effects).not.toContain('send')
+  })
+
+  it('that take failing to transcribe pauses quietly: nobody may have spoken into it', () => {
+    const { state } = run([{ type: 'tap', sound: true }, { type: 'transcribe-failed', take: 1, error: 'Could not hear that: timeout' }])
+    expect(state.phase).toBe('paused')
+    expect(state.error).toBeNull()
   })
 
   it('the same take with no words in it pauses, as the tap asked', () => {
@@ -408,11 +423,11 @@ describe('a tap never drops words', () => {
     expect(state.pending).toBeNull()
   })
 
-  it('after talking over the voice, a tap on words the voice activity missed sends them', () => {
+  it('after talking over the voice, a tap on words the voice activity missed keeps them', () => {
     const waiting = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'hi' }]).state
     const { state, effects } = run([{ type: 'reply', spoken: 'A long answer.' }, { type: 'barge-in' }, { type: 'tap', sound: true }, { type: 'transcribed', take: 2, text: 'wait, go back' }], waiting)
-    expect(effects).toEqual(['speak', 'stop-speaking', 'start-take', 'finish-take', 'send'])
-    expect(state.lastHeard).toBe('wait, go back')
+    expect(effects).toEqual(['speak', 'stop-speaking', 'start-take', 'finish-take', 'keep-words'])
+    expect(state.phase).toBe('paused')
   })
 
   it('a silent take still pauses at once', () => {

@@ -99,7 +99,7 @@ export function settleVoiceCut(sessionId: string, id: string): void {
  */
 export function voiceCutText(cut: Pick<VoiceCut, 'heard'>): string {
   if (!cut.heard) return 'the user cut your last spoken answer short before hearing any of it.'
-  return `the user cut your last spoken answer short and started talking. Of that answer they heard only up to: "${cut.heard}". They did not hear what came after it, so do not assume they know it.`
+  return `the user cut your last spoken answer short. Of that answer (your own words, as they were read aloud) they heard only up to: "${cut.heard}". They did not hear what came after it, so do not assume they know it.`
 }
 
 /** Tests only. */

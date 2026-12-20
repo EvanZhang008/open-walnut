@@ -2779,7 +2779,13 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // so the answer opens with a short spoken part that is read aloud.
   const voiceOn = useExperimental('voice_conversation');
   const sendVoice = useLeanCallback((text: string) => send(sessionId, text, undefined, { hints: { 'voice-reply': {} } }), [send, sessionId]);
-  const voice = useVoiceConversation(sessionId, sendVoice);
+  // Words of a take voice mode did not send on its own go after what is typed, for the person to send or drop.
+  const keepVoiceWords = useLeanCallback((text: string) => {
+    setPrefillText(text);
+    setPrefillMode('append');
+    setPrefillNonce((n) => n + 1);
+  }, []);
+  const voice = useVoiceConversation(sessionId, sendVoice, keepVoiceWords);
   // Save for later (experimental): words put aside above the composer, sent only when the person
   // sends them, each exactly as a typed send (useSavedMessages, SavedStrip).
   const saveForLaterOn = useExperimental('chat_save_for_later');

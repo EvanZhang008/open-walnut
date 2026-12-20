@@ -31,6 +31,9 @@ import { log } from '../utils/log';
 import { analyserRms } from './voice-mic';
 import { estimatedSeconds } from './stream-reader';
 import { joinSpoken } from './conversation-machine';
+import { charsSaid, saidUpTo, type Reading } from './read-position';
+
+export type { Reading } from './read-position';
 import { WaitingCue } from './waiting-cue';
 import { PcmFeed } from './pcm-feed';
 
@@ -54,60 +57,8 @@ const STREAM_MAX_LEAD_S = 1.0;
 /** A stream still running that already outlasts its estimate is taken to have this much more to come. */
 const STREAM_MORE = 1.25;
 
-/** The piece being said and how many of its characters were said so far. */
-export interface Reading {
-  text: string;
-  at: number;
-}
-
 /** Pieces kept as said, for `heard()`: the session is told only the last words anyway. */
 const SAID_KEPT = 12;
-
-const CJK = /[\u3040-\u30ff\u3400-\u9fff]/;
-/** A character of a word written with spaces around it (not Chinese or Japanese). */
-const inWord = (ch: string) => /[\p{L}\p{N}'\u2019]/u.test(ch) && !CJK.test(ch);
-
-/**
- * `at` moved back to the start of the word it falls strictly inside, so a word half said does not
- * count as said (Chinese and Japanese are counted by the character: left as is). A place at a
- * word's edge stays: unlike utils/dictation-landing.ts wordStart, which is about a caret and
- * gives the start of the word that ends there.
- */
-export function saidUpTo(text: string, at: number): number {
-  let i = Math.max(0, Math.min(text.length, at));
-  while (i > 0 && i < text.length && inWord(text[i - 1]!) && inWord(text[i]!)) i--;
-  return i;
-}
-
-/**
- * How many characters of `text` are said after `share` (0..1) of its sound. Sound is spread the
- * way the length is estimated (stream-reader.ts estimatedSeconds): a Chinese or Japanese character
- * is one beat, a word written with spaces a beat and a half whatever its length, marks none. So a
- * long English word inside a Chinese sentence does not pull the place ahead.
- */
-export function charsSaid(text: string, share: number): number {
-  const weights: number[] = [];
-  let total = 0;
-  for (let i = 0; i < text.length;) {
-    const ch = text[i]!;
-    if (CJK.test(ch)) { weights.push(0.25); total += 0.25; i++; continue; }
-    if (!inWord(ch)) { weights.push(0); i++; continue; }
-    let j = i;
-    while (j < text.length && inWord(text[j]!)) j++;
-    for (let k = i; k < j; k++) weights.push(0.4 / (j - i));
-    total += 0.4;
-    i = j;
-  }
-  if (total <= 0) return share >= 1 ? text.length : 0;
-  if (share >= 1) return text.length;
-  const want = Math.max(0, share) * total;
-  let sum = 0;
-  for (let i = 0; i < weights.length; i++) {
-    sum += weights[i]!;
-    if (sum > want + 1e-9) return i;
-  }
-  return text.length;
-}
 
 interface Playing {
   text: string;
@@ -219,10 +170,11 @@ export class VoiceSpeaker {
   /** The piece being said now and how far into it the voice is; null when nothing sounds. */
   reading(): Reading | null {
     const p = this.playing;
-    if (!p) return null;
+    // A piece whose sound has not started (its audio is on its way) is not being said yet.
+    if (!p || p.startedAt === null) return null;
     let at = 0;
     if (p.chars !== null) at = Math.min(p.text.length, p.chars);
-    else if (p.startedAt !== null && p.seconds > 0) {
+    else if (p.seconds > 0) {
       // Only sound that played counts: not the wait for a stream's next chunk, nor the gaps before it.
       const played = Math.min(this.ctx.currentTime, p.until ?? this.ctx.currentTime) - p.startedAt - p.gap;
       const share = Math.max(0, Math.min(1, played / p.seconds));
@@ -324,9 +276,8 @@ export class VoiceSpeaker {
             this.prefetch(signal);
           }
           if (ownVoice) this.ownMisses.delete(VoiceSpeaker.lang(item.language));
-          if (audio instanceof PcmFeed) await this.playFeed(audio, run, i);
-          else await this.playBytes(audio, run);
-          this.pieceSaid(run, item.text);
+          const whole = audio instanceof PcmFeed ? await this.playFeed(audio, run, i) : (await this.playBytes(audio, run), true);
+          this.pieceSaid(run, item.text, whole);
           continue;
         } catch (err) {
           if (run !== this.run || signal.aborted) return;
@@ -340,8 +291,7 @@ export class VoiceSpeaker {
           }
         }
       }
-      await this.sayOnDevice(item.text, item.language, run);
-      this.pieceSaid(run, item.text);
+      this.pieceSaid(run, item.text, await this.sayOnDevice(item.text, item.language, run));
     }
     if (run !== this.run || this.drain !== drain) return;
     this.drain = null;
@@ -349,11 +299,17 @@ export class VoiceSpeaker {
     drain.resolve('done');
   }
 
-  /** A piece played to its end (not stopped part way): it counts as heard whole. */
-  private pieceSaid(run: number, text: string): void {
+  /**
+   * A piece ended without being stopped. `whole`: it played to its end, so all of it was heard;
+   * otherwise it broke off (a stream cut part way, a device voice that gave up or never spoke) and
+   * only what was reached counts.
+   */
+  private pieceSaid(run: number, text: string, whole: boolean): void {
     if (run !== this.run) return;
+    const heard = whole ? text : text.slice(0, this.reading()?.at ?? 0).trimEnd();
     this.playing = null;
-    this.said.push(text);
+    if (!heard) return;
+    this.said.push(heard);
     if (this.said.length > SAID_KEPT) this.said.shift();
   }
 
@@ -415,13 +371,14 @@ export class VoiceSpeaker {
   }
 
   /** A streamed piece: each run of samples scheduled back to back as it arrives, through `out`. */
-  private async playFeed(feed: PcmFeed, run: number, piece: number): Promise<void> {
+  /** Answers whether the piece played whole (false: its stream broke off part way). */
+  private async playFeed(feed: PcmFeed, run: number, piece: number): Promise<boolean> {
     this.feed = feed;
     if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {});
     let at = 0;
     let last: AudioBufferSourceNode | null = null;
     for await (const samples of feed.samples()) {
-      if (run !== this.run) return;
+      if (run !== this.run) return false;
       const buffer = this.ctx.createBuffer(samples.length, samples[0]!.length, feed.format.rate);
       samples.forEach((channel, c) => buffer.getChannelData(c).set(channel));
       const source = this.ctx.createBufferSource();
@@ -449,32 +406,36 @@ export class VoiceSpeaker {
       last = source;
     }
     if (this.feed === feed) this.feed = null;
-    if (run !== this.run) return;
-    // The stream ended: the piece lasts exactly the sound that came.
-    if (this.playing && this.playing.startedAt !== null && at > this.playing.startedAt) this.playing.seconds = at - this.playing.startedAt - this.playing.gap;
+    if (run !== this.run) return false;
+    // The stream ended: the piece lasts exactly the sound that came. One that broke off keeps its
+    // estimate: the sound that came is only part of the piece.
+    if (!feed.failed && this.playing && this.playing.startedAt !== null && at > this.playing.startedAt) this.playing.seconds = at - this.playing.startedAt - this.playing.gap;
     if (feed.failed) log.warn('voice', 'the streamed piece broke off part way: it ends there', { error: String(feed.failed), piece });
     const final = last;
-    if (!final || !this.sources.has(final)) return;
+    if (!final || !this.sources.has(final)) return !feed.failed;
     await new Promise<void>((resolve) => {
       const done = () => { clearTimeout(watchdog); if (this.wake === done) this.wake = null; resolve(); };
       const watchdog = setTimeout(done, Math.max(0, at - this.ctx.currentTime) * 1000 + 1500);
       this.wake = done;
       final.onended = () => { this.sources.delete(final); done(); };
     });
+    return !feed.failed;
   }
 
-  private sayOnDevice(text: string, language: string, run: number): Promise<void> {
-    if (typeof speechSynthesis === 'undefined' || run !== this.run) return Promise.resolve();
-    return new Promise<void>((resolve) => {
+  /** Answers whether it said the piece to its end (false: no voice here, it gave up, or it never reported an end). */
+  private sayOnDevice(text: string, language: string, run: number): Promise<boolean> {
+    if (typeof speechSynthesis === 'undefined' || run !== this.run) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = language;
       const voice = pickVoice(language);
       if (voice) utterance.voice = voice;
-      const done = () => { clearTimeout(watchdog); this.deviceSpeaking = false; if (this.wake === done) this.wake = null; resolve(); };
+      const end = (whole: boolean) => { clearTimeout(watchdog); this.deviceSpeaking = false; if (this.wake === done) this.wake = null; resolve(whole); };
+      const done = () => end(false);
       // Chrome drops long utterances without an end event, and a muted test page never speaks.
       const watchdog = setTimeout(done, estimatedSeconds(text) * 1600 + 2000);
       this.wake = done;
-      utterance.onend = done;
+      utterance.onend = () => end(true);
       utterance.onerror = done;
       // The device says which word it is at; a voice that does not is placed by the time passed.
       // (The word it names is the one it starts: what was said ends before it.)

@@ -47,10 +47,10 @@ const MAX_LEAK = 1;
 /** However loud the output, a voice this loud always counts (a raised voice near the mic). */
 const MAX_ECHO_THRESHOLD = 0.15;
 
-/** A sample this fraction of the speech level, over the room, counts as sound (see `sound`). */
-const SOUND_FACTOR = 0.5;
-/** That many such samples in a take (about 150 ms in all, not in a row) and it may hold words. */
-const SOUND_MIN_SAMPLES = 3;
+/** A sample this fraction of the level for speech counts as sound (see `sound`). */
+const SOUND_FACTOR = 0.6;
+/** That many such samples in a take (about 300 ms in all, not in a row) and it may hold words. */
+const SOUND_MIN_SAMPLES = 6;
 
 export type ActivityEvent = 'speech-start' | 'end-of-speech' | null;
 
@@ -77,10 +77,10 @@ export class VoiceActivity {
   }
 
   /**
-   * Something louder than the room was picked up since the last reset, for
+   * Something near the level of speech was picked up since the last reset, for
    * SOUND_MIN_SAMPLES samples in all: the take may hold words even though no
    * speech start was reported (soft speech, a few short words). A take like that
-   * is transcribed before it is dropped.
+   * is transcribed before it is dropped. A click or a key press is too short.
    */
   get sound(): boolean {
     return this.soundSamples >= SOUND_MIN_SAMPLES;
@@ -120,7 +120,7 @@ export class VoiceActivity {
     const follow = (floor: number) => (rms < floor ? floor * 0.7 + rms * 0.3 : floor * 0.997 + rms * 0.003);
     if (echo === undefined) this.floor = follow(this.floor ?? Math.min(rms, start));
     else this.echoFloor = follow(this.echoFloor ?? this.floor ?? Math.min(rms, start));
-    if (rms > Math.max(this.opts.minSpeechRms * SOUND_FACTOR, (this.floor ?? 0) * 1.5)) this.soundSamples++;
+    if (rms > Math.max(this.opts.minSpeechRms, (this.floor ?? 0) * this.opts.floorFactor) * SOUND_FACTOR) this.soundSamples++;
     if (!this.speaking) {
       if (loud) {
         this.loudSince ??= nowMs;

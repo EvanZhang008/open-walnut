@@ -181,26 +181,29 @@ export function registerVoiceConversationScenarios(): void {
     expect(await sends(page)).toHaveLength(2)
   })
 
-  test('a tap on soft words the voice activity did not call speech sends them; a tap on silence pauses', async ({ page }) => {
+  test('a tap on soft words the voice activity did not call speech keeps them in the box, unsent; a tap on silence pauses', async ({ page }) => {
     await setup(page, { serverVoice: true })
     const column = await openVoice(page)
+    const box = column.locator('textarea').first()
+    await box.fill('typed before')
     // Soft words: no speech is reported (the bar still says it listens for a pause), but the take holds sound.
     await micGain(page, SOFT)
-    await page.waitForTimeout(700)
+    await page.waitForTimeout(900)
     await micGain(page, QUIET)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
     await column.getByTestId('voice-orb').click()
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
-    const sent = await sends(page)
-    expect(sent).toHaveLength(1)
-    expect(JSON.stringify(sent[0])).toContain('What is on today?')
-    // The answer is read and it listens again; now nothing at all is said, and the tap pauses with nothing sent.
-    await answer(page, 'Noted.')
+    // Paused, as the tap asked; the words wait after what was typed, and nothing went out.
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'paused', { timeout: 20_000 })
+    await expect(box).toHaveValue('typed before What is on today?')
+    expect(await sends(page)).toHaveLength(0)
+    // Talk again, say nothing at all: the tap pauses at once, and the box is as it was.
+    await column.getByTestId('voice-orb').click()
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
     await page.waitForTimeout(400)
     await column.getByTestId('voice-orb').click()
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'paused')
-    expect(await sends(page)).toHaveLength(1)
+    await expect(box).toHaveValue('typed before What is on today?')
+    expect(await sends(page)).toHaveLength(0)
   })
 
   test('a server with no voice: the device speaks, and the bar says which voice', async ({ page }) => {

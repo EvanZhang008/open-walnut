@@ -79,7 +79,7 @@ describe('POST /api/v1/sessions/:id/voice/cut', () => {
     expect(text.startsWith('wait, which two?')).toBe(true)
     expect(parseHinted(text).text).toBe('wait, which two?')
     expect(cutHints(text).map((h) => h.text)).toEqual([
-      'the user cut your last spoken answer short and started talking. Of that answer they heard only up to: "The build passed. Two tests". They did not hear what came after it, so do not assume they know it.',
+      'the user cut your last spoken answer short. Of that answer (your own words, as they were read aloud) they heard only up to: "The build passed. Two tests". They did not hear what came after it, so do not assume they know it.',
     ])
     // The record learned it, by the cut's id.
     expect((await getSessionByClaudeId(sid))?.hintState?.told[KIND]?.hash).toMatch(/^vc-[0-9a-f]{16}$/)

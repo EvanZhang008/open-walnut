@@ -199,18 +199,18 @@ describe('sound in a take', () => {
     const v = new VoiceActivity(LISTEN_OPTIONS)
     let r = feed(v, 0.001, 1000, 0)
     expect(v.sound).toBe(false)
-    r = feed(v, 0.008, 300, r.t)
+    r = feed(v, 0.008, 400, r.t)
     expect(r.events).toEqual([])
     expect(v.sound).toBe(true)
   })
 
-  it('one click is not sound, and a new take starts with none', () => {
+  it('a click or a few key presses are not sound, and a new take starts with none', () => {
     const v = new VoiceActivity(LISTEN_OPTIONS)
     let r = feed(v, 0.001, 500, 0)
-    r = feed(v, 0.3, 50, r.t)
-    r = feed(v, 0.001, 500, r.t)
+    // Four clicks of one sample each, seconds apart.
+    for (let i = 0; i < 4; i++) { r = feed(v, 0.3, 50, r.t); r = feed(v, 0.001, 2000, r.t) }
     expect(v.sound).toBe(false)
-    feed(v, 0.05, 300, r.t)
+    feed(v, 0.05, 400, r.t)
     expect(v.sound).toBe(true)
     v.reset(LISTEN_OPTIONS)
     expect(v.sound).toBe(false)
