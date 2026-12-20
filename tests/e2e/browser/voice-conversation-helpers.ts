@@ -109,6 +109,13 @@ async function talkAndPause(page: Page) {
   await micGain(page, QUIET)
 }
 
+/** A few soft words: how long the person talks, below what voice activity calls speech. */
+async function talkSoftly(page: Page) {
+  await micGain(page, SOFT)
+  await page.waitForTimeout(900)
+  await micGain(page, QUIET)
+}
+
 async function answer(page: Page, text: string) {
   await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: text })
 }
@@ -187,9 +194,7 @@ export function registerVoiceConversationScenarios(): void {
     const box = column.locator('textarea').first()
     await box.fill('typed before')
     // Soft words: no speech is reported (the bar still says it listens for a pause), but the take holds sound.
-    await micGain(page, SOFT)
-    await page.waitForTimeout(900)
-    await micGain(page, QUIET)
+    await talkSoftly(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
     await column.getByTestId('voice-orb').click()
     // Paused, as the tap asked; the words wait after what was typed, and nothing went out.
@@ -199,7 +204,6 @@ export function registerVoiceConversationScenarios(): void {
     // Talk again, say nothing at all: the tap pauses at once, and the box is as it was.
     await column.getByTestId('voice-orb').click()
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
-    await page.waitForTimeout(400)
     await column.getByTestId('voice-orb').click()
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'paused')
     await expect(box).toHaveValue('typed before What is on today?')
