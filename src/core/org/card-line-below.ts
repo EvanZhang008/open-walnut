@@ -155,10 +155,20 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
  * carried in from this task's own Threads (threads-model.ts withHisWordsFrom), so a close the store
  * would refuse is held now, as the holder's own close is (applyCloseCard). Reads only.
  */
-/** The Stop check's holders: every id of the turn's lines this file does not hold, found in one pass (thread-elsewhere.ts holdersOf). */
-export async function holdersAtStop(taskId: string, file: ThreadsFile, cards: CardTag[]): Promise<Map<string, { node: string; thread: OrgThread } | null>> {
+type StopVerdict = { there: { node: string; thread: OrgThread }; no: Awaited<ReturnType<typeof belowAtStop>> };
+
+/**
+ * The Stop check's judge of the turn's lines for threads `file` does not hold: their holders found in
+ * one pass (thread-elsewhere.ts holdersOf), then each line judged as the turn's end writes it
+ * (belowAtStop); null for a line no node holds.
+ */
+export async function judgeAtStop(taskId: string, file: ThreadsFile, cards: CardTag[], nowMs: number): Promise<(c: CardTag) => Promise<StopVerdict | null>> {
   const foreign = [...new Set(cards.filter((c) => notOpenReason(file, c.thread) && !file.threads.some((t) => t.id === c.thread && !t.movedTo)).map((c) => c.thread))];
-  return foreign.length ? (await import('./thread-elsewhere.js')).holdersOf(taskId, foreign) : new Map();
+  const holders = foreign.length ? await (await import('./thread-elsewhere.js')).holdersOf(taskId, foreign) : new Map<string, { node: string; thread: OrgThread } | null>();
+  return async (c) => {
+    const there = holders.get(c.thread);
+    return there ? { there, no: await belowAtStop(taskId, there, c, nowMs) } : null;
+  };
 }
 
 export async function belowAtStop(taskId: string, there: { node: string; thread: OrgThread }, c: CardTag, nowMs: number): Promise<Exclude<BelowRefusal, { kind: 'quiet' }> | { kind: 'close' | 'merge'; why: string } | null> {
