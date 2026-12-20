@@ -810,7 +810,14 @@ describe('a turn end the runner reads after an outside end cleared the row\'s pi
     handleStreamLine(line: string): void
   }
 
-  it('does not write the ended process\'s pid back, nor say the row running again', async () => {
+  /**
+   * A reconcile that found the CLI gone ends the row and clears its pid; the runner stays attached
+   * and still holds that pid, its turn's result line still in the stream it reads. `hasPipe`: what
+   * the daemon says of the CLI's pipe when the runner reads that line (its own liveness check).
+   * Answers the pid the turn end's record persist named, the row it left, and the row once every
+   * write settled.
+   */
+  async function turnEndAfterOutsideEnd(hasPipe: boolean): Promise<{ named: number | undefined; persisted: SessionRecord; row: SessionRecord | null }> {
     await createRow({ pid: 4242 })
     const live = session as unknown as TurnInternals
     const feed = (obj: Record<string, unknown>) => live.handleStreamLine(JSON.stringify(obj))
@@ -821,28 +828,40 @@ describe('a turn end the runner reads after an outside end cleared the row\'s pi
     feed({ type: 'system', subtype: 'init', session_id: SID, model: 'claude-opus-4-1' })
     await session.sessionReady
     await live._statusCommit
-    // A reconcile that found the CLI gone ends the row and clears its pid; the runner stays attached
-    // and still holds that pid, its turn's result line still in the stream it reads.
     const ended = await tracker.updateSessionRecordConditionally(SID, {
       process_status: 'stopped', activity: undefined, pid: undefined,
       status_reason: 'reconciled_authoritative', status_changed_by: 'reconciler',
     } as never, () => true)
     expect(ended).toMatchObject({ process_status: 'stopped' })
     live._transport = {
-      isRemote: true, hasPipe: true, processName: 'claude', pid: null, outputFile: null, host: null,
+      isRemote: true, hasPipe, processName: 'claude', pid: null, outputFile: null, host: null,
       fileSize: 0, imageCache: new Map(), lastEventAt: 0, tailOffset: 0, detach() {}, stopTail() {},
       processInbound: (text: string) => text,
     }
     const from = calls.length
     feed({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: SID, num_turns: 1, duration_ms: 5 })
-    const persisted = await callAfter(from, (c) => c.name === 'createSessionRecord' && c.args[0] === SID)
-    expect((persisted.args[4] as { pid?: number }).pid).toBe(4242)
-    // The row as the turn end's persist left it: still ended, no pid.
-    expect(await persisted.result).toMatchObject({ process_status: 'stopped' })
-    expect((await persisted.result as SessionRecord).pid).toBeUndefined()
+    const call = await callAfter(from, (c) => c.name === 'createSessionRecord' && c.args[0] === SID)
+    const persisted = await call.result as SessionRecord
     await allSettled()
     await live._statusCommit
-    expect((await tracker.getSessionByClaudeId(SID))?.pid).toBeUndefined()
+    return { named: (call.args[4] as { pid?: number }).pid, persisted, row: await tracker.getSessionByClaudeId(SID) }
+  }
+
+  it('a CLI the runner finds alive at the turn end keeps its pid on the row, which ends idle with it', async () => {
+    // The outside verdict was wrong, or its stop had not ended the CLI yet: a row idle with no pid
+    // is the orphan drain's after 2 minutes, with that CLI still running.
+    const { named, row } = await turnEndAfterOutsideEnd(true)
+    expect(named).toBe(4242)
+    expect(row).toMatchObject({ process_status: 'idle', pid: 4242 })
+  })
+
+  it('a CLI the runner finds gone at the turn end leaves the row stopped with no pid', async () => {
+    const { persisted, row } = await turnEndAfterOutsideEnd(false)
+    // The turn end's persist leaves the row ended with no pid.
+    expect(persisted.process_status).toBe('stopped')
+    expect(persisted.pid).toBeUndefined()
+    expect(row?.process_status).toBe('stopped')
+    expect(row?.pid).toBeUndefined()
   })
 })
 
