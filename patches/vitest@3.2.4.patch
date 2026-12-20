@@ -1,5 +1,5 @@
 diff --git a/dist/chunks/execute.B7h3T_Hc.js b/dist/chunks/execute.B7h3T_Hc.js
-index 076b14a..a9861ad 100644
+index 076b14a..2e055f2 100644
 --- a/dist/chunks/execute.B7h3T_Hc.js
 +++ b/dist/chunks/execute.B7h3T_Hc.js
 @@ -1,6 +1,7 @@
@@ -94,14 +94,17 @@ index 076b14a..a9861ad 100644
  		}
  		else if (mock.type === "redirect" && !callstack.includes(mock.redirect)) return mock.redirect;
  	}
-@@ -688,6 +721,15 @@ class VitestExecutor extends ViteNodeRunner {
+@@ -688,6 +721,18 @@ class VitestExecutor extends ViteNodeRunner {
  		if (this.externalModules) return this.externalModules.import(path);
  		return super.importExternalModule(path);
  	}
 +	/**
-+	 * open-walnut patch: inside a mock factory still running, a module may wait on that factory, which the
-+	 * runner's walk cannot see (the factory's imports are the test file's): undefined, so the module
-+	 * runner's older cycle rules decide, as before its walk (patches/vite-node@3.2.4.patch waitsOnImporter).
++	 * open-walnut patch: inside a mock factory still running, the module runner's older cycle rules decide,
++	 * as they did before its walk (patches/vite-node@3.2.4.patch waitsOnImporter). The walk starts at the
++	 * test file, whose code the factory is, so it never sees a module waiting on the factory: for a module
++	 * the factory imports that imports one of its own importers, the older rules hand the factory its
++	 * partial exports where the walk would wait forever (tests/setup/concurrent-mock-import.test.ts). This
++	 * detects no wait on the factory: one the older rules miss still waits, as before.
 +	 */
 +	waitsOnImporter(fsPath, importee) {
 +		for (let scope = mockFactoryScope.getStore(); scope; scope = scope.parent) if (!scope.done) return void 0;

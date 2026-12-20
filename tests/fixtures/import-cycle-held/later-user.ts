@@ -14,3 +14,13 @@ export async function farCountLater(): Promise<number> {
   const { farCount } = await import('./held-far-mid.js')
   return farCount()
 }
+
+export async function waitLongLater(): Promise<number> {
+  const { waitValue } = await import('./held-wait-long.js')
+  return waitValue
+}
+
+export async function waitShortLater(): Promise<number> {
+  const { waitValue } = await import('./held-wait-short.js')
+  return waitValue
+}

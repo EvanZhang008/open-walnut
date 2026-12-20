@@ -1,8 +1,18 @@
 diff --git a/dist/client.cjs b/dist/client.cjs
-index 451a75c..1773875 100644
+index 451a75c..7c32ab5 100644
 --- a/dist/client.cjs
 +++ b/dist/client.cjs
-@@ -175,7 +175,19 @@ class ViteNodeRunner {
+@@ -153,6 +153,9 @@ class ViteNodeRunner {
+ 	executionStack = [];
+ 	// `performance` can be mocked, so make sure we're using the original function
+ 	performanceNow = performance.now.bind(performance);
++	// open-walnut patch: timers a test cannot fake, for the warning of an import that waits long (warnLongWait).
++	realSetTimeout = setTimeout;
++	realClearTimeout = clearTimeout;
+ 	constructor(options) {
+ 		this.options = options;
+ 		this.root = options.root ?? process.cwd();
+@@ -175,24 +178,99 @@ class ViteNodeRunner {
  		if (importee) importers.add(importee);
  		const getStack = () => `stack:\n${[...callstack, fsPath].reverse().map((p) => `  - ${p}`).join("\n")}`;
  		// check circular dependency
@@ -16,17 +26,42 @@ index 451a75c..1773875 100644
 +		// after its module loaded, a function's import()), the import waits for the evaluation, as
 +		// Node and Bun do, instead of reading state whose body has not run (2026-12-19: "Cannot access
 +		// 'inFlight' before initialization", tests/setup/concurrent-held-import.test.ts). Not seen:
-+		// a wait through a top-level await of a loaded module's function, which hangs in Node too, nor a
-+		// wait on a mock's factory: the patched vitest executor answers undefined inside one.
++		// a wait through a top-level await of a loaded module's function, which hangs in Node too, nor
++		// a wait on a mock's factory (inside one, the patched vitest executor leaves it to the older
++		// rules). Such a wait never ends; past a deadline it says so (warnLongWait).
 +		let waits;
 +		if (callstack.includes(fsPath) || mod.promise && !mod.evaluated && ((waits = this.waitsOnImporter(fsPath, importee)) === true || waits === void 0 && (Array.from(imports.values()).some((i) => importers.has(i)) || this.isCircularImport(importers, fsPath)))) {
  			if (mod.exports) return mod.exports;
  		}
  		let debugTimer;
-@@ -194,6 +206,44 @@ class ViteNodeRunner {
+ 		if (this.debug) debugTimer = setTimeout(() => console.warn(`[vite-node] module ${fsPath} takes over 2s to load.\n${getStack()}`), 2e3);
++		// open-walnut patch: the evaluation this call waits for or starts. Only its end marks the module
++		// loaded, so one that vi.resetModules invalidated (it resets the entry in place) and that ends
++		// while the next evaluation runs leaves that one still marked as being evaluated.
++		let awaited;
++		let waitTimer;
+ 		try {
+ 			// cached module
+-			if (mod.promise) return await mod.promise;
+-			const promise = this.directRequest(id, fsPath, callstack);
++			if (mod.promise) {
++				awaited = mod.promise;
++				if (!mod.evaluated) waitTimer = this.warnLongWait(fsPath, importee, getStack);
++				return await awaited;
++			}
++			const promise = awaited = this.directRequest(id, fsPath, callstack);
+ 			Object.assign(mod, {
+ 				promise,
+ 				evaluated: false
+ 			});
+ 			return await promise;
+ 		} finally {
+-			mod.evaluated = true;
++			if (mod.promise === awaited) mod.evaluated = true;
  			if (debugTimer) clearTimeout(debugTimer);
- 		}
- 	}
++			if (waitTimer) this.realClearTimeout(waitTimer);
++		}
++	}
 +	/** open-walnut patch: is `fsPath` among the importers of `importers`, at any depth. */
 +	isCircularImport(importers, fsPath, visited = new Set()) {
 +		for (const importer of importers) {
@@ -35,7 +70,7 @@ index 451a75c..1773875 100644
 +			if (importer === fsPath) return true;
 +			const mod = this.moduleCache.has(importer) ? this.moduleCache.getByModuleId(importer) : void 0;
 +			if (mod && mod.importers && mod.importers.size && this.isCircularImport(mod.importers, fsPath, visited)) return true;
-+		}
+ 		}
 +		return false;
 +	}
 +	/**
@@ -65,14 +100,37 @@ index 451a75c..1773875 100644
 +		}
 +		return unknown ? void 0 : false;
 +	}
++	/**
++	 * open-walnut patch: an import waiting for a module still being evaluated waits forever when that
++	 * evaluation waits on it in a way no rule above sees (a mock's factory, a top-level await). Once the
++	 * wait outlasts the deadline (15 s, stretched by the worker's load as test timeouts are,
++	 * tests/setup/load-timeout-scale.ts; globalThis.__walnutImportWaitWarnMs sets it), this says which
++	 * import waits for which module, and the import keeps waiting: its answer does not change. The
++	 * timer keeps no process alive and is cleared when the wait ends.
++	 */
++	warnLongWait(fsPath, importee, getStack) {
++		const ms = globalThis.__walnutImportWaitWarnMs ?? 15e3 * (globalThis.__walnutTimeoutScale || 1);
++		const timer = this.realSetTimeout(() => console.warn(`[vite-node patch] import of ${fsPath} from ${importee ?? "(no importer)"} has waited over ${ms} ms for the module, still being evaluated, and keeps waiting (patches/vite-node@3.2.4.patch warnLongWait).\n${getStack()}`), ms);
++		if (typeof timer.unref === "function") timer.unref();
++		return timer;
+ 	}
  	shouldResolveId(id, _importee) {
  		return !utils.isInternalRequest(id) && !utils.isNodeBuiltin(id) && !id.startsWith("data:");
- 	}
 diff --git a/dist/client.mjs b/dist/client.mjs
-index 8f2bc62..48a7bca 100644
+index 8f2bc62..80a5cfe 100644
 --- a/dist/client.mjs
 +++ b/dist/client.mjs
-@@ -173,7 +173,19 @@ class ViteNodeRunner {
+@@ -151,6 +151,9 @@ class ViteNodeRunner {
+ 	executionStack = [];
+ 	// `performance` can be mocked, so make sure we're using the original function
+ 	performanceNow = performance.now.bind(performance);
++	// open-walnut patch: timers a test cannot fake, for the warning of an import that waits long (warnLongWait).
++	realSetTimeout = setTimeout;
++	realClearTimeout = clearTimeout;
+ 	constructor(options) {
+ 		this.options = options;
+ 		this.root = options.root ?? process.cwd();
+@@ -173,24 +176,99 @@ class ViteNodeRunner {
  		if (importee) importers.add(importee);
  		const getStack = () => `stack:\n${[...callstack, fsPath].reverse().map((p) => `  - ${p}`).join("\n")}`;
  		// check circular dependency
@@ -86,17 +144,42 @@ index 8f2bc62..48a7bca 100644
 +		// after its module loaded, a function's import()), the import waits for the evaluation, as
 +		// Node and Bun do, instead of reading state whose body has not run (2026-12-19: "Cannot access
 +		// 'inFlight' before initialization", tests/setup/concurrent-held-import.test.ts). Not seen:
-+		// a wait through a top-level await of a loaded module's function, which hangs in Node too, nor a
-+		// wait on a mock's factory: the patched vitest executor answers undefined inside one.
++		// a wait through a top-level await of a loaded module's function, which hangs in Node too, nor
++		// a wait on a mock's factory (inside one, the patched vitest executor leaves it to the older
++		// rules). Such a wait never ends; past a deadline it says so (warnLongWait).
 +		let waits;
 +		if (callstack.includes(fsPath) || mod.promise && !mod.evaluated && ((waits = this.waitsOnImporter(fsPath, importee)) === true || waits === void 0 && (Array.from(imports.values()).some((i) => importers.has(i)) || this.isCircularImport(importers, fsPath)))) {
  			if (mod.exports) return mod.exports;
  		}
  		let debugTimer;
-@@ -192,6 +204,44 @@ class ViteNodeRunner {
+ 		if (this.debug) debugTimer = setTimeout(() => console.warn(`[vite-node] module ${fsPath} takes over 2s to load.\n${getStack()}`), 2e3);
++		// open-walnut patch: the evaluation this call waits for or starts. Only its end marks the module
++		// loaded, so one that vi.resetModules invalidated (it resets the entry in place) and that ends
++		// while the next evaluation runs leaves that one still marked as being evaluated.
++		let awaited;
++		let waitTimer;
+ 		try {
+ 			// cached module
+-			if (mod.promise) return await mod.promise;
+-			const promise = this.directRequest(id, fsPath, callstack);
++			if (mod.promise) {
++				awaited = mod.promise;
++				if (!mod.evaluated) waitTimer = this.warnLongWait(fsPath, importee, getStack);
++				return await awaited;
++			}
++			const promise = awaited = this.directRequest(id, fsPath, callstack);
+ 			Object.assign(mod, {
+ 				promise,
+ 				evaluated: false
+ 			});
+ 			return await promise;
+ 		} finally {
+-			mod.evaluated = true;
++			if (mod.promise === awaited) mod.evaluated = true;
  			if (debugTimer) clearTimeout(debugTimer);
- 		}
- 	}
++			if (waitTimer) this.realClearTimeout(waitTimer);
++		}
++	}
 +	/** open-walnut patch: is `fsPath` among the importers of `importers`, at any depth. */
 +	isCircularImport(importers, fsPath, visited = new Set()) {
 +		for (const importer of importers) {
@@ -105,7 +188,7 @@ index 8f2bc62..48a7bca 100644
 +			if (importer === fsPath) return true;
 +			const mod = this.moduleCache.has(importer) ? this.moduleCache.getByModuleId(importer) : void 0;
 +			if (mod && mod.importers && mod.importers.size && this.isCircularImport(mod.importers, fsPath, visited)) return true;
-+		}
+ 		}
 +		return false;
 +	}
 +	/**
@@ -135,6 +218,19 @@ index 8f2bc62..48a7bca 100644
 +		}
 +		return unknown ? void 0 : false;
 +	}
++	/**
++	 * open-walnut patch: an import waiting for a module still being evaluated waits forever when that
++	 * evaluation waits on it in a way no rule above sees (a mock's factory, a top-level await). Once the
++	 * wait outlasts the deadline (15 s, stretched by the worker's load as test timeouts are,
++	 * tests/setup/load-timeout-scale.ts; globalThis.__walnutImportWaitWarnMs sets it), this says which
++	 * import waits for which module, and the import keeps waiting: its answer does not change. The
++	 * timer keeps no process alive and is cleared when the wait ends.
++	 */
++	warnLongWait(fsPath, importee, getStack) {
++		const ms = globalThis.__walnutImportWaitWarnMs ?? 15e3 * (globalThis.__walnutTimeoutScale || 1);
++		const timer = this.realSetTimeout(() => console.warn(`[vite-node patch] import of ${fsPath} from ${importee ?? "(no importer)"} has waited over ${ms} ms for the module, still being evaluated, and keeps waiting (patches/vite-node@3.2.4.patch warnLongWait).\n${getStack()}`), ms);
++		if (typeof timer.unref === "function") timer.unref();
++		return timer;
+ 	}
  	shouldResolveId(id, _importee) {
  		return !isInternalRequest(id) && !isNodeBuiltin(id) && !id.startsWith("data:");
- 	}

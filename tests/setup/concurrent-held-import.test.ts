@@ -23,8 +23,12 @@
  *
  * Each fixture cycle's first module waits at a gate (a factory mock that resolves when the test
  * says) after its cycle is entered, so the second import comes while it is being evaluated.
+ *
+ * A wait the patch cannot see (the evaluation waits on the waiting import through a mock's factory
+ * or a top-level await) never ends, and nothing said why. Now a wait that outlasts a deadline (15 s,
+ * stretched by the worker's load) logs which import waits for which module, and keeps waiting.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const gates = vi.hoisted(() => {
   const gate = () => {
@@ -34,7 +38,7 @@ const gates = vi.hoisted(() => {
     const opened = new Promise<void>((r) => { open = r })
     return { reached, open, isReached, opened }
   }
-  return { cycle: gate(), pair: gate(), far: gate() }
+  return { cycle: gate(), pair: gate(), far: gate(), long: gate(), short: gate() }
 })
 
 vi.mock('../fixtures/import-cycle-held/held-gate.js', async () => {
@@ -51,6 +55,16 @@ vi.mock('../fixtures/import-cycle-held/held-far-gate.js', async () => {
   gates.far.reached()
   await gates.far.opened
   return { heldFarGate: 'open' }
+})
+vi.mock('../fixtures/import-cycle-held/held-wait-long-gate.js', async () => {
+  gates.long.reached()
+  await gates.long.opened
+  return { heldWaitGate: 'open' }
+})
+vi.mock('../fixtures/import-cycle-held/held-wait-short-gate.js', async () => {
+  gates.short.reached()
+  await gates.short.opened
+  return { heldWaitGate: 'open' }
 })
 
 /**
@@ -92,5 +106,69 @@ describe('an import of a module of a cycle another import is still evaluating', 
   it('waits for it through a module the later import loads first, itself outside the cycle', async () => {
     const { farCountLater } = await import('../fixtures/import-cycle-held/later-user.js')
     expect(await heldThenLater(gates.far, () => import('../fixtures/import-cycle-held/held-far-a.js'), farCountLater)).toEqual({ whileHeld: 'pending', after: 1 })
+  })
+})
+
+describe('an import still waiting for a module being evaluated after the deadline', () => {
+  const g = globalThis as { __walnutImportWaitWarnMs?: number }
+  const waitWarnings = (warn: { mock: { calls: unknown[][] } }, module: string): string[] =>
+    warn.mock.calls.map((args) => String(args[0])).filter((line) => line.startsWith('[vite-node patch] import of') && line.includes(module))
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  /** Resolves once later-user.ts's import of `module` reached the runner, which then waits for the module. */
+  const untilWaiting = async (module: string): Promise<void> => {
+    const cache = (globalThis as { __vitest_worker__?: { moduleCache: Map<string, { importers?: Set<string> }> } }).__vitest_worker__!.moduleCache
+    const waiting = () => [...cache.entries()].some(([id, entry]) => id.endsWith(module) && [...(entry.importers ?? [])].some((importer) => importer.endsWith('later-user.ts')))
+    while (!waiting()) await sleep(5)
+  }
+
+  afterEach(() => {
+    delete g.__walnutImportWaitWarnMs
+    vi.restoreAllMocks()
+  })
+
+  // Before: no line at all, the wait was silent however long it took.
+  it('logs which import waits for which module, with the import stack, and still gets the module', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { waitLongLater } = await import('../fixtures/import-cycle-held/later-user.js')
+    g.__walnutImportWaitWarnMs = 100
+    const loading = import('../fixtures/import-cycle-held/held-wait-long.js')
+    try {
+      await gates.long.isReached
+      const call = waitLongLater()
+      await untilWaiting('held-wait-long.ts')
+      // The patch's 100 ms timer was armed before this one, so it has fired by the time this ends.
+      await sleep(400)
+      const lines = waitWarnings(warn, 'held-wait-long.ts')
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toContain('later-user.ts')
+      expect(lines[0]).toContain('has waited over 100 ms')
+      expect(lines[0]).toMatch(/stack:\n {2}- \S*held-wait-long\.ts\n {2}- \S*later-user\.ts/)
+      gates.long.open()
+      await loading
+      expect(await call).toBe(1)
+      expect(waitWarnings(warn, 'held-wait-long.ts')).toHaveLength(1)
+    } finally {
+      gates.long.open()
+    }
+  })
+
+  it('logs nothing for a wait that ends before the deadline, nor after it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { waitShortLater } = await import('../fixtures/import-cycle-held/later-user.js')
+    g.__walnutImportWaitWarnMs = 1_000
+    const loading = import('../fixtures/import-cycle-held/held-wait-short.js')
+    try {
+      await gates.short.isReached
+      const call = waitShortLater()
+      await untilWaiting('held-wait-short.ts')
+      gates.short.open()
+      await loading
+      expect(await call).toBe(1)
+      // Past the deadline of the wait that ended: a timer it left armed would have fired by now.
+      await sleep(1_200)
+      expect(waitWarnings(warn, 'held-wait-short.ts')).toEqual([])
+    } finally {
+      gates.short.open()
+    }
   })
 })
