@@ -82,10 +82,64 @@ if (mergeAt >= 0) {
   process.exit(0);
 }
 
-/** Is `name` a test or block title in the file's text: a string literal opening an it, test or describe call (its escaped quotes read as quotes). */
-const holdsTest = (text, name) => {
-  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`\\b(?:it|test|describe)(?:\\.\\w+)*\\(\\s*(['"\`])${esc}\\1`).test(text.replace(/\\(['"`])/g, '$1'));
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The lines of `name` as a test or block title in the file's text: a string literal opening an it, test or
+ * describe call, or a table's (`it.each(cases)('...')`), its escaped quotes read as quotes. Each is
+ * { from, to }: the line the call starts on and the line of its title. Empty: not a literal title here.
+ */
+const titleLines = (text, name) => {
+  const flat = text.replace(/\\(['"`])/g, '$1');
+  const re = new RegExp(`\\b(?:it|test|describe)(?:\\.\\w+)*(?:\\([^()]*\\))?\\(\\s*(['"\`])${escRe(name)}\\1`, 'g');
+  const lineAt = (i) => flat.slice(0, i).split('\n').length;
+  return [...flat.matchAll(re)].map((m) => ({ from: lineAt(m.index), to: lineAt(m.index + m[0].length) }));
+};
+const holdsTest = (text, name) => titleLines(text, name).length > 0;
+
+/**
+ * A title vitest wrote with a filled-in string value (`$label`: in quotes, its quotes escaped, cut short
+ * at 40 characters as `'the first wo…'`) as a pattern the value as written matches; null with no quotes.
+ */
+const ESC = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0' };
+/** A string's text as JS reads its escapes (vitest writes a tab in a value as `\t`). */
+const unescapeJs = (s) => s.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, (_, e) =>
+  e.length > 1 && (e[0] === 'u' || e[0] === 'x') ? String.fromCodePoint(parseInt(e.replace(/^[ux]\{?|\}$/g, ''), 16)) : (ESC[e] ?? e));
+const filledTitle = (title) => {
+  const quoted = /'((?:[^'\\]|\\.)*)'/g;
+  if (!title.includes("'")) return null;
+  let src = ''; let at = 0;
+  for (const m of title.matchAll(quoted)) {
+    const v = unescapeJs(m[1]);
+    src += escRe(title.slice(at, m.index)) + (v.endsWith('\u2026') ? `${escRe(v.slice(0, -1))}.*` : escRe(v));
+    at = m.index + m[0].length;
+  }
+  return new RegExp(`^${src}${escRe(title.slice(at))}$`, 's');
+};
+
+/**
+ * The report's tests that ran as the guard: a literal title in the file is matched by where vitest says each
+ * test stands (--includeTaskLocation: every row of an it.each table stands on its call), with no guessing
+ * at templates; a describe block's title names its tests. A title built at run time is matched by its title
+ * or full name as it ran, or by the one test whose filled-in (often cut-short) title it is (2026-12-20: three guards
+ * named by an it.each title read no_test every day; review r1: a template or a shared cut prefix must not
+ * let another test stand in for one that is gone). `ambiguous`: several tests fit a cut-short title.
+ */
+const testsOf = (tests, name, lines, text) => {
+  if (lines.length) {
+    const at = tests.filter((a) => a.location && lines.some((l) => a.location.line >= l.from && a.location.line <= l.to));
+    return { tests: [...new Set([...at, ...tests.filter((a) => (a.ancestorTitles ?? []).includes(name))])] };
+  }
+  const exact = tests.filter((a) => a.title === name || a.fullName === name || (a.ancestorTitles ?? []).includes(name));
+  if (exact.length) return { tests: exact };
+  // A cut-short title fits any row that opens the same way: the rest of the name, past the cut, must still
+  // be in the file, or its row is gone and a sister row would stand in for it (review r2).
+  const restHere = (a) => [...a.title.matchAll(/'((?:[^'\\]|\\.)*)\u2026'/g)].every((m) => {
+    const cut = unescapeJs(m[1]); const at = name.indexOf(cut);
+    return at >= 0 && text.includes(name.slice(at + cut.length));
+  });
+  const filled = tests.filter((a) => filledTitle(a.title)?.test(name) && restHere(a));
+  return filled.length > 1 ? { tests: [], ambiguous: filled.length } : { tests: filled };
 };
 
 /**
@@ -174,16 +228,17 @@ for (const e of entries) {
   const abs = path.join(root, rel);
   if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(abs)) { results[e.id] = { result: 'no_file', detail: rel }; continue; }
   if (!/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(rel)) { results[e.id] = { result: 'no_test', detail: `${rel} is not a test file` }; continue; }
-  const literal = holdsTest(fs.readFileSync(abs, 'utf-8'), e.test.name);
+  const lines = titleLines(fs.readFileSync(abs, 'utf-8'), e.test.name);
+  const literal = lines.length > 0;
   if (/\.spec\.[cm]?[jt]sx?$/.test(rel)) { results[e.id] = literal ? { result: 'ci_only', detail: 'a browser spec: CI runs it' } : { result: 'no_test', detail: `${rel} has no test "${e.test.name}"` }; continue; }
   // A title built at run time (it(`${kind}: ...`)) is found in the run's report, not in the text.
-  toRun.set(e.id, { rel, name: e.test.name, literal });
+  toRun.set(e.id, { rel, name: e.test.name, literal, lines });
 }
 
 if (toRun.size && !noRun) {
   const report = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-')), 'report.json');
   const files = [...new Set([...toRun.values()].map((t) => t.rel))];
-  const run = spawnSync('bun', ['--bun', 'vitest', 'run', '--config', 'vitest.focus.config.ts', '--reporter=json', `--outputFile=${report}`, ...files],
+  const run = spawnSync('bun', ['--bun', 'vitest', 'run', '--config', 'vitest.focus.config.ts', '--reporter=json', '--includeTaskLocation', `--outputFile=${report}`, ...files],
     { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], timeout: 20 * 60_000, encoding: 'utf-8' });
   let json = null;
   try { json = JSON.parse(fs.readFileSync(report, 'utf-8')); } catch { /* no report: every test below is not_run */ }
@@ -192,7 +247,8 @@ if (toRun.size && !noRun) {
   for (const [id, t] of toRun) {
     // The test's own title, exactly (a title built at run time is matched the same way, as it ran),
     // or a describe block's: every test in that block counts.
-    const tests = (byFile.get(t.rel) ?? []).filter((a) => a.title === t.name || a.fullName === t.name || (a.ancestorTitles ?? []).includes(t.name));
+    const { tests, ambiguous } = testsOf(byFile.get(t.rel) ?? [], t.name, t.lines, fs.readFileSync(path.join(root, t.rel), 'utf-8'));
+    if (ambiguous) { results[id] = { result: 'not_run', detail: `"${t.name}" fills in the cut-short title of ${ambiguous} tests in the run's report: name the test by its title as written in the file` }; continue; }
     if (!tests.length) {
       results[id] = json && !t.literal ? { result: 'no_test', detail: `${t.rel} has no test "${t.name}"` }
         : { result: 'not_run', detail: json ? 'not in the run\'s report' : `vitest gave no report (exit ${run.status}): ${(run.stderr ?? '').slice(-300)}` };

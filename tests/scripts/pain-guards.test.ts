@@ -23,6 +23,24 @@ describe('pain-guards', () => {
       entry('pn-block', 'tests/fixtures/pain-guards/sample.test.ts', 'pain guards fixture'),
       entry('pn-gone', 'tests/fixtures/pain-guards/missing.test.ts', 'anything'),
       entry('pn-renamed', 'tests/fixtures/pain-guards/sample.test.ts', 'a title nobody wrote'),
+      // A table test (it.each) named by its template, by a title it fills in, or by a string vitest cuts
+      // short in the report (2026-12-20: three guards named so read no_test every day).
+      entry('pn-each-template', 'tests/fixtures/pain-guards/sample.test.ts', '%s rows, %s oars'),
+      entry('pn-each-filled', 'tests/fixtures/pain-guards/sample.test.ts', 'skiff rows, 3 oars'),
+      entry('pn-each-cut', 'tests/fixtures/pain-guards/sample.test.ts', 'a moored boat with a long name that runs past the cut'),
+      entry('pn-each-other', 'tests/fixtures/pain-guards/sample.test.ts', 'a moored boat with a long name, another one'),
+      entry('pn-each-short', 'tests/fixtures/pain-guards/sample.test.ts', 'short'),
+      entry('pn-each-quote', 'tests/fixtures/pain-guards/sample.test.ts', "don't stop the boat when the river runs high"),
+      // Review r1: a template whose table is gone is not stood in for by another test of the file,
+      // sister rows that vitest cuts to one title are not told apart by guessing, and a title that
+      // holds an ellipsis of its own is not read as cut short.
+      entry('pn-each-gone', 'tests/fixtures/pain-guards/sample.test.ts', '%s'),
+      entry('pn-each-sister', 'tests/fixtures/pain-guards/sample.test.ts', 'two sister rows that share a long opening, the first'),
+      entry('pn-ellipsis', 'tests/fixtures/pain-guards/sample.test.ts', 'the dock shows Sending and then Sent'),
+      // Review r2: a row that is gone, whose sister row vitest cuts to the same title, reads no_test;
+      // a value with a tab in it is read as JS reads its escapes.
+      entry('pn-each-row-gone', 'tests/fixtures/pain-guards/sample.test.ts', 'two sister rows that share a long opening, the third'),
+      entry('pn-each-tab', 'tests/fixtures/pain-guards/sample.test.ts', 'a row with a\ttab in its value'),
       entry('pn-helper', 'tests/helpers/mock-constants.ts', 'not a test'),
       { id: 'pn-none', title: 'no test named' },
     ] }))
@@ -31,6 +49,9 @@ describe('pain-guards', () => {
     const results = JSON.parse(fs.readFileSync(out, 'utf-8')).results
     expect(Object.fromEntries(Object.entries(results).map(([k, v]) => [k, (v as { result: string }).result]))).toEqual({
       'pn-pass': 'passed', 'pn-block': 'passed', 'pn-gone': 'no_file', 'pn-renamed': 'no_test', 'pn-helper': 'no_test',
+      'pn-each-template': 'passed', 'pn-each-filled': 'passed', 'pn-each-cut': 'passed', 'pn-each-other': 'no_test',
+      'pn-each-short': 'passed', 'pn-each-quote': 'passed', 'pn-each-gone': 'no_test', 'pn-each-sister': 'not_run', 'pn-ellipsis': 'no_test',
+      'pn-each-row-gone': 'no_test', 'pn-each-tab': 'passed',
     })
     fs.rmSync(dir, { recursive: true, force: true })
   }, 200_000)
