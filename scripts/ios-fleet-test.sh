@@ -170,6 +170,110 @@ op() { # $1 = op, $2 = JSON args; prints the answer's JSON only (a notice on std
   printf '%s' "$out"
 }
 js() { python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+# A command on the computer this script runs on. Walnut runs no host_exec through itself
+# (same_host: "run the command with your own Bash tool"), so a session on this Walnut's own Mac
+# got every host_exec to __local__ refused: the gh check and the start of a GitHub run (2026-12-20,
+# 0be899a2: --github died with exit 76), and a run on this Mac, its reads, stop and clean-up.
+# Such a call runs here instead and answers the fields this script reads: exitCode and output,
+# or a background start's jobId ("here-..."), whose host_exec_read and host_exec_stop are
+# answered here from its log and its exit file. Only __local__, as copy() does: another Mac that
+# turns out to be this computer is skipped by the main loop (SELF).
+hx() { # $1 = op, $2 = JSON args; as op
+  local e="$LOCAL/.hx-err" out
+  case $1 in host_exec|host_exec_read|host_exec_stop) ;; *) op "$1" "$2"; return ;; esac
+  if printf '%s' "$2" | js 'sys.exit(0 if str(d.get("job_id", "")).startswith("here-") else 1)'; then
+    here_op "$1" "$2"; return
+  fi
+  if out=$(op "$1" "$2" 2>"$e"); then cat "$e" >&2; rm -f "$e"; printf '%s' "$out"; return 0; fi
+  if [ "$1" = host_exec ] && grep -q same_host "$e" && printf '%s' "$2" | grep -q '"host": *"__local__"'; then
+    rm -f "$e"; here_op "$1" "$2"; return
+  fi
+  cat "$e" >&2; rm -f "$e"; return 1
+}
+here_op() { # $1 = op, $2 = JSON args
+  python3 - "$1" "$2" "$LOCAL/.here-jobs" <<'PY'
+import json, os, signal, subprocess, sys, time
+op, a, jobs = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3]
+def files(jid):
+    b = os.path.join(jobs, jid)
+    return b + ".pid", b + ".log", b + ".exit"
+def stop_group(pgid, grace):
+    # As host_exec stops a job: TERM to its whole process group, KILL once the grace is over.
+    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 0)):
+        try:
+            os.killpg(pgid, sig)
+        except OSError:
+            return
+        end = time.time() + wait
+        while time.time() < end:
+            try:
+                os.killpg(pgid, 0)
+            except OSError:
+                return
+            time.sleep(0.2)
+if op == "host_exec":
+    argv = a.get("argv") or ["/bin/bash", "-c", a["command"]]
+    secs = max(1, int(a.get("timeout_ms", 120000)) // 1000)
+    cwd = os.path.expanduser(a.get("cwd") or "~")
+    if not a.get("background"):
+        p = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            out, _ = p.communicate(timeout=secs); rc, late = p.returncode, False
+        except subprocess.TimeoutExpired:
+            stop_group(p.pid, 2); out, _ = p.communicate(); rc, late = None, True
+        print(json.dumps({"exitCode": rc, "running": False, "timedOut": late, "output": out.decode(errors="replace")}))
+        sys.exit(0)
+    os.makedirs(jobs, exist_ok=True)
+    jid = "here-%d-%d" % (int(time.time()), os.getpid())
+    pidf, logf, exitf = files(jid)
+    if os.fork() == 0:
+        # The job's keeper, in a session of its own and holding none of the caller's pipes (a
+        # command substitution waits for every writer): it starts the job in its own process
+        # group, stops that group at the deadline, and writes the exit file when the job ends.
+        os.setsid()
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(null, fd)
+        with open(logf, "ab") as log:
+            p = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
+        with open(pidf + ".tmp", "w") as f:
+            f.write(str(p.pid))
+        os.replace(pidf + ".tmp", pidf)
+        try:
+            rc = p.wait(timeout=secs)
+        except subprocess.TimeoutExpired:
+            stop_group(p.pid, 2); rc = 124
+        with open(exitf + ".tmp", "w") as f:
+            f.write(str(rc))
+        os.replace(exitf + ".tmp", exitf)
+        os._exit(0)
+    end = time.time() + 30
+    while not os.path.exists(pidf) and time.time() < end:
+        time.sleep(0.05)
+    if not os.path.exists(pidf):
+        sys.stderr.write("could not start the run on this computer\n"); sys.exit(1)
+    print(json.dumps({"jobId": jid, "running": True}))
+elif op == "host_exec_read":
+    _, logf, exitf = files(a["job_id"])
+    off = int(a.get("offset", 0))
+    end = time.time() + int(a.get("wait_ms", 0)) / 1000.0
+    while not os.path.exists(exitf) and os.path.getsize(logf) <= off and time.time() < end:
+        time.sleep(0.5)
+    running = not os.path.exists(exitf)  # before the read: once it ended, the log is whole
+    with open(logf, "rb") as f:
+        f.seek(off); data = f.read()
+    print(json.dumps({"running": running, "output": data.decode(errors="replace"), "nextOffset": off + len(data),
+                      "outputBytes": off + len(data)}))
+elif op == "host_exec_stop":
+    pidf, _, exitf = files(a["job_id"])
+    if not os.path.exists(exitf):
+        with open(pidf) as f:
+            stop_group(int(f.read().strip()), 3)
+    print(json.dumps({"stopped": True}))
+PY
+}
 # Voice, microphone and audio tests never run on a Mac where a person sits (2026-11-08, the Walnut
 # VP: the CEO's rule; an iPhone voice recording run went to another person's Mac). A run is one when
 # --audio or SIM_TEST_AUDIO says why, or by what it does (scripts/lib/ios-run-audio.py): the tests
@@ -196,7 +300,7 @@ AGAIN_TRIES=${IOS_FLEET_AGAIN_TRIES:-30}
 op_again() { # $1 = op, $2 = JSON args
   local out i why
   for ((i = 1; i <= AGAIN_TRIES; i++)); do
-    out=$(op "$1" "$2" 2>&1) && { printf '%s' "$out"; return 0; }
+    out=$(hx "$1" "$2" 2>&1) && { printf '%s' "$out"; return 0; }
     why=$(printf '%s' "$out" | grep -oE "$OP_AGAIN_WHY" | head -1)
     [ -n "$why" ] && [ "$i" -lt "$AGAIN_TRIES" ] || { printf '%s\n' "$out" >&2; return 1; }
     say "$1: Walnut did not answer ($why); asking again in ${IOS_FLEET_RETRY_SECS:-10} s"
@@ -240,7 +344,10 @@ print(json.dumps({"outcome": "Copied on this computer to " + dst}))'
 # that outlived its daemon), giving up once it has not grown for 5 minutes.
 job_log_rest() { # $1 = host, $2 = job id, $3 = bytes already read, $4 = local log to append to
   local f="$LOCAL/job.log" size=-1 still=0
-  JOB_LOG_REMOTE="~/.local/state/open-walnut/tasks/$TASK_ID/host-exec/$2.log"
+  case $2 in
+    here-*) JOB_LOG_REMOTE="$LOCAL/.here-jobs/$2.log" ;;  # a job hx started on this computer
+    *) JOB_LOG_REMOTE="~/.local/state/open-walnut/tasks/$TASK_ID/host-exec/$2.log" ;;
+  esac
   while :; do
     rm -f "$f"
     copy "$(python3 -c 'import json,sys; print(json.dumps({"from_host": sys.argv[1], "from": sys.argv[2], "to": sys.argv[3]}))' "$1" "$JOB_LOG_REMOTE" "$f")" >/dev/null || return 1
@@ -430,7 +537,7 @@ wait_turn() {
 SENT=" "; DONE_ON=""
 # A command on Mac $1, in the foreground (a minute at most); its output is dropped.
 mac_sh() {
-  op host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "timeout_ms": int(sys.argv[3])}))' "$1" "$2" "${3:-60000}")" >/dev/null 2>&1
+  hx host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "timeout_ms": int(sys.argv[3])}))' "$1" "$2" "${3:-60000}")" >/dev/null 2>&1
 }
 # The shell words that run mac-share.sh's $1 (fleet_keep_place) on a Mac for this run's folder
 # there, from the sources sent to it.
@@ -463,7 +570,9 @@ leave() {
     [ "$h" != "$DONE_ON" ] || continue
     drop_folder "$h"
   done
-  rm -f "$LOCAL/src.tgz" "$LOCAL/.packed" "$LOCAL/.gh-err" "$LOCAL/.op-args.json" "$LOCAL/.op-err" "$LOCAL/.read-err" "$LOCAL/.skips" "$LOCAL/.copy-err"
+  rm -f "$LOCAL/src.tgz" "$LOCAL/.packed" "$LOCAL/.gh-err" "$LOCAL/.op-args.json" "$LOCAL/.op-err" "$LOCAL/.read-err" "$LOCAL/.skips" "$LOCAL/.copy-err" "$LOCAL/.start-err" "$LOCAL/.hx-err"
+  # A job hx ran here: its log is run.log by now, and a job still running keeps writing to its open file.
+  rm -rf "$LOCAL/.here-jobs"
   rmdir "$LOCAL" 2>/dev/null || true
 }
 trap leave EXIT
@@ -697,7 +806,7 @@ while IFS=$'\t' read -r H NOTE; do
   # a lost answer) is not, so a run never starts twice (2026-11-08: the server was away for a
   # moment on a loaded Mac, and a run that had waited hours for a calm Mac gave up).
   for ((i = 1; i <= AGAIN_TRIES; i++)); do
-    started=$(op host_exec "$START_ARGS" 2>"$LOCAL/.start-err") && break
+    started=$(hx host_exec "$START_ARGS" 2>"$LOCAL/.start-err") && break
     if [ "$i" -lt "$AGAIN_TRIES" ] && { { grep -q 'hub_unreachable' "$LOCAL/.start-err" && grep -q 'nothing ran' "$LOCAL/.start-err"; } || grep -q 'needs_leader' "$LOCAL/.start-err"; }; then
       why=$(grep -oE 'hub_unreachable|needs_leader' "$LOCAL/.start-err" | head -1)
       say "host_exec: Walnut did not take the start ($why, nothing ran); asking again in ${IOS_FLEET_RETRY_SECS:-10} s"
@@ -708,9 +817,9 @@ while IFS=$'\t' read -r H NOTE; do
   done
   JOB=$(printf '%s' "$started" | js 'print(d.get("jobId") or "")')
   [ -n "$JOB" ] || die "host_exec gave no job id: $started"
-  say "running on $H as job $JOB (host_exec_stop stops it)"
+  case $JOB in here-*) say "running on this computer as $JOB (Walnut runs no host_exec through itself; a stop of this script stops it)" ;; *) say "running on $H as job $JOB (host_exec_stop stops it)" ;; esac
   # Ctrl-C or a stop here stops the run there too.
-  trap 'op host_exec_stop "{\"host\":\"$H\",\"job_id\":\"$JOB\"}" >/dev/null 2>&1; say "stopped job $JOB on $H"; exit 130' INT TERM HUP
+  trap 'hx host_exec_stop "{\"host\":\"$H\",\"job_id\":\"$JOB\"}" >/dev/null 2>&1; say "stopped job $JOB on $H"; exit 130' INT TERM HUP
   OFF=0; FAILS=0; SAME=0; LOG="$LOCAL/run.log"; : > "$LOG"
   # Every byte of the log, to its end after the run stops: the result line is the last one.
   # The terminal gets the lines that matter (a test run prints megabytes of app logs);
@@ -718,7 +827,7 @@ while IFS=$'\t' read -r H NOTE; do
   while :; do
     # The answer whole (`_full`): this loop reads it as data, and an agent's shortened answer
     # leaves a long line out (2026-11-24: a 256 KB xcodebuild line read the same 4 KB 7,700 times).
-    if ! got=$(op host_exec_read "{\"host\":\"$H\",\"job_id\":\"$JOB\",\"offset\":$OFF,\"wait_ms\":15000,\"_full\":true}" 2>"$LOCAL/.read-err"); then
+    if ! got=$(hx host_exec_read "{\"host\":\"$H\",\"job_id\":\"$JOB\",\"offset\":$OFF,\"wait_ms\":15000,\"_full\":true}" 2>"$LOCAL/.read-err"); then
       if grep -q 'unknown_job' "$LOCAL/.read-err"; then
         # The Mac no longer holds the job (its daemon was replaced, or the run ended over an
         # hour ago), but the job's log stays in this task's folder there: read the rest from it.
@@ -802,7 +911,7 @@ while IFS=$'\t' read -r H NOTE; do
       *) CLEANUP="rm -rf \"\$HOME/$REMOTE_REL\"" ;;
     esac
     [ "$CLEAN" = 1 ] && CLEANUP="$CLEANUP \"\$HOME/.local/state/open-walnut/tasks/$TASK_ID/ios-fleet/DerivedData\""
-    op host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "timeout_ms": 60000}))' "$H" "$CLEANUP")" >/dev/null || true
+    hx host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "timeout_ms": 60000}))' "$H" "$CLEANUP")" >/dev/null || true
   fi
   break
 done <<< "$PICKS"

@@ -50,16 +50,16 @@ interface Mac {
 
 /** A fake `walnut tools call <op> @args.json`: answers from scenario.json, logs every call.
  * `listFails`: host_list drops its answer (hub_timeout) this many times first. */
-function fakeWalnut(macs: Mac[], outTgz: string, fleet: { listFails?: number; localIsRemote?: boolean; taskText?: string; cardShape?: boolean; selfHost?: string } = {}): string {
+function fakeWalnut(macs: Mac[], outTgz: string, fleet: { listFails?: number; localIsRemote?: boolean; taskText?: string; cardShape?: boolean; selfHost?: string; execSameHost?: boolean } = {}): string {
   const bin = path.join(dir, 'bin')
   fs.mkdirSync(bin, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ macs, outTgz, listFails: fleet.listFails || 0, localIsRemote: !!fleet.localIsRemote, taskText: fleet.taskText, cardShape: !!fleet.cardShape, selfHost: fleet.selfHost }))
+  fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ macs, outTgz, listFails: fleet.listFails || 0, localIsRemote: !!fleet.localIsRemote, taskText: fleet.taskText, cardShape: !!fleet.cardShape, selfHost: fleet.selfHost, execSameHost: !!fleet.execSameHost }))
   // The runtime running this test runs the fake (bun under `bun --bun vitest`): a run calls it a dozen
   // times and more, and node's start is twice bun's, the most of each run's time on a busy host.
   fs.writeFileSync(path.join(bin, 'walnut'), `#!${process.execPath}
 const fs = require('fs'), path = require('path')
 const dir = ${JSON.stringify(dir)}
-const { macs, outTgz, listFails, localIsRemote, cardShape, selfHost } = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'))
+const { macs, outTgz, listFails, localIsRemote, cardShape, selfHost, execSameHost } = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'))
 const [, , tools, call, op, argRef] = process.argv
 const args = JSON.parse(fs.readFileSync(argRef.slice(1), 'utf8'))
 fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify({ op, args }) + '\\n')
@@ -96,6 +96,9 @@ if (op === 'host_copy') {
   // A big file: the copy answers running first, host_copy_result has the end.
   out({ running: true, copyId: 'hc-' + args.to_host })
 }
+// As the real ops since 12-20 (execSameHost): no command runs through Walnut on the computer this
+// script runs on (a session on this Walnut's own Mac): host_exec there is refused too.
+if (execSameHost && !localIsRemote && op.startsWith('host_exec') && args.host === '__local__') { process.stderr.write('walnut: Walnut API error (same_host): This session already runs on this Mac: run the command with your own Bash tool'); process.exit(1) }
 if (op === 'task_get') out({ task: { title: (JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8')).taskText) || 'iOS board layout', description: '' } })
 if (op === 'host_copy_result') out({ running: false, outcome: 'Copied to ' + args.copy_id })
 if (op === 'host_exec' && args.background && turn('start-' + args.host) < (mac(args.host).startFails || 0)) {
@@ -1493,5 +1496,56 @@ describe('a GitHub macOS runner', () => {
     expect(local.some((l) => l.includes(' leave ') && l.endsWith('rm -rf "$D/src"'))).toBe(true)
     expect(local.filter((l) => /rm -rf "(\$D|\$HOME\/\.local\/state\/open-walnut\/tasks\/task-own\/ios-fleet\/[^"/]+)"/.test(l))).toEqual([])
     expect(r.stderr).toMatch(/results: .*task-own\/ios-fleet\/[^ ]+ \(video: /)
+  })
+
+  // 2026-12-20 (0be899a2, through the Walnut VP): from a session on this Walnut's own Mac, Walnut runs
+  // no host_exec there (same_host), and --github died at the gh check with exit 76. Every command the
+  // script sends to the computer it runs on runs here instead: the gh check, the start, its reads and
+  // the clean-up, for a GitHub run and for a run on this Mac alike.
+  it("from a session on this Walnut's own Mac, where Walnut runs no host_exec, the run's commands run on this computer", () => {
+    const fleet = path.join(repo, 'ios-native/tests/fleet')
+    fs.mkdirSync(fleet, { recursive: true })
+    // Both halves stand in for the real ones: they leave a result and an out.tgz in the run's folder.
+    for (const [name, url] of [['github-run.sh', ', "where": "github", "url": "https://github.com/o/r/actions/runs/11"'], ['remote-run.sh', '']]) {
+      fs.writeFileSync(path.join(fleet, name), `#!/bin/bash
+D=$1; shift
+printf '%s\\n' "$*" > "$HOME/${name}.args"
+mkdir -p "$D/o/out" && echo mp4 > "$D/o/out/run.mp4" && tar -czf "$D/out.tgz" -C "$D/o" out
+echo 'remote-run: simulator X'
+echo '** TEST SUCCEEDED **'
+echo 'FLEET_RESULT {"exit": 0, "state": "passed", "out": "'"$D"'/out.tgz", "bytes": 99${url}}'
+`, { mode: 0o755 })
+    }
+    const gh = github()
+    const bin = fakeWalnut([{ host: '__local__', loadPerCpu: 0.2 }], outTgz(), { execSameHost: true })
+    fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(path.join(dir, 'gh-calls.log'))}\n`, { mode: 0o755 })
+    const r = run(['--github', '--video', 'ui', '--', '-only-testing:WalnutUITests/BoardRingTapUITests'], bin, SCRIPT, { IOS_FLEET_GH_HOST: '__local__', IOS_FLEET_GITHUB_URL: gh.url })
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stderr).not.toContain('could not ask __local__')
+    expect(fs.readFileSync(path.join(dir, 'gh-calls.log'), 'utf8')).toContain('auth status -h github.com')
+    expect(fs.readFileSync(path.join(dir, 'github-run.sh.args'), 'utf8')).toBe(`${gh.sha} ui --video -- -only-testing:WalnutUITests/BoardRingTapUITests\n`)
+    expect(r.stderr).toContain('running on this computer as here-')
+    expect(r.stderr).toContain('ran on a GitHub macOS runner: https://github.com/o/r/actions/runs/11')
+    const results = (r.stderr.match(/results: (\S+) \(video: /) || [])[1]
+    expect(fs.readFileSync(path.join(results, 'out/run.mp4'), 'utf8')).toBe('mp4\n')
+    // The run's folder there (here) is gone once its results are in.
+    const remote = path.join(dir, '.local/state/open-walnut/tasks/task-1/ios-fleet', path.basename(results))
+    expect(fs.existsSync(remote)).toBe(false)
+    // A run on this Mac goes the same way: remote-run.sh starts here, is followed here and cleaned up.
+    fs.rmSync(path.join(dir, 'calls.jsonl'), { force: true })
+    const mac = run(['unit', '--', '-only-testing:WalnutTests/BoardTests'], fakeWalnut([{ host: '__local__', loadPerCpu: 0.2 }], outTgz(), { execSameHost: true }), SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url })
+    expect(mac.status, mac.stderr).toBe(0)
+    expect(fs.readFileSync(path.join(dir, 'remote-run.sh.args'), 'utf8')).toMatch(/^unit --min-idle 25 --max-load 2 -- -only-testing:WalnutTests\/BoardTests\n$/)
+    const macResults = (mac.stderr.match(/results: (\S+)/) || [])[1]
+    expect(fs.readFileSync(path.join(macResults, 'out/run.mp4'), 'utf8')).toBe('mp4\n')
+    expect(fs.existsSync(path.join(dir, '.local/state/open-walnut/tasks/task-1/ios-fleet', path.basename(macResults)))).toBe(false)
+    expect(mac.stderr).not.toContain('could not start the run')
+  })
+
+  // The class: every command the script sends to a host goes through hx, which runs it here when that
+  // host is this computer. A new call that skips it fails here, not in a session on the Mac.
+  it('sends every host_exec, host_exec_read and host_exec_stop through hx', () => {
+    const direct = fs.readFileSync(SCRIPT, 'utf8').split('\n').filter((l) => !l.trim().startsWith('#') && /(^|[^_\w])op host_exec/.test(l))
+    expect(direct).toEqual([])
   })
 })
