@@ -128,6 +128,12 @@ export interface ReflectionState {
   quotedCutAt?: string;
   /** Waiting lessons a guidance line, his rules or an org skill already says (guidance-tidy.ts settleCovered), normalized: never waiting again. */
   covered?: string[];
+  /**
+   * What says each covered lesson (key: the lesson normalized): the words, as they stand in a guidance line, his rules or
+   * an org skill, or `same:` and the earlier waiting lesson it repeats. A covered lesson with none, or whose words are no
+   * longer there, waits again (2026-12-20 audit: lessons read as covered that nothing said).
+   */
+  coveredBy?: Record<string, string>;
   /** The local date settleCovered last ran: once a day. */
   coveredChecked?: string;
   /** When an ask or card correction last went to a task, by `<task>:<thread, decision or 'ask'>` (CARD_CORRECTION_GAP_MS). */
@@ -342,6 +348,8 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(typeof r.judgeFailedAt === 'string' ? { judgeFailedAt: r.judgeFailedAt } : {}),
     ...(Array.isArray(r.heldNoted) ? { heldNoted: r.heldNoted.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
     ...(Array.isArray(r.covered) ? { covered: r.covered.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
+    ...(r.coveredBy && typeof r.coveredBy === 'object' ? { coveredBy: Object.fromEntries(Object.entries(r.coveredBy as Record<string, unknown>)
+      .filter((e): e is [string, string] => typeof e[1] === 'string').slice(-1000)) } : {}),
     ...(typeof r.coveredChecked === 'string' ? { coveredChecked: r.coveredChecked } : {}),
     ...(typeof r.callsFrom === 'string' ? { callsFrom: r.callsFrom } : {}),
     ...(Array.isArray(r.held) ? { held: r.held.filter((h): h is HeldCorrection => !!h && typeof h.taskId === 'string' && typeof h.at === 'string' && typeof h.text === 'string' && typeof h.date === 'string' && typeof h.entryAt === 'string').slice(-100) } : {}),

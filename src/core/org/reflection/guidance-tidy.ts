@@ -45,45 +45,113 @@ export const COVERED_BATCH = 40;
 
 export const COVERED_SYSTEM = [
   'A team\'s guidance is full and lessons wait for room. Find the waiting lessons that need no room:',
-  '- covered: a GUIDANCE line, one of the USER RULES, or an ORG SKILL already states its rule (in other words or more generally counts: a lesson that is one more case of a stated rule is covered; one that asks sessions to do something none of them asks for is not);',
-  '- same: a waiting lesson that says the same as an EARLIER waiting lesson (name the later one; the earlier one stays).',
-  'Answer only JSON: {"covered": [lesson numbers], "same": [lesson numbers]}',
+  '- covered: a GUIDANCE line, one of the USER RULES, or an ORG SKILL already states its rule (in other words or more generally counts: a lesson that is one more case of a stated rule is covered; one that asks sessions to do something none of them asks for is not). Copy, exactly as they stand there, the words that state it;',
+  '- same: a waiting lesson that says the same as an EARLIER waiting lesson (name the later one and the earlier one; the earlier one stays).',
+  'Answer only JSON: {"covered": [{"lesson": its number, "words": "the words copied from the line, rule or skill"}], "same": [{"lesson": its number, "earlier": the earlier lesson\'s number}]}',
 ].join('\n');
 
+/** Copied words that say a covered lesson: at least this many characters, normalized (review r1: "the user" is anywhere). */
+const COVERED_WORDS_MIN = 16;
+
 /**
- * Once a day, the waiting lessons a line, his standing rules or an org skill already says, or that repeat
+ * The covered lessons whose record no longer holds, to wait again: words that stand in none of the sources (each a
+ * guidance line, his rules or an org skill, normalized: words never span two), or a repeat of an earlier lesson that is
+ * neither waiting, covered nor said by a source now. Only lessons with a record are judged here. Pure.
+ */
+export function staleCovered(covered: readonly string[], coveredBy: Readonly<Record<string, string>>, sources: readonly string[], waiting: ReadonlySet<string>): string[] {
+  const said = (w: string) => sources.some((x) => x.includes(w));
+  const recorded = covered.filter((k) => coveredBy[k]);
+  const stale = new Set(recorded.filter((k) => !coveredBy[k]!.startsWith('same:') && !said(coveredBy[k]!)));
+  // A repeat goes with the lesson it repeats: until no more go (a repeat of a repeat).
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const k of recorded) {
+      const e = coveredBy[k]!.startsWith('same:') ? coveredBy[k]!.slice(5) : null;
+      if (e === null || stale.has(k) || waiting.has(e) || said(e) || (covered.includes(e) && !stale.has(e))) continue;
+      stale.add(k); grew = true;
+    }
+  }
+  return recorded.filter((k) => stale.has(k));
+}
+
+type CoveredAnswer = { covered: Map<number, string>; same: Map<number, number> } | null;
+/** One covered call over numbered lessons: the words it copied that stand in a source, and the repeats. Null: no answer. */
+async function askCovered(callModel: CallModel, nodeId: string, lessons: readonly string[], head: string, sources: readonly string[]): Promise<CoveredAnswer> {
+  const raw = await callModel(COVERED_SYSTEM, `${head}\nWAITING LESSONS:\n${lessons.map((l, i) => `${i + 1}. ${l}`).join('\n')}`, nodeId).catch(() => '');
+  let a: { covered?: unknown; same?: unknown };
+  try { a = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { return null; }
+  const num = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= lessons.length;
+  const out = { covered: new Map<number, string>(), same: new Map<number, number>() };
+  for (const c of Array.isArray(a.covered) ? a.covered : []) {
+    const { lesson, words } = (c ?? {}) as { lesson?: unknown; words?: unknown };
+    const w = typeof words === 'string' ? normalizeForQuote(words) : '';
+    if (num(lesson) && w.length >= COVERED_WORDS_MIN && sources.some((x) => x.includes(w))) out.covered.set(lesson, w);
+  }
+  for (const c of Array.isArray(a.same) ? a.same : []) {
+    const { lesson, earlier } = (c ?? {}) as { lesson?: unknown; earlier?: unknown };
+    if (num(lesson) && num(earlier) && earlier < lesson) out.same.set(lesson, earlier);
+  }
+  return out;
+}
+
+/**
+ * Once a day, the waiting lessons a line, his rules or an org skill already says, or that repeat
  * an earlier waiting one, leave the queue (2026-11-25: of 79 waiting, several said what USER.md or an org
- * skill said, and two VPs spent a session each tidying for them). Answers the lessons settled. A call
- * that fails or cannot be read settles none.
+ * skill said, and two VPs spent a session each tidying for them). The model copies the words that say each,
+ * and the server keeps only words that stand there, recorded with the lesson (2026-12-20 audit: of 98 covered,
+ * some said by nothing). A covered lesson from before the record is asked again, a batch a day, and waits again
+ * only when the answer does not say it; one whose words left every source waits again, judged only on a day every
+ * source was read (review r1: a failed read of the skills would have sent a whole batch back to the backfill).
+ * The day is marked only when it asks. Answers the lessons settled. A call that fails or cannot be read settles none.
  */
 export async function settleCovered(node: Task, waiting: readonly string[], lines: readonly string[], deps: TidyDeps, nowMs: number): Promise<string[]> {
   const date = localDate(nowMs);
-  if (!waiting.length || !deps.callModel || (await readReflectionState(node.id, nowMs)).coveredChecked === date) return [];
-  await updateReflectionState(node.id, (s) => { s.coveredChecked = date; }, nowMs);
-  const rules = (await deps.userRules?.().catch(() => '')) ?? '';
-  const skills = await (deps.orgSkills ?? orgSkills)(node.id).catch(() => []);
-  const settled: string[] = [];
+  if (!deps.callModel) return [];
+  const state = await readReflectionState(node.id, nowMs);
+  if (state.coveredChecked === date) return [];
+  const covered = state.covered ?? [];
+  const coveredBy = state.coveredBy ?? {};
+  const legacy = covered.filter((k) => !coveredBy[k]).slice(0, COVERED_BATCH);
+  let readAll = true;
+  const rules = deps.userRules ? await deps.userRules().catch(() => { readAll = false; return ''; }) : '';
+  const skills = await (deps.orgSkills ?? orgSkills)(node.id).catch(() => { readAll = false; return [] as Array<{ name: string; description: string }>; });
+  const sources = [...lines, rules, ...skills.map((k) => `${k.name}: ${k.description}`)].map(normalizeForQuote).filter(Boolean);
+  // An empty rules text or no skills read as a read that failed (their default readers answer '' and [] on an
+  // error, review r2): nothing is judged gone then.
+  const stale = readAll && rules.trim() && skills.length ? staleCovered(covered, coveredBy, sources, new Set(waiting.map(normalizeForQuote))) : [];
+  if (!waiting.length && !legacy.length && !stale.length) return [];
+  const head = [
+    'GUIDANCE:', ...lines.map((l, i) => `${i + 1}. ${l}`), '',
+    'USER RULES:', rules.trim() || '(none)', '',
+    'ORG SKILLS:', ...(skills.length ? skills.map((k) => `- ${k.name}: ${k.description}`) : ['(none)']), '',
+  ].join('\n');
+  const settled = new Map<string, string>();
   for (let at = 0; at < Math.min(waiting.length, COVERED_BATCH * 2); at += COVERED_BATCH) {
     const batch = waiting.slice(at, at + COVERED_BATCH);
-    const user = [
-      'GUIDANCE:', ...lines.map((l, i) => `${i + 1}. ${l}`), '',
-      'USER RULES:', rules.trim() || '(none)', '',
-      'ORG SKILLS:', ...(skills.length ? skills.map((k) => `- ${k.name}: ${k.description}`) : ['(none)']), '',
-      'WAITING LESSONS:', ...batch.map((l, i) => `${i + 1}. ${l}`),
-    ].join('\n');
-    const raw = await deps.callModel(COVERED_SYSTEM, user, node.id).catch(() => '');
-    let a: { covered?: unknown; same?: unknown } = {};
-    try { a = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { continue; }
-    const nums = [...(Array.isArray(a.covered) ? a.covered : []), ...(Array.isArray(a.same) ? a.same : [])]
-      .filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= batch.length);
-    settled.push(...new Set(nums.map((n) => batch[n - 1]!)));
+    const got = await askCovered(deps.callModel, node.id, batch, head, sources);
+    for (const [n, w] of got?.covered ?? []) settled.set(batch[n - 1]!, w);
+    for (const [n, e] of got?.same ?? []) settled.set(batch[n - 1]!, `same:${normalizeForQuote(batch[e - 1]!)}`);
   }
-  if (settled.length) {
-    const keys = settled.map(normalizeForQuote);
-    await updateReflectionState(node.id, (s) => { s.covered = [...new Set([...(s.covered ?? []), ...keys])].slice(-1000); }, nowMs);
-    log.task.info('reflection: waiting lessons already said elsewhere left the queue', { nodeId: node.id, count: settled.length });
+  // The covered lessons kept with no record: confirmed with their words, or waiting again; a failed call keeps them.
+  const confirmed = new Map<string, string>();
+  const unsaid: string[] = [];
+  if (legacy.length) {
+    const got = await askCovered(deps.callModel, node.id, legacy, head, sources);
+    if (got) legacy.forEach((k, i) => { const w = got.covered.get(i + 1); if (w) confirmed.set(k, w); else unsaid.push(k); });
   }
-  return settled;
+  const gone = new Set([...stale, ...unsaid]);
+  await updateReflectionState(node.id, (s) => {
+    s.coveredChecked = date;
+    const by = { ...(s.coveredBy ?? {}) };
+    for (const [k, w] of confirmed) by[k] = w;
+    for (const [l, w] of settled) by[normalizeForQuote(l)] = w;
+    s.covered = [...new Set([...(s.covered ?? []).filter((k) => !gone.has(k)), ...[...settled.keys()].map(normalizeForQuote)])].slice(-1000);
+    const keep = new Set(s.covered);
+    s.coveredBy = Object.fromEntries(Object.entries(by).filter(([k]) => keep.has(k)));
+  }, nowMs);
+  if (gone.size) log.task.info('reflection: covered lessons nothing says wait again', { nodeId: node.id, count: gone.size });
+  if (settled.size) log.task.info('reflection: waiting lessons already said elsewhere left the queue', { nodeId: node.id, count: settled.size });
+  return [...settled.keys()];
 }
 
 /** The waiting lessons no line says yet, each once (the newest wording kept). Pure. */

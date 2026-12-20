@@ -221,8 +221,12 @@ describe('review of 1fbbf25668', () => {
     const LIMIT = 'Never state a guess as the cause.'
     const ok = 'Check a cause at its source before you report it; a guess is never told as one.'
     const plain = 'Check a cause at its source before you report it.'
-    expect([...(await limitsKeptElsewhere([LIMIT], [plain, ok], async () => '{"kept":[2]}', vp.id))]).toEqual([[LIMIT, ok]])
-    expect((await limitsKeptElsewhere([LIMIT], [plain, ok], async () => '{"kept":[1]}', vp.id)).size).toBe(0)
+    const keptAt = (line: number, words: string) => async () => JSON.stringify({ kept: [{ line, words }] })
+    expect([...(await limitsKeptElsewhere([LIMIT], [plain, ok], keptAt(2, 'a guess is never told as one'), vp.id))]).toEqual([[LIMIT, ok]])
+    expect((await limitsKeptElsewhere([LIMIT], [plain, ok], keptAt(1, 'Check a cause at its source'), vp.id)).size).toBe(0)
+    // Words that are not in the line it names, or a bare line number, keep nothing (2026-12-20 audit).
+    expect((await limitsKeptElsewhere([LIMIT], [plain, ok], keptAt(2, 'never state a guess'), vp.id)).size).toBe(0)
+    expect((await limitsKeptElsewhere([LIMIT], [plain, ok], async () => '{"kept":[2]}', vp.id)).size).toBe(0)
     expect((await limitsKeptElsewhere([LIMIT], [plain, ok], async () => 'no json', vp.id)).size).toBe(0)
     // Through the pass: kept by the folded line, not put back, said in the day's record.
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
@@ -231,7 +235,7 @@ describe('review of 1fbbf25668', () => {
     await updateReflectionState(vp.id, () => {}, NOW)
     await markGuidanceSeen(vp.id, NOW)
     await fs.writeFile(guidanceFileOf(vp.id), render([ok]))
-    const model = async (system: string) => (system.includes('forbids something') && system.includes('"kept"') ? '{"kept":[1]}' : '{"lost":[]}')
+    const model = async (system: string) => (system.includes('forbids something') && system.includes('"kept"') ? JSON.stringify({ kept: [{ line: 1, words: 'a guess is never told as one' }] }) : '{"lost":[]}')
     await tellLostGuidance(vp, { send: async () => true, callModel: model }, NOW + 60_000)
     expect((await readGuidance(vp.id)).map((l) => l.text)).toEqual([ok])
     const day = await fs.readFile(path.join(path.dirname(guidanceFileOf(vp.id)), 'reflections', '2026-12-16.md'), 'utf-8')

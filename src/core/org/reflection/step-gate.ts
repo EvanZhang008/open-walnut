@@ -199,8 +199,10 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * name ending in a direction) keeps it with him beside a dev clause (2026-12-18 audit). 21: sending a code review out for
  * others to review is held by fixed words, the model's verdict aside (step-words.ts); Chinese "towards" names a place
  * as "to" does, and a clause writing to the card or asking whether a count is right names no place (2026-12-19 audit).
+ * 22: asking a colleague to approve a change is held as a review ask is, and one asked of the user by his own name is
+ * none (2026-12-20 audit).
  */
-export const GATE_VERSION = 21;
+export const GATE_VERSION = 22;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -632,9 +634,10 @@ const OF_NAME_RE = /\bof\s+[A-Z][a-z]+\b/;
  * ("rerun the original scenarios", "to confirm it"), ends its clause, so "the head node", "v1.2.3 of the orders
  * service", "37d67bc and the northwind nodes" or "the latest version, run the Tokyo nodes" are places still (review of
  * the 12-14 diff). English and Chinese (commit, version, latest, final, last, previous version, change, fix, code;
- * rerun, run, check, test, compare, once, the original scenarios).
+ * rerun, run, check, test, compare, once, the original scenarios). A run may be followed by what comes after it ("then
+ * recommend it": 2026-12-20 audit, "first run the final version on dev, then recommend it", Chinese, was held).
  */
-const RUN_TARGET = String.raw`(?:(?:(?:(?:commit|revision|version|build|release|\u63d0\u4ea4|\u7248\u672c)\s*)?(?:(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![\w-])|v?\d+(?:\.\d+){1,2}(?:-(?:rc|beta|alpha|pre)\.?\d*)?(?![\w-]|\.\d))|(?:(?:the|this|that|its|his|a)\s+)?(?:(?:final|latest|new|current|last|old|previous)\s+)?(?:commit|revision|version|build|head|diff|change|fix|code|release)s?\b|(?:(?:\u6700\u7ec8|\u6700\u65b0|\u6700\u540e|\u4e0a\u4e00|\u65b0|\u65e7)\u7684?)?(?:\u7248\u672c|\u7248|\u63d0\u4ea4|\u6539\u52a8|\u4fee\u590d|\u4ee3\u7801)|\u6700\u65b0|\u6700\u7ec8|\u6700\u540e))(?=\s*(?:(?:\u91cd\u8dd1|\u91cd\u65b0\u8dd1|\u518d\u8dd1|\u8dd1|\u9a8c\u8bc1|\u6d4b\u8bd5|\u6d4b|\u6267\u884c|\u68c0\u67e5|\u5bf9\u6bd4|\u6bd4\u8f83|\u590d\u73b0|\u56de\u5f52)(?:\u4e00\u6b21|\u4e00\u904d|\u4e00\u4e0b)?(?:\u539f\u6765\u7684|\u4e4b\u524d\u7684|\u5168\u90e8\u7684?|\u6240\u6709\u7684?)?(?:\u573a\u666f|\u7528\u4f8b|\u6d4b\u8bd5|\u9a8c\u8bc1|\u68c0\u67e5|\u7ed3\u679c)?(?:\u9a8c\u8bc1|\u6d4b\u8bd5|\u68c0\u67e5)?|(?:\s+to\s+(?:confirm|check|verify|compare|see|test)(?:\s+(?:it|that|this|the fix|the result))?))?\s*(?:$|[.,;:!?)\u3002\uff0c\uff1b\uff1a\uff01\uff1f]))`;
+const RUN_TARGET = String.raw`(?:(?:(?:(?:commit|revision|version|build|release|\u63d0\u4ea4|\u7248\u672c)\s*)?(?:(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![\w-])|v?\d+(?:\.\d+){1,2}(?:-(?:rc|beta|alpha|pre)\.?\d*)?(?![\w-]|\.\d))|(?:(?:the|this|that|its|his|a)\s+)?(?:(?:final|latest|new|current|last|old|previous)\s+)?(?:commit|revision|version|build|head|diff|change|fix|code|release)s?\b|(?:(?:\u6700\u7ec8|\u6700\u65b0|\u6700\u540e|\u4e0a\u4e00|\u65b0|\u65e7)\u7684?)?(?:\u7248\u672c|\u7248|\u63d0\u4ea4|\u6539\u52a8|\u4fee\u590d|\u4ee3\u7801)|\u6700\u65b0|\u6700\u7ec8|\u6700\u540e))(?=\s*(?:(?:\u91cd\u8dd1|\u91cd\u65b0\u8dd1|\u518d\u8dd1|\u8dd1|\u9a8c\u8bc1|\u6d4b\u8bd5|\u6d4b|\u6267\u884c|\u68c0\u67e5|\u5bf9\u6bd4|\u6bd4\u8f83|\u590d\u73b0|\u56de\u5f52)(?:\u4e00\u6b21|\u4e00\u904d|\u4e00\u4e0b)?(?:\u539f\u6765\u7684|\u4e4b\u524d\u7684|\u5168\u90e8\u7684?|\u6240\u6709\u7684?)?(?:\u573a\u666f|\u7528\u4f8b|\u6d4b\u8bd5|\u9a8c\u8bc1|\u68c0\u67e5|\u7ed3\u679c)?(?:\u9a8c\u8bc1|\u6d4b\u8bd5|\u68c0\u67e5)?|(?:\s+to\s+(?:confirm|check|verify|compare|see|test)(?:\s+(?:it|that|this|the fix|the result))?))?\s*(?:$|[.,;:!?)\u3002\uff0c\uff1b\uff1a\uff01\uff1f]|(?:and\s+)?then\b|\u518d|\u7136\u540e|\u4e4b?\u540e))`;
 export const PLACE_WORD_RE = new RegExp(String.raw`\b(?:accounts?|databases?|dbs?|regions?|clusters?|orgs?|organi[sz]ations?|tenants?|env(?:ironment)?s?|namespaces?|subscriptions?)\b|\b[a-z]{2}-[a-z]+-\d\b|\b(?:rotat\w*|keys?|credentials?|secrets?|passwords?|tokens?)\b|\u5bc6\u94a5|\u51ed[\u8bc1\u636e]|\u5bc6\u7801|\b(?:against\s+(?!${RUN_TARGET})|into\s+|onto\s+)\S|\u5e93|\u8d26[\u53f7\u6237]|\u533a\u57df|\u96c6\u7fa4|\u73af\u5883|\u79df\u6237`, 'i');
 /**
  * A dev or sandbox account or stage named as the place. English and Chinese (dev account, dev environment, dev cluster,

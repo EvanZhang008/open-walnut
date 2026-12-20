@@ -313,7 +313,7 @@ describe('waiting lessons said elsewhere already', () => {
     const asked: string[] = []
     const d = { send: async () => true, userRules: async () => 'Any choice put to him comes with your pick first.',
       orgSkills: async () => [{ name: 'self-explaining-ask-check', description: 'An ask card reads on its own.' }],
-      callModel: async (_s: string, user: string) => { asked.push(user); return '{"covered":[1],"same":[3]}' } }
+      callModel: async (_s: string, user: string) => { asked.push(user); return JSON.stringify({ covered: [{ lesson: 1, words: 'comes with your pick first' }, { lesson: 2, words: 'dates in a time zone he never set' }], same: [{ lesson: 3, earlier: 2 }] }) } }
     const waiting = ['Put the recommendation first in a choice.', 'Dates in his own time zone.', 'Show dates in his time zone.']
     const out = await settleCovered(vp, waiting, ['A line.'], d as never, NOW)
     expect(out).toEqual(['Put the recommendation first in a choice.', 'Show dates in his time zone.'])
