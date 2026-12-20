@@ -55,7 +55,8 @@ beforeEach(() => {
   for (const k of Object.keys(stored)) delete stored[k]
   for (const k of Object.keys(tasks)) delete tasks[k]
   keeps.length = 0; sends.length = 0
-  setExperimentConfigReader(async () => ({ experimental: { threads_card_whole: switchOn } }))
+  // Threads on (inferred from its part) turns on every part in its set: card_full is held off here, as these cases read the whole check alone.
+  setExperimentConfigReader(async () => ({ experimental: { threads_card_whole: switchOn, threads_card_full: false } }))
   setAuditReadOverride('whole', async () => { calls++; return answer() })
   answer = async () => 'MISSING: the three questions'
   resetOwedReads(); clearWholeVerdicts()
