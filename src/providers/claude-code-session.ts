@@ -38,7 +38,7 @@ import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
 import { registerSessionServerProbe } from '../core/sessions/session-server-state.js'
 import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mount-verdict.js'
 import { frameStartData } from '../core/sessions/send-frame.js'
-import { endedSince, isEndedStatus, type RowAtDecision } from '../core/sessions/ended-since.js'
+import { endedByPerson, endedSince, isEndedStatus, type RowAtDecision } from '../core/sessions/ended-since.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
 import { noteSessionLiveChanged } from '../core/session-channel/row-hook.js'
 import { hostJudgedSession, installHostJudgedRouting, recoversCancelled, routeHostJudgedEvent, startGoesToHost, startOnJudgingHost } from './host-judged-runner.js'
@@ -376,6 +376,24 @@ async function acpTaskOf(taskId: string | undefined): Promise<{ walnut_agent?: b
  */
 function trackerLater<T>(work: (tracker: SessionTrackerPort) => T | PromiseLike<T>): Promise<T> {
   return keepStoreWork(sessionPort().records.loadTracker().then(work))
+}
+
+/**
+ * The fields a turn's end does not write over a row a person ended (a Stop the host confirmed, the
+ * runner's own Stop: ended-since.ts endedByPerson): its status and what goes with a live one. The CLI
+ * they stopped may still live at that turn's end, about to exit; its 'idle' made the row live again.
+ */
+const PERSON_END_KEEPS = ['process_status', 'activity', 'errorMessage', 'pid'] as const satisfies ReadonlyArray<keyof SessionRecord>
+
+/** `patch` without PERSON_END_KEEPS when `row` is ended by a person; `patch` itself otherwise. */
+function keepPersonEnd(row: SessionRecord, patch: Partial<SessionRecord>, sessionId: string, phase: string): Partial<SessionRecord> {
+  if (!endedByPerson(row)) return patch
+  log.session.info('turn end: the row keeps the end a person made; the session writes no status over it', {
+    sessionId, phase, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: patch.process_status,
+  })
+  const rest: Partial<SessionRecord> = { ...patch }
+  for (const key of PERSON_END_KEEPS) delete rest[key]
+  return rest
 }
 
 // ── JSONL types from `claude -p --output-format stream-json --verbose` ──
@@ -11448,7 +11466,11 @@ export class ClaudeCodeSession {
             const { process_status: _status, activity: _activity, errorMessage: _error, ...rest } = patch
             return rest
           }, () => true, { judgeStub: true })
-          : await updateSessionRecord(sessionId, patch)
+          // The turn's end with no runner write to wait on (a session the runner does not hold, or its
+          // write failed): a row a person ended keeps their end here too.
+          : opts?.afterTurnVerdict
+            ? await updateSessionRecordConditionally(sessionId, (row) => keepPersonEnd(row, patch, sessionId, phase), () => true, { judgeStub: true })
+            : await updateSessionRecord(sessionId, patch)
         // As updateSessionRecord says it (the conditional write answers a missing row with null).
         if (!written) throw new Error(`Session not found: ${sessionId}`)
         record = written
@@ -11470,6 +11492,9 @@ export class ClaudeCodeSession {
             for (const key of Object.keys(patch) as Array<keyof SessionRecord>) {
               if (!isNoOpUpdate(current, { [key]: ran[key] } as Partial<SessionRecord>)) delete patch[key]
             }
+            // A row a person ended keeps their end (the runner's write kept it too, so `ran` holds it):
+            // this commit's status over it is dropped, the rest lands (ended-since.ts endedByPerson).
+            if (endedByPerson(current)) for (const key of PERSON_END_KEEPS) delete patch[key]
             // Where the snapshot gate strips this un-stamped status write's status and text (enforce
             // mode, a covered session: session-tracker.ts applyUpdateToSession), a write left
             // without its status is no longer that shape: its text is dropped as the gate would.
@@ -14588,60 +14613,88 @@ export class SessionRunner {
             // result means idle, never stopped (stopped would also wrongly
             // clear the task's session slot below).
             const acpSession = cliSession ? undefined : this.findAcpSession(sessionId)
-            const result = event.name === EventNames.SESSION_RESULT ? eventData<'session:result'>(event) : undefined
-            const workContinues = result?.teamActive === true || result?.backgroundActive === true
-              || result?.detachedBgActive === true || result?.wakeupPending === true
-            const liveStatus = acpSession ? 'idle' : (cliSession?.processStatus ?? 'stopped')
-            const turnStatus = isError && !(workContinues && liveStatus === 'running') ? 'error' : liveStatus
+            if (!cliSession && !acpSession) {
+              // A session this runner does not hold (no process of it to read: its liveStatus was a
+              // bare `?? 'stopped'`, which wrote stopped over a CLI that lives and released its task's
+              // slot). No status from this runner: the session object that read the turn's end writes
+              // its own (its turn-end commit, which then waits on no hand-over).
+              log.session.info('turn end of a session this runner does not hold: the runner writes no status', { sessionId, event: event.name })
+            } else {
+              const result = event.name === EventNames.SESSION_RESULT ? eventData<'session:result'>(event) : undefined
+              const workContinues = result?.teamActive === true || result?.backgroundActive === true
+                || result?.detachedBgActive === true || result?.wakeupPending === true
+              // (A held object with no status of its own, a test's stand-in, reads 'stopped' as before.)
+              const liveStatus = acpSession ? 'idle' : (cliSession?.processStatus ?? 'stopped')
+              const turnStatus = isError && !(workContinues && liveStatus === 'running') ? 'error' : liveStatus
 
-            // After this session's own status commits issued before the turn's end (statusCommitsBefore),
-            // so the write and the turn-end commit that decides on it come last, as when that commit
-            // wrote last; a commit issued after the turn's end (the CLI's exit) still comes after both.
-            // With nothing to wait for (a session this runner does not hold, or one with no such commits)
-            // the write is queued at once, as before: a wait of even one turn of the event loop let it land
-            // after the turn-end commit it used to precede, and for a session the runner does not hold
-            // (liveStatus 'stopped') that left the row 'stopped' after a turn that ended idle.
-            const before = result ? cliSession?.statusCommitsBefore(result.turnGen) : undefined
-            const write = (): Promise<SessionRecord> => trackerLater(({ updateSessionRecord }) => {
-              // The CLI may exit between this result and the write: its quiet exit already wrote
-              // 'stopped', and this turn's 'idle' or 'running' (background work, an armed wakeup)
-              // landing after it described the dead CLI as live again. Its own status since then wins.
-              const status = turnStatus !== 'error' && cliSession?.processEnded ? cliSession.processStatus : turnStatus
-              return updateSessionRecord(sessionId, {
-                process_status: status,
-                ...(status === 'error' && cliSession?.hasPipe && cliSession.processPid ? { pid: cliSession.processPid } : {}),
-                errorMessage: status === 'error' ? errorMessage : undefined,
-                activity: status === 'running' ? cliSession?.activity : undefined,
-                last_status_change: new Date().toISOString(),
-                status_reason: status === 'error' ? 'api_error'
-                  : result?.interrupted ? 'turn_interrupted'
-                  : (status === 'idle' ? 'turn_completed' : 'normal_completion'),
-                status_changed_by: 'session-runner',
-              })
-            })
-            const verdict = keepStoreWork(before ? before.then(write) : write())
-            // The same turn's status commit waits for this write and skips its own when the row
-            // then holds its values (ClaudeCodeSession.noteTurnVerdictWrite).
-            if (result) cliSession?.noteTurnVerdictWrite(result.turnGen, verdict)
-            // Store work, as it was inside the trackerLater above before the write was split out.
-            void keepStoreWork(verdict.then(rec => {
-                // The snapshot may reject a stale status write, so clear the link based only on the status that was finally saved.
-                if ((rec.process_status === 'stopped' || rec.process_status === 'error') && rec.taskId) {
-                  // A turn Walnut continues by itself keeps its task's session when its reason keeps the
-                  // phase (sessions/turn-run.ts: a wait, a death restart recovery starts again, a switch).
-                  return import('../core/sessions/turn-run.js').then(async ({ turnEndKeepsPhase }) => {
-                    const kept = await turnEndKeepsPhase(result
-                      ? { ...result, event: 'result', sessionId, isError: rec.process_status === 'error' || result.isError === true, record: rec }
-                      : { ...eventData<'session:error'>(event), event: 'error', sessionId, isError: true, result: errorMessage, record: rec })
-                    if (kept) return
-                    // After the start's own link: a release that ran first found the slot empty, and the
-                    // link then left the dead session holding it (a CLI that ends right after its init).
-                    await this.startLinksInFlight.get(sessionId)?.catch(() => {})
-                    const { clearSessionSlot } = await sessionPort().tasks.loadTaskManager()
-                    await clearSessionSlot(rec.taskId!, sessionId).catch(() => {})
-                  }).catch(() => {})
+              // After this session's own status commits issued before the turn's end (statusCommitsBefore),
+              // so the write and the turn-end commit that decides on it come last, as when that commit
+              // wrote last; a commit issued after the turn's end (the CLI's exit) still comes after both.
+              // With nothing to wait for (one with no such commits) the write is queued at once, as
+              // before: a wait of even one turn of the event loop let it land after the turn-end commit
+              // it used to precede.
+              const before = result ? cliSession?.statusCommitsBefore(result.turnGen) : undefined
+              // The row a person ended (a Stop the host confirmed, the runner's own Stop) keeps their end:
+              // judged on the row inside the write, which writes no status then (ended-since.ts
+              // endedByPerson). The CLI they stopped may still live at this turn's end (it has the
+              // signal and has not exited): its 'idle' over the stop left a row live for a CLI about to
+              // exit. A machine's verdict is not kept: a CLI found alive outlives a wrong one.
+              let keptPersonEnd = false
+              const write = (): Promise<SessionRecord> => trackerLater(({ updateSessionRecordConditionally }) => {
+                // The CLI may exit between this result and the write: its quiet exit already wrote
+                // 'stopped', and this turn's 'idle' or 'running' (background work, an armed wakeup)
+                // landing after it described the dead CLI as live again. Its own status since then wins.
+                const status = turnStatus !== 'error' && cliSession?.processEnded ? cliSession.processStatus : turnStatus
+                const patch: Partial<SessionRecord> = {
+                  process_status: status,
+                  ...(status === 'error' && cliSession?.hasPipe && cliSession.processPid ? { pid: cliSession.processPid } : {}),
+                  errorMessage: status === 'error' ? errorMessage : undefined,
+                  activity: status === 'running' ? cliSession?.activity : undefined,
+                  last_status_change: new Date().toISOString(),
+                  status_reason: status === 'error' ? 'api_error'
+                    : result?.interrupted ? 'turn_interrupted'
+                    : (status === 'idle' ? 'turn_completed' : 'normal_completion'),
+                  status_changed_by: 'session-runner',
                 }
-            }).catch(() => {}))
+                return updateSessionRecordConditionally(sessionId, (row) => {
+                  if (!endedByPerson(row)) return patch
+                  keptPersonEnd = true
+                  log.session.info('turn end: the row keeps the end a person made; the runner writes no status over it', {
+                    sessionId, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: status,
+                  })
+                  return {}
+                }, () => true, { judgeStub: true }).then((rec) => {
+                  // As updateSessionRecord said it: the conditional write answers a missing row with null.
+                  if (!rec) throw new Error(`Session not found: ${sessionId}`)
+                  return rec
+                })
+              })
+              const verdict = keepStoreWork(before ? before.then(write) : write())
+              // The same turn's status commit waits for this write and skips its own when the row
+              // then holds its values (ClaudeCodeSession.noteTurnVerdictWrite).
+              if (result) cliSession?.noteTurnVerdictWrite(result.turnGen, verdict)
+              // Store work, as it was inside the trackerLater above before the write was split out.
+              void keepStoreWork(verdict.then(rec => {
+                  // A person's end the write kept: what their Stop does with the task's session is theirs.
+                  if (keptPersonEnd) return
+                  // The snapshot may reject a stale status write, so clear the link based only on the status that was finally saved.
+                  if ((rec.process_status === 'stopped' || rec.process_status === 'error') && rec.taskId) {
+                    // A turn Walnut continues by itself keeps its task's session when its reason keeps the
+                    // phase (sessions/turn-run.ts: a wait, a death restart recovery starts again, a switch).
+                    return import('../core/sessions/turn-run.js').then(async ({ turnEndKeepsPhase }) => {
+                      const kept = await turnEndKeepsPhase(result
+                        ? { ...result, event: 'result', sessionId, isError: rec.process_status === 'error' || result.isError === true, record: rec }
+                        : { ...eventData<'session:error'>(event), event: 'error', sessionId, isError: true, result: errorMessage, record: rec })
+                      if (kept) return
+                      // After the start's own link: a release that ran first found the slot empty, and the
+                      // link then left the dead session holding it (a CLI that ends right after its init).
+                      await this.startLinksInFlight.get(sessionId)?.catch(() => {})
+                      const { clearSessionSlot } = await sessionPort().tasks.loadTaskManager()
+                      await clearSessionSlot(rec.taskId!, sessionId).catch(() => {})
+                    }).catch(() => {})
+                  }
+              }).catch(() => {}))
+            }
           } catch (err) {
             log.session.error('turn end: the status bookkeeping threw; the queue is still handed on', {
               sessionId, event: event.name, turnGen: (event.data as { turnGen?: unknown }).turnGen,
