@@ -55,7 +55,7 @@ afterEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 })
 })
 
-const ERROR_LINE = 'turn end: the status write failed; the queue is still handed on'
+const ERROR_LINE = 'turn end: the status bookkeeping threw; the queue is still handed on'
 
 describe('a turn end hands the queue on', () => {
   it.each([
@@ -80,8 +80,9 @@ describe('a turn end hands the queue on', () => {
         ['session-runner'], { source: 'test', ...(late ? { late: true, timestamp: Date.now() - 60_000 } : {}) })
       await vi.waitFor(() => expect(handedOn).toHaveBeenCalledWith(SID))
       const said = errors.mock.calls.filter((c) => c[0] === ERROR_LINE)
-      // The throw is said, with its session; with nothing broken nothing is.
+      // The throw is said, with its session and its stack; with nothing broken nothing is.
       expect(said.map((c) => (c[1] as { sessionId?: string }).sessionId)).toEqual(breaks ? [SID] : [])
+      for (const c of said) expect((c[1] as { stack?: string }).stack).toContain(`${breaks} is not a function`)
     } finally {
       runner.destroyAndKill()
     }

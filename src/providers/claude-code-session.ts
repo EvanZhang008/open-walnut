@@ -14623,9 +14623,10 @@ export class SessionRunner {
                 }
             }).catch(() => {}))
           } catch (err) {
-            log.session.error('turn end: the status write failed; the queue is still handed on', {
+            log.session.error('turn end: the status bookkeeping threw; the queue is still handed on', {
               sessionId, event: event.name, turnGen: (event.data as { turnGen?: unknown }).turnGen,
               error: err instanceof Error ? err.message : String(err),
+              stack: err instanceof Error ? err.stack : undefined,
             })
           }
 
