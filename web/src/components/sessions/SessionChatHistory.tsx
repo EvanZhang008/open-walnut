@@ -1703,6 +1703,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const windowEnd = useWindowEnd({
     sessionId, on: windowBoundOn, containerRef, isAtBottom, lastScrollAt, ignoreScrollUntil,
     quietMs: STEP_SCROLL_QUIET_MS, setTruncationOffset, onLiveEnd: () => goLiveEnd.current(),
+    // Read in a pass, after the line anchor below is made (one object for the component's life).
+    keptRow: () => lineAnchor.keptRow(),
   });
   windowEnd.setShown(messages);
   const { showRows, toLiveEnd, nudge: windowNudge } = windowEnd;

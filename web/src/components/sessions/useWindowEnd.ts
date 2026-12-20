@@ -47,6 +47,9 @@ export interface WindowEndArgs {
   setTruncationOffset: Dispatch<SetStateAction<number>>;
   /** The scroll-to-bottom arrow's way to the live end (End and Cmd/Ctrl+Down go there too). */
   onLiveEnd: () => void;
+  /** The row of the reader's line while a change of the box's size waits for the line anchor
+   *  (useLineAnchor `keptRow`); none: the row at the box's top. */
+  keptRow?: () => string | null;
 }
 
 /** What one pass of the window did, applied once it commits. */
@@ -80,6 +83,9 @@ export interface BoundArgs {
   /** A row that draws inside a run of rows (a turn's tool calls): a stretch of them counts as one. */
   runRow: (m: SessionHistoryMessage) => boolean;
 }
+
+/** A row the line anchor keeps, as the focus of a pass (by id: its index is read in the pass's rows). */
+const keptFocus = (id: string | null): RowFocus | null => (id ? { id, at: -1 } : null);
 
 export function useWindowEnd(a: WindowEndArgs) {
   const { on, containerRef, isAtBottom, ignoreScrollUntil, setTruncationOffset } = a;
@@ -190,8 +196,12 @@ export function useWindowEnd(a: WindowEndArgs) {
       edge: WINDOW_EDGE_ROWS,
       nearEnd: nearAsked.current !== nearSeen.current,
       // Reads the box as the previous pass drew it, so it is read in the pass, before the commit
-      // changes the rows (no hook runs between the two); asked only when the end matters.
-      focus: () => readerRowIndex(box, messages, focus.current, domRows.current),
+      // changes the rows (no hook runs between the two); asked only when the end matters. A box
+      // whose size changed in a commit the line anchor has not handled yet shows another row at its
+      // top: the reader's is the row of the line it puts back (2026-12-20, Chromium, the heavy Home:
+      // the exit of full screen and an older page's pass in one frame, the window kept a row the
+      // narrow column showed at the full screen's scrollTop and dropped the reader's, 37892 px off).
+      focus: () => readerRowIndex(box, messages, focus.current ?? keptFocus(a.keptRow?.() ?? null), domRows.current),
       settled: !boxScrolling.current,
       skipped: list,
       tailLive: b.tailLive,

@@ -124,6 +124,15 @@ export interface LineAnchorDoor {
    * the line back. Anything else moving the box (the reader, another writer) leaves it elsewhere.
    */
   clampedTo(top: number): void;
+  /**
+   * The row (its `data-message-id`) of the line this hook puts back for a change of the box's size
+   * it has not handled yet: the size changed in this frame's layout, and its ResizeObserver comes
+   * after it. Read in that layout, the row at the box's top is the one the browser left there in
+   * the new size, not the reader's: a pass that keeps the reader's row on screen asks this first
+   * (useWindowEnd.ts). Null when the box has the size last seen, follows the end, or keeps no line
+   * by a row.
+   */
+  keptRow(): string | null;
 }
 
 /**
@@ -134,7 +143,7 @@ export interface LineAnchorDoor {
  * Chromium, the heavy Home: the exit of full screen while an older page came in, the window put its
  * row back with the rows between it and the line 20 px taller, and the line stood 20 px off).
  */
-export function toldAsHeld(door: LineAnchorDoor, el: HTMLElement, write: () => void): void {
+export function toldAsHeld(door: Pick<LineAnchorDoor, 'held'>, el: HTMLElement, write: () => void): void {
   const was = el.scrollTop;
   write();
   const by = el.scrollTop - was;
@@ -145,9 +154,11 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
   const door = useRef<LineAnchorDoor['held']>(() => {});
   const settledDoor = useRef<LineAnchorDoor['settled']>((run) => run());
   const clampedDoor = useRef<LineAnchorDoor['clampedTo']>(() => {});
+  const keptRowDoor = useRef<LineAnchorDoor['keptRow']>(() => null);
   /** One object for the component's life: what it calls is the running effect's. */
   const api = useRef<LineAnchorDoor>({
     held: (by) => door.current(by), settled: (run) => settledDoor.current(run), clampedTo: (top) => clampedDoor.current(top),
+    keptRow: () => keptRowDoor.current(),
   });
   useEffect(() => {
     const el = containerRef.current;
@@ -405,6 +416,16 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // after a round of full screen the chat stood 183368 px from its end, 908 before).
     door.current = (by) => { if (origin) origin.at += by; topAtRead += by; clampTop += by; if (chasing) chaseHeld(by); };
     clampedDoor.current = (top) => { if (top < topAtRead) clampTop = top; };
+    // The line `resized` puts back for the size the box has now: the one kept for that width, a
+    // held one, or the one read (see `keptRow`).
+    keptRowDoor.current = () => {
+      if (w < 0) return null;
+      const nw = el.clientWidth;
+      const nh = el.clientHeight;
+      if (nw === 0 || nh === 0 || (nw === w && nh === h)) return null;
+      const back = nw !== w && origin && Math.abs(origin.w - nw) <= 1 ? origin.a : null;
+      return (back ?? held ?? (following ? null : anchor))?.row ?? null;
+    };
     settledDoor.current = (run) => {
       drawnAs();
       if (chasing || el.clientWidth !== w || el.clientHeight !== h) waiting.add(run);
@@ -417,6 +438,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       door.current = () => {};
       settledDoor.current = (run) => run();
       clampedDoor.current = () => {};
+      keptRowDoor.current = () => null;
       unwatch?.();
       ro.disconnect();
       mo.disconnect();
