@@ -65,15 +65,15 @@ describe('every Threads group has its place: open or folded', () => {
   it('a group fold is kept in one memory, the groups\' own: no part of the list keeps a view choice of its own', () => {
     expect(read(BY_STATE)).not.toMatch(/usePageView|useView\b/)
     expect(read(THREADS)).not.toMatch(/usePageView|useView\b/)
-    // The list's folds live in one hook: the flat lists' page-wide toggles, and the groups' memory
-    // (groupMemory) that every group, Watching and Pending triage included, reads.
+    // The list's folds live in one hook: the groups' memory (groupMemory) that every group, Watching
+    // and Pending triage included, reads.
     const folds = read('web/src/components/org/useThreadListFolds.ts')
     expect(folds).toContain("const groupMemory = foldMemory ?? ownMemory;")
     expect(folds).toContain("new Set(THREAD_GROUPS.filter((g) => visitFolds.has(g) || foldShown(groupMemory, g)))")
     // Every kept choice of the list is one of these: a new one (a second memory for a group's fold,
     // a kept filter) fails here until it is named. The groups' memory is the one key with "Folds".
     const kept = quotedStrings(blankComments(folds), /^threads\./).sort()
-    expect(kept).toEqual(['threads.groupFolds', 'threads.showClosed', 'threads.showInProgress', 'threads.showSnoozed'])
+    expect(kept).toEqual(['threads.groupFolds'])
     for (const f of [BY_STATE, THREADS, 'web/src/components/org/OrgThreadsWatching.tsx', 'web/src/components/org/ThreadGroupHead.tsx', 'web/src/components/org/ThreadTriageGroup.tsx']) {
       expect(read(f), `${f} keeps no view choice of its own`).not.toMatch(/usePageView|useView\b/)
     }

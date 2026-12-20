@@ -1,6 +1,6 @@
 /**
- * The lists a node's Threads draw from its threads (OrgThreads): his open cards, the ones in
- * progress, the snoozed, Pending triage, and the ids each list and the header count by. Newest
+ * The lists a node's Threads draw from its threads (OrgThreads): his open cards, the snoozed,
+ * Pending triage, and the ids each list and the header count by. Newest
  * change first, as the server sorts them, the ones that need him leading. With
  * threads_feed_stable on (`stable`), every list in the order its cards came into it (thread-groups.ts
  * inEntryOrder, the one sort of every list, by the entry the server served): a new one last, an
@@ -14,7 +14,6 @@ import { inPendingTriage, triageMergeEnds, wasInTriage } from './thread-triage';
 
 export interface ThreadLists {
   open: OrgThread[];
-  hidden: OrgThread[];
   snoozed: OrgThread[];
   triage: OrgThread[];
   listedIds: Set<string>;
@@ -61,7 +60,6 @@ export function threadLists(list: readonly OrgThread[], at: number, stable: bool
   const mergedEnds = list.filter((t) => wasInTriage(t.id)).map((t) => triageMergeEnds(t, list)).filter((x): x is number => x !== null && x > at);
   // His Acknowledge the AI has not placed yet waits there as well, saying it was acknowledged (ackAwaitsPlace).
   const triage = order(list.filter((t) => !snoozedNow(t, at) && !shownSet.has(t) && inPendingTriage(t, list, at)));
-  const inTriage = new Set(triage);
   return {
     clock: at, triage, triageIds: new Set(triage.map((t) => t.id)), triageNext: mergedEnds.length ? Math.min(...mergedEnds) : null,
     // A watch moves nothing here. Not stable, the ones that need him lead the rest, the order the top
@@ -69,7 +67,6 @@ export function threadLists(list: readonly OrgThread[], at: number, stable: bool
     open: order(forHim, { needsFirst: true }),
     listedIds: new Set(listed.map((t) => t.id)),
     forHimIds: new Set(forHim.map((t) => t.id)),
-    hidden: order(list.filter((t) => !t.closed && !snoozedNow(t, at) && !shownSet.has(t) && !inTriage.has(t))),
     snoozed: list.filter((t) => snoozedNow(t, at)).sort((a, b) => a.snoozed!.until.localeCompare(b.snoozed!.until)),
   };
 }

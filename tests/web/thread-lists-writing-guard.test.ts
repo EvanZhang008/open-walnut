@@ -43,7 +43,8 @@ describe('a card being written keeps the list it is drawn in, except in progress
     expect(inPendingTriage(CARDS.triage, ALL, NOW)).toBe(true)
     expect(placesOf(lists, CARDS.triage.id)).toEqual(['triage'])
     expect(placesOf(lists, CARDS.needs.id)).toEqual(['open'])
-    expect(placesOf(lists, CARDS.working.id)).toEqual(['hidden'])
+    // In progress: in none of these lists (its group draws it, thread-groups.ts groupThreads).
+    expect(placesOf(lists, CARDS.working.id)).toEqual([])
     expect(placesOf(lists, CARDS.snoozed.id)).toEqual(['snoozed'])
   })
 
@@ -52,7 +53,7 @@ describe('a card being written keeps the list it is drawn in, except in progress
       const still = threadLists(ALL, NOW, false, new Set())
       const written = threadLists(ALL, NOW, false, new Set([card.id]))
       const before = placesOf(still, card.id)
-      expect(placesOf(written, card.id)).toEqual(before.includes('hidden') ? ['open'] : before)
+      expect(placesOf(written, card.id)).toEqual(card === CARDS.working ? ['open'] : before)
       // Nothing else moves.
       for (const other of ALL.filter((t) => t !== card)) expect(placesOf(written, other.id)).toEqual(placesOf(still, other.id))
     })

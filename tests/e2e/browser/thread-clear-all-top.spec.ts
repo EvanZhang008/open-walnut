@@ -12,7 +12,9 @@
  *     one motion and writes nothing, the key goes and the focus is on the first card that stays in
  *     his view; with a press still on its way the key stays, counts it, and keeps the focus;
  *  3. a list too short to scroll (1440 x 1000, V_SHORT): the card he presses, and the cards around it, stand where they
- *     stood as the key comes and as it goes, read every frame for 4.5 s after each press;
+ *     stood as the key comes and as it goes, read every frame for 4.5 s after each press; the sweep on, as
+ *     he runs it, whose words under the count lose a line with his press (2 older cards to 1): the bar row
+ *     keeps its height till his next input (bar-height-hold.ts; 23 px up without it, on main too);
  *  4. with threads_sweep on too: one row, the count at the left and the key at the right, the count's
  *     jump still lands a card below the row; after the clear the row stays for the count;
  *  5. the session's Threads pane and the threads-only view: the key is there, inside the scroller and
@@ -160,7 +162,7 @@ const told = (frames: readonly ClearFrame[]) => frames.flatMap((f, i) => (i === 
 // ── 2. Two cards ───────────────────────────────────────────────────────────
 
 test('two cards acknowledged: the top key reads "Clear all (2)", a press lets both go in one motion, the key goes and the focus is on a card that stays', async ({ page }) => {
-  await preparePage(page, V, ON, [SWEEP_ID])
+  await preparePage(page, V, [...ON, SWEEP_ID], [])
   await openLead(page, PROJECT, A.p[1]!)
   // The two he greys are below the list's first card, which stays: a card that stays is in his view at the
   // press (the two greyed first cards, one opened whole, filled the view and left none: the focus rule's
@@ -276,7 +278,7 @@ test('two cards acknowledged: the top key reads "Clear all (2)", a press lets bo
 // ── 3. A list too short to scroll ──────────────────────────────────────────────────────────────────────
 
 test('a list too short to scroll: the pressed card and the card above it stand where they stood as the key comes and goes', async ({ page: short }) => {
-  await preparePage(short, V_SHORT, ON, [SWEEP_ID])
+  await preparePage(short, V_SHORT, [...ON, SWEEP_ID], [])
   await openLead(short, PROJECT_SHORT, S.p[0]!)
   const [above, pressed] = [S.p[0]!, S.p[1]!]
   const room = await scroller(short).evaluate((el) => el.scrollHeight - el.clientHeight)
@@ -368,7 +370,7 @@ const hostScroller = (where: Host) => (where === 'pane' ? `${panelSel()} .sessio
 
 /** In `where`: he acknowledges `id`, the key comes at the top of the list's scroller, below what a header covers, and its press lets the card go. */
 async function hostWalk(p: Page, where: Host, id: string): Promise<void> {
-  await preparePage(p, V, ON, [SWEEP_ID])
+  await preparePage(p, V, [...ON, SWEEP_ID], [])
   await seedColumns(p, [host.sid])
   await loadHome(p)
   const panel = p.locator(panelSel())
@@ -381,7 +383,8 @@ async function hostWalk(p: Page, where: Host, id: string): Promise<void> {
   const root = hostRoot(where)
   await expect(p.locator(root)).toBeVisible({ timeout: 30_000 })
   await expect(card(p, id, root)).toBeVisible({ timeout: 30_000 })
-  await expect(bar(p, root)).toHaveCount(0)
+  // Nothing greyed: no key (the row may stand for the sweep's count, on with Threads).
+  await expect(topKey(p, root)).toHaveCount(0)
   await acknowledge(p, id, root)
   const key = topKey(p, root)
   await expect(key).toHaveText(`${CLEAR_ALL_WORD} (1)`, { timeout: 30_000 })
@@ -404,7 +407,6 @@ async function hostWalk(p: Page, where: Host, id: string): Promise<void> {
   await key.click()
   await expect(card(p, id, root)).toHaveCount(0, { timeout: 30_000 })
   await expect(topKey(p, root)).toHaveCount(0)
-  await expect(bar(p, root)).toHaveCount(0)
 }
 
 test('beside the chat (the session\'s Threads pane): the key is there and works', async ({ page: p }) => {

@@ -23,7 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { drawnOnChatCard, drawnOnFoldedRow, drawnOnNodeCard, drawnOnPoppedCard, headTldrOf, questionSaysTitle, sameWords, type CardDrawn } from '../../web/src/components/org/thread-tldr'
-import { latestLine } from '../../web/src/components/org/thread-reply-card-model'
+import { freshLatest } from '../../web/src/components/org/thread-reply-card-model'
 import { threadGroupOf } from '../../src/core/org/thread-groups'
 import { setDoneKindRead } from '../../src/core/org/thread-done-kind'
 import { WENT_MAX, wentWordsOf } from '../../src/core/org/thread-went-words'
@@ -104,15 +104,15 @@ describe('a stale latest falls to the fallback, as the folded row reads it (revi
     const drawn = drawnOnNodeCard({ boxes: { decision: null, open: [{ text: base.reply }] } })
     expect(headTldrOf(base, { drawn, desc: { at: '2026-12-18T09:00:00.000Z' } })).toBe('The tulips are in.')
     expect(headTldrOf(base, { drawn, desc: { at: '2026-12-18T07:00:00.000Z' } })).toBe('Planting the second row')
-    // No description time: it holds (latestLine's own rule).
+    // No description time: it holds (freshLatest's own rule).
     expect(headTldrOf(base, { drawn })).toBe('Planting the second row')
   })
   it('the head and the folded row ask the one rule: a latest is on both or on neither', () => {
     for (const at of ['2026-12-18T07:00:00.000Z', '2026-12-18T09:00:00.000Z', undefined]) {
       const desc = { text: base.reply, ...(at ? { at } : {}) }
-      const folded = latestLine(base, desc)
+      const folded = freshLatest(base, desc)
       const head = headTldrOf(base, { drawn: drawnOnNodeCard({}), desc })
-      expect(folded?.from === 'latest', `at ${at}`).toBe(head === base.latest)
+      expect(folded === base.latest, `at ${at}`).toBe(head === base.latest)
     }
   })
 })
@@ -188,8 +188,8 @@ describe('the cards use the rule', () => {
     expect(dec).toContain('heldWords?.questionInTitle || repeats(held.ask) ? undefined : words(held.ask)')
     expect(dec).toMatch(/const heldAbove = !!heldWords\?\.questionInTitle \|\| repeats\(/)
   })
-  it('the stale-latest rule is one function: the folded row\'s latestLine and the head\'s line both call freshLatest', () => {
-    expect(read('web/src/components/org/thread-reply-card-model.ts')).toMatch(/export function latestLine[^\n]*\n\s*const own = freshLatest\(t, d\);/)
+  it('the stale-latest rule is one function: freshLatest, which the head\'s line calls', () => {
+    expect(read('web/src/components/org/thread-reply-card-model.ts')).toMatch(/export function freshLatest[^\n]*\n[^\n]*\n\s*return own && \(!t\.latest_at \|\| !d\?\.at \|\| t\.latest_at >= d\.at\)/)
     expect(read('web/src/components/org/thread-tldr.ts')).toContain('freshLatest(t, desc)')
     expect(read('web/src/components/org/thread-tldr.ts')).not.toMatch(/latest_at\s*>=/)
   })

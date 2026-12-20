@@ -17,7 +17,7 @@ import { partWords, REPLY_PART_MAX } from '../../src/core/org/reply-part'
 import { cardDrawn, boxesAckAll } from '../../web/src/components/org/thread-card-ack'
 import { liveBoxes, liveHeadOf, liveRow, liveRows, liveRowsThread, liveWordsOf } from '../../web/src/components/org/card-live-thread'
 import { fileMessage } from '../../src/core/org/threads-model'
-import { openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
+import { freshLatest } from '../../web/src/components/org/thread-reply-card-model'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { replyEarlierOf } from '../../src/core/org/reply-earlier'
 import { earlierNoteOf } from '../../src/core/org/thread-reply-view'
@@ -169,7 +169,7 @@ describe('the head while a reply is written is the live state\'s, whichever feed
   const head = (t: T, live: object | null) => {
     const h = liveHeadOf(t as never, live) as unknown as T
     const card = cardView(t as never, new Set(), { reply: true })
-    return `${openCardLatest(h, card.summary.whole ? card.summary : null)?.text ?? '-'}|${h.state}|${threadBadge(h as never, true, NOW).label}`
+    return `${freshLatest(h, card.summary.whole ? card.summary : null) ?? '-'}|${h.state}|${threadBadge(h as never, true, NOW).label}`
   }
   const LIVE = { writing: true, at: LIVE_AT }
   // His card after an answer of the node's, its own latest line.

@@ -235,7 +235,6 @@ const KEPT: ReadonlyArray<{ file: string; state: string; key: RegExp; what: stri
   { file: 'components/org/OrgNodeDetail.tsx', state: 'flipped', key: /usePageViewOf<string\[\]>\('org', 'node\.sectionFlips2', row\.key,/, what: 'the All tasks sections folded or opened, per node' },
   // 2026-11-06, the user: "and can expand for more detail"; what was opened stays opened.
   { file: 'components/org/OrgChartVp.tsx', state: 'open', key: /usePageViewOf\('org', 'chart\.open', key, false, isBoolean\)/, what: 'an org chart card or project row opened, per card and per row' },
-  { file: 'components/org/useThreadListFolds.ts', state: 'keptClosed', key: /usePageView\('org', 'threads\.showClosed'/, what: 'the week\'s closed threads shown' },
   // 2026-12-01, the user, of Threads only: "they should be independt, also the same status shoudl be remmebeded next time I open same layout".
   // One memory for every list's folds (useFoldMemory): Threads only keeps them per task under its old
   // key, and with every group folding (threads_fold_by_state, 2026-12-06) an Org node's per node.

@@ -76,14 +76,24 @@ export const AckClearContext = createContext<StayClear['run'] | null>(null);
 
 /**
  * The Clear all a greyed card's or box's label offers in the list it is drawn in (stay-label.tsx
- * StayLabel `clear`), null with nothing greyed. Read from the list's store (ack-stay-store.tsx), so a
- * card's reader (`threadId`) takes the count only while that card has a stay of its own: a press on
- * another card changes the count, never this card's draw (tests/web/ack-stay-one-source.test.ts). With
- * no `threadId`, the list's own row (ThreadListBar.tsx) reads the count always.
+ * StayLabel `clear`), null with nothing greyed. Read from the list's store (ack-stay-store.tsx), and
+ * only while the card `threadId` has a stay of its own: a press on another card changes the count,
+ * never this card's draw (tests/web/ack-stay-one-source.test.ts).
  */
-export function useStayClear(threadId?: string): StayClear | null {
+export function useStayClear(threadId: string): StayClear | null {
   const run = useContext(AckClearContext);
-  const n = useAckStaysOf((m) => (run && (threadId === undefined || m.stays.has(threadId)) ? greyedCount(m) : 0));
+  const n = useAckStaysOf((m) => (run && m.stays.has(threadId) ? greyedCount(m) : 0));
+  return useMemo(() => (run && n > 0 ? { n, run } : null), [run, n]);
+}
+
+/**
+ * The list's own Clear all (its bar row, ThreadListBar.tsx), counted on the set the list's rows were
+ * drawn with (AckStayContext), so it changes in the same commit as the cards and what the sweep says
+ * of them: the row's height hold starts with the press that changed them (bar-height-hold.ts).
+ */
+export function useListStayClear(): StayClear | null {
+  const run = useContext(AckClearContext);
+  const n = greyedCount(useContext(AckStayContext));
   return useMemo(() => (run && n > 0 ? { n, run } : null), [run, n]);
 }
 
