@@ -5299,15 +5299,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const reviewReach = useRef<() => void>(() => {});
   const runReviewReach = useRef(() => reviewReach.current()).current;
   useEffect(() => {
-    if (!review.on) { reviewFetchedFor.current = null; reviewReach.current = () => {}; return; }
-    reviewReach.current = reachBack;
-    // The column opens with full screen, in the commit that widens the box: the line anchor puts the
-    // reader's line back (or keeps the end) in that frame's ResizeObserver, after this effect. Read
-    // before it, the box stands where the browser left it in the new width, off its end: the reader
-    // following the end was taken for one who left it, and that place was held while the rows came
-    // in above (2026-12-19, the heavy Home: 0 and 2400 px from the end, both 944 after a round).
-    // So the place is read once the line anchor is done (useLineAnchor `settled`).
-    lineAnchor.settled(runReviewReach);
+    reviewReach.current = review.on ? reachBack : () => {};
+    if (!review.on) { reviewFetchedFor.current = null; return; }
     function reachBack(): void {
       // The reader went to the live end, which drew the tail only (useWindowEnd.ts `endTaken`): no
       // reach back undoes it. A press or a jump widens the window again, and this reaches back then.
@@ -5347,6 +5340,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         loadFullHistory();
       }
     }
+    // The column opens with full screen, in the commit that widens the box: the line anchor puts the
+    // reader's line back (or keeps the end) in that frame's ResizeObserver, after this effect. Read
+    // before it, the box stands where the browser left it in the new width, off its end: the reader
+    // following the end was taken for one who left it, and that place was held while the rows came
+    // in above (2026-12-19, the heavy Home: 0 and 2400 px from the end, both 944 after a round).
+    // So the place is read once the line anchor is done (useLineAnchor `settled`).
+    lineAnchor.settled(runReviewReach);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lineAnchor and runReviewReach are one object each for the component's life
   }, [review.on, messages, anchorsForReview, metaForReview, hiddenCount, truncationOffset, olderHidden, olderWindowed, phase2Pending, loadFullHistory, sessionId]);
   const markTips = useThreadMarks({

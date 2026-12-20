@@ -59,7 +59,7 @@ describe('the holds that read the reader\'s place before rows open above', () =>
 
   it('the review column\'s reach back runs only through the line anchor\'s settled door', () => {
     const text = lines.join('\n');
-    expect(text).toContain('reviewReach.current = reachBack;');
+    expect(text).toContain('reviewReach.current = review.on ? reachBack : () => {};');
     expect(text).toContain('lineAnchor.settled(runReviewReach);');
     expect(text.split('reachBack(').length - 1, 'reachBack is never called straight: its definition is its one mention with a parenthesis').toBe(1);
   });
