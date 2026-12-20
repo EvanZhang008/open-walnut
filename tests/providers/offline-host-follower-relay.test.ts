@@ -124,17 +124,21 @@ describe('follower.peer: an answer to an asker on another host', () => {
     expect(once.journal.records(JHOME)).toHaveLength(1)
   })
 
-  it('two answers to one request at once under different op ids: one is relayed, the other refused, and a retry of it answers from the first', async () => {
+  it('two answers to one request at once under different op ids: one is relayed; the same message waits for it and answers from its record, another is refused', async () => {
     // 2026-12 review: both passed the "answered here?" check before either settled, and both relayed.
+    // Review 2: the same message (a retry of the call) was refused already_answering, pointing at an
+    // answer its caller had lost; it now waits for the first and is answered as a later retry is.
     let open!: () => void
     const gate = new Promise<void>((r) => { open = r })
     const h = host({ requests: [COPY], gate })
     const first = h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-13' })
-    const second = await h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-14' })
-    expect(second).toMatchObject({ ok: false, error: { code: 'already_answering', message: expect.stringContaining('Do NOT send it again') } })
+    const same = h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-14' })
+    const other = await h.host.handleFollowerPeer(JHOME, { ...RELAY, messageId: 'qm-host-relay3', opId: 'op-relay-16' })
+    expect(other).toMatchObject({ ok: false, error: { code: 'already_answering', message: expect.stringContaining('Do NOT send it again') } })
     open()
     expect(await first).toMatchObject({ ok: true, result: { viaLeader: true } })
-    // The refused one's op id, asked again: answered from the first's settle, nothing sent.
+    expect(await same).toMatchObject({ ok: true, result: { duplicate: true, repliedTo: COPY.id, messageId: RELAY.messageId } })
+    // The same message's op id, asked again: answered from the first's settle, nothing sent.
     expect(await h.host.handleFollowerPeer(JHOME, { ...RELAY, opId: 'op-relay-14' })).toMatchObject({ ok: true, result: { duplicate: true, repliedTo: COPY.id } })
     expect(h.relayed).toHaveLength(1)
   })
@@ -231,6 +235,20 @@ describe('the daemon\'s own answer to an asker on another host (opReply)', () =>
     expect(h.relayed).toHaveLength(1)
   })
 
+  it('a retry of the same call while its first answer is still being relayed waits for it and gets its answer, never already_answering', async () => {
+    // 2026-12 review 2: the retry was refused already_answering ("that call's own answer says whether
+    // it arrived"), but that first answer was the one its caller lost.
+    let open!: () => void
+    const gate = new Promise<void>((r) => { open = r })
+    const h = host({ requests: [COPY], gate })
+    const first = reply(h)
+    const retry = reply(h)
+    open()
+    expect(await first).toMatchObject({ ok: true })
+    expect(await retry).toMatchObject({ ok: true, result: { duplicate: true, repliedTo: COPY.id, messageId: 'qm-host-own1' } })
+    expect(h.relayed).toHaveLength(1)
+  })
+
   it('a relay with no answer in time is told as may have run, never held: hub_timeout, nothing settled', async () => {
     const h = host({ requests: [COPY], relay: async () => ({ ok: false, reason: 'no answer in time', mayHaveRun: true }) })
     expect(await reply(h)).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
@@ -277,5 +295,19 @@ describe('in_reply_to as a list: an answer that may have gone is never told to b
     const all = host({ requests: [COPY, COPY2], relay: async () => ({ ok: false, reason: 'no answer in time', mayHaveRun: true }) })
     expect(await replies(all)).toMatchObject({ ok: false, error: { code: 'hub_timeout', detail: { mayHaveGone: [COPY.id, COPY2.id] } } })
     for (const h of [gone, refusedAfter, all]) expect(h.journal.records(JHOME).filter((x) => x.kind !== 'settle')).toEqual([])
+  })
+
+  it('a later asker another call answered already is never told to be sent again', async () => {
+    // 2026-12 review 2: refused already_answered, it went to notAnswered, whose words say "send the
+    // answer again", against the refusal's own "Do NOT send it again".
+    const h = host({ requests: [COPY, COPY2] })
+    expect(await h.host.handle(JHOME, SID_B, 'tools.call', { name: 'task_send', args: { in_reply_to: COPY2.id, text: 'done', messageId: 'qm-host-alone1' } })).toMatchObject({ ok: true })
+    const r = await replies(h)
+    expect(r).toMatchObject({ ok: true, result: { answered: [COPY.id], alreadyAnswered: [COPY2.id] } })
+    const result = (r as { ok: true; result: Record<string, unknown> }).result
+    expect(result.notAnswered).toBeUndefined()
+    expect(String(result.next)).toContain('Do NOT send it again for it')
+    expect(String(result.next)).not.toMatch(/send the answer again/)
+    expect(h.relayed.map((x) => x.toHost)).toEqual(['otherbox', 'farbox'])
   })
 })

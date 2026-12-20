@@ -216,6 +216,9 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
   // Relayed through the companion with no word back in time (hub_timeout): it may be in its asker's
   // session already, so it is never in notAnswered, which tells the caller to send it again.
   const mayHaveGone: string[] = []
+  // Refused because another call answered it, or is answering it now (the daemon's already_answered,
+  // already_answering): settled elsewhere, so never in notAnswered either.
+  const alreadyAnswered: string[] = []
   let n = 0
   for (const group of byAsker.values()) {
     const [lead, ...rest] = group as [string, ...string[]]
@@ -233,6 +236,10 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
     }
     // Nothing sent yet: the whole call goes on as it is (held, or to the Mac).
     if (!ok && !first && firstGone === undefined) return sent
+    if (!ok && (error?.code === 'already_answered' || error?.code === 'already_answering')) {
+      alreadyAnswered.push(...group)
+      continue
+    }
     if (!ok) {
       firstFailure ??= typeof error?.message === 'string' ? error.message : 'it could not be delivered'
       notAnswered.push(...group)
@@ -242,14 +249,20 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
     answered.push(...group)
   }
   const why = (firstFailure ?? '').slice(0, 300)
-  const told = { ...(notAnswered.length ? { notAnswered, notAnsweredWhy: why } : {}), ...(mayHaveGone.length ? { mayHaveGone } : {}) }
+  const told = { ...(notAnswered.length ? { notAnswered, notAnsweredWhy: why } : {}), ...(mayHaveGone.length ? { mayHaveGone } : {}), ...(alreadyAnswered.length ? { alreadyAnswered } : {}) }
   // Something may have gone and nothing went for sure: never an answer the call is held or sent on
   // for whole (it would reach the asker it reached a second time). The words say which may be there.
   if (!first) {
     if (firstGone === undefined) return refusalAnswer('internal', 'nothing answered')
     const resend = notAnswered.length ? ` It did NOT settle ${notAnswered.join(', ')} (${why.slice(0, 160)}): send the answer again with in_reply_to ${JSON.stringify(notAnswered)} only.` : ''
-    return refusalAnswer('hub_timeout', `${firstGone} (${mayHaveGone.join(', ')})${resend}`.trim())
+    const elsewhere = alreadyAnswered.length ? ` ${alreadyAnsweredWords(alreadyAnswered)}` : ''
+    return refusalAnswer('hub_timeout', `${firstGone} (${mayHaveGone.join(', ')})${elsewhere}${resend}`.trim())
   }
   return { answered: false, status: 202, body: { ...first, answered, ...told } }
 }
 
+/** The words for requests another call answered or is answering (the daemon's opReplies says the same; ops/work.ts reads the list). */
+function alreadyAnsweredWords(ids: readonly string[]): string {
+  const them = ids.length === 1 ? 'it' : 'them'
+  return `${ids.join(', ')} already had an answer from this host (sent, or on its way, by another call), so this one was not sent for ${them}. Do NOT send it again for ${them}.`
+}

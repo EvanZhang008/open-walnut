@@ -198,6 +198,10 @@ function sendOutcome(body: unknown, args: Record<string, unknown>) {
       + (Array.isArray(b.mayHaveGone) && b.mayHaveGone.length
         ? ` The answer to ${b.mayHaveGone.join(', ')} was sent through the cloud companion but no word came back in time: it may have been delivered. Do NOT send it again for ${b.mayHaveGone.length === 1 ? 'it' : 'them'}.`
         : '')
+      // Settled by another call (a host's away answer: already answered, or on its way): never sent again.
+      + (Array.isArray(b.alreadyAnswered) && b.alreadyAnswered.length
+        ? ` ${b.alreadyAnswered.join(', ')} already had an answer from this host (sent, or on its way, by another call), so this one was not sent for ${b.alreadyAnswered.length === 1 ? 'it' : 'them'}. Do NOT send it again for ${b.alreadyAnswered.length === 1 ? 'it' : 'them'}.`
+        : '')
       + (Array.isArray(b.answeredFor) && b.answeredFor.length
         ? ` It answered ${b.answeredFor.join(', ')} too, so it went straight to the original asker (${b.targetTaskId || target}); the task that handed it to you got one line saying so.`
         : '')

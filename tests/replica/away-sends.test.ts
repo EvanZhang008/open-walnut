@@ -318,6 +318,22 @@ describe('an answer to an asker on another host goes through the cloud companion
     expect(none.calls.map((c) => c.kind)).toEqual(['reply', 'reply'])
   })
 
+  it('in a list of askers, one another call answered or is answering is never told to be sent again', async () => {
+    // 2026-12 review: a later group refused already_answered or already_answering went to notAnswered,
+    // and the words said "send the answer again", against the refusal's own "Do NOT send it again".
+    const FAR2 = 'ffffffff-4444-4444-8444-444444444444'
+    const two = [...pending, { kind: 'row', seq: 2, row: { id: 'rq-b0b0b0000002', fromSessionId: FAR2, toSessionId: B, toTaskId: 'tb', preview: 'q', status: 'pending' } }]
+    for (const code of ['already_answered', 'already_answering']) {
+      const h = harness({ capabilities: caps }, { pending: two, peer: (p) => (p.toSessionId === FAR2
+        ? { kind: 'refused', code, message: 'this second answer was not sent. Do NOT send it again' }
+        : { kind: 'applied', reply: { delivered: true, viaLeader: true, host: 'farbox', targetSessionId: p.toSessionId, messageId: p.messageId, repliedTo: p.requestId } }) })
+      const r = await h.post({ in_reply_to: ['rq-f0f0f0000001', 'rq-b0b0b0000002'], text: 'done' })
+      expect(r.status, code).toBe(202)
+      expect(r.body).toMatchObject({ answered: ['rq-f0f0f0000001'], alreadyAnswered: ['rq-b0b0b0000002'] })
+      expect(r.body.notAnswered, code).toBeUndefined()
+    }
+  })
+
   it('a daemon without the relay keeps holding it for the Mac', async () => {
     const h = harness({}, { pending, peer: () => ({ kind: 'applied', reply: { queued: true, held: true } }) })
     await h.post({ in_reply_to: 'rq-f0f0f0000001', text: 'done' })

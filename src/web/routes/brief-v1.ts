@@ -44,7 +44,7 @@ import { log } from '../../logging/index.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
-import { briefOffNote, briefOffOn } from '../../core/org/brief-off.js'
+import { BRIEF_OFF_KEPT_NOTE, BRIEF_OFF_NOTE, briefOffNote, briefOffOn } from '../../core/org/brief-off.js'
 
 export const briefV1Router = Router()
 
@@ -71,9 +71,12 @@ briefV1Router.get('/tasks/:id/brief', route(async (req, res) => {
   const task = await resolveTask(param(req.params.id))
   // The Brief is off (core/org/brief-off.ts): a session still reads its last letter, read only; a
   // person's client (no caller session) gets none, so no screen shows a letter nobody keeps.
-  if (await briefOffOn()) {
+  // Read where the PUT reads it (briefOffAtMac); a replica with no copy of the Mac's settings, which
+  // the PUT refuses, still answers a read by its own.
+  const off = await briefOffAtMac() ?? await briefOffHere()
+  if (off.on) {
     const reader = !!header(req, 'x-walnut-caller-sid')
-    res.json({ task_id: task.id, title: task.title, off: true, note: briefOffNote(), brief: reader && task.brief ? briefOut(task.brief) : null })
+    res.json({ task_id: task.id, title: task.title, off: true, note: off.note, brief: reader && task.brief ? briefOut(task.brief) : null })
     return
   }
   const tasks = await listTasks()
@@ -151,13 +154,25 @@ function wantsCompact(q: unknown): boolean {
   return q === '1' || q === 'true'
 }
 
-/** The switch brief_off as the Mac has it: its own config, or on a replica its copy of the Mac's settings. */
-async function briefOffAtMac(): Promise<boolean> {
-  if (role() !== 'replica') return briefOffOn()
+interface BriefOff { on: boolean; note: string }
+
+/** The switch brief_off and its note by this server's own config. */
+async function briefOffHere(): Promise<BriefOff> {
+  return { on: await briefOffOn(), note: briefOffNote() }
+}
+
+/**
+ * The switch brief_off and its note (which follows threads_kept_by_walnut) as the Mac has them: its
+ * own config, or on a replica its copy of the Mac's settings, the one source a GET and a PUT both
+ * read. Null: a replica that keeps no such copy.
+ */
+async function briefOffAtMac(): Promise<BriefOff | null> {
+  if (role() !== 'replica') return briefOffHere()
   const [{ readConfigCopy }, { experimentalEnabled }] = await Promise.all([import('../../core/replication/kinds/config.js'), import('../../core/experimental.js')])
   const mac = await readConfigCopy().catch(() => null)
-  if (!mac) throw new RouteError(503, 'needs_leader', 'This box keeps no copy of the Walnut server\'s settings, so it cannot tell whether the Brief is on there: the Brief is written once the Walnut server answers.')
-  return experimentalEnabled(mac.experimental as Parameters<typeof experimentalEnabled>[0], 'brief_off')
+  if (!mac) return null
+  const flags = mac.experimental as Parameters<typeof experimentalEnabled>[0]
+  return { on: experimentalEnabled(flags, 'brief_off'), note: experimentalEnabled(flags, 'threads_kept_by_walnut') ? BRIEF_OFF_KEPT_NOTE : BRIEF_OFF_NOTE }
 }
 
 briefV1Router.put('/tasks/:id/brief', route(async (req, res) => {
@@ -165,9 +180,11 @@ briefV1Router.put('/tasks/:id/brief', route(async (req, res) => {
   if (replica && !macMergesCompanionFields()) throw new RouteError(501, 'not_supported_cloud', 'A Brief is written on the primary box')
   const task = await resolveTask(param(req.params.id))
   // Off: a success that writes nothing, so a session on an older prompt moves on instead of retrying.
-  if (await briefOffAtMac()) {
+  const off = await briefOffAtMac()
+  if (!off) throw new RouteError(503, 'needs_leader', 'This box keeps no copy of the Walnut server\'s settings, so it cannot tell whether the Brief is on there: the Brief is written once the Walnut server answers.')
+  if (off.on) {
     log.task.info('brief write skipped: the Brief is off', { taskId: task.id, by: callerSidOrOutside(req) ? 'session' : 'human' })
-    res.json({ task_id: task.id, title: task.title, off: true, written: false, note: briefOffNote() })
+    res.json({ task_id: task.id, title: task.title, off: true, written: false, note: off.note })
     return
   }
   const b = body(req)

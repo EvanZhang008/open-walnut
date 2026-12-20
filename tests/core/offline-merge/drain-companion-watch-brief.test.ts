@@ -76,7 +76,8 @@ async function pair(): Promise<{ lead: string; worker: string }> {
   const worker = (await addTask({ title: 'Write the setup guide', project: 'Acme', parent_task_id: lead } as never)).task.id
   return { lead, worker }
 }
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Until the clock reads later than `t`: a write after it is stamped after it (waits on the clock's state, not a fixed time). */
+const clockPast = (t: number) => vi.waitFor(() => expect(Date.now()).toBeGreaterThan(t), { interval: 1 })
 
 beforeEach(() => { _resetOfflineHandoverForTesting(); _resetHostClocksForTesting(); _setHandoverBackoffForTesting([1, 1]) })
 afterAll(async () => { _setHandoverBackoffForTesting(null); await closeCompanionDrains(); closeDb() })
@@ -118,7 +119,7 @@ describe('the Mac merges a watch and a Brief the companion set while it was away
 
     const second = await pair()
     await updateTaskRaw(second.worker, { watch: watch(second.lead, 7_200_000) })
-    await sleep(15)
+    await clockPast(Date.parse((await getTask(second.worker)).field_at!.watch!))
     const newer = watch(second.lead, 1_800_000)
     await drain(journal('companion', [rec(second.worker, 'watch', null, newer, Date.now())]))
     expect((await getTask(second.worker)).watch).toEqual(newer)
@@ -130,7 +131,7 @@ describe('the Mac merges a watch and a Brief the companion set while it was away
     await updateTaskRaw(worker, { watch: old })
     const stamped = (await getTask(worker)).field_at!.watch
     const companionAt = Date.now()
-    await sleep(15)
+    await clockPast(companionAt)
     // The Mac's watch pass (sessions/task-watch.ts) notes when it last looked, after the companion's write.
     await updateTaskRaw(worker, (cur) => ({ watch: { ...cur.watch!, polled_at: new Date().toISOString() } }))
     expect((await getTask(worker)).field_at!.watch).toBe(stamped)

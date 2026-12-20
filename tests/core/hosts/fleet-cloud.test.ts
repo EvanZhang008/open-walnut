@@ -18,6 +18,8 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
 import { getFleetHost, listFleet } from '../../../src/core/hosts/fleet.js'
 import { COMPANION_VIEW_NOTE, MAC_CARD_WORDS, NOT_LINKED_WORDS, LINKED_WORDS } from '../../../src/core/hosts/companion-fleet-words.js'
 import { getOp } from '../../../src/ops/index.js'
+import { companionFleet, type CompanionEntry } from '../../../src/core/hosts/companion-fleet.js'
+import { HostSelectorError, pickFromFleet } from '../../../src/core/hosts/host-select.js'
 
 describe('listFleet on the companion', () => {
   it('lists each host by its bridge, and no primary', async () => {
@@ -53,5 +55,30 @@ describe('listFleet on the companion', () => {
     const one = getOp('host_get')!.mapResult!({ body: { host: hosts[1] } } as never) as { outcome: string }
     expect(one.outcome).toBe(hosts[1]!.line)
     expect(one.outcome).toContain(NOT_LINKED_WORDS)
+  })
+})
+
+describe('a @tag selector on the companion', () => {
+  // 2026-12 review: the companion's own card (the cloud box entry) is linked and carried the user's
+  // tags, so `@always-on` while the Mac was away could pick the companion, which runs no sessions.
+  const entries: CompanionEntry[] = [
+    { host: '__local__', label: 'This computer', local: true, kind: 'local', declaredCapabilities: ['always-on'] },
+    { host: '__cloudbox__', label: 'Cloud', local: false, kind: 'bridge', declaredCapabilities: ['always-on', 'linux'] },
+    { host: 'devbox', label: 'Dev box', local: false, kind: 'ssh-tunnel', declaredCapabilities: ['always-on', 'linux'] },
+  ]
+
+  it('never picks the companion itself: a linked host with the tags, else no capable host', () => {
+    const linkedDevbox = companionFleet(entries, (h) => h === 'devbox', 1)
+    const self = linkedDevbox.find((c) => c.host === '__cloudbox__')!
+    expect(self.connection.connected).toBe(true)
+    expect(self.capabilities?.tags ?? []).not.toContain('always-on')
+    expect(pickFromFleet(linkedDevbox, ['always-on']).host).toBe('devbox')
+    expect(pickFromFleet(linkedDevbox, ['linux'], { prefer: [{ host: '__cloudbox__', why: 'is where the caller runs' }] }).host).toBe('devbox')
+    const nothingLinked = companionFleet(entries, () => false, 1)
+    expect(() => pickFromFleet(nothingLinked, ['always-on'])).toThrow(HostSelectorError)
+    try { pickFromFleet(nothingLinked, ['always-on']) } catch (err) {
+      expect((err as HostSelectorError).code).toBe('no_capable_host')
+      expect((err as HostSelectorError).outOfReach).not.toContain('Cloud (__cloudbox__)')
+    }
   })
 })
