@@ -136,27 +136,44 @@ const pressWhileRowsOut = (history: Locator) => history.evaluate((h, waitMs) => 
 
 /** Frames in a row the box must stand still (scrollTop and the content's height the same) to be settled. */
 const STILL_FRAMES = 30
+/** What stillPlace saw: whether the box stood still, its frames, and its last moves (ms from the start: what changed). */
+export interface Still { still: boolean; frames: number; moves: string[] }
 /**
- * Until the chat box stood still for STILL_FRAMES frames in a row (PASS_WAIT_MS at most): whether it
- * did. What a step changes is the place: it is waited on, and judged; a box still moving is a failed
- * step, never a place read in the middle of it. Not the main thread's quiet: on the heavy Home in
- * WebKit the layer release passes keep it busy for seconds with the place standing.
+ * Until the chat box stood still for STILL_FRAMES frames in a row (PASS_WAIT_MS at most). What a step
+ * changes is the place: it is waited on, and judged; a box still moving is a failed step, never a place
+ * read in the middle of it. Not the main thread's quiet: on the heavy Home in WebKit the layer release
+ * passes keep it busy for seconds with the place standing.
  */
-export const stillPlace = (history: Locator) => history.evaluate((h, [frames, waitMs]) => new Promise<boolean>((done) => {
-  const until = performance.now() + waitMs
+export const stillPlace = (history: Locator) => history.evaluate((h, [frames, waitMs]) => new Promise<Still>((done) => {
+  const t0 = performance.now()
+  const until = t0 + waitMs
   let top = h.scrollTop
   let height = h.scrollHeight
   let same = 0
+  let seen = 0
+  const moves: string[] = []
   const tick = () => {
-    same = h.scrollTop === top && h.scrollHeight === height ? same + 1 : 0
+    seen++
+    if (h.scrollTop === top && h.scrollHeight === height) same++
+    else {
+      moves.push(`${Math.round(performance.now() - t0)}: top ${Math.round(top)}->${Math.round(h.scrollTop)} height ${height}->${h.scrollHeight}`)
+      if (moves.length > 12) moves.shift()
+      same = 0
+    }
     top = h.scrollTop
     height = h.scrollHeight
-    if (same >= frames) { done(true); return }
-    if (performance.now() > until) { done(false); return }
+    if (same >= frames) { done({ still: true, frames: seen, moves }); return }
+    if (performance.now() > until) { done({ still: false, frames: seen, moves }); return }
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
 }), [STILL_FRAMES, PASS_WAIT_MS] as const)
+
+/** Assert the box stood still (stillPlace), its last moves in the message when it did not. */
+export async function expectStill(history: Locator, what: string): Promise<void> {
+  const s = await stillPlace(history)
+  expect(s.still, `${what}: the box stood still (${s.frames} frames; last moves ${s.moves.join('; ') || 'none'})`).toBe(true)
+}
 
 const seenAtPress = (page: Page) => page.evaluate(() => (window as unknown as { __readingPlace?: Seen | null }).__readingPlace ?? null)
 
@@ -245,11 +262,11 @@ export function defineReadingPlaceTest(): void {
       await history.hover()
       await page.mouse.wheel(0, 1e7)
       if (start === 'mid') {
-        expect(await stillPlace(history), 'the box stood still after the wheel to the end').toBe(true)
+        await expectStill(history, 'after the wheel to the end')
         await page.mouse.wheel(0, -2_400)
       }
       expect(await wheelLanded(history), 'the reader\'s wheel landed').toBe(true)
-      expect(await stillPlace(history), 'the box stood still after the reader\'s wheel').toBe(true)
+      await expectStill(history, 'after the reader\'s wheel')
       for (let round = 1; round <= ROUNDS; round++) {
         const before = await gapOf(history)
         if (start === 'end') expect(before, `round ${round}: at the end before the enter`).toBeLessThanOrEqual(AT_END)
@@ -272,7 +289,7 @@ export function defineReadingPlaceTest(): void {
           expect(settle.ran, `round ${round}: a pass took rows out after the exit`).toBe(true)
           expect(settle.quiet, `round ${round}: the page got quiet after the exit's pass`).toBe(true)
         }
-        expect(await stillPlace(history), `round ${round}: the box stood still after the exit`).toBe(true)
+        await expectStill(history, `round ${round}: after the exit`)
         const after = await gapOf(history)
         const cards = await cardsSeen(page)
         const again = line ? await history.evaluate(readingLine, [false, AT_END] as const) as Again | null : null
