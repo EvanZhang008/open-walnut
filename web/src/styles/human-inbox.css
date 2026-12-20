@@ -112,7 +112,7 @@
 .hib-card-clip { min-height: 0; overflow: hidden; }
 .hib-card-content { border-top: 1px solid var(--border); padding-top: 10px; cursor: auto; }
 .hib-card-content .hib-md-body { max-height: 50vh; overflow: auto; overflow-wrap: anywhere; }
-.hib-card-content .hib-html-frame { width: 100%; height: 45vh; min-height: 200px; }
+.hib-card-content :is(.hib-html-frame, .hib-html-frame-opening) { width: 100%; height: 45vh; min-height: 200px; }
 .hib-card-open { margin-top: 10px; }
 @media (prefers-reduced-motion: reduce) {
   .hib-card-expand { transition: none; }
@@ -254,7 +254,10 @@
 
 /* ── Body ─────────────────────────────────────────────────────────────────── */
 
-.hib-html-frame {
+/* A streamed letter's frame waits out of view until its document is whole, and the opening
+   state holds its place at its size (StreamedLetterFrame.tsx says why). */
+.hib-html-frame,
+.hib-html-frame-opening {
   display: block;
   width: 100%;
   height: 44vh;
@@ -263,7 +266,13 @@
   background: var(--bg);
 }
 
-.hib-turn-body .hib-html-frame { height: 30vh; }
+.hib-html-frame-opening {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hib-turn-body :is(.hib-html-frame, .hib-html-frame-opening) { height: 30vh; }
 
 .hib-md-body { font-size: var(--font-size-md); }
 
@@ -349,7 +358,7 @@
 
 /* The document's own frame fits its pane instead of nesting a 44vh frame in a
    shorter scroll (two scrolls inside each other, the inner one taking the wheel). */
-.hib-view-split .hib-reader-body .hib-html-frame {
+.hib-view-split .hib-reader-body :is(.hib-html-frame, .hib-html-frame-opening) {
   height: var(--hib-doc-frame, 44vh);
   min-height: 0;
 }
@@ -491,7 +500,7 @@
 
 /* Embedded in the tab there is no 88vh box above the body, so the document gets
    the column's real height instead of a modal-sized slice. */
-.hib-view-embedded .hib-html-frame { height: 58vh; min-height: 260px; }
+.hib-view-embedded :is(.hib-html-frame, .hib-html-frame-opening) { height: 58vh; min-height: 260px; }
 .hib-view-embedded .hib-reader-head { padding: 10px 14px 8px; }
 .hib-view-embedded .hib-reader-meta { padding: 8px 14px; }
 .hib-view-embedded .hib-reader-body { padding: 12px 14px; }
@@ -501,7 +510,8 @@
 
 @media (max-width: 720px) {
   .hib-reader { width: 96vw; max-height: 92vh; }
-  .hib-html-frame { height: 50vh; }
+  .hib-html-frame,
+  .hib-html-frame-opening { height: 50vh; }
 }
 
 /* ── Who a letter is from (LetterOriginBadge) ───────────────────────────────

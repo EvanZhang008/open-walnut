@@ -186,6 +186,23 @@ async function expectBodyHolds(frame: FrameLocator, marker: string, timeout: num
   }, marker), { timeout, message: `the reader's body holds ${marker}` }).toBe('holds it')
 }
 
+/**
+ * A streamed letter's frame took its place once its document arrived: the opening state is gone
+ * and the frame sits on the page, not out of view. The frame waits out of the viewport while it
+ * streams (StreamedLetterFrame.tsx), where Playwright still counts it visible and a frameLocator
+ * still reads it, so only this tells a reader stuck on "Opening the letter…" from one that shows.
+ */
+async function expectFrameInPlace(page: Page): Promise<void> {
+  await expect(page.locator('.hib-reader .hib-html-frame-opening')).toHaveCount(0, { timeout: 30_000 })
+  const box = await page.locator('.hib-reader .hib-html-frame').evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return { left: r.left, width: r.width, inert: el.hasAttribute('inert') }
+  })
+  expect(box.left, 'the frame is on the page, not out of view').toBeGreaterThanOrEqual(0)
+  expect(box.width).toBeGreaterThan(0)
+  expect(box.inert).toBe(false)
+}
+
 // ── 1. The whole loop: arrive → read → decide → deliver → reply ──
 
 test('an action_required letter arrives, reads in the reader, and one click answers it', async ({ page, request }) => {
@@ -706,6 +723,7 @@ test('a multi-MB letter with embedded base64 audio arrives whole and plays', asy
   await expect(audio).toHaveCount(1, { timeout: 15_000 })
   expect(await audio.getAttribute('src')).toBe(`data:audio/mpeg;base64,${TINY_MP3_BASE64}`)
   await expectBodyHolds(page.frameLocator('.hib-html-frame'), AUDIO_TAIL_MARKER, 5_000)
+  await expectFrameInPlace(page)
   await shot(page, 'e2e-09-audio-letter-reader')
 
   // The security floor is unchanged, and media is allowed from data:/blob: ONLY.
@@ -795,6 +813,7 @@ test('a >10MB letter with embedded base64 video arrives whole and plays', async 
   expect(await video.getAttribute('src')).toBe(`data:video/mp4;base64,${TINY_MP4_BASE64}`)
   expect(await inner.locator('audio').getAttribute('src')).toBe(`data:audio/mpeg;base64,${TINY_MP3_BASE64}`)
   await expectBodyHolds(inner, VIDEO_TAIL_MARKER, 30_000)
+  await expectFrameInPlace(page)
   await shot(page, 'e2e-10-video-letter-reader')
 
   const { document: readerDoc, lane } = await readerDocument(request, frame)
@@ -905,6 +924,7 @@ test('a 30MB letter (past every inline limit) is staged, read, and plays', async
   // in the chain truncated the document.
   // A 2-core CI runner parses 32 million characters far slower than a desk machine.
   await expectBodyHolds(inner, tail, 120_000)
+  await expectFrameInPlace(page)
   await shot(page, 'e2e-11-staged-30mb-letter')
 
   const { document: readerDoc, lane } = await readerDocument(request, frame)

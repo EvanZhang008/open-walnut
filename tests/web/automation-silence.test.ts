@@ -402,6 +402,7 @@ describe('ratchet: every sandboxed frame stays silent under automation', () => {
     'web/src/components/chat/IslandPreview.tsx': 'runs no script of its content (the runtime copies markup only) and its CSP loads no media',
     'web/src/components/common/FileContentView.tsx': 'its own origin: the server puts the silencer first in the preview bridge (preview-bridge.ts), and a test run silences it at document start',
     'web/src/components/inbox/LetterBody.tsx': 'a letter: no scripts in its sandbox, media blocked by its CSP',
+    'web/src/components/inbox/StreamedLetterFrame.tsx': 'a letter over the inline size, streamed: the same sandbox and CSP as LetterBody',
     'web/src/apps/mail/MailReaderBody.tsx': 'a mail: media elements dropped (mail-html.ts), no scripts',
     'web/src/pages/PluginAppPage.tsx': 'a plugin\'s own page: a test run silences it at document start (pw-silence.ts), and Chromium mutes itself',
     'web/src/components/sessions/SessionWebView.tsx': 'another origin (a dev server): a test run silences it at document start (pw-silence.ts), and Chromium mutes itself',
@@ -413,7 +414,7 @@ describe('ratchet: every sandboxed frame stays silent under automation', () => {
   });
 
   it('letters and mail run no script', () => {
-    for (const f of ['web/src/components/inbox/LetterBody.tsx', 'web/src/apps/mail/MailReaderBody.tsx']) {
+    for (const f of ['web/src/components/inbox/LetterBody.tsx', 'web/src/components/inbox/StreamedLetterFrame.tsx', 'web/src/apps/mail/MailReaderBody.tsx']) {
       const name = /sandbox=\{(\w+)\}/.exec(read(f))?.[1];
       expect(name, f).toBeTruthy();
       const decl = filesMatching(['web/src'], new RegExp(`${name}\\s*=`), /\.(ts|tsx)$/, /\.test\./)

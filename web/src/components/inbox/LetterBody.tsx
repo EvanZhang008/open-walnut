@@ -25,6 +25,7 @@ import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import type { AgentTextSource } from '@/utils/agent-text-source';
 import type { LetterBodyFormat } from '@/api/human-inbox';
 import { LETTER_IFRAME_SANDBOX, planLetterFrame, wrapLetterHtml } from './letter-html-frame';
+import { StreamedLetterFrame } from './StreamedLetterFrame';
 
 export { LETTER_IFRAME_SANDBOX, wrapLetterHtml };
 
@@ -39,7 +40,8 @@ export function LetterBody({ body, format, subject, onClick, bodyUrl, onRefOpen,
    * so `body` is empty). The iframe points at it with `?frame=1`, which serves the
    * body already wrapped in this same frame — streamed, never held whole in JS.
    * A 100MB digest is exactly why: putting it in `srcDoc` would mean the string,
-   * the JSON it arrived in, and the document all resident at once.
+   * the JSON it arrived in, and the document all resident at once. The frame shows
+   * once the stream has ended (StreamedLetterFrame).
    */
   bodyUrl?: string;
   onRefOpen?: (ref: AgentRef) => void;
@@ -86,17 +88,9 @@ export function LetterBody({ body, format, subject, onClick, bodyUrl, onRefOpen,
   // pushing the thread the reader was in (2026-10-25).
   const inner = useMemo(() => ({ __html: html }), [html]);
 
-  if (deferredSrc) {
-    return (
-      <iframe
-        className="hib-html-frame"
-        sandbox={LETTER_IFRAME_SANDBOX}
-        referrerPolicy="no-referrer"
-        src={deferredSrc}
-        title={subject || 'Letter'}
-      />
-    );
-  }
+  // Out of view until the stream has ended: StreamedLetterFrame says why. Keyed so each
+  // document starts out of view, never shown by the load of the one before.
+  if (deferredSrc) return <StreamedLetterFrame key={deferredSrc} src={deferredSrc} title={subject || 'Letter'} />;
 
   if (format === 'html') {
     return (
