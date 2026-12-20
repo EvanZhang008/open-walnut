@@ -68,6 +68,8 @@ describe('the pain registry routes', () => {
     expect(patched.json.entry).toMatchObject({ shown: 'live', changedBy: 'human' })
     expect((await api('PATCH', `/org/nodes/${id}/pains/pn-01`, { status: 'done' })).status).toBe(400)
     expect((await api('PATCH', `/org/nodes/${id}/pains/pn-01`, { test: { file: 'tests/x.ts' } })).status).toBe(400)
+    // One file a guard: two in one field were never found (2026-12-19 registry).
+    expect((await api('PATCH', `/org/nodes/${id}/pains/pn-01`, { test: { file: 'tests/a.test.ts; tests/b.swift', name: 'x' } })).status).toBe(400)
     expect((await api('PATCH', `/org/nodes/${id}/pains/pn-99`, { note: 'x' })).status).toBe(404)
     // A guard outside this repo, and a rule only the daily audit guards (2026-11-28, Walnut VP).
     const external = await api<{ entry: Entry & { guard?: unknown } }>('PATCH', `/org/nodes/${id}/pains/pn-01`, { test: { file: '~/skills/x/tests/test_x.py', name: 'test_x' }, guard: { kind: 'external', host: 'devbox', how: 'pytest' } })

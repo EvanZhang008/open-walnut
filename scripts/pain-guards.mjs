@@ -88,8 +88,15 @@ const holdsTest = (text, name) => {
   return new RegExp(`\\b(?:it|test|describe)(?:\\.\\w+)*\\(\\s*(['"\`])${esc}\\1`).test(text.replace(/\\(['"`])/g, '$1'));
 };
 
+/**
+ * The test name of a guard that is a whole script, no test functions in it: it passes when it runs to exit 0
+ * (2026-12-19: a guard of assertions at the top of a Python file read no_test every day, its name a description).
+ */
+const WHOLE_FILE = '(whole file)';
+
 /** Is `name` a test in this file: a title in JS or TS, a `def` in Python, a `func` in Swift, else the name as written. */
 const holdsName = (text, name, file) => {
+  if (name === WHOLE_FILE) return true;
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (/\.[cm]?[jt]sx?$/.test(file)) return holdsTest(text, name);
   if (/\.py$/.test(file)) return new RegExp(`\\bdef\\s+${esc}\\s*\\(`).test(text);
@@ -120,6 +127,7 @@ function checkExternal(e) {
   if (noRun || !/\.py$/.test(abs)) return { result: 'external', detail: `found on ${here}, not run${noRun ? '' : ' (no runner here for this kind of test)'}` };
   const text = fs.readFileSync(abs, 'utf-8');
   const cwd = e.guard?.repo ? expand(e.guard.repo) : path.dirname(abs);
+  if (e.test.name === WHOLE_FILE) return runScript(abs, cwd);
   const r = spawnSync(python, ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', pytestId(text, abs, e.test.name)], { cwd, encoding: 'utf-8', timeout: 5 * 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
   // No such interpreter is a runner missing here, not a failing test; a run cut off at its limit failed.
   if (r.error?.code === 'ENOENT') return { result: 'external', detail: `found on ${here}, not run (no python at ${python})` };
@@ -146,6 +154,15 @@ function runUnittest(abs, name, cwd) {
   if (r.status === 0 && /Ran [1-9]\d* tests?/.test(out)) return { result: 'passed', detail: `ran on ${here} with unittest (no pytest here)` };
   if (r.status === 5 || /Ran 0 tests|NO TESTS RAN/.test(out)) return { result: 'external', detail: `found on ${here}, not run: pytest is not installed here and unittest runs only unittest.TestCase methods` };
   return { result: 'failed', detail: `on ${here} with unittest: ${out.slice(-400)}` };
+}
+
+/** A guard that is a whole Python script: it ran to exit 0, or it failed with its last lines. */
+function runScript(abs, cwd) {
+  const r = spawnSync(python, [abs], { cwd, encoding: 'utf-8', timeout: 5 * 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (r.error?.code === 'ENOENT') return { result: 'external', detail: `found on ${here}, not run (no python at ${python})` };
+  if (r.error || r.signal) return { result: 'failed', detail: `on ${here}: the script ${r.error?.code === 'ETIMEDOUT' || r.signal ? 'timed out after 5 min' : r.error.message}` };
+  if (r.status === 0) return { result: 'passed', detail: `ran on ${here} (the whole script)` };
+  return { result: 'failed', detail: `on ${here}: ${`${r.stdout ?? ''}${r.stderr ?? ''}`.slice(-400)}` };
 }
 
 const results = {};

@@ -110,6 +110,8 @@ orgPainsV1Router.patch('/org/nodes/:id/pains/:painId', async (req: Request, res:
         next[key] = r
       }
       set('rule', b.rule, (o) => (textOr(o.where, 400) ? { where: textOr(o.where, 400)!, text: textOr(o.text, 1000) ?? '' } : undefined))
+      // One file a guard: two in one field were never found, so the guard never ran (2026-12-19 registry).
+      if (b.test && typeof b.test === 'object' && /[;,]\s|\s\+\s/.test(String((b.test as Record<string, unknown>).file ?? ''))) throw new OrgError('bad_input', 400, 'test.file names one file: put a second guard in its own entry, or name the one that guards it')
       set('test', b.test, (o) => (textOr(o.file, 300) && textOr(o.name, 300) ? { file: textOr(o.file, 300)!, name: textOr(o.name, 300)! } : undefined))
       set('owner', b.owner, (o) => (textOr(o.taskId, 128) ? { taskId: textOr(o.taskId, 128)!, title: textOr(o.title, 200) ?? '' } : undefined))
       // Where a guard outside this repo lives, or that the daily audit guards a rule no code can (pains.ts PainGuard).

@@ -155,4 +155,20 @@ describe('pain-guards', () => {
     expect(got['pn-bare']).toMatchObject({ result: 'external', detail: expect.stringContaining('unittest runs only unittest.TestCase methods') })
     fs.rmSync(dir, { recursive: true, force: true })
   }, 60_000)
+
+  it('runs a guard that is a whole Python script, no test functions in it (2026-12-19: one read no_test every day)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-script-'))
+    fs.writeFileSync(path.join(dir, 'check_ok.py'), 'assert 1 + 1 == 2\nprint("ok")\n')
+    fs.writeFileSync(path.join(dir, 'check_bad.py'), 'assert 1 + 1 == 3, "the guard caught it"\n')
+    const registry = path.join(dir, 'pains.json')
+    const out = path.join(dir, 'out.json')
+    const ext = (id: string, file: string) => ({ id, title: id, test: { file: path.join(dir, file), name: '(whole file)' }, guard: { kind: 'external', host: 'this-machine' } })
+    fs.writeFileSync(registry, JSON.stringify({ schemaVersion: 1, entries: [ext('pn-ok', 'check_ok.py'), ext('pn-bad', 'check_bad.py')] }))
+    const run = spawnSync('bun', ['scripts/pain-guards.mjs', '--registry', registry, '--out', out, '--external-only', '--host', 'this-machine', '--python', 'python3'], { cwd: root, encoding: 'utf-8', timeout: 60_000 })
+    expect(run.status, run.stderr).toBe(0)
+    const got = JSON.parse(fs.readFileSync(out, 'utf-8')).results as Record<string, { result: string; detail?: string }>
+    expect(got['pn-ok']).toEqual({ result: 'passed', detail: 'ran on this-machine (the whole script)' })
+    expect(got['pn-bad']).toMatchObject({ result: 'failed', detail: expect.stringContaining('the guard caught it') })
+    fs.rmSync(dir, { recursive: true, force: true })
+  }, 60_000)
 })
