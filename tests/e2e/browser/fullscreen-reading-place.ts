@@ -11,10 +11,13 @@
  * for another writer's and let go of the line, and of the line kept for the column's width: back in
  * the column, the chat stood 183368 px from its end, 908 before the round, and stayed there.
  *
- * Here that case is made on purpose in WebKit: in full screen the spec waits, frame by frame, until
+ * Here that case is made on purpose in WebKit: in full screen the page waits, frame by frame, until
  * the pass the enter's width change started has rows out (whenever it starts: after the width stops
- * changing, or some time after the last press), then clicks exit at once, and asserts the press came
- * while that pass ran (rows out at the press or a few frames before it). After the exit it waits
+ * changing, or some time after the last press), and presses exit in that same frame callback, and
+ * the spec asserts the press came while that pass ran (rows out at the press or a few frames before
+ * it). A click sent from the spec once it heard of the rows out raced the page's frames: on a loaded
+ * host they came seconds apart, and the press came 4 to 8 frames after the pass's last rows out, on
+ * trunk too (2026-12-20). After the exit it waits
  * until the passes it starts have run and the page is quiet, then reads the place. In Chromium no
  * pass runs (Mac desktop WebKit only): the plain round.
  */
@@ -43,7 +46,7 @@ export const QUIET_MS = 1_000
 
 export const gapOf = (history: Locator) => history.evaluate((h) => Math.round(h.scrollHeight - h.clientHeight - h.scrollTop))
 
-/** What the page saw of the passes around the exit's press (rowsOutThenWatch). */
+/** What the page saw of the passes around the exit's press (pressWhileRowsOut). */
 interface Seen {
   /** Frames counted since the watch began, at the press. */
   frame: number
@@ -56,11 +59,23 @@ interface Seen {
 }
 
 /**
- * In the page: watch, frame by frame, whether a layer release pass has rows of `history` out, note at
- * the next press which frame that came in, and from it on, each row a pass marks out or back.
- * Resolves once rows are out (true), or false after PASS_WAIT_MS with none.
+ * In the page: watch, frame by frame, whether a layer release pass has rows of `history` out, and in
+ * the frame callback that first sees rows out, press `button` (the panel's full screen toggle: the
+ * exit) there and then; note which frame the press came in, and from it on, each row a pass marks out
+ * or back. Resolves once rows are out and the press made (true), or false after PASS_WAIT_MS with none.
  */
-const rowsOutThenWatch = (history: Locator) => history.evaluate((h, waitMs) => new Promise<boolean>((done) => {
+const pressWhileRowsOut = (history: Locator) => history.evaluate((h, waitMs) => new Promise<boolean>((done) => {
+  const button = h.closest('.session-panel')?.querySelector<HTMLElement>('.session-panel-expand')
+  const press = () => {
+    if (!button) return
+    const at = button.getBoundingClientRect()
+    const where = { bubbles: true, cancelable: true, composed: true, clientX: at.left + at.width / 2, clientY: at.top + at.height / 2, button: 0 }
+    button.dispatchEvent(new PointerEvent('pointerdown', { ...where, pointerId: 1, isPrimary: true }))
+    button.dispatchEvent(new MouseEvent('mousedown', where))
+    button.dispatchEvent(new PointerEvent('pointerup', { ...where, pointerId: 1, isPrimary: true }))
+    button.dispatchEvent(new MouseEvent('mouseup', where))
+    button.dispatchEvent(new MouseEvent('click', where))
+  }
   const w = window as unknown as { __readingPlace?: Seen | null }
   let frame = 0
   let lastOut = -10
@@ -71,7 +86,7 @@ const rowsOutThenWatch = (history: Locator) => history.evaluate((h, waitMs) => n
     frame++
     if (h.querySelector('[data-layer-release]')) {
       lastOut = frame
-      if (!resolved) { resolved = true; done(true) }
+      if (!resolved) { resolved = true; press(); done(true) }
     }
     if (!resolved && performance.now() > until) { resolved = true; watching = false; done(false); return }
     if (watching) requestAnimationFrame(tick)
@@ -182,10 +197,9 @@ export function defineReadingPlaceTest(): void {
         await watchCards(history)
         await expand.click()
         await expect(panel).toHaveClass(/open-walnut-fullscreen/)
-        if (webkit) {
-          expect(await rowsOutThenWatch(history), `round ${round}: the pass of the enter's width change had rows out`).toBe(true)
-        }
-        await expand.click()
+        // WebKit: the exit is pressed by the page, in the frame that first has the enter's pass's rows out.
+        if (webkit) expect(await pressWhileRowsOut(history), `round ${round}: the pass of the enter's width change had rows out`).toBe(true)
+        else await expand.click()
         await expect(panel).not.toHaveClass(/open-walnut-fullscreen/)
         const press = webkit ? await seenAtPress(page) : null
         let settle: { ran: boolean; quiet: boolean } | null = null
