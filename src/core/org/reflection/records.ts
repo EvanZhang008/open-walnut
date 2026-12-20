@@ -24,6 +24,7 @@ import type { ReflectionSignal } from './signals.js';
 import { GUIDANCE_LINES_MAX } from './guidance-budget.js';
 import { applyOwnGuidanceWrite, LEFT_WAIT_MAX_MS } from './state.js';
 import { log } from '../../../logging/index.js';
+import { fileStamp, sameStamp, stampSettled, type FileStamp } from '../../file-stamp.js';
 
 /** New lines a day (a merge is none): more than a few a day churns what every session reads. */
 export const GUIDANCE_NEW_PER_DAY_MAX = 6;
@@ -70,6 +71,45 @@ export function renderGuidance(nodeName: string, lines: readonly GuidanceLine[])
 
 export async function readGuidance(nodeId: string): Promise<GuidanceLine[]> {
   return parseGuidance(await fsp.readFile(guidanceFileOf(nodeId), 'utf-8').catch(() => ''));
+}
+
+/** How many leads' guidance texts readGuidanceKept keeps: the one read longest ago goes first. */
+export const GUIDANCE_TEXTS_KEPT = 64;
+/** Each file's text as read, under the stamp taken before the read (file-stamp.ts). */
+const guidanceTextCache = new Map<string, { stamp: FileStamp; text: string }>();
+
+/** Forget every kept guidance text (tests only). */
+export function _resetGuidanceTextsForTest(): void {
+  guidanceTextCache.clear();
+}
+
+/**
+ * readGuidance for the team-guidance hint a send shows (team-guidance-hint.ts), and only for it: the
+ * file's text is kept while the file is the same file, unchanged, so a warm send stats it and reads
+ * nothing; an edit, a replace or a delete is seen by the next read. Every reader that writes the file
+ * after (the reflection) reads it with readGuidance.
+ */
+export async function readGuidanceKept(nodeId: string): Promise<GuidanceLine[]> {
+  const file = guidanceFileOf(nodeId);
+  const readAt = Date.now();
+  const stamp = await fileStamp(file);
+  const kept = guidanceTextCache.get(file);
+  guidanceTextCache.delete(file);
+  if (stamp === null) return parseGuidance('');
+  if (kept && sameStamp(kept.stamp, stamp)) {
+    guidanceTextCache.set(file, kept);
+    return parseGuidance(kept.text);
+  }
+  const text = await fsp.readFile(file, 'utf-8').catch(() => null);
+  if (text === null) return parseGuidance('');
+  if (stamp !== 'unreadable' && stampSettled(stamp, readAt)) {
+    guidanceTextCache.set(file, { stamp, text });
+    for (const old of guidanceTextCache.keys()) {
+      if (guidanceTextCache.size <= GUIDANCE_TEXTS_KEPT) break;
+      guidanceTextCache.delete(old);
+    }
+  }
+  return parseGuidance(text);
 }
 
 /** The lines as the file holds them now, or null when it cannot be read (gone, a lock, a sync mid-write). */

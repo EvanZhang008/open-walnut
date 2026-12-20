@@ -56,8 +56,8 @@ beforeAll(async () => {
   // its polls never move it here (no edit is made outside). The files were written a moment ago.
   _setConfigMemoryForTest('watch', { settledMs: 0 })
   stopWatch = startConfigMemoryWatch(60 * 60_000)
-  // The ssh scan keeps only files changed 2 s before (file-stamp.ts): these were written a moment ago,
-  // and nothing edits them while counted.
+  // The ssh scan and the guidance text keep only a file changed 2 s before (file-stamp.ts): these were
+  // written a moment ago, and nothing edits them while counted.
   _setStampSettledForTest(0)
   ssh = isolateFromRealSsh()
   // A config that includes another file: each stat of the scan cache is one call.
@@ -130,10 +130,10 @@ describe('file calls on the paths a person waits on', () => {
     // Its config reads are the kept ones (config-kept.ts: the hints' settings, the letter language, the
     // threads switches), so config.yaml is not opened. The hints' five getConfig calls share one check of
     // ~/.ssh/config's scan in their read scope: a stat of each file it read (the config, the include's
-    // folder and file), together. The guidance file is read on every send. After the answer, how many
-    // getConfig calls the writes make (each three ssh stats) depends on their timing.
+    // folder and file), together. The guidance file is stat'd, and read only when it changed. After the
+    // answer, how many getConfig calls the writes make (each three ssh stats) depends on their timing.
     expect({ ...counted, afterAnswer: without(counted.afterAnswer, 'ssh.') }).toEqual({
-      prepare: { 'ssh.stat': 3, 'guidance.readFile': 1 },
+      prepare: { 'ssh.stat': 3, 'guidance.stat': 1 },
       queue: {},
       afterAnswer: {},
     })

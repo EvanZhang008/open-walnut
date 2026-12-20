@@ -22,7 +22,7 @@
  */
 import type { Task } from '../../types.js';
 import { screenDocumentForPrompt } from '../../memory-safety.js';
-import { guidanceFileOf, readGuidance } from './records.js';
+import { guidanceFileOf, readGuidanceKept } from './records.js';
 import { GUIDANCE_QUOTED_ROOM as QUOTED_ROOM, GUIDANCE_SKILLS_ROOM_MIN as SKILLS_ROOM_MIN, GUIDANCE_TEXT_ROOM as TEXT_ROOM, quotesSomeone } from './guidance-budget.js';
 
 export interface TeamGuidanceState {
@@ -55,7 +55,8 @@ export async function teamGuidanceFor(task: Task | undefined | null): Promise<Te
     import('../org-store.js'), import('../org-tree.js'), import('./team.js'),
   ]);
   const manager = managerOf(task, await orgTasks());
-  const lines = manager ? (await readGuidance(manager.id)).map((l) => l.text) : [];
+  // The file's text as last read while it is unchanged (records.ts readGuidanceKept): a send stats it.
+  const lines = manager ? (await readGuidanceKept(manager.id)).map((l) => l.text) : [];
   const skills = isNode(task) || task.walnut_agent ? [] : await orgSkills(task.id);
   if (!lines.length && !skills.length) return null;
   return {
