@@ -24,6 +24,9 @@
  * machineFaultOf) never counts toward the stop and tells nobody for its first 6 hours (trigger-apply.ts
  * MACHINE_FAULT_QUIET_MAX_MS): the machine's own alarm owns it. Past that the owner, or its lead,
  * hears it once for the run, so a trigger never stays broken in silence.
+ * A check that ran and could not read its source (an expired sign-in: trigger-unreadable-core.ts)
+ * never counts either; past 30 minutes (trigger-apply.ts UNREADABLE_TELL_AFTER_MS) the owner, or
+ * its lead, hears once for the run that its watch is blind, so its silence is not read as no change.
  * A trigger whose host is out of reach reports nothing at all; host-away.ts tells that, with
  * `awayHost` so no session on the away host is picked (2026-12-17).
  * "Its lead" is the first open task above the owner that has a session, in the order
@@ -177,6 +180,33 @@ export function buildCheckFailureNotice(
   });
 }
 
+/**
+ * What the owner (or its lead) reads once a trigger's checks have not been able to read their source
+ * for a while (trigger-unreadable-core.ts): its watch is blind, so its silence says nothing.
+ */
+export function buildUnreadableNotice(event: TriggerCheckedEvent, applied: Applied, audience: TriggerNoticeAudience = { kind: 'owner' }): string {
+  const name = applied.jobName ?? event.id;
+  const since = applied.tellUnreadable?.sinceMs ?? event.atMs;
+  const minutes = Math.max(1, Math.round((event.atMs - since) / 60_000));
+  const span = minutes < 120 ? `${minutes} minutes` : `about ${Math.round(minutes / 60)} hours`;
+  const subject = audience.kind === 'owner' ? `Your trigger "${name}" (${event.id})` : upper(ofOwner(name, event.id, audience));
+  return kit.buildWalnutMessage({
+    kind: 'notification',
+    attrs: { from: `Trigger: ${name}`, title: 'Trigger cannot read', outcome: 'check_unreadable', note: NOTE_NOTIFICATION },
+    body: [
+      `${subject}: its checks on ${hostLabel(applied.host)} have not been able to read what they watch for ${span}, `
+        + `since ${at(since)}. Until a check reads again, its silence does not mean nothing changed. Walnut keeps it running and `
+        + 'counts none of these as failures; the first check that reads again goes on from its cursor.',
+      `Last reason:\n${errorOf(event, applied)}`,
+      'Next: if your status or a report says this watch shows no change, correct it: say what it waits on (the sign-in or '
+        + 'the source named above). Other watches on this host may be blind for the same reason: before you ask the user to '
+        + 'renew a sign-in, check open_items for an ask about it already open, and never ask twice. If the reason is the '
+        + 'script\'s own (a wrong address, a removed source), fix the script and try it:\n'
+        + `${testLine(applied, event.id)}\nYou hear this once for this run.`,
+    ].join('\n\n'),
+  });
+}
+
 /** What the owner (or its lead) reads once the machine has failed a trigger's checks for hours. */
 export function buildMachineFaultNotice(event: TriggerCheckedEvent, applied: Applied, audience: TriggerNoticeAudience = { kind: 'owner' }): string {
   const name = applied.jobName ?? event.id;
@@ -326,9 +356,22 @@ export function toldRecently(key: string, now = Date.now()): boolean {
   return false;
 }
 
+/** A task told that a watch of it on a host cannot read, by `<task>|<host>`: once in 6 hours. */
+const unreadableToldAt = new Map<string, number>();
+const UNREADABLE_TASK_AGAIN_MS = 6 * 60 * 60 * 1000;
+
+export function unreadableToldRecently(key: string, now = Date.now()): boolean {
+  const was = unreadableToldAt.get(key);
+  if (was !== undefined && now - was < UNREADABLE_TASK_AGAIN_MS) return true;
+  if (unreadableToldAt.size >= TOLD_MAX) unreadableToldAt.clear();
+  unreadableToldAt.set(key, now);
+  return false;
+}
+
 /** Test seam. */
 export function _resetTriggerNoticesForTest(): void {
   toldAt.clear();
+  unreadableToldAt.clear();
 }
 
 /** The bells an older Walnut put in front of the user for a failing or stopped trigger. */
@@ -378,6 +421,15 @@ export async function reportTriggerHealth(event: TriggerCheckedEvent, applied: A
   if (applied.tellMachineFault) {
     const told = await tellTriggerTeam({ ...base, reach: 'team', text: (a) => buildMachineFaultNotice(event, applied, a) });
     log.cron.info('trigger blocked by the machine: told', { jobId: event.id, fault: applied.fault, told: told.to, toldTask: told.taskId });
+  }
+  if (applied.tellUnreadable) {
+    // One expired sign-in blinds every watch of a task on that host at once: its task hears it once.
+    if (unreadableToldRecently(`${applied.targetTaskId ?? ''}|${applied.host ?? ''}`, event.atMs)) {
+      log.cron.info('trigger cannot read: its task heard it lately', { jobId: event.id, taskId: applied.targetTaskId });
+    } else {
+      const told = await tellTriggerTeam({ ...base, reach: 'team', text: (a) => buildUnreadableNotice(event, applied, a) });
+      log.cron.info('trigger cannot read: told', { jobId: event.id, told: told.to, toldTask: told.taskId });
+    }
   }
   if (applied.warningsToTell?.length) {
     const told = await tellTriggerTeam({ ...base, reach: 'live-owner', text: () => buildRepairNotice(event, applied, applied.warningsToTell!) });

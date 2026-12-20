@@ -87,7 +87,8 @@ describe('the rider list names every note Walnut puts in front of a message', ()
     // and goes in front of the next message, a person's words included. One not on the list draws
     // those words inside its card. The gaps below predate this guard (2026-11-23); a new outcome
     // fails until it is on the list on both surfaces, or named here with why.
-    const KNOWN_GAPS = ['applied', 'noop', 'switch-expired', 'move-expired', 'adopted', 'released', 'check_machine_fault', 'workspace-remade'];
+    // check_unreadable (2026-12-20) rides with check_machine_fault, its sibling: both join the list together.
+    const KNOWN_GAPS = ['applied', 'noop', 'switch-expired', 'move-expired', 'adopted', 'released', 'check_machine_fault', 'check_unreadable', 'workspace-remade'];
     const block = read('src/core/sessions/wake-policy.ts').match(/export const NOTICE_RIDES: readonly string\[\] = \[([\s\S]*?)\n\];/);
     expect(block, 'wake-policy.ts declares NOTICE_RIDES').toBeTruthy();
     const rides = quotedStrings(block![1]);

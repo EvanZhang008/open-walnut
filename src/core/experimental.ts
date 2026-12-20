@@ -1195,6 +1195,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'Walnut notes how the agent ended each turn a trigger fire started. When three fires in a row ended with only the agent\'s acknowledgement line and no change made (nothing needed doing), the next fire carries one more line, inside Walnut\'s own message, asking the agent to move what it checked into the trigger\'s own check script, so it fires only when something is found, or to delete the trigger; while that goes on it says so again about every 11th fire, and a change to the trigger starts the count over. Off: the counting goes on (the log and trigger_list show it), and no fire carries the line.',
     default: false,
   },
+  {
+    id: 'trigger_unreadable_reports',
+    name: 'Triggers say when they cannot read',
+    summary: 'A trigger that could not read what it watches says "could not read", not "no change", and its task hears it.',
+    description: 'A trigger check that could not read its source this time (a sign-in expired, a source refused it) shows "could not read" with the reason on its card and in trigger_list, instead of a quiet check that looks like nothing changed. The check says so itself ("unreadable" in its answer), or Walnut reads it from what the check wrote, such as an expired token or a sign-in line. These never count toward stopping the trigger, so it goes on by itself once it reads again, and its task hears once when it has not read for 30 minutes. Off: such a check is a quiet one, as before. Takes effect at the next push of a host\'s triggers (a restart or a trigger change).',
+    default: false,
+  },
 ] as const;
 
 /**

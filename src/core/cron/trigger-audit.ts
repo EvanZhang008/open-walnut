@@ -140,6 +140,7 @@ export function checkedAuditEntry(input: {
   killedAtLimit?: boolean;
   limitSeconds?: number;
   fault?: TriggerAuditEntry['fault'];
+  unreadable?: true;
 }): TriggerAuditEntry {
   return compact({
     atMs: input.atMs,
@@ -151,6 +152,7 @@ export function checkedAuditEntry(input: {
     killedAtLimit: input.killedAtLimit ? true : undefined,
     limitSeconds: input.limitSeconds,
     fault: input.fault,
+    unreadable: input.unreadable,
   });
 }
 

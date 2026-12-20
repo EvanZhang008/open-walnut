@@ -133,7 +133,7 @@ export function slowTickReport(t: TickTimes, steps: Record<'start' | 'deliver' |
 
 export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   const { daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst = false, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg } = deps
-  const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
+  const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, unreadableOfRun, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
   const { TRIGGER_TICK_MS, armedTriggers, hostDeliveriesInFlight, fireBeingSaved, markFireSaving, triggerChecksRunning, triggerKey, heldTrigger, fireHolders, readTriggerState, persistTriggerState, sendTriggerEvent, sendTriggerFire, sendCheck, settleChecks, checksToSendAgain } = triggerStore
 
   // The clock: startTriggers (Main) sets it, stopTriggers (cleanup) clears it.
@@ -394,26 +394,37 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
         arbitrated: !!entry.def.deliver,
       })
       entry.nextRunAtMs = now + triggerCadenceMs(entry)
-      if (!fire) entry.state.lastCheck = {
-        type: 'trigger.checked', id: entry.def.id, atMs: now, outcome: 'quiet',
-        ...(decision.kind === 'quiet' ? { reason: decision.reason } : {}),
-        durationMs: proc.durationMs, nextRunAtMs: entry.nextRunAtMs, consecutiveErrors: entry.state.consecutiveErrors,
-        ...(output.warnings?.length ? { warnings: output.warnings } : {}),
-      }
+      // It ran and said it could not read (trigger-unreadable-core.ts): an error no one counts. Its cursor
+      // is kept as on any quiet run (applyCheckOutcome above); only a server that reads it hears it so.
+      const unreadable = fire ? undefined : unreadableOfRun(entry.def, output, proc)
+      if (!fire) entry.state.lastCheck = unreadable
+        ? {
+          type: 'trigger.checked', id: entry.def.id, atMs: now, outcome: 'error', error: unreadable,
+          durationMs: proc.durationMs, nextRunAtMs: entry.nextRunAtMs, consecutiveErrors: entry.state.consecutiveErrors,
+          ...(output.warnings?.length ? { warnings: output.warnings } : {}),
+        }
+        : {
+          type: 'trigger.checked', id: entry.def.id, atMs: now, outcome: 'quiet',
+          ...(decision.kind === 'quiet' ? { reason: decision.reason } : {}),
+          durationMs: proc.durationMs, nextRunAtMs: entry.nextRunAtMs, consecutiveErrors: entry.state.consecutiveErrors,
+          ...(output.warnings?.length ? { warnings: output.warnings } : {}),
+        }
       // Kept until a server is known to have read it (reportCheck), written with the run.
       if (!fire && entry.state.lastCheck) keepUnsentCheck(entry.state, entry.state.lastCheck)
       settleChecks(entry)
       const saved = persistTriggerState(entry.home, entry.def.id, entry.state)
       const markedHome = entry.home
       if (fire) markFireSaving(markedHome, entry.def.id, fire.seq, true)
-      logMsg('info', 'trigger run', {
-        id: entry.def.id, outcome: fire ? 'fired' : 'quiet',
-        ...(fire ? { seq: fire.seq, items: fire.items.length } : { reason: decision.kind === 'quiet' ? decision.reason : undefined }),
+      logMsg(unreadable ? 'warn' : 'info', 'trigger run', {
+        id: entry.def.id, outcome: fire ? 'fired' : unreadable ? 'unreadable' : 'quiet',
+        ...(fire ? { seq: fire.seq, items: fire.items.length } : unreadable ? { error: unreadable } : { reason: decision.kind === 'quiet' ? decision.reason : undefined }),
         ...(output.warnings?.length ? { warnings: output.warnings } : {}),
         durationMs: proc.durationMs, nextRunAtMs: entry.nextRunAtMs,
       })
       // `idle` rides the event only, never the state file (trigger-check-core.ts TriggerCheckedEvent.idle).
-      const report = fire ? null : { ...entry.state.lastCheck!, ...(checkIdleOf(output, decision, entry.state) ? { idle: true } : {}) }
+      const report = fire ? null : unreadable
+        ? { ...entry.state.lastCheck!, unreadable: true as const }
+        : { ...entry.state.lastCheck!, ...(checkIdleOf(output, decision, entry.state) ? { idle: true } : {}) }
       // The fire or the report goes once its state is on disk (the entry stays `running` meanwhile).
       await saved
       if (fire) {
@@ -422,6 +433,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       }
       const reason = decision.kind === 'quiet' ? decision.reason : undefined
       if (!demoQuiesce.fenced && !triggerChecksEnded) reportCheck(entry, report!)
+      if (unreadable) return { outcome: 'error', error: unreadable }
       return { outcome: 'quiet', ...(reason ? { reason } : {}) }
     } finally {
       entry.running = false

@@ -57,6 +57,12 @@ export interface TriggerTemplateCheckResult {
   items?: Array<{ id: string; title?: string; [key: string]: unknown }>
   input?: string
   state?: unknown
+  /**
+   * This run could not read what it watches (an account that needs signing in again, a source that
+   * refused it): why, in one line, with `fire: false`. Never a bare quiet answer for a failed read
+   * (trigger-unreadable-core.ts; ratchet tests/core/routines/trigger-check-unreadable-ratchet.test.ts).
+   */
+  unreadable?: string
 }
 
 export interface TriggerTemplateCheckInput {

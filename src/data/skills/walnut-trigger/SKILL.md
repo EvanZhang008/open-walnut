@@ -153,8 +153,8 @@ Pick the source the user is already signed in to, in this order:
    A check reads a plugin op's or an `api` answer plain (`jq '.events'`): its output
    reaches a session only inside the fire's frame. Any other script (no check, no
    session) reads outside data framed, its value under `external_content.data`.
-   Never print `fire: false` when such a call fails: let the error show, so a
-   refused call reads as a broken check, not as "nothing yet".
+   Never print `fire: false` when such a call fails: let the error show (or print
+   `unreadable`, below), so a refused call never reads as "nothing yet".
 3. **An MCP server the user has** (`claude mcp list`, `~/.claude.json`, the
    project's `.mcp.json`): start it from the script and speak JSON-RPC over its
    stdio, one call per run (template below). Use the same command and env the
@@ -207,7 +207,23 @@ stdin :  {"state": <what you printed last run, or null>, "lastFireAt": "<ISO>|nu
 stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input": "...", "state": {"cursor": "..."}}
          {"fire": false, "state": {"cursor": "..."}}
          {"fire": false, "idle": true}
+         {"fire": false, "unreadable": "sign-in expired: HTTP 401 Unauthenticated"}
 ```
+
+- **Could not read (`unreadable`).** A run that could not read what it watches
+  (an expired sign-in or token, a 401 or 403, a refused call, a source that is
+  down) prints `{"fire": false, "unreadable": "<why>"}`, **never a bare
+  `fire: false`**: that reads as "nothing changed" while nothing was read
+  (2026-12-20: a sign-in expired overnight and a dozen code review and prod
+  watches each reported "no change" for twelve hours). Walnut shows the run as
+  `could not read: <why>` in trigger_list and History, counts it toward no stop
+  (the trigger goes on by itself once it reads again), keeps the `state` you
+  print (print the one you got, unchanged, so the cursor never moves past what
+  was not read), and tells this task once when it has not read for 30 minutes. A quiet run
+  whose own log lines or extra JSON words say a sign-in or credential failed
+  ("401", "Unauthenticated", "token expired", "signed out") is read the same
+  way, but say it yourself: `trigger_test` shows `unreadable` for both. A
+  broken script (a bug, bad output) still exits non-zero.
 
 - **`items` vs a bare fire.** With `items`, Walnut dedups on `id`: only ids it
   has never delivered count, so a run whose ids are all known is quiet. Use it

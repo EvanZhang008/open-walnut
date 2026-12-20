@@ -582,7 +582,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       childUse: {},
       demoTriggerChecks: new AbortController(), demoTriggerCheckPids: new Set<number>(), triggerChecksRunning: new Set<unknown>(),
       runCheckProcess, buildCheckStdin: core.buildCheckStdin, parseCheckStdout: core.parseCheckStdout, checkErrorOf: core.checkErrorOf,
-      applyCheckError: core.applyCheckError, decideCheck: core.decideCheck, applyCheckOutcome: core.applyCheckOutcome,
+      applyCheckError: core.applyCheckError, decideCheck: core.decideCheck, applyCheckOutcome: core.applyCheckOutcome, unreadableOfRun: core.unreadableOfRun,
       triggerCheckCore: { ...core, runCheckProcess },
       triggerCadenceMs: () => 60_000, runClock: () => 'held', GATEWAY_SHIM_DIR: '/stub-shim',
       // The tick's start budget (module level in daemon-trigger-runs.ts), the real one.

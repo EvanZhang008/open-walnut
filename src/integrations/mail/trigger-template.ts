@@ -18,6 +18,10 @@
  * A trigger watching one correspondent or subject (`from`, `subject`) fires on his reply alone, so
  * a task waiting on his answer hears it; a whole-inbox trigger never wakes for his own mail, which
  * waits (its own cursor, `sentSince`) for the next fire.
+ *
+ * A cache no sync fills is not "no new mail": while every watched account waits for a new sign-in
+ * (`auth-required`), a run with nothing to fire says it could not read them
+ * (`unreadable`, trigger-unreadable-core.ts), so the trigger shows it and its task hears it.
  */
 import type { MailStore } from './store.js'
 import type { MailAccountDto, MailMessageDto } from './contract.js'
@@ -202,10 +206,17 @@ export function createMailTriggerTemplate(deps: MailTriggerDeps) {
           at: new Date(at).toISOString(),
         })),
       ]
+      // Every watched account waits for a sign-in: what the cache holds says nothing about new mail.
+      // One of several (an account left behind) is the mail page's to show; the rest still read.
+      const watched = items.length ? [] : (await deps.listAccounts()).filter((a) => !params.account || a.accountId === params.account)
+      const blind = watched.length && watched.every((a) => a.state === 'auth-required') ? watched : []
       return {
         fire: items.length > 0,
         items,
         state: { armedAt: cursor.armedAt, since, sentSince, sentArmedAt: cursor.sentArmedAt },
+        ...(blind.length
+          ? { unreadable: `the mail account${blind.length === 1 ? '' : 's'} ${blind.map((a) => a.address).join(', ')} need${blind.length === 1 ? 's' : ''} signing in again, so new mail there is not read` }
+          : {}),
       }
     },
   }

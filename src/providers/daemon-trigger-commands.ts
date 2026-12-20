@@ -42,7 +42,7 @@ export interface DaemonTriggerCommandsDeps<W extends TriggerSocket> {
 
 export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: DaemonTriggerCommandsDeps<W>) {
   const { triggerStore, triggerRuns, demoQuiesce, checkCallers, GATEWAY_SOCK_PATH, clockHostStart, walnutScope, gatewayClientHomes, foreignHomeRefusal, logMsg } = deps
-  const { ackFire, buildCheckStdin, checkErrorOf, claimFires, clampTimeoutSeconds, decideCheck, emptyHostState, markHostDelivered, newItemsOf, parseCheckStdout, runCheckProcess, triggerStateFileName, MIN_EVERY_MS, checkCallerEnv, testCheckCaller, takeTriggerStateSnapshot, seedTriggerState } = deps.judge
+  const { ackFire, buildCheckStdin, checkErrorOf, claimFires, clampTimeoutSeconds, decideCheck, unreadableOfRun, emptyHostState, markHostDelivered, newItemsOf, parseCheckStdout, runCheckProcess, triggerStateFileName, MIN_EVERY_MS, checkCallerEnv, testCheckCaller, takeTriggerStateSnapshot, seedTriggerState } = deps.judge
   const { TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggersConfigureGate, triggerKey, heldTrigger, triggerFor, triggerStateDirOf, triggerStatePath, persistTriggerState, persistTriggersFile, triggerWritesLanded, triggerFileUnsaved, triggerOwnerOf } = triggerStore
   const { checkRunFence, otherWalnutDataOf, runClock, runTrigger } = triggerRuns
 
@@ -142,6 +142,9 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
         wouldFire: !!output && decideCheck(def, output, state, now).kind === 'fire',
         newItemCount: output ? newItemsOf(output.items, state).length : 0,
       }
+      // What it would report armed under a server that reads it, whatever this trigger's def says.
+      const unreadable = output && !error ? unreadableOfRun({ takesUnreadable: true }, output, proc) : undefined
+      if (unreadable) result.unreadable = unreadable
       // A test is a human pressing a button on host data, so it is worth one line:
       // "the check the form showed me was fine" is otherwise unverifiable later.
       logMsg('info', 'trigger test', {

@@ -33,7 +33,8 @@ const CHECK_CONTRACT =
   + 'comes back verbatim on the next run\'s stdin. A non-zero exit, a timeout, no JSON last line or over 64KB of stdout is a '
   + 'check error: the first is reported into this session, five in a row stop the trigger and tell this session (or its '
   + 'lead); trigger_update fixes it in place. An id over 200 chars is shortened (the original kept as fullId) and an item '
-  + 'with no string id dropped, each with a warning.'
+  + 'with no string id dropped, each with a warning. A run that cannot read its source (an expired sign-in, a refused '
+  + 'call) prints {"fire":false,"unreadable":"why"}, never a bare fire:false: it reads "could not read" and never stops the trigger.'
 
 const TRIGGER_LIST_BINDING: HttpBinding = { method: 'GET', path: '/routines' }
 
@@ -494,7 +495,8 @@ defineOp({
       )
     }
     const result = (body?.result ?? {}) as {
-      parsed?: { warnings?: unknown } | null; wouldFire?: boolean; newItemCount?: number; error?: string | null
+      parsed?: { warnings?: unknown; unreadable?: unknown } | null; wouldFire?: boolean; newItemCount?: number; error?: string | null
+      unreadable?: string
     }
     // A test of an armed trigger (id) is fixed on that trigger, never armed a second time.
     const armed = typeof id === 'string' && id.trim() ? id.trim() : ''
@@ -502,7 +504,14 @@ defineOp({
     const repaired = warnings.length
       ? ` Walnut had to repair its output, so it still counts, but fix the script: ${warnings.join('; ')}.`
       : ''
-    const outcome = result.parsed
+    // It could not read (trigger-unreadable-core.ts): said by the script, or read from what it wrote.
+    const unreadable = typeof result.unreadable === 'string' && result.unreadable ? result.unreadable : ''
+    const saidUnreadable = typeof result.parsed?.unreadable === 'string'
+    const outcome = result.parsed && unreadable
+      ? saidUnreadable
+        ? `The script parsed and says it COULD NOT READ its source (${unreadable}). Armed (with trigger_unreadable_reports on), such a run shows as an error that never stops the trigger.${repaired}`
+        : `The script printed fire:false, but what it wrote says it COULD NOT READ its source (${unreadable}). Armed (with trigger_unreadable_reports on), Walnut reports such a run as an error, not as nothing changed.${repaired}`
+      : result.parsed
       ? result.wouldFire
         ? `The script parsed and WOULD fire now (${result.newItemCount ?? 0} new item(s)).${repaired}`
         : `The script parsed and would NOT fire right now — that is a working check with nothing to report.${repaired}`
@@ -526,6 +535,8 @@ defineOp({
         ? `Fix the refused call in the script (the op's name, and its arguments as the op takes them), test again, and let the script fail (non-zero exit) when a walnut call fails, so it never reads as "nothing yet".`
       : !result.parsed
         ? 'Fix the script so its LAST stdout line is one JSON object with a boolean "fire", then test again.'
+      : unreadable && !saidUnreadable
+        ? 'Make the script say it itself: on a failed read print {"fire":false,"unreadable":"<why>"} (or exit non-zero for a broken script), never a bare fire:false, then test again.'
         : limit?.warning
           ? `Make it finish well inside its time limit (or pass a larger timeoutSeconds), test again, then ${armed
             ? `give trigger ${armed} the same timeoutSeconds with trigger_update (same id, nothing it saw is lost).`

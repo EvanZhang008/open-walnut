@@ -25,6 +25,7 @@ import {
 } from './trigger-clock-core.js';
 import type { GatewayErrorCode } from './gateway-core.js';
 import { CHECK_CALL_REFUSED_OP } from './check-call-report.js';
+import { readFailureOf, unreadableErrorText, unreadableField } from './trigger-unreadable-core.js';
 import { pathWithShim } from './own-walnut-first.js';
 import { isCardRecordCall } from './away-host-answers-core.js';
 
@@ -174,6 +175,12 @@ export interface TriggerDef {
   limits?: TriggerLimits;
   deliver?: TriggerDeliverSpec;
   /**
+   * The server reads an unreadable report (trigger-unreadable-core.ts): a check run that could not
+   * read goes to it as an error that never counts toward the stop. Without it (an older server, or
+   * the trigger_unreadable_reports experiment off) such a run is the quiet run it always was.
+   */
+  takesUnreadable?: true;
+  /**
    * A clock routine whose run starts a NEW session on this host (a claude-code
    * routine, clock-host-start-v1): what that run is, so the host starts it itself
    * when no server took it in time (clock-host-start-core.ts).
@@ -213,6 +220,11 @@ export interface TriggerCheckOutput {
    * run or request of the task's own still going). Only a quiet run reports it (checkIdleOf).
    */
   idle?: true;
+  /**
+   * The script printed `"unreadable": "<why>"` (or `true`): it could not read what it watches this
+   * run (a sign-in expired, a source refused it). Only a quiet run reports it (unreadableOfRun).
+   */
+  unreadable?: string;
   /**
    * Contract slips the daemon repaired instead of failing the run: an over-long
    * id it shortened, an item it dropped. The run still counts as a good one.
@@ -342,6 +354,8 @@ export interface TriggersTestResult {
   error: string | null;
   wouldFire: boolean;
   newItemCount: number;
+  /** Armed, this run would report it could not read (unreadableOfRun): the error it would show. */
+  unreadable?: string;
 }
 
 /** daemon → server after a run that did not fire. */
@@ -370,6 +384,12 @@ export interface TriggerCheckedEvent {
    * check would call a field it does not know corrupt. An older daemon never sends it.
    */
   idle?: true;
+  /**
+   * An error that says the check could not read its source (trigger-unreadable-core.ts), not that
+   * its script broke: never counted toward the stop. Event only, like `fault`. Sent only for a def
+   * with `takesUnreadable`, so an older server never reads it.
+   */
+  unreadable?: true;
   /** Latest host status sent again at configure, not a new check. */
   replay?: true;
 }
@@ -725,6 +745,9 @@ export function parseCheckStdout(stdout: string): ParsedCheck {
   // Advisory, so a wrong value never fails the run: it is dropped with a warning.
   if (r.idle !== undefined && typeof r.idle !== 'boolean') warn('"idle" must be true or false; it was ignored');
   const idle = r.idle === true;
+  const unreadable = unreadableField(r.unreadable);
+  if (r.unreadable !== undefined && r.unreadable !== false && !unreadable) warn('"unreadable" must be a reason (a string) or true; it was ignored');
+  if (unreadable && r.fire) warn('"unreadable" was ignored: a run that fires has read something');
 
   const hasState = Object.prototype.hasOwnProperty.call(r, 'state');
   if (hasState) {
@@ -748,6 +771,7 @@ export function parseCheckStdout(stdout: string): ParsedCheck {
       ...(hasState ? { state: r.state ?? null } : {}),
       hasState,
       ...(idle ? { idle: true as const } : {}),
+      ...(unreadable && !r.fire ? { unreadable } : {}),
       ...(warnings.length ? { warnings: boundedWarnings(warnings) } : {}),
     },
     inputTruncated,
@@ -1119,6 +1143,20 @@ export function checkErrorOf(proc: CheckProcessResult, parsed: ParsedCheck | nul
   }
   if (parsed && !parsed.ok) return parsed.error;
   return null;
+}
+
+/**
+ * The error a quiet run reports because it could not read its source, or undefined: the script's
+ * own `unreadable`, else a line it wrote about itself that says a sign-in or a credential failed
+ * (trigger-unreadable-core.ts readFailureOf). Only for a def whose server reads the report, only a
+ * run that printed `fire: false`. Redacted: the text travels as far as any check error.
+ */
+export function unreadableOfRun(
+  def: Pick<TriggerDef, 'takesUnreadable'>, output: Pick<TriggerCheckOutput, 'fire' | 'unreadable'>, proc: Pick<CheckProcessResult, 'stdout' | 'stderrTail'>,
+): string | undefined {
+  if (def.takesUnreadable !== true || output.fire) return undefined;
+  const reason = output.unreadable ?? readFailureOf(proc.stdout, proc.stderrTail);
+  return reason ? unreadableErrorText(redactSecrets(reason)) : undefined;
 }
 
 // ── Running ──
@@ -1617,6 +1655,7 @@ export function triggersSetHash(defs: TriggerDef[]): string {
     // it always had and an upgrade does not rewrite every triggers.json.
     ...(d.deliver ? [d.deliver.home, d.deliver.taskId, d.deliver.prompt] : []),
     ...(d.start ? ['start', clockStartKey(d.start)] : []),
+    ...(d.takesUnreadable ? ['unreadable'] : []),
   ]);
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 12);
 }
@@ -1739,6 +1778,7 @@ export function validateTriggerDef(raw: unknown): { ok: true; def: TriggerDef } 
         ? { limits: { maxFiresPerDay: Math.floor(limits.maxFiresPerDay) } }
         : {}),
       ...(deliver ? { deliver } : {}),
+      ...(r.takesUnreadable === true ? { takesUnreadable: true as const } : {}),
     },
   };
 }
@@ -1893,7 +1933,11 @@ export function templateCheckGap(
     const minutes = Math.round(waited / 60_000);
     return { error: `this check has not run for ${minutes} minutes: ${reason}` };
   }
-  return { line: JSON.stringify({ fire: false, state: { [PENDING_KEY]: { since, reason: reason.slice(0, 300) }, state: input.state } }) };
+  // Said as a read that did not happen (trigger-unreadable-core.ts), never as nothing new; an older daemon reads it as quiet.
+  return { line: JSON.stringify({
+    fire: false, unreadable: `Walnut could not run this check: ${reason.slice(0, 200)}`,
+    state: { [PENDING_KEY]: { since, reason: reason.slice(0, 300) }, state: input.state },
+  }) };
 }
 
 /**

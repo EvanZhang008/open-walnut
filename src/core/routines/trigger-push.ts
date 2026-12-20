@@ -27,6 +27,7 @@ import { DELIVER_PROMPT_MAX, FIRE_BUDGET_UNLIMITED, clampTimeoutSeconds, trigger
 import type { TriggerDef, TriggerDeliverSpec, TriggersConfigurePayload } from '../../providers/trigger-check-core.js';
 import { cloudModeSkipsJob } from '../cron/jobs.js';
 import type { CronJob } from '../cron/types.js';
+import { experimentCache } from '../experimental-cache.js';
 import type { HostClocks } from './clock-placement.js';
 
 /** The routine's own instruction text, whichever executor holds it. */
@@ -61,6 +62,9 @@ export interface CompiledTriggers {
   rejected?: () => Promise<void>;
 }
 
+/** trigger_unreadable_reports: the server reads an unreadable report, so each def says so (TriggerDef.takesUnreadable). */
+export const unreadableReports = experimentCache('trigger_unreadable_reports');
+
 /** One stored job → one wire def. Returns null when the job is not a trigger for this host. */
 export function triggerDefOf(job: CronJob, host: string): TriggerDef | null {
   if (!job.check || !job.enabled) return null;
@@ -93,6 +97,8 @@ export function checkDefOf(job: CheckJob): TriggerDef {
       ? { limits: { maxFiresPerDay: wireFireCap(job.check.maxFiresPerDay) } }
       : {}),
     ...(deliver ? { deliver } : {}),
+    // Last read value: compileTriggersForHost reads the switch before it compiles. An older daemon drops it.
+    ...(unreadableReports.now() ? { takesUnreadable: true as const } : {}),
   };
   return def;
 }
@@ -155,6 +161,7 @@ export async function compileTriggersForHost(
   const { getCronService } = await import('../../web/routes/cron.js');
   const service = getCronService();
   if (!service) return null;
+  await unreadableReports.on();
   const aliases = aliasesOf(host, opts.sameDaemon);
   // The checks of this machine's own host row run on this machine's own daemon, and the row never connects, so no push of its
   // own would ever arm them: they ride the push for `__local__`. Only the checks: a clock is placed by `aliases`, which never

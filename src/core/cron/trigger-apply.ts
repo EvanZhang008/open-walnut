@@ -13,6 +13,7 @@
 
 import { MAX_CONSECUTIVE_CHECK_ERRORS, isHostDelivery, isMachineFaultKind } from '../../providers/trigger-check-core.js';
 import type { MachineFaultKind, TriggerCheckedEvent, TriggerFiredEvent } from '../../providers/trigger-check-core.js';
+import { UNREADABLE_ERROR_PREFIX } from '../../providers/trigger-unreadable-core.js';
 import type { CronEvent, CronJob, CronServiceState, OwedFire, SentInfo } from './types.js';
 import { recordCheckBatched, type CheckRecord } from './trigger-check-batch.js';
 import { sendWithin } from '../../lib/send-deadline.js';
@@ -93,6 +94,13 @@ export interface TriggerCheckedApplied {
    * (or its lead) has not been told about this run of them: since when.
    */
   tellMachineFault?: { sinceMs: number };
+  /** This error says the check could not read its source (trigger-unreadable-core.ts): recorded, never counted. */
+  unreadable?: true;
+  /**
+   * The check has not been able to read its source for UNREADABLE_TELL_AFTER_MS, and the owning task
+   * (or its lead) has not been told about this run of them: since when.
+   */
+  tellUnreadable?: { sinceMs: number };
 }
 
 /** A trigger the fire budget keeps holding is worth one notice a day, not one per check. */
@@ -115,6 +123,15 @@ export const CHECK_ERROR_USER_AFTER_MS = 30 * 60 * 1000;
  * stop: a trigger the machine failed overnight still runs when the machine is back.
  */
 export const MACHINE_FAULT_QUIET_MAX_MS = 6 * 60 * 60 * 1000;
+/**
+ * How long a check may go on not reading its source (an expired sign-in, a refused call) before its
+ * task hears it, once for the run. Shorter than a machine fault's: nothing else tells that task its
+ * watch is blind (2026-12-20: twelve hours of "nothing changed" from checks that read nothing).
+ * Long enough that a deploy restart or one refused call wakes no one.
+ */
+export const UNREADABLE_TELL_AFTER_MS = 30 * 60 * 1000;
+/** A source that comes and goes is told at most this often, whatever its runs. */
+export const UNREADABLE_TELL_AGAIN_MS = 12 * 60 * 60 * 1000;
 
 /** The task a session-executor routine delivers into, if it has one. */
 export function routineTargetTask(job: CronJob): string | undefined {
@@ -287,7 +304,10 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     return { result: { found: true, disabled: false, ignored: true }, write: 'none', events: [] };
   }
   // What a routine check must not change for its write to wait (persistRoutineCheck).
-  const before = { errors: job.state.consecutiveErrors ?? 0, lastError: job.state.lastError, faultSince: job.state.machineFaultSinceMs };
+  const before = {
+    errors: job.state.consecutiveErrors ?? 0, lastError: job.state.lastError, faultSince: job.state.machineFaultSinceMs,
+    unreadableSince: job.state.unreadableSinceMs,
+  };
   // A deadline kill is said as one, with the limit, whichever daemon version worded it.
   const limitS = timeLimitSeconds(job.check);
   const killedAtLimit = event.outcome === 'error' && isTimeLimitError(event.error);
@@ -296,10 +316,27 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
   // the machine's own alarm has it, so it neither counts toward the stop nor tells anyone. The
   // daemon kept the trigger's cursor and unseen items, so the next good check reports them.
   const fault = event.outcome === 'error' && isMachineFaultKind(event.fault) ? event.fault : undefined;
+  // The check ran and said it could not read (trigger-unreadable-core.ts): its source's fault, not its script's.
+  // A replay never carries the flag (the host's state file keeps none): its words say it, and it only shows.
+  const unreadable = event.outcome === 'error' && !fault
+    && (event.unreadable === true || (event.replay === true && (event.error ?? '').startsWith(UNREADABLE_ERROR_PREFIX)));
   // A run of them starts at its first; any other new outcome ends it (a replay changes nothing).
   if (!event.replay) {
     if (!fault) job.state.machineFaultSinceMs = undefined;
     else if (typeof job.state.machineFaultSinceMs !== 'number') job.state.machineFaultSinceMs = atMs;
+    // A machine fault between says nothing about the source: the run goes on.
+    if (!unreadable && !fault) job.state.unreadableSinceMs = undefined;
+    else if (typeof job.state.unreadableSinceMs !== 'number') job.state.unreadableSinceMs = atMs;
+  }
+  // Past its grace, told once per run of them (trigger-health.ts), and never counted.
+  const unreadableSince = job.state.unreadableSinceMs;
+  let tellUnreadable: TriggerCheckedApplied['tellUnreadable'];
+  if (unreadable && !event.replay && job.enabled && typeof unreadableSince === 'number'
+    && atMs - unreadableSince >= UNREADABLE_TELL_AFTER_MS && job.state.unreadableToldSinceMs !== unreadableSince
+    && atMs - (job.state.unreadableToldAtMs ?? 0) >= UNREADABLE_TELL_AGAIN_MS) {
+    job.state.unreadableToldSinceMs = unreadableSince;
+    job.state.unreadableToldAtMs = atMs;
+    tellUnreadable = { sinceMs: unreadableSince };
   }
   // Past the quiet window, told once per run of them (trigger-health.ts), and still not counted.
   const faultSince = job.state.machineFaultSinceMs;
@@ -311,12 +348,14 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
   }
   // An error that is no strike against the script: one replayed from before (it may be the outage
   // itself), or the machine's.
-  const notCounted = event.outcome === 'error' && (event.replay === true || fault !== undefined);
+  const notCounted = event.outcome === 'error' && (event.replay === true || fault !== undefined || unreadable);
 
   if (event.outcome === 'error') {
     if (notCounted) {
       // Shown on the card; the error count and the run history are left as they were.
       job.state.lastError = error;
+      // A check that ran to its answer proves its script works: the run of script errors is over, as on the host.
+      if (unreadable && !event.replay) job.state.consecutiveErrors = 0;
     } else {
       applyJobResult(state, job, {
         status: 'error',
@@ -343,6 +382,7 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     ...(killedAtLimit ? { killedAtLimit: true } : {}),
     limitSeconds: limitS,
     ...(fault ? { fault } : {}),
+    ...(unreadable ? { unreadable: true as const } : {}),
     // Nothing it watches is in flight (trigger-check-core.ts checkIdleOf); only a quiet run says so.
     ...(event.outcome === 'quiet' && event.idle === true ? { idle: true as const } : {}),
   };
@@ -351,7 +391,7 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
   // the daemon reports a fire through that path, never through checked.
   job.state.checkLog = appendAudit(
     job.state.checkLog,
-    checkedAuditEntry({ atMs, outcome: event.outcome, reason: event.reason, durationMs, error, warnings: event.warnings, limitSeconds: limitS, ...(killedAtLimit ? { killedAtLimit } : {}), ...(fault ? { fault } : {}) }),
+    checkedAuditEntry({ atMs, outcome: event.outcome, reason: event.reason, durationMs, error, warnings: event.warnings, limitSeconds: limitS, ...(killedAtLimit ? { killedAtLimit } : {}), ...(fault ? { fault } : {}), ...(unreadable ? { unreadable: true as const } : {}) }),
     TRIGGER_CHECK_LOG_MAX,
   );
   const warnings = event.outcome === 'quiet' ? auditWarnings(event.warnings) : undefined;
@@ -388,8 +428,14 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
   }
 
   // A replayed quiet check (one its host ran while no server was here) is as routine as a live one.
-  const routine = event.outcome === 'quiet' && !disabled && !warningsToTell && !budgetHeld
-    && Object.keys(health).length === 0 && before.errors === 0 && before.lastError === undefined && before.faultSince === undefined;
+  // A check that still cannot read, with the same words as the one before and nothing to tell, is as
+  // routine as a quiet one: a sign-in expired overnight must not write the store on every check.
+  // Compared by kind, not by words: a reason that carries a request id changes every check.
+  const stillUnreadable = unreadable && !event.replay && !tellUnreadable && !!before.lastError?.startsWith(UNREADABLE_ERROR_PREFIX)
+    && before.errors === 0 && typeof before.unreadableSince === 'number' && before.unreadableSince === job.state.unreadableSinceMs;
+  const routine = (event.outcome === 'quiet' || stillUnreadable) && !disabled && !warningsToTell && !budgetHeld
+    && Object.keys(health).length === 0 && before.faultSince === undefined
+    && (stillUnreadable || (before.errors === 0 && before.lastError === undefined && before.unreadableSince === undefined));
   const write = routine ? 'routine' : 'now';
   // 'updated' is what the Routines card listens to (cron:job-updated): without
   // it a quiet check only shows up after a manual reload. A quiet check carries the
@@ -400,7 +446,8 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
   const updated: CronEvent = {
     jobId: job.id,
     action: 'updated',
-    ...(event.outcome === 'error' ? { status: 'error' as const, error } : { job }),
+    // An unreadable check is no failed run: its job goes along, as a quiet one's does.
+    ...(event.outcome === 'error' && !unreadable ? { status: 'error' as const, error } : { job }),
     nextRunAtMs: job.state.nextRunAtMs,
     // Stopped after its errors: no longer armed, which the status pass re-reads on (routinesChanged).
     ...(disabled ? { edit: true as const } : {}),
@@ -422,6 +469,8 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     ...(warningsToTell ? { warningsToTell } : {}),
     ...(fault ? { fault } : {}),
     ...(tellMachineFault ? { tellMachineFault } : {}),
+    ...(unreadable ? { unreadable: true as const } : {}),
+    ...(tellUnreadable ? { tellUnreadable } : {}),
     ...health,
   };
   return { result, write, events: [updated] };

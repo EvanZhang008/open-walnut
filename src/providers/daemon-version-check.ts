@@ -329,6 +329,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/trigger-check-core.ts',
   // The report a trigger check sends of a call refused as written, relayed apart (checkGatewayCall).
   'src/providers/check-call-report.ts',
+  // What a check run that could not read its source reports (unreadableOfRun): same lockstep rule.
+  'src/providers/trigger-unreadable-core.ts',
   // The CLI's refusal to answer a call into a file on a machine without the user's data (wn-cli.ts).
   'src/providers/cli-export-brake.ts',
   // The fire envelope a host builds for a fire no server claimed, and the sidecar

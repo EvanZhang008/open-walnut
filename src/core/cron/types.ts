@@ -131,6 +131,8 @@ export type TriggerAuditEntry = {
   limitSeconds?: number;
   /** Check errors only: the machine failed it, not the check (trigger-check-core.ts MACHINE_FAULT_KINDS). */
   fault?: MachineFaultKind;
+  /** Check errors only: the check ran and could not read its source (trigger-unreadable-core.ts): not counted. */
+  unreadable?: true;
   /**
    * A run's outcome that came before the row of the fire that started it (the run ended before
    * the fire was recorded): the run's ref (its task id), so that row folds it in when it is
@@ -155,6 +157,8 @@ export type TriggerLastCheck = {
   limitSeconds?: number;
   /** An error the machine caused, not the check (trigger-check-core.ts MACHINE_FAULT_KINDS): not counted. */
   fault?: MachineFaultKind;
+  /** An error that says the check could not read its source (trigger-unreadable-core.ts): not counted. */
+  unreadable?: true;
   /**
    * A quiet check whose script said nothing it watches is in flight now (`"idle": true`,
    * trigger-check-core.ts checkIdleOf). A watch of the task's own work counts as that work going on
@@ -412,6 +416,15 @@ export type CronJobState = {
   machineFaultSinceMs?: number;
   /** The run of machine-failed checks (named by its start) the owning task or its lead was told about. */
   machineFaultToldSinceMs?: number;
+  /**
+   * Check jobs only: when the current run of checks that could not read their source began
+   * (trigger-apply.ts UNREADABLE_TELL_AFTER_MS). Any other outcome ends it.
+   */
+  unreadableSinceMs?: number;
+  /** The run of unreadable checks (named by its start) the owning task or its lead was told about. */
+  unreadableToldSinceMs?: number;
+  /** When it was last told one (trigger-apply.ts UNREADABLE_TELL_AGAIN_MS). */
+  unreadableToldAtMs?: number;
   /**
    * Check jobs only: the highest fire already processed, as (epoch, seq). The
    * daemon's seq restarts at 0 whenever its state file is recreated (a reboot

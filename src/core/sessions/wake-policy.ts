@@ -63,6 +63,9 @@ export const NOTICE_RIDES: readonly string[] = [
   // The machine has failed the session's own trigger's checks for hours (trigger-health.ts): nothing in
   // the script to fix, so it waits for the next turn and wakes nobody (2026-11-16, a full disk woke nine).
   'check_machine_fault',
+  // The session's own trigger has not read its source for a while (an expired sign-in, trigger-health.ts):
+  // nothing in the script to fix, and one sign-in blinds dozens of watches at once, so it waits for the next turn.
+  'check_unreadable',
   // The task's removed workspace was made again (workspaces/remake.ts): told once, in front of the
   // messages that waited on the folder, never on its own.
   'workspace-remade',
