@@ -3725,6 +3725,7 @@ export class DaemonConnection {
         // The last await before setConnected(true), the connected edge.
         this.throwIfLocalDialAbandoned()
         if (!ok) {
+          this.throwIfClosedDuringHello()
           log.session.warn('DaemonConnection: local connect hello failed — proceeding anyway', {
             host: this.hostKey,
           })
@@ -8069,6 +8070,20 @@ export class DaemonConnection {
     return iso.mode === 'isolated' ? { key: iso.key, daemonDir: this._remoteDir } : null
   }
 
+  /**
+   * On a path that goes on with the daemon as it is after its hello failed: a socket that closed
+   * under the hello is a dial that failed, never a link. Its close came before the link was
+   * connected, so nothing marked it lost or dialled again; marked connected anyway, the link sent
+   * every command into the closed socket and each waited out its whole timeout (2026-12-20: a
+   * reconnect landed on a test's daemon as it stopped, and its offline drain waited 30 s, holding
+   * every drain that joined it). The caller's dial fails instead, and a reconnect tries again.
+   */
+  private throwIfClosedDuringHello(): void {
+    if (this.ws?.readyState === WebSocket.OPEN) return
+    this.closeTransport()
+    throw new Error(`the link to ${this.hostKey} closed during its hello`)
+  }
+
   private async verifyCapabilities(): Promise<boolean> {
     this._helloConfirmed = false
     try {
@@ -9648,6 +9663,7 @@ export class DaemonConnection {
     const ok = await this.verifyCapabilities()
     this.endDialIf(this._destroyed)
     if (!ok) {
+      this.throwIfClosedDuringHello()
       log.session.warn('DaemonConnection: direct connect hello failed — proceeding anyway', {
         host: this.hostKey, wsUrl,
       })
@@ -10953,6 +10969,7 @@ export class DaemonConnection {
       // instance-change detection would then silently miss restarts.
       const ok = await this.verifyCapabilities()
       if (!ok) {
+        this.throwIfClosedDuringHello()
         log.session.warn('DaemonConnection: local reconnect hello failed — proceeding anyway', {
           host: this.hostKey,
         })
