@@ -246,6 +246,21 @@ describe('backup gateway', () => {
     expect(LEADER_OPS).not.toContain('session_start')
   })
 
+  it('answers host_list and host_get on its replica, its own view of the fleet; host_load and host_exec it does not take', async () => {
+    const calls: Array<[string, Record<string, unknown>]> = []
+    const h = harness({ executeOp: async (name, args) => { calls.push([name, args]); return { ok: true, result: { hosts: [{ host: 'devbox', seenBy: 'companion' }] } } } })
+    await h.gw.handle('devbox', h.frame({ name: 'host_list', args: {} }))
+    expect(h.answer()).toMatchObject({ result: { hosts: [{ host: 'devbox', seenBy: 'companion' }], viaLeader: true } })
+    await h.gw.handle('devbox', h.frame({ name: 'host_get', args: { host: 'oldbox' } }))
+    expect(calls).toEqual([['host_list', {}], ['host_get', { host: 'oldbox' }]])
+    for (const name of ['host_load', 'host_exec']) {
+      await h.gw.handle('devbox', h.frame({ name, args: {} }))
+      expect(h.answer(), name).toMatchObject({ errorCode: 'hub_unreachable' })
+      expect(String(h.answer()!.error), name).toContain('host_list, host_get')
+    }
+    expect(calls).toHaveLength(2)
+  })
+
   it('a call its daemon could not prove runs unproven (task_create\'s start meets the same ceiling as through the Mac)', async () => {
     const calls: Array<Record<string, unknown>> = []
     const h = harness({ executeOp: async (_name, _args, ctx) => { calls.push(ctx as Record<string, unknown>); return { ok: true, result: {} } } })

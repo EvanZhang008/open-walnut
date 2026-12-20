@@ -37,6 +37,10 @@
  *                               (core/approvals/led-asks.ts) an approval's asker ops leave that check:
  *                               their route's plain final `needs_leader` is the answer, which the
  *                               process manager relays to a cloud companion that leads this host
+ *   a command or a copy on a    `needs_leader {why:'host_acts_wait_for_mac', final}` at once
+ *   host                        (hostActsRefusal): the companion never runs one, so the daemon
+ *                               never relays it; the words name the session's own shell when its
+ *                               target is this host
  *   too little time left        a call the daemon held while the Mac went quiet comes with what
  *                                is left of its time (`answerInMs`): it runs within that, and when
  *                                that is too short for the op (a start needs its start budget) it
@@ -50,6 +54,7 @@ import { refreshLocalTasksHere, type LocalTasksHere } from '../core/replication/
 import { keptLocalRefusal, leavesKeptLocalCheck, namesLedAsk, triggerIdOf, type KeptTrigger } from './kept-local-calls.js'
 import { leaderWords } from '../core/replication/needs-leader.js'
 import { ledAsksSwitchOn } from '../core/approvals/led-asks.js'
+import { HOST_ACTS_WHY, hostActsWords, isHostActsOp } from '../providers/away-host-answers-core.js'
 
 /** The route refusals that go back with their own code: the daemon's away answer, and the two a caller retries. */
 const LIFTED = ['needs_leader', 'queue_full', 'throttled'] as const
@@ -113,6 +118,24 @@ export function awayReply(reply: Record<string, unknown>): Record<string, unknow
   if (typeof detail.why === 'string' && Object.prototype.hasOwnProperty.call(AWAY_NOT_FINAL, detail.why)) return reply
   if (detail.final === true) return reply
   return { ...reply, detail: { ...detail, final: true } }
+}
+
+/**
+ * A command or a copy on a host while the leader is away (away-host-answers-core.ts HOST_ACTS_OPS),
+ * refused here before anything runs, final: the cloud companion never runs one, so the daemon gives
+ * this answer at once and never relays the call (follower-gateway-core.ts settle). The words say the
+ * call waits for the leader, and to use the session's own shell when its target is this host. Null:
+ * any other call.
+ */
+export function hostActsRefusal(call: RelayedCall, hostKey: string): Record<string, unknown> | null {
+  const p = call.payload as { name?: unknown; args?: unknown } | null
+  if (call.capability !== 'tools.call' || !p || !isHostActsOp(p.name)) return null
+  const args = p.args && typeof p.args === 'object' && !Array.isArray(p.args) ? p.args as Record<string, unknown> : {}
+  return {
+    relayId: call.relayId, errorCode: 'needs_leader',
+    error: hostActsWords(String(p.name), args, hostKey || null),
+    detail: { why: HOST_ACTS_WHY, final: true },
+  }
 }
 
 /** How long the daemon may take to ack a result on the loopback link. */
@@ -215,7 +238,8 @@ export function createLocalCalls(deps: LocalCallsDeps): (event: Record<string, u
                 error: `this call reached this host's Walnut server with ${Math.max(0, Math.round(left / 1000))}s of its time left, too little to do it; nothing was done, try again`,
                 detail: { why: 'too_little_time', retryAfterMs: 1_000 },
               }
-            : keptLocalRefusal(c, here, online, { trigger: keptTriggerHere(triggerId, here, read, asked), ledAsks }),
+            : (!online ? hostActsRefusal(c, hostKey) : null)
+              ?? keptLocalRefusal(c, here, online, { trigger: keptTriggerHere(triggerId, here, read, asked), ledAsks }),
       send: (reply, kept) => send(online ? onlineReply(reply) : awayReply(reply), kept),
     }))
   }

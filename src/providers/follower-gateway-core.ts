@@ -1,6 +1,7 @@
 /**
  * A host's `walnut` calls answered by its own Walnut server while the leader is away
- * ('follower-gateway-v1'). Self-contained, no imports at runtime.
+ * ('follower-gateway-v1'). Self-contained: its one import at runtime is the rule of what a host
+ * answers itself (away-host-answers-core.ts), itself import-free.
  *
  * When the gateway's rules find no leader to relay a call to, and a follower of that
  * Walnut is linked here that said at `follower.hello` that it answers local calls, the
@@ -19,7 +20,10 @@
  *                      local) is the caller's answer while the follower may still write. The
  *                      Mac back: it goes on as before, to the leader that answers now (nothing
  *                      ran). The companion leading: relayed to it (relayElsewhere), never to
- *                      the daemon's own away answer; its "ask again" for a wait on an approval
+ *                      the daemon's own away answer (never a command or a copy on a host,
+ *                      away-host-answers-core.ts HOST_ACTS_OPS: the companion never runs them,
+ *                      so the follower's refusal is the caller's answer at once); its "ask again"
+ *                      for a wait on an approval
  *                      the Mac keeps is the caller's answer as it is (ASK_AGAIN_CAPABILITY);
  *                      what the companion does not take either
  *                      (its "needs the Walnut server"), or with no link to it now, ends as the
@@ -60,6 +64,8 @@
  * the number driven to zero, read in follower.status and server.status. A host with no follower
  * (none configured, below the floors, turned off) answers as before and counts nothing.
  */
+
+import { isHostActsOp } from './away-host-answers-core.js'
 
 export const FOLLOWER_GATEWAY_CAPABILITY = 'follower-gateway-v1'
 
@@ -395,7 +401,10 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     // about a task the Mac keeps local (kept-local-calls.ts `task_kept_local`): it waits for the Mac
     // alone, and the companion does not keep host-private tasks out of what it answers.
     const keptLocal = why === 'task_kept_local'
-    if (final && code === 'needs_leader' && !keptLocal && e.call.fallback && deps.leaderElsewhere?.(e.call.home) === true) {
+    // Nor a command or a copy on a host (away-host-answers-core.ts): the companion never runs one, so
+    // asking it only delays the refusal (2026-12-19: host_exec and host_copy came back "took nothing").
+    const neverTaken = isHostActsOp(e.call.payload.name)
+    if (final && code === 'needs_leader' && !keptLocal && !neverTaken && e.call.fallback && deps.leaderElsewhere?.(e.call.home) === true) {
       askElsewhere(relayId, e, resp)
       return 'ok'
     }

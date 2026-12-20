@@ -16,13 +16,42 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
 }))
 
 import { getFleetHost, listFleet } from '../../../src/core/hosts/fleet.js'
+import { COMPANION_VIEW_NOTE, MAC_CARD_WORDS, NOT_LINKED_WORDS, LINKED_WORDS } from '../../../src/core/hosts/companion-fleet-words.js'
+import { getOp } from '../../../src/ops/index.js'
 
 describe('listFleet on the companion', () => {
   it('lists each host by its bridge, and no primary', async () => {
     const hosts = await listFleet()
     expect(hosts.map((h) => [h.host, h.connection.kind, h.connection.connected])).toEqual([['devbox', 'bridge', true], ['spare', 'bridge', false]])
-    expect(hosts[0]).toMatchObject({ now: null, history: null, spend: null, daemon: null })
-    expect(await getFleetHost('__local__')).toBeNull()
-    expect((await getFleetHost('spare'))?.connection.phaseLabel).toBe('Its bridge is not connected')
+    expect(hosts[0]).toMatchObject({ now: null, history: null, spend: null, daemon: null, seenBy: 'companion' })
+  })
+
+  it('says it is the companion\'s view, and nothing it cannot read as a fact (a host may still be up; no fitness for long jobs)', async () => {
+    const [linked, spare] = await listFleet()
+    expect(linked!.connection.phaseLabel).toBe(LINKED_WORDS)
+    expect(spare!.connection.phaseLabel).toBe(NOT_LINKED_WORDS)
+    expect(spare!.connection.phaseLabel).toContain('may still be up')
+    for (const h of [linked!, spare!]) {
+      expect(h.line).toContain('the cloud companion\'s view')
+      expect(h.line.startsWith(`${h.label} (${h.host}): ${h.connection.phaseLabel}`)).toBe(true)
+      expect(h.line).not.toMatch(/down|no host server|cloud box runs no sessions/)
+      expect(h.placement.longRunning.ok).toBe(false)
+      expect(h.placement.longRunning.reasons[0]).toMatch(/reads no host's vitals/)
+      expect(h.sessions).toMatchObject({ running: null, why: expect.stringContaining('cloud companion') })
+    }
+    // The Mac's own card is the Mac's to give: host_get __local__ says so, never "no such host".
+    const mac = await getFleetHost('__local__')
+    expect(mac).toMatchObject({ host: '__local__', local: true, seenBy: 'companion', connection: { connected: false, phaseLabel: MAC_CARD_WORDS } })
+    expect((await getFleetHost('spare'))?.connection.phaseLabel).toBe(NOT_LINKED_WORDS)
+  })
+
+  it('host_list\'s answer names the view first and the Mac as left out; host_get\'s line says it is that view', async () => {
+    const hosts = await listFleet()
+    const list = getOp('host_list')!.mapResult!({ body: { hosts, checkedAt: 1 } } as never) as { outcome: string }
+    expect(list.outcome.split('\n')[0]).toBe(COMPANION_VIEW_NOTE)
+    expect(list.outcome).toContain('Your Mac (__local__) is not listed')
+    const one = getOp('host_get')!.mapResult!({ body: { host: hosts[1] } } as never) as { outcome: string }
+    expect(one.outcome).toBe(hosts[1]!.line)
+    expect(one.outcome).toContain(NOT_LINKED_WORDS)
   })
 })

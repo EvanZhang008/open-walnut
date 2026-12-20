@@ -17,7 +17,9 @@
  * `by` names the module that answers a write here (or refuses it with its own reason) when the
  * route's row alone does not say it. `cannotHold` says why a `leader` write cannot be held for the
  * leader instead (AWAY_CANNOT_HOLD): tests/replica/away-hold-ratchet.test.ts asks it of every new
- * leader write row. One row per op in the registry (src/ops), checked by
+ * leader write row. `companion` says, for every `leader` and `held` row, what the cloud companion
+ * does with the call when it leads (AwayCompanionDecision below; tests/replica/away-companion-class.test.ts
+ * holds it to the companion's gateway, the daemon's hold and its bridge). One row per op in the registry (src/ops), checked by
  * tests/replica/away-op-decisions.test.ts: an op with no row, a stale row, or a row the route
  * table contradicts fails it. tools.list and walnut_status read it (capability-router.ts,
  * away-reads.ts) to tell a caller what answers here.
@@ -36,12 +38,49 @@ export const AWAY_CANNOT_HOLD = {
 } as const
 export type AwayCannotHold = keyof typeof AWAY_CANNOT_HOLD
 
-export interface AwayOpDecision { answer: AwayOpAnswer; why: string; by?: string; cannotHold?: AwayCannotHold }
+/**
+ * What the cloud companion does, when it leads this host, with a call this host's server answers
+ * `leader` or `held` for (the daemon relays a final needs_leader to it, follower-gateway-core.ts
+ * askElsewhere):
+ *
+ *   answers   its gateway takes the op (core/leader/backup-gateway.ts gatewayTakes) and answers it.
+ *             `taskContent`: whether that answer carries a task's content back to the host; never
+ *             for an op whose call about a task the Mac keeps local can reach the companion
+ *   held      its gateway takes nothing; its "took nothing" ends in this host's hold for the Mac
+ *             (offline-host-core.ts HELD_WHEN `nothing_took`), which the Mac replays (offline-handover.ts
+ *             HELD_OPS). A call about a kept-local task is held without ever reaching the companion
+ *   refused   its gateway takes nothing and the host's refusal stands, for the reason given.
+ *             `onHost`: the host answers it at once and never relays the call (away-host-answers-core.ts
+ *             HOST_ACTS_OPS: the companion never acts on a host). The other refusals are still
+ *             relayed: a newer companion may take them, and the companion's own list decides
+ */
+export type AwayCompanionAnswer = 'answers' | 'held' | 'refused'
+export interface AwayCompanionDecision { answer: AwayCompanionAnswer; why: string; taskContent?: boolean; onHost?: true }
+
+export interface AwayOpDecision { answer: AwayOpAnswer; why: string; by?: string; cannotHold?: AwayCannotHold; companion?: AwayCompanionDecision }
+
+const companionAnswers = (why: string, taskContent: boolean): AwayCompanionDecision => ({ answer: 'answers', why, taskContent })
+const companionRefuses = (why: string): AwayCompanionDecision => ({ answer: 'refused', why })
+
+/** Its own view of the fleet (core/hosts/companion-fleet.ts): each host's link to it, said as that view. */
+const C_FLEET = companionAnswers('its own view of the fleet (core/hosts/companion-fleet.ts): whether each host is linked to it now, each card marked as that view, nothing it cannot read said as a fact, the Mac left out', false)
+/** An approval's ask, wait, consume and cancel (LED_ASK below). */
+const C_LED_ASK = companionAnswers('a companion that keeps led asks makes the ask in its own store and serves its wait, consume and cancel (core/leader/led-asks-gateway.ts); its answer is the ask\'s id and state, never a task\'s content; one that takes nothing leaves this host\'s answer', false)
+const C_HOLDS: AwayCompanionDecision = { answer: 'held', why: 'the companion takes none of it (core/leader/backup-gateway.ts gatewayTakes): its "took nothing" ends in this host\'s hold for the Mac (offline-host-core.ts HELD_WHEN nothing_took), which the Mac replays once it is back; a call about a task the Mac keeps local is held without reaching the companion' }
+const C_MAC_STORE = companionRefuses('the Mac\'s alone: the companion keeps no copy it answers or writes this from, so it takes nothing and this host\'s answer stands')
+const C_TASK_SHAPE = companionRefuses('the companion writes only new tasks and task fields (task_create, task_update, task_complete): this changes the shape of the Mac\'s tasks, folders or projects, which only the Mac judges against what it holds')
+const C_SESSIONS = companionRefuses('the companion runs no sessions: it cannot stop, restart or change one, nor run a subagent')
+const C_MAC_ONLY = companionRefuses('only the Mac has what it needs (its vault, browser, health, time tracking, plugins or MCP servers): the companion has nothing to answer it from')
+const C_HOST_LINKS = companionRefuses('it needs the Mac\'s own link to each host (placement and an update read each host\'s own Walnut server; a machine token is minted by the Mac): the companion holds none')
+const C_HOST_ACTS: AwayCompanionDecision = {
+  answer: 'refused', onHost: true,
+  why: 'the companion never runs commands, copies files or reaches MCP servers or HTTP on a host: a host\'s bridge allowlist (BRIDGE_ALLOWED_COMMANDS) has no exec and no file write, on purpose. This host refuses it at once and never relays it: it runs once the Mac answers (away-host-answers-core.ts)',
+}
 
 const read = (why = 'a read on this replica\'s copies (the route table\'s read default)'): AwayOpDecision => ({ answer: 'host', why })
 const host = (why: string, by?: string): AwayOpDecision => ({ answer: 'host', why, ...(by ? { by } : {}) })
-const leader = (why: string, by?: string): AwayOpDecision => ({ answer: 'leader', why, ...(by ? { by } : {}) })
-const held = (why: string, by: string): AwayOpDecision => ({ answer: 'held', why, by })
+const leader = (why: string, companion: AwayCompanionDecision, by?: string): AwayOpDecision => ({ answer: 'leader', why, companion, ...(by ? { by } : {}) })
+const held = (why: string, by: string, companion: AwayCompanionDecision): AwayOpDecision => ({ answer: 'held', why, by, companion })
 /** The why of a session's write of its own work a route has no away row for (offline-host-core.ts HELD_WHEN, held-own-task). */
 const OWN_HELD = 'its route has no away row for any task (needs_leader): held whole on this host and run by the leader once it is back, as the session that made it; its reads still need the leader'
 /** What a `host` row adds when its kept-local refusal is held (HELD_WHEN `kept_local`). */
@@ -55,9 +94,9 @@ const OWN_CLOSE_HELD = '; a session\'s close of its own task is held whole on th
 /** What a held whole-text replace adds (offline-merge/held-replace.ts). */
 const NEWER_WINS = '; a whole-text replace whose target changed on the leader after the call is not applied: the newer change wins and the session is told'
 /** A write route with no away row: route-table.ts answers needs_leader. */
-const macWrite = (what: string): AwayOpDecision => leader(`${what} is the leader's to write; its route has no away row (needs_leader)`)
+const macWrite = (what: string, companion: AwayCompanionDecision): AwayOpDecision => leader(`${what} is the leader's to write; its route has no away row (needs_leader)`, companion)
 /** macWrite for an approval's wait, consume and cancel: the store that made the ask answers them (LED_ASK below). */
-const ledAskWrite = (what: string): AwayOpDecision => { const d = macWrite(what); return { ...d, why: `${d.why}${LED_ASK}` } }
+const ledAskWrite = (what: string, companion: AwayCompanionDecision): AwayOpDecision => { const d = macWrite(what, companion); return { ...d, why: `${d.why}${LED_ASK}` } }
 
 /**
  * What an approvals asker row adds: this server's refusal is final and unchanged, and the daemon
@@ -89,32 +128,32 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   task_complete: host(`journaled as task-fields (phase COMPLETE)${OWN_CLOSE_HELD}`, WRITES),
   task_complete_bulk: host(`each row as task_complete: journaled as task-fields${OWN_CLOSE_HELD}: its own row, the others as before`, WRITES),
   task_note_write: host('a replace (the default) is the note field, journaled as task-fields; an append needs the leader (task_writes_need_mac)', WRITES),
-  task_report_set: macWrite('The status line'),
-  task_not_done_settle: macWrite('A not-done settle'),
-  task_ask_answer_withdraw: macWrite('Withdrawing an answer'),
-  task_merge: leader('merging tasks rewrites both rows and their sessions: task_writes_need_mac'),
-  task_delete: leader('a delete is the leader\'s: task_writes_need_mac'),
+  task_report_set: macWrite('The status line', C_MAC_STORE),
+  task_not_done_settle: macWrite('A not-done settle', C_MAC_STORE),
+  task_ask_answer_withdraw: macWrite('Withdrawing an answer', C_MAC_STORE),
+  task_merge: leader('merging tasks rewrites both rows and their sessions: task_writes_need_mac', C_TASK_SHAPE),
+  task_delete: leader('a delete is the leader\'s: task_writes_need_mac', C_TASK_SHAPE),
   task_pin_set: host('a pin or unpin is a Focus write journaled for the leader', WRITES),
   task_focus_tier_set: host('a tier change journaled as task-move', WRITES),
-  task_move: macWrite('Moving a task to another project or folder'),
+  task_move: macWrite('Moving a task to another project or folder', C_TASK_SHAPE),
   task_start: host('a task made on this host while away starts here from the leader\'s template; a task made on the leader, a resume or another host needs the leader', STARTS),
   task_start_check: host('the start-mode ceiling with this replica\'s own reading of the caller (awayStartCaller); writes nothing and says nothing of whether one task can start here', 'src/replica/start-ceiling.ts'),
-  task_stop: macWrite('Stopping a task\'s session or start queue'),
-  task_restart: macWrite('Restarting a session'),
-  task_switch_engine: macWrite('Switching a task\'s engine'),
-  task_session_set: macWrite('Changing a running session\'s model or effort'),
-  task_transfer: macWrite('A transfer to another Walnut'),
+  task_stop: macWrite('Stopping a task\'s session or start queue', C_SESSIONS),
+  task_restart: macWrite('Restarting a session', C_SESSIONS),
+  task_switch_engine: macWrite('Switching a task\'s engine', C_SESSIONS),
+  task_session_set: macWrite('Changing a running session\'s model or effort', C_SESSIONS),
+  task_transfer: macWrite('A transfer to another Walnut', C_TASK_SHAPE),
   transfer_get: read('this server\'s own transfer jobs; a transfer starts only on the leader (task_transfer), so one it runs reads transfer_not_found here until it is back'),
-  task_watch: held(`A watch on a task: ${OWN_HELD}`, HELD),
-  task_make_local: macWrite('Making a synced task local'),
-  task_sync_to_project: macWrite('Syncing a task to its project\'s provider'),
+  task_watch: held(`A watch on a task: ${OWN_HELD}`, HELD, C_HOLDS),
+  task_make_local: macWrite('Making a synced task local', C_TASK_SHAPE),
+  task_sync_to_project: macWrite('Syncing a task to its project\'s provider', C_TASK_SHAPE),
   task_history: read('the task\'s conversation: a session on this host is read here (self-host.ts, host-history.ts), one elsewhere needs the leader'),
   task_sessions: read('the sessions copy; a task made here lists its sessions here (away-reads.ts)'),
   task_dir: read(),
   tag_display_list: read(),
-  tag_display_set: macWrite('Tag display settings'),
-  team_stop: macWrite('Stopping a team'),
-  team_resume: macWrite('Resuming a team'),
+  tag_display_set: macWrite('Tag display settings', C_MAC_STORE),
+  team_stop: macWrite('Stopping a team', C_SESSIONS),
+  team_resume: macWrite('Resuming a team', C_SESSIONS),
 
   // ── messages and requests ──
   task_send: host('a send to a session running here, a reply asked for or not, and an in_reply_to answer are delivered here; a target not running here is held for the leader', SENDS),
@@ -122,7 +161,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   session_start: host('as task_start (deprecated name)', STARTS),
   request_get: read('the requests copy with the requests this host opened or settled alone folded over it (away-requests.ts)'),
   open_items: read('the caller\'s task, its subtasks, and its open requests both ways: the requests copy plus this host\'s own (away-requests.ts)'),
-  message_send_now: macWrite('Sending a queued message now'),
+  message_send_now: macWrite('Sending a queued message now', C_MAC_STORE),
   op_result: read('this server\'s own record of an op call it ran (op-calls.ts)'),
 
   // ── sessions and status ──
@@ -135,33 +174,33 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
 
   // ── memory, notes, skills ──
   memory_read: read(),
-  memory_write: macWrite('The user\'s memory'),
+  memory_write: macWrite('The user\'s memory', C_MAC_STORE),
   agent_memory_read: read(),
   agent_memory_write: host('an append to MEMORY.md is journaled as agent-memory, a named file is held for the leader; a replace needs the leader. For a task kept local on the Mac an append and a named file are held whole on this host, run by the leader once it is back; a replace is not (run hours later it would replace a file the session could not read meanwhile): refused here', CALLS),
   agent_skill_read: read(),
-  agent_skill_write: held(`A skill file: ${OWN_HELD}${NEWER_WINS}; a call that writes nothing (its name alone) is not held`, HELD),
+  agent_skill_write: held(`A skill file: ${OWN_HELD}${NEWER_WINS}; a call that writes nothing (its name alone) is not held`, HELD, C_HOLDS),
   brief_read: read(),
-  brief_write: held(`A Brief: ${OWN_HELD}${NEWER_WINS}`, HELD),
+  brief_write: held(`A Brief: ${OWN_HELD}${NEWER_WINS}`, HELD, C_HOLDS),
   note_read: read('the notes this host keeps (notes-source.ts)'),
   note_write: host('journaled as a note record (note-write rows)', NOTES),
   note_edit: host('journaled as a note record (note-write rows)', NOTES),
-  note_attach: leader('an attachment needs the leader: note_changes_need_mac'),
+  note_attach: leader('an attachment needs the leader: note_changes_need_mac', C_MAC_STORE),
   note_search: read('the notes this host keeps'),
   skill_read: read(),
 
   // ── projects and folders ──
   project_list: read(),
-  project_create: macWrite('A new project'),
-  project_delete: macWrite('Deleting a project'),
+  project_create: macWrite('A new project', C_TASK_SHAPE),
+  project_delete: macWrite('Deleting a project', C_TASK_SHAPE),
   project_metadata_get: read(),
-  project_metadata_update: macWrite('Project settings'),
+  project_metadata_update: macWrite('Project settings', C_TASK_SHAPE),
   project_tracking_get: read(),
   project_tracking_ensure: host('a project whose tracking note is recorded: its note is read here, or written as a note record (note-write) when missing; one with no recorded note needs the leader to record it (project metadata: project_writes_need_mac)'),
-  project_make_local: macWrite('Making a project local'),
+  project_make_local: macWrite('Making a project local', C_TASK_SHAPE),
   folder_list: read(),
-  folder_create: { ...leader('a new folder needs the leader: task_writes_need_mac'), cannotHold: 'answer_needed' },
-  folder_move: leader('moving a folder needs the leader: task_writes_need_mac'),
-  folder_add_tasks: leader('filing tasks into a folder needs the leader: task_writes_need_mac'),
+  folder_create: { ...leader('a new folder needs the leader: task_writes_need_mac', C_TASK_SHAPE), cannotHold: 'answer_needed' },
+  folder_move: leader('moving a folder needs the leader: task_writes_need_mac', C_TASK_SHAPE),
+  folder_add_tasks: leader('filing tasks into a folder needs the leader: task_writes_need_mac', C_TASK_SHAPE),
 
   // ── boards ──
   board_get: read('the Board copy with this host\'s journaled Board writes applied (away-reads.ts overlayBoard)'),
@@ -169,58 +208,58 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   board_edit: host(`journaled as a board record, checked against the Board shown here${KEPT_LOCAL_HELD}`, WRITES),
   board_post: host(`journaled as a board record under a post id minted here${KEPT_LOCAL_HELD}`, WRITES),
   board_project_set: host(`journaled as a board record${KEPT_LOCAL_HELD}`, WRITES),
-  board_post_delete: held(`Deleting a Board post: ${OWN_HELD}`, HELD),
-  board_remind: held(`A Board reminder: ${OWN_HELD}`, HELD),
-  board_lanes_set: held(`A Board's lanes: ${OWN_HELD}`, HELD),
-  board_card_set: held(`A Board card: ${OWN_HELD}`, HELD),
+  board_post_delete: held(`Deleting a Board post: ${OWN_HELD}`, HELD, C_HOLDS),
+  board_remind: held(`A Board reminder: ${OWN_HELD}`, HELD, C_HOLDS),
+  board_lanes_set: held(`A Board's lanes: ${OWN_HELD}`, HELD, C_HOLDS),
+  board_card_set: held(`A Board card: ${OWN_HELD}`, HELD, C_HOLDS),
 
   // ── org and threads ──
   org_get: read(),
-  org_send: leader('a letter to a node goes through the leader\'s org contact route (needs_leader)'),
-  org_vp_set: macWrite('An org VP'),
-  org_node_create: macWrite('A new org node'),
-  org_node_edit: macWrite('An org node'),
-  org_avatar_set: macWrite('An avatar'),
-  org_duty_set: macWrite('A node\'s duty'),
-  org_report: held(`An org report sent or scheduled: ${OWN_HELD}; a report built only to read, or scheduled at a clock time of the leader's ("08:00"), is not held and needs the leader; a relative time is made the call's`, HELD),
-  org_pin: macWrite('An org pin'),
-  org_rules: leader('ORG rules live in the leader\'s artifacts folder, which no replica copies: an empty answer here would look real (org_rules_need_leader)'),
-  org_rule_write: { ...macWrite('An ORG rule or memory'), cannotHold: 'leader_state' },
+  org_send: leader('a letter to a node goes through the leader\'s org contact route (needs_leader)', C_MAC_STORE),
+  org_vp_set: macWrite('An org VP', C_MAC_STORE),
+  org_node_create: macWrite('A new org node', C_MAC_STORE),
+  org_node_edit: macWrite('An org node', C_MAC_STORE),
+  org_avatar_set: macWrite('An avatar', C_MAC_STORE),
+  org_duty_set: macWrite('A node\'s duty', C_MAC_STORE),
+  org_report: held(`An org report sent or scheduled: ${OWN_HELD}; a report built only to read, or scheduled at a clock time of the leader's ("08:00"), is not held and needs the leader; a relative time is made the call's`, HELD, C_HOLDS),
+  org_pin: macWrite('An org pin', C_MAC_STORE),
+  org_rules: leader('ORG rules live in the leader\'s artifacts folder, which no replica copies: an empty answer here would look real (org_rules_need_leader)', C_MAC_STORE),
+  org_rule_write: { ...macWrite('An ORG rule or memory', C_MAC_STORE), cannotHold: 'leader_state' },
   thread_list: read(),
   thread_get: read(),
-  thread_create: held(`A new thread: ${OWN_HELD}; its id is the leader's to give`, HELD),
-  thread_update: held(`A thread: ${OWN_HELD}`, HELD),
-  thread_split: held(`Splitting a thread: ${OWN_HELD}; the new thread's id is the leader's to give`, HELD),
-  thread_file: held(`Filing a thread: ${OWN_HELD}; the words keep the call's time (\`at\`)`, HELD),
-  thread_move: held(`Moving a thread: ${OWN_HELD}`, HELD),
-  thread_parent: held(`Naming a parent over threads: ${OWN_HELD}`, HELD),
-  thread_compact: { ...leader('Compact writes the threads, kept on the leader only: its route answers needs_leader on a replica; with no answer the replies stay as they are'), cannotHold: 'leader_state' },
-  thread_benchmark: { ...leader('the Threads benchmark\'s rows are counted from the threads, on the leader only (needs_leader)'), cannotHold: 'answer_needed' },
+  thread_create: held(`A new thread: ${OWN_HELD}; its id is the leader's to give`, HELD, C_HOLDS),
+  thread_update: held(`A thread: ${OWN_HELD}`, HELD, C_HOLDS),
+  thread_split: held(`Splitting a thread: ${OWN_HELD}; the new thread's id is the leader's to give`, HELD, C_HOLDS),
+  thread_file: held(`Filing a thread: ${OWN_HELD}; the words keep the call's time (\`at\`)`, HELD, C_HOLDS),
+  thread_move: held(`Moving a thread: ${OWN_HELD}`, HELD, C_HOLDS),
+  thread_parent: held(`Naming a parent over threads: ${OWN_HELD}`, HELD, C_HOLDS),
+  thread_compact: { ...leader('Compact writes the threads, kept on the leader only: its route answers needs_leader on a replica; with no answer the replies stay as they are', C_MAC_STORE), cannotHold: 'leader_state' },
+  thread_benchmark: { ...leader('the Threads benchmark\'s rows are counted from the threads, on the leader only (needs_leader)', C_MAC_STORE), cannotHold: 'answer_needed' },
   topic_list: read(),
   topic_read: read(),
-  topic_create: macWrite('A new topic'),
-  topic_post: macWrite('A topic post'),
-  topic_members: macWrite('Topic members'),
-  topic_close: macWrite('Closing a topic'),
-  topic_mail: macWrite('A topic mail'),
-  router_context: leader('routing is kept on the leader: its route answers not_supported_cloud on every follower', 'src/web/routes/router-v1.ts'),
-  router_create: macWrite('A router'),
-  router_update: macWrite('A router'),
-  router_list_self: macWrite('A router\'s links'),
-  router_route: macWrite('Routing a message'),
+  topic_create: macWrite('A new topic', C_MAC_STORE),
+  topic_post: macWrite('A topic post', C_MAC_STORE),
+  topic_members: macWrite('Topic members', C_MAC_STORE),
+  topic_close: macWrite('Closing a topic', C_MAC_STORE),
+  topic_mail: macWrite('A topic mail', C_MAC_STORE),
+  router_context: leader('routing is kept on the leader: its route answers not_supported_cloud on every follower', C_MAC_STORE, 'src/web/routes/router-v1.ts'),
+  router_create: macWrite('A router', C_MAC_STORE),
+  router_update: macWrite('A router', C_MAC_STORE),
+  router_list_self: macWrite('A router\'s links', C_MAC_STORE),
+  router_route: macWrite('Routing a message', C_MAC_STORE),
   feature_node_connections: read(),
 
   // ── inbox and triage ──
   human_inbox_send: host('a letter checked by the leader\'s letter rules, journaled as a letter record with its body as a blob', CALLS),
-  human_inbox_reply: macWrite('A reply in a letter\'s thread'),
+  human_inbox_reply: macWrite('A reply in a letter\'s thread', C_MAC_STORE),
   human_inbox_list: read('the inbox copy, as the leader last shipped it to this replica'),
   human_inbox_get: read('the inbox copy and its bodies'),
-  human_inbox_mark: macWrite('A letter\'s state'),
-  human_inbox_answer: macWrite('An answer to a letter'),
+  human_inbox_mark: macWrite('A letter\'s state', C_MAC_STORE),
+  human_inbox_answer: macWrite('An answer to a letter', C_MAC_STORE),
   triage_rule_list: read(),
-  triage_rule_set: macWrite('A triage rule'),
-  triage_rule_delete: macWrite('Deleting a triage rule'),
-  triage_route: macWrite('Routing by a triage rule'),
+  triage_rule_set: macWrite('A triage rule', C_MAC_STORE),
+  triage_rule_delete: macWrite('Deleting a triage rule', C_MAC_STORE),
+  triage_route: macWrite('Routing by a triage rule', C_MAC_STORE),
 
   // ── triggers ──
   trigger_list: host('the routines copy with this host\'s own triggers over it (follower.triggers)', TRIGGERS),
@@ -231,7 +270,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   trigger_delete: host('a trigger this host runs: removed here and journaled', TRIGGERS),
   trigger_update: host('a trigger this host runs or holds in its copy: merged onto the copy\'s whole row with the leader\'s merge, armed here and journaled as the fields it changed; a host move, a template, the task it wakes or a prompt over 32 KB needs the leader for that field', 'src/replica/away-trigger-update.ts'),
   trigger_templates: read(),
-  trigger_template_check: macWrite('A template check'),
+  trigger_template_check: macWrite('A template check', C_MAC_ONLY),
 
   // ── health, places, time ──
   health_status: host(LOCAL_ONLY),
@@ -241,84 +280,84 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   health_samples: host(LOCAL_ONLY),
   health_recordings: host(LOCAL_ONLY),
   day_review: host(LOCAL_ONLY),
-  health_monitor: leader('the health monitor runs on the leader only: its route answers not_running on every follower', 'src/web/routes/health-monitor-v1.ts'),
-  health_alarm_set: macWrite('A health alarm'),
-  usage_watch: held('real use is counted by the leader\'s server only (its route has no away row): a write (set, exempt, drop, ship) is held whole on this host and run by the leader once it is back; a read (get, list, report, errors, help, probe) needs the leader', HELD),
-  health_monitor_settings: macWrite('Health monitor settings'),
+  health_monitor: leader('the health monitor runs on the leader only: its route answers not_running on every follower', C_MAC_ONLY, 'src/web/routes/health-monitor-v1.ts'),
+  health_alarm_set: macWrite('A health alarm', C_MAC_STORE),
+  usage_watch: held('real use is counted by the leader\'s server only (its route has no away row): a write (set, exempt, drop, ship) is held whole on this host and run by the leader once it is back; a read (get, list, report, errors, help, probe) needs the leader', HELD, C_HOLDS),
+  health_monitor_settings: macWrite('Health monitor settings', C_MAC_STORE),
   places_status: host(LOCAL_ONLY),
   places_visits: host(LOCAL_ONLY),
-  places_label_set: macWrite('A place label'),
-  time_summary: leader('time tracking is the leader\'s: its route answers not_supported_cloud on every follower', 'src/web/routes/time.ts'),
-  time_report: leader('time tracking is the leader\'s: its route answers not_supported_cloud on every follower', 'src/web/routes/time-report.ts'),
+  places_label_set: macWrite('A place label', C_MAC_STORE),
+  time_summary: leader('time tracking is the leader\'s: its route answers not_supported_cloud on every follower', C_MAC_ONLY, 'src/web/routes/time.ts'),
+  time_report: leader('time tracking is the leader\'s: its route answers not_supported_cloud on every follower', C_MAC_ONLY, 'src/web/routes/time-report.ts'),
   time_timeline: host(LOCAL_ONLY),
-  time_work_hours_set: macWrite('Work hours'),
-  time_meeting_attendance_set: macWrite('Meeting attendance'),
-  time_meetings_ignore_set: macWrite('Ignored meetings'),
+  time_work_hours_set: macWrite('Work hours', C_MAC_STORE),
+  time_meeting_attendance_set: macWrite('Meeting attendance', C_MAC_STORE),
+  time_meetings_ignore_set: macWrite('Ignored meetings', C_MAC_STORE),
 
   // ── plugins, MCP, hints ──
   plugin_settings: read('the config copy (plugins themselves run on the leader)'),
-  plugin_settings_set: macWrite('Plugin settings'),
+  plugin_settings_set: macWrite('Plugin settings', C_MAC_STORE),
   mcp_servers: read('this replica\'s view of the MCP servers (the route default); not checked against the leader\'s'),
   mcp_tools: read('this replica\'s view of the MCP servers (the route default); not checked against the leader\'s'),
-  mcp_read: macWrite('An MCP resource read (a POST)'),
-  mcp_call: macWrite('An MCP tool call'),
+  mcp_read: macWrite('An MCP resource read (a POST)', C_MAC_ONLY),
+  mcp_call: macWrite('An MCP tool call', C_MAC_ONLY),
   hint_list: read(),
-  hint_set: macWrite('A hint'),
-  hint_reset: macWrite('A hint'),
+  hint_set: macWrite('A hint', C_MAC_STORE),
+  hint_reset: macWrite('A hint', C_MAC_STORE),
   workspace_providers: read(),
   link_check: host('runs in this server\'s own process: no route'),
   reply_language_check: read('the config copy: the reply-language setting and the experiment switch'),
   api: host(`any route: answered by that route's own row here (reads on the copies; a write without an away row needs the leader)${OWN_CLOSE_HELD} (a complete route, a PATCH to COMPLETE)`),
 
   // ── hosts, exec, copies ──
-  host_list: leader('the fleet is the leader\'s: fleet_needs_mac'),
-  host_get: leader('the fleet is the leader\'s: fleet_needs_mac'),
-  host_load: leader('the fleet is the leader\'s: fleet_needs_mac'),
+  host_list: leader('the fleet is the leader\'s: fleet_needs_mac', C_FLEET),
+  host_get: leader('the fleet is the leader\'s: fleet_needs_mac', C_FLEET),
+  host_load: leader('the fleet is the leader\'s: fleet_needs_mac', C_HOST_LINKS),
   host_profile_get: read(),
-  host_exec: leader('a command on a host goes through the leader: host_exec_needs_mac'),
-  host_exec_read: leader('a command on a host goes through the leader: host_exec_needs_mac'),
-  host_exec_list: leader('a command on a host goes through the leader: host_exec_needs_mac'),
-  host_exec_stop: leader('a command on a host goes through the leader: host_exec_needs_mac'),
-  host_exec_pinned: macWrite('A pinned host command'),
-  host_mcp_list: leader('MCP on a host goes through the leader: its route answers leader_only on every follower', 'src/web/routes/host-exec-v1.ts'),
-  host_mcp_tools: leader('MCP on a host goes through the leader: its route answers leader_only on every follower', 'src/web/routes/host-exec-v1.ts'),
-  host_mcp_result: leader('MCP on a host goes through the leader: its route answers leader_only on every follower', 'src/web/routes/host-exec-v1.ts'),
-  host_mcp_call: macWrite('An MCP call on a host'),
-  host_http: macWrite('An HTTP call through a host'),
-  host_copy: leader('a copy between hosts goes through the leader: host_copy_needs_mac'),
-  host_copy_result: leader('a copy between hosts goes through the leader: host_copy_needs_mac'),
-  host_daemon_update: leader('a Walnut update of a host goes through the leader: host_exec_needs_mac'),
-  host_bridge_token_rotate: leader('a machine token is minted by the leader: its route answers leader_only on every follower', 'src/web/routes/host-exec-v1.ts'),
+  host_exec: leader('a command on a host goes through the leader: host_exec_needs_mac', C_HOST_ACTS),
+  host_exec_read: leader('a command on a host goes through the leader: host_exec_needs_mac', C_HOST_ACTS),
+  host_exec_list: leader('a command on a host goes through the leader: host_exec_needs_mac', C_HOST_ACTS),
+  host_exec_stop: leader('a command on a host goes through the leader: host_exec_needs_mac', C_HOST_ACTS),
+  host_exec_pinned: macWrite('A pinned host command', C_HOST_ACTS),
+  host_mcp_list: leader('MCP on a host goes through the leader: its route answers leader_only on every follower', C_HOST_ACTS, 'src/web/routes/host-exec-v1.ts'),
+  host_mcp_tools: leader('MCP on a host goes through the leader: its route answers leader_only on every follower', C_HOST_ACTS, 'src/web/routes/host-exec-v1.ts'),
+  host_mcp_result: leader('MCP on a host goes through the leader: its route answers leader_only on every follower', C_HOST_ACTS, 'src/web/routes/host-exec-v1.ts'),
+  host_mcp_call: macWrite('An MCP call on a host', C_HOST_ACTS),
+  host_http: macWrite('An HTTP call through a host', C_HOST_ACTS),
+  host_copy: leader('a copy between hosts goes through the leader: host_copy_needs_mac', C_HOST_ACTS),
+  host_copy_result: leader('a copy between hosts goes through the leader: host_copy_needs_mac', C_HOST_ACTS),
+  host_daemon_update: leader('a Walnut update of a host goes through the leader: host_exec_needs_mac', C_HOST_LINKS),
+  host_bridge_token_rotate: leader('a machine token is minted by the leader: its route answers leader_only on every follower', C_HOST_LINKS, 'src/web/routes/host-exec-v1.ts'),
 
   // ── secrets, approvals, vault, browser ──
-  secret_list: leader('secrets are the leader\'s: secrets_need_mac'),
-  approval_list: leader('approvals are kept on the leader: its route answers leader_only on every follower', 'src/web/routes/approvals-v1.ts'),
-  approval_request: held(`An approval request: approvals are kept on the leader (needs_leader). One whose asking process this host\'s Walnut server saw inside its session is kept on this host as a note of the step, never as the ask (no detail, no proof); once the leader is back it tells that session to take the step again, and the approval is asked then (offline-handover.ts keepAwayAsk). Any other caller needs the leader. The note is written only when nobody took the ask${LED_ASK}`, HELD),
-  approval_wait: { ...ledAskWrite('Waiting on an approval'), cannotHold: 'answer_needed' },
-  approval_consume: { ...ledAskWrite('Using an approval'), cannotHold: 'answer_needed' },
-  approval_cancel: { ...ledAskWrite('Cancelling an approval'), cannotHold: 'acts_now' },
-  password_list: leader('the vault is the leader\'s: its route answers vault_not_here on every follower', 'src/web/routes/vault-agent-v1.ts'),
-  password_use: macWrite('Using a password'),
-  password_wait: macWrite('Waiting on a password'),
-  password_cancel: macWrite('Cancelling a password use'),
-  password_trash: macWrite('Moving a password to the trash'),
-  password_save: macWrite('Saving a password'),
-  password_bitwarden_ask: macWrite('Asking to turn on Bitwarden sign-in while locked'),
-  password_sync_bitwarden: macWrite('A vault sync'),
-  locked_note_ask: macWrite('A locked-note ask'),
-  locked_note_wait: macWrite('Waiting on a locked note'),
-  locked_note_save: macWrite('A locked-note save'),
-  locked_note_cancel: macWrite('Cancelling a locked-note ask'),
-  browser: macWrite('A browser action'),
+  secret_list: leader('secrets are the leader\'s: secrets_need_mac', C_MAC_STORE),
+  approval_list: leader('approvals are kept on the leader: its route answers leader_only on every follower', C_MAC_STORE, 'src/web/routes/approvals-v1.ts'),
+  approval_request: held(`An approval request: approvals are kept on the leader (needs_leader). One whose asking process this host\'s Walnut server saw inside its session is kept on this host as a note of the step, never as the ask (no detail, no proof); once the leader is back it tells that session to take the step again, and the approval is asked then (offline-handover.ts keepAwayAsk). Any other caller needs the leader. The note is written only when nobody took the ask${LED_ASK}`, HELD, C_LED_ASK),
+  approval_wait: { ...ledAskWrite('Waiting on an approval', C_LED_ASK), cannotHold: 'answer_needed' },
+  approval_consume: { ...ledAskWrite('Using an approval', C_LED_ASK), cannotHold: 'answer_needed' },
+  approval_cancel: { ...ledAskWrite('Cancelling an approval', C_LED_ASK), cannotHold: 'acts_now' },
+  password_list: leader('the vault is the leader\'s: its route answers vault_not_here on every follower', C_MAC_ONLY, 'src/web/routes/vault-agent-v1.ts'),
+  password_use: macWrite('Using a password', C_MAC_ONLY),
+  password_wait: macWrite('Waiting on a password', C_MAC_ONLY),
+  password_cancel: macWrite('Cancelling a password use', C_MAC_ONLY),
+  password_trash: macWrite('Moving a password to the trash', C_MAC_ONLY),
+  password_save: macWrite('Saving a password', C_MAC_ONLY),
+  password_bitwarden_ask: macWrite('Asking to turn on Bitwarden sign-in while locked', C_MAC_ONLY),
+  password_sync_bitwarden: macWrite('A vault sync', C_MAC_ONLY),
+  locked_note_ask: macWrite('A locked-note ask', C_MAC_ONLY),
+  locked_note_wait: macWrite('Waiting on a locked note', C_MAC_ONLY),
+  locked_note_save: macWrite('A locked-note save', C_MAC_ONLY),
+  locked_note_cancel: macWrite('Cancelling a locked-note ask', C_MAC_ONLY),
+  browser: macWrite('A browser action', C_MAC_ONLY),
   browser_status: read(),
-  security_alert_check: leader('the browser runs on the leader: its route answers unavailable (503) on every follower', 'src/web/routes/browser-v1.ts'),
+  security_alert_check: leader('the browser runs on the leader: its route answers unavailable (503) on every follower', C_MAC_ONLY, 'src/web/routes/browser-v1.ts'),
 
   // ── subagents ──
-  subagent_run: macWrite('A subagent run'),
-  subagent_send: macWrite('A message to a subagent'),
-  subagent_read: leader('subagents run through the leader: its route answers leader_only on every follower', 'src/web/routes/subagents-v1.ts'),
-  subagent_stop: macWrite('Stopping a subagent'),
-  op_card_record: macWrite('An op card record (deprecated)'),
+  subagent_run: macWrite('A subagent run', C_SESSIONS),
+  subagent_send: macWrite('A message to a subagent', C_SESSIONS),
+  subagent_read: leader('subagents run through the leader: its route answers leader_only on every follower', C_SESSIONS, 'src/web/routes/subagents-v1.ts'),
+  subagent_stop: macWrite('Stopping a subagent', C_SESSIONS),
+  op_card_record: host('display data for the session\'s chat card: while the cloud companion leads, this host\'s Walnut server answers it with success and `kept: false` (nothing recorded, the card shows no words for that call), never relayed, so the CLI does not wait on it; while the Mac restarts it is held for it as before', 'src/providers/away-host-answers-core.ts'),
 }
 
 /** The ops a host's follower answers itself while the leader is away (`host` rows). */

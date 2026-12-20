@@ -3,6 +3,8 @@ import { defineOp } from './registry.js';
 import { SESSION_ENGINE_IDS } from '../core/types.js';
 import { withOutcome } from './outcome.js';
 import { TASK_RECEIPT } from './task-answers.js';
+import { COMPANION_VIEW_NOTE } from '../core/hosts/companion-fleet-words.js';
+import { leaderWords } from '../core/replication/needs-leader.js';
 
 defineOp({
   name: 'task_transfer',
@@ -168,6 +170,9 @@ function fleetOutcome(body: unknown, one: boolean) {
   const b = (body ?? {}) as { hosts?: Array<Record<string, unknown>>; host?: Record<string, unknown> }
   const hosts = one ? (b.host ? [b.host] : []) : (b.hosts ?? [])
   const lines = hosts.map((h) => String((h as { line?: unknown }).line ?? h.host))
+  // A list in the cloud companion's view (core/hosts/companion-fleet.ts) says so first: nothing in it
+  // is a reading, and the Mac is left out. One card says it in its own line.
+  if (!one && hosts.some((h) => h.seenBy === 'companion')) lines.unshift(leaderWords(COMPANION_VIEW_NOTE))
   return withOutcome(b as Record<string, unknown>, lines.length ? lines.join('\n') : 'Walnut knows no hosts yet.',
     one ? 'history.buckets are oldest first; history.outages newest first.' : 'Pick a host for long-running work only where placement.longRunning.ok; host_get gives one host\'s history.');
 }

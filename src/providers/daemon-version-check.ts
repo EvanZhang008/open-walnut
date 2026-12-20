@@ -562,6 +562,8 @@ export const DAEMON_SOURCE_FILES = [
   // Owner-scoped follower reads (replica-reads-v1): same import-or-inline rule.
   'src/providers/follower-reads-core.ts',
   'src/providers/follower-gateway-core.ts',
+  // What a host answers itself while the Mac is away, never relayed to the companion (away-host-answers-core.ts).
+  'src/providers/away-host-answers-core.ts',
   // Which wait in flight to a leader that went away goes to the companion that leads (wait-hand-core.ts): same rule.
   'src/providers/wait-hand-core.ts',
   // The tokens of the host call entry (host-call-entry-v1) and its client (wn-cli.ts, the plugin

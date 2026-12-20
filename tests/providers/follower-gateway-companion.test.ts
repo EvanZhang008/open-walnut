@@ -9,13 +9,15 @@
 import { describe, expect, it, vi } from 'vitest'
 import { type FollowerGatewayResponse } from '../../src/providers/follower-gateway-core.js'
 import { GATEWAY_MIN_RELAY_MS } from '../../src/providers/gateway-core.js'
+import { HOST_ACTS_OPS } from '../../src/providers/away-host-answers-core.js'
 import { call, setup } from '../helpers/follower-gateway-harness.js'
 
-const refused: FollowerGatewayResponse = { ok: false, error: { code: 'needs_leader', message: 'host_exec needs your Mac', detail: { final: true } } }
-const hostExec = { payload: { name: 'host_exec', args: { host: 'box', command: 'ls' } } }
+const refused: FollowerGatewayResponse = { ok: false, error: { code: 'needs_leader', message: 'host_load needs your Mac', detail: { final: true } } }
+/** A call the companion is asked (it takes none: its "took nothing" leaves the follower's refusal). */
+const relayable = { payload: { name: 'host_load', args: {} } }
 
 /** A call handed while the companion leads, refused finally by the follower. */
-function refusedWhileCompanionLeads(over: Record<string, unknown> = hostExec, linked = true) {
+function refusedWhileCompanionLeads(over: Record<string, unknown> = relayable, linked = true) {
   const s = setup()
   s.state.companion = true
   s.state.companionLinked = linked
@@ -55,6 +57,16 @@ describe('follower gateway: a final refusal while the companion leads', () => {
     expect(fallback).not.toHaveBeenCalled()
   })
 
+  it('a command or a copy on a host (HOST_ACTS_OPS) is never relayed to the companion, which never runs one: the follower\'s refusal stands, at once', () => {
+    for (const name of HOST_ACTS_OPS) {
+      const { s, respond, fallback } = refusedWhileCompanionLeads({ payload: { name, args: { host: 'box', command: 'ls' } } })
+      expect(s.relayed, name).toHaveLength(0)
+      expect(respond, name).toHaveBeenCalledWith(refused)
+      expect(fallback, name).not.toHaveBeenCalled()
+      expect(s.g.ownAnswers().total, name).toBe(0)
+    }
+  })
+
   it('a companion answer that ran (an op error, a timeout that may have run) is the caller\'s as it is', () => {
     for (const answer of [
       { ok: false, error: { code: 'unknown_peer', message: 'no task "x"' } },
@@ -70,7 +82,7 @@ describe('follower gateway: a final refusal while the companion leads', () => {
 
   it('what the companion does not take (it needs the Mac too) ends as the follower said, at once', () => {
     for (const notTaken of [
-      { ok: false, error: { code: 'hub_unreachable', message: '"host_exec" needs the Walnut server, which is away' } },
+      { ok: false, error: { code: 'hub_unreachable', message: '"host_load" needs the Walnut server, which is away' } },
       { ok: false, error: { code: 'needs_leader', message: 'needs the Mac' } },
       // The companion's replica route refusing for the Mac: its API's code, not lifted.
       { ok: false, error: { code: 'internal', message: 'needs the Mac', api: { status: 503, code: 'needs_leader' } } },
@@ -89,7 +101,7 @@ describe('follower gateway: a final refusal while the companion leads', () => {
     const s = setup()
     s.state.companion = true
     const respond = vi.fn()
-    expect(s.g.handOff(call({ fallback: vi.fn(), ...hostExec }), respond)).toBe(true)
+    expect(s.g.handOff(call({ fallback: vi.fn(), ...relayable }), respond)).toBe(true)
     s.state.now = 13_000
     s.g.settle(s.sock, 101, refused)
     expect(s.relayed).toHaveLength(1)
@@ -105,7 +117,7 @@ describe('follower gateway: a final refusal while the companion leads', () => {
       s.state.held = held
       const respond = vi.fn()
       const fallback = vi.fn()
-      expect(s.g.handOff(call({ fallback, ...hostExec }), respond)).toBe(true)
+      expect(s.g.handOff(call({ fallback, ...relayable }), respond)).toBe(true)
       s.state.now = now
       s.g.settle(s.sock, 101, refused)
       expect(s.relayed).toEqual([])
@@ -117,11 +129,11 @@ describe('follower gateway: a final refusal while the companion leads', () => {
   })
 
   it('no link to the companion now: the follower\'s refusal stands, nothing relayed, nothing waits', () => {
-    const { s, respond, fallback } = refusedWhileCompanionLeads(hostExec, false)
+    const { s, respond, fallback } = refusedWhileCompanionLeads(relayable, false)
     expect(s.relayed).toEqual([])
     expect(fallback).not.toHaveBeenCalled()
     expect(respond).toHaveBeenCalledWith(refused)
-    expect(s.logs.find((l) => l.msg === 'gateway: this host\'s Walnut server\'s refusal stands')?.data).toMatchObject({ why: 'no_link', op: 'host_exec' })
+    expect(s.logs.find((l) => l.msg === 'gateway: this host\'s Walnut server\'s refusal stands')?.data).toMatchObject({ why: 'no_link', op: 'host_load' })
   })
 
   it('a message nobody leading takes is held for the Mac, as the daemon holds it (its hold is refused to the follower while the companion leads)', () => {
@@ -179,11 +191,11 @@ describe('follower gateway: a final refusal while the companion leads', () => {
   it('with no companion leading, a final refusal is offered to the hold only: nothing relayed, and with no hold it stands as before', () => {
     const s = setup()
     const respond = vi.fn()
-    s.g.handOff(call({ fallback: vi.fn(), ...hostExec }), respond)
+    s.g.handOff(call({ fallback: vi.fn(), ...relayable }), respond)
     s.g.settle(s.sock, 101, refused)
     expect(respond).toHaveBeenCalledWith(refused)
     expect(s.relayed).toEqual([])
-    // The daemon's hold decides by the op (offlineHost.holdWrite): host_exec is none it holds.
-    expect(s.holds.map((c) => c.payload.name)).toEqual(['host_exec'])
+    // The daemon's hold decides by the op (offlineHost.holdWrite): host_load is none it holds.
+    expect(s.holds.map((c) => c.payload.name)).toEqual(['host_load'])
   })
 })

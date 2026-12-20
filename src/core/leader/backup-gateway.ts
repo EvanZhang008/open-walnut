@@ -23,6 +23,7 @@
  *     task read "no such task" on its host).
  *     Every other start needs the primary: the host's own refusal stands (the daemon
  *     keeps it when this box takes nothing), with its reason the caller can act on;
+ *   - the fleet (host_list, host_get): this box's own view, each host's link to it, said as that view;
  *   - an approval a session asks for, on a box that keeps led asks (led-asks-gateway.ts): made in
  *     this box's own store while it leads the asking host, and waited on, spent and withdrawn here.
  * Everything else needs the primary and says so.
@@ -97,12 +98,31 @@ export interface BackupGatewayDeps {
   ledAsks?: LedAskDeps
 }
 
-/** Ops the companion runs on its replica for a host while it leads. */
+/**
+ * Ops the companion runs on its replica for a host while it leads. host_list and host_get answer
+ * the companion's own view of the fleet (core/hosts/companion-fleet.ts): each host's link to this
+ * box and nothing it cannot know, each card saying it is that view.
+ */
 export const LEADER_OPS = [
   'task_get', 'task_get_bulk', 'task_list', 'search', 'project_list',
   'task_create', 'task_update', 'task_complete', 'task_update_bulk', 'task_complete_bulk',
   'note_read', 'note_search', 'memory_read', 'skill_read',
+  'host_list', 'host_get',
 ] as const
+
+/** The ops answer() routes itself: a message to a session elsewhere (routeSend), a start (startWhileAway). */
+export const ROUTED_OPS = ['task_send', 'session_send', 'task_start'] as const
+
+/**
+ * Whether this box's gateway takes op `name` from a host at all (answer() below): a LEADER_OPS op,
+ * a routed one, or an approval's ask on a box that keeps led asks. What it takes may still refuse
+ * for its own reason; what it does not take it answers needsPrimary ("took nothing"). The host's
+ * decision table says which ops reach here and what comes of each (replica/away-op-decisions.ts
+ * `companion`; tests/replica/away-companion-class.test.ts holds the two together).
+ */
+export function gatewayTakes(name: string): boolean {
+  return (LEADER_OPS as readonly string[]).includes(name) || (ROUTED_OPS as readonly string[]).includes(name) || isLedAskOp(name)
+}
 
 /**
  * Why this box refuses a session's close of its own task from a host whose daemon holds such closes

@@ -1,0 +1,64 @@
+/**
+ * The checker behind tests/replica/away-companion-class.test.ts: what the decision table
+ * (src/replica/away-op-decisions.ts) says the cloud companion does with each call a host cannot
+ * answer while the Mac is away, held against what the code does. Pure: the test passes the facts
+ * read from the code, and a doctored table or fact proves each rule fails when it should.
+ */
+import type { AwayOpDecision } from '../../src/replica/away-op-decisions.js'
+
+export interface CompanionFacts {
+  /** The companion's gateway takes the op at all (core/leader/backup-gateway.ts gatewayTakes). */
+  gatewayTakes(op: string): boolean
+  /** The daemon's real hold keeps the op when nothing took it (offline-host-core.ts HELD_WHEN nothing_took). */
+  holdsWhenNothingTook(op: string): boolean
+  /** The ops the Mac replays as held (offline-handover.ts HELD_OPS). */
+  leaderReplays: readonly string[]
+  /** The ops whose call about a task the Mac keeps local a host may hold or refuse (never the companion's to answer with task content). */
+  keptLocalOps: readonly string[]
+  /** The ops the host answers itself and never relays (away-host-answers-core.ts HOST_ACTS_OPS). */
+  hostActs: readonly string[]
+  /** The commands a host's bridge lets the companion send (daemon-standalone.ts BRIDGE_ALLOWED_COMMANDS). */
+  bridgeAllowed: readonly string[]
+}
+
+/** Commands that run or write on a host, or read it unbounded: never the companion's (a security boundary). */
+export const BRIDGE_NEVER = [/^exec\./, /^fs\.write/, /^fs\.readRange$/, /^fs\.read$/, /^fs\.(rm|rename|copy|mkdir)$/]
+
+const WHY_MIN = 20
+
+export function companionClassProblems(table: Readonly<Record<string, AwayOpDecision>>, facts: CompanionFacts): string[] {
+  const out: string[] = []
+  for (const [op, d] of Object.entries(table)) {
+    const inClass = d.answer === 'leader' || d.answer === 'held'
+    const c = d.companion
+    if (!inClass) {
+      if (c) out.push(`${op}: a ${d.answer} row with a companion decision (only leader and held rows reach the companion)`)
+      continue
+    }
+    // 1. a new op joining the class unhandled
+    if (!c) { out.push(`${op}: a ${d.answer} row with no companion decision`); continue }
+    // 4. every decision says why
+    if (typeof c.why !== 'string' || c.why.trim().length < WHY_MIN) out.push(`${op}: companion ${c.answer} with no reason`)
+    // 2. the gateway takes what is marked answers, and only that
+    const takes = facts.gatewayTakes(op)
+    if (c.answer === 'answers' && !takes) out.push(`${op}: companion answers, but its gateway does not take it`)
+    if (c.answer !== 'answers' && takes) out.push(`${op}: its gateway takes it, but the row says companion ${c.answer}`)
+    // 3. held means the daemon holds what the companion did not take, and the Mac replays it
+    if (c.answer === 'held') {
+      if (!facts.holdsWhenNothingTook(op)) out.push(`${op}: companion held, but the daemon does not hold it when nothing took it (HELD_WHEN nothing_took)`)
+      if (!facts.leaderReplays.includes(op)) out.push(`${op}: companion held, but the Mac does not replay it (offline-handover.ts HELD_OPS)`)
+    }
+    // 5. an answer about a kept-local task never carries task content back
+    if (c.answer === 'answers') {
+      if (typeof c.taskContent !== 'boolean') out.push(`${op}: companion answers, without saying whether its answer carries task content`)
+      else if (c.taskContent && facts.keptLocalOps.includes(op)) out.push(`${op}: companion answers with task content, for an op a kept-local task's call reaches`)
+    }
+    // the host-only refusals are exactly the host's never-relayed list
+    if (c.onHost && (c.answer !== 'refused' || !facts.hostActs.includes(op))) out.push(`${op}: refused on the host, but not in HOST_ACTS_OPS (or not a refusal)`)
+    if (!c.onHost && facts.hostActs.includes(op)) out.push(`${op}: in HOST_ACTS_OPS, but its row does not say the host refuses it at once`)
+  }
+  for (const op of facts.hostActs) if (!table[op]) out.push(`${op}: in HOST_ACTS_OPS with no row`)
+  // 6. the bridge never gains a command that runs or writes on a host
+  for (const cmd of facts.bridgeAllowed) if (BRIDGE_NEVER.some((re) => re.test(cmd))) out.push(`bridge allowlist: ${cmd} runs or writes on a host`)
+  return out
+}

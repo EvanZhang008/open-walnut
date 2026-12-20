@@ -32,6 +32,7 @@ import { createHash } from 'node:crypto'
 import type { EnvelopeKit, EnvelopeOutcome } from '../core/peers/envelope-kit.js'
 import type { PeerHandOff, SendRules } from '../core/sessions/send-rules.js'
 import { createOfflineJournal } from './offline-journal-core.js'
+import { hostActsWords, isHostActsOp } from './away-host-answers-core.js'
 import { boxOfWire, boxWire } from '../core/org/box-ref.js'
 import type { BoardOffline, OfflineSliceBoard } from './offline-board-core.js'
 import type { StateFileWriter } from './state-file-writer-core.js'
@@ -4101,6 +4102,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const letterHere = name === 'human_inbox_send' && !!deps.letters && drainsKind(home, 'letter')
         return needsServer(letterHere ? 'A letter over 1 MB (its arguments ride in a file; a smaller letter is saved on this host)' : 'A call whose arguments ride in a file', home)
       }
+      // A command or a copy on a host: the words say what is true (the companion never runs one, it
+      // waits for the server); still hub_unreachable, so a call that may wait for the server does.
+      // This host's name is its slice's, so a call to itself names the session's own shell.
+      if (isHostActsOp(name)) return fail('hub_unreachable', hostActsWords(name, args, slices.get(home)?.host ?? null))
       switch (name) {
         case 'task_get': return opTaskGet(home, args)
         case 'task_list': return opTaskList(home, args)
@@ -4809,6 +4814,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     flushSlices,
     /** Resolves once no slice write is out (tests). */
     slicesWritten,
+    /** This host's name in the slice the leader gave for `home` (the Mac's name for it), or null. */
+    hostOf: (home: string): string | null => slices.get(home)?.host ?? null,
     configure, foldHome, holdsSlice, heldSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
     /** A same-host send handleLocal may take (its message id set on the payload): the gateway hands it to a follower that answers it. */
     localCandidate: (home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): boolean => localCall(home, rawCallerSid, capability, payload) !== null,

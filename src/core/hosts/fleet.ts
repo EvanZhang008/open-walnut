@@ -44,6 +44,7 @@ import type { BootStartView } from '../../providers/remote-boot-start-keeper.js'
 import type { HostLoadView } from './host-loads.js'
 import type { LauncherFacts } from '../../providers/service-launcher-beat.js'
 import { fleetLauncher } from './host-launcher.js'
+import { companionCard, companionFleet, type CompanionEntry } from './companion-fleet.js'
 
 export type { FleetHost } from './fleet-model.js'
 
@@ -451,7 +452,8 @@ export async function getFleetHost(host: string, opts: { days?: number; bucketMi
   const e = fleetEntries(config, { withTwins: true }).find((x) => x.host === host)
   if (!e) return null
   const now = Date.now()
-  if (isCompanion()) return (await cloudFleet(config, now)).find((h) => h.host === host) ?? null
+  // The companion's view of one host, the Mac's own card too (companion-fleet.ts): never a 404 for a host it lists.
+  if (isCompanion()) return companionCard(companionEntry(e), await linkedToThisBox(e), now, await leaderWordsHere())
   const conns = await fleetConnections()
   const bucket = Number.isFinite(opts.bucketMinutes) && (opts.bucketMinutes as number) >= 5 ? Math.round(opts.bucketMinutes as number) : undefined
   const [spendNow, loads] = await Promise.all([spend(now), placementViews(placeable([e]))])
@@ -505,15 +507,24 @@ function clampDays(days: number | undefined): number {
   return d >= 1 && d <= 31 ? d : 30
 }
 
-/** The companion holds no daemon link of its own: each host's bridge says whether it is there. */
+function companionEntry(e: HostEntry): CompanionEntry {
+  return { host: e.host, label: e.label, local: e.local, kind: e.kind, declaredCapabilities: declaredTags(e.declared, null) }
+}
+
+/** Whether a host's bridge is linked to this box now (the companion's one fact about a host). */
+async function linkedToThisBox(e: HostEntry): Promise<boolean> {
+  if (e.local) return false
+  const { bridgeForHost } = await import('../../web/ws/bridge-registry.js')
+  return bridgeForHost(e.host).connected
+}
+
+/** This server's words for its leader ("your Mac" only where the leader is a Mac). */
+async function leaderWordsHere(): Promise<(text: string) => string> {
+  return (await import('../replication/needs-leader.js')).leaderWords
+}
+
+/** The companion holds no daemon link of its own: each host's bridge says whether it is there (companion-fleet.ts). */
 export async function cloudFleet(config: Config, now: number): Promise<FleetHost[]> {
   const { bridgeForHost } = await import('../../web/ws/bridge-registry.js')
-  return fleetEntries(config).filter((e) => !e.local).map((e) => {
-    const connected = bridgeForHost(e.host).connected
-    return withPlacement(buildFleetHost({
-      host: e.host, label: e.label, local: false, kind: 'bridge',
-      status: { connected, phase: connected ? 'connected' : 'idle', phaseLabel: connected ? 'Its bridge is connected' : 'Its bridge is not connected' },
-      rttMs: null, profile: null, vitals: null, spendUsd: null, spendFrom: null, server: null, daemon: null, now,
-    }))
-  })
+  return companionFleet(fleetEntries(config).map(companionEntry), (host) => bridgeForHost(host).connected, now, await leaderWordsHere())
 }

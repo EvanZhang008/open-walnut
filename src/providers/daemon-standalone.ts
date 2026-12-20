@@ -77,6 +77,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { awayCardRecordAnswer, hostActsWords, isCardRecordCall, isHostActsOp } from './away-host-answers-core.js'
 import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
@@ -4815,6 +4816,10 @@ function sendGatewayRequest(
   const deadline = plan.deadline
   // A leader that takes calls again ends its Walnut's restart mark.
   if (target) settleLeaderStopMark(home)
+  // A chat card's record while the companion leads: display data it never keeps, answered here at once,
+  // never relayed or refused, so the CLI does not wait on it (away-host-answers-core.ts). Not in a
+  // restart or a link drop the Mac comes back from (no lead yet): it goes as before, held for the Mac.
+  if (!target && home && isCardRecordCall(capability, payload) && leaderBook.backupLead(home)) return respond(awayCardRecordAnswer() as GatewayResponse)
   // Its answer, once, through the hold: one that means "it needs the leader" while the leader restarts waits for its next run.
   if (!plan.restartWatched) {
     respond = restartWatch(capability, callerSid, payload, respond, plan, home)
@@ -4889,10 +4894,17 @@ function sendGatewayRequest(
     return waitForPrimary(deadline, again({ ...plan, followerBy: by }), respond, Math.min(FOLLOWER_WAIT_STEP_MS, room))
   }
   if (followers && waitForFollower()) return
-  // An outside caller's other calls go to the companion while it leads.
+  // An outside caller's other calls go to the companion while it leads; never a command or a copy on
+  // a host, which it never runs (away-host-answers-core.ts): it waits for the leader as before (a
+  // terminal's call has no other way), and one that may not wait hears why at once.
   if (external && home && !target && !readable) {
-    if (forwardToBackup(home, capability, callerSid, payload, respond)) return
+    const hostActs = isHostActsOp(payload.name)
+    if (!hostActs && forwardToBackup(home, capability, callerSid, payload, respond)) return
     if (waitHere()) return
+    if (hostActs && leaderBook.backupLead(home)) {
+      const args = payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args) ? payload.args as Record<string, unknown> : {}
+      return respond(gatewayError('hub_unreachable', hostActsWords(String(payload.name), args, offlineHost.hostOf(home))))
+    }
     logMsg('info', 'gateway: no server connected', { capability, callerSid })
     return respond(gatewayNoServerError(home))
   }
@@ -4934,6 +4946,9 @@ function sendGatewayRequest(
     void offlineHost.handle(home, callerSid, capability, payload).then((r) => {
       // What this host cannot answer itself goes to the companion while it
       // leads (a message to another host, a task outside the copy).
+      // A command or a copy on a host while the companion leads: it never runs one, so it is not
+      // asked and the caller hears why at once (away-host-answers-core.ts HOST_ACTS_OPS).
+      if (unreachable(r as GatewayResponse) && isHostActsOp(payload.name) && leaderBook.backupLead(home)) return respond(r as GatewayResponse)
       if (unreachable(r as GatewayResponse)
         && forwardToBackup(home, capability, callerSid, payload, (b) => { if (unreachable(b) && waitHere()) return; heldOr(b) })) return
       // Not this host's to answer, and no server now: wait for one while the call has time.

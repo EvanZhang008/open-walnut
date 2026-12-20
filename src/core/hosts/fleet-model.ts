@@ -137,6 +137,8 @@ export interface FleetHost {
   checkedAt: number
   /** The card in one line, for an agent (fleetHostLine). */
   line: string
+  /** Whose view the card is when not this server's own reading: the cloud companion's (companion-fleet.ts). */
+  seenBy?: 'companion'
 }
 
 /**

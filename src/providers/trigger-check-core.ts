@@ -26,6 +26,7 @@ import {
 import type { GatewayErrorCode } from './gateway-core.js';
 import { CHECK_CALL_REFUSED_OP } from './check-call-report.js';
 import { pathWithShim } from './own-walnut-first.js';
+import { isCardRecordCall } from './away-host-answers-core.js';
 
 // ── Limits (every number is a cron-storm lesson; keep them in one place) ──
 
@@ -1376,7 +1377,7 @@ export function checkGatewayCall(
   op: string, args: Record<string, unknown>, caller: CheckCaller | null,
 ): { local: true; fault?: MachineFaultKind | null } | { local: false; args: Record<string, unknown>; report?: true } {
   const { triggerCaller: _forged, ...rest } = args;
-  if (op === 'tools.call' && rest.name === 'op_card_record') return { local: true };
+  if (isCardRecordCall(op, rest)) return { local: true };
   if (op === 'tools.call' && rest.name === CHECK_FAULT_OP) {
     const kind = rest.args && typeof rest.args === 'object' ? (rest.args as { kind?: unknown }).kind : undefined;
     return { local: true, ...(isMachineFaultKind(kind) ? { fault: kind } : kind === null ? { fault: null } : {}) };

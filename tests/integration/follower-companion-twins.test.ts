@@ -11,8 +11,12 @@
  *
  * The Mac falls silent; the companion takes the lead. Then:
  *   - note_read (the companion answers it): the companion's answer, never the daemon's own
- *   - host_exec (it does not): the follower's refusal, at once (2026-11-22 the daemon's own away
- *     answer asked the companion, waited out the call's time for the Mac and was counted twice)
+ *   - host_exec (it never runs one): the follower's refusal, at once, never relayed to the companion
+ *     (2026-11-22 the daemon's own away answer asked the companion, waited out the call's time for
+ *     the Mac and was counted twice; 2026-12-19 the relay still asked it, which took nothing)
+ *   - the same host_exec from outside any session: refused here at once, never asked of the companion
+ *   - op_card_record (a chat card's record): answered by the daemon, `kept: false`, asking neither
+ *     the follower nor the companion; while the Mac answers it goes to the Mac, as before
  *   - either way the daemon's own away answer is never used: its counter stays 0
  *   - an approval_request goes to the companion with the callerProof the daemon wrote, and the
  *     bridge hello says caller-proof-v1 exactly when the trusted hello does (gateway-core.ts)
@@ -28,7 +32,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { createBackupGateway } from '../../src/core/leader/backup-gateway.js'
-import { CALLER_PROOF_CAPABILITY, GATEWAY_WAIT_MAX_MS } from '../../src/providers/gateway-core.js'
+import { CALLER_PROOF_CAPABILITY, EXTERNAL_CALLER_SID, GATEWAY_WAIT_MAX_MS } from '../../src/providers/gateway-core.js'
 import { BUN, cleanupFollowerTwins, cmd, connectWs, gatewayCall, linkFollower, nextFrameId, spawnFollowerTwin, startMockSession, waitFor } from '../helpers/follower-twin-rig.js'
 
 const HOME = '/fixture/marina-home'
@@ -167,6 +171,19 @@ describe.skipIf(!BUN)("standalone daemon: a final refusal of this host's server 
       expect(hello.ok, JSON.stringify(hello)).toBe(true)
       const followerAsked = refusesForTheMac(follower)
 
+      // While the Mac answers, a chat card's record goes to it, as before.
+      const macRecords = gatewayRequestsAt(mac)
+      const macAnswers = (data: unknown) => {
+        let m: Record<string, any>
+        try { m = JSON.parse(String(data)) } catch { return }
+        if (m.ev === 'gateway-request' && m.payload?.name === 'op_card_record') mac.send(JSON.stringify({ id: nextFrameId(), cmd: 'gateway-result', relayId: m.relayId, result: { id: 'oc-1' } }))
+      }
+      mac.on('message', macAnswers)
+      const online = await gatewayCall(d, SID, 'op_card_record', { op: 'task_send', fields: { to: 'x' } })
+      expect(online.reply, JSON.stringify(online.reply)).toMatchObject({ ok: true, result: { id: 'oc-1' } })
+      expect(macRecords).toEqual(['op_card_record'])
+      mac.off('message', macAnswers)
+
       // The Mac sleeps: its socket goes silent, its heartbeat stops; the companion takes the lead.
       clearInterval(beat); beat = null
       macAwake = false
@@ -184,14 +201,27 @@ describe.skipIf(!BUN)("standalone daemon: a final refusal of this host's server 
       expect(exec.reply, JSON.stringify(exec.reply)).toMatchObject({ ok: false, error: { code: 'needs_leader', message: 'host_exec needs your Mac' } })
       expect(macAsked).toEqual([])
       expect(followerAsked).toEqual(['note_read', 'host_exec'])
-      expect(companionAsked).toEqual(['note_read', 'host_exec'])
+      // Never asked of the companion: it never runs a command on a host (away-host-answers-core.ts).
+      expect(companionAsked).toEqual(['note_read'])
+      // The same from outside any session (a terminal on this host), with no wait: refused here, never asked
+      // of the companion. (One that may wait waits for the Mac as before: leader-back-relay-twins-e2e.test.ts.)
+      const outside = await gatewayCall(d, EXTERNAL_CALLER_SID, 'host_exec', { host: alias, command: 'ls' }, 0)
+      expect(outside.reply, JSON.stringify(outside.reply)).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
+      expect((outside.reply as { error: { message: string } }).error.message).toContain('the cloud companion never runs commands or copies files on hosts')
+      expect(companionAsked).toEqual(['note_read'])
+      // A chat card's record: the daemon's own answer at once, nothing recorded, nobody asked.
+      const record = await gatewayCall(d, SID, 'op_card_record', { op: 'task_send', fields: { to: 'x' } })
+      expect(record.reply, JSON.stringify(record.reply)).toMatchObject({ ok: true, result: { kept: false } })
+      expect(followerAsked).toEqual(['note_read', 'host_exec'])
+      expect(companionAsked).toEqual(['note_read'])
+      expect(macAsked).toEqual([])
       // An approval the companion does not take either (it keeps none yet): it went there with the
       // proof the daemon wrote of the asking process (this test process, which started the daemon).
       const ask = await gatewayCall(d, SID, 'approval_request', { what: 'push the acme branch' }, GATEWAY_WAIT_MAX_MS)
       expect(ask.reply.ok, JSON.stringify(ask.reply)).toBe(false)
-      expect(companionAsked).toEqual(['note_read', 'host_exec', 'approval_request'])
+      expect(companionAsked).toEqual(['note_read', 'approval_request'])
       expect(companionPayloads[0]!.callerProof).toBeUndefined()
-      expect(companionPayloads[2]!.callerProof).toMatchObject({ v: 1, verified: false, pid: process.pid })
+      expect(companionPayloads[1]!.callerProof).toMatchObject({ v: 1, verified: false, pid: process.pid })
       // The daemon's own away answer was never used.
       const status = await cmd(follower, { cmd: 'follower.status' })
       expect(status.offlineAnswers?.total ?? 0, JSON.stringify(status.offlineAnswers)).toBe(0)
