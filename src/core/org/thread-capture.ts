@@ -14,7 +14,7 @@ import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { walnutLetterLanguage } from '../human-inbox/walnut-letters/languages.js';
 import {
-  fileMessage, FOLLOW_UP_REOPENS_MS, isOpen, lastUserAt, movedAway, SAME_CONVERSATION_MS, newThreadId, newThreadMessageId, reactedSince, sortedThreads,
+  fileMessage, isOpen, lastUserAt, movedAway, SAME_CONVERSATION_MS, newThreadId, newThreadMessageId, reactedSince, sortedThreads,
   type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadDelivery, type ThreadsFile, type ThreadState, type ThreadVia, type ThreadWriter,
 } from './threads-model.js';
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
@@ -244,7 +244,7 @@ export async function prepareThreadCapture(input: {
     ...(card ? { asksLines: true } : {}),
     ...(words.about ? { about: words.about } : {}),
     ...(words.letter ? { letter: words.letter } : {}),
-    ...(named ? { threadId: named, reopenWithin: windowMs('WALNUT_THREAD_REOPEN_SECS', FOLLOW_UP_REOPENS_MS) } : { joinRecent: windowMs('WALNUT_THREAD_JOIN_SECS', SAME_CONVERSATION_MS) }),
+    ...(named ? { threadId: named } : { joinRecent: windowMs('WALNUT_THREAD_JOIN_SECS', SAME_CONVERSATION_MS) }),
     // A Follow up carries a key of its own, so a send of it on to the node holding the thread now
     // (it moved between this plan and the write) finds it filed (thread-follow.ts deliverMovedFollowUp).
     ...(input.key || input.threadId ? { key: input.key ?? `fu-${messageId}` } : {}),
@@ -423,7 +423,7 @@ export function threadHintText(s: ThreadHintState): string {
   if (s.duplicate) text = `already filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   else if (s.followUp) {
     text = s.joined === 'reopened'
-      ? `a follow-up in thread ${s.threadId} ${q(s.title)}, which he had closed a moment ago: filed there${n}, and the thread is open again.`
+      ? `a follow-up in thread ${s.threadId} ${q(s.title)}, which was closed: filed there${n}, and the thread is open again.`
       : `a follow-up in thread ${s.threadId} ${q(s.title)}, filed there${n}.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.joined === 'reaction') {
     text = `filed under thread ${s.threadId} ${q(s.title)}${n}: a bare reaction to your newest answer there.`;

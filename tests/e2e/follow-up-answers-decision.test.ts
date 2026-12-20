@@ -127,7 +127,6 @@ const until = (check: () => unknown) => vi.waitFor(async () => { await check() }
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   daemon = await createMockDaemon()
   sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
@@ -150,7 +149,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
-  delete process.env.WALNUT_THREAD_REOPEN_SECS
   bus.unsubscribe('test-follow-up-answers-decision')
   sessionRunner.setTestDaemonUrl(undefined)
   await stopServer()

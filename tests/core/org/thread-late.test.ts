@@ -39,7 +39,7 @@ describe('a message filed late', () => {
     f = updateThread(f, id, { state: 'answered', reply: 'Staked them too: the east bed tomatoes are tied to canes.' }, NODE, at(7)).file
     const before = f.threads[0]
     expect(shownToHim(before, undefined, Date.parse(at(10)))).toBe(true)
-    const r = fileMessage(f, { text: 'and stake them', via: 'follow-up', threadId: id, at: at(5), key: 'qm-mobile-late0000001', reopenWithin: 10 * 60_000, ...LATE() })
+    const r = fileMessage(f, { text: 'and stake them', via: 'follow-up', threadId: id, at: at(5), key: 'qm-mobile-late0000001', ...LATE() })
     const t = r.file.threads[0]
     expect(t.state).toBe('answered')
     expect(t.updatedAt).toBe(before.updatedAt)
@@ -100,7 +100,7 @@ describe('a message filed late', () => {
     let { file: f, id } = answeredAtOne()
     f = updateThread(f, id, { close: 'acked' } as never, 'human', at(7)).file
     expect(f.threads[0].closed).toBeTruthy()
-    const r = fileMessage(f, { text: 'and stake them', via: 'follow-up', threadId: id, at: at(5), key: 'qm-mobile-late0000004', reopenWithin: 10 * 60_000, ...LATE() })
+    const r = fileMessage(f, { text: 'and stake them', via: 'follow-up', threadId: id, at: at(5), key: 'qm-mobile-late0000004', ...LATE() })
     expect(r.created).toBe(false)
     expect(r.file.threads).toHaveLength(1)
     expect(r.file.threads[0].closed).toBeTruthy()

@@ -271,7 +271,6 @@ beforeAll(async () => {
   }
   // Each Follow up below would join the thread of the message before it inside these windows.
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   base = await fsp.mkdtemp(path.join(process.env.TMPDIR ?? os.tmpdir(), 'walnut-cloud-fu-thread-'))
   replica = await startCloudBoxReplica(base, undefined, { machineOwner: 'mac-primary' })
 
@@ -327,7 +326,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
-  delete process.env.WALNUT_THREAD_REOPEN_SECS
   try { await stopServer() } catch { /* already down */ }
   await proxy?.close()
   if (hostDaemon && hostDaemon.proc.exitCode === null) {

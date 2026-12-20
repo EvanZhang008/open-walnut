@@ -48,7 +48,6 @@ const kept = async () => JSON.stringify((await threads()).map((t) => ({ id: t.id
 beforeAll(async () => {
   // Separate messages make separate threads here (the join window is its own case elsewhere).
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -57,7 +56,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
-  delete process.env.WALNUT_THREAD_REOPEN_SECS
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })

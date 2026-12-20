@@ -10,7 +10,7 @@
  *      merges it (`merge_into`), writer recorded; a wrong merge is split back out;
  *   3. a Follow up names its thread: filed there; a retry of the same words is one message;
  *   4. the user's Acknowledge closes it, the lead is told once on his next message; asking again
- *      through the closed thread's Follow up opens a new thread that follows it;
+ *      through the closed thread's Follow up opens that thread again;
  *   5. a letter he answers with a note is filed too, a choice alone is not;
  *   6. a worker keeps no Threads: its chat files nothing and its routes refuse;
  *   7. the lead's chat reply lands under his message by itself when its turn ends (the transcript
@@ -109,7 +109,6 @@ beforeAll(async () => {
   // These cases send his messages seconds apart to open separate threads: the windows that join a
   // message to the conversation he is on are off here, and on in their own case at the end.
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
@@ -124,7 +123,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
-  delete process.env.WALNUT_THREAD_REOPEN_SECS
   await stopServer()
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -193,24 +191,24 @@ describe('Org Threads', () => {
     expect(list[0].messages.map((m) => m.via)).toEqual(['chat', 'chat', 'follow-up'])
   })
 
-  it('Acknowledge closes it; the lead hears once; asking again through it opens a thread that follows it', async () => {
+  it('Acknowledge closes it; the lead hears once; asking again through it opens that thread again', async () => {
     expect((await patch(first.id, { close: 'acked' })).status).toBe(200)
     expect((await threads())[0].closed).toMatchObject({ how: 'acked', by: 'human' })
     const next = await typeIntoChat(LEAD_SID, 'Rich output should not be built in')
     expect(hintOf(next)).toContain(`Closed since: ${first.id} (by him)`)
     const after = await typeIntoChat(LEAD_SID, 'one more, unrelated')
     expect(hintOf(after)).not.toContain('Closed since')
+    const before = (await threads()).length
+    // 2026-12-19: his reply on a closed card opens that card again, whoever closed it and however long ago.
     const again = await typeIntoChat(LEAD_SID, 'the Threads view lost my pictures', first.id)
-    expect(hintOf(again)).toContain(`asks again about closed ${first.id}`)
+    expect(hintOf(again)).toContain(`follow-up in thread ${first.id}`)
+    expect(hintOf(again)).toContain('open again')
     const list = await threads()
-    const follows = list.find((t) => t.follows === first.id)
-    expect(follows?.messages[0].text).toBe('the Threads view lost my pictures')
-    // Merging into the closed one is refused: a new ask stays its own thread.
-    const refused = await patch(follows!.id, { merge_into: first.id }, LEAD_SID)
-    expect(refused.status).toBe(409)
-    // Reopen brings it back.
-    expect((await patch(first.id, { reopen: true })).status).toBe(200)
-    expect((await threads()).find((t) => t.id === first.id)?.closed).toBeUndefined()
+    expect(list).toHaveLength(before)
+    expect(list.find((t) => t.follows === first.id)).toBeUndefined()
+    const reopened = list.find((t) => t.id === first.id)!
+    expect(reopened.closed).toBeUndefined()
+    expect(reopened.messages.at(-1)?.text).toBe('the Threads view lost my pictures')
   })
 
   it('a letter answered with a note is filed; a choice alone is not', async () => {
@@ -257,18 +255,18 @@ describe('Org Threads', () => {
     expect((await threads()).find((x) => x.id === t.id)?.messages[0].answer?.text)
       .toBe('The fast model in the local config, for titles and summaries.')
     // He said nothing since: the lead's close and known mark are refused, the thread stays open.
-    const refused = await patch(t.id, { close: 'acked' }, LEAD_SID)
+    const refused = await patch(t.id, { close: 'acked', latest: 'Small model: the fast model in the local config.' }, LEAD_SID)
     expect(refused.status).toBe(409)
     expect(((await refused.json()) as { error?: { code?: string } }).error?.code ?? '').toBe('not_reacted')
     expect((await patch(t.id, { known: 'all' }, LEAD_SID)).status).toBe(409)
     expect((await threads()).find((x) => x.id === t.id)?.closed).toBeUndefined()
     // His words asking to close it ride the route: a quote he never wrote is refused.
-    expect((await patch(t.id, { close: 'acked', user_words: 'please close this thread' }, LEAD_SID)).status).toBe(409)
+    expect((await patch(t.id, { close: 'acked', user_words: 'please close this thread', latest: 'Small model: the fast model in the local config.' }, LEAD_SID)).status).toBe(409)
     // He reacts in the thread once he could have read the answer (thread-view.ts readAfter): now the lead may close it.
     const { readMsFor } = await import('../../src/core/org/thread-view.js')
     await new Promise((r) => setTimeout(r, readMsFor('The fast model in the local config, for titles and summaries.') + 200))
     await typeIntoChat(LEAD_SID, 'ok, thanks', t.id)
-    const closed = await patch(t.id, { close: 'acked' }, LEAD_SID)
+    const closed = await patch(t.id, { close: 'acked', latest: 'Small model: the fast model in the local config.' }, LEAD_SID)
     expect(closed.status, await closed.clone().text()).toBe(200)
   })
 
@@ -511,32 +509,19 @@ describe('a phone Follow up sent through the companion: the relay frame carries 
 })
 
 describe('his message goes to the thread he is on (2026-11-10: "I send but u don\'t know which thread")', () => {
-  it('a chat message right after his last one joins that thread; a Follow up a moment after his acknowledge opens it again', async () => {
-    delete process.env.WALNUT_THREAD_JOIN_SECS
-    delete process.env.WALNUT_THREAD_REOPEN_SECS
-    try {
-      await typeIntoChat(LEAD_SID, 'remove the dictation button on the Mac')
-      const subject = (await threads()).find((t) => t.messages.some((m) => m.text === 'remove the dictation button on the Mac'))!
-      const before = (await threads()).length
-      const look = await typeIntoChat(LEAD_SID, 'look')
-      expect(hintOf(look)).toContain(`filed under thread ${subject.id}`)
-      expect(hintOf(look)).toContain('right after his last message there')
-      expect((await threads()).length).toBe(before)
-      expect((await threads()).find((t) => t.id === subject.id)!.messages.at(-1)!.text).toBe('look')
-
-      expect((await patch(subject.id, { close: 'acked' })).status).toBe(200)
-      const fu = await typeIntoChat(LEAD_SID, 'that was fast, why not before?', subject.id)
-      expect(hintOf(fu)).toContain(`follow-up in thread ${subject.id}`)
-      expect(hintOf(fu)).toContain('open again')
-      expect(hintOf(fu)).not.toContain('Closed since')
-      const after = (await threads()).find((t) => t.id === subject.id)!
-      expect(after.closed).toBeUndefined()
-      expect(after.state).toBe('working')
-      expect(after.messages.at(-1)).toMatchObject({ text: 'that was fast, why not before?', via: 'follow-up' })
-      expect((await threads()).length).toBe(before)
-    } finally {
-      process.env.WALNUT_THREAD_JOIN_SECS = '0'
-      process.env.WALNUT_THREAD_REOPEN_SECS = '0'
-    }
+  it('a Follow up after his acknowledge opens that thread again', async () => {
+    await typeIntoChat(LEAD_SID, 'remove the dictation button on the Mac')
+    const subject = (await threads()).find((t) => t.messages.some((m) => m.text === 'remove the dictation button on the Mac'))!
+    const before = (await threads()).length
+    expect((await patch(subject.id, { close: 'acked' })).status).toBe(200)
+    const fu = await typeIntoChat(LEAD_SID, 'that was fast, why not before?', subject.id)
+    expect(hintOf(fu)).toContain(`follow-up in thread ${subject.id}`)
+    expect(hintOf(fu)).toContain('open again')
+    expect(hintOf(fu)).not.toContain('Closed since')
+    const after = (await threads()).find((t) => t.id === subject.id)!
+    expect(after.closed).toBeUndefined()
+    expect(after.state).toBe('working')
+    expect(after.messages.at(-1)).toMatchObject({ text: 'that was fast, why not before?', via: 'follow-up' })
+    expect((await threads()).length).toBe(before)
   })
 })

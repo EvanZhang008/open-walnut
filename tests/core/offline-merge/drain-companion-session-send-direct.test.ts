@@ -122,7 +122,6 @@ let workerId = ''
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   await fsp.rm(HOME, { recursive: true, force: true })
   await fsp.mkdir(constantsBase.TASKS_DIR as string, { recursive: true })
   await fsp.writeFile(path.join(HOME, 'auth.json'), JSON.stringify({ devices: [
@@ -150,7 +149,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
-  delete process.env.WALNUT_THREAD_REOPEN_SECS
   mac?.handover._setHandoverBackoffForTesting(null)
   mac?.taskDb.closeDb()
   companion?.journal._resetCompanionJournalForTesting()

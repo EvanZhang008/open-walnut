@@ -64,7 +64,6 @@ const wroteOn = (rows: Row[], msgId: string) => rows.find((r) => r.msgId === msg
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
@@ -78,7 +77,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
-  delete process.env.WALNUT_THREAD_REOPEN_SECS
   await stopServer()
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})

@@ -1380,8 +1380,8 @@ export interface FileMessageInput {
   about?: string;
   letter?: string;
   /**
-   * Put it under this thread (the Follow up button). A thread he closed himself minutes ago opens
-   * again with it (`FOLLOW_UP_REOPENS_MS`); one closed longer ago opens a new thread that follows it.
+   * Put it under this thread (the Follow up button, his answer from its card). A closed thread opens
+   * again with it, whoever closed it; one merged or moved away takes it where it lives now.
    */
   threadId?: string;
   /**
@@ -1389,8 +1389,6 @@ export interface FileMessageInput {
    * to the node's newest answer. No message joins another for its timing (thread-agent-files.ts).
    */
   joinRecent?: number;
-  /** A Follow up reopens a thread he closed at most this many ms before (default `FOLLOW_UP_REOPENS_MS`). */
-  reopenWithin?: number;
   /** Ids chosen ahead (the send path tells the node the id before the message is stored). */
   newThreadId?: string;
   messageId?: string;
@@ -1451,18 +1449,12 @@ export interface FileMessageResult {
   /** This send was already filed (its key, or its message id): nothing changed. */
   duplicate: boolean;
   /**
-   * Why it went to a thread it did not name: `reopened`, a Follow up on a closed thread, which opens
-   * again; `reaction`, a bare reaction filed with the node's newest answer.
+   * How it went in: `reopened`, his reply on a closed thread, which opens again; `reaction`, a bare
+   * reaction filed with the node's newest answer (a thread it did not name).
    */
   joined?: 'reopened' | 'reaction';
 }
 
-/**
- * A Follow up this soon after he closed the thread himself is a word on it, not a new ask: the
- * thread opens again (2026-11-10, the user, after acknowledging a thread and following up on it:
- * "I send but u don't know which thread").
- */
-export const FOLLOW_UP_REOPENS_MS = 10 * 60_000;
 /**
  * The window the send path states for his chat message (FileMessageInput.joinRecent): once a join of
  * it to the thread of his last one (2026-11-10), today only the mark that it came from the chat's send
@@ -1490,13 +1482,6 @@ function latestAnswered(file: ThreadsFile, at: string): OrgThread | undefined {
     }
   }
   return best?.t;
-}
-
-/** He closed it himself (not moved, not the node's close) at most `FOLLOW_UP_REOPENS_MS` before `at`. */
-function closedByHimJustNow(t: OrgThread, at: string, within: number): boolean {
-  if (!t.closed || t.movedTo || t.closed.by !== 'human') return false;
-  const gap = Date.parse(at) - Date.parse(t.closed.at);
-  return Number.isFinite(gap) && gap <= within;
 }
 
 /**
@@ -1570,15 +1555,24 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // that box, on this release and the one before (reads-nothing.ts typedInBox; sentLive).
   const inBox = input.via === 'follow-up' && input.re !== undefined;
   if (inBox) { message.inBox = true; message.notLive = true; message.readsNothing = true; }
-  const named = input.threadId ? file.threads.find((t) => t.id === input.threadId) : undefined;
+  // The thread his words name as it is now: an id a merge put under another names that one (threadIdNow).
+  const namedId = input.threadId ? threadIdNow(file, input.threadId) : undefined;
+  const named = namedId ? file.threads.find((t) => t.id === namedId) : undefined;
   // Filed late on a thread closed since (thread-late.ts): kept in its place there, never opening it or a new one.
   const late = (t: OrgThread): boolean => !!input.filedLate && isLateFor(t, input.at, input.filedLate.nodeTurnEnd);
   if (named?.closed && !named.movedTo && !named.mergedInto && late(named)) {
     const next = withLateMessage(named, message);
     return { file: replace(file, next, next.updatedAt), thread: next, message, created: false, duplicate: false };
   }
-  // His message in a thread Walnut closed by itself opens it again too (thread-settle.ts settledByWalnut).
-  const reopened = !!named && (closedByHimJustNow(named, input.at, input.reopenWithin ?? FOLLOW_UP_REOPENS_MS) || settledByWalnut(named));
+  // His reply on a closed card (his Follow up, his answer from it) opens that card again, whoever closed
+  // it and however long ago (2026-12-19, the owner's design: a thread is one request of his; a reply on
+  // a closed one once opened a new `follows` thread unless he closed it within 10 minutes or Walnut
+  // settled it). A card merged or moved away lives on elsewhere: his words go there (the store follows
+  // the id first: threads-store.ts fileThreadMessage; thread-capture.ts sends a moved one on).
+  // His letter answer on the letter's own thread is the word that settled and closed it (held-thread-model.ts
+  // settleHeldThread): filed there as its answer, it opens nothing again.
+  const settledByIt = input.via === 'letter' && !!named?.letter?.done;
+  const reopened = !!named && !!named.closed && !named.movedTo && !named.mergedInto && !settledByIt;
   // Only the agent files his chat message (thread-agent-files.ts): no join for its timing or for a quote.
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
   // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: his act on that
@@ -1668,6 +1662,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const answers = !!box && !!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies);
     const keepsDecision = inBox && !reopened && target.state === 'needs' && !answers;
     const { snoozed: _s, closed: _c, options: _o, ...unasked } = target;
+    // Opened again: its done mark and the status answer's state mark go with the close (thread-closed-by.ts reopened).
+    if (reopened) { delete unasked.doneAt; delete unasked.lineState; }
     const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
@@ -2232,6 +2228,13 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const finishedAsked = !!patch.close && patch.close_why !== undefined && by !== 'human' && (opts.nodeCloses ?? nodeClosesNow());
   if (finishedAsked && cur.closed) {
     const why = closeWhyOf(patch.close_why);
+    if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
+    if (!closeStillOpens(cur, Date.parse(at))) {
+      const { close: _c, close_why: _w, user_words: _u, ...rest } = patch;
+      patch = rest;
+      if (!Object.values(patch).some((v) => v !== undefined)) return { file, thread: cur };
+    }
+  }
   // A closed thread's own TL;DR and description, written on it as its label (thread-latest-write.ts); judged after a
   // finished close that closes nothing is taken off, so {latest, close, close_why} on it writes its label too.
   if (closedLabelOnly(cur, patch as Record<string, unknown>, by)) {
@@ -2240,13 +2243,6 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   const tldrAsked = closeNeedsTldr(cur, patch, by, opts);
   if (tldrAsked) throw new ThreadError('bad_input', 422, tldrAsked);
-    if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
-    if (!closeStillOpens(cur, Date.parse(at))) {
-      const { close: _c, close_why: _w, user_words: _u, ...rest } = patch;
-      patch = rest;
-      if (!Object.values(patch).some((v) => v !== undefined)) return { file, thread: cur };
-    }
-  }
   // A node's close that closes nothing (the thread is closed that way already) frees no write from the
   // rules of a thread he closed or Walnut settled over a day ago (review of 2026-12-17: the same words
   // with no close were refused, with it they were written on his closed card).

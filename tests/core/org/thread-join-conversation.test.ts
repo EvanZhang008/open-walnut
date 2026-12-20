@@ -1,14 +1,15 @@
 /**
  * His message goes to the thread he is on (2026-11-10, the user: "I send but u don't know which
- * thread", "this is crazy"). A Follow up a moment after he acknowledged the thread opens it again
- * instead of a new thread; a chat message right after his last one joins that thread instead of
- * one thread per sentence; the Follow up box on every surface names the thread it goes to.
+ * thread", "this is crazy"). A Follow up on a thread that was closed opens it again, whoever closed
+ * it and however long ago (2026-12-19: a thread is one request of his); a chat message right after
+ * his last one is no longer joined to that thread by its timing (the session decides where it goes:
+ * src/core/org/thread-explicit-open.ts); the Follow up box on every surface names the thread it goes to.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  emptyThreads, fileMessage, FOLLOW_UP_REOPENS_MS, openThread, SAME_CONVERSATION_MS, updateThread, type ThreadsFile,
+  emptyThreads, fileMessage, SAME_CONVERSATION_MS, updateThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 
@@ -21,7 +22,7 @@ function one(text: string, ms = 0): { f: ThreadsFile; id: string } {
   return { f: r.file, id: r.thread.id }
 }
 
-describe('a Follow up on a thread he just closed', () => {
+describe('a Follow up on a thread that was closed', () => {
   it('opens that thread again with his words, a moment after his acknowledge', () => {
     const { f, id } = one('remove the dictation button on the Mac')
     const acked = updateThread(f, id, { close: 'acked' }, 'human', at(10 * MIN)).file
@@ -34,58 +35,32 @@ describe('a Follow up on a thread he just closed', () => {
     expect(r.file.threads).toHaveLength(1)
   })
 
-  it('a thread closed longer ago, or closed by the node, gets a new thread that follows it', () => {
+  it('a thread closed long ago, or closed by the node, opens again too: no new thread follows it', () => {
     const { f, id } = one('fix the labels')
     const acked = updateThread(f, id, { close: 'acked' }, 'human', at(MIN)).file
-    const late = fileMessage(acked, { text: 'wrong again', via: 'follow-up', threadId: id, at: at(MIN + FOLLOW_UP_REOPENS_MS + 1000) })
-    expect(late.created).toBe(true)
-    expect(late.thread.follows).toBe(id)
-    // The node's close is never undone by Walnut's guess.
+    const late = fileMessage(acked, { text: 'wrong again', via: 'follow-up', threadId: id, at: at(MIN + 3 * 24 * 60 * MIN) })
+    expect(late.created).toBe(false)
+    expect(late.joined).toBe('reopened')
+    expect(late.thread.follows).toBeUndefined()
     const nodeClosed: ThreadsFile = { ...f, threads: f.threads.map((t) => ({ ...t, closed: { how: 'acked' as const, at: at(3 * MIN), by: 'task:vp' as const } })) }
     const r = fileMessage(nodeClosed, { text: 'one more thing', via: 'follow-up', threadId: id, at: at(4 * MIN) })
-    expect(r.created).toBe(true)
-    expect(r.thread.follows).toBe(id)
+    expect(r.created).toBe(false)
+    expect(r.thread.id).toBe(id)
+    expect(r.thread.closed).toBeUndefined()
   })
 })
 
 describe('a chat message right after his last one', () => {
-  it('joins the open thread his last message went to', () => {
+  it('is never joined to his last thread by its timing', () => {
     const { f, id } = one('Fable 5.2 everywhere')
-    const r = fileMessage(f, { text: 'look', via: 'chat', joinRecent: SAME_CONVERSATION_MS, at: at(40_000) })
-    expect(r.created).toBe(false)
-    expect(r.joined).toBe('recent')
-    expect(r.thread.id).toBe(id)
-    expect(r.thread.messages.map((m) => m.text)).toEqual(['Fable 5.2 everywhere', 'look'])
+    const r = fileMessage(f, { text: 'look at the north beds', via: 'chat', joinRecent: SAME_CONVERSATION_MS, at: at(40_000) })
+    expect(r.created).toBe(true)
+    expect(r.thread.id).not.toBe(id)
   })
 
-  it('the thread of a Follow up counts as the one he is on', () => {
-    const a = one('first subject')
-    const b = fileMessage(a.f, { text: 'second subject', via: 'chat', at: at(10 * MIN) })
-    const fu = fileMessage(b.file, { text: 'Thanks!', via: 'follow-up', threadId: a.id, at: at(20 * MIN) })
-    const r = fileMessage(fu.file, { text: 'OMG', via: 'chat', joinRecent: SAME_CONVERSATION_MS, at: at(20 * MIN + 30_000) })
-    expect(r.thread.id).toBe(a.id)
-  })
-
-  it('opens a new thread when his last message is older, its thread is closed, or the caller did not ask', () => {
-    const { f, id } = one('subject one')
-    expect(fileMessage(f, { text: 'later', via: 'chat', joinRecent: SAME_CONVERSATION_MS, at: at(SAME_CONVERSATION_MS + 1000) }).created).toBe(true)
-    const closed = updateThread(f, id, { close: 'acked' }, 'human', at(10_000)).file
-    expect(fileMessage(closed, { text: 'new ask', via: 'chat', joinRecent: SAME_CONVERSATION_MS, at: at(20_000) }).created).toBe(true)
-    expect(fileMessage(f, { text: 'raw store call', via: 'chat', at: at(20_000) }).created).toBe(true)
-    // A letter's note keeps its own way.
-    expect(fileMessage(f, { text: 'note', via: 'letter', joinRecent: SAME_CONVERSATION_MS, at: at(20_000) }).created).toBe(true)
-  })
-
-  it('a thread the node opened after his last message ends that conversation', () => {
-    const { f } = one('subject one')
-    const opened = openThread(f, { title: 'Learning budget', text: 'Decide: let it lapse? The yearly learning budget of $1,500 ends on Dec 31 with $400 unspent.', from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call' }, 'task:vp', at(30_000)).file
-    expect(fileMessage(opened, { text: 'close this thread', via: 'chat', joinRecent: SAME_CONVERSATION_MS, at: at(60_000) }).created).toBe(true)
-  })
-
-  it('the node is told where it went and how to split it out', () => {
+  it('the node is told where a reopened follow-up went', () => {
     const base: ThreadHintState = { threadId: 'th-aaaaaa', title: 'Dictation button', created: false, followUp: false, duplicate: false, open: [], closed: [] }
-    expect(threadHintText({ ...base, joined: 'recent' })).toMatch(/filed under thread th-aaaaaa "Dictation button": it came right after his last message there.*thread_split/)
-    expect(threadHintText({ ...base, followUp: true, joined: 'reopened' })).toMatch(/follow-up in thread th-aaaaaa "Dictation button", which he had closed a moment ago.*open again/)
+    expect(threadHintText({ ...base, followUp: true, joined: 'reopened' })).toMatch(/follow-up in thread th-aaaaaa "Dictation button", which was closed: filed there.*open again/)
   })
 })
 

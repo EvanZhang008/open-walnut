@@ -167,7 +167,7 @@ async function expectFiledAsToday(before: OrgThread, text: string): Promise<void
   const mine = t.messages[t.messages.length - 1]!
   expect(mine).toMatchObject({ text, via: 'follow-up' })
   expect(mine.re).toBeUndefined()
-  const today = fileMessage({ version: 1, taskId: leadId, threads: [before] }, { text, via: 'follow-up', at: mine.at, threadId: before.id, messageId: mine.id, reopenWithin: 0 }).thread
+  const today = fileMessage({ version: 1, taskId: leadId, threads: [before] }, { text, via: 'follow-up', at: mine.at, threadId: before.id, messageId: mine.id }).thread
   expect(t.state).toBe(today.state)
   expect(t.messages.map((m) => [m.id, m.readAt ?? null])).toEqual(today.messages.map((m) => [m.id, m.readAt ?? null]))
   expect(entries(t)).toEqual(entries(today))
@@ -175,7 +175,6 @@ async function expectFiledAsToday(before: OrgThread, text: string): Promise<void
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
@@ -189,7 +188,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
-  delete process.env.WALNUT_THREAD_REOPEN_SECS
   ws?.close()
   await stopServer()
   vi.restoreAllMocks()

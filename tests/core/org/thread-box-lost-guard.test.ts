@@ -86,15 +86,15 @@ const BOX_REFUSALS: Record<string, { why: string; refuse?: (c: ReturnType<typeof
   '!input.boxOff': { why: 'the switch is off where it is filed', refuse: ({ f, id, q1 }) => fileMessage(f, { text: 'How deep?', via: 'follow-up', at: at(30), threadId: id, re: q1, reAt: at(1), boxOff: true }) },
   named: { why: 'a thread named: a box send always names one (session-chat.ts namedBox)' },
   'isOpen(named)': {
-    why: 'a thread closed since (not by him a moment ago): a new thread follows it',
+    why: 'a thread closed since: his words open it again, as a card-level Follow up',
     refuse: ({ f, id, q1 }) => fileMessage({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, closed: { how: 'dropped' as const, at: at(10), by: 'node' as const } } : t)) }, { text: 'How deep?', via: 'follow-up', at: at(30), threadId: id, re: q1, reAt: at(1) }),
   },
   // A card waiting on his decision takes box input too since 2026-12-07 (thread-box-follow-up.test.ts:
   // the box is kept, the decision stays); what refuses here is a closed card, which isOpen refuses first.
   'takesBoxInput(named)': { why: 'the web\'s own rule for drawing box fields at all (an open card, one waiting on his decision included)' },
   '!reopened': {
-    why: 'a card he closed a moment ago: his words open it again',
-    refuse: ({ f, id, q1 }) => fileMessage(updateThread(f, id, { close: 'acked' }, 'human', at(29)).file, { text: 'How deep?', via: 'follow-up', at: at(30), threadId: id, re: q1, reAt: at(1), reopenWithin: 10 * 60_000 }),
+    why: 'a closed card: his words open it again',
+    refuse: ({ f, id, q1 }) => fileMessage(updateThread(f, id, { close: 'acked' }, 'human', at(29)).file, { text: 'How deep?', via: 'follow-up', at: at(30), threadId: id, re: q1, reAt: at(1) }),
   },
   '!late(named)': {
     why: 'filed after the node wrote again (a drained send)',
@@ -120,7 +120,7 @@ const WAYS: Record<string, (c: ReturnType<typeof twoBoxes> & { q3: string; file:
   },
   'a close, then his words open it again': ({ file, id }) => {
     const closed = updateThread(file, id, { close: 'acked' }, 'human', at(40)).file
-    return roundTrip(fileMessage(closed, { text: 'One more thing.', via: 'follow-up', at: at(41), threadId: id, reopenWithin: 10 * 60_000 }).file)
+    return roundTrip(fileMessage(closed, { text: 'One more thing.', via: 'follow-up', at: at(41), threadId: id }).file)
   },
 }
 

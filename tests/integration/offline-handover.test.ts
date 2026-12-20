@@ -332,7 +332,6 @@ describe('runOfflineHandover', () => {
   it('a person\'s message a host delivered while no server led is filed in the lead\'s Threads, under his Follow up\'s thread', async () => {
     // offline-host-core.ts deliverHuman keeps his words and the thread on the record; an older host's record has neither.
     process.env.WALNUT_THREAD_JOIN_SECS = '0'
-    process.env.WALNUT_THREAD_REOPEN_SECS = '0'
     try {
       const { ensureProjectLead } = await import('../../src/core/org/org-store.js')
       const threads = await import('../../src/core/org/threads-store.js')
@@ -380,7 +379,6 @@ describe('runOfflineHandover', () => {
       expect(again.flatMap((x) => x.messages).filter((m) => m.text === 'Order new stakes')).toHaveLength(1)
     } finally {
       delete process.env.WALNUT_THREAD_JOIN_SECS
-      delete process.env.WALNUT_THREAD_REOPEN_SECS
     }
   })
 
