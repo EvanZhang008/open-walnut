@@ -261,11 +261,11 @@ const EXPECTED_WRITES_SHADOW: string[] = [
   'updateSessionRecord(mcpMountStatus)',
   'updateSessionRecord(model)',
   'updateSessionRecord(turnEnds)',
-  // The init's IN_PROGRESS status commit: judged on the row, it leaves a row another writer ended
-  // since the init line (core/sessions/ended-since.ts).
   // The runner's stamped turn-end write: judged on the row, it writes no status over a row a person
   // ended (core/sessions/ended-since.ts endedByPerson).
   'updateSessionRecordConditionally(activity,errorMessage,last_status_change,process_status,status_changed_by,status_reason)',
+  // The init's IN_PROGRESS status commit: judged on the row, it leaves a row another writer ended
+  // since the init line (core/sessions/ended-since.ts).
   'updateSessionRecordConditionally(activity,errorMessage,mode,planCompleted,process_status)',
   'updateSessionRecordConditionally(hintState)',
   'updateSessionRecordConditionally(promptCache)',
