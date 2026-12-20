@@ -932,6 +932,52 @@ describe('a preassigned start whose record persist waits while a person stops it
     }
   })
 
+  it('a person\'s stop confirmed after send() but before the spawn reads its stop fence: the start runs under it and the row says so', async () => {
+    await createRow({ initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
+    // The spawn's preparation, held just before it reads its stop fence (the session port's stop module).
+    let reached!: () => void
+    const atFence = new Promise<void>((resolve) => { reached = resolve })
+    let goOn!: () => void
+    const fenceGate = new Promise<void>((resolve) => { goOn = resolve })
+    let firstLoad = true
+    installSessionPort({
+      ...leaderSessionPort,
+      records: { tracker: seenTracker, loadTracker: async () => seenTracker },
+      launch: {
+        ...leaderSessionPort.launch,
+        loadWalnutMcpMount: async () => ({ liveWalnutMcpServers: () => ({ walnut: { type: 'http', url: 'http://127.0.0.1:1/mcp' } }) }) as never,
+      },
+      recovery: {
+        ...leaderSessionPort.recovery,
+        loadSessionStop: async () => {
+          if (firstLoad) { firstLoad = false; reached(); await fenceGate }
+          return leaderSessionPort.recovery.loadSessionStop()
+        },
+      },
+    } as SessionPort)
+    const dir = await fsp.mkdtemp(path.join(WALNUT_HOME, 'start-'))
+    const starting = new ClaudeCodeSession('task-write-races', 'proj', MOCK_CLI)
+    ;(starting as unknown as { _testDaemonUrl?: string })._testDaemonUrl = `ws://127.0.0.1:${daemon.port}`
+    try {
+      try {
+        starting.send('hello', dir, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, { preassignedSessionId: SID })
+        await atFence
+        await stopConfirmed(starting)
+      } finally {
+        goOn()
+      }
+      await starting.sessionReady
+      await (starting as unknown as { _statusCommit: Promise<void> })._statusCommit
+      // The stop became the start's fence, so its CLI was spawned: the row follows that CLI.
+      const pid = (starting as unknown as { pid: number | null }).pid
+      expect(pid).toEqual(expect.any(Number))
+      expect(await tracker.getSessionByClaudeId(SID)).toMatchObject({ process_status: 'running', pid })
+    } finally {
+      starting.kill()
+    }
+  })
+
   it('a machine verdict of no process written while the spawn\'s persist waits does not beat the pid the daemon confirmed', async () => {
     await createRow({ initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
     const dir = await fsp.mkdtemp(path.join(WALNUT_HOME, 'start-'))
