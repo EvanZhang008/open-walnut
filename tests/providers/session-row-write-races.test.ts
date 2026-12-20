@@ -897,6 +897,41 @@ describe('a preassigned start whose record persist waits while a person stops it
     }
   })
 
+  it('a stop that gets ahead of the start\'s first status write keeps its end', async () => {
+    await createRow({ initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
+    const dir = await fsp.mkdtemp(path.join(WALNUT_HOME, 'start-'))
+    const starting = new ClaudeCodeSession('task-write-races', 'proj', MOCK_CLI)
+    const inner = starting as unknown as { _testDaemonUrl?: string; _statusCommit: Promise<void> }
+    inner._testDaemonUrl = `ws://127.0.0.1:${daemon.port}`
+    // A runner with a status commit still in flight when send() runs (a reused instance): the
+    // start's first IN_PROGRESS write queues behind it.
+    let inFlightDone!: () => void
+    inner._statusCommit = new Promise<void>((resolve) => { inFlightDone = resolve })
+    const persist = holdTrackerCall((name, args) => name === 'createSessionRecord' && args[0] === SID)
+    try {
+      try {
+        starting.send('hello', dir, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, { preassignedSessionId: SID })
+        await callAfter(0, (c) => c.name === 'createSessionRecord' && c.args[0] === SID)
+        await stopConfirmed(starting)
+        inFlightDone()
+        await inner._statusCommit
+        // The first IN_PROGRESS write has landed, after the stop.
+        expect((await tracker.getSessionByClaudeId(SID))?.process_status).toBe('stopped')
+      } finally {
+        inFlightDone()
+        persist.release()
+      }
+      await starting.sessionReady
+      await inner._statusCommit
+      const row = await tracker.getSessionByClaudeId(SID)
+      expect(row).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
+      expect(row?.pid).toBeUndefined()
+    } finally {
+      starting.kill()
+    }
+  })
+
   it('a machine verdict of no process written while the spawn\'s persist waits does not beat the pid the daemon confirmed', async () => {
     await createRow({ initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
     const dir = await fsp.mkdtemp(path.join(WALNUT_HOME, 'start-'))
