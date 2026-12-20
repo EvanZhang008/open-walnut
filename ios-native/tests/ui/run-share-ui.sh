@@ -61,7 +61,9 @@ for t in targets:
 if not targets: raise SystemExit("no UI test target in " + src)
 with open(dst, 'wb') as f: plistlib.dump(doc, f)
 PY
-/usr/bin/plutil -p "$SHARE_RUN" | grep -q WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH \
+# Captured, not piped: under pipefail `plutil | grep -q` reads a match as a miss when grep quits
+# before plutil's last write (SIGPIPE).
+[[ "$(/usr/bin/plutil -p "$SHARE_RUN")" == *WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH* ]] \
   || { rm -f "$SHARE_RUN"; echo "the opt-in did not reach $SHARE_RUN: the share UI test would skip and look fine"; exit 1; }
 bash "$XCBB" test-without-building -xctestrun "$SHARE_RUN" \
   -destination "platform=iOS Simulator,id=$SIM_UDID" -resultBundlePath "$OUT/UI.xcresult" \

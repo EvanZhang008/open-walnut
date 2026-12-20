@@ -109,14 +109,14 @@ describe('dev-prod.sh: the server runs under the session host', () => {
 
   for (const bash of bashes()) {
     it(`reads a host refusal (exit 125) from launchd, and nothing else as one (${bash})`, () => {
-      // `after`: lines launchctl prints past the exit code, as the real one does (its whole job record).
+      // `after`: lines the stand-in prints past the exit code, the rest of a job record.
       const probe = (lastExit: string, after = 0) => spawnSync(bash, ['-c', [
         'set -euo pipefail', 'LAUNCHD_DOMAIN=gui/501; LAUNCH_LABEL=com.example.prod',
         `launchctl() { printf 'gui/501/x = {\n\tstate = running\n\tlast exit code = ${lastExit}\n'; for i in $(seq 1 ${after}); do printf '\tline %s = a field of the job record\n' "$i"; done; printf '}\n'; }`,
         fn('session_host_refused'), 'if session_host_refused; then echo REFUSED; else echo FINE; fi',
       ].join('\n')], { encoding: 'utf8' }).stdout.trim()
       expect(probe('125')).toBe('REFUSED')
-      // 2026-12-20: piped into `grep -q`, a refusal with more output after it read FINE every time
+      // 2026-12-20: piped into `grep -q`, a refusal with more lines after it read FINE in 200 of 200 runs
       // (grep quit at the match, launchctl died of SIGPIPE, pipefail failed the pipe).
       expect(probe('125', 1_000)).toBe('REFUSED')
       expect(probe('0', 1_000)).toBe('FINE')
@@ -180,7 +180,7 @@ describe('dev-prod.sh: the server runs under the session host', () => {
       ].join('\n')], { encoding: 'utf8' }).stdout.trim()
       expect(probe('\tlast exit code = 125\n')).toBe('BAD')
       expect(probe('\tlast exit code = 1\n')).toBe('BAD')
-      // The rest of the job record after the line (the real output's shape) leaves the verdict alone.
+      // More of a job record after the line leaves the verdict alone.
       expect(probe(`\tlast exit code = 1\n${'\tfield = a value of the job record\n'.repeat(1_000)}`)).toBe('BAD')
       expect(probe('\tlast terminating signal = Killed: 9\n')).toBe('BAD')
       expect(probe('\tlast exit code = 0\n')).toBe('FINE')

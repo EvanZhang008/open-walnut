@@ -44,6 +44,17 @@ describe('a hello the socket closed under', () => {
     expect(conn.connected).toBe(true)
   })
 
+  it('an older daemon that answers its hello "unknown command: hello" on an open socket still connects', async () => {
+    daemon = await createMockDaemon()
+    daemon.answerHelloAsUnknown()
+    conn = new DaemonConnection('hello-closed-host', TARGET)
+    await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
+    expect(daemon.unknownCommandsAnswered()).toContain('hello')
+    expect(conn.connected).toBe(true)
+    // The link carries commands: the hello failing on an open socket is not a closed dial.
+    await expect(conn.send('ping', {})).resolves.toMatchObject({ ok: true, pong: true })
+  })
+
   it('every path that goes on after a failed hello first fails a dial whose socket closed', () => {
     const src = fs.readFileSync(SOURCE, 'utf8')
     const sites = [...src.matchAll(/hello failed — proceeding anyway/g)]

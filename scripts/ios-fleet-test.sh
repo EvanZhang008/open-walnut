@@ -316,7 +316,7 @@ copy() { # $1 = JSON args; prints the finished answer
   # is always asked first (2026-11-08: the shortcut copied a file onto itself from clouddev).
   err=$(mktemp)
   if ! got=$(op_again host_copy "$1" 2>"$err"); then
-    if grep -q same_host "$err" && printf '%s' "$1" | grep -q '"__local__"'; then
+    if grep -q same_host "$err" && [[ "$1" == *'"__local__"'* ]]; then
       rm -f "$err"
       printf '%s' "$1" | python3 -c '
 import json, os, shutil, sys
@@ -595,7 +595,7 @@ while IFS= read -r p; do REFS+=("$p"); done < <(repo_refs)
     | while IFS= read -r -d '' f; do if [ -e "$f" ]; then printf '%s\0' "$f"; fi; done > "$LOCAL/.packed" \
     && tar --null -T "$LOCAL/.packed" -czf "$LOCAL/src.tgz" ) \
   || die "could not pack the sources"
-say "packed $(du -h "$LOCAL/src.tgz" | cut -f1) of sources ($(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" status --porcelain -- ios-native | grep -q . && echo ', with uncommitted changes'))"
+say "packed $(du -h "$LOCAL/src.tgz" | cut -f1) of sources ($(git -C "$ROOT" rev-parse --short HEAD)$([ -n "$(git -C "$ROOT" status --porcelain -- ios-native)" ] && echo ', with uncommitted changes'))"
 
 # A GitHub macOS runner takes the run when the Macs keep refusing it, but only for sources GitHub's
 # main already holds (2026-12-07, the Walnut VP: never a push of a task's unlanded work to test it,

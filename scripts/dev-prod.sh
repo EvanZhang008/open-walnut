@@ -2538,9 +2538,10 @@ launch_server() {
 # changed, the manifest is unreadable). launchd would relaunch it into the same
 # refusal every ten seconds.
 # Its one caller holds use_launchd=1 (macOS only).
-# Captured, not piped: `launchctl print | grep -q` under pipefail read as no refusal
-# whenever grep matched and quit before launchctl's last write (SIGPIPE, 141), which
-# is every time on real output, whose "last exit code" line sits mid-way.
+# Captured, not piped: `launchctl print | grep -q` under pipefail reads a refusal as
+# none when grep matches and quits before launchctl's last write (SIGPIPE, 141). With
+# test stand-ins it did in 1 run of 3,000 for one that ends at the match, and in 200
+# of 200 for one that writes more lines after it.
 session_host_refused() {
   local out
   out="$(launchctl print "$LAUNCHD_DOMAIN/$LAUNCH_LABEL" 2>/dev/null || true)"

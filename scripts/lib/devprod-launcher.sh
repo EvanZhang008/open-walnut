@@ -90,7 +90,8 @@ svc_launcher_pid() {
   p="$(cat "$SVC_DIR/daemon-boot.pid" 2>/dev/null | tr -d '[:space:]' || true)"
   [[ "$p" =~ ^[0-9]+$ ]] && (( p > 1 )) && kill -0 "$p" 2>/dev/null || return 0
   # A pid left by an earlier boot can name another program now.
-  ps -o command= -p "$p" 2>/dev/null | grep -qF "$SVC_SCRIPT" && printf '%s' "$p"
+  # Captured, not piped: under pipefail `ps | grep -q` can read a match as a miss (SIGPIPE).
+  [[ "$(ps -o command= -p "$p" 2>/dev/null)" == *"$SVC_SCRIPT"* ]] && printf '%s' "$p"
   return 0
 }
 
@@ -412,7 +413,7 @@ svc_check_served() {
   # Every listener (a handover's old server may still be ending beside the new one).
   for l in $(listener_pids); do
     [[ -n "$svc" ]] || break
-    if ! svc_launcher_listener "$l" && ! ps -o command= -p "$l" 2>/dev/null | grep -qF "$STAGE_DIR/"; then
+    if ! svc_launcher_listener "$l" && ! [[ "$(ps -o command= -p "$l" 2>/dev/null)" == *"$STAGE_DIR/"* ]]; then
       echo ":$PORT is served by PID $l, which the launcher did not start (its service is $svc)." >&2; return 1
     fi
   done

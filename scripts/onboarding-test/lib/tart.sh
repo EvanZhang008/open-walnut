@@ -20,7 +20,8 @@ tart_require() {
   need_cmd sshpass "brew install sshpass"
   local image="$1"
   # plain table output: the JSON form escapes the slashes in the name
-  tart list 2>/dev/null | awk 'NR > 1 { print $2 }' | grep -qxF "$image" \
+  # A here-string, not a pipe: under pipefail a grep that quits at its match reads as a miss.
+  grep -qxF "$image" <<<"$(tart list 2>/dev/null | awk 'NR > 1 { print $2 }')" \
     || die "image not pulled yet: tart pull $image"
 }
 

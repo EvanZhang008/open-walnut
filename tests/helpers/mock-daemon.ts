@@ -245,6 +245,9 @@ export class MockDaemon {
   /** Capabilities `hello` leaves out (a test models an older daemon). */
   private _omitCapabilities = new Set<string>()
   omitCapabilities(caps: string[]): void { this._omitCapabilities = new Set(caps) }
+  private _helloUnknown = false
+  /** `hello` answers "unknown command: hello" and the socket stays open, as a daemon from before hello does. */
+  answerHelloAsUnknown(): void { this._helloUnknown = true }
   /** Every frame a client sent, as it came: binary (a write-part frame) or text, the command it named, its bytes (an fs.writePart text frame's own text). */
   private _frames: Array<{ kind: 'binary' | 'text'; cmd: string | null; bytes: number; text?: string; chunks?: number }> = []
   getFramesFor(cmd: string): Array<{ kind: 'binary' | 'text'; cmd: string | null; bytes: number; text?: string; chunks?: number }> {
@@ -660,7 +663,8 @@ export class MockDaemon {
         this.triggerSets.push(triggers)
         return this.sendOk(ws, id, { applied: true, changed: true, count: triggers.length, clocks: [], released: [], ...(delta ? { delta: true } : {}) })
       }
-      case 'hello': return this.sendOk(ws, id, {
+      case 'hello': if (this._helloUnknown) return this.sendError(ws, id, 'unknown command: hello')
+        return this.sendOk(ws, id, {
         version: 'mock',
         capabilities: ADVERTISED_DAEMON_CAPABILITIES.filter((c) => !this._omitCapabilities.has(c) && !NOT_MODELLED_CAPABILITIES.has(c)),
         instanceId: this._helloInstanceMismatch ? `mock-other-${this._connSeq}` : this.instanceId,

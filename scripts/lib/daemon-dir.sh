@@ -54,8 +54,10 @@ _wd_other_account_pins() {
 _wd_service_pins() {
   _wd_unit="${_WD_ETC:-/etc/systemd/system}/open-walnut-daemon.service"
   _wd_plist="$HOME/Library/LaunchAgents/dev.openwalnut.session-daemon.plist"
-  { [ -r "$_wd_plist" ] && tr '\n' ' ' < "$_wd_plist" 2>/dev/null | sed 's/>[[:space:]]*</></g' \
-      | grep -qF "<key>WALNUT_DAEMON_DIR</key><string>$1</string>"; } \
+  # Captured, not piped into grep -q: under a caller's pipefail a grep that quits at its match
+  # reads as a miss (SIGPIPE). `case` keeps this file plain sh.
+  { [ -r "$_wd_plist" ] && case "$(tr '\n' ' ' < "$_wd_plist" 2>/dev/null | sed 's/>[[:space:]]*</></g')" in
+      *"<key>WALNUT_DAEMON_DIR</key><string>$1</string>"*) true ;; *) false ;; esac; } \
     || grep -qsxF "Environment=\"WALNUT_DAEMON_DIR=$1\"" "$HOME/.config/systemd/user/open-walnut-daemon.service" \
     || grep -qsxF "export WALNUT_DAEMON_DIR='$1'" "$HOME/.local/share/open-walnut/daemon/daemon-boot.sh" \
     || { grep -qsxF "Environment=\"WALNUT_DAEMON_DIR=$1\"" "$_wd_unit" \

@@ -98,6 +98,9 @@ if [ "$#" -gt 0 ]; then ONLY=("$@"); else ONLY=(-only-testing:WalnutUITests); fi
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf '\n!! %s\n' "$*" >&2; exit 1; }
+# The .xctestrun names $1. Captured, not piped: under pipefail `plutil | grep -q` reads a match
+# as a miss when grep quits before plutil's last write (SIGPIPE).
+xctestrun_has() { [[ "$(/usr/bin/plutil -p "$XCTESTRUN")" == *"$1"* ]]; }
 [ "${WALNUT_UITEST_BUILD_ONLY:-}" = 1 ] && [ "${WALNUT_UITEST_PREBUILT:-}" = 1 ] \
   && die "WALNUT_UITEST_BUILD_ONLY and WALNUT_UITEST_PREBUILT ask for opposite runs: set one"
 
@@ -269,7 +272,7 @@ if [ -n "$ALLOW_SPRINGBOARD" ] || [ -n "$ROW_ID" ] || [ -n "$ROW_QUERY" ] \
   || [ "${WALNUT_UITEST_MAY_ERASE_APP_DATA:-}" = 1 ] \
   || [ -n "${WALNUT_UITEST_LETTER_VIDEO:-}" ] || [ -n "${WALNUT_UITEST_VIDEO_MARKS:-}" ] \
   || [ "${WALNUT_UITEST_PREBUILT:-}" = 1 ] \
-  || ! /usr/bin/plutil -p "$XCTESTRUN" | grep -q WALNUT_UITEST_SERVER; then
+  || ! xctestrun_has WALNUT_UITEST_SERVER; then
   say "injecting runner environment into the .xctestrun directly"
   # A python whose plistlib loads. A Homebrew python can be built against a newer
   # libexpat than the system's, and then pyexpat does not load (2026-11-03 on a fleet
@@ -324,19 +327,19 @@ with open(path, 'wb') as f: plistlib.dump(doc, f)
 print(f"injected into {n} UI test target(s)")
 if n == 0: raise SystemExit("found no UI test target to inject into")
 PY
-  /usr/bin/plutil -p "$XCTESTRUN" | grep -q WALNUT_UITEST_SERVER \
+  xctestrun_has WALNUT_UITEST_SERVER \
     || die "injection did not take — the runner will skip"
 fi
 say "verified: the runner will see WALNUT_UITEST_SERVER"
 if [ -n "$ALLOW_SPRINGBOARD" ]; then
-  /usr/bin/plutil -p "$XCTESTRUN" | grep -q WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH \
+  xctestrun_has WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH \
     || die "WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH did not reach the .xctestrun — the SpringBoard test would skip and look fine"
   say "verified: SpringBoard cold launch is OPTED IN (simulator must be unpaired or throwaway-paired)"
 fi
 for pair in "WALNUT_UITEST_ROW_ID:$ROW_ID" "WALNUT_UITEST_ROW_QUERY:$ROW_QUERY"; do
   name=${pair%%:*}; value=${pair#*:}
   [ -n "$value" ] || continue
-  /usr/bin/plutil -p "$XCTESTRUN" | grep -q "$name" \
+  xctestrun_has "$name" \
     || die "$name did not reach the .xctestrun — the board tap test would skip and look fine"
   say "verified: the runner will see $name"
 done

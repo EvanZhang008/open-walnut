@@ -86,7 +86,7 @@ $users"
     git show "$target:$c" | perl -0777 -ne 'if (/^\s*testMatch:\s*(\[[^\]]*\]|\x27[^\x27]+\x27|"[^"]+")/m) { my $s = $1; print "$1\n" while $s =~ /[\x27"]([^\x27"]+)[\x27"]/g }'
   done)
   specs=$(printf '%s\n' "$specs" | grep -v '^$' | sort -u | while read -r s; do
-    printf '%s\n' "$side" | grep -qxF "$(basename "$s")" && continue
+    grep -qxF "$(basename "$s")" <<<"$side" && continue
     [ -n "$(git ls-tree --name-only "$target" -- "$s")" ] || continue   # renamed away or deleted
     printf '%s\n' "$s"
   done)
@@ -97,7 +97,7 @@ $users"
 
 if [ "${1:-}" = --specs ]; then
   # A files gate names its browser specs (`Walnut-Gate-Test: <name>.spec.ts`).
-  if git log -1 --format=%s "$3" 2>/dev/null | grep -q '^push gate: the files of ' && git log -1 --format=%B "$3" | grep -qx 'Walnut-Gate: files'; then
+  if grep -q '^push gate: the files of ' <<<"$(git log -1 --format=%s "$3" 2>/dev/null)" && grep -qx 'Walnut-Gate: files' <<<"$(git log -1 --format=%B "$3")"; then
     git log -1 --format=%B "$3" | sed -n 's#^Walnut-Gate-Test: \([A-Za-z0-9_./-]*\.spec\.ts\)$#\1#p' | while read -r s; do
       case $s in *..*) continue ;; esac
       for p in "$s" "$B/$s"; do [ -n "$(git ls-tree --name-only "$3" -- "$p")" ] && { echo "$p"; break; }; done
@@ -318,7 +318,7 @@ if [ -z "$runner" ]; then
   tiers=${tiers:-5}
   # The workflow that runs: GitHub main's for a dispatched run, the commit's own for a branch run.
   wf=$target; [ $mode = dispatch ] && [ $have_base = 1 ] && wf=$base
-  planned=0; git show "$wf:.github/workflows/push-gate.yml" 2>/dev/null | grep -q 'push-gate-plan.mjs' && planned=1
+  planned=0; grep -q 'push-gate-plan.mjs' <<<"$(git show "$wf:.github/workflows/push-gate.yml" 2>/dev/null)" && planned=1
   deadline=$(( $(date +%s) + mins * 60 )) run= state=pending statuses='[]' fails=0
   ghq() { ghcall api "$@" 2>"$errf" && { fails=0; return 0; }; fails=$((fails + 1)); return 1; }
   while :; do

@@ -30,10 +30,10 @@ function testFiles(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** The text of every `vi.waitFor(...)` call of a source, with the line it starts on. */
-export function waitForCalls(src: string): Array<{ line: number; call: string }> {
-  const out: Array<{ line: number; call: string }> = []
-  for (const m of src.matchAll(/vi\.waitFor\(/g)) {
+/** The text of every call `opener` (a global regex ending at the call's `(`) finds, with the function it names and the line it starts on. */
+function waitCalls(src: string, opener: RegExp): Array<{ fn: string; line: number; call: string }> {
+  const out: Array<{ fn: string; line: number; call: string }> = []
+  for (const m of src.matchAll(opener)) {
     const start = m.index + m[0].length
     let depth = 1
     let j = start
@@ -43,10 +43,18 @@ export function waitForCalls(src: string): Array<{ line: number; call: string }>
       else if (c === ')' || c === ']' || c === '}') depth--
       j++
     }
-    out.push({ line: src.slice(0, m.index).split('\n').length, call: src.slice(start, j - 1) })
+    out.push({ fn: m[0].slice(0, -1), line: src.slice(0, m.index).split('\n').length, call: src.slice(start, j - 1) })
   }
   return out
 }
+
+/** The text of every `vi.waitFor(...)` call of a source, with the line it starts on. */
+export function waitForCalls(src: string): Array<{ line: number; call: string }> {
+  return waitCalls(src, /vi\.waitFor\(/g).map(({ line, call }) => ({ line, call }))
+}
+
+/** Every wait on a condition, the default-1 s `vi.waitFor` and the deadline-free `eventually` (tests/helpers/wall-clock-cures.ts). */
+const promptWaits = (src: string) => waitCalls(src, /\b(?:vi\.waitFor|eventually)\(/g)
 
 const asksOverHttp = (call: string) => /\brequest\(|\bfetch\(/.test(call)
 const namesTimeout = (call: string) => /\btimeout\b/.test(call)
@@ -69,16 +77,27 @@ describe('guard: a vi.waitFor that awaits a request names its timeout', () => {
       'await vi.waitFor(() => expect(responses).toBe(1))',
     ].join('\n'))
     expect(prompts.map((c) => readsPendingPrompt(c.call))).toEqual([true, true, true, false])
+    const both = promptWaits([
+      "await eventually('the prompt is pending', () => expect(session.hasPendingPermission).toBe(true))",
+      'await vi.waitFor(() => expect(session.hasPendingPermission).toBe(true), { timeout: 30_000 })',
+    ].join('\n'))
+    expect(both.map((c) => [c.fn, c.line, readsPendingPrompt(c.call), namesTimeout(c.call)]))
+      .toEqual([['eventually', 1, true, false], ['vi.waitFor', 2, true, true]])
   })
 
   it('no test waits on a pending permission prompt with the default 1 s', () => {
     const bare: string[] = []
+    let seen = 0
     for (const file of testFiles(join(ROOT, 'tests'))) {
       if (file === __filename) continue
-      for (const c of waitForCalls(readFileSync(file, 'utf8'))) {
-        if (readsPendingPrompt(c.call) && !namesTimeout(c.call)) bare.push(`${relative(ROOT, file)}:${c.line}`)
+      for (const c of promptWaits(readFileSync(file, 'utf8'))) {
+        if (!readsPendingPrompt(c.call)) continue
+        seen++
+        if (c.fn === 'vi.waitFor' && !namesTimeout(c.call)) bare.push(`${relative(ROOT, file)}:${c.line}`)
       }
     }
+    // The scan still finds the waits on a prompt, in either form (a renamed field would read as "none").
+    expect(seen).toBeGreaterThanOrEqual(5)
     expect(bare, "wait with eventually('<what>', () => <the prompt is pending>) (tests/helpers/wall-clock-cures.ts)").toEqual([])
   })
 

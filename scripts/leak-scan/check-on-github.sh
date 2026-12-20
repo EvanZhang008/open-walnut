@@ -79,7 +79,7 @@ r=$(gh_try api "repos/$slug/rules/branches/main" --jq "[.[] | select(.type == \"
   && { [ "$r" = true ] && required=yes || required=no; }
 wf=$(gh_try api "repos/$slug/contents/.github/workflows/leak-gate.yml?ref=main" -H 'Accept: application/vnd.github.raw')
 [ -n "$wf" ] || trouble "could not read .github/workflows/leak-gate.yml of GitHub's main: $(gh_err)"
-printf '%s\n' "$wf" | grep -qE '^      commit:' || trouble "the Leak gate on GitHub's main takes no commit to check yet"
+grep -qE '^      commit:' <<<"$wf" || trouble "the Leak gate on GitHub's main takes no commit to check yet"
 
 # success, failure, pending or none: the newest "Scan new commits" status on the commit, else the
 # GitHub Actions check run of that name (a push of the same commit to another branch made one).
