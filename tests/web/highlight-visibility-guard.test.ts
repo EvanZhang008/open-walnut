@@ -184,6 +184,9 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // A control the answer being written brings keeps its room hidden until the store has it (threads_card_stream, LiveRoom),
   // and the head's latest line keeps an empty room while the card's answer is on its way (LiveLatestRoom): no words in either.
   'web/src/components/org/card-live-words.tsx :: inline (2)': CONTROL,
+  // The card field's quiet line after his send (thread-card-field.tsx, FollowUp note): its room kept hidden while the card stays greyed;
+  // its words are the app's own ("Reply to the newest message"), never a message's a painter marks.
+  'web/src/components/org/thread-card-answer.tsx :: inline (1)': SLOT,
   // The session history's hidden 2049 px line that keeps its WebKit layer tiled (utils/webkit-layer-tiling.ts): empty content, no words.
   'web/src/styles/globals.css :: .session-history[data-keep-tiled]::after': 'an empty 1 px line that only widens the layer: no words a painter marks',
   // The Settings pane's hidden 2049 px line, the same device (settings-nav.css).
