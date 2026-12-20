@@ -2882,6 +2882,8 @@ const hostJournal = createHostJournal({
     rules: createSendRules(),
     boards: createBoardOffline(),
     replica: hostReplica,
+    // A command or a copy on a host, answered here at once (the factory reads nothing at module scope).
+    hostActs: { of: hostActsOf, words: hostActsWords },
     openItems: createOpenItemsText(),
     // A snippet never shows a code or a password (core/credential-text.ts).
     search: createOfflineSearch({ clean: withoutCredentials }),

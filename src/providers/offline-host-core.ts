@@ -513,6 +513,12 @@ export interface OfflineHostDeps {
    */
   journal?: import('./offline-journal-core.js').OfflineJournal
   /**
+   * Which calls are a command or a copy on a host, and their words (away-host-answers-core.ts). The
+   * factory reads nothing at module scope, so the twins pass it; createOfflineHost fills it in. Absent:
+   * such a call takes the plain "needs the server" path, as before this rule.
+   */
+  hostActs?: { of: typeof hostActsOf; words: typeof hostActsWords }
+  /**
    * The v2 kinds the leading Mac drains (`leader.configure {drains}`), or null for a Mac
    * that sent none: then only v1 kinds are written, and only the v1 prefix is drainable.
    */
@@ -4319,8 +4325,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // (the companion never runs one, it waits for the server); still hub_unreachable, so a call that
       // may wait for the server does. This host's name is its slice's, so a call to itself names the
       // session's own shell; whether a companion leads the daemon says (daemon-standalone.ts).
-      const acts = hostActsOf(payload)
-      if (acts) return fail('hub_unreachable', hostActsWords(acts.op, acts.args, slices.get(home)?.host ?? null))
+      const acts = deps.hostActs?.of(payload)
+      if (acts && deps.hostActs) return fail('hub_unreachable', deps.hostActs.words(acts.op, acts.args, slices.get(home)?.host ?? null))
       switch (name) {
         case 'task_get': return opTaskGet(home, args)
         case 'task_list': return opTaskList(home, args)
@@ -5109,6 +5115,7 @@ export function createOfflineHost(deps: OfflineHostDeps) {
     memoryRoom: deps.memoryRoom ?? createAgentMemoryRoom(),
     watches: deps.watches ?? createTriggerWatches(),
     triggerTarget: deps.triggerTarget ?? pickHostTriggerTarget,
+    hostActs: deps.hostActs ?? { of: hostActsOf, words: hostActsWords },
     journal: deps.journal ?? createOfflineJournal({
       fs: deps.fs, path: deps.path, dir: deps.dir, now: deps.now, randomHex: deps.randomHex, keyOf: deps.keyOf, log: deps.log,
       sha256: (body) => createHash('sha256').update(body).digest('hex'), maxRecords: deps.maxRecords ?? OFFLINE_MAX_RECORDS,

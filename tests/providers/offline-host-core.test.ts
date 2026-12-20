@@ -846,4 +846,30 @@ describe('offline host: the source twin runs the factories from their text', () 
     const note = kitCopy.buildRequestNotification({ id: 'rq-abcdef123456', preview: 'p' }, 'completed', { title: 't', sessionId: B, taskId: 'mtaskbbb-0002', lastMessage: { text: 'hi', actions: ['Write: a.ts'] } })
     expect(note).toBe(buildRequestNotification({ id: 'rq-abcdef123456', preview: 'p' } as SessionRequest, 'completed', { title: 't', sessionId: B, taskId: 'mtaskbbb-0002', lastMessage: { text: 'hi', actions: ['Write: a.ts'] } }))
   })
+
+  // The class: a value the host core's module imports, read inside the factory, is not there when the
+  // factory runs from its text (2026-12-20: hostActsOf was read on every call and this rebuild failed
+  // every call). It comes through deps instead.
+  it('the factory reads no value its module imports, except the ones it always read on a narrow path', () => {
+    const source = fs.readFileSync(path.join(process.cwd(), 'src/providers/offline-host-core.ts'), 'utf8')
+    const imported = new Set<string>()
+    for (const m of source.matchAll(/^import\s+(?!type\b)\{([^}]*)\}\s+from/gm)) {
+      for (const part of m[1]!.split(',')) {
+        const name = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!.trim()
+        if (name && !part.trim().startsWith('type ')) imported.add(name)
+      }
+    }
+    for (const m of source.matchAll(/^import\s+(\w+)\s+from/gm)) imported.add(m[1]!)
+    expect(imported.size).toBeGreaterThan(3)
+    // The factory as written (the test runner rewrites imports in the compiled function), comments out.
+    const start = source.indexOf('export function createOfflineHostCore(')
+    const end = source.indexOf('export function createOfflineHost(', start)
+    expect(start).toBeGreaterThan(0)
+    expect(end).toBeGreaterThan(start)
+    const body = source.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+    const read = [...imported].filter((name) => new RegExp(`(?<![\\w.$])${name}(?![\\w$])`).test(body)).sort()
+    // Read before this guard (2026-12-20), each on a path the rebuild above does not take: a new name
+    // fails here; pass it through deps instead (as hostActs is).
+    expect(read).toEqual(['CLOSE_OPS', 'boxOfWire', 'bulkWithout', 'closesOfCall', 'createHash', 'createTriggerWatches', 'noteProtection', 'readAsExecutor'])
+  })
 })
