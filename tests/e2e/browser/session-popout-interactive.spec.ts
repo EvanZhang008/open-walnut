@@ -127,6 +127,12 @@ test('dense history, view tools, fork recovery and reopen retain a usable compos
   await expect.poll(() => attempts).toBe(1)
   await fork.locator('.chat-send-btn-icon').click()
   await expect.poll(() => attempts).toBe(2)
+  // The second refusal is waited for like the first. A refused send puts its words back in the box
+  // when the page handles the refusal, and `attempts` counts the call, not the answer: emptied
+  // before that, the box got the words back afterwards, and "Discard draft session" asked "Close
+  // fork draft?" and left the pane open (2026-12-20: red in 1 of 4 runs of this test alone on
+  // trunk's web, that dialog on its picture).
+  await expect(forkInput).toHaveValue('Retry this fork message')
   await forkInput.fill('')
   await fork.getByRole('button', { name: 'Discard draft session' }).click()
   await expect(fork).toHaveCount(0)
