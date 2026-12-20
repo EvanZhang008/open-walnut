@@ -28,9 +28,14 @@ import UIKit.UIGestureRecognizerSubclass
 final class SessionOpenClock {
     static let shared = SessionOpenClock()
 
-    /// A finger that lifted at most this long before a page appeared is the tap that opened it
-    /// (long enough that a push the main thread held up is still timed from its tap).
-    static let tapWindow: TimeInterval = 2.0
+    /// A finger that lifted at most this long before a page appeared is the tap that opened it.
+    /// Long enough that the slowest open is still timed from its tap: a page that takes longer
+    /// than this to appear is the open the line is for, and a window it outlasts names it a page
+    /// that opened on its own (2026-12-20: 2 s here, and main CI's simulator, its main thread
+    /// busy 3 s building a large page, logged the tap's open as `from=page`; the owner's phone
+    /// took up to 1.6 s). A tap before the app left for the background opens nothing after it
+    /// (`appEnteredBackground`), so a push or a link from outside is never timed from one.
+    static let tapWindow: TimeInterval = 10.0
     /// An open still short of its rows or its fresh page by then is reported as it stands.
     static let reportAfter: TimeInterval = 8
 

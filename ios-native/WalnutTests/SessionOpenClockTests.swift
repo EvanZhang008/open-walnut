@@ -34,6 +34,18 @@ final class SessionOpenClockTests: XCTestCase {
         XCTAssertEqual(line?["rows"], "77")
     }
 
+    func testAPageASlowDeviceTakesSecondsToPutUpIsStillTimedFromItsTap() {
+        let (clock, reports) = clock()
+        clock.fingerLifted(at: 100.0)
+        // The main thread built the page for 5 s (a large session, a slow device).
+        clock.pageAppeared("s1", at: 105.0)
+        clock.reached(.rows, "s1", rows: 3, at: 105.2)
+        clock.reached(.fresh, "s1", at: 105.4)
+        XCTAssertEqual(reports().first?["from"], "tap")
+        XCTAssertEqual(reports().first?["pageMs"], "5000")
+        XCTAssertEqual(reports().first?["ms"], "5200")
+    }
+
     func testAPageThatAppearsLongAfterATapStartsItsOwnClock() {
         let (clock, reports) = clock()
         clock.fingerLifted(at: 100.0)
