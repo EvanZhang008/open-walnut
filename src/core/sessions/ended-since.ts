@@ -66,12 +66,20 @@ export function isEndedProcessEcho(row: Pick<SessionRecord, 'process_status' | '
 }
 
 /**
- * Was the row's end a person's (status_changed_by 'user': a Stop the host confirmed, the runner's
- * own Stop, a restart they asked for)? A caller that has just found the process alive (a turn end's
- * liveness check) lifts the echo rule only for a machine's verdict, which can be wrong; a person's
- * end is never wrong that way: the live process is the one they ended, about to exit, so its pid is
- * still the echo of that end and the row keeps it.
+ * Was the row's current end a person's (a Stop the host confirmed, the runner's own Stop, a restart
+ * they asked for)? A caller that has just found the process alive (a turn end's liveness check)
+ * lifts the echo rule only for a machine's verdict, which can be wrong; a person's end is never
+ * wrong that way: the live process is the one they ended, about to exit, so its pid is still the
+ * echo of that end and the row keeps it.
+ *
+ * Read from the move into the row's current status (status_history's newest entry, which records
+ * each write's own author), never from status_changed_by: a write that stamps no author keeps the
+ * one before it, so after a person's Stop, a resume and an unstamped end it still said 'user'. A
+ * status set after that move (a resume's new pid sets running and last_status_change, adding no
+ * entry) makes the entry no longer this status's: then no person's end is read.
  */
-export function endedByPerson(row: Pick<SessionRecord, 'status_changed_by'>): boolean {
-  return row.status_changed_by === 'user'
+export function endedByPerson(row: Pick<SessionRecord, 'process_status' | 'status_history' | 'last_status_change'>): boolean {
+  const move = row.status_history?.[0]
+  return isEndedStatus(row.process_status) && move?.process_status === row.process_status && move.changed_by === 'user'
+    && (!row.last_status_change || move.timestamp >= row.last_status_change)
 }
