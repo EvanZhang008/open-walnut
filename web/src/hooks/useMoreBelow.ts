@@ -22,6 +22,7 @@
  * own size), so any change in the rows' tree reads again, once a frame.
  */
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { insideLayerRelease } from '@/utils/layer-release-mark';
 
 /** Pixels below the fold that still read as the list's end, not as more rows. */
 const SLACK = 12;
@@ -34,7 +35,11 @@ export function useMoreBelow(ref: RefObject<HTMLElement | null>, deps: readonly 
     if (!box) return;
     // Less than SLACK px below is not "more": the fade (22px) would only dim the list's real last
     // line (2026-11-23 review: a mention palette 4px over its cap faded its closing status line).
+    // Not read while the box's chat row is out of the layout (WebKit's layer release,
+    // release-offscreen-layers.ts): every size there is 0, which reads as nothing below, and
+    // the list would come back with no fade until the next read. The answer it had stands.
     const read = () => {
+      if (insideLayerRelease(box)) return;
       const left = box.scrollHeight - box.clientHeight - box.scrollTop;
       setMore(left > SLACK && !(solidFoot && footHeld(box)));
     };

@@ -11,6 +11,7 @@
  * over the hidden keys whose room the stay keeps. Placed by what is drawn, the style set and read back.
  */
 import { viewOf, type Box } from '@/utils/clip-ancestors';
+import { insideLayerRelease } from '@/utils/layer-release-mark';
 
 /** What of the label must be seen: its own box with every key in it (a key's margin may reach past the box). */
 export function extentOf(slot: HTMLElement): Box {
@@ -122,6 +123,10 @@ function roomOf(host: HTMLElement): Box {
  * set before is taken off first and its row's rules place it again. Returns whether it stands clear.
  */
 export function clearOfFields(slot: HTMLElement, host: HTMLElement, own: boolean): boolean {
+  // In a chat row out of the layout (WebKit's layer release, release-offscreen-layers.ts): no box to
+  // measure, and taking the place off would draw the label over the field the frame the row is back.
+  // The place it has stands; the sizes the row reports when it is back place it again.
+  if (insideLayerRelease(slot)) return true;
   if (own && slot.hasAttribute(MOVED)) {
     slot.removeAttribute(MOVED);
     for (const k of ['top', 'left', 'right', 'bottom', 'transform'] as const) slot.style[k] = '';

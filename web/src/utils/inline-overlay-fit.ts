@@ -23,6 +23,7 @@
  */
 
 import { movedBy } from './translate-by';
+import { insideLayerRelease } from './layer-release-mark';
 
 /** The room a pop-up keeps from the window's edges. */
 export const FIT_MARGIN = 8;
@@ -105,6 +106,9 @@ function release(el: HTMLElement) {
  * measure, so a capped list keeps its scroll, and nothing is written when the fit is the same.
  */
 function place(el: HTMLElement) {
+  // In a chat row out of the layout for a frame (WebKit's layer release, release-offscreen-layers.ts):
+  // no box, which would read as closed and stop placing it; it stays open, placed and watched.
+  if (el.isConnected && insideLayerRelease(el)) return;
   if (!el.isConnected || el.getClientRects().length === 0) { release(el); return; }
   const cs = getComputedStyle(el);
   if (cs.position !== 'absolute') { release(el); return; }

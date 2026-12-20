@@ -43,12 +43,11 @@ const settle = () => new Promise<void>((r) => setTimeout(r, 0))
 /** Inside a row the layer release has out (its children display: none): every size 0. */
 const out = (el: Element) => !!el.closest('[data-layer-release]')
 
-let mod: typeof import('../../web/src/utils/code-block-actions')
-let uninstall: () => void
-
-beforeAll(async () => {
-  const { window, document } = parseHTML('<!doctype html><html><body><div class="chat"></div></body></html>')
-  for (const k of GLOBALS) saved[k] = g[k]
+// The page is set up while the file is collected, and the module loaded there, not in a hook
+// (before-all-cold-import-ratchet.test.ts).
+const { window, document } = parseHTML('<!doctype html><html><body><div class="chat"></div></body></html>')
+for (const k of GLOBALS) saved[k] = g[k]
+{
   const w = window as unknown as Record<string, unknown>
   const proto = (w.HTMLElement as { prototype: object }).prototype
   // No layout here: every block is 100 px wide and 300 px tall in a 400 px tall page, its code as wide
@@ -68,8 +67,12 @@ beforeAll(async () => {
     getComputedStyle: () => ({ paddingRight: '12px', overflowY: 'visible', paddingBottom: '0px' }),
     sessionStorage: { getItem: () => null, setItem: () => {} },
   })
-  doc = document as unknown as Document
-  mod = await import('../../web/src/utils/code-block-actions')
+}
+doc = document as unknown as Document
+const mod = await import('../../web/src/utils/code-block-actions')
+let uninstall: () => void
+
+beforeAll(() => {
   uninstall = mod.installCodeBlockActions()
 })
 

@@ -23,7 +23,8 @@
  * is gone still lists its agents from history, with their transcripts readable.
  */
 
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useStackedTitle } from './useStackedTitle';
 import { useSecondNow } from '@/utils/working-clock';
 import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
@@ -503,46 +504,6 @@ function distinct(values: (string | undefined)[]): string[] {
   const out: string[] = [];
   for (const v of values) if (v && !out.includes(v)) out.push(v);
   return out;
-}
-
-/** Gap between the chip's flex items (keep in step with `.bg-tasks-chip` in CSS). */
-const CHIP_GAP_PX = 6;
-
-/** True when the title cannot share the chip's first line with the pills and the
- *  status, measured, not guessed: a narrow column full of pills left the title
- *  as a few clipped characters. The row 1 items (icon, label, type and model pills,
- *  status, tool count) are the same width in either layout, so the answer is stable
- *  across the switch; the ResizeObserver re-measures on every width change. */
-function useStackedTitle(ref: RefObject<HTMLElement | null>, deps: unknown[]): boolean {
-  const [stacked, setStacked] = useState(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => {
-      const desc = el.querySelector<HTMLElement>('.bg-tasks-chip-desc');
-      // The inline text span keeps its full width under the clipping box, so this
-      // is the title's natural width in either layout (scrollWidth would report
-      // the box, which in the stacked layout is always the whole line).
-      const text = desc?.firstElementChild;
-      if (!desc || !text) return;
-      let others = 0;
-      let count = 0;
-      for (const child of Array.from(el.children)) {
-        count++;
-        if (child !== desc) others += child.getBoundingClientRect().width;
-      }
-      const style = getComputedStyle(el);
-      const inner = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const available = inner - others - CHIP_GAP_PX * (count - 1);
-      setStacked(text.getBoundingClientRect().width > available + 1);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
-  return stacked;
 }
 
 /** `● Agent  general-purpose  opus  Check the messaging code …  Running  16 tools` —
